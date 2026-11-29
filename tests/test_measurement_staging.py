@@ -108,8 +108,9 @@ class VocabularyTests(SimpleTestCase):
         self.assertEqual(vocab.COMMON_CODES["F"], "fors")
 
     def test_causes_closed(self):
-        self.assertEqual(len(vocab.CAUSES), 14)
-        self.assertIn("too_large", vocab.CAUSES)
+        self.assertEqual(len(vocab.CAUSES), 16)
+        for code in ("too_large", "unreadable_raw", "csv_contract"):
+            self.assertIn(code, vocab.CAUSES)
 
     def test_settings(self):
         self.assertEqual(settings.MEASUREMENT_MAX_REQUEST_FILES, 50)
