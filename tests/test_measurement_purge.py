@@ -16,6 +16,7 @@ from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from prometheus_client import REGISTRY
@@ -250,6 +251,39 @@ class OrphanTests(PurgeCase):
         self.assertFalse(os.path.exists(path))
 
 
+class FailureTests(PurgeCase):
+    def test_a_run_whose_purge_raises_is_reported_failed_and_the_others_still_go(self):
+        broken = self.run_of("review", 40)
+        self.item_of(broken)
+        other = self.run_of("review", 31)
+        self.item_of(other)
+        real = staging.remove_run
+
+        def remove(run_id):
+            if str(run_id) == str(broken.id):
+                raise OSError("disk")
+            real(run_id)
+
+        with mock.patch.object(staging, "remove_run", remove):
+            with self.assertLogs(purge.logger, "ERROR"):
+                report = purge.purge()
+        self.assertEqual(report.failed, [str(broken.id)])
+        self.assertFalse(self.staged(other))
+        self.assertFalse(MeasurementRun.objects.filter(pk=other.pk).exists())
+
+    def test_an_orphan_that_cannot_be_removed_is_reported_failed(self):
+        run = self.run_of("written", 1)
+        item = self.item_of(run, state="written")
+        path = self.uploaded(f"{item.id}-X7.mca")
+        directory = os.path.dirname(path)
+        os.chmod(directory, 0o500)
+        self.addCleanup(os.chmod, directory, 0o700)
+        with self.assertLogs(purge.logger, "ERROR"):
+            report = purge.purge()
+        self.assertEqual(report.failed, [os.path.basename(path)])
+        self.assertTrue(os.path.exists(path))
+
+
 class StampTests(PurgeCase):
     def test_an_applied_pass_sets_the_gauge(self):
         before = self.stamp()
@@ -308,6 +342,42 @@ class SurfaceTests(PurgeCase):
         self.assertTrue(self.staged(old))
         call_command("purge_measurement_staging", "--apply", stdout=StringIO())
         self.assertFalse(self.staged(old))
+
+
+class CommandTests(PurgeCase):
+    def call(self, *args):
+        out = StringIO()
+        call_command("purge_measurement_staging", *args, stdout=out)
+        return out.getvalue()
+
+    def test_apply_and_dry_run_exclude_each_other(self):
+        old = self.run_of("review", 31)
+        self.item_of(old)
+        with self.assertRaisesRegex(CommandError, "exclude each other"):
+            self.call("--apply", "--dry-run")
+        self.assertTrue(self.staged(old))
+
+    def test_a_pass_that_finds_the_lock_taken_says_so_and_does_nothing(self):
+        old = self.run_of("review", 31)
+        self.item_of(old)
+        cache.set(LOCK_KEY, "someone", 60)
+        self.assertEqual(
+            self.call("--apply"), "Another purge is running: nothing done.\n"
+        )
+        self.assertTrue(self.staged(old))
+
+    def test_the_report_lists_what_the_pass_removed(self):
+        old = self.run_of("review", 31)
+        self.item_of(old)
+        text = self.call("--apply")
+        self.assertIn("1 run staging removed", text)
+        self.assertIn("1 run deleted", text)
+        self.assertIn(f"  {old.id}", text)
+        self.assertNotIn("Dry run", text)
+
+    def test_the_dry_run_words_it_as_what_would_happen(self):
+        self.item_of(self.run_of("review", 31))
+        self.assertIn("1 would be run deleted", self.call("--dry-run"))
 
 
 class PreparedCountTests(PrepareCase):

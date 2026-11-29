@@ -109,6 +109,12 @@ class ProposalTests(SimpleTestCase):
                 None,
             ),
             ("AB12_f42_F05", "ftir_reflection", "", {}, None, "format_vs_technique"),
+            ("AB12_f1v_F07", "fors", "f2r", {}, None, "no_analysis"),
+            ("AB12_f1v_F07", "fors", "f1v", {}, "a3", None),
+            ("AB12_f1_F07_IR07", "fors", "", {}, None, "format_vs_technique"),
+            ("AB12_f1_F07_F08", "fors", "", {}, None, "near_name"),
+            ("AB12_f1v_07", "xrf", "", {}, None, "format_vs_technique"),
+            ("AB12_fol_F07", "fors", "", {}, None, "no_analysis"),
         ]
         for name, content, folder, codes, expected, cause in cases:
             with self.subTest(name=name, content=content, folder=folder):
@@ -132,6 +138,17 @@ class ProposalTests(SimpleTestCase):
     def test_no_card_at_all(self):
         proposal = run("AB12_f1_F07", "fors", cards=[])
         self.assertEqual(proposal.cause, "no_analysis")
+
+
+class FolioConflictTests(SimpleTestCase):
+    def test_a_folio_in_the_name_and_another_in_the_folder_is_no_folio(self):
+        reading = matching.read_name("AB12_f1v_F07", "f2r", SHELFMARK, {})
+        self.assertIsNone(reading.folio)
+
+    def test_a_folio_word_with_no_number_after_it_stays_a_word(self):
+        reading = matching.read_name("AB12_fol_F07", "", SHELFMARK, {})
+        self.assertIsNone(reading.folio)
+        self.assertIn(("fol", "word"), [(t.piece, t.meaning) for t in reading.tokens])
 
 
 class ReadingTests(SimpleTestCase):

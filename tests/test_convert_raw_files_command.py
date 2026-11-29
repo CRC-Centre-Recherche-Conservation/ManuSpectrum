@@ -7,7 +7,7 @@ from unittest import mock
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 from guardian.shortcuts import assign_perm
 
@@ -19,6 +19,10 @@ from manuspectrum.measurement_files.converters import check_csv, csv_name
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from tests import test_measurement_writer as writer_base
 from tests.measurement_fixtures import FIXTURES as SAMPLES, elio_mca
+from tests.test_measurement_mzxml import (
+    document as mzxml_document,
+    peaks as mzxml_peaks,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "measurement_files"
 OUTCOMES = ("csv", "raw-only", "unsupported")
@@ -114,6 +118,17 @@ class ConvertRawFilesTests(SimpleTestCase):
         with self.assertRaises(CommandError):
             run("/nonexistent-path-for-test")
 
+    def test_without_path_or_document_there_is_nothing_to_do(self):
+        with self.assertRaisesRegex(CommandError, "Give local paths or --document"):
+            run()
+
+    def test_a_single_file_is_reported_under_its_own_name(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "lone.mca"
+            path.write_bytes(ELIO)
+            fields = run(str(path)).rstrip("\n").split("\t")
+        self.assertEqual(fields[:3], ["lone.mca", "elio_mca", "csv"])
+
     def test_an_unreadable_file_reports_its_format_and_never_aborts_the_run(self):
         from tests.test_measurement_spx import synthetic
 
@@ -130,6 +145,9 @@ class ConvertRawFilesTests(SimpleTestCase):
 
 
 ELIO = elio_mca([(i * 7) % 97 + 1 for i in range(60)])
+MZXML_TWO_GRIDS = mzxml_document(
+    mzxml_peaks([100.5, 101.25], [1.0, 2.5]), mzxml_peaks([100.5, 102.0], [1.0, 2.5])
+)
 OPUS = (SAMPLES / "indores_albi" / "IR1_parchment.0").read_bytes()
 
 
@@ -230,6 +248,90 @@ class StoredRawFilesTests(writer_base.WriterCase):
         with self.assertRaisesRegex(CommandError, "Unknown user"):
             self.command(user="nobody")
 
+    def test_a_document_run_needs_a_user(self):
+        with self.assertRaisesRegex(CommandError, "--user is required"):
+            run("--document", str(self.documents["open"].pk))
+
+    def test_a_document_or_project_that_is_not_a_uuid_is_refused(self):
+        with self.assertRaisesRegex(CommandError, "take a UUID"):
+            run("--document", "not-a-uuid", "--user", "explorer_editor")
+        with self.assertRaisesRegex(CommandError, "take a UUID"):
+            self.command("--project", "not-a-uuid")
+
+    def test_a_user_who_cannot_read_the_document_is_refused(self):
+        outsider = User.objects.create_user("document_outsider", password="pw")
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm(
+                "no_access_to_resourceinstance", outsider, self.documents["open"]
+            )
+        with self.assertRaisesRegex(CommandError, "cannot read the Document"):
+            self.command(user="document_outsider")
+
+    def preview(self, name, data, **settings_override):
+        analysis = self.new_analysis(f"Preview {name}")
+        self.stored_file(analysis, name, data)
+        with override_settings(**settings_override):
+            lines = {
+                l.split("\t")[0]: l.split("\t") for l in self.command().splitlines()
+            }
+        return lines[name]
+
+    def test_the_dry_run_names_a_raw_whose_bytes_are_gone_as_missing(self):
+        analysis = self.new_analysis("Preview gone")
+        file_id = self.stored_file(analysis, "gone.mca", ELIO)
+        row = File.objects.get(pk=file_id)
+        row.path.storage.delete(row.path.name)
+        fields = {l.split("\t")[0]: l.split("\t") for l in self.command().splitlines()}[
+            "gone.mca"
+        ]
+        self.assertEqual(fields[1:3], ["-", "missing"])
+
+    def test_the_dry_run_names_an_unrecognised_raw_as_unsupported(self):
+        fields = self.preview("odd.mca", b"nothing a converter knows")
+        self.assertEqual(fields[2], "unsupported")
+        self.assertTrue(fields[1].startswith("unsupported:"))
+
+    def test_the_dry_run_names_a_damaged_raw_as_unreadable_with_its_format(self):
+        fields = self.preview("short.mca", elio_mca([1]))
+        self.assertEqual(fields[1:3], ["elio_mca", "unreadable:too_few_points"])
+
+    def test_the_dry_run_names_a_raw_without_series_as_raw_only(self):
+        fields = self.preview("map.mzxml", MZXML_TWO_GRIDS)
+        self.assertEqual(fields[2], "raw-only")
+        self.assertEqual(fields[3], "")
+
+    def test_the_dry_run_names_a_csv_over_the_viewer_limit_as_too_large(self):
+        fields = self.preview("big.mca", ELIO, SPECTRUM_PREVIEW_MAX_BYTES=10)
+        self.assertEqual(fields[1:4], ["elio_mca", "raw-only", "too_large"])
+
+    def test_apply_with_no_raw_left_without_twin_says_so_and_creates_nothing(self):
+        for name in ("fresh.mca", "other.0"):
+            for tile in TileModel.objects.filter(
+                resourceinstance__in=(self.analysis, self.wrong),
+                nodegroup_id=DATA_FILE_NODEGROUP_ID,
+            ):
+                for key, entries in tile.data.items():
+                    tile.data[key] = [e for e in entries if e["name"] != name]
+                tile.save()
+        before = self.counts()
+        self.assertEqual(
+            self.command("--apply").strip(), "No raw file without CSV twin."
+        )
+        self.assertEqual(self.counts(), before)
+
+    def test_apply_sets_aside_a_raw_whose_bytes_are_gone_and_writes_the_rest(self):
+        row = File.objects.get(pk=self.wrong_id)
+        row.path.storage.delete(row.path.name)
+        report = self.command("--apply")
+        self.assertIn("aside\tother.0\tmissing", report.splitlines())
+        run_id = report.splitlines()[0].split("\t")[1]
+        self.assertEqual(MeasurementRun.objects.get(pk=run_id).state, "written")
+        self.assertTrue(
+            MeasurementItem.objects.filter(
+                run_id=run_id, source_name="fresh.mca", state="written"
+            ).exists()
+        )
+
     def test_paths_and_document_do_not_mix(self):
         with self.assertRaisesRegex(CommandError, "not both"):
             run("--document", str(self.documents["open"].pk), "x", "--user", "u")
@@ -296,3 +398,31 @@ class LoopTests(StoredRawFilesTests):
             report = self.command("--apply")
         run_id = report.splitlines()[0].split("\t")[1]
         self.assertEqual(MeasurementRun.objects.get(pk=run_id).state, "written")
+
+    def test_a_success_between_two_failures_resets_the_no_progress_check(self):
+        real = prepare.prepare_run
+        calls = []
+
+        def scripted(run_row, **kwargs):
+            calls.append(1)
+            if len(calls) in (1, 3):
+                raise RuntimeError("boom")
+            if len(calls) == 2:
+                return True
+            return real(run_row, **kwargs)
+
+        err = io.StringIO()
+        with mock.patch.object(prepare, "prepare_run", scripted):
+            call_command(
+                "convert_raw_files",
+                "--document",
+                str(self.documents["open"].pk),
+                "--user",
+                "explorer_editor",
+                "--apply",
+                stdout=io.StringIO(),
+                stderr=err,
+            )
+        self.assertNotIn("stopped, no progress", err.getvalue())
+        run = MeasurementRun.objects.latest("created_at")
+        self.assertEqual(run.state, "written")

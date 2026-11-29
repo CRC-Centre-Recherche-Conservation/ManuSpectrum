@@ -21,6 +21,7 @@ from tests.measurement_fixtures import elio_mca
 
 counts = base.counts
 ELIO = base.ELIO
+MZXML_TWO_GRIDS = base.MZXML_TWO_GRIDS
 
 
 class ReviewCase(base.PrepareCase):
@@ -286,6 +287,311 @@ class ActionTests(ReviewCase):
         self.reviewed()
         self.assertEqual(self.act("explode", []).status_code, 400)
         self.assertEqual(self.act("set_aside", []).status_code, 400)
+
+
+class FileMakers:
+    def unreadable(self, name="X7_f1r.mca", seed=1):
+        return self.upload(name, elio_mca([seed]))
+
+    def pair(self):
+        raw = self.unreadable("X7_f1r.mca")
+        csv = self.upload("X7_f1r.csv", (base.CONTRACT / "xrf.csv").read_bytes())
+        return raw, csv
+
+    def stored(self, key="xrf11"):
+        analysis = self.targets[key]
+        file_id = self.stored_file(analysis, "stored.mca", ELIO)
+        return MeasurementItem.objects.create(
+            run=self.run,
+            origin="stored",
+            source_name="stored.mca",
+            sha256="d" * 64,
+            size=len(ELIO),
+            source_file_id=file_id,
+            source_analysis_id=analysis.pk,
+        )
+
+
+class SkipReasonTests(FileMakers, ReviewCase):
+    """A skipped item is named with its reason next to the items the action changed."""
+
+    def skipped(self, action, items, params=None):
+        response = self.act(action, items, params)
+        self.assertEqual(response.status_code, 200, response.content)
+        return {s["id"]: s["reason"] for s in response.json()["skipped"]}
+
+    def test_validate_skips_a_file_whose_cause_it_cannot_accept(self):
+        good = self.upload("IR3_f1r.0", base.OPUS)
+        unreadable = self.unreadable()
+        self.reviewed()
+        self.assertEqual(
+            self.skipped("validate", [good, unreadable]),
+            {str(unreadable.id): "not_validatable"},
+        )
+        self.assertEqual(self.item(good).decision, "ready")
+
+    def test_restore_proposal_skips_a_paired_file_and_a_raw_kept_alone(self):
+        raw, _csv = self.pair()
+        kept = self.unreadable("X8_f1r.mca", seed=2)
+        moved = self.upload("Zz_f1r.mca", ELIO)
+        self.reviewed()
+        self.act("raw_only", [kept])
+        self.act("assign", [moved], {"analysis_id": self.target("xrf9")})
+        self.assertEqual(
+            self.skipped("restore_proposal", [moved, raw, kept]),
+            {str(raw.id): "paired", str(kept.id): "raw_only_kept"},
+        )
+        self.assertIsNone(self.item(moved).chosen_analysis_id)
+
+    def test_restore_proposal_of_an_unreadable_raw_waits_for_a_choice_again(self):
+        item = self.unreadable()
+        self.reviewed()
+        self.act("assign", [item], {"analysis_id": self.target("xrf8")})
+        self.assertEqual(str(self.item(item).chosen_analysis_id), self.target("xrf8"))
+        self.assertEqual(self.act("restore_proposal", [item]).status_code, 200)
+        item = self.item(item)
+        self.assertIsNone(item.chosen_analysis_id)
+        self.assertEqual(str(item.proposed_analysis_id), self.target("xrf7"))
+        self.assertEqual((item.decision, item.cause), ("pending", "unreadable_raw"))
+
+    def test_restore_proposal_of_a_stored_file_keeps_its_analysis(self):
+        stored = self.stored()
+        self.reviewed()
+        self.act("apply_display", [stored], {"none": True})
+        self.assertEqual(self.item(stored).display_source, "none")
+        self.assertEqual(self.act("restore_proposal", [stored]).status_code, 200)
+        stored = self.item(stored)
+        self.assertEqual(stored.proposed_analysis_id, self.targets["xrf11"].pk)
+        self.assertEqual((stored.decision, stored.cause), ("ready", ""))
+        self.assertEqual(stored.display_config_id, self.config("xrf"))
+
+    def test_apply_display_skips_a_file_with_no_csv(self):
+        good = self.upload("X8_f1r.mca", ELIO)
+        unreadable = self.unreadable()
+        self.reviewed()
+        self.assertEqual(
+            self.skipped("apply_display", [good, unreadable], {"none": True}),
+            {str(unreadable.id): "no_csv"},
+        )
+        self.assertEqual(self.item(good).display_source, "none")
+
+    def test_apply_display_brings_a_file_set_aside_back_into_the_batch(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        self.act("set_aside", [item])
+        self.assertEqual(self.item(item).decision, "aside")
+        self.act("apply_display", [item], {"technique": True})
+        self.assertEqual(self.item(item).decision, "ready")
+
+    def test_add_anyway_skips_what_was_not_already_provided(self):
+        self.stored_file(self.targets["xrf9"], "old.MCA", elio_mca(counts(5)))
+        provided = self.upload("X9_f1r.mca", elio_mca(counts(9)))
+        plain = self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        self.assertEqual(
+            self.skipped("add_anyway", [provided, plain]),
+            {str(plain.id): "not_already_provided"},
+        )
+        self.assertEqual(self.item(provided).decision, "ready")
+
+    def test_add_anyway_on_a_raw_kept_alone_makes_it_ready_without_a_display_question(
+        self,
+    ):
+        self.stored_file(self.targets["xrf9"], "old.mzxml", MZXML_TWO_GRIDS)
+        item = self.upload("X9_f1r.mzxml", MZXML_TWO_GRIDS + b" ")
+        self.reviewed()
+        self.assertEqual(self.item(item).cause, "already_provided")
+        self.act("add_anyway", [item])
+        item = self.item(item)
+        self.assertEqual(
+            (item.outcome, item.decision, item.cause),
+            ("raw_only", "ready", "already_provided"),
+        )
+
+    def test_keep_replicas_skips_other_causes_and_a_name_alert_with_no_analysis(self):
+        first = self.upload("X10_f1r.mca", elio_mca(counts(1)))
+        second = self.upload("X10_f1r_bis.mca", elio_mca(counts(2)))
+        plain = self.upload("X7_f1r.mca", ELIO)
+        alert = self.upload("X7_f1r_blanc.mca", elio_mca(counts(8)))
+        self.reviewed()
+        self.assertEqual(self.item(alert).cause, "name_alert")
+        self.assertIsNone(self.item(alert).proposed_analysis_id)
+        self.assertEqual(
+            self.skipped("keep_replicas", [first, second, plain, alert]),
+            {str(plain.id): "not_replicas", str(alert.id): "no_analysis"},
+        )
+
+    def test_raw_only_skips_a_paired_file_and_a_stored_one(self):
+        raw, _csv = self.pair()
+        alone = self.unreadable("X8_f1r.mca", seed=2)
+        stored = self.stored()
+        self.reviewed()
+        self.assertEqual(
+            self.skipped("raw_only", [alone, raw, stored]),
+            {str(raw.id): "paired", str(stored.id): "nothing_to_write"},
+        )
+        self.assertEqual(self.item(alone).reason, "kept_raw")
+
+    def test_assign_skips_a_stored_file_whose_analysis_is_fixed(self):
+        stored = self.stored()
+        moved = self.upload("Zz_f1r.mca", ELIO)
+        self.reviewed()
+        self.assertEqual(
+            self.skipped(
+                "assign", [stored, moved], {"analysis_id": self.target("xrf8")}
+            ),
+            {str(stored.id): "fixed_analysis"},
+        )
+
+    def test_a_file_that_is_not_prepared_is_skipped_and_one_already_aside_is_unchanged(
+        self,
+    ):
+        aside = self.upload("X7_f1r.mca", ELIO)
+        failed = self.upload("X8_f1r.mca", elio_mca(counts(2)))
+        fresh = self.upload("X9_f1r.mca", elio_mca(counts(3)))
+        self.reviewed()
+        self.act("set_aside", [aside])
+        MeasurementItem.objects.filter(pk=failed.pk).update(state="failed")
+        self.assertEqual(
+            self.skipped("set_aside", [aside, failed, fresh]),
+            {str(aside.id): "unchanged", str(failed.id): "not_prepared"},
+        )
+        self.assertEqual(self.item(fresh).decision, "aside")
+
+
+class PairedFollowTests(FileMakers, ReviewCase):
+    def test_a_partner_that_is_no_longer_prepared_is_left_alone(self):
+        raw, csv = self.pair()
+        self.reviewed()
+        MeasurementItem.objects.filter(pk=csv.pk).update(state="failed")
+        before = self.item(csv).decision
+        self.assertEqual(self.act("set_aside", [raw]).status_code, 200)
+        self.assertEqual(self.item(raw).decision, "aside")
+        self.assertEqual(self.item(csv).decision, before)
+
+    def test_assigning_a_pair_to_an_analysis_without_technique_asks_for_a_display(self):
+        raw, csv = self.pair()
+        self.reviewed()
+        self.act("assign", [raw], {"analysis_id": self.target("blank")})
+        for item in (raw, csv):
+            item = self.item(item)
+            self.assertEqual(
+                (item.decision, item.cause), ("pending", "no_display"), item.source_name
+            )
+
+
+class ActionValidationTests(ReviewCase):
+    def error(self, response, status, code):
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (status, code)
+        )
+
+    def test_assign_needs_an_analysis_id(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        self.error(self.act("assign", [item], {}), 400, "bad_request")
+        self.assertEqual(MeasurementDecision.objects.count(), 0)
+
+    def test_apply_display_needs_exactly_one_choice_and_a_real_configuration(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        self.error(self.act("apply_display", [item], {}), 400, "bad_request")
+        self.error(
+            self.act("apply_display", [item], {"none": True, "technique": True}),
+            400,
+            "bad_request",
+        )
+        self.error(
+            self.act("apply_display", [item], {"config_id": "not-a-uuid"}),
+            400,
+            "bad_request",
+        )
+        self.assertEqual(MeasurementDecision.objects.count(), 0)
+
+    def test_params_must_be_an_object(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        response = self.client.post(
+            self.url("decisions"),
+            json.dumps(
+                {"action": "set_aside", "item_ids": [str(item.id)], "params": []}
+            ),
+            content_type="application/json",
+        )
+        self.error(response, 400, "bad_request")
+
+    def test_a_body_that_is_not_an_object_is_a_bad_request(self):
+        self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        for body in ("[1]", "not json"):
+            with self.subTest(body=body):
+                response = self.client.post(
+                    self.url("decisions"), body, content_type="application/json"
+                )
+                self.error(response, 400, "bad_request")
+
+    def test_validate_codes_refuses_an_empty_or_malformed_dictionary(self):
+        self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        self.error(self.act("validate_codes", [], {}), 400, "bad_request")
+        self.error(self.act("validate_codes", [], {"a b": "fors"}), 400, "bad_code")
+        self.assertEqual(MeasurementNameCode.objects.count(), 0)
+
+    def full_dictionary(self):
+        MeasurementNameCode.objects.bulk_create(
+            [
+                MeasurementNameCode(user=self.editor, code=f"k{n}", family="fors")
+                for n in range(decisions.MAX_CODES)
+            ]
+        )
+
+    def test_a_dictionary_at_its_cap_refuses_a_new_code_in_both_routes(self):
+        self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        self.full_dictionary()
+        self.error(
+            self.act("validate_codes", [], {"new": "fors"}), 409, "too_many_codes"
+        )
+        response = self.client.post(
+            reverse("api-measurement-codes"),
+            json.dumps({"code": "new", "family": "fors"}),
+            content_type="application/json",
+        )
+        self.error(response, 409, "too_many_codes")
+        self.assertEqual(MeasurementNameCode.objects.count(), decisions.MAX_CODES)
+
+    def test_a_code_already_in_a_full_dictionary_can_still_change_family(self):
+        self.full_dictionary()
+        response = self.client.post(
+            reverse("api-measurement-codes"),
+            json.dumps({"code": "K1", "family": "xrf"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(MeasurementNameCode.objects.get(code="k1").family, "xrf")
+
+    def test_deleting_a_code_needs_its_name(self):
+        response = self.client.delete(reverse("api-measurement-codes"))
+        self.error(response, 400, "bad_request")
+
+
+class ReadingEdgeTests(ReviewCase):
+    def test_a_page_that_is_not_a_number_is_a_bad_request(self):
+        response = self.client.get(self.url("items"), {"page": "two"})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "bad_request")
+
+    def test_the_picker_of_an_unknown_item_is_a_bodyless_404(self):
+        self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        response = self.client.get(self.url("analyses"), {"item": str(uuid.uuid4())})
+        self.assertEqual((response.status_code, response.content), (404, b""))
+
+    def test_the_preview_of_an_unknown_item_is_a_bodyless_404(self):
+        response = self.client.get(
+            reverse("api-measurement-preview", args=[self.run.id, uuid.uuid4()])
+        )
+        self.assertEqual((response.status_code, response.content), (404, b""))
 
 
 class ReviewStateTests(ReviewCase):

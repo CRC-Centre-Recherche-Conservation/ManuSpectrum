@@ -6,7 +6,7 @@ from unittest import mock
 from django.contrib.auth.models import Group, User
 from django.utils import timezone
 
-from arches.app.models.models import EditLog, File, TileModel
+from arches.app.models.models import EditLog, File, ResourceInstance, TileModel
 
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID, DATA_FILE_NODEGROUP_ID
 from manuspectrum.measurement_files import intake, staging, undo
@@ -549,6 +549,133 @@ class RaceTests(UndoCase):
         item.refresh_from_db()
         item.delete()
         self.assertEqual(writer.write_analysis(self.run, self.target.pk, [item]), [])
+
+
+class UndoEdgeTests(UndoCase):
+    def test_an_unreadable_catalogue_snapshot_leaves_the_labels_empty_and_the_undo_goes_on(
+        self,
+    ):
+        item = self.make_item(self.target)
+        self.written()
+        with mock.patch.object(
+            undo.prepare, "load_snapshot", side_effect=RuntimeError("catalogue")
+        ):
+            with self.assertLogs(undo.logger, "ERROR"):
+                self.undo()
+        item = self.fresh(item)
+        self.assertEqual(item.state, "removed")
+        self.assertEqual(item.written["undone"]["label"], "")
+        self.assertEqual(self.tiles(self.target), [])
+
+    def test_a_parent_edited_since_stays_when_its_files_go(self):
+        self.make_item(self.target)
+        self.written()
+        parent = self.tiles(self.target, self.parent_group.pk)[0]
+        TileModel.objects.filter(pk=parent.pk).update(
+            data={str(self.parent_group.pk): "edited"}
+        )
+        self.undo()
+        self.assertEqual(self.tiles(self.target), [])
+        self.assertEqual(self.tiles(self.target, self.parent_group.pk), [parent])
+
+    def test_the_lab_csv_of_a_pair_is_not_undone_on_its_own(self):
+        raw = self.make_item(
+            self.target, "A.mca", outcome="unreadable", csv=None, lone=True
+        )
+        lab = self.make_item(
+            self.target, "A.csv", outcome="csv", lone=True, raw=b"x,y\n1,2\n"
+        )
+        MeasurementItem.objects.filter(pk=raw.pk).update(paired_item=lab)
+        MeasurementItem.objects.filter(pk=lab.pk).update(paired_item=raw)
+        self.written()
+        self.assertEqual(
+            undo.undo_analysis(self.run, self.target.pk, [self.fresh(lab)]), []
+        )
+        self.assertEqual(self.fresh(lab).state, "written")
+        self.assertEqual(len(self.tiles(self.target)), 2)
+
+    def test_an_analysis_deleted_since_leaves_its_items_already_gone(self):
+        item = self.make_item(self.target)
+        self.written()
+        ResourceInstance.objects.filter(pk=self.target.pk).delete()
+        self.undo()
+        self.assertEqual(self.fresh(item).state, "removed")
+        self.assertEqual(self.run.state, "undone")
+        report = undo.report(self.run)
+        self.assertEqual((report["removed"], report["already_gone"]), (0, 1))
+
+    def test_an_item_that_lost_its_analysis_is_found_through_its_tile(self):
+        item = self.make_item(self.target)
+        self.written()
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            proposed_analysis_id=None, chosen_analysis_id=None
+        )
+        self.undo()
+        self.assertEqual(self.fresh(item).state, "removed")
+        self.assertEqual(self.tiles(self.target), [])
+
+    def test_an_item_with_no_analysis_and_no_tile_fails_its_undo(self):
+        item = self.make_item(self.target)
+        self.written()
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            proposed_analysis_id=None, chosen_analysis_id=None
+        )
+        TileModel.objects.filter(
+            resourceinstance=self.target, nodegroup_id=DATA_FILE_NODEGROUP_ID
+        ).delete()
+        with self.assertLogs(undo.logger, "ERROR"):
+            self.undo()
+        item = self.fresh(item)
+        self.assertEqual((item.state, item.error), ("failed", undo.UNDO_FAILED))
+        self.assertEqual(self.run.state, "undoing")
+
+
+class PartnerSettlingTests(UndoCase):
+    def partner(self, root_id):
+        return MeasurementItem.objects.create(
+            run=self.run,
+            origin="upload",
+            source_name="partner.csv",
+            sha256=uuid.uuid4().hex + uuid.uuid4().hex,
+            size=1,
+            state="written",
+            written={"with": str(root_id)},
+        )
+
+    def root(self, state, **extra):
+        return MeasurementItem.objects.create(
+            run=self.run,
+            origin="upload",
+            source_name="root.mca",
+            sha256=uuid.uuid4().hex + uuid.uuid4().hex,
+            size=1,
+            state=state,
+            **extra,
+        )
+
+    def undoing(self):
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="undoing")
+        self.run.refresh_from_db()
+        self.undo()
+
+    def test_a_partner_whose_root_is_gone_is_removed(self):
+        partner = self.partner(uuid.uuid4())
+        self.undoing()
+        self.assertEqual(self.fresh(partner).state, "removed")
+        self.assertEqual(self.run.state, "undone")
+
+    def test_a_partner_follows_the_state_its_root_ended_in(self):
+        root = self.root("kept")
+        partner = self.partner(root.pk)
+        self.undoing()
+        self.assertEqual(self.fresh(partner).state, "kept")
+
+    def test_a_partner_waits_while_its_root_failed_and_the_run_stays_undoing(self):
+        root = self.root("failed", error=undo.UNDO_FAILED)
+        partner = self.partner(root.pk)
+        self.undoing()
+        self.assertEqual(self.fresh(partner).state, "written")
+        self.assertEqual(self.run.state, "undoing")
 
 
 class FinishRaceTests(UndoCase):

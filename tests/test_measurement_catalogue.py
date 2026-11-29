@@ -2,11 +2,12 @@ import hashlib
 import uuid
 
 from django.contrib.auth.models import Group, User
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from arches.app.models.models import Node, NodeGroup, ResourceInstance, TileModel
+from arches.app.models.models import File, Node, NodeGroup, ResourceInstance, TileModel
 from arches.app.utils.permission_backend import assign_perm
 
 from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
@@ -245,6 +246,73 @@ class DocumentAnalysesTests(CatalogueCase):
         self.assertLessEqual(len(large) - len(small), 6 * 6, (len(small), len(large)))
 
 
+class UnresolvedRoleTests(CatalogueCase):
+    """A model that lacks a role node answers as if the role held no link."""
+
+    def unresolve(self, slug, alias):
+        Node.objects.filter(pk=self.nodes[(slug, alias)].pk).update(
+            alias=f"{alias}_gone"
+        )
+        cache.clear()
+
+    def test_document_components_without_the_part_of_role_are_none(self):
+        self.assertEqual(
+            sorted(catalogue.document_components(self.document.pk)),
+            sorted([str(self.comp1.pk), str(self.comp2.pk)]),
+        )
+        self.unresolve("component", "item_visual_is_part_of_document")
+        self.assertEqual(catalogue.document_components(self.document.pk), [])
+
+    def test_observes_document_reads_the_components_itself_when_not_given_them(self):
+        self.assertTrue(catalogue.observes_document(self.a_link.pk, self.document.pk))
+        self.assertTrue(
+            catalogue.observes_document(
+                self.a_link.pk, self.document.pk, self.p1.pk, [str(self.comp1.pk)]
+            )
+        )
+        self.assertFalse(
+            catalogue.observes_document(self.a_link.pk, self.document.pk, self.p2.pk)
+        )
+
+    def test_an_analysis_that_observes_nothing_of_the_document_does_not_observe_it(
+        self,
+    ):
+        stranger = self.new_resource("analysis", "Observes nothing")
+        self.assertFalse(catalogue.observes_document(stranger.pk, self.document.pk))
+
+    def test_observes_document_fails_closed_without_the_observed_role(self):
+        self.unresolve("analysis", "component_observed")
+        self.assertFalse(catalogue.observes_document(self.a_raw.pk, self.document.pk))
+
+    def test_observes_document_fails_closed_without_the_project_role(self):
+        self.assertTrue(
+            catalogue.observes_document(self.a_raw.pk, self.document.pk, self.p1.pk)
+        )
+        self.unresolve("analysis", "analysis_by_project")
+        self.assertFalse(
+            catalogue.observes_document(self.a_raw.pk, self.document.pk, self.p1.pk)
+        )
+
+    def test_the_status_lists_no_other_project_without_the_studied_role(self):
+        self.unresolve("project", "studied_object")
+        status = catalogue.document_status(self.document.pk, self.editor)
+        self.assertEqual(status["other_projects"], [])
+        self.assertEqual(status["analyses"], 4)
+
+
+class FileEdgeTests(CatalogueCase):
+    def test_a_stored_file_whose_bytes_are_gone_has_no_hash(self):
+        file_id = self.cards()["C raw"].files[0].file_id
+        row = File.objects.get(pk=file_id)
+        row.path.storage.delete(row.path.name)
+        self.assertIsNone(catalogue.stored_sha256(file_id))
+
+    def test_a_name_in_a_language_other_than_english_is_still_shown(self):
+        self.assertEqual(catalogue._plain({"fr": ["Seul"], "de": ["Allein"]}), "Seul")
+        self.assertEqual(catalogue._plain({"en": [], "fr": []}), "")
+        self.assertEqual(catalogue._plain({"en": ["One"], "fr": ["Un"]}), "One")
+
+
 class DocumentStatusTests(CatalogueCase):
     def test_counts(self):
         status = catalogue.document_status(self.document.pk, self.editor)
@@ -273,6 +341,22 @@ class DocumentStatusTests(CatalogueCase):
             [p["name"] for p in status["other_projects"]],
             ["Project one", "Project two"],
         )
+
+    def test_an_analysis_with_only_a_csv_counts_as_csv_only(self):
+        analysis = self.new_resource("analysis", "F csv only")
+        self.tile(analysis, "component_observed", self.refs(self.comp2))
+        self.stored_file(analysis, "only.csv", b"x,y\n")
+        status = catalogue.document_status(self.document.pk, self.editor)
+        self.assertEqual(status["csv_only"], 1)
+        self.assertEqual(status["analyses"], 5)
+
+    def test_an_unreadable_other_project_is_not_listed(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, self.p2)
+        status = catalogue.document_status(
+            self.document.pk, self.editor, project_id=self.p1.pk
+        )
+        self.assertEqual(status["other_projects"], [])
 
     def test_single_studying_project_lists_nothing(self):
         TileModel.objects.filter(resourceinstance=self.p2).exclude(

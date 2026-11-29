@@ -64,6 +64,13 @@ class BoundedNameTests(SimpleTestCase):
         self.assertLessEqual(len(bounded.encode("utf-8")), staging.STAGED_NAME_BYTES)
 
 
+class LongExtensionTests(SimpleTestCase):
+    def test_an_extension_over_twenty_bytes_is_cut_with_the_stem(self):
+        name = "stem" * 45 + "." + "e" * 30
+        bounded = staging.bounded_name(name)
+        self.assertEqual(bounded, name[: staging.STAGED_NAME_BYTES])
+
+
 class StagingDirTests(SimpleTestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -122,6 +129,22 @@ class StagingDirTests(SimpleTestCase):
         outside.write_bytes(b"s")
         with self.assertRaises(ValueError):
             staging.read(self.run_id, "../../secret")
+
+    def test_read_refuses_a_link_that_leaves_the_directory(self):
+        outside = Path(self._tmp.name) / "secret"
+        outside.write_bytes(b"s")
+        (staging.run_dir(self.run_id) / "link").symlink_to(outside)
+        with self.assertRaises(ValueError):
+            staging.read(self.run_id, "link")
+
+    def test_a_failed_write_leaves_no_temporary_file_and_raises(self):
+        name = f"{self.item_id}-csv"
+        (staging.run_dir(self.run_id) / name).mkdir()
+        with self.assertRaises(OSError):
+            staging.store(self.run_id, self.item_id, b"x", "csv")
+        self.assertEqual(
+            [p.name for p in staging.run_dir(self.run_id).iterdir()], [name]
+        )
 
     def test_remove_run(self):
         staging.store(self.run_id, self.item_id, b"abc", "raw")

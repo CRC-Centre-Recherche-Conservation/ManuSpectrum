@@ -22,6 +22,10 @@ from manuspectrum.models import MeasurementItem, MeasurementNameCode, Measuremen
 from manuspectrum.tasks import measurement_prepare_task
 from tests import test_measurement_catalogue as base
 from tests.measurement_fixtures import FIXTURES, elio_mca
+from tests.test_measurement_mzxml import (
+    document as mzxml_document,
+    peaks as mzxml_peaks,
+)
 
 CONTRACT = FIXTURES / "contract"
 
@@ -38,6 +42,9 @@ ELIO = elio_mca(counts())
 ELIO_NO_CAL = elio_mca(counts(3), calibration=((0, "0"), (0, "0")))
 OPUS = (FIXTURES / "indores_albi" / "IR1_parchment.0").read_bytes()
 WDF = b"WDF1" + bytes(64)
+MZXML_TWO_GRIDS = mzxml_document(
+    mzxml_peaks([100.5, 101.25], [1.0, 2.5]), mzxml_peaks([100.5, 102.0], [1.0, 2.5])
+)
 
 
 class PrepareCase(base.CatalogueCase):
@@ -269,6 +276,64 @@ class ConversionTests(PrepareCase):
     def test_the_shelfmark_is_the_identifier_typed_as_one(self):
         self.assertEqual(
             prepare.document_shelfmark(self.document.pk, self.editor, "en"), "AB 12"
+        )
+
+
+class RawOnlyTests(PrepareCase):
+    def test_a_file_the_reader_gives_no_series_for_is_kept_raw_only(self):
+        item = self.upload("X7_f1r.mzxml", MZXML_TWO_GRIDS)
+        self.prepare_all()
+        item = self.item(item)
+        self.assertEqual((item.outcome, item.reason), ("raw_only", "no_series"))
+        self.assertIn("grids_differ", item.warnings)
+        self.assertEqual(str(item.proposed_analysis_id), self.target("xrf7"))
+        self.assertEqual(item.display_source, "none")
+
+    def test_a_stored_raw_without_series_has_nothing_to_write_and_is_set_aside(self):
+        analysis = self.targets["xrf11"]
+        file_id = self.stored_file(analysis, "stored.mzxml", MZXML_TWO_GRIDS)
+        item = MeasurementItem.objects.create(
+            run=self.run,
+            origin="stored",
+            source_name="stored.mzxml",
+            sha256="a" * 64,
+            size=len(MZXML_TWO_GRIDS),
+            source_file_id=file_id,
+            source_analysis_id=analysis.pk,
+        )
+        self.prepare_all()
+        item = self.item(item)
+        self.assertEqual((item.outcome, item.reason), ("raw_only", "no_series"))
+        self.assertEqual(item.decision, "aside")
+
+
+class FinishRunTests(PrepareCase):
+    def test_finishing_reads_the_catalogue_itself_and_opens_the_review(self):
+        prepare.finish_run(self.run)
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "review")
+
+    def test_finishing_leaves_a_run_that_is_not_preparing_alone(self):
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="writing")
+        prepare.finish_run(self.run)
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "writing")
+
+    def test_finishing_waits_while_an_item_is_still_queued(self):
+        self.upload("X7_f1r.mca", ELIO)
+        prepare.finish_run(self.run)
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "preparing")
+
+
+class ShelfmarkTests(PrepareCase):
+    def test_a_model_without_the_identifier_role_has_no_shelfmark(self):
+        base.Node.objects.filter(
+            pk=self.nodes[("document", "value_of_identifier")].pk
+        ).update(alias="value_of_identifier_gone")
+        cache.clear()
+        self.assertEqual(
+            prepare.document_shelfmark(self.document.pk, self.editor, "en"), ""
         )
 
 

@@ -1071,6 +1071,110 @@ class StagedBytesTests(WriterCase):
         self.assertTrue(list(staging.run_dir(self.run.id).glob(f"{item.id}-*")))
 
 
+class EdgeTests(WriterCase):
+    def test_a_stored_raw_whose_csv_is_over_the_viewer_limit_is_refused(self):
+        raw_id = self.stored_file(self.target, "old.mca", b"stored raw")
+        item = self.make_item(
+            self.target,
+            "old.mca",
+            raw=b"stored raw",
+            origin="stored",
+            source_file_id=raw_id,
+        )
+        before = TileModel.objects.count()
+        with override_settings(SPECTRUM_PREVIEW_MAX_BYTES=5):
+            self.write()
+        item = self.fresh(item)
+        self.assertEqual((item.state, item.error), ("failed", "too_large"))
+        self.assertEqual(TileModel.objects.count(), before)
+
+    def test_an_item_that_is_neither_a_csv_nor_a_raw_to_keep_has_nothing_to_write(self):
+        item = self.make_item(
+            self.target, outcome="unreadable", reason="bad", display=("none", None)
+        )
+        before = TileModel.objects.count()
+        self.write()
+        item = self.fresh(item)
+        self.assertEqual((item.state, item.error), ("failed", "nothing_to_write"))
+        self.assertEqual(TileModel.objects.count(), before)
+
+    def test_a_pair_whose_partner_is_no_longer_open_fails_as_a_whole(self):
+        raw = self.make_item(
+            self.target,
+            "odd.mca",
+            outcome="unreadable",
+            reason="bad",
+            display=("none", None),
+        )
+        lab = self.make_item(self.target, "odd.csv", raw=b"x,y\n5,6\n", lone=True)
+        MeasurementItem.objects.filter(pk=raw.pk).update(paired_item=lab)
+        MeasurementItem.objects.filter(pk=lab.pk).update(
+            paired_item=raw, state="failed", error="write_failed"
+        )
+        before = TileModel.objects.count()
+        self.write()
+        raw = self.fresh(raw)
+        self.assertEqual((raw.state, raw.error), ("failed", "pair_incomplete"))
+        self.assertEqual(self.fresh(lab).error, "pair_incomplete")
+        self.assertEqual(TileModel.objects.count(), before)
+
+    def test_an_analysis_whose_file_group_has_no_parent_gets_its_tiles_without_one(
+        self,
+    ):
+        NodeGroup.objects.filter(pk=DATA_FILE_NODEGROUP_ID).update(parentnodegroup=None)
+        item = self.make_item(self.target)
+        self.write()
+        self.assertEqual(self.fresh(item).state, "written")
+        tiles = self.tiles(self.target)
+        self.assertEqual(len(tiles), 2)
+        self.assertEqual({t.parenttile_id for t in tiles}, {None})
+        self.assertEqual(self.tiles(self.target, self.parent_group.pk), [])
+
+    def test_a_soft_time_limit_inside_an_item_is_not_taken_for_a_failure(self):
+        item = self.make_item(self.target)
+        with mock.patch.object(
+            writer, "_write_item", side_effect=SoftTimeLimitExceeded()
+        ):
+            with self.assertRaises(SoftTimeLimitExceeded):
+                writer.write_run(self.run)
+        self.assertNotEqual(self.fresh(item).state, "failed")
+        self.assertEqual(self.tiles(self.target), [])
+
+    def test_an_analysis_that_raises_fails_its_items_and_the_chunk_goes_on(self):
+        bad = self.make_item(self.target, "bad.mca")
+        other = self.new_analysis("Other")
+        good = self.make_item(other, "good.mca")
+        real = writer.write_analysis
+
+        def write_analysis(run, analysis_id, members):
+            if str(analysis_id) == str(self.target.pk):
+                raise RuntimeError("injected")
+            return real(run, analysis_id, members)
+
+        with mock.patch.object(writer, "write_analysis", write_analysis):
+            with self.assertLogs(writer.logger, "ERROR"):
+                self.write()
+        bad = self.fresh(bad)
+        self.assertEqual((bad.state, bad.error), ("failed", "write_failed"))
+        self.assertEqual(self.fresh(good).state, "written")
+        self.assertEqual(self.run.state, "written")
+
+    def test_a_failure_to_count_the_files_never_reaches_the_write(self):
+        item = self.make_item(self.target)
+        with mock.patch.object(
+            writer.metrics, "measurement_file", side_effect=RuntimeError("metrics")
+        ):
+            with self.assertLogs(writer.logger, "WARNING"):
+                self.write()
+        self.assertEqual(self.fresh(item).state, "written")
+
+    def test_a_failure_to_index_is_logged_and_does_not_raise(self):
+        with mock.patch("arches.app.models.resource.Resource.objects") as resources:
+            resources.get.return_value.index.side_effect = RuntimeError("elastic")
+            with self.assertLogs(writer.logger, "ERROR"):
+                writer._index_resource(str(self.target.pk))
+
+
 class WriteRouteTests(WriterCase):
     def post(self, action, user=None, run=None):
         client = self.client
