@@ -159,6 +159,24 @@ class ActionTests(ReviewCase):
         self.assertEqual(self.changed_fields(before, item), {"decision"})
         self.assertEqual(self.item(item).decision, "aside")
 
+    def test_a_decision_keeps_the_run_from_the_purge(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from manuspectrum.measurement_files import purge
+        from manuspectrum.models import MeasurementRun
+
+        item = self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        old = timezone.now() - timedelta(days=31)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            updated_at=old, heartbeat_at=old
+        )
+        self.act("set_aside", [item])
+        purge.purge()
+        self.assertTrue(MeasurementRun.objects.filter(pk=self.run.pk).exists())
+
     def test_restore_proposal_reopens_a_file_set_aside(self):
         item = self.upload("X7_f1r.mca", ELIO)
         self.reviewed()

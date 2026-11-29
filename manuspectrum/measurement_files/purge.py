@@ -29,6 +29,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from arches.app.models.models import File
@@ -71,7 +72,13 @@ def _old_runs(cutoff):
 
 
 def _holds_written(run):
-    return run.items.filter(state="written").exists()
+    """Whether *run* keeps what an undo needs: written items, or an undo that failed."""
+    return (
+        run.state == "undoing"
+        or run.items.filter(
+            Q(state="written") | Q(state="failed", error="undo_failed")
+        ).exists()
+    )
 
 
 def _in_use(run, cutoff):

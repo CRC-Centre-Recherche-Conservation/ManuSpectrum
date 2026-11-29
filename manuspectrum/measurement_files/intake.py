@@ -138,6 +138,7 @@ def _insert(run, item):
             or used + item.size > settings.MEASUREMENT_MAX_RUN_BYTES
         ):
             return "run_full"
+        MeasurementRun.objects.filter(pk=locked.pk).update(updated_at=timezone.now())
         try:
             with transaction.atomic():
                 item.save(force_insert=True)
@@ -424,11 +425,22 @@ def work_remains(run):
     )
 
 
+def _awaits_end_step(run):
+    """Whether the run has nothing left for a worker but has not taken its end step.
+
+    An ``undoing`` run holding failed undos waits for a retry, not for a worker.
+    """
+    if run.state == "undoing":
+        return not run.items.filter(state="failed", error="undo_failed").exists()
+    return True
+
+
 def resume_if_stalled(run):
     """Re-send the task of a ``preparing``, ``writing`` or ``undoing`` run whose worker is gone.
 
     The run is stalled when items wait for a worker (free for its phase, or
-    ``claimed``) and its heartbeat (``heartbeat_at``, set when a task is sent
+    ``claimed``) or its end step is still to run (nothing left, run still in
+    its phase; the end steps are idempotent), and its heartbeat (``heartbeat_at``, set when a task is sent
     and at the start and end of every chunk; ``updated_at`` for a run that
     never had one) is older than ``STALL``. At most one re-send per
     ``RESUME_THROTTLE`` seconds, whoever polls. Returns whether the task was
@@ -440,7 +452,7 @@ def resume_if_stalled(run):
     alive = run.heartbeat_at or run.updated_at
     if alive and alive >= timezone.now() - STALL:
         return False
-    if not work_remains(run):
+    if not work_remains(run) and not _awaits_end_step(run):
         return False
     if not cache.add(f"ms-measurement-resume-{run.id}", 1, RESUME_THROTTLE):
         return False

@@ -251,7 +251,7 @@ class LoopTests(StoredRawFilesTests):
     def test_a_step_that_keeps_failing_without_moving_an_item_is_stopped(self):
         patcher, calls = self.broken(prepare, "prepare_run")
         err = io.StringIO()
-        with patcher:
+        with patcher, self.assertRaises(CommandError):
             call_command(
                 "convert_raw_files",
                 "--document",
@@ -264,6 +264,23 @@ class LoopTests(StoredRawFilesTests):
             )
         self.assertEqual(len(calls), 2)
         self.assertIn("stopped, no progress", err.getvalue())
+
+    def test_a_stopped_preparation_ends_the_command_with_an_error(self):
+        patcher, _calls = self.broken(prepare, "prepare_run")
+        with patcher:
+            with self.assertRaises(CommandError):
+                call_command(
+                    "convert_raw_files",
+                    "--document",
+                    str(self.documents["open"].pk),
+                    "--user",
+                    "explorer_editor",
+                    "--apply",
+                    stdout=io.StringIO(),
+                    stderr=io.StringIO(),
+                )
+        run = MeasurementRun.objects.latest("created_at")
+        self.assertEqual(run.state, "preparing")
 
     def test_a_step_that_fails_once_then_moves_on_is_called_again(self):
         real = prepare.prepare_run

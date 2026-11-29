@@ -231,7 +231,10 @@ class Command(BaseCommand):
         intake.transition(run.pk, "collecting", "preparing")
         for rejection in rejected:
             self.stdout.write(f"aside\t{rejection.name}\t{rejection.reason}")
-        self._loop(prepare.prepare_run, run)
+        if not self._loop(prepare.prepare_run, run):
+            raise CommandError(
+                f"Preparation stopped with no progress; run {run.id} left in preparing."
+            )
         aside = run.items.filter(state="prepared").exclude(decision="ready")
         aside = aside | run.items.filter(state="prepared", decision="ready").exclude(
             cause=""
@@ -249,17 +252,20 @@ class Command(BaseCommand):
         return item.cause or item.reason or item.outcome or "pending"
 
     def _loop(self, step, run):
-        """Call *step* until it reports nothing left; stop at a second failure with no item moved since the first."""
+        """Call *step* until it reports nothing left; stop at a second failure with no item moved since the first.
+
+        Returns whether the step finished.
+        """
         failed_at = None
         while True:
             try:
                 if not step(run):
-                    return
+                    return True
                 failed_at = None
             except Exception as exc:
                 self.stderr.write(f"{step.__name__}: {exc.__class__.__name__}")
                 states = sorted(run.items.values_list("pk", "state"))
                 if states == failed_at:
                     self.stderr.write(f"{step.__name__}: stopped, no progress")
-                    return
+                    return False
                 failed_at = states

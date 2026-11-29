@@ -81,6 +81,8 @@ def _is_root(item):
 def _labels(run):
     try:
         return {c.id: c.name for c in prepare.load_snapshot(run)[0]}
+    except SoftTimeLimitExceeded:
+        raise
     except Exception:
         logger.exception("measurement undo: catalogue snapshot unreadable")
         return {}
@@ -250,13 +252,18 @@ def failed_items(run):
 def _finish(run):
     """End the undo: ``undone`` only when no item failed; the run stays ``undoing`` otherwise.
 
-    Returns whether the run is ``undone``.
+    Decided under the run's row lock, where a retry (``POST undo``) cannot
+    slip in between the checks. Returns whether the run is ``undone``.
     """
     _settle_partners(run)
-    if failed_items(run).exists():
-        return False
+    with transaction.atomic():
+        MeasurementRun.objects.select_for_update().get(pk=run.pk)
+        if failed_items(run).exists() or roots_left(run):
+            return False
+        moved = intake.transition(
+            run.pk, "undoing", "undone", finished_at=timezone.now()
+        )
     staging.remove_run(run.id)
-    moved = intake.transition(run.pk, "undoing", "undone", finished_at=timezone.now())
     if moved:
         metrics.measurement_run("undone")
     run.refresh_from_db()

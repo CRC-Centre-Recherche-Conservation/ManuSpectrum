@@ -515,6 +515,20 @@ class TaskTests(PrepareCase):
                     measurement_prepare_task(str(self.run.id))
         self.assertEqual(self.sent(app), [])
 
+    def test_a_poison_last_item_ends_the_run_in_review(self):
+        self.upload("a.mca", ELIO)
+        with mock.patch.object(intake, "current_app"):
+            with mock.patch.object(
+                prepare, "prepare_item", side_effect=RuntimeError("boom")
+            ):
+                with self.assertRaises(RuntimeError):
+                    measurement_prepare_task(str(self.run.id))
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "review")
+        self.assertEqual(
+            list(self.run.items.values_list("state", "error")), [("failed", "prepare")]
+        )
+
     def test_the_tasks_are_redelivered_after_a_lost_worker(self):
         from manuspectrum import tasks
 
@@ -582,10 +596,24 @@ class ResumeTests(PrepareCase):
         sent.append(intake.resume_if_stalled(self.run))
         self.assertEqual(sent, [True, False, False])
 
-    def test_a_run_with_nothing_left_or_in_another_state_is_left_alone(self):
+    def test_a_silent_run_with_nothing_left_resends_its_end_step(self):
         self.heartbeat(30)
         MeasurementItem.objects.filter(pk=self.item_.pk).update(state="prepared")
+        self.assertTrue(intake.resume_if_stalled(self.run))
+        self.app.send_task.assert_called_once_with(
+            "manuspectrum.measurement_prepare", args=[str(self.run.id)]
+        )
+
+    def test_an_undoing_run_waiting_for_a_retry_is_left_alone(self):
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="undoing")
+        MeasurementItem.objects.filter(pk=self.item_.pk).update(
+            state="failed", error="undo_failed"
+        )
+        self.heartbeat(30)
         self.assertFalse(intake.resume_if_stalled(self.run))
+
+    def test_a_run_in_another_state_is_left_alone(self):
+        self.heartbeat(30)
         MeasurementRun.objects.filter(pk=self.run.pk).update(state="review")
         self.run.refresh_from_db()
         MeasurementItem.objects.filter(pk=self.item_.pk).update(state="queued")

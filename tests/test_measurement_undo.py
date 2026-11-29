@@ -549,3 +549,36 @@ class RaceTests(UndoCase):
         item.refresh_from_db()
         item.delete()
         self.assertEqual(writer.write_analysis(self.run, self.target.pk, [item]), [])
+
+
+class FinishRaceTests(UndoCase):
+    def test_a_retry_landing_before_the_finish_keeps_the_run_undoing(self):
+        item = self.make_item(self.target)
+        self.written()
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            state="failed", error=undo.UNDO_FAILED
+        )
+        real = undo.failed_items
+
+        def retried_after_the_first_look(run):
+            found = real(run)
+            if not getattr(retried_after_the_first_look, "done", False):
+                retried_after_the_first_look.done = True
+                MeasurementItem.objects.filter(pk=item.pk).update(
+                    state="written", error=""
+                )
+            return found
+
+        with mock.patch.object(undo, "failed_items", retried_after_the_first_look):
+            self.assertFalse(undo._finish(self.run))
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "undoing")
+
+    def test_a_soft_time_limit_reading_the_labels_propagates(self):
+        from celery.exceptions import SoftTimeLimitExceeded
+
+        with mock.patch.object(
+            undo.prepare, "load_snapshot", side_effect=SoftTimeLimitExceeded()
+        ):
+            with self.assertRaises(SoftTimeLimitExceeded):
+                undo._labels(self.run)

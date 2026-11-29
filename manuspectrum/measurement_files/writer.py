@@ -135,6 +135,8 @@ def _index_resource(resource_id):
 
     try:
         Resource.objects.get(pk=resource_id).index()
+    except SoftTimeLimitExceeded:
+        raise
     except Exception:
         logger.exception("measurement write: indexing failed")
 
@@ -553,6 +555,8 @@ def _count(results):
         }
         for result in results:
             metrics.measurement_file(formats.get(result.item_id, ""), result.state)
+    except SoftTimeLimitExceeded:
+        raise
     except Exception:
         logger.warning("measurement write: files not counted", exc_info=True)
 

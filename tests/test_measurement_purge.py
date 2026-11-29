@@ -22,7 +22,7 @@ from prometheus_client import REGISTRY
 
 from arches.app.models.models import File
 
-from manuspectrum.measurement_files import purge, staging, writer
+from manuspectrum.measurement_files import purge, staging, undo, writer
 from manuspectrum.measurement_files.purge import LOCK_KEY
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
@@ -419,3 +419,34 @@ class VocabularyTests(TestCase):
             (RUNS, {"outcome": "purged"}),
         ):
             self.assertIsNotNone(REGISTRY.get_sample_value(name, labels), labels)
+
+
+class FailedUndoTests(UndoCase):
+    def test_a_run_whose_undo_failed_keeps_its_rows_and_its_tiles_stay_removable(self):
+        item = self.make_item(self.target)
+        self.written()
+        with mock.patch.object(undo, "attribute", side_effect=RuntimeError("boom")):
+            self.undo()
+        old = timezone.now() - timedelta(days=40)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            updated_at=old, heartbeat_at=old
+        )
+        report = purge.purge()
+        self.assertEqual(report.runs_deleted, [])
+        self.assertTrue(MeasurementRun.objects.filter(pk=self.run.pk).exists())
+        self.assertEqual(
+            (self.fresh(item).state, self.fresh(item).error), ("failed", "undo_failed")
+        )
+        MeasurementItem.objects.filter(pk=item.pk).update(state="written", error="")
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertEqual(len(self.tiles(self.target)), 0)
+
+    def test_an_undoing_run_keeps_its_rows(self):
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            state="undoing",
+            updated_at=timezone.now() - timedelta(days=40),
+            heartbeat_at=timezone.now() - timedelta(days=40),
+        )
+        report = purge.purge()
+        self.assertEqual(report.runs_deleted, [])

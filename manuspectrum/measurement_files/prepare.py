@@ -435,7 +435,8 @@ def prepare_run(run, *, chunk=None):
     """Prepare one chunk of *run* synchronously; returns whether items remain.
 
     ``False`` when the run is not ``preparing``, or once nothing is left and
-    the run has moved to ``review``. A raising item becomes ``failed``, the
+    the run has moved to ``review`` (also when the item that raised was the
+    last one). A raising item becomes ``failed``, the
     unreached items of the chunk go back to ``queued`` with their attempt
     refunded, and the exception is raised again (a soft time limit releases
     the item that was running too, its attempt counted). The run's heartbeat
@@ -472,6 +473,8 @@ def _prepare_chunk(run, chunk):
                 state="failed", error="prepare", touched_at=timezone.now()
             )
             _release(items[index + 1 :])
+            if not _remaining(run):
+                finish_run(run, cards)
             raise
     if _remaining(run):
         return True

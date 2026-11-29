@@ -170,6 +170,19 @@ class RunCreationTests(IntakeCase):
         self.assertEqual(full["document_status"]["analyses"], 4)
 
 
+class UploadActivityTests(IntakeCase):
+    def test_an_upload_refreshes_the_run_activity(self):
+        from datetime import timedelta
+
+        run = self.make_run()
+        old = timezone.now() - timedelta(days=31)
+        MeasurementRun.objects.filter(pk=run.pk).update(updated_at=old)
+        response = self.upload(run, [SimpleUploadedFile("a.mca", b"alpha")])
+        self.assertEqual(response.status_code, 200, response.content)
+        run.refresh_from_db()
+        self.assertGreater(run.updated_at, old + timedelta(days=30))
+
+
 class RunViewTests(IntakeCase):
     def item(self, run, name, **extra):
         return MeasurementItem.objects.create(

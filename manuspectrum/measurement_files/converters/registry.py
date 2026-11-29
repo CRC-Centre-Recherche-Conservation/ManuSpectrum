@@ -11,6 +11,8 @@ names and extensions are never read.
 
 import logging
 
+from celery.exceptions import SoftTimeLimitExceeded
+
 from . import asd, bruker_spx, delimited, elio_mca, galactic_spc, mzxml, opus
 from .base import Reading, UnreadableFile, UnsupportedFormat, check_series
 
@@ -62,6 +64,8 @@ def convert(data: bytes) -> Reading:
         error.format = error.format or name
         raise
     except UnsupportedFormat:
+        raise
+    except SoftTimeLimitExceeded:
         raise
     except Exception as error:
         logger.warning("%s reader failed: %s", name, type(error).__name__)

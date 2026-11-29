@@ -408,6 +408,7 @@ def _lock(run_id):
     run = MeasurementRun.objects.select_for_update().get(pk=run_id)
     if run.state != "review":
         raise ActionError("run_not_in_review", 409)
+    MeasurementRun.objects.filter(pk=run.pk).update(updated_at=timezone.now())
     return run
 
 

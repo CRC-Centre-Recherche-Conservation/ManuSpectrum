@@ -954,6 +954,19 @@ class AttemptTests(WriterCase):
         self.assertEqual({self.fresh(i).state for i in (first, second)}, {"prepared"})
 
 
+class SoftLimitPropagationTests(WriterCase):
+    def test_counting_and_indexing_let_a_soft_time_limit_through(self):
+        with mock.patch.object(
+            writer.metrics, "measurement_file", side_effect=SoftTimeLimitExceeded()
+        ):
+            with self.assertRaises(SoftTimeLimitExceeded):
+                writer._count([writer.ItemResult(str(uuid.uuid4()), "written", "")])
+        with mock.patch("arches.app.models.resource.Resource.objects") as resources:
+            resources.get.return_value.index.side_effect = SoftTimeLimitExceeded()
+            with self.assertRaises(SoftTimeLimitExceeded):
+                writer._index_resource(str(uuid.uuid4()))
+
+
 class StillInDocumentTests(WriterCase):
     def test_an_analysis_that_left_the_document_receives_nothing(self):
         item = self.make_item(self.target)

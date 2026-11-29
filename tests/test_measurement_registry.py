@@ -1,6 +1,7 @@
 import random
 from pathlib import Path
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.test import SimpleTestCase
 
 from manuspectrum.measurement_files.converters import (
@@ -39,6 +40,27 @@ class RegistryTests(SimpleTestCase):
         with self.assertRaises(UnreadableFile) as caught:
             registry.convert(data)
         self.assertEqual(caught.exception.code, "too_large")
+
+    def test_a_soft_time_limit_in_a_reader_propagates(self):
+        class Slow:
+            FORMAT = "slow"
+            READER_VERSION = 1
+
+            @staticmethod
+            def sniff(head):
+                return True
+
+            @staticmethod
+            def read(data):
+                raise SoftTimeLimitExceeded()
+
+        original = registry.READERS
+        registry.READERS = (Slow,)
+        try:
+            with self.assertRaises(SoftTimeLimitExceeded):
+                registry.convert(b"x")
+        finally:
+            registry.READERS = original
 
     def test_unexpected_exception_becomes_malformed(self):
         class Boom:
