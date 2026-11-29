@@ -223,12 +223,12 @@ class Command(BaseCommand):
         )
 
     def _apply(self, run, actor, candidates):
-        run.state = "preparing"
         run.save(force_insert=True)
         self.stdout.write(f"run\t{run.id}")
         _accepted, rejected = intake.select_stored(
             run, actor, [stored.file_id for _card, stored in candidates]
         )
+        intake.transition(run.pk, "collecting", "preparing")
         for rejection in rejected:
             self.stdout.write(f"aside\t{rejection.name}\t{rejection.reason}")
         self._loop(prepare.prepare_run, run)
@@ -239,7 +239,7 @@ class Command(BaseCommand):
         for item in aside.distinct():
             self.stdout.write(f"aside\t{item.source_name}\t{self._cause(item)}")
         aside.update(decision="aside")
-        MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
+        intake.transition(run.pk, ("preparing", "review"), "writing")
         self._loop(writer.write_run, run)
         for item in run.items.filter(state__in=("written", "failed")):
             self.stdout.write(f"{item.state}\t{item.source_name}\t{item.error}")
@@ -249,9 +249,17 @@ class Command(BaseCommand):
         return item.cause or item.reason or item.outcome or "pending"
 
     def _loop(self, step, run):
+        """Call *step* until it reports nothing left; stop at a second failure with no item moved since the first."""
+        failed_at = None
         while True:
             try:
                 if not step(run):
                     return
+                failed_at = None
             except Exception as exc:
                 self.stderr.write(f"{step.__name__}: {exc.__class__.__name__}")
+                states = sorted(run.items.values_list("pk", "state"))
+                if states == failed_at:
+                    self.stderr.write(f"{step.__name__}: stopped, no progress")
+                    return
+                failed_at = states

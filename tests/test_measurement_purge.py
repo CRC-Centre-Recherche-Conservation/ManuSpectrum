@@ -124,6 +124,67 @@ class WhatGoesTests(PurgeCase):
         self.assertFalse(self.staged(stuck))
         self.assertTrue(MeasurementItem.objects.filter(pk=item.pk).exists())
 
+    def test_a_run_in_an_active_state_with_a_young_heartbeat_is_left_alone(self):
+        for state in ("preparing", "writing", "undoing"):
+            with self.subTest(state=state):
+                run = self.run_of(state, 40)
+                item = self.item_of(run)
+                MeasurementRun.objects.filter(pk=run.pk).update(
+                    heartbeat_at=timezone.now() - timedelta(hours=1)
+                )
+                report = purge.purge()
+                self.assertTrue(self.staged(run))
+                self.assertTrue(MeasurementRun.objects.filter(pk=run.pk).exists())
+                self.assertTrue(MeasurementItem.objects.filter(pk=item.pk).exists())
+                self.assertNotIn(str(run.id), report.staging_removed)
+                self.assertNotIn(str(run.id), report.runs_deleted)
+
+    def test_an_active_run_whose_heartbeat_is_old_is_purged_like_any_other(self):
+        run = self.run_of("writing", 40)
+        self.item_of(run)
+        MeasurementRun.objects.filter(pk=run.pk).update(
+            heartbeat_at=timezone.now() - timedelta(days=35)
+        )
+        purge.purge()
+        self.assertFalse(self.staged(run))
+        self.assertFalse(MeasurementRun.objects.filter(pk=run.pk).exists())
+
+    def test_a_run_a_worker_touched_after_the_plan_is_not_deleted(self):
+        run = self.run_of("review", 40)
+        item = self.item_of(run)
+        real = purge._staged
+
+        def staged_then_touched(run_id):
+            found = real(run_id)
+            MeasurementRun.objects.filter(pk=run.pk).update(
+                state="writing", updated_at=timezone.now(), heartbeat_at=timezone.now()
+            )
+            return found
+
+        with mock.patch.object(purge, "_staged", staged_then_touched):
+            purge.purge()
+        self.assertTrue(MeasurementRun.objects.filter(pk=run.pk).exists())
+        self.assertTrue(MeasurementItem.objects.filter(pk=item.pk).exists())
+        self.assertTrue(self.staged(run))
+
+    def test_a_write_landing_after_the_plan_keeps_the_rows(self):
+        run = self.run_of("review", 40)
+        item = self.item_of(run)
+        with mock.patch.object(purge, "_holds_written", side_effect=[False, True]):
+            report = purge.purge()
+        self.assertTrue(MeasurementRun.objects.filter(pk=run.pk).exists())
+        self.assertTrue(MeasurementItem.objects.filter(pk=item.pk).exists())
+        self.assertEqual(report.runs_deleted, [])
+
+    def test_a_run_whose_state_changes_are_recent_stays_whatever_its_creation(self):
+        run = self.run_of("review", 40)
+        self.item_of(run)
+        MeasurementRun.objects.filter(pk=run.pk).update(
+            created_at=timezone.now() - timedelta(days=90), updated_at=timezone.now()
+        )
+        purge.purge()
+        self.assertTrue(MeasurementRun.objects.filter(pk=run.pk).exists())
+
     def test_the_age_is_measured_from_the_setting(self):
         run = self.run_of("review", 5)
         self.item_of(run)

@@ -1,8 +1,10 @@
 import uuid
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest import mock
 
 from django.contrib.auth.models import Group, User
+from django.utils import timezone
 
 from arches.app.models.models import EditLog, File, TileModel
 
@@ -234,21 +236,92 @@ class RollbackTests(UndoCase):
             self.assertTrue(row.path.read())
         self.assertEqual(self.fresh(item).state, "written")
 
-    def test_a_failing_analysis_goes_to_failed_and_a_new_undo_retries_it(self):
+    def test_a_failing_analysis_goes_to_failed_and_the_run_stays_undoing(self):
         item = self.make_item(self.target)
         self.written()
         with mock.patch.object(undo, "attribute", side_effect=RuntimeError("boom")):
             self.undo()
-        self.assertEqual(self.run.state, "undone")
+        self.assertEqual(self.run.state, "undoing")
         self.assertEqual(
             (self.fresh(item).state, self.fresh(item).error), ("failed", "undo_failed")
         )
         self.assertEqual(undo.report(self.run)["failed"], 1)
         self.assertEqual(len(self.tiles(self.target)), 2)
-        self.assertEqual(undo.reset_failed(self.run), 1)
-        MeasurementRun.objects.filter(pk=self.run.pk).update(state="undoing")
+
+    def test_the_failed_undo_is_retried_through_the_route(self):
+        item = self.make_item(self.target)
+        self.written()
+        with mock.patch.object(undo, "attribute", side_effect=RuntimeError("boom")):
+            self.undo()
+        self.client.force_login(self.editor)
+        with mock.patch.object(intake, "send") as send:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post(
+                    f"/api/measurement-files/runs/{self.run.id}/undo"
+                )
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.json(), {"state": "undoing", "retried": 1})
+        send.assert_called_once_with(intake.UNDO_TASK, self.run.id)
+        self.assertEqual(self.fresh(item).state, "written")
         self.undo()
+        self.assertEqual(self.run.state, "undone")
         self.assertEqual(self.tiles(self.target), [])
+
+    def test_a_call_with_nothing_failed_while_undoing_sends_nothing(self):
+        self.make_item(self.target)
+        self.written()
+        self.client.force_login(self.editor)
+        with mock.patch.object(intake, "send") as send:
+            response = self.client.post(
+                f"/api/measurement-files/runs/{self.run.id}/undo"
+            )
+        self.assertEqual(response.json(), {"state": "undoing"})
+        send.assert_not_called()
+
+    def test_a_retry_while_other_items_are_still_being_undone_sends_no_second_chain(
+        self,
+    ):
+        failing = self.make_item(self.target, "A.mca")
+        waiting = self.make_item(self.new_analysis("Other"), "B.mca")
+        self.written()
+        MeasurementItem.objects.filter(pk=failing.pk).update(
+            state="failed", error=undo.UNDO_FAILED
+        )
+        self.client.force_login(self.editor)
+        with mock.patch.object(intake, "send") as send:
+            response = self.client.post(
+                f"/api/measurement-files/runs/{self.run.id}/undo"
+            )
+        self.assertEqual(response.json()["retried"], 1)
+        send.assert_not_called()
+        self.assertEqual(self.fresh(waiting).state, "written")
+
+    def test_the_report_is_served_while_the_run_stays_undoing(self):
+        self.make_item(self.target)
+        self.written()
+        with mock.patch.object(undo, "attribute", side_effect=RuntimeError("boom")):
+            self.undo()
+        self.client.force_login(self.editor)
+        body = self.client.get(f"/api/measurement-files/runs/{self.run.id}").json()
+        self.assertEqual(body["state"], "undoing")
+        self.assertEqual(body["report"]["failed"], 1)
+        self.assertEqual(body["summary"]["undo"]["failed"], 1)
+
+    def test_the_recorded_tiles_are_locked_before_their_digests_are_compared(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        item = self.make_item(self.target)
+        self.written()
+        with CaptureQueriesContext(connection) as captured:
+            with self.captureOnCommitCallbacks(execute=True):
+                undo.undo_analysis(self.run, self.target.pk, [item])
+        locking = [
+            q["sql"]
+            for q in captured
+            if 'FROM "tiles"' in q["sql"] and "FOR UPDATE" in q["sql"]
+        ]
+        self.assertTrue(locking, "no tile row was locked")
 
     def test_the_bytes_go_only_on_commit(self):
         item = self.make_item(self.target)
@@ -303,18 +376,36 @@ class RunTests(UndoCase):
             mock.patch.object(undo, "undo_run", return_value=True),
         ):
             measurement_undo_task(str(self.run.id))
-        send.assert_called_once_with(intake.UNDO_TASK, self.run.id, countdown=1)
+        send.assert_called_once_with(intake.UNDO_TASK, self.run.id, countdown=5)
         with mock.patch.object(intake, "send") as send:
             measurement_undo_task(str(self.run.id))
         send.assert_not_called()
         self.run.refresh_from_db()
         self.assertEqual(self.run.state, "undone")
 
-    def test_a_stalled_undoing_run_is_resumed_once(self):
+    def test_a_soft_time_limit_sends_the_undo_chain_again_and_raises(self):
+        from celery.exceptions import SoftTimeLimitExceeded
+
         self.make_item(self.target)
         self.written()
         with mock.patch.object(intake, "send") as send:
+            with mock.patch.object(
+                undo, "undo_analysis", side_effect=SoftTimeLimitExceeded()
+            ):
+                with self.assertRaises(SoftTimeLimitExceeded):
+                    measurement_undo_task(str(self.run.id))
+        send.assert_called_once_with(intake.UNDO_TASK, self.run.id, countdown=5)
+
+    def test_a_stalled_undoing_run_is_resumed_once(self):
+        self.make_item(self.target)
+        self.written()
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            heartbeat_at=timezone.now() - timedelta(minutes=11)
+        )
+        self.run.refresh_from_db()
+        with mock.patch.object(intake, "send") as send:
             self.assertTrue(intake.resume_if_stalled(self.run))
+            self.run.refresh_from_db()
             self.assertFalse(intake.resume_if_stalled(self.run))
         send.assert_called_once_with(intake.UNDO_TASK, self.run.id)
 
@@ -376,13 +467,40 @@ class UndoRouteTests(UndoCase):
         self.write()
         MeasurementRun.objects.filter(pk=self.run.pk).update(state="undoing")
         self.run.refresh_from_db()
-        self.assertNotIn("report", self.get().json())
+        running = self.get().json()
+        self.assertEqual(running["state"], "undoing")
+        self.assertEqual(running["report"]["removed"], 0)
         self.undo()
         body = self.get().json()
         self.assertEqual(body["state"], "undone")
         self.assertEqual(body["report"]["removed"], 1)
         self.assertEqual(body["report"]["kept_modified"][0]["label"], "Target")
         self.assertEqual(body["report"]["kept_modified"][0]["item"], str(item.id))
+
+    def test_undo_is_refused_while_the_run_is_preparing(self):
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="preparing")
+        item = self.make_item(self.target)
+        response = self.post()
+        self.assertEqual(
+            (response.status_code, response.json()), (409, {"error": "preparing"})
+        )
+        self.assertTrue(MeasurementItem.objects.filter(pk=item.pk).exists())
+        self.send.assert_not_called()
+
+    def test_the_undo_moves_the_run_through_the_helper(self):
+        self.make_item(self.target)
+        self.write()
+        self.assertIsNotNone(self.run.finished_at)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            updated_at=timezone.now() - timedelta(days=3)
+        )
+        before = timezone.now()
+        with self.captureOnCommitCallbacks(execute=True):
+            self.post()
+        self.run.refresh_from_db()
+        self.assertGreaterEqual(self.run.updated_at, before)
+        self.assertGreaterEqual(self.run.heartbeat_at, before)
+        self.assertIsNone(self.run.finished_at)
 
     def test_another_user_gets_a_bodyless_404(self):
         other = User.objects.create_user("other_editor", password="pw")

@@ -29,7 +29,8 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
+from django.db.models.functions import Greatest
 from django.utils import timezone
 
 from arches.app.models.models import File
@@ -46,6 +47,7 @@ from manuspectrum.measurement_files.converters import (
     write_csv,
 )
 from manuspectrum.measurement_files.converters.metadata import describe
+from manuspectrum.measurement_files import intake
 from manuspectrum.measurement_files.intake import CLAIM_STALE
 from manuspectrum.models import MeasurementItem, MeasurementNameCode, MeasurementRun
 from manuspectrum.observability import metrics
@@ -60,6 +62,8 @@ UNCONVERTED = ("unreadable", "unsupported")
 COUNTED_OUTCOMES = ("csv", "raw_only", "unreadable", "unsupported")
 CONVERTED = ("csv", "raw_only")
 SOFT_CAUSES = ("", "content_vs_display", "no_display")
+MAX_ATTEMPTS = 3
+TIMEOUT_ERRORS = {"queued": "prepare_timeout", "prepared": "write_timeout"}
 
 
 def claim(run, states, limit, **filters):
@@ -67,24 +71,37 @@ def claim(run, states, limit, **filters):
 
     An item is free when its ``state`` is in *states* or when it is
     ``claimed`` for more than ``CLAIM_STALE``; rows another transaction holds
-    are skipped. *filters* narrow the query further.
+    are skipped. *filters* narrow the query further. Each claim counts one
+    attempt (``attempts``); an item that has used ``MAX_ATTEMPTS`` without
+    finishing is ``failed`` (``prepare_timeout`` or ``write_timeout``) and
+    never claimed again.
     """
     now = timezone.now()
+    timeout = TIMEOUT_ERRORS[states[0]]
+    free = Q(state__in=states) | Q(state="claimed", claimed_at__lt=now - CLAIM_STALE)
     with transaction.atomic():
-        items = list(
+        candidates = (
             MeasurementItem.objects.select_for_update(skip_locked=True)
             .filter(run=run, **filters)
-            .filter(
-                Q(state__in=states)
-                | Q(state="claimed", claimed_at__lt=now - CLAIM_STALE)
-            )
-            .order_by("relative_dir", "source_name", "id")[:limit]
+            .filter(free)
+        )
+        MeasurementItem.objects.filter(
+            pk__in=[i.pk for i in candidates.filter(attempts__gte=MAX_ATTEMPTS)]
+        ).update(state="failed", error=timeout, claimed_at=None, touched_at=now)
+        items = list(
+            candidates.filter(attempts__lt=MAX_ATTEMPTS).order_by(
+                "relative_dir", "source_name", "id"
+            )[:limit]
         )
         MeasurementItem.objects.filter(pk__in=[i.pk for i in items]).update(
-            state="claimed", claimed_at=now
+            state="claimed",
+            claimed_at=now,
+            touched_at=now,
+            attempts=F("attempts") + 1,
         )
     for item in items:
-        item.state, item.claimed_at = "claimed", now
+        item.state, item.claimed_at, item.touched_at = "claimed", now, now
+        item.attempts += 1
     return items
 
 
@@ -123,27 +140,34 @@ def _cards_from_json(rows):
     ]
 
 
-def _snapshot_path(run):
-    return staging.run_dir(run.id) / CATALOGUE_FILE
+def _snapshot_path(run, *, create=True):
+    if create:
+        return staging.run_dir(run.id) / CATALOGUE_FILE
+    return staging.root() / str(run.id) / CATALOGUE_FILE
 
 
 def load_snapshot(run):
     """``(cards, shelfmark)`` of the run, read from ``catalogue.json`` or computed and stored once.
 
-    A Document the user can no longer read gives no cards: every item then
-    waits for a choice, and the writer refuses it anyway.
+    A Document the user can no longer read gives no cards (every item then
+    waits for a choice, and the writer refuses it anyway); that empty answer is
+    never stored. An ``undone`` run has no staging: it reads what is left and
+    never recreates the directory or the snapshot.
     """
-    path = _snapshot_path(run)
+    undone = run.state == "undone"
+    path = _snapshot_path(run, create=not undone)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        if undone:
+            return [], ""
         try:
             cards = catalogue.document_analyses(
                 run.document_id, run.user, run.project_id
             )
             shelfmark = document_shelfmark(run.document_id, run.user, run.language)
         except PermissionDenied:
-            cards, shelfmark = [], ""
+            return [], ""
         data = {"shelfmark": shelfmark, "cards": _cards_to_json(cards)}
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -159,8 +183,12 @@ def _load_bytes(item):
     row = File.objects.filter(pk=item.source_file_id).first()
     if row is None or not row.path:
         raise FileNotFoundError(str(item.source_file_id))
+    limit = intake.max_file_bytes()
     with row.path.open("rb") as handle:
-        return handle.read()
+        data = handle.read(limit + 1)
+    if len(data) > limit:
+        raise OverflowError(str(item.source_file_id))
+    return data
 
 
 def _is_csv_name(name):
@@ -310,7 +338,7 @@ def format_vs_technique(card, content_family):
     return bool(card_family and family and card_family != family)
 
 
-def propose_item(item, cards, codes, shelfmark, content_family, hashes):
+def propose_item(item, cards, codes, shelfmark, content_family, hashes, keyed=None):
     """Read the name of *item* and propose its Analysis, cause and display.
 
     Works on the facts already on the item (no conversion): ``prepare_item``
@@ -331,7 +359,9 @@ def propose_item(item, cards, codes, shelfmark, content_family, hashes):
         if format_vs_technique(card, content_family):
             item.cause = "format_vs_technique"
     else:
-        proposal = matching.propose(reading, content_family, cards, codes, shelfmark)
+        proposal = matching.propose(
+            reading, content_family, cards, codes, shelfmark, keyed
+        )
         item.proposed_analysis_id = proposal.analysis_id
         item.cause = proposal.cause or ""
     card = by_id.get(str(item.proposed_analysis_id))
@@ -345,7 +375,7 @@ def propose_item(item, cards, codes, shelfmark, content_family, hashes):
             item.decision = "aside"
 
 
-def prepare_item(item, cards, codes, shelfmark="", hashes=None):
+def prepare_item(item, cards, codes, shelfmark="", hashes=None, keyed=None):
     """Convert, read and match one item, then save it as ``prepared``.
 
     Stores ``<item id>-converted.csv`` and ``<item id>-description.json`` in
@@ -360,6 +390,12 @@ def prepare_item(item, cards, codes, shelfmark="", hashes=None):
         data = _load_bytes(item)
     except (OSError, ValueError):
         item.state, item.error = "failed", "missing"
+        item.touched_at = timezone.now()
+        item.save()
+        return
+    except OverflowError:
+        item.state, item.error = "failed", "stored_too_large"
+        item.touched_at = timezone.now()
         item.save()
         return
     content_family = None
@@ -370,18 +406,25 @@ def prepare_item(item, cards, codes, shelfmark="", hashes=None):
     if item.outcome == "not_measure":
         _set_aside(item, "not_measure")
     elif item.decision != "aside":
-        propose_item(item, cards, codes, shelfmark, content_family, hashes)
+        propose_item(item, cards, codes, shelfmark, content_family, hashes, keyed)
     settle(item)
     item.state = "prepared"
+    item.attempts, item.touched_at = 0, timezone.now()
     item.save()
     if item.outcome in COUNTED_OUTCOMES:
         metrics.measurement_file(item.detected_format, item.outcome)
 
 
-def _release(items):
+def _release(items, *, refund=True):
+    """Put claimed *items* back to ``queued``; *refund* gives back the attempt of items that never ran."""
     MeasurementItem.objects.filter(
         pk__in=[i.pk for i in items], state="claimed"
-    ).update(state="queued", claimed_at=None)
+    ).update(
+        state="queued",
+        claimed_at=None,
+        touched_at=timezone.now(),
+        **({"attempts": Greatest(F("attempts") - 1, 0)} if refund else {}),
+    )
 
 
 def _remaining(run):
@@ -393,28 +436,40 @@ def prepare_run(run, *, chunk=None):
 
     ``False`` when the run is not ``preparing``, or once nothing is left and
     the run has moved to ``review``. A raising item becomes ``failed``, the
-    unreached items of the chunk go back to ``queued`` and the exception is
-    raised again (a soft time limit releases the item that was running too).
+    unreached items of the chunk go back to ``queued`` with their attempt
+    refunded, and the exception is raised again (a soft time limit releases
+    the item that was running too, its attempt counted). The run's heartbeat
+    is set at the start and the end of the chunk.
     """
     run.refresh_from_db()
     if run.state != "preparing":
         return False
+    intake.beat(run.pk)
+    try:
+        return _prepare_chunk(run, chunk)
+    finally:
+        intake.beat(run.pk)
+
+
+def _prepare_chunk(run, chunk):
     cards, shelfmark = load_snapshot(run)
     codes = {
         c.code: c.family for c in MeasurementNameCode.objects.filter(user=run.user)
     }
+    keyed = matching.keyed_cards(cards, codes, shelfmark)
     items = claim(run, ("queued",), chunk or settings.MEASUREMENT_PREPARE_CHUNK)
     hashes = {}
     for index, item in enumerate(items):
         try:
-            prepare_item(item, cards, codes, shelfmark, hashes)
+            prepare_item(item, cards, codes, shelfmark, hashes, keyed)
         except SoftTimeLimitExceeded:
-            _release(items[index:])
+            _release(items[index : index + 1], refund=False)
+            _release(items[index + 1 :])
             raise
         except Exception:
             logger.exception("measurement item preparation failed")
             MeasurementItem.objects.filter(pk=item.pk).update(
-                state="failed", error="prepare"
+                state="failed", error="prepare", touched_at=timezone.now()
             )
             _release(items[index + 1 :])
             raise
@@ -476,7 +531,7 @@ def finish_run(run, cards=None):
     by_id = {c.id: c for c in cards}
     with transaction.atomic():
         locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-        if locked.state != "preparing":
+        if locked.state != "preparing" or _remaining(run):
             return
         items = list(
             run.items.filter(state="prepared").order_by(
@@ -509,7 +564,5 @@ def finish_run(run, cards=None):
                 item.cause = "unreadable_raw"
             settle(item)
             item.save()
-        MeasurementRun.objects.filter(pk=run.pk, state="preparing").update(
-            state="review"
-        )
+        intake.transition(run.pk, "preparing", "review")
     run.refresh_from_db()

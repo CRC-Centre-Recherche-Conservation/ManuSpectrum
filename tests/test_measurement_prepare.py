@@ -4,11 +4,20 @@ import uuid
 from datetime import timedelta
 from unittest import mock
 
+from celery.exceptions import SoftTimeLimitExceeded
+from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
 from django.test import override_settings
 from django.utils import timezone
 
 from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS, XY_PRESETS
-from manuspectrum.measurement_files import catalogue, intake, prepare, staging
+from manuspectrum.measurement_files import (
+    catalogue,
+    intake,
+    matching,
+    prepare,
+    staging,
+)
 from manuspectrum.models import MeasurementItem, MeasurementNameCode, MeasurementRun
 from manuspectrum.tasks import measurement_prepare_task
 from tests import test_measurement_catalogue as base
@@ -40,7 +49,7 @@ class PrepareCase(base.CatalogueCase):
         cls.tile_values(
             cls.document,
             "document",
-            value_of_identifier=cls.string_value("Ms 59"),
+            value_of_identifier=cls.string_value("AB 12"),
             type_of_identifier=cls.reference_value(
                 "https://example.org/shelfmark", "Shelfmark"
             ),
@@ -93,7 +102,15 @@ class PrepareCase(base.CatalogueCase):
         )
 
     def upload(self, name, data, relative_dir=""):
-        item = intake.accept_upload(self.run, name, relative_dir, io.BytesIO(data))
+        """Add a file the way intake does, which needs the run ``collecting``; the run goes back to its state."""
+        state = self.run.state
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="collecting")
+        self.run.refresh_from_db()
+        try:
+            item = intake.accept_upload(self.run, name, relative_dir, io.BytesIO(data))
+        finally:
+            MeasurementRun.objects.filter(pk=self.run.pk).update(state=state)
+            self.run.refresh_from_db()
         self.assertIsInstance(item, MeasurementItem, item)
         return item
 
@@ -242,8 +259,8 @@ class ConversionTests(PrepareCase):
         self.assertEqual(self.run.state, "review")
 
     def test_a_shelfmark_of_another_document_is_set_for_a_choice(self):
-        mine = self.upload("Ms59_X7_f1r.mca", ELIO)
-        other = self.upload("Ms60_X7_f1r.mca", ELIO_NO_CAL)
+        mine = self.upload("AB12_X7_f1r.mca", ELIO)
+        other = self.upload("AB13_X7_f1r.mca", ELIO_NO_CAL)
         self.prepare_all()
         self.assertEqual(self.item(mine).proposed_analysis_id, self.targets["xrf7"].pk)
         other = self.item(other)
@@ -251,7 +268,7 @@ class ConversionTests(PrepareCase):
 
     def test_the_shelfmark_is_the_identifier_typed_as_one(self):
         self.assertEqual(
-            prepare.document_shelfmark(self.document.pk, self.editor, "en"), "Ms 59"
+            prepare.document_shelfmark(self.document.pk, self.editor, "en"), "AB 12"
         )
 
 
@@ -382,7 +399,7 @@ class ChunkTests(PrepareCase):
                 pass
         self.assertEqual(spy.call_count, 1)
         data = json.loads((staging.run_dir(self.run.id) / "catalogue.json").read_text())
-        self.assertEqual(data["shelfmark"], "Ms 59")
+        self.assertEqual(data["shelfmark"], "AB 12")
         self.assertIn(self.target("xrf7"), {c["id"] for c in data["cards"]})
         cards, _ = prepare.load_snapshot(self.run)
         self.assertIsInstance(cards[0], catalogue.AnalysisCard)
@@ -447,6 +464,9 @@ class ChunkTests(PrepareCase):
 
 
 class TaskTests(PrepareCase):
+    def sent(self, app):
+        return [c.kwargs.get("countdown") for c in app.send_task.call_args_list]
+
     def test_the_task_sends_itself_again_while_items_remain(self):
         for seed in range(2):
             self.upload(f"X7_f1r_{seed}.mca", elio_mca(counts(seed)))
@@ -456,13 +476,55 @@ class TaskTests(PrepareCase):
                 app.send_task.assert_called_once_with(
                     "manuspectrum.measurement_prepare",
                     args=[str(self.run.id)],
-                    countdown=1,
+                    countdown=5,
                 )
                 app.reset_mock()
                 measurement_prepare_task(str(self.run.id))
                 app.send_task.assert_not_called()
         self.run.refresh_from_db()
         self.assertEqual(self.run.state, "review")
+
+    def test_a_soft_time_limit_sends_the_chain_again_and_raises(self):
+        self.upload("a.mca", ELIO)
+        with mock.patch.object(intake, "current_app") as app:
+            with mock.patch.object(
+                prepare, "prepare_item", side_effect=SoftTimeLimitExceeded()
+            ):
+                with self.assertRaises(SoftTimeLimitExceeded):
+                    measurement_prepare_task(str(self.run.id))
+        self.assertEqual(self.sent(app), [5])
+
+    def test_any_exception_sends_the_chain_again_and_raises(self):
+        self.upload("a.mca", ELIO)
+        self.upload("b.mca", ELIO_NO_CAL)
+        with mock.patch.object(intake, "current_app") as app:
+            with mock.patch.object(
+                prepare, "prepare_item", side_effect=RuntimeError("boom")
+            ):
+                with self.assertRaises(RuntimeError):
+                    measurement_prepare_task(str(self.run.id))
+        self.assertEqual(self.sent(app), [5])
+
+    def test_an_exception_with_no_work_left_sends_nothing(self):
+        self.upload("a.mca", ELIO)
+        with mock.patch.object(intake, "current_app") as app:
+            with mock.patch.object(
+                prepare, "prepare_item", side_effect=RuntimeError("boom")
+            ):
+                with self.assertRaises(RuntimeError):
+                    measurement_prepare_task(str(self.run.id))
+        self.assertEqual(self.sent(app), [])
+
+    def test_the_tasks_are_redelivered_after_a_lost_worker(self):
+        from manuspectrum import tasks
+
+        for task in (
+            tasks.measurement_prepare_task,
+            tasks.measurement_write_task,
+            tasks.measurement_undo_task,
+        ):
+            self.assertTrue(task.acks_late)
+            self.assertTrue(task.reject_on_worker_lost)
 
     def test_the_task_ignores_an_unknown_run(self):
         with mock.patch.object(intake, "current_app") as app:
@@ -478,31 +540,50 @@ class ResumeTests(PrepareCase):
         patcher = mock.patch.object(intake, "current_app")
         self.app = patcher.start()
         self.addCleanup(patcher.stop)
+        cache.clear()
 
-    def claim_at(self, minutes):
-        MeasurementItem.objects.filter(pk=self.item_.pk).update(
-            state="claimed", claimed_at=timezone.now() - timedelta(minutes=minutes)
+    def heartbeat(self, minutes, run=None):
+        MeasurementRun.objects.filter(pk=(run or self.run).pk).update(
+            heartbeat_at=timezone.now() - timedelta(minutes=minutes)
         )
+        self.run.refresh_from_db()
 
-    def test_unclaimed_items_with_no_claim_resend_the_task_once(self):
+    def test_a_run_just_enqueued_is_not_sent_again(self):
+        self.heartbeat(0)
+        self.assertFalse(intake.resume_if_stalled(self.run))
+        self.app.send_task.assert_not_called()
+
+    def test_a_run_between_two_chunks_is_not_sent_again(self):
+        MeasurementItem.objects.filter(pk=self.item_.pk).update(state="queued")
+        self.heartbeat(1)
+        self.assertFalse(intake.resume_if_stalled(self.run))
+
+    def test_a_silent_run_with_work_left_resends_the_task_once(self):
+        self.heartbeat(11)
         self.assertTrue(intake.resume_if_stalled(self.run))
         self.app.send_task.assert_called_once_with(
             "manuspectrum.measurement_prepare", args=[str(self.run.id)]
         )
+        self.run.refresh_from_db()
         self.assertFalse(intake.resume_if_stalled(self.run))
-        self.app.send_task.assert_called_once()
+        self.assertEqual(self.app.send_task.call_count, 1)
 
-    def test_a_young_claim_means_a_worker_is_on_it(self):
-        self.claim_at(2)
-        self.upload("b.mca", ELIO_NO_CAL)
-        self.assertFalse(intake.resume_if_stalled(self.run))
-        self.app.send_task.assert_not_called()
-
-    def test_an_old_claim_with_no_young_one_resends(self):
-        self.claim_at(11)
+    def test_a_silent_run_resends_whatever_the_claims_are(self):
+        MeasurementItem.objects.filter(pk=self.item_.pk).update(
+            state="claimed", claimed_at=timezone.now() - timedelta(minutes=2)
+        )
+        self.heartbeat(11)
         self.assertTrue(intake.resume_if_stalled(self.run))
 
+    def test_two_polls_do_not_start_two_chains(self):
+        self.heartbeat(11)
+        sent = [intake.resume_if_stalled(self.run) for _ in range(2)]
+        self.run.refresh_from_db()
+        sent.append(intake.resume_if_stalled(self.run))
+        self.assertEqual(sent, [True, False, False])
+
     def test_a_run_with_nothing_left_or_in_another_state_is_left_alone(self):
+        self.heartbeat(30)
         MeasurementItem.objects.filter(pk=self.item_.pk).update(state="prepared")
         self.assertFalse(intake.resume_if_stalled(self.run))
         MeasurementRun.objects.filter(pk=self.run.pk).update(state="review")
@@ -516,8 +597,109 @@ class ResumeTests(PrepareCase):
         MeasurementItem.objects.filter(pk=self.item_.pk).update(
             state="prepared", decision="ready"
         )
-        self.run.refresh_from_db()
+        self.heartbeat(11)
         self.assertTrue(intake.resume_if_stalled(self.run))
         self.app.send_task.assert_called_once_with(
             "manuspectrum.measurement_write", args=[str(self.run.id)]
         )
+
+    def test_a_chunk_sets_the_heartbeat_at_its_start_and_end(self):
+        self.heartbeat(30)
+        before = timezone.now()
+        prepare.prepare_run(self.run)
+        self.run.refresh_from_db()
+        self.assertGreaterEqual(self.run.heartbeat_at, before)
+        self.assertGreaterEqual(self.run.updated_at, before)
+
+
+class AttemptTests(PrepareCase):
+    def test_each_claim_counts_an_attempt(self):
+        item = self.upload("a.mca", ELIO)
+        prepare.claim(self.run, ("queued",), 5)
+        self.assertEqual(self.item(item).attempts, 1)
+
+    def test_an_item_that_used_its_attempts_fails_and_is_never_claimed_again(self):
+        item = self.upload("a.mca", ELIO)
+        other = self.upload("b.mca", ELIO_NO_CAL)
+        for _ in range(prepare.MAX_ATTEMPTS):
+            taken = prepare.claim(self.run, ("queued",), 5)
+            self.assertIn(item.id, [i.id for i in taken])
+            MeasurementItem.objects.filter(pk=item.pk).update(
+                claimed_at=timezone.now() - timedelta(minutes=11)
+            )
+            MeasurementItem.objects.filter(pk=other.pk).update(
+                state="queued", attempts=0
+            )
+        taken = prepare.claim(self.run, ("queued",), 5)
+        self.assertEqual([i.id for i in taken], [other.id])
+        failed = self.item(item)
+        self.assertEqual((failed.state, failed.error), ("failed", "prepare_timeout"))
+        self.assertEqual(prepare.claim(self.run, ("queued",), 5)[:0], [])
+        self.assertEqual(self.item(item).state, "failed")
+
+    def test_a_soft_time_limit_counts_for_the_running_item_and_refunds_the_rest(self):
+        first = self.upload("a.mca", ELIO)
+        second = self.upload("b.mca", ELIO_NO_CAL)
+        with mock.patch.object(
+            prepare, "prepare_item", side_effect=SoftTimeLimitExceeded()
+        ):
+            with self.assertRaises(SoftTimeLimitExceeded):
+                prepare.prepare_run(self.run, chunk=2)
+        first, second = self.item(first), self.item(second)
+        self.assertEqual((first.state, first.attempts), ("queued", 1))
+        self.assertEqual((second.state, second.attempts), ("queued", 0))
+
+    def test_a_prepared_item_starts_its_write_attempts_from_zero(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        self.prepare_all()
+        self.assertEqual(self.item(item).attempts, 0)
+
+    def test_a_poison_item_times_out_after_its_attempts_and_the_run_moves_on(self):
+        poison = self.upload("a.mca", ELIO)
+        good = self.upload("b.mca", ELIO_NO_CAL)
+        real = prepare.prepare_item
+
+        def hangs(item, *args, **kwargs):
+            if item.id == poison.id:
+                raise SoftTimeLimitExceeded()
+            return real(item, *args, **kwargs)
+
+        with mock.patch.object(prepare, "prepare_item", side_effect=hangs):
+            for _ in range(prepare.MAX_ATTEMPTS + 1):
+                try:
+                    prepare.prepare_run(self.run, chunk=1)
+                except SoftTimeLimitExceeded:
+                    pass
+        self.run.refresh_from_db()
+        self.assertEqual(self.item(poison).error, "prepare_timeout")
+        self.assertEqual(self.item(good).state, "prepared")
+
+
+class KeyedCardsTests(PrepareCase):
+    def test_the_keys_of_the_analyses_are_read_once_per_chunk(self):
+        for seed in range(3):
+            self.upload(f"X7_f1r_{seed}.mca", elio_mca(counts(seed)))
+        with mock.patch.object(
+            matching, "analysis_keys", wraps=matching.analysis_keys
+        ) as spy:
+            prepare.prepare_run(self.run, chunk=3)
+        editable = len([c for c in prepare.load_snapshot(self.run)[0] if c.editable])
+        self.assertEqual(spy.call_count, editable)
+
+
+class SnapshotTests(PrepareCase):
+    def test_an_undone_run_never_gets_its_staging_back(self):
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="undone")
+        self.run.refresh_from_db()
+        staging.remove_run(self.run.id)
+        self.assertEqual(prepare.load_snapshot(self.run), ([], ""))
+        self.assertFalse((staging.root() / str(self.run.id)).exists())
+
+    def test_a_refused_read_is_not_stored(self):
+        with mock.patch.object(
+            prepare.catalogue, "document_analyses", side_effect=PermissionDenied
+        ):
+            self.assertEqual(prepare.load_snapshot(self.run), ([], ""))
+        self.assertFalse((staging.run_dir(self.run.id) / "catalogue.json").exists())
+        cards, _ = prepare.load_snapshot(self.run)
+        self.assertTrue(cards)

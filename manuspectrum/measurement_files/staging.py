@@ -14,14 +14,15 @@ from pathlib import Path
 from django.conf import settings
 
 NAME_MAX = 200
+STAGED_NAME_BYTES = 180
 
 
-def _root() -> Path:
+def root() -> Path:
     return Path(settings.MEDIA_ROOT) / settings.MEASUREMENT_STAGING_DIR
 
 
 def run_dir(run_id) -> Path:
-    path = _root() / str(run_id)
+    path = root() / str(run_id)
     path.mkdir(mode=0o750, parents=True, exist_ok=True)
     return path
 
@@ -34,6 +35,23 @@ def safe_name(raw: str) -> str:
     if name in ("", ".", ".."):
         return "file"
     return name[:NAME_MAX]
+
+
+def bounded_name(name: str) -> str:
+    """*name* cut to ``STAGED_NAME_BYTES`` UTF-8 bytes, its extension kept.
+
+    The staged file name is ``<item id>-<name>``; a file system refuses a
+    name over 255 bytes, which a long non-ASCII name reaches well under 200
+    characters.
+    """
+    if len(name.encode("utf-8")) <= STAGED_NAME_BYTES:
+        return name
+    stem, extension = os.path.splitext(name)
+    if len(extension.encode("utf-8")) > 20:
+        stem, extension = name, ""
+    room = STAGED_NAME_BYTES - len(extension.encode("utf-8"))
+    stem = stem.encode("utf-8")[:room].decode("utf-8", "ignore")
+    return stem + extension
 
 
 def _inside(directory: Path, name: str) -> Path:
@@ -68,4 +86,13 @@ def read(run_id, name: str) -> bytes:
 
 
 def remove_run(run_id) -> None:
-    shutil.rmtree(_root() / str(run_id), ignore_errors=True)
+    shutil.rmtree(root() / str(run_id), ignore_errors=True)
+
+
+def remove_item(run_id, item_id) -> None:
+    """Remove every staged file of one item (names start with its id)."""
+    directory = root() / str(run_id)
+    if not directory.is_dir():
+        return
+    for path in directory.glob(f"{item_id}-*"):
+        path.unlink(missing_ok=True)

@@ -57,7 +57,7 @@ class ProposalTests(SimpleTestCase):
             ("Ab12f1v_Ffsc11test", "fors", "", {"ffsc": "fors"}, None, "name_alert"),
             ("Ab12f1v_Ffsc11test", "fors", "", {"ffsc": "ignore"}, None, "name_alert"),
             ("Ab12f31v_09b_rouge_64sc.0", "ftir", "", {}, None, "near_name"),
-            ("2020-0381-AB12-f1V-bleu-X01_spectrum.mca", "xrf", "", {}, "a5", None),
+            ("2031-0042-AB12-f1V-bleu-X01_spectrum.mca", "xrf", "", {}, "a5", None),
             ("AB12_F07", "fors", "f1v", {}, "a3", None),
             ("F11", "fors", "AB12/f1v/FORS", {}, "a8", None),
             ("AB12_f1v_07", "fors", "FORS", {}, "a3", None),
@@ -76,7 +76,7 @@ class ProposalTests(SimpleTestCase):
             ("AB12_f1_F07_blanc", "fors", "", {}, None, "name_alert"),
             ("AB12_f1_F07_ref", "fors", "", {}, None, "name_alert"),
             ("AB12_f1_F07_Test", "fors", "", {}, None, "name_alert"),
-            ("2020-0381_AB12_f1_F07", "fors", "", {}, "a2", None),
+            ("2031-0042_AB12_f1_F07", "fors", "", {}, "a2", None),
             ("ab-12_f1_F07", "fors", "", {}, "a2", None),
             ("AB 12 f1 F07.spx", "fors", "", {}, "a2", None),
             ("f1v_F07", "fors", "", {}, "a3", None),
@@ -160,7 +160,7 @@ class ReadingTests(SimpleTestCase):
         self.assertEqual(self.read("AB12_f001_F07").folio, "f1")
 
     def test_sequence_scans_colour_word(self):
-        reading = self.read("2020-0381-AB12-f1V-bleu-X01_spectrum.mca")
+        reading = self.read("2031-0042-AB12-f1V-bleu-X01_spectrum.mca")
         self.assertEqual(
             [t.meaning for t in reading.tokens],
             ["sequence", "shelfmark", "folio", "colour", "code", "word"],

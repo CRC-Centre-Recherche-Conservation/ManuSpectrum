@@ -1,5 +1,6 @@
 import json
 import uuid
+from unittest import mock
 
 from django.contrib.auth.models import Group, User
 from django.urls import reverse
@@ -7,7 +8,7 @@ from django.utils import translation
 
 from manuspectrum.constants.measurement_files import CAUSES
 from manuspectrum.constants.xy_presets import XY_PRESETS
-from manuspectrum.measurement_files import decisions, staging
+from manuspectrum.measurement_files import decisions, prepare, staging
 from manuspectrum.measurement_files.converters.base import UNREADABLE_LABELS
 from manuspectrum.models import (
     MeasurementDecision,
@@ -312,6 +313,195 @@ class UndoTests(ReviewCase):
         self.assertEqual(self.fields(item), original)
 
 
+class WrittenItemTests(ReviewCase):
+    def written_item(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        return item
+
+    def test_an_action_on_a_written_item_is_refused_whole(self):
+        item = self.written_item()
+        other = self.upload_after_review("Zz_f1r.mca")
+        MeasurementItem.objects.filter(pk=item.pk).update(state="written")
+        response = self.act("set_aside", [item, other])
+        self.assertEqual(
+            (response.status_code, response.json()), (409, {"error": "written"})
+        )
+        self.assertEqual(self.item(other).decision, "pending")
+        self.assertEqual(MeasurementDecision.objects.count(), 0)
+
+    def upload_after_review(self, name):
+        item = MeasurementItem.objects.create(
+            run=self.run,
+            origin="upload",
+            source_name=name,
+            sha256=uuid.uuid4().hex + uuid.uuid4().hex,
+            size=1,
+            state="prepared",
+            decision="pending",
+            outcome="csv",
+            cause="no_analysis",
+        )
+        return item
+
+    def test_the_undo_of_a_decision_touching_a_written_item_is_refused(self):
+        item = self.written_item()
+        self.act("set_aside", [item])
+        MeasurementItem.objects.filter(pk=item.pk).update(state="written")
+        response = self.undo()
+        self.assertEqual(
+            (response.status_code, response.json()), (409, {"error": "written"})
+        )
+        self.assertEqual(self.item(item).decision, "aside")
+        self.assertEqual(MeasurementDecision.objects.count(), 1)
+
+
+class MalformedInputTests(ReviewCase):
+    def test_item_ids_that_are_not_uuids_are_a_400(self):
+        self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        for ids in (["not-a-uuid"], ["x", str(uuid.uuid4())], [1], [None]):
+            with self.subTest(ids=ids):
+                response = self.client.post(
+                    self.url("decisions"),
+                    json.dumps({"action": "set_aside", "item_ids": ids}),
+                    content_type="application/json",
+                )
+                self.assertEqual(
+                    (response.status_code, response.json()),
+                    (400, {"error": "bad_request"}),
+                )
+
+    def test_a_concurrent_first_write_of_a_code_updates_instead_of_failing(self):
+        real = MeasurementNameCode.objects.filter
+        first = []
+
+        def losing(*args, **kwargs):
+            if "code__iexact" in kwargs and not first:
+                first.append(1)
+                return real(pk__in=[])
+            return real(*args, **kwargs)
+
+        MeasurementNameCode.objects.create(user=self.editor, code="Xq", family="fors")
+        with mock.patch.object(MeasurementNameCode.objects, "filter", losing):
+            before = decisions.write_codes(self.editor, {"xq": "xrf"})
+        self.assertEqual(before, {"Xq": "fors"})
+        row = MeasurementNameCode.objects.get(user=self.editor)
+        self.assertEqual((row.code, row.family), ("Xq", "xrf"))
+
+
+class DisplayFollowUpTests(ReviewCase):
+    def blocked(self):
+        """A file assigned to an analysis with no technique that already holds a file of its format."""
+        self.stored_file(self.targets["blank"], "old.MCA", elio_mca(counts(5)))
+        item = self.upload("Zz_f1r.mca", ELIO)
+        self.reviewed()
+        self.act("assign", [item], {"analysis_id": self.target("blank")})
+        self.assertEqual(self.item(item).cause, "already_provided")
+        return item
+
+    def test_add_anyway_still_asks_for_a_display_when_the_analysis_has_none(self):
+        item = self.blocked()
+        self.act("add_anyway", [item])
+        item = self.item(item)
+        self.assertEqual((item.decision, item.cause), ("pending", "no_display"))
+
+    def test_keep_replicas_still_asks_for_a_display_when_the_analysis_has_none(self):
+        first = self.upload("R6_f1r.mca", elio_mca(counts(1)))
+        second = self.upload("R6_f1r_bis.mca", elio_mca(counts(2)))
+        self.reviewed()
+        for item in (first, second):
+            self.act("assign", [item], {"analysis_id": self.target("blank")})
+        self.assertEqual(self.item(first).cause, "same_target")
+        self.act("keep_replicas", [first, second])
+        for item in (first, second):
+            item = self.item(item)
+            self.assertEqual((item.decision, item.cause), ("pending", "no_display"))
+
+    def test_a_chosen_display_survives_the_decision(self):
+        item = self.blocked()
+        self.act("apply_display", [item], {"config_id": str(self.config("xrf"))})
+        self.act("add_anyway", [item])
+        item = self.item(item)
+        self.assertEqual((item.decision, item.cause), ("ready", "already_provided"))
+        self.assertEqual(item.display_source, "chosen")
+
+
+class PairedDisplayTests(ReviewCase):
+    def test_assigning_a_pair_gives_its_csv_the_display_of_the_new_analysis(self):
+        raw = self.upload("Zz_f1r.wdf", base.WDF)
+        csv = self.upload("Zz_f1r.csv", (base.CONTRACT / "xrf.csv").read_bytes())
+        self.reviewed()
+        raw, csv = self.item(raw), self.item(csv)
+        self.assertEqual(csv.paired_item_id, raw.id)
+        self.assertIsNone(csv.display_config_id)
+        response = self.act("assign", [raw], {"analysis_id": self.target("xrf7")})
+        self.assertEqual(response.status_code, 200, response.content)
+        csv = self.item(csv)
+        self.assertEqual(csv.display_config_id, self.config("xrf"))
+        self.assertEqual(csv.display_source, "technique")
+        self.assertEqual(str(csv.chosen_analysis_id), self.target("xrf7"))
+
+    def test_reassigning_a_pair_to_another_technique_follows_it(self):
+        raw = self.upload("R5_f1r.wdf", base.WDF)
+        csv = self.upload("R5_f1r.csv", (base.CONTRACT / "raman.csv").read_bytes())
+        self.reviewed()
+        self.assertEqual(self.item(csv).display_config_id, self.config("raman"))
+        self.act("assign", [raw], {"analysis_id": self.target("xrf7")})
+        self.assertEqual(self.item(csv).display_config_id, self.config("xrf"))
+
+
+class ValidateCodesCostTests(ReviewCase):
+    def test_the_keys_of_the_analyses_are_read_once_for_the_whole_action(self):
+        for number in range(3):
+            self.upload(f"f1r_Xq{number}8.mca", elio_mca(counts(number)))
+        self.reviewed()
+        with mock.patch.object(
+            decisions.matching, "analysis_keys", wraps=decisions.matching.analysis_keys
+        ) as spy:
+            response = self.act("validate_codes", [], {"Xq": "xrf"})
+        self.assertEqual(response.status_code, 200, response.content)
+        editable = len([c for c in prepare.load_snapshot(self.run)[0] if c.editable])
+        self.assertEqual(spy.call_count, editable)
+
+    def test_the_stored_files_of_a_target_are_hashed_once_for_the_action(self):
+        self.stored_file(self.targets["xrf8"], "old.mca", b"old bytes")
+        for number in range(3):
+            self.upload(f"f1r_Xq{number}8.mca", elio_mca(counts(number)))
+        self.reviewed()
+        with mock.patch.object(
+            prepare.catalogue, "stored_sha256", wraps=prepare.catalogue.stored_sha256
+        ) as spy:
+            self.act("validate_codes", [], {"Xq": "xrf"})
+        self.assertLessEqual(spy.call_count, 1)
+
+
+class ForeignCodeChangeTests(ReviewCase):
+    def post_code(self, code, family):
+        return self.client.post(
+            reverse("api-measurement-codes"),
+            json.dumps({"code": code, "family": family}),
+            content_type="application/json",
+        )
+
+    def test_undoing_a_dictionary_change_leaves_a_later_change_alone(self):
+        self.upload("f1r_Xq8.mca", ELIO)
+        self.reviewed()
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        self.post_code("Xq", "fors")
+        self.undo()
+        self.assertEqual(MeasurementNameCode.objects.get().family, "fors")
+
+    def test_undoing_a_changed_family_leaves_a_later_change_alone(self):
+        MeasurementNameCode.objects.create(user=self.editor, code="Xq", family="fors")
+        self.upload("f1r_Xq8.mca", ELIO)
+        self.reviewed()
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        self.post_code("Xq", "ignore")
+        self.undo()
+        self.assertEqual(MeasurementNameCode.objects.get().family, "ignore")
+
+
 class DictionaryTests(ReviewCase):
     def codes(self):
         return self.client.get(reverse("api-measurement-codes")).json()
@@ -409,10 +599,14 @@ class ReadingTests(ReviewCase):
         self.assertTrue(row["tokens"])
         self.assertEqual(row["decision"], "ready")
 
-    def test_items_filter_by_state_cause_and_search(self):
+    def test_items_filter_by_decision_state_cause_and_search(self):
         self.prepared()
         get = lambda **q: self.client.get(self.url("items"), q).json()
-        self.assertEqual(get(state="ready")["total"], 1)
+        self.assertEqual(get(decision="ready")["total"], 1)
+        self.assertEqual(get(decision="pending")["total"], 4)
+        self.assertEqual(get(state="prepared")["total"], 5)
+        self.assertEqual(get(state="written")["total"], 0)
+        self.assertEqual(get(state="nonsense").get("error"), "bad_request")
         self.assertEqual(get(cause="same_target")["total"], 2)
         self.assertEqual(get(q="IR3")["total"], 1)
         self.assertEqual(get(q="x 7")["total"], 1)

@@ -88,6 +88,8 @@ from manuspectrum.views.knockout_templates import knockout_template
 from manuspectrum.views.manifest_manager import ManifestManagerView
 from manuspectrum.views.measurement_files import (
     CodesView,
+    DocumentStatusView,
+    DocumentsView,
     RunAnalysesView,
     RunCausesView,
     RunCreateView,
@@ -825,6 +827,12 @@ for _route, _view, _name in [
         "api-measurement-preview",
     ),
     ("codes", CodesView, "api-measurement-codes"),
+    ("documents", DocumentsView, "api-measurement-documents"),
+    (
+        "documents/<uuid:document_id>/status",
+        DocumentStatusView,
+        "api-measurement-document-status",
+    ),
 ]:
     urlpatterns.append(
         path(f"api/measurement-files/{_route}", _view.as_view(), name=_name)

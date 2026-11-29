@@ -389,8 +389,16 @@ def analysis_keys(card, codes, shelfmark=""):
     )
 
 
-def propose(reading, content_family, cards, codes, shelfmark=""):
-    """Propose one Analysis for a file, or say why not (``cause`` is a ``CAUSES`` key)."""
+def keyed_cards(cards, codes, shelfmark=""):
+    """``[(card, analysis_keys)]`` of the editable *cards*: compute once per batch and pass to ``propose``."""
+    return [(c, analysis_keys(c, codes, shelfmark)) for c in cards if c.editable]
+
+
+def propose(reading, content_family, cards, codes, shelfmark="", keyed=None):
+    """Propose one Analysis for a file, or say why not (``cause`` is a ``CAUSES`` key).
+
+    *keyed* is ``keyed_cards(cards, codes, shelfmark)`` when the caller holds it.
+    """
     if reading.other_shelfmark:
         return Proposal(None, "other_shelfmark")
     if reading.unknown_codes:
@@ -399,7 +407,8 @@ def propose(reading, content_family, cards, codes, shelfmark=""):
         return Proposal(None, "name_alert")
     if len(reading.families) > 1:
         return Proposal(None, "format_vs_technique")
-    keyed = [(c, analysis_keys(c, codes, shelfmark)) for c in cards if c.editable]
+    if keyed is None:
+        keyed = keyed_cards(cards, codes, shelfmark)
 
     def fits(family, numbers):
         return tuple(

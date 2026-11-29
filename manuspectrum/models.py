@@ -537,6 +537,7 @@ class MeasurementRun(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     finished_at = models.DateTimeField(null=True, blank=True)
+    heartbeat_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "ms_measurement_run"
@@ -587,6 +588,8 @@ class MeasurementItem(models.Model):
         max_length=16, choices=_choices(ITEM_STATES), default="queued"
     )
     claimed_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    touched_at = models.DateTimeField(null=True, blank=True)
     written = models.JSONField(default=dict, blank=True)
     error = models.CharField(max_length=32, blank=True)
 

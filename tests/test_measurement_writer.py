@@ -6,12 +6,16 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from datetime import timedelta
 from unittest import mock
+
+from celery.exceptions import SoftTimeLimitExceeded
 
 from django.contrib.auth.models import Group, User
 from django.core.cache import cache, caches
 from django.db import connection
 from django.test import TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
 
 from arches.app.models.models import (
     CardModel,
@@ -36,7 +40,7 @@ from manuspectrum.constants.xy_presets import (
     TECHNIQUE_PRESETS,
     XY_PRESETS,
 )
-from manuspectrum.measurement_files import intake, staging, writer
+from manuspectrum.measurement_files import intake, prepare, staging, writer
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.tasks import measurement_write_task
 from tests.explorer_fixtures import ExplorerCase
@@ -179,8 +183,11 @@ class WriterFixtures:
         )
         return self.run
 
-    def new_analysis(self, name="Target", technique=XRF_ITEM, **kwargs):
+    def new_analysis(self, name="Target", technique=XRF_ITEM, observe=True, **kwargs):
+        """An Analysis observing the run's Document (``observe``), with the technique's tile."""
         analysis = self.new_resource("analysis", name, **kwargs)
+        if observe:
+            self.tile(analysis, "component_observed", self.refs(self.documents["open"]))
         if technique:
             TileModel.objects.create(
                 resourceinstance=analysis,
@@ -222,10 +229,10 @@ class WriterFixtures:
             **extra,
         )
         if origin == "upload":
-            item.staged_name = f"{item.id}-{name}"
+            item.staged_name = f"{item.id}-{staging.bounded_name(name)}"
         item.save()
         if origin == "upload":
-            staging.store(run.id, item.id, raw, name)
+            staging.store(run.id, item.id, raw, staging.bounded_name(name))
         if outcome == "csv" and not lone:
             staging.store(run.id, item.id, csv, "converted.csv")
             staging.store(
@@ -563,6 +570,8 @@ class KindTests(WriterCase):
             names["odd.csv"]["msSourceFileId"], names["odd.mca"]["file_id"]
         )
         self.assertEqual(names["odd.csv"]["description"]["en"]["value"], "")
+        self.assertEqual(names["odd.csv"].get("rendererConfigSource"), "auto")
+        self.assertTrue(names["odd.csv"].get("rendererConfig"))
         self.assertEqual(
             (self.fresh(raw).state, self.fresh(lab).state), ("written", "written")
         )
@@ -830,7 +839,7 @@ class RunTests(WriterCase):
                 with mock.patch.object(writer, "_index_resource"):
                     measurement_write_task(str(self.run.id))
                     send.assert_called_once_with(
-                        intake.WRITE_TASK, self.run.id, countdown=1
+                        intake.WRITE_TASK, self.run.id, countdown=5
                     )
                     send.reset_mock()
                     measurement_write_task(str(self.run.id))
@@ -838,11 +847,215 @@ class RunTests(WriterCase):
         measurement_write_task("not-a-uuid")
         measurement_write_task(str(uuid.uuid4()))
 
+    def test_a_soft_time_limit_sends_the_write_chain_again_and_raises(self):
+        self.make_item(self.target)
+        with mock.patch.object(intake, "send") as send:
+            with mock.patch.object(
+                writer, "write_analysis", side_effect=SoftTimeLimitExceeded()
+            ):
+                with self.assertRaises(SoftTimeLimitExceeded):
+                    measurement_write_task(str(self.run.id))
+        send.assert_called_once_with(intake.WRITE_TASK, self.run.id, countdown=5)
+
+    def test_an_exception_with_nothing_left_to_write_sends_nothing(self):
+        with mock.patch.object(intake, "send") as send:
+            with mock.patch.object(writer, "write_run", side_effect=RuntimeError):
+                with self.assertRaises(RuntimeError):
+                    measurement_write_task(str(self.run.id))
+        send.assert_not_called()
+
     def test_file_types_admit_the_instrument_extensions(self):
         from django.conf import settings
 
         for extension in ("spx", "mzxml", "mzXML", "spc", "0", "1", "5", "9"):
             self.assertIn(extension, settings.FILE_TYPES)
+
+
+class FinishTests(WriterCase):
+    def test_the_end_of_the_run_notifies_and_counts_once_when_called_twice(self):
+        self.make_item(self.target)
+        with mock.patch("arches.app.tasks.notify_completion") as notify:
+            with mock.patch.object(writer.metrics, "measurement_run") as counted:
+                self.write()
+                writer._finish(self.run)
+        notify.assert_called_once()
+        counted.assert_called_once_with("written")
+
+    def test_a_chunk_sets_the_heartbeat_and_updated_at(self):
+        self.make_item(self.target)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            updated_at=timezone.now() - timedelta(days=3), heartbeat_at=None
+        )
+        before = timezone.now()
+        with mock.patch.object(writer, "_index_resource"):
+            writer.write_run(self.run)
+        self.run.refresh_from_db()
+        self.assertGreaterEqual(self.run.heartbeat_at, before)
+        self.assertGreaterEqual(self.run.updated_at, before)
+
+    def test_a_stop_moves_the_run_through_the_helper(self):
+        self.make_item(self.new_analysis("First"), "a.mca")
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            stop_requested=True, updated_at=timezone.now() - timedelta(days=3)
+        )
+        before = timezone.now()
+        self.assertFalse(writer.write_run(self.run))
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "review")
+        self.assertGreaterEqual(self.run.updated_at, before)
+
+
+class AttemptTests(WriterCase):
+    def test_an_item_that_never_finishes_its_write_times_out(self):
+        item = self.make_item(self.target)
+        other = self.make_item(self.new_analysis("Other"), "o.mca")
+        for _ in range(3):
+            taken = prepare.claim(self.run, ("prepared",), 10, decision="ready")
+            self.assertIn(item.id, [i.id for i in taken])
+            MeasurementItem.objects.filter(pk=item.pk).update(
+                claimed_at=timezone.now() - timedelta(minutes=11)
+            )
+            MeasurementItem.objects.filter(pk=other.pk).update(
+                state="prepared", attempts=0
+            )
+        taken = prepare.claim(self.run, ("prepared",), 10, decision="ready")
+        self.assertEqual([i.id for i in taken], [other.id])
+        item = self.fresh(item)
+        self.assertEqual((item.state, item.error), ("failed", "write_timeout"))
+        self.assertIn("write_timeout", writer.WRITE_ERRORS)
+
+    def test_a_stop_gives_back_the_attempt_of_the_items_it_did_not_reach(self):
+        first = self.make_item(self.new_analysis("First"), "a.mca")
+        second = self.make_item(self.new_analysis("Second"), "b.mca")
+        real = writer.write_analysis
+
+        def write_then_stop(run, analysis_id, items):
+            result = real(run, analysis_id, items)
+            MeasurementRun.objects.filter(pk=run.pk).update(stop_requested=True)
+            return result
+
+        with mock.patch.object(writer, "write_analysis", write_then_stop):
+            with mock.patch.object(writer, "_index_resource"):
+                writer.write_run(self.run, chunk=10)
+        done = [self.fresh(i) for i in (first, second)]
+        self.assertEqual(sorted(i.state for i in done), ["prepared", "written"])
+        self.assertEqual([i.attempts for i in done], [0, 0])
+
+    def test_a_soft_time_limit_counts_the_running_group_only(self):
+        first = self.make_item(self.new_analysis("First"), "a.mca")
+        second = self.make_item(self.new_analysis("Second"), "b.mca")
+        with mock.patch.object(
+            writer, "write_analysis", side_effect=SoftTimeLimitExceeded()
+        ):
+            with self.assertRaises(SoftTimeLimitExceeded):
+                writer.write_run(self.run, chunk=10)
+        attempts = sorted(self.fresh(i).attempts for i in (first, second))
+        self.assertEqual(attempts, [0, 1])
+        self.assertEqual({self.fresh(i).state for i in (first, second)}, {"prepared"})
+
+
+class StillInDocumentTests(WriterCase):
+    def test_an_analysis_that_left_the_document_receives_nothing(self):
+        item = self.make_item(self.target)
+        TileModel.objects.filter(
+            resourceinstance=self.target,
+            nodegroup=self.nodes[("analysis", "component_observed")].nodegroup,
+        ).delete()
+        self.write()
+        item = self.fresh(item)
+        self.assertEqual((item.state, item.error), ("failed", "not_in_document"))
+        self.assertEqual(self.tiles(self.target), [])
+        self.assertIn("not_in_document", writer.WRITE_ERRORS)
+
+    def test_an_analysis_observing_a_component_of_the_document_is_still_in_it(self):
+        TileModel.objects.filter(
+            resourceinstance=self.target,
+            nodegroup=self.nodes[("analysis", "component_observed")].nodegroup,
+        ).delete()
+        self.tile(self.target, "component_observed", self.refs(self.components["open"]))
+        item = self.make_item(self.target)
+        self.write()
+        self.assertEqual(self.fresh(item).state, "written")
+
+    def test_an_analysis_removed_from_the_runs_project_receives_nothing(self):
+        item = self.make_item(self.target)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            project_id=self.projects["main"].pk
+        )
+        self.run.refresh_from_db()
+        self.write()
+        item = self.fresh(item)
+        self.assertEqual((item.state, item.error), ("failed", "not_in_document"))
+
+    def test_an_analysis_of_the_runs_project_is_written(self):
+        self.tile(self.target, "analysis_by_project", self.refs(self.projects["main"]))
+        item = self.make_item(self.target)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            project_id=self.projects["main"].pk
+        )
+        self.run.refresh_from_db()
+        self.write()
+        self.assertEqual(self.fresh(item).state, "written")
+
+
+class NameTests(WriterCase):
+    def test_a_csv_name_taken_in_the_analysis_gets_a_numeric_suffix(self):
+        self.stored_file(self.target, "X7_f1r.csv", b"a,b\n1,2\n")
+        self.make_item(self.target)
+        self.write()
+        self.assertEqual(
+            sorted(self.by_name(self.target)),
+            ["X7_f1r-2.csv", "X7_f1r.csv", "X7_f1r.mca"],
+        )
+
+    def test_the_suffix_goes_before_the_extension_of_a_numbered_name(self):
+        self.assertEqual(
+            writer.free_name("IR.0.csv", [{"name": "IR.0.csv"}]), "IR.0-2.csv"
+        )
+        taken = [{"name": "x.csv"}, {"name": "X-2.CSV"}]
+        self.assertEqual(writer.free_name("x.csv", taken), "x-3.csv")
+        self.assertEqual(writer.free_name("y.csv", taken), "y.csv")
+
+    def test_two_items_of_one_name_in_one_analysis_get_two_names(self):
+        self.make_item(self.target, "X7.mca", raw=b"one", relative_dir="a")
+        self.make_item(self.target, "X7.mca", raw=b"two", relative_dir="b")
+        self.write()
+        csvs = sorted(n for n in self.by_name(self.target) if n.endswith(".csv"))
+        self.assertEqual(csvs, ["X7-2.csv", "X7.csv"])
+
+    def test_a_long_non_ascii_name_is_stored_within_the_file_system_limit(self):
+        name = "é" * 190 + ".mca"
+        self.make_item(self.target, name)
+        self.write()
+        for stored in self.uploaded_names():
+            self.assertLessEqual(len(stored.encode("utf-8")), 255)
+        self.assertEqual(len(self.entries(self.target)), 2)
+
+
+class StagedBytesTests(WriterCase):
+    def test_the_staged_files_of_a_written_item_are_removed_once_committed(self):
+        item = self.make_item(self.target)
+        self.assertTrue(list(staging.run_dir(self.run.id).glob(f"{item.id}-*")))
+        self.write()
+        self.assertEqual(self.fresh(item).state, "written")
+        self.assertEqual(list(staging.run_dir(self.run.id).glob(f"{item.id}-*")), [])
+
+    def test_a_failed_item_keeps_its_staged_files(self):
+        item = self.make_item(self.target, "lab.csv", raw=b"x,y\n1,2\n", lone=True)
+        with override_settings(SPECTRUM_PREVIEW_MAX_BYTES=3):
+            self.write()
+        self.assertEqual(self.fresh(item).state, "failed")
+        self.assertTrue(list(staging.run_dir(self.run.id).glob(f"{item.id}-*")))
+
+    def test_nothing_is_removed_when_the_analysis_transaction_rolls_back(self):
+        item = self.make_item(self.target)
+        with mock.patch.object(
+            writer, "_write_group", side_effect=SoftTimeLimitExceeded()
+        ):
+            with self.captureOnCommitCallbacks(execute=True):
+                with self.assertRaises(SoftTimeLimitExceeded):
+                    writer.write_run(self.run)
+        self.assertTrue(list(staging.run_dir(self.run.id).glob(f"{item.id}-*")))
 
 
 class WriteRouteTests(WriterCase):
@@ -916,6 +1129,53 @@ class WriteRouteTests(WriterCase):
         self.run.refresh_from_db()
         self.assertEqual(self.run.state, "writing")
         self.send.assert_called_once()
+
+    def test_the_summary_counts_what_a_write_added(self):
+        self.make_item(self.target)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="writing")
+        self.write()
+        self.client.force_login(self.editor)
+        body = self.client.get(f"/api/measurement-files/runs/{self.run.id}").json()
+        self.assertEqual(
+            body["summary"]["written"],
+            {
+                "raw_files": 1,
+                "csv_files": 1,
+                "tiles": 2,
+                "analyses": 1,
+                "same_format": 0,
+            },
+        )
+        self.assertEqual(body["state"], "written")
+        self.assertTrue(body["finished_at"])
+
+    def test_retry_resets_the_attempts_and_moves_the_run_through_the_helper(self):
+        failed = self.make_item(self.target, "a.mca")
+        MeasurementItem.objects.filter(pk=failed.pk).update(
+            state="failed", error="write_timeout", attempts=3
+        )
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            updated_at=timezone.now() - timedelta(days=3)
+        )
+        before = timezone.now()
+        with self.captureOnCommitCallbacks(execute=True):
+            self.post("retry")
+        self.assertEqual(self.fresh(failed).attempts, 0)
+        self.run.refresh_from_db()
+        self.assertGreaterEqual(self.run.updated_at, before)
+        self.assertGreaterEqual(self.run.heartbeat_at, before)
+
+    def test_write_moves_the_run_through_the_helper(self):
+        self.make_item(self.target)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            updated_at=timezone.now() - timedelta(days=3)
+        )
+        before = timezone.now()
+        with self.captureOnCommitCallbacks(execute=True):
+            self.post("write")
+        self.run.refresh_from_db()
+        self.assertGreaterEqual(self.run.updated_at, before)
+        self.assertGreaterEqual(self.run.heartbeat_at, before)
 
     def test_retry_with_nothing_failed_is_refused(self):
         self.assertEqual(self.post("retry").json(), {"error": "nothing_to_retry"})
@@ -995,15 +1255,15 @@ class ConcurrencyTests(WriterFixtures, TransactionTestCase):
 
         def go(run):
             try:
-                with mock.patch.object(writer, "_index_resource"):
-                    while writer.write_run(run):
-                        pass
+                while writer.write_run(run):
+                    pass
             finally:
                 connection.close()
 
         with mock.patch.object(writer, "_entries", slow):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                list(pool.map(go, runs))
+            with mock.patch.object(writer, "_index_resource"):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    list(pool.map(go, runs))
         csv_entries = [
             e for e in self.entries(self.target) if e["name"].endswith(".csv")
         ]

@@ -42,6 +42,28 @@ class SafeNameTests(SimpleTestCase):
             self.assertNotIn("\\", name)
 
 
+class BoundedNameTests(SimpleTestCase):
+    def test_a_short_name_is_unchanged(self):
+        self.assertEqual(staging.bounded_name("a.0"), "a.0")
+        self.assertEqual(staging.bounded_name("é" * 90), "é" * 90)
+
+    def test_a_long_non_ascii_name_is_cut_to_the_byte_bound_keeping_its_extension(self):
+        name = "é" * 195 + ".mca"
+        bounded = staging.bounded_name(name)
+        self.assertLessEqual(len(bounded.encode("utf-8")), staging.STAGED_NAME_BYTES)
+        self.assertTrue(bounded.endswith(".mca"))
+        self.assertLessEqual(len(f"{uuid.uuid4()}-{bounded}".encode("utf-8")), 255)
+
+    def test_a_cut_never_splits_a_character(self):
+        bounded = staging.bounded_name("😀" * 100 + ".0")
+        bounded.encode("utf-8")
+        self.assertTrue(bounded.endswith(".0"))
+
+    def test_a_name_that_is_all_extension_is_still_bounded(self):
+        bounded = staging.bounded_name("." + "x" * 400)
+        self.assertLessEqual(len(bounded.encode("utf-8")), staging.STAGED_NAME_BYTES)
+
+
 class StagingDirTests(SimpleTestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -51,6 +73,19 @@ class StagingDirTests(SimpleTestCase):
         self.addCleanup(override.disable)
         self.run_id = uuid.uuid4()
         self.item_id = uuid.uuid4()
+
+    def test_remove_item_removes_only_the_files_of_that_item(self):
+        other = uuid.uuid4()
+        staging.store(self.run_id, self.item_id, b"a", "x.mca")
+        staging.store(self.run_id, self.item_id, b"b", "converted.csv")
+        keep = staging.store(self.run_id, other, b"c", "x.mca")
+        staging.remove_item(self.run_id, self.item_id)
+        self.assertEqual(
+            sorted(p.name for p in staging.run_dir(self.run_id).iterdir()), [keep]
+        )
+
+    def test_remove_item_of_an_unstaged_run_does_nothing(self):
+        staging.remove_item(uuid.uuid4(), self.item_id)
 
     def test_run_dir_under_media_root(self):
         path = staging.run_dir(self.run_id)

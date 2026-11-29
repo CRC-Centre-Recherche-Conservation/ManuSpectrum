@@ -14,6 +14,7 @@ from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponseNotFound, JsonResponse
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone, translation
 from django.utils.cache import patch_cache_control
 from django.utils.decorators import method_decorator
@@ -98,6 +99,78 @@ def _counts(run):
     return counts
 
 
+def _summary(run):
+    """Counts the review, progress and result screens show, from one ``values_list``.
+
+    ``decisions`` and ``outcomes`` count the items that reached ``prepared``
+    or later; ``review`` splits them as ready, to decide, no analysis and
+    aside; ``written`` counts what the run added (raw files, CSV files,
+    tiles, Analyses touched, files added next to one of the same format);
+    ``undo`` carries the counts of the undo report.
+    """
+    rows = run.items.values_list(
+        "state",
+        "decision",
+        "outcome",
+        "cause",
+        "written",
+        "chosen_analysis_id",
+        "proposed_analysis_id",
+    )
+    decisions_count = {"pending": 0, "ready": 0, "aside": 0}
+    outcomes = {}
+    review = {"ready": 0, "to_decide": 0, "no_analysis": 0, "aside": 0}
+    written = {
+        "raw_files": 0,
+        "csv_files": 0,
+        "tiles": 0,
+        "analyses": 0,
+        "same_format": 0,
+    }
+    analyses = set()
+    for state, decision, outcome, cause, record, chosen, proposed in rows:
+        if state not in ("queued", "claimed"):
+            decisions_count[decision] += 1
+            outcomes[outcome] = outcomes.get(outcome, 0) + 1
+        if state == "prepared":
+            if decision == "ready":
+                review["ready"] += 1
+            elif decision == "aside":
+                review["aside"] += 1
+            elif cause == "no_analysis":
+                review["no_analysis"] += 1
+            else:
+                review["to_decide"] += 1
+        if state == "written" and record and "tiles" in record:
+            roles = [t.get("role") for t in record["tiles"]]
+            written["raw_files"] += roles.count("raw")
+            written["csv_files"] += roles.count("csv")
+            written["tiles"] += len(roles)
+            if roles:
+                analyses.add(str(chosen or proposed))
+            if cause == "already_provided":
+                written["same_format"] += 1
+    written["analyses"] = len(analyses)
+    report = undo.report(run) if run.state in ("undoing", "undone") else None
+    return {
+        "decisions": decisions_count,
+        "outcomes": outcomes,
+        "review": review,
+        "written": written,
+        "undo": (
+            {
+                "removed": report["removed"],
+                "already_gone": report["already_gone"],
+                "kept_modified": len(report["kept_modified"]),
+                "not_editable": len(report["not_editable"]),
+                "failed": report["failed"],
+            }
+            if report
+            else None
+        ),
+    }
+
+
 @method_decorator(
     group_required("Resource Editor", raise_exception=True), name="dispatch"
 )
@@ -130,7 +203,7 @@ class RunCreateView(RunBase):
         if existing is not None:
             if existing.user_id != request.user.pk:
                 return HttpResponseNotFound()
-            return _json({"run": _run(existing)}, 200)
+            return self._existing(request, existing, document_id, project_id)
         try:
             cards = catalogue.document_analyses(document_id, request.user, project_id)
         except PermissionDenied:
@@ -150,11 +223,42 @@ class RunCreateView(RunBase):
             return HttpResponseNotFound()
         return _json({"run": _run(run)}, 201 if created else 200)
 
+    def _existing(self, request, run, document_id, project_id):
+        """The run a repeated ``workflow_id`` names.
+
+        The same document and project: the stored run. Another one: 409
+        ``run_document_mismatch`` once the run holds items; a ``collecting``
+        run with no item takes the new document and project (after checking
+        them like a new run).
+        """
+        if (run.document_id, run.project_id) == (document_id, project_id):
+            return _json({"run": _run(run)}, 200)
+        with transaction.atomic():
+            locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+            if locked.state != "collecting" or locked.items.exists():
+                return _error("run_document_mismatch", 409)
+            try:
+                cards = catalogue.document_analyses(
+                    document_id, request.user, project_id
+                )
+            except PermissionDenied:
+                return _error("document_unavailable", 404)
+            if not any(card.editable for card in cards):
+                return _error("no_editable_analysis", 422)
+            locked.document_id, locked.project_id = document_id, project_id
+            locked.save(update_fields=["document_id", "project_id", "updated_at"])
+            snapshot = staging.root() / str(locked.id) / prepare.CATALOGUE_FILE
+            snapshot.unlink(missing_ok=True)
+        return _json({"run": _run(locked)}, 200)
+
 
 class RunView(RunBase):
-    """State, counts and the last items; ``?with=status`` adds ``document_status``.
+    """State, counts, ``summary``, the last items and the stop and end markers.
 
-    The status costs about five queries per Analysis, so polls leave it out.
+    ``recent`` lists the 20 items touched last. ``report`` (the undo report)
+    comes with ``undoing`` and ``undone``. ``?with=status`` adds
+    ``document_status``, which costs about five queries per Analysis, so polls
+    leave it out.
     """
 
     def get(self, request, run_id):
@@ -163,7 +267,9 @@ class RunView(RunBase):
             return HttpResponseNotFound()
         intake.resume_if_stalled(run)
         run.refresh_from_db()
-        recent = run.items.order_by("-claimed_at", "-id")[:RECENT_ITEMS]
+        recent = run.items.order_by(F("touched_at").desc(nulls_last=True), "-id")[
+            :RECENT_ITEMS
+        ]
         status = None
         if request.GET.get("with") == "status":
             try:
@@ -175,9 +281,16 @@ class RunView(RunBase):
         return _json(
             {
                 "state": run.state,
+                "stop_requested": run.stop_requested,
+                "finished_at": run.finished_at.isoformat() if run.finished_at else None,
                 "counts": _counts(run),
+                "summary": _summary(run),
                 "recent": [_item(i) for i in recent],
-                **({"report": undo.report(run)} if run.state == "undone" else {}),
+                **(
+                    {"report": undo.report(run)}
+                    if run.state in ("undoing", "undone")
+                    else {}
+                ),
                 **(
                     {"document_status": status}
                     if request.GET.get("with") == "status"
@@ -231,6 +344,8 @@ class RunFilesView(RunBase):
                 (rejected if isinstance(result, intake.Rejection) else accepted).append(
                     result
                 )
+        if not accepted and any(r.reason == "run_not_collecting" for r in rejected):
+            return _error("run_not_collecting", 409)
         return _json(
             {
                 "accepted": [_item(i) for i in accepted],
@@ -280,6 +395,8 @@ class RunStoredView(RunBase):
         accepted, rejected = intake.select_stored(
             run, request.user, [str(_uuid(i)) for i in ids]
         )
+        if not accepted and any(r.reason == "run_not_collecting" for r in rejected):
+            return _error("run_not_collecting", 409)
         return _json(
             {
                 "accepted": [_item(i) for i in accepted],
@@ -322,8 +439,12 @@ class RunWriteView(RunBase):
                 return _error("items_pending", 409)
             if not locked.items.filter(state="prepared", decision="ready").exists():
                 return _error("nothing_to_write", 409)
-            MeasurementRun.objects.filter(pk=run.pk).update(
-                state="writing", stop_requested=False
+            intake.transition(
+                run.pk,
+                "review",
+                "writing",
+                stop_requested=False,
+                heartbeat_at=timezone.now(),
             )
             _enqueue_write(run.id)
         return _json({"state": "writing"}, 202)
@@ -342,11 +463,23 @@ class RunRetryView(RunBase):
                 return _error("run_not_retryable", 409)
             changed = locked.items.filter(
                 state="failed", error__in=writer.WRITE_ERRORS
-            ).update(state="prepared", decision="ready", error="", claimed_at=None)
+            ).update(
+                state="prepared",
+                decision="ready",
+                error="",
+                claimed_at=None,
+                attempts=0,
+                touched_at=timezone.now(),
+            )
             if not changed:
                 return _error("nothing_to_retry", 409)
-            MeasurementRun.objects.filter(pk=run.pk).update(
-                state="writing", stop_requested=False, finished_at=None
+            intake.transition(
+                run.pk,
+                ("review", "written"),
+                "writing",
+                stop_requested=False,
+                finished_at=None,
+                heartbeat_at=timezone.now(),
             )
             _enqueue_write(run.id)
         return _json({"state": "writing", "retried": changed}, 202)
@@ -360,7 +493,7 @@ class RunStopView(RunBase):
         if run is None:
             return HttpResponseNotFound()
         stopped = MeasurementRun.objects.filter(pk=run.pk, state="writing").update(
-            stop_requested=True
+            stop_requested=True, updated_at=timezone.now()
         )
         if not stopped:
             return _error("run_not_writing", 409)
@@ -368,11 +501,16 @@ class RunStopView(RunBase):
 
 
 class RunBatchUndoView(RunBase):
-    """``POST``: undo what the run added (« Supprimer »), in any state.
+    """``POST``: undo what the run added (« Supprimer »).
 
-    A ``writing`` run is refused (409 ``writing``): stop it first. A run with nothing written only loses its staging, items and decisions and
-    is ``undone`` at once; otherwise it goes to ``undoing`` and the task does
-    the rest. A repeated call while ``undoing`` or once ``undone`` is a no-op.
+    A ``writing`` or ``preparing`` run is refused (409 ``writing`` /
+    ``preparing``): stop it, or let it finish. A run with nothing written only
+    loses its staging, items and decisions and is ``undone`` at once;
+    otherwise it goes to ``undoing`` and the task does the rest. A run ends
+    ``undone`` only when no item failed: while some did it stays ``undoing``
+    with its report, and a new call puts the failed items back and sends the
+    task again. A repeated call while the undo is running, or once ``undone``,
+    is a no-op.
     """
 
     def post(self, request, run_id):
@@ -381,24 +519,46 @@ class RunBatchUndoView(RunBase):
             return HttpResponseNotFound()
         with transaction.atomic():
             locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-            if locked.state in ("undoing", "undone"):
-                return _json({"state": locked.state})
-            if locked.state == "writing":
-                return _error("writing", 409)
-            undo.reset_failed(locked)
+            if locked.state == "undone":
+                return _json({"state": "undone"})
+            if locked.state == "undoing":
+                return self._retry(locked)
+            if locked.state in ("writing", "preparing"):
+                return _error(locked.state, 409)
             if not locked.items.filter(state="written").exists():
                 staging.remove_run(locked.id)
                 locked.decisions.all().delete()
                 locked.items.all().delete()
-                MeasurementRun.objects.filter(pk=locked.pk).update(
-                    state="undone", stop_requested=False, finished_at=timezone.now()
+                intake.transition(
+                    locked.pk,
+                    locked.state,
+                    "undone",
+                    stop_requested=False,
+                    finished_at=timezone.now(),
                 )
                 return _json({"state": "undone", "report": undo.report(locked)})
-            MeasurementRun.objects.filter(pk=locked.pk).update(
-                state="undoing", stop_requested=False
+            intake.transition(
+                locked.pk,
+                locked.state,
+                "undoing",
+                stop_requested=False,
+                finished_at=None,
+                heartbeat_at=timezone.now(),
             )
             transaction.on_commit(lambda: intake.send(intake.UNDO_TASK, run.id))
         return _json({"state": "undoing"}, 202)
+
+    @staticmethod
+    def _retry(locked):
+        """A run already ``undoing``: put its failed items back; send the task when none other is left to a live chain."""
+        idle = not undo.roots_left(locked)
+        retried = undo.reset_failed(locked)
+        if not retried:
+            return _json({"state": "undoing"})
+        if idle:
+            transaction.on_commit(lambda: intake.send(intake.UNDO_TASK, locked.id))
+            intake.beat(locked.pk)
+        return _json({"state": "undoing", "retried": retried}, 202)
 
 
 def _fold(text):
@@ -488,7 +648,8 @@ def _review_item(item, cards, names):
 class RunItemsView(RunBase):
     """The review table: one row per file, filtered, grouped and paged (200 per page).
 
-    ``state`` is the decision (``pending``, ``ready``, ``aside``), ``cause`` a
+    ``decision`` is ``pending``, ``ready`` or ``aside``, ``state`` the item's
+    own state (``prepared``, ``written``, ``failed``…), ``cause`` a
     key of ``CAUSES``, ``q`` a case- and accent-insensitive search over the
     file, folder, analysis, folio sources, technique and name pieces, ``group``
     one of ``folio``, ``technique``, ``state`` (sets ``group`` on each row and
@@ -499,7 +660,10 @@ class RunItemsView(RunBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        state, cause = request.GET.get("state"), request.GET.get("cause")
+        decision, cause = request.GET.get("decision"), request.GET.get("cause")
+        state = request.GET.get("state")
+        if state and state not in ITEM_STATES:
+            return _error("bad_request", 400)
         group = request.GET.get("group", "")
         if group not in ("", "folio", "technique", "state"):
             return _error("bad_request", 400)
@@ -509,8 +673,10 @@ class RunItemsView(RunBase):
             return _error("bad_request", 400)
         cards = {c.id: c for c in prepare.load_snapshot(run)[0]}
         rows = run.items.exclude(state__in=("queued", "claimed", "removed"))
+        if decision:
+            rows = rows.filter(decision=decision)
         if state:
-            rows = rows.filter(decision=state)
+            rows = rows.filter(state=state)
         if cause:
             rows = rows.filter(cause=cause)
         rows = list(rows.order_by("relative_dir", "source_name", "id"))
@@ -758,6 +924,47 @@ class RunPreviewView(RunBase):
                 "warnings": item.warnings,
             }
         )
+
+
+class DocumentsView(RunBase):
+    """``GET ?project=&q=``: the Documents the editor can add measurement files to (step 1 picker).
+
+    ``[{id, name}]`` of the Documents with an Analysis they may edit, at most
+    50, by name; ``project`` narrows to a Project's Documents and Analyses, ``q``
+    keeps names containing it.
+    """
+
+    def get(self, request):
+        project_raw = request.GET.get("project")
+        project_id = _uuid(project_raw) if project_raw else None
+        if project_raw and project_id is None:
+            return _error("bad_request", 400)
+        return _json(
+            {
+                "documents": catalogue.editable_documents(
+                    request.user, project_id, request.GET.get("q", "")
+                )
+            }
+        )
+
+
+class DocumentStatusView(RunBase):
+    """``GET <document>/status?project=``: the status card of step 1, before any run exists.
+
+    Same payload as ``?with=status`` of a run (``catalogue.document_status``);
+    404 when the Document is missing or the editor cannot read it.
+    """
+
+    def get(self, request, document_id):
+        project_raw = request.GET.get("project")
+        project_id = _uuid(project_raw) if project_raw else None
+        if project_raw and project_id is None:
+            return _error("bad_request", 400)
+        try:
+            status = catalogue.document_status(document_id, request.user, project_id)
+        except PermissionDenied:
+            return HttpResponseNotFound()
+        return _json({"document_status": status})
 
 
 class CodesView(RunBase):

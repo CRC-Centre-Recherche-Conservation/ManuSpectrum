@@ -127,6 +127,8 @@ for _name in (
     "decisions-undo",
     "preview",
     "codes",
+    "documents",
+    "document-status",
 ):
     IGNORED[f"api-measurement-{_name}"] = "back-office workflow API, not a consultation"
 

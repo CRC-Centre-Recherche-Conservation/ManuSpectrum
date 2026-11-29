@@ -90,6 +90,41 @@ def _links(key, targets, readable):
     return node_links(node, targets)
 
 
+def document_components(document_id):
+    """Ids of the Components that are part of the Document (no permission filter)."""
+    node = role_node(*ROLES["item_visual_is_part_of_document"])
+    if node is None:
+        return []
+    return list({c for c, _ in node_links(node, [str(document_id)])})
+
+
+def observes_document(analysis_id, document_id, project_id=None, components=None):
+    """Whether the Analysis still observes the Document (or one of its Components) and, with *project_id*, is in that Project.
+
+    Two ``node_links`` queries at most, with no permission filter: the writer
+    calls it under the Analysis lock, and fails closed when a role is
+    unresolved. *components* spares the Components query when the caller holds
+    them.
+    """
+    analysis_id = str(analysis_id)
+    observed = role_node(*ROLES["component_observed"])
+    if observed is None:
+        return False
+    if components is None:
+        components = document_components(document_id)
+    pairs = node_links(observed, [str(document_id), *components])
+    if not any(source == analysis_id for source, _ in pairs):
+        return False
+    if not project_id:
+        return True
+    by_project = role_node(*ROLES["analysis_by_project"])
+    if by_project is None:
+        return False
+    return any(
+        source == analysis_id for source, _ in node_links(by_project, [str(project_id)])
+    )
+
+
 def _readable_document(document_id, user):
     row = (
         ResourceInstance.objects.filter(pk=document_id)

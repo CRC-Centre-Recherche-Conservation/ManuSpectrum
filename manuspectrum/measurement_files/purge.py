@@ -1,11 +1,14 @@
 """The daily purge of measurement-files staging.
 
 ``purge`` removes what a run no longer needs once it is older than
-``MEASUREMENT_STAGING_DAYS`` (measured from ``updated_at``):
+``MEASUREMENT_STAGING_DAYS`` (measured from ``updated_at``, which every state change and every
+worker heartbeat refreshes):
 
 - a run that is not ``written`` or ``undone`` loses its staging directory and
   its rows, unless an item of it is ``written`` (its rows hold what an undo
   needs: only its staging goes);
+- a run in ``preparing``, ``writing`` or ``undoing`` whose heartbeat is
+  younger than that age is left alone;
 - a ``written`` or ``undone`` run loses its staging directory only. Its rows
   stay: the undo of a written run reads them;
 - a name under ``uploadedfiles/`` that starts with the id of an item of a known
@@ -25,6 +28,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 
 from arches.app.models.models import File
@@ -39,6 +43,7 @@ logger = logging.getLogger(__name__)
 LOCK_KEY = "measurement-staging-purge-lock"
 STORED_DIR = "uploadedfiles"
 KEEP_ROWS = ("written", "undone")
+ACTIVE = ("preparing", "writing", "undoing")
 ORPHAN_GRACE = timedelta(days=1)
 ID_LENGTH = len(str(uuid.uuid4()))
 
@@ -69,8 +74,22 @@ def _holds_written(run):
     return run.items.filter(state="written").exists()
 
 
-def _purge_run(run, report, apply):
+def _in_use(run, cutoff):
+    """Whether a worker was on *run* since *cutoff* (only the active states count)."""
+    alive = run.heartbeat_at or run.updated_at
+    return run.state in ACTIVE and alive >= cutoff
+
+
+def _unplan(report, run):
+    for planned in (report.runs_deleted, report.staging_removed):
+        if str(run.id) in planned:
+            planned.remove(str(run.id))
+
+
+def _purge_run(run, cutoff, report, apply):
     """Plan, and with *apply* do, the purge of one old run."""
+    if _in_use(run, cutoff):
+        return
     has_staging = _staged(run.id)
     drop_rows = run.state not in KEEP_ROWS and not _holds_written(run)
     if has_staging:
@@ -79,10 +98,18 @@ def _purge_run(run, report, apply):
         report.runs_deleted.append(str(run.id))
     if not apply:
         return
+    with transaction.atomic():
+        locked = MeasurementRun.objects.select_for_update().filter(pk=run.pk).first()
+        if locked is None or _in_use(locked, cutoff):
+            _unplan(report, run)
+            return
+        if drop_rows and (locked.state in KEEP_ROWS or _holds_written(locked)):
+            drop_rows = False
+            report.runs_deleted.remove(str(run.id))
+        if drop_rows:
+            locked.delete()
+            metrics.measurement_run("purged")
     staging.remove_run(run.id)
-    if drop_rows:
-        run.delete()
-        metrics.measurement_run("purged")
 
 
 def _is_item_name(name, item_ids):
@@ -121,7 +148,7 @@ def _run(now, report, apply):
     item_ids = {str(pk) for pk in MeasurementItem.objects.values_list("pk", flat=True)}
     for run in _old_runs(cutoff):
         try:
-            _purge_run(run, report, apply)
+            _purge_run(run, cutoff, report, apply)
         except Exception:
             logger.exception("measurement staging purge failed")
             report.failed.append(str(run.id))

@@ -32,6 +32,7 @@ import hashlib
 import json
 import logging
 import mimetypes
+import os
 import time
 import uuid
 from collections import defaultdict
@@ -41,7 +42,8 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
+from django.db.models.functions import Greatest
 from django.utils import timezone, translation
 from django.utils.translation import gettext
 
@@ -55,7 +57,13 @@ from manuspectrum.constants.xy_presets import (
     CONFIG_SOURCE_MANUAL,
     XY_RENDERER_ID,
 )
-from manuspectrum.measurement_files import catalogue, decisions, prepare, staging
+from manuspectrum.measurement_files import (
+    catalogue,
+    decisions,
+    intake,
+    prepare,
+    staging,
+)
 from manuspectrum.measurement_files.converters import csv_name
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
@@ -80,7 +88,9 @@ WRITE_ERRORS = (
     "pair_incomplete",
     "too_large",
     "bytes_missing",
+    "not_in_document",
     "write_failed",
+    "write_timeout",
 )
 """``error`` codes of an item the writer refused or could not write; the ones
 ``retry`` puts back. ``prepare`` and ``missing`` belong to the preparation."""
@@ -247,7 +257,9 @@ def _add_file_tile(
     run, scope, created, written, role, stem, name, data, content_type, **extra
 ):
     """Store *data* as a new ``File`` and a new file-list tile; returns the entry."""
-    row = _stored(created, f"{stem}-{staging.safe_name(name)}", data)
+    row = _stored(
+        created, f"{stem}-{staging.bounded_name(staging.safe_name(name))}", data
+    )
     written["files"].append(str(row.fileid))
     entry = build_file_entry(
         file_id=row.fileid,
@@ -276,6 +288,18 @@ def _raw_type(name):
 
 def _is_lone_csv(item):
     return item.origin == "upload" and prepare._is_csv_name(item.source_name)
+
+
+def free_name(name, entries):
+    """*name*, or ``stem-2.ext``, ``stem-3.ext``… when an entry of the Analysis already bears it."""
+    taken = {str(e.get("name", "")).casefold() for e in entries}
+    if name.casefold() not in taken:
+        return name
+    stem, extension = os.path.splitext(name)
+    number = 2
+    while f"{stem}-{number}{extension}".casefold() in taken:
+        number += 1
+    return f"{stem}-{number}{extension}"
 
 
 def _plan(run, item, lab_csv):
@@ -350,7 +374,8 @@ def _write_item(run, scope, item, lab_csv):
                 raw_id = entry["file_id"]
             if spec is not None:
                 name, data, description, linked = spec
-                extra = _display_keys(item)
+                name = free_name(name, entries)
+                extra = _display_keys(lab_csv if lab_csv is not None else item)
                 if description is not None:
                     extra["description"] = _description(description, scope.languages)
                 if linked:
@@ -392,7 +417,7 @@ def _pair(item):
 
 def _fail(ids, error):
     MeasurementItem.objects.filter(pk__in=ids).update(
-        state="failed", error=error, claimed_at=None
+        state="failed", error=error, claimed_at=None, touched_at=timezone.now()
     )
 
 
@@ -432,6 +457,7 @@ def _write_group(run, scope, item):
     results = []
     for member in members:
         member.state, member.error, member.claimed_at = "written", "", None
+        member.attempts, member.touched_at = 0, timezone.now()
         member.written = written if member is root else {"with": str(root.pk)}
         member.save()
         results.append(
@@ -440,6 +466,19 @@ def _write_group(run, scope, item):
             )
         )
     return results, bool(written.get("tiles"))
+
+
+def _components(run):
+    """The Document's Components, read once per run object (a chunk)."""
+    if getattr(run, "_ms_components", None) is None:
+        run._ms_components = catalogue.document_components(run.document_id)
+    return run._ms_components
+
+
+def _drop_staged(run, item_ids):
+    """Remove the staged bytes of items now written (the database holds them)."""
+    for item_id in item_ids:
+        staging.remove_item(run.id, item_id)
 
 
 def write_analysis(run, analysis_id, items):
@@ -473,6 +512,10 @@ def write_analysis(run, analysis_id, items):
             error = "analysis_missing"
         elif not user_can_edit_resource(run.user, resource=row):
             error = "not_editable"
+        elif not catalogue.observes_document(
+            analysis_id, run.document_id, run.project_id, _components(run)
+        ):
+            error = "not_in_document"
         else:
             error = ""
         if error:
@@ -493,6 +536,9 @@ def write_analysis(run, analysis_id, items):
                 touched = touched or added
         if touched:
             transaction.on_commit(lambda: _index_resource(analysis_id))
+        done = [r.item_id for r in results if r.state == "written"]
+        if done:
+            transaction.on_commit(lambda: _drop_staged(run, done))
     return results
 
 
@@ -515,10 +561,16 @@ def _failed_results(members, error):
     return [ItemResult(str(m.pk), "failed", error) for m in members]
 
 
-def _release(items):
+def _release(items, *, refund=True):
+    """Put claimed *items* back to ``prepared``; *refund* gives back the attempt of items that never ran."""
     MeasurementItem.objects.filter(
         pk__in=[i.pk for i in items], state="claimed"
-    ).update(state="prepared", claimed_at=None)
+    ).update(
+        state="prepared",
+        claimed_at=None,
+        touched_at=timezone.now(),
+        **({"attempts": Greatest(F("attempts") - 1, 0)} if refund else {}),
+    )
 
 
 def _remaining(run):
@@ -548,15 +600,17 @@ def _message(run):
 
 
 def _finish(run):
+    """End the phase: only the call whose conditional update moved the run notifies and counts."""
     from arches.app.tasks import notify_completion
 
-    message = _message(run)
-    MeasurementRun.objects.filter(pk=run.pk, state="writing").update(
-        state="written", finished_at=timezone.now(), stop_requested=False
+    moved = intake.transition(
+        run.pk, "writing", "written", finished_at=timezone.now(), stop_requested=False
     )
     run.refresh_from_db()
+    if not moved:
+        return
     metrics.measurement_run("written")
-    notify_completion(message, run.user)
+    notify_completion(_message(run), run.user)
 
 
 def write_run(run, *, chunk=None):
@@ -564,13 +618,22 @@ def write_run(run, *, chunk=None):
 
     ``False`` when the run is not ``writing``, when a stop was requested (the
     run goes back to ``review``, written items kept) or once nothing is left
-    (the run is ``written`` and its owner gets a bell notice). The stop is
+    (the run is ``written`` and its owner gets a bell notice, once). The stop is
     read between Analyses; the items of the Analyses not reached go back to
-    ``prepared``.
+    ``prepared``, their attempt refunded. The run's heartbeat is set at the
+    start and the end of the chunk.
     """
     run.refresh_from_db()
     if run.state != "writing":
         return False
+    intake.beat(run.pk)
+    try:
+        return _write_chunk(run, chunk)
+    finally:
+        intake.beat(run.pk)
+
+
+def _write_chunk(run, chunk):
     if _stop_requested(run):
         return _pause(run)
     items = prepare.claim(
@@ -591,7 +654,8 @@ def write_run(run, *, chunk=None):
             else:
                 _count(write_analysis(run, analysis_id, members))
         except SoftTimeLimitExceeded:
-            _release([item for _, rest in pending[index:] for item in rest])
+            _release(members, refund=False)
+            _release([item for _, rest in pending[index + 1 :] for item in rest])
             raise
         except Exception:
             logger.exception("measurement analysis write failed")
@@ -604,8 +668,6 @@ def write_run(run, *, chunk=None):
 
 
 def _pause(run):
-    MeasurementRun.objects.filter(pk=run.pk, state="writing").update(
-        state="review", stop_requested=False
-    )
+    intake.transition(run.pk, "writing", "review", stop_requested=False)
     run.refresh_from_db()
     return False

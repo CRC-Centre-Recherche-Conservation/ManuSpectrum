@@ -43,7 +43,7 @@ from arches.app.models.models import File, ResourceInstance, TileModel
 from arches.app.models.tile import Tile
 from arches.app.utils.permission_backend import user_can_edit_resource
 
-from manuspectrum.measurement_files import decisions, prepare, staging
+from manuspectrum.measurement_files import decisions, intake, prepare, staging
 from manuspectrum.measurement_files.writer import _index_resource, digest
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
@@ -91,11 +91,18 @@ def _recorded_tiles(written):
 
 
 def _outcome(written):
-    """``(outcome, present tiles)`` of one item against the tiles that exist now."""
+    """``(outcome, present tiles)`` of one item against the tiles that exist now.
+
+    The recorded tiles are locked before their digests are compared, so an
+    edit cannot slip in between the check and the delete.
+    """
     ids = _recorded_tiles(written)
     if not ids:
         return "skipped", []
-    present = {str(t.pk): t for t in Tile.objects.filter(pk__in=ids)}
+    present = {
+        str(t.pk): t
+        for t in Tile.objects.select_for_update().filter(pk__in=ids).order_by("pk")
+    }
     if not present:
         return "already_gone", []
     digests = written.get("digests", {})
@@ -192,10 +199,11 @@ def undo_analysis(run, analysis_id, items):
                 "label": labels.get(analysis_id, ""),
             }
             item.state, item.written = state, written
+            item.touched_at = timezone.now()
             item.save()
             MeasurementItem.objects.filter(
                 run=run, state="written", written__with=str(item.pk)
-            ).update(state=state)
+            ).update(state=state, touched_at=timezone.now())
             results.append(UndoResult(str(item.pk), state, outcome))
             counted.append((item.detected_format, state))
         if row is not None and editable and _drop_parents(run, analysis_id, tx):
@@ -221,31 +229,61 @@ def _settle_partners(run):
     """Move written partners whose root is gone to their root's state."""
     for partner in run.items.filter(state="written", written__has_key="with"):
         root = run.items.filter(pk=partner.written["with"]).first()
+        if root is not None and root.state == "failed":
+            continue
         state = root.state if root and root.state != "written" else "removed"
-        MeasurementItem.objects.filter(pk=partner.pk).update(state=state)
+        MeasurementItem.objects.filter(pk=partner.pk).update(
+            state=state, touched_at=timezone.now()
+        )
+
+
+def roots_left(run):
+    """Whether a written item of *run* still waits for its undo."""
+    return any(_is_root(i) for i in run.items.filter(state="written"))
+
+
+def failed_items(run):
+    """The items whose undo failed (they stay in ``failed`` until a new undo retries them)."""
+    return run.items.filter(state="failed", error=UNDO_FAILED)
 
 
 def _finish(run):
+    """End the undo: ``undone`` only when no item failed; the run stays ``undoing`` otherwise.
+
+    Returns whether the run is ``undone``.
+    """
     _settle_partners(run)
+    if failed_items(run).exists():
+        return False
     staging.remove_run(run.id)
-    moved = MeasurementRun.objects.filter(pk=run.pk, state="undoing").update(
-        state="undone", finished_at=timezone.now()
-    )
+    moved = intake.transition(run.pk, "undoing", "undone", finished_at=timezone.now())
     if moved:
         metrics.measurement_run("undone")
     run.refresh_from_db()
+    return True
 
 
 def undo_run(run, *, chunk=None):
     """Undo one chunk of *run* synchronously; returns whether work remains.
 
-    ``False`` when the run is not ``undoing`` or once nothing is left (the run
-    is ``undone``, its staging removed). An Analysis that fails goes to
-    ``failed`` with ``error="undo_failed"`` and keeps what it holds.
+    ``False`` when the run is not ``undoing``, once nothing is left to undo, or
+    when only failed items are left. An Analysis that fails goes to ``failed``
+    with ``error="undo_failed"`` and keeps what it holds; the run is
+    ``undone`` (its staging removed) only when none failed, otherwise it stays
+    ``undoing`` and a new ``POST undo`` retries them. The run's heartbeat is set
+    at the start and the end of the chunk.
     """
     run.refresh_from_db()
     if run.state != "undoing":
         return False
+    intake.beat(run.pk)
+    try:
+        return _undo_chunk(run, chunk)
+    finally:
+        intake.beat(run.pk)
+
+
+def _undo_chunk(run, chunk):
     items = [
         i for i in run.items.filter(state="written").order_by("id") if _is_root(i)
     ][: chunk or settings.MEASUREMENT_WRITE_CHUNK]
@@ -263,9 +301,9 @@ def undo_run(run, *, chunk=None):
             logger.exception("measurement analysis undo failed")
             ids = [m.pk for m in members]
             MeasurementItem.objects.filter(pk__in=ids, state="written").update(
-                state="failed", error=UNDO_FAILED
+                state="failed", error=UNDO_FAILED, touched_at=timezone.now()
             )
-    if any(_is_root(i) for i in run.items.filter(state="written")):
+    if roots_left(run):
         return True
     _finish(run)
     return False
@@ -304,6 +342,6 @@ def report(run):
 
 def reset_failed(run):
     """Put the items whose undo failed back to ``written`` so a new undo retries them."""
-    return run.items.filter(state="failed", error=UNDO_FAILED).update(
-        state="written", error=""
+    return failed_items(run).update(
+        state="written", error="", touched_at=timezone.now()
     )

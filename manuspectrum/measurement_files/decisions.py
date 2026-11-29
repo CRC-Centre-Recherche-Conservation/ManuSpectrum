@@ -16,7 +16,7 @@ skipped by every action. A partner of a CSV/raw pair follows the item acted on
 
 import uuid
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from manuspectrum.constants.measurement_files import COMMON_CODES
@@ -213,6 +213,8 @@ class Context:
             if item.state == "prepared":
                 self.by_pk[str(item.pk)] = item
         self.originals = {}
+        self.hashes = {}
+        self._codes = self._keyed = None
 
     def items(self):
         return list(self.by_pk.values())
@@ -224,10 +226,24 @@ class Context:
         return self.cards.get(str(effective_analysis(item)))
 
     def codes(self):
-        return {
-            c.code: c.family
-            for c in MeasurementNameCode.objects.filter(user=self.run.user)
-        }
+        """The user's dictionary, read once per action (``reset_codes`` after it changed)."""
+        if self._codes is None:
+            self._codes = {
+                c.code: c.family
+                for c in MeasurementNameCode.objects.filter(user=self.run.user)
+            }
+        return self._codes
+
+    def keyed(self):
+        """``matching.keyed_cards`` of the snapshot with the current dictionary, once per action."""
+        if self._keyed is None:
+            self._keyed = matching.keyed_cards(
+                self.card_list, self.codes(), self.shelfmark
+            )
+        return self._keyed
+
+    def reset_codes(self):
+        self._codes = self._keyed = None
 
     def changed(self):
         return [
@@ -293,10 +309,27 @@ def _apply_display(ctx, item, params):
     _decide(item, set() if cause else DISPLAY_CAUSES | {"format_vs_technique"})
 
 
+def _display_followup(ctx, item):
+    """After a decision that made *item* ready: the display question the cause hid comes back.
+
+    A display cause (``content_vs_display``, ``no_display``) keeps the item
+    ``pending`` with that cause; a display the reviewer chose stays.
+    """
+    if item.decision != "ready" or item.outcome != "csv":
+        return
+    if item.display_source == "chosen":
+        return
+    config_id, source, cause = prepare.display_for(ctx.card(item), item.content_preset)
+    if cause:
+        item.display_config_id, item.display_source = config_id, source
+        item.cause, item.decision = cause, "pending"
+
+
 def _add_anyway(ctx, item, params):
     if item.cause != "already_provided":
         raise Skip("not_already_provided")
     _decide(item, {"already_provided"})
+    _display_followup(ctx, item)
 
 
 def _keep_replicas(ctx, item, params):
@@ -305,6 +338,7 @@ def _keep_replicas(ctx, item, params):
     if not effective_analysis(item):
         raise Skip("no_analysis")
     _decide(item, REPLICA_CAUSES)
+    _display_followup(ctx, item)
 
 
 def _raw_only(ctx, item, params):
@@ -334,14 +368,14 @@ def _reread(ctx, item):
     item.chosen_analysis_id = None
     item.decision, item.cause = "pending", ""
     item.display_config_id, item.display_source = None, "none"
-    codes = ctx.codes()
     prepare.propose_item(
         item,
         ctx.card_list,
-        codes,
+        ctx.codes(),
         ctx.shelfmark,
         item.content_preset or None,
-        {},
+        ctx.hashes,
+        ctx.keyed(),
     )
     if item.decision != "aside":
         _run_wide_causes(ctx, item)
@@ -362,6 +396,12 @@ def _sync_partner(ctx, item):
     partner.chosen_analysis_id = item.chosen_analysis_id
     partner.proposed_analysis_id = item.proposed_analysis_id
     partner.cause, partner.decision = item.cause, item.decision
+    if partner.outcome == "csv":
+        prepare.apply_target(partner, ctx.card(partner))
+        if partner.cause != item.cause:
+            item.cause = partner.cause
+            prepare.settle(item)
+            prepare.settle(partner)
 
 
 def _lock(run_id):
@@ -387,6 +427,7 @@ def write_codes(user, mapping):
     """Upsert the user's dictionary entries; returns ``{code: previous family or None}`` for those that changed.
 
     Codes are unique per user whatever their case; the case first written is kept.
+    A concurrent first write of the same code turns into an update.
     """
     before, now = {}, timezone.now()
     for code, family in mapping.items():
@@ -394,15 +435,21 @@ def write_codes(user, mapping):
         if row is None:
             if MeasurementNameCode.objects.filter(user=user).count() >= MAX_CODES:
                 raise ActionError("too_many_codes", 409)
-            MeasurementNameCode.objects.create(
-                user=user, code=code, family=family, last_used_at=now
-            )
-            before[code] = None
-        else:
-            if row.family != family:
-                before[row.code] = row.family
-            row.family, row.last_used_at = family, now
-            row.save(update_fields=["family", "last_used_at"])
+            try:
+                with transaction.atomic():
+                    MeasurementNameCode.objects.create(
+                        user=user, code=code, family=family, last_used_at=now
+                    )
+                before[code] = None
+                continue
+            except IntegrityError:
+                row = MeasurementNameCode.objects.filter(
+                    user=user, code__iexact=code
+                ).first()
+        if row.family != family:
+            before[row.code] = row.family
+        row.family, row.last_used_at = family, now
+        row.save(update_fields=["family", "last_used_at"])
     return before
 
 
@@ -417,6 +464,7 @@ def _validate_codes(ctx, params):
             raise ActionError("bad_family")
         mapping[code.strip()] = family
     before_codes = write_codes(ctx.run.user, mapping)
+    ctx.reset_codes()
     for item in ctx.items():
         if (
             item.decision == "pending"
@@ -427,7 +475,11 @@ def _validate_codes(ctx, params):
         ):
             ctx.mark(item)
             _reread(ctx, item)
-    return before_codes
+    written = {
+        code: next(f for c, f in mapping.items() if c.casefold() == code.casefold())
+        for code in before_codes
+    }
+    return before_codes, written
 
 
 def _display_params(params):
@@ -445,6 +497,14 @@ def _display_params(params):
     return {"config_id": config_id}
 
 
+def _is_uuid(value):
+    try:
+        uuid.UUID(str(value))
+    except (TypeError, ValueError, AttributeError):
+        return False
+    return True
+
+
 def apply_action(run_id, action, item_ids, params):
     """Run *action* on *item_ids* of a run in ``review``; returns ``{"changed", "skipped", "decision"}``.
 
@@ -460,14 +520,16 @@ def apply_action(run_id, action, item_ids, params):
     skipped = []
     with transaction.atomic():
         run = _lock(run_id)
-        before_codes = {}
+        before_codes, written_codes = {}, {}
         if action == "validate_codes":
             ctx = Context(run)
-            before_codes = _validate_codes(ctx, params)
+            before_codes, written_codes = _validate_codes(ctx, params)
         else:
             if not isinstance(item_ids, list) or not item_ids:
                 raise ActionError("bad_request")
-            wanted = {str(i) for i in item_ids}
+            if not all(_is_uuid(i) for i in item_ids):
+                raise ActionError("bad_request")
+            wanted = {str(uuid.UUID(str(i))) for i in item_ids}
             found = list(
                 MeasurementItem.objects.select_for_update().filter(
                     run=run, pk__in=wanted
@@ -475,6 +537,8 @@ def apply_action(run_id, action, item_ids, params):
             )
             if {str(i.pk) for i in found} != wanted:
                 raise ActionError("unknown_item", 404)
+            if any(i.state == "written" for i in found):
+                raise ActionError("written", 409)
             if action == "apply_display":
                 params = _display_params(params)
             ctx = Context(run, found)
@@ -504,6 +568,7 @@ def apply_action(run_id, action, item_ids, params):
         entry = {"items": {pk: ctx.originals[pk] for pk, _ in changed}}
         if before_codes:
             entry["codes"] = before_codes
+            entry["codes_written"] = written_codes
         decision = MeasurementDecision.objects.create(
             run=run, action=action, before=entry
         )
@@ -517,12 +582,20 @@ def undo_last(run_id):
         decision = run.decisions.first()
         if decision is None:
             raise ActionError("nothing_to_undo", 409)
+        ids = list(decision.before.get("items", {}))
+        if MeasurementItem.objects.filter(
+            run=run, pk__in=ids, state="written"
+        ).exists():
+            raise ActionError("written", 409)
         for item_id, values in decision.before.get("items", {}).items():
             item = MeasurementItem.objects.filter(run=run, pk=item_id).first()
             if item is not None:
                 _restore(item, values)
+        wrote = decision.before.get("codes_written")
         for code, family in decision.before.get("codes", {}).items():
             rows = MeasurementNameCode.objects.filter(user=run.user, code__iexact=code)
+            if wrote is not None and code in wrote:
+                rows = rows.filter(family=wrote[code])
             if family is None:
                 rows.delete()
             else:

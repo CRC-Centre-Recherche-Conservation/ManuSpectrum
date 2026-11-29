@@ -2,6 +2,7 @@ import hashlib
 import io
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core.management import call_command
@@ -13,6 +14,7 @@ from guardian.shortcuts import assign_perm
 from arches.app.models.models import EditLog, File, TileModel
 
 from manuspectrum.constants.xy_presets import DATA_FILE_NODEGROUP_ID
+from manuspectrum.measurement_files import prepare
 from manuspectrum.measurement_files.converters import check_csv, csv_name
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from tests import test_measurement_writer as writer_base
@@ -211,7 +213,12 @@ class StoredRawFilesTests(writer_base.WriterCase):
     def test_a_user_who_cannot_edit_is_refused_before_anything_is_created(self):
         reader = User.objects.create_user("reader_only", password="pw")
         with self.captureOnCommitCallbacks(execute=True):
-            for analysis in (self.analysis, self.wrong, *self.analyses.values()):
+            for analysis in (
+                self.analysis,
+                self.wrong,
+                self.target,
+                *self.analyses.values(),
+            ):
                 assign_perm("no_access_to_resourceinstance", reader, analysis)
         before, media = self.counts(), self.media()
         with self.assertRaisesRegex(CommandError, "cannot edit"):
@@ -226,3 +233,49 @@ class StoredRawFilesTests(writer_base.WriterCase):
     def test_paths_and_document_do_not_mix(self):
         with self.assertRaisesRegex(CommandError, "not both"):
             run("--document", str(self.documents["open"].pk), "x", "--user", "u")
+
+
+class LoopTests(StoredRawFilesTests):
+    def broken(self, target, name):
+        """*target* raises at every call; a call past the tenth ends the test run instead of hanging it."""
+        calls = []
+
+        def step(run_row, **kwargs):
+            calls.append(1)
+            if len(calls) > 10:
+                raise SystemExit("looped")
+            raise RuntimeError("boom")
+
+        return mock.patch.object(target, name, step), calls
+
+    def test_a_step_that_keeps_failing_without_moving_an_item_is_stopped(self):
+        patcher, calls = self.broken(prepare, "prepare_run")
+        err = io.StringIO()
+        with patcher:
+            call_command(
+                "convert_raw_files",
+                "--document",
+                str(self.documents["open"].pk),
+                "--user",
+                "explorer_editor",
+                "--apply",
+                stdout=io.StringIO(),
+                stderr=err,
+            )
+        self.assertEqual(len(calls), 2)
+        self.assertIn("stopped, no progress", err.getvalue())
+
+    def test_a_step_that_fails_once_then_moves_on_is_called_again(self):
+        real = prepare.prepare_run
+        failures = []
+
+        def flaky(run_row, **kwargs):
+            if not failures:
+                failures.append(1)
+                raise RuntimeError("once")
+            return real(run_row, **kwargs)
+
+        with mock.patch.object(prepare, "prepare_run", flaky):
+            report = self.command("--apply")
+        run_id = report.splitlines()[0].split("\t")[1]
+        self.assertEqual(MeasurementRun.objects.get(pk=run_id).state, "written")
