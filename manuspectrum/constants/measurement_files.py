@@ -32,18 +32,32 @@ ITEM_STATES = (
     "kept",
 )
 
+# Codes read in a file name, French and English, for the families that have an
+# XY preset. A code with a hyphen is read as one token ("FT-IR" is "FTIR").
+# "MS" is not here: it is the usual start of a manuscript shelfmark.
 COMMON_CODES = {
     "F": "fors",
     "FORS": "fors",
     "IR": "ftir",
-    "FTIR": "ftir",
     "IRTF": "ftir",
+    "FTIR": "ftir",
+    "FT-IR": "ftir",
+    "ATR": "ftir",
     "X": "xrf",
     "XRF": "xrf",
+    "FX": "xrf",
+    "EDXRF": "xrf",
+    "PXRF": "xrf",
     "R": "raman",
     "RAMAN": "raman",
+    "SERS": "raman",
+    "DRX": "xrd",
+    "XRD": "xrd",
+    "UV": "uv_vis",
+    "UVVIS": "uv_vis",
+    "UV-VIS": "uv_vis",
+    "LIBS": "libs",
     "MALDI": "mass_spec",
-    "MS": "mass_spec",
 }
 
 ALERT_WORDS = ("test", "essai", "blanc", "ref", "blank")

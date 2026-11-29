@@ -73,6 +73,7 @@ class ProposalTests(SimpleTestCase):
             ("AB12_F07", "fors", "", {}, None, "no_analysis"),
             ("AB12_f1_F99", "fors", "", {}, None, "no_analysis"),
             ("AB12_f1_F07", None, "", {}, "a2", None),
+            ("AB12_f1v_07", None, "", {}, None, "no_analysis"),
             ("AB12_f1_F07_blanc", "fors", "", {}, None, "name_alert"),
             ("AB12_f1_F07_ref", "fors", "", {}, None, "name_alert"),
             ("AB12_f1_F07_Test", "fors", "", {}, None, "name_alert"),
@@ -210,6 +211,50 @@ class ReadingTests(SimpleTestCase):
         self.assertTrue(self.read("XY99_f1v_F07").other_shelfmark)
         self.assertFalse(self.read("AB12_f1v_F07").other_shelfmark)
         self.assertTrue(self.read("Ffsc11_f1v").other_shelfmark)
+
+    def test_ms_is_never_a_technique_code(self):
+        reading = self.read("MS60_f1v_F07")
+        self.assertTrue(reading.other_shelfmark)
+        self.assertEqual(reading.families, ("fors",))
+        reading = self.read("AB12_f1v_MS07")
+        self.assertEqual(reading.families, ())
+        self.assertEqual(reading.unknown_codes, ("MS",))
+
+    def test_common_codes_by_family(self):
+        cases = {
+            "fors": ("F07", "FORS07"),
+            "ftir": ("IR07", "IRTF07", "FTIR07", "ATR07", "FT-IR07", "ft-ir_07"),
+            "xrf": ("X07", "XRF07", "FX07", "EDXRF07", "PXRF07"),
+            "raman": ("R07", "RAMAN07", "SERS07"),
+            "xrd": ("DRX07", "XRD07"),
+            "uv_vis": ("UV07", "UVVIS07", "UV-VIS07", "uv-vis_07"),
+            "libs": ("LIBS07",),
+            "mass_spec": ("MALDI07",),
+        }
+        for family, codes in cases.items():
+            for code in codes:
+                with self.subTest(code=code):
+                    reading = self.read(f"AB12_f1v_{code}")
+                    self.assertEqual(reading.families, (family,))
+                    self.assertEqual(reading.number, "7")
+                    self.assertEqual(reading.unknown_codes, ())
+
+    def test_hyphenated_code_is_one_token(self):
+        reading = self.read("AB12_f1v_FT-IR_07")
+        self.assertEqual(
+            [(t.piece, t.meaning) for t in reading.tokens][-1], ("FTIR07", "code")
+        )
+
+    def test_hyphenated_code_in_a_folder(self):
+        reading = self.read("AB12_f1v_07", "UV-VIS")
+        self.assertEqual(reading.families, ("uv_vis",))
+
+    def test_one_letter_code_needs_a_number(self):
+        for name in ("AB12_f1v_X", "AB12_f1v_R", "AB12_f1v_F"):
+            with self.subTest(name=name):
+                reading = self.read(name)
+                self.assertEqual(reading.families, ())
+                self.assertEqual(reading.pairs, ())
 
     def test_ftir_reflection_is_ftir(self):
         self.assertEqual(matching.family_of("ftir_reflection"), "ftir")

@@ -50,6 +50,11 @@ COLOURS = (
 _FAMILY_ALIASES = {"ftir_reflection": "ftir", "xrf_channel": "xrf"}
 _SEPARATORS = re.compile(r"[\s_.\-]+")
 _RUNS = re.compile(r"[^\W\d_]+|\d+")
+_HYPHEN_CODES = re.compile(
+    r"(?<![^\W\d_])(?:%s)(?![^\W\d_])"
+    % "|".join(re.escape(key) for key in COMMON_CODES if "-" in key),
+    re.IGNORECASE,
+)
 _SEQUENCE = re.compile(r"\s*\d{4}-\d{4}(?=[-_.\s]|$)")
 
 
@@ -147,7 +152,9 @@ def _strip_extension(name):
 
 
 def _code_table(codes):
-    table = {key.casefold(): value for key, value in COMMON_CODES.items()}
+    table = {
+        key.replace("-", "").casefold(): value for key, value in COMMON_CODES.items()
+    }
     table.update({key.casefold(): value for key, value in codes.items()})
     return table
 
@@ -160,6 +167,7 @@ def _scan(text, shelfmark, tables, source, folder_has_folio=False, check_other=T
     if sequence:
         scan.tokens.append(Token(sequence.group().strip(), "sequence", source))
         text = text[sequence.end() :]
+    text = _HYPHEN_CODES.sub(lambda found: found.group().replace("-", ""), text)
     runs = _runs(text)
     count = len(runs)
     meaning = [None] * count
@@ -273,26 +281,14 @@ def _scan(text, shelfmark, tables, source, folder_has_folio=False, check_other=T
             scan.alerts.append(run.text.casefold())
         elif low in INFORMATIVE_WORDS:
             mark(i, i, "word")
-        elif low in table:
+        elif low in table and (len(low) > 1 or nxt is not None):
             family = table[low]
             origin = "dictionary" if low in user_keys else "common"
             origin = "folder" if source == "folder" else origin
-            lead = (
-                check_other
-                and not shelfmark_found
-                and low == "ms"
-                and nxt is not None
-                and (i < folio_start if folio_start is not None else i == 0)
-            )
             if family == IGNORE:
                 last = i + 1 if nxt is not None and nxt.piece == run.piece else i
                 mark(i, last, "word", "dictionary")
                 i = last + 1
-                continue
-            if lead:
-                mark(i, i + 1, "shelfmark")
-                scan.other_shelfmark = True
-                i += 2
                 continue
             fam = family_of(family)
             scan.families.append(fam)
