@@ -1,6 +1,6 @@
 """Staging directory of a measurement-files run.
 
-Bytes of a run live in `MEDIA_ROOT / MEASUREMENT_STAGING_DIR / <run id>/`,
+Bytes of a run live in `MEDIA_ROOT / STAGING_DIR / <run id>/`,
 outside `uploadedfiles/` (never served) and excluded from backups. A stored
 name starts with the item id, so a purge can find orphans.
 """
@@ -13,12 +13,13 @@ from pathlib import Path
 
 from django.conf import settings
 
+STAGING_DIR = "measurement-staging"  # under MEDIA_ROOT, never served
 NAME_MAX = 200
 STAGED_NAME_BYTES = 180
 
 
 def root() -> Path:
-    return Path(settings.MEDIA_ROOT) / settings.MEASUREMENT_STAGING_DIR
+    return Path(settings.MEDIA_ROOT) / STAGING_DIR
 
 
 def run_dir(run_id) -> Path:

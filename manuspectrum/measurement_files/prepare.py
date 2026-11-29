@@ -26,7 +26,6 @@ import tempfile
 from collections import defaultdict
 
 from celery.exceptions import SoftTimeLimitExceeded
-from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import F, Q
@@ -62,6 +61,7 @@ UNCONVERTED = ("unreadable", "unsupported")
 COUNTED_OUTCOMES = ("csv", "raw_only", "unreadable", "unsupported")
 CONVERTED = ("csv", "raw_only")
 SOFT_CAUSES = ("", "content_vs_display", "no_display")
+PREPARE_CHUNK = 25
 MAX_ATTEMPTS = 3
 TIMEOUT_ERRORS = {"queued": "prepare_timeout", "prepared": "write_timeout"}
 
@@ -458,7 +458,7 @@ def _prepare_chunk(run, chunk):
         c.code: c.family for c in MeasurementNameCode.objects.filter(user=run.user)
     }
     keyed = matching.keyed_cards(cards, codes, shelfmark)
-    items = claim(run, ("queued",), chunk or settings.MEASUREMENT_PREPARE_CHUNK)
+    items = claim(run, ("queued",), chunk or PREPARE_CHUNK)
     hashes = {}
     for index, item in enumerate(items):
         try:

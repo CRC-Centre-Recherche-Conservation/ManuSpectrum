@@ -535,7 +535,7 @@ class TaskTests(PrepareCase):
     def test_the_task_sends_itself_again_while_items_remain(self):
         for seed in range(2):
             self.upload(f"X7_f1r_{seed}.mca", elio_mca(counts(seed)))
-        with override_settings(MEASUREMENT_PREPARE_CHUNK=1):
+        with mock.patch.object(prepare, "PREPARE_CHUNK", 1):
             with mock.patch.object(intake, "current_app") as app:
                 measurement_prepare_task(str(self.run.id))
                 app.send_task.assert_called_once_with(

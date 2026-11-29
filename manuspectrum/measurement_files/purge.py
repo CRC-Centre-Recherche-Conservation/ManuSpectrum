@@ -62,9 +62,7 @@ class PurgeReport:
 
 
 def _staged(run_id):
-    return (
-        Path(settings.MEDIA_ROOT) / settings.MEASUREMENT_STAGING_DIR / str(run_id)
-    ).is_dir()
+    return (staging.root() / str(run_id)).is_dir()
 
 
 def _old_runs(cutoff):

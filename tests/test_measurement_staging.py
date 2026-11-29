@@ -99,7 +99,7 @@ class StagingDirTests(SimpleTestCase):
         self.assertTrue(path.is_dir())
         self.assertEqual(
             path,
-            Path(self._tmp.name) / settings.MEASUREMENT_STAGING_DIR / str(self.run_id),
+            Path(self._tmp.name) / staging.STAGING_DIR / str(self.run_id),
         )
         self.assertEqual(path.stat().st_mode & 0o777, 0o750)
 
@@ -150,11 +150,7 @@ class StagingDirTests(SimpleTestCase):
         staging.store(self.run_id, self.item_id, b"abc", "raw")
         staging.remove_run(self.run_id)
         self.assertFalse(
-            (
-                Path(self._tmp.name)
-                / settings.MEASUREMENT_STAGING_DIR
-                / str(self.run_id)
-            ).exists()
+            (Path(self._tmp.name) / staging.STAGING_DIR / str(self.run_id)).exists()
         )
         staging.remove_run(self.run_id)
 
@@ -164,6 +160,7 @@ class VocabularyTests(SimpleTestCase):
         self.assertEqual(vocab.COMMON_CODES["IRTF"], "ftir")
         self.assertEqual(vocab.COMMON_CODES["MALDI"], "mass_spec")
         self.assertEqual(vocab.COMMON_CODES["F"], "fors")
+        self.assertNotIn("MS", vocab.COMMON_CODES)
 
     def test_causes_closed(self):
         self.assertEqual(len(vocab.CAUSES), 16)
@@ -173,4 +170,4 @@ class VocabularyTests(SimpleTestCase):
     def test_settings(self):
         self.assertEqual(settings.MEASUREMENT_MAX_REQUEST_FILES, 50)
         self.assertEqual(settings.MEASUREMENT_DEFAULT_MAX_FILE_MB, 10)
-        self.assertEqual(settings.MEASUREMENT_STAGING_DIR, "measurement-staging")
+        self.assertEqual(staging.STAGING_DIR, "measurement-staging")

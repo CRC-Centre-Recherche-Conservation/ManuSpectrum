@@ -36,6 +36,7 @@ UNDO_TASK = "manuspectrum.measurement_undo"
 CLAIM_STALE = timedelta(minutes=10)
 STALL = timedelta(minutes=10)
 RESUME_THROTTLE = 120
+ZIP_MAX_RATIO = 100
 IGNORED_NAMES = {".ds_store", "thumbs.db", "desktop.ini"}
 
 
@@ -230,18 +231,16 @@ class _Member:
 def check_zip(archive):
     """Check a ZIP's central directory; returns its file entries or raises ``ZipRefused``."""
     entries = [i for i in archive.infolist() if not i.is_dir()]
-    if len(entries) > settings.MEASUREMENT_ZIP_MAX_ENTRIES:
+    if len(entries) > settings.MEASUREMENT_MAX_RUN_FILES:
         raise ZipRefused("too_many_entries")
     total = sum(i.file_size for i in entries)
     if total > settings.MEASUREMENT_MAX_RUN_BYTES:
         raise ZipRefused("too_large_uncompressed")
     packed = sum(i.compress_size for i in entries)
-    if total > settings.MEASUREMENT_ZIP_MAX_RATIO * max(packed, 1):
+    if total > ZIP_MAX_RATIO * max(packed, 1):
         raise ZipRefused("ratio")
     for info in entries:
-        if info.compress_size and (
-            info.file_size > settings.MEASUREMENT_ZIP_MAX_RATIO * info.compress_size
-        ):
+        if info.compress_size and (info.file_size > ZIP_MAX_RATIO * info.compress_size):
             raise ZipRefused("ratio")
     return entries
 

@@ -35,7 +35,6 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from celery.exceptions import SoftTimeLimitExceeded
-from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -44,7 +43,7 @@ from arches.app.models.tile import Tile
 from arches.app.utils.permission_backend import user_can_edit_resource
 
 from manuspectrum.measurement_files import decisions, intake, prepare, staging
-from manuspectrum.measurement_files.writer import _index_resource, digest
+from manuspectrum.measurement_files.writer import WRITE_CHUNK, _index_resource, digest
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
 from manuspectrum.utils.edit_log import attribute
@@ -293,7 +292,7 @@ def undo_run(run, *, chunk=None):
 def _undo_chunk(run, chunk):
     items = [
         i for i in run.items.filter(state="written").order_by("id") if _is_root(i)
-    ][: chunk or settings.MEASUREMENT_WRITE_CHUNK]
+    ][: chunk or WRITE_CHUNK]
     groups = defaultdict(list)
     for item in items:
         groups[_analysis_of(item)].append(item)

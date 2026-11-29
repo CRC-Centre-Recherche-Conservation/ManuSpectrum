@@ -703,7 +703,7 @@ class ZipTests(IntakeCase):
     def test_too_many_entries_refuses_the_whole_zip(self):
         run = self.make_run()
         archive = zip_bytes([(f"f{i}.mca", str(i).encode()) for i in range(4)])
-        with override_settings(MEASUREMENT_ZIP_MAX_ENTRIES=3):
+        with override_settings(MEASUREMENT_MAX_RUN_FILES=3):
             response = self.upload(run, [SimpleUploadedFile("p.zip", archive)])
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"], "zip_too_many_entries")
@@ -771,12 +771,14 @@ class ZipTests(IntakeCase):
 
     def test_members_past_the_file_cap_of_the_run_are_rejected_as_run_full(self):
         run = self.make_run()
-        archive = zip_bytes([("a.mca", b"1"), ("b.mca", b"2"), ("c.mca", b"3")])
-        with override_settings(MEASUREMENT_MAX_RUN_FILES=1):
+        with override_settings(MEASUREMENT_MAX_RUN_FILES=4):
+            self.upload(run, [SimpleUploadedFile("x.mca", b"7")])
+            self.upload(run, [SimpleUploadedFile("y.mca", b"8")])
+            archive = zip_bytes([("a.mca", b"1"), ("b.mca", b"2"), ("c.mca", b"3")])
             body = self.upload(run, [SimpleUploadedFile("p.zip", archive)]).json()
-        self.assertEqual(len(body["accepted"]), 1)
+        self.assertEqual(len(body["accepted"]), 2)
         self.assertEqual({r["reason"] for r in body["rejected"]}, {"run_full"})
-        self.assertEqual(len(body["rejected"]), 2)
+        self.assertEqual(len(body["rejected"]), 1)
 
     def test_a_member_stream_refuses_to_outgrow_its_declared_size_or_budget(self):
         over = intake._Member(io.BytesIO(b"x" * 20), 10, {"left": 1000})

@@ -363,9 +363,11 @@ class EdgeContractTests(SimpleTestCase):
         self.assertIn("proxy_read_timeout 120s;", body)
         self.assertRegex(body, r"limit_req zone=api burst=\d+ nodelay;")
         self.assertIn("limit_conn perip", body)
-        self.assertIn(
-            f"{settings.MEASUREMENT_MAX_ZIP_BYTES // (1024 * 1024)}m;",
-            body,
+        limit = re.search(r"client_max_body_size (\d+)m;", body)
+        self.assertIsNotNone(limit)
+        self.assertLessEqual(
+            settings.MEASUREMENT_MAX_ZIP_BYTES,
+            int(limit.group(1)) * 1024 * 1024,
             "the body limit must fit the largest ZIP",
         )
 

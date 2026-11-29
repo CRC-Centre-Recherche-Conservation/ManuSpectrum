@@ -78,6 +78,7 @@ from manuspectrum.utils.roles import ROLES
 
 logger = logging.getLogger(__name__)
 
+WRITE_CHUNK = 10
 ALREADY_WRITTEN = "already_written"
 UNCONVERTED = prepare.UNCONVERTED
 WRITE_ERRORS = (
@@ -638,9 +639,7 @@ def write_run(run, *, chunk=None):
 def _write_chunk(run, chunk):
     if _stop_requested(run):
         return _pause(run)
-    items = prepare.claim(
-        run, ("prepared",), chunk or settings.MEASUREMENT_WRITE_CHUNK, decision="ready"
-    )
+    items = prepare.claim(run, ("prepared",), chunk or WRITE_CHUNK, decision="ready")
     groups = defaultdict(list)
     for item in items:
         groups[decisions.effective_analysis(item)].append(item)

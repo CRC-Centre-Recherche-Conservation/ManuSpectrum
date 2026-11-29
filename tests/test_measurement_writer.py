@@ -834,7 +834,7 @@ class RunTests(WriterCase):
     def test_the_task_sends_itself_again_while_items_remain(self):
         for n in range(2):
             self.make_item(self.new_analysis(f"T{n}"), f"f{n}.mca")
-        with override_settings(MEASUREMENT_WRITE_CHUNK=1):
+        with mock.patch.object(writer, "WRITE_CHUNK", 1):
             with mock.patch.object(intake, "send") as send:
                 with mock.patch.object(writer, "_index_resource"):
                     measurement_write_task(str(self.run.id))

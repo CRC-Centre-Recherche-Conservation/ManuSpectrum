@@ -83,6 +83,8 @@ FILE_TYPES = [
     "spx",
     "mzxml",
     "mzXML",
+    # OPUS numbers its files .0, .1, ...; listed so a file the workflow wrote can
+    # be saved again from the Analysis card.
     "1",
     "2",
     "3",
@@ -1036,20 +1038,20 @@ SUMMARY_ES_TIMEOUT = 3
 SUMMARY_MAX_LIMIT = 10
 SUMMARY_MAX_VALUES = 10
 SPECTRUM_PREVIEW_MAX_BYTES = 20 * 1024 * 1024
-# Measurement files: one request / one ZIP / one run are bounded separately; a
-# member or file is bounded by the Analysis file widget (fallback below, in MB).
+# Measurement files (batch upload). A file or ZIP member is bounded by the
+# Analysis file widget (MEASUREMENT_DEFAULT_MAX_FILE_MB applies when it states
+# none, in MB); one request by MAX_REQUEST_FILES / MAX_REQUEST_BYTES (a lone
+# ZIP is bounded by MAX_ZIP_BYTES instead); one run, ZIP entries included, by
+# MAX_RUN_FILES / MAX_RUN_BYTES. MAX_ZIP_BYTES must not exceed nginx
+# `client_max_body_size` on the measurement upload location (100m).
+# STAGING_DAYS is the age at which an untouched run's staged bytes are purged.
 MEASUREMENT_DEFAULT_MAX_FILE_MB = 10
 MEASUREMENT_MAX_REQUEST_FILES = 50
 MEASUREMENT_MAX_REQUEST_BYTES = 25 * 1024 * 1024
 MEASUREMENT_MAX_ZIP_BYTES = 100 * 1024 * 1024
 MEASUREMENT_MAX_RUN_FILES = 500
 MEASUREMENT_MAX_RUN_BYTES = 500 * 1024 * 1024
-MEASUREMENT_ZIP_MAX_ENTRIES = 500
-MEASUREMENT_ZIP_MAX_RATIO = 100
-MEASUREMENT_STAGING_DIR = "measurement-staging"  # under MEDIA_ROOT, never served
 MEASUREMENT_STAGING_DAYS = 30
-MEASUREMENT_PREPARE_CHUNK = 25
-MEASUREMENT_WRITE_CHUNK = 10
 # Point budgets a spectrum preview may be asked for (?n=); the first is the
 # default. 4096 keeps a FORS spectrum (~2151 points) undecimated. ?n=full
 # serves every point of a file up to SPECTRUM_PREVIEW_MAX_BYTES (the workshop).
