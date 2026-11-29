@@ -282,3 +282,16 @@ class AnalysisKeysTests(SimpleTestCase):
         keys = matching.analysis_keys(both, {}, shelfmark=SHELFMARK)
         self.assertIsNone(keys.folio)
         self.assertEqual(keys.folios, {"f1v", "f2v"})
+
+
+class SuperscriptDigitTests(SimpleTestCase):
+    def test_a_superscript_or_circled_digit_is_text_not_a_number(self):
+        for text in ("AB12_f1_F07²", "AB12 f1 ① F07", "AB12/note ³/f1", "f²"):
+            with self.subTest(text=text):
+                reading = matching.read_name(text, "", SHELFMARK, {})
+                self.assertIsNotNone(reading)
+
+    def test_a_location_note_with_a_superscript_still_proposes(self):
+        reading = matching.read_name("AB12_f1_F07", "AB12/zone ²", SHELFMARK, {})
+        proposal = matching.propose(reading, "fors", CARDS, {}, shelfmark=SHELFMARK)
+        self.assertEqual(proposal.analysis_id, "a2")

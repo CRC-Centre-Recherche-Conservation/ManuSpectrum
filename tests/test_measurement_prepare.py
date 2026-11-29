@@ -160,6 +160,14 @@ class ConversionTests(PrepareCase):
         )
         self.assertEqual(set(description), {"en", "fr"})
 
+    def test_a_location_note_with_a_superscript_digit_still_reaches_the_review(self):
+        item = self.upload("X7_f1r.mca", ELIO, relative_dir="zone ²/point ①")
+        self.prepare_all()
+        item = self.item(item)
+        self.assertEqual(self.run.state, "review")
+        self.assertEqual((item.state, item.error), ("prepared", ""))
+        self.assertEqual(str(item.proposed_analysis_id), self.target("xrf7"))
+
     def test_a_file_without_calibration_gets_the_channel_display(self):
         item = self.upload("X8_f1r.mca", ELIO_NO_CAL)
         self.prepare_all()
@@ -676,6 +684,35 @@ class ResumeTests(PrepareCase):
         )
         self.heartbeat(30)
         self.assertFalse(intake.resume_if_stalled(self.run))
+
+    def test_an_undoing_run_holding_only_the_partner_of_a_failed_root_is_left_alone(
+        self,
+    ):
+        partner = self.upload("b.mca", ELIO_NO_CAL)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="undoing")
+        self.run.refresh_from_db()
+        MeasurementItem.objects.filter(pk=self.item_.pk).update(
+            state="failed", error="undo_failed", written={"tiles": [], "files": []}
+        )
+        MeasurementItem.objects.filter(pk=partner.pk).update(
+            state="written", written={"with": str(self.item_.pk)}
+        )
+        self.heartbeat(30)
+        self.assertFalse(intake.work_remains(self.run))
+        self.assertFalse(intake.resume_if_stalled(self.run))
+        self.app.send_task.assert_not_called()
+
+    def test_an_undoing_run_with_a_root_left_is_resumed(self):
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="undoing")
+        for written in ({"tiles": [], "files": []}, {"skipped": "already_written"}):
+            with self.subTest(written=written):
+                cache.clear()
+                MeasurementItem.objects.filter(pk=self.item_.pk).update(
+                    state="written", written=written
+                )
+                self.heartbeat(30)
+                self.assertTrue(intake.work_remains(self.run))
+                self.assertTrue(intake.resume_if_stalled(self.run))
 
     def test_a_run_in_another_state_is_left_alone(self):
         self.heartbeat(30)

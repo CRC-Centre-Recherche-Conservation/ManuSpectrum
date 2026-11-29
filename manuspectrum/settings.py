@@ -83,6 +83,8 @@ FILE_TYPES = [
     "spx",
     "mzxml",
     "mzXML",
+    "spa",
+    "wdf",
     # OPUS numbers its files .0, .1, ...; listed so a file the workflow wrote can
     # be saved again from the Analysis card.
     "1",
@@ -1041,7 +1043,8 @@ SPECTRUM_PREVIEW_MAX_BYTES = 20 * 1024 * 1024
 # Measurement files (batch upload). A file or ZIP member is bounded by the
 # Analysis file widget (MEASUREMENT_DEFAULT_MAX_FILE_MB applies when it states
 # none, in MB); one request by MAX_REQUEST_FILES / MAX_REQUEST_BYTES (a lone
-# ZIP is bounded by MAX_ZIP_BYTES instead); one run, ZIP entries included, by
+# ZIP, announced by `?zip=1` on the upload, is bounded by MAX_ZIP_BYTES
+# instead); one run, ZIP entries included, by
 # MAX_RUN_FILES / MAX_RUN_BYTES. MAX_ZIP_BYTES must not exceed nginx
 # `client_max_body_size` on the measurement upload location (100m).
 # STAGING_DAYS is the age at which an untouched run's staged bytes are purged.

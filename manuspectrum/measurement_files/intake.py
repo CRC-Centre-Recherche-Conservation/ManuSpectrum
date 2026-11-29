@@ -10,8 +10,11 @@ folders of its members become ``relative_dir``.
 """
 
 import hashlib
+import lzma
+import re
 import unicodedata
 import zipfile
+import zlib
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -120,7 +123,16 @@ def _run_usage(run):
 
 
 def _suffix(name):
-    return staging.bounded_name(name).replace("..", ".")
+    return re.sub(r"\.{2,}", ".", staging.bounded_name(name))
+
+
+def type_allowed(name) -> bool:
+    """Whether the site accepts the extension of *name*.
+
+    The extension is what Arches' ``FileValidator`` compares with
+    ``settings.FILE_TYPES``: the text after the last dot, case kept.
+    """
+    return name.split(".")[-1] in settings.FILE_TYPES
 
 
 def _insert(run, item):
@@ -153,7 +165,8 @@ def accept_upload(
 ):
     """Store one uploaded file of *run*; returns the item or a ``Rejection``.
 
-    Reasons: ``not_measure``, ``too_large``, ``run_full``, ``duplicate``,
+    Reasons: ``not_measure``, ``type_not_allowed`` (extension outside
+    ``settings.FILE_TYPES``), ``too_large``, ``run_full``, ``duplicate``,
     ``run_not_collecting`` (the run left ``collecting`` meanwhile).
     ``declared_size`` (a ZIP member's central-directory size) refuses an
     oversized file before any byte is read. *limit* is the per-file limit when
@@ -165,6 +178,8 @@ def accept_upload(
     name = staging.safe_name(name)
     if _not_measure(name, relative_dir):
         return Rejection(name, "not_measure")
+    if not type_allowed(name):
+        return Rejection(name, "type_not_allowed")
     limit = max_file_bytes() if limit is None else limit
     if declared_size is not None and declared_size > limit:
         return Rejection(name, "too_large")
@@ -220,7 +235,10 @@ class _Member:
         )
 
     def read(self, size=-1):
-        data = self.handle.read(size)
+        try:
+            data = self.handle.read(size)
+        except OSError as error:
+            raise zipfile.BadZipFile("unreadable member") from error
         self.read_bytes += len(data)
         self.budget["left"] -= len(data)
         if self.read_bytes > self.declared or self.budget["left"] < 0:
@@ -250,7 +268,9 @@ def expand_zip(run, stream):
 
     Raises ``ZipRefused`` when the archive is unreadable or exceeds an entry,
     size or ratio cap. Members' paths count only as ``relative_dir``;
-    encrypted members are rejected one by one.
+    encrypted members and members whose data cannot be decoded (``unreadable``)
+    are rejected one by one, the others are kept. A failure to stage a member
+    is not a decoding failure and surfaces.
     """
     try:
         archive = zipfile.ZipFile(stream)
@@ -281,7 +301,14 @@ def expand_zip(run, stream):
                             usage=usage,
                         )
                     )
-            except (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError):
+            except (
+                zipfile.BadZipFile,
+                RuntimeError,
+                NotImplementedError,
+                EOFError,
+                zlib.error,
+                lzma.LZMAError,
+            ):
                 results.append(Rejection(staging.safe_name(base), "unreadable"))
     return results
 
@@ -405,7 +432,11 @@ def start_preparation(run):
 PHASES = {
     "preparing": (PREPARE_TASK, Q(state="queued")),
     "writing": (WRITE_TASK, Q(state="prepared", decision="ready")),
-    "undoing": (UNDO_TASK, Q(state="written")),
+    "undoing": (
+        UNDO_TASK,
+        Q(state="written")
+        & (Q(written__has_key="tiles") | Q(written__has_key="skipped")),
+    ),
 }
 CHAIN_COUNTDOWN = 5
 

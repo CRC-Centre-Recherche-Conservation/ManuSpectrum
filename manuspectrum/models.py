@@ -530,6 +530,7 @@ class MeasurementRun(models.Model):
     project_id = models.UUIDField(null=True, blank=True)
     language = models.CharField(max_length=8)
     transaction_id = models.UUIDField(default=uuid.uuid4, unique=True)
+    undo_transaction_id = models.UUIDField(null=True, blank=True, unique=True)
     state = models.CharField(
         max_length=16, choices=_choices(RUN_STATES), default="collecting"
     )

@@ -24,6 +24,10 @@ class Migration(migrations.Migration):
                 ("language", models.CharField(max_length=8)),
                 ("transaction_id", models.UUIDField(default=uuid.uuid4, unique=True)),
                 (
+                    "undo_transaction_id",
+                    models.UUIDField(blank=True, null=True, unique=True),
+                ),
+                (
                     "state",
                     models.CharField(
                         choices=[

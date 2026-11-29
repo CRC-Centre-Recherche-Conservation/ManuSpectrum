@@ -131,7 +131,7 @@ def _runs(text):
             runs.append(
                 _Run(
                     found.group(),
-                    found.group().isdigit(),
+                    found.group().isdecimal(),
                     index,
                     found.end() == len(piece),
                 )

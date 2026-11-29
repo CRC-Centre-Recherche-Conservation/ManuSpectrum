@@ -301,6 +301,15 @@ class RunView(RunBase):
 
 
 class RunFilesView(RunBase):
+    """``POST``: add uploaded files (multipart ``files``, ``paths``) to a collecting run.
+
+    The declared ``Content-Length`` is compared with
+    ``MEASUREMENT_MAX_REQUEST_BYTES`` before the body is parsed. A client
+    sending one ZIP part announces it with ``?zip=1``, which raises that bound
+    to ``MEASUREMENT_MAX_ZIP_BYTES``; once parsed, anything but exactly one ZIP
+    part is held to the lower bound again (413 ``request_too_large``).
+    """
+
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
         if run is None:
@@ -310,7 +319,13 @@ class RunFilesView(RunBase):
             length = int(length) if length else 0
         except ValueError:
             length = 0
-        if length > settings.MEASUREMENT_MAX_ZIP_BYTES:
+        announced_zip = request.GET.get("zip") == "1"
+        cap = (
+            settings.MEASUREMENT_MAX_ZIP_BYTES
+            if announced_zip
+            else settings.MEASUREMENT_MAX_REQUEST_BYTES
+        )
+        if length > cap:
             return _error("request_too_large", 413)
         if run.state != "collecting":
             return _error("run_not_collecting", 409)
@@ -449,7 +464,11 @@ class RunWriteView(RunBase):
 
 
 class RunRetryView(RunBase):
-    """``POST``: put the items the writer failed back to ``ready`` and write again."""
+    """``POST``: put the items the writer failed back to ``ready`` and write again.
+
+    409 ``items_pending`` while a reviewed run still has an item to decide,
+    as for ``write``.
+    """
 
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -459,6 +478,8 @@ class RunRetryView(RunBase):
             locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
             if locked.state not in ("review", "written"):
                 return _error("run_not_retryable", 409)
+            if locked.state == "review" and not decisions.ready_to_write(locked):
+                return _error("items_pending", 409)
             changed = locked.items.filter(
                 state="failed", error__in=writer.WRITE_ERRORS
             ).update(

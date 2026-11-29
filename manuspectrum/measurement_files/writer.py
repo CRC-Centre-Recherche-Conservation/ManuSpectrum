@@ -13,6 +13,11 @@ turned into a provisional edit), under the run's transaction id, validated by
 the writer itself, and the author is named on their ``tile create`` rows
 afterwards (``utils.edit_log.attribute``).
 
+An item is refused (``failed``, ``not_editable``) when the user may not write
+the file-list nodegroup or its ``Data resource`` parent (``nodegroups_allow``),
+``type_not_allowed`` when the extension of a file it would add is outside
+``settings.FILE_TYPES``, and ``bytes_missing`` when a staged file is gone.
+
 ``write_analysis`` is one transaction holding a lock on the Analysis row. The
 Analysis is read again under that lock (still there, still editable) and an
 item whose bytes the Analysis already carries (``msSourceSha256`` of a CSV, or
@@ -49,7 +54,10 @@ from django.utils.translation import gettext
 
 from arches.app.models.models import File, NodeGroup, ResourceInstance, TileModel
 from arches.app.models.tile import Tile
-from arches.app.utils.permission_backend import user_can_edit_resource
+from arches.app.utils.permission_backend import (
+    get_nodegroups_by_perm,
+    user_can_edit_resource,
+)
 
 from manuspectrum.constants.licenses import LICENSE_KEY, default_license
 from manuspectrum.constants.xy_presets import (
@@ -155,6 +163,22 @@ def _scope(analysis_id):
         file_group=str(node.nodegroup_id),
         parent_group=str(parent_group) if parent_group else None,
     )
+
+
+def nodegroups_allow(run, permission, scope) -> bool:
+    """Whether the run's user holds *permission* on the file-list nodegroup and its parent.
+
+    *permission* is ``models.write_nodegroup`` or ``models.delete_nodegroup``,
+    read through the permission framework once per chunk (``write_run`` and
+    ``undo_run`` reset the memo kept on the run object).
+    """
+    memo = run.__dict__.setdefault("_ms_permitted", {})
+    if permission not in memo:
+        memo[permission] = {
+            str(pk) for pk in get_nodegroups_by_perm(run.user, permission)
+        }
+    groups = [scope.file_group, scope.parent_group]
+    return all(group in memo[permission] for group in groups if group)
 
 
 def _entries(scope):
@@ -355,7 +379,16 @@ def _write_item(run, scope, item, lab_csv):
     try:
         with transaction.atomic():
             entries = _entries(scope)
-            raw, spec = _plan(run, item, lab_csv)
+            try:
+                raw, spec = _plan(run, item, lab_csv)
+            except FileNotFoundError:
+                raise _Refused("bytes_missing")
+            for name in (
+                item.source_name if raw is not None else None,
+                spec and spec[0],
+            ):
+                if name is not None and not intake.type_allowed(name):
+                    raise _Refused("type_not_allowed")
             own = item.origin == "upload" and (spec is None or not spec[3])
             if _already_there(item, entries, own_bytes=own):
                 return {"skipped": ALREADY_WRITTEN}
@@ -519,10 +552,14 @@ def write_analysis(run, analysis_id, items):
             error = "not_in_document"
         else:
             error = ""
+        scope = _scope(analysis_id) if not error else None
+        if scope is not None and not nodegroups_allow(
+            run, "models.write_nodegroup", scope
+        ):
+            error = "not_editable"
         if error:
             _fail(ids, error)
             return [ItemResult(str(i), "failed", error) for i in ids]
-        scope = _scope(analysis_id)
         fresh = {
             i.pk: i
             for i in MeasurementItem.objects.select_for_update(of=("self",))
@@ -627,6 +664,7 @@ def write_run(run, *, chunk=None):
     start and the end of the chunk.
     """
     run.refresh_from_db()
+    run._ms_permitted = {}
     if run.state != "writing":
         return False
     intake.beat(run.pk)

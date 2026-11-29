@@ -4,12 +4,20 @@ from types import SimpleNamespace
 from unittest import mock
 
 from django.contrib.auth.models import Group, User
+from django.core.cache import caches
 from django.utils import timezone
 
-from arches.app.models.models import EditLog, File, ResourceInstance, TileModel
+from arches.app.models.models import (
+    EditLog,
+    File,
+    NodeGroup,
+    ResourceInstance,
+    TileModel,
+)
+from arches.app.utils.permission_backend import assign_perm
 
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID, DATA_FILE_NODEGROUP_ID
-from manuspectrum.measurement_files import intake, staging, undo
+from manuspectrum.measurement_files import intake, staging, undo, writer
 from manuspectrum.models import MeasurementDecision, MeasurementItem, MeasurementRun
 from manuspectrum.tasks import measurement_undo_task
 from tests.test_measurement_writer import WriterCase
@@ -216,6 +224,83 @@ class EditLogTests(UndoCase):
                 resourceinstanceid=str(self.target.pk), edittype="create"
             ).exists()
         )
+
+
+class UndoTransactionTests(UndoCase):
+    def test_the_undo_transaction_is_a_stored_random_uuid_made_once(self):
+        first = undo.undo_transaction_id(self.run)
+        self.assertEqual(first.version, 4)
+        self.assertNotEqual(first, self.run.transaction_id)
+        self.assertEqual(undo.undo_transaction_id(self.run), first)
+        fresh = MeasurementRun.objects.get(pk=self.run.pk)
+        self.assertEqual(fresh.undo_transaction_id, first)
+        self.assertEqual(undo.undo_transaction_id(fresh), first)
+
+    def test_a_stale_copy_of_the_run_reads_the_stored_id_instead_of_making_one(self):
+        stale = MeasurementRun.objects.get(pk=self.run.pk)
+        first = undo.undo_transaction_id(self.run)
+        self.assertEqual(undo.undo_transaction_id(stale), first)
+
+    def test_no_run_shares_the_undo_transaction_of_another(self):
+        other = MeasurementRun.objects.create(
+            id=uuid.uuid4(),
+            user=self.editor,
+            document_id=self.documents["open"].pk,
+            language="en",
+        )
+        self.assertNotEqual(
+            undo.undo_transaction_id(self.run), undo.undo_transaction_id(other)
+        )
+
+    def test_a_retried_undo_logs_under_the_same_transaction(self):
+        self.make_item(self.target)
+        self.written()
+        first = undo.undo_transaction_id(self.run)
+        self.undo()
+        self.assertEqual(undo.undo_transaction_id(self.run), first)
+        self.assertEqual(EditLog.objects.filter(transactionid=first).count(), 3)
+
+
+class NodegroupPermissionTests(UndoCase):
+    def restrict(self, group):
+        assign_perm("write_nodegroup", self.editor, NodeGroup.objects.get(pk=group.pk))
+        caches["user_permission"].clear()
+
+    def kept(self):
+        item = self.make_item(self.target)
+        self.written()
+        return item
+
+    def assert_kept(self, item):
+        self.assertEqual(self.fresh(item).state, "kept")
+        self.assertEqual(self.fresh(item).written["undone"]["outcome"], "not_editable")
+        self.assertEqual(len(self.tiles(self.target)), 2)
+        self.assertEqual(len(self.tiles(self.target, self.parent_group.pk)), 1)
+        self.assertEqual(len(self.uploaded_names()), 2)
+        self.assertEqual(len(undo.report(self.run)["not_editable"]), 1)
+
+    def test_a_file_list_nodegroup_the_user_cannot_delete_keeps_the_item(self):
+        item = self.kept()
+        self.restrict(NodeGroup.objects.get(pk=DATA_FILE_NODEGROUP_ID))
+        self.undo()
+        self.assert_kept(item)
+
+    def test_a_parent_nodegroup_the_user_cannot_delete_keeps_the_item(self):
+        item = self.kept()
+        self.restrict(self.parent_group)
+        self.undo()
+        self.assert_kept(item)
+
+    def test_the_permissions_are_read_once_per_chunk(self):
+        self.make_item(self.target, "A.mca")
+        self.make_item(self.new_analysis("Other"), "B.mca")
+        self.written()
+        with mock.patch.object(
+            writer, "get_nodegroups_by_perm", wraps=writer.get_nodegroups_by_perm
+        ) as spy:
+            self.undo()
+        self.assertEqual(spy.call_count, 1)
+        self.assertEqual(self.run.state, "undone")
 
 
 class RollbackTests(UndoCase):

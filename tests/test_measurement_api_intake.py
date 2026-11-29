@@ -1,12 +1,14 @@
 import hashlib
 import io
 import json
+import lzma
 import os
 import shutil
 import tempfile
 import threading
 import uuid
 import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from unittest import mock
@@ -540,7 +542,7 @@ class UploadTests(IntakeCase):
         body = self.upload(
             run,
             [
-                SimpleUploadedFile("../../etc/passwd", b"one"),
+                SimpleUploadedFile("../../etc/passwd.txt", b"one"),
                 SimpleUploadedFile("a..b.mca", b"two"),
                 SimpleUploadedFile("c\x00d‮.mca", b"three"),
             ],
@@ -582,7 +584,11 @@ class UploadTests(IntakeCase):
     def test_a_declared_length_over_the_zip_cap_is_refused_before_reading(self):
         run = self.make_run()
         with override_settings(MEASUREMENT_MAX_ZIP_BYTES=100):
-            response = self.upload(run, [SimpleUploadedFile("a.mca", b"x" * 500)])
+            response = self.upload(
+                run,
+                [SimpleUploadedFile("p.zip", zip_bytes([("a.mca", os_random(500))]))],
+                QUERY_STRING="zip=1",
+            )
         self.assertEqual(response.status_code, 413)
         self.assertEqual(response.json()["error"], "request_too_large")
 
@@ -592,8 +598,182 @@ class UploadTests(IntakeCase):
             response = self.upload(run, [SimpleUploadedFile("a.mca", b"x" * 500)])
             self.assertEqual(response.status_code, 413)
             archive = zip_bytes([("a.mca", b"x" * 500)])
-            ok = self.upload(run, [SimpleUploadedFile("pack.zip", archive)])
+            ok = self.upload(
+                run, [SimpleUploadedFile("pack.zip", archive)], QUERY_STRING="zip=1"
+            )
         self.assertEqual(ok.status_code, 200)
+
+    def test_a_request_over_the_cap_is_refused_before_its_body_is_parsed(self):
+        run = self.make_run()
+        archive = zip_bytes([("a.mca", b"x" * 500)])
+        parse = "django.core.handlers.wsgi.WSGIRequest._load_post_and_files"
+        with override_settings(MEASUREMENT_MAX_REQUEST_BYTES=100):
+            for query in ("", "zip=0", "zip=yes"):
+                with self.subTest(query=query):
+                    with mock.patch(parse, side_effect=AssertionError("parsed")):
+                        response = self.upload(
+                            run,
+                            [SimpleUploadedFile("pack.zip", archive)],
+                            QUERY_STRING=query,
+                        )
+                    self.assertEqual(response.status_code, 413)
+                    self.assertEqual(response.json()["error"], "request_too_large")
+        self.assertFalse(MeasurementItem.objects.filter(run=run).exists())
+
+    def test_the_zip_flag_raises_the_cap_to_the_zip_cap_only(self):
+        run = self.make_run()
+        archive = zip_bytes([("a.mca", os_random(1000))])
+        with override_settings(
+            MEASUREMENT_MAX_REQUEST_BYTES=100, MEASUREMENT_MAX_ZIP_BYTES=300
+        ):
+            response = self.upload(
+                run, [SimpleUploadedFile("pack.zip", archive)], QUERY_STRING="zip=1"
+            )
+        self.assertEqual(response.status_code, 413)
+
+    def test_the_zip_flag_does_not_admit_anything_but_one_zip(self):
+        run = self.make_run()
+        archive = zip_bytes([("a.mca", b"x" * 500)])
+        with override_settings(MEASUREMENT_MAX_REQUEST_BYTES=100):
+            for files in (
+                [SimpleUploadedFile("a.mca", b"x" * 500)],
+                [
+                    SimpleUploadedFile("pack.zip", archive),
+                    SimpleUploadedFile("b.mca", b"y"),
+                ],
+            ):
+                response = self.upload(run, files, QUERY_STRING="zip=1")
+                self.assertEqual(response.status_code, 413)
+                self.assertEqual(response.json()["error"], "request_too_large")
+        self.assertFalse(MeasurementItem.objects.filter(run=run).exists())
+
+
+class DottedNameTests(IntakeCase):
+    def test_runs_of_dots_in_a_name_are_staged_whole(self):
+        run = self.make_run()
+        body = self.upload(
+            run,
+            [
+                SimpleUploadedFile("spectre...csv", b"one"),
+                SimpleUploadedFile("Fol. 3r....txt", b"two"),
+            ],
+        ).json()
+        self.assertEqual(len(body["accepted"]), 2, body)
+        for item in MeasurementItem.objects.filter(run=run):
+            self.assertNotIn("..", item.staged_name)
+            self.assertEqual(
+                staging.read(run.id, item.staged_name),
+                {"spectre...csv": b"one", "Fol. 3r....txt": b"two"}[item.source_name],
+            )
+
+    def test_a_zip_member_with_runs_of_dots_is_accepted(self):
+        run = self.make_run()
+        archive = zip_bytes([("dir/Fol. 3r....txt", b"x"), ("b...csv", b"y")])
+        response = self.upload(run, [SimpleUploadedFile("p.zip", archive)])
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(len(response.json()["accepted"]), 2)
+
+
+class TypeWhitelistTests(IntakeCase):
+    def test_an_extension_outside_the_site_whitelist_is_refused(self):
+        run = self.make_run()
+        body = self.upload(
+            run,
+            [
+                SimpleUploadedFile("x.html", b"<b>1</b>"),
+                SimpleUploadedFile("x.MCA", b"upper"),
+                SimpleUploadedFile("noextension", b"bare"),
+                SimpleUploadedFile("x.wdf", b"wdf"),
+                SimpleUploadedFile("y.spa", b"spa"),
+            ],
+        ).json()
+        self.assertEqual(
+            sorted((r["name"], r["reason"]) for r in body["rejected"]),
+            [
+                ("noextension", "type_not_allowed"),
+                ("x.MCA", "type_not_allowed"),
+                ("x.html", "type_not_allowed"),
+            ],
+        )
+        self.assertEqual(
+            sorted(i["name"] for i in body["accepted"]), ["x.wdf", "y.spa"]
+        )
+
+    def test_the_whitelist_is_the_site_setting(self):
+        run = self.make_run()
+        with override_settings(FILE_TYPES=["mca"]):
+            body = self.upload(
+                run,
+                [SimpleUploadedFile("a.mca", b"1"), SimpleUploadedFile("b.csv", b"2")],
+            ).json()
+        self.assertEqual(
+            body["rejected"], [{"name": "b.csv", "reason": "type_not_allowed"}]
+        )
+
+    def test_a_zip_member_is_judged_like_an_upload_and_the_zip_itself_is_not(self):
+        run = self.make_run()
+        archive = zip_bytes([("ok.mca", b"1"), ("bad.html", b"2"), ("d/x.exe", b"3")])
+        with override_settings(FILE_TYPES=["mca"]):
+            body = self.upload(run, [SimpleUploadedFile("p.zip", archive)]).json()
+        self.assertEqual([i["name"] for i in body["accepted"]], ["ok.mca"])
+        self.assertEqual(
+            sorted((r["name"], r["reason"]) for r in body["rejected"]),
+            [("bad.html", "type_not_allowed"), ("x.exe", "type_not_allowed")],
+        )
+
+
+class ZipUnreadableMemberTests(IntakeCase):
+    """A member whose data cannot be read is rejected alone."""
+
+    def corrupt_first_member(self):
+        payload = bytes(range(256)) * 40
+        archive = bytearray(zip_bytes([("a.mca", payload), ("b.mca", b"fine")]))
+        start = 30 + len("a.mca")
+        for offset in range(start, start + 24):
+            archive[offset] ^= 0xFF
+        return bytes(archive)
+
+    def test_a_corrupt_deflate_stream_rejects_that_member_only(self):
+        run = self.make_run()
+        response = self.upload(
+            run, [SimpleUploadedFile("p.zip", self.corrupt_first_member())]
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertEqual([i["name"] for i in body["accepted"]], ["b.mca"])
+        self.assertEqual(body["rejected"], [{"name": "a.mca", "reason": "unreadable"}])
+        self.assertEqual(MeasurementItem.objects.filter(run=run).count(), 1)
+
+    def test_every_decoder_failure_is_an_unreadable_member(self):
+        archive = zip_bytes([("a.mca", b"1"), ("b.mca", b"2")])
+        for error in (zlib.error("x"), OSError("bz"), lzma.LZMAError("x"), EOFError()):
+            with self.subTest(error=type(error).__name__):
+                run = self.make_run()
+                real = zipfile.ZipExtFile.read
+                calls = []
+
+                def read(handle, size=-1, _error=error):
+                    calls.append(handle.name)
+                    if handle.name == "a.mca":
+                        raise _error
+                    return real(handle, size)
+
+                with mock.patch.object(zipfile.ZipExtFile, "read", read):
+                    body = self.upload(
+                        run, [SimpleUploadedFile("p.zip", archive)]
+                    ).json()
+                self.assertEqual([i["name"] for i in body["accepted"]], ["b.mca"])
+                self.assertEqual(
+                    body["rejected"], [{"name": "a.mca", "reason": "unreadable"}]
+                )
+
+    def test_a_disk_failure_while_staging_a_member_still_surfaces(self):
+        run = self.make_run()
+        archive = zip_bytes([("a.mca", b"1")])
+        with mock.patch.object(intake.staging, "store", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                intake.expand_zip(run, io.BytesIO(archive))
+        self.assertFalse(MeasurementItem.objects.filter(run=run).exists())
 
 
 class CollectingTests(IntakeCase):

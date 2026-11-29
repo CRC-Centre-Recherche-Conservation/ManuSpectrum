@@ -11,6 +11,8 @@ worker heartbeat refreshes):
   younger than that age is left alone;
 - a ``written`` or ``undone`` run loses its staging directory only. Its rows
   stay: the undo of a written run reads them;
+- a run whose rows stay keeps its staging while an item is still ``ready`` to
+  be written or ``failed`` with an error a retry puts back;
 - a name under ``uploadedfiles/`` that starts with the id of an item of a known
   run, that no ``File`` row references and that is older than ``ORPHAN_GRACE``,
   is a leftover of a write that rolled back and is removed.
@@ -35,7 +37,7 @@ from django.utils import timezone
 from arches.app.models.models import File
 
 from manuspectrum.accounts.embargo import single_pass
-from manuspectrum.measurement_files import staging
+from manuspectrum.measurement_files import staging, writer
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
 
@@ -79,6 +81,18 @@ def _holds_written(run):
     )
 
 
+def _needs_staging(run):
+    """Whether a write or a retry of *run* would still read its staging.
+
+    True while an item is ``prepared`` and ``ready``, or ``failed`` with an
+    error a retry puts back.
+    """
+    return run.items.filter(
+        Q(state="prepared", decision="ready")
+        | Q(state="failed", error__in=writer.WRITE_ERRORS)
+    ).exists()
+
+
 def _in_use(run, cutoff):
     """Whether a worker was on *run* since *cutoff* (only the active states count)."""
     alive = run.heartbeat_at or run.updated_at
@@ -97,7 +111,7 @@ def _purge_run(run, cutoff, report, apply):
         return
     has_staging = _staged(run.id)
     drop_rows = run.state not in KEEP_ROWS and not _holds_written(run)
-    if has_staging:
+    if has_staging and (drop_rows or not _needs_staging(run)):
         report.staging_removed.append(str(run.id))
     if drop_rows:
         report.runs_deleted.append(str(run.id))
@@ -114,6 +128,10 @@ def _purge_run(run, cutoff, report, apply):
         if drop_rows:
             locked.delete()
             metrics.measurement_run("purged")
+        elif _needs_staging(locked):
+            if str(run.id) in report.staging_removed:
+                report.staging_removed.remove(str(run.id))
+            return
     staging.remove_run(run.id)
 
 

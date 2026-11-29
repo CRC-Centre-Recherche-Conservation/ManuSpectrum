@@ -43,7 +43,13 @@ from arches.app.models.tile import Tile
 from arches.app.utils.permission_backend import user_can_edit_resource
 
 from manuspectrum.measurement_files import decisions, intake, prepare, staging
-from manuspectrum.measurement_files.writer import WRITE_CHUNK, _index_resource, digest
+from manuspectrum.measurement_files.writer import (
+    WRITE_CHUNK,
+    _index_resource,
+    _scope,
+    digest,
+    nodegroups_allow,
+)
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
 from manuspectrum.utils.edit_log import attribute
@@ -68,8 +74,21 @@ class UndoResult:
 
 
 def undo_transaction_id(run):
-    """The edit-log transaction id of the run's undo, derived from the run's own."""
-    return uuid.uuid5(run.transaction_id, "undo")
+    """The edit-log transaction id of the run's undo: a random UUID stored on the run, made once.
+
+    A stale copy of the run reads the stored value; two concurrent first calls
+    end on the same id (the conditional update sets it only while it is empty).
+    """
+    if run.undo_transaction_id is None:
+        MeasurementRun.objects.filter(
+            pk=run.pk, undo_transaction_id__isnull=True
+        ).update(undo_transaction_id=uuid.uuid4())
+        run.undo_transaction_id = (
+            MeasurementRun.objects.filter(pk=run.pk)
+            .values_list("undo_transaction_id", flat=True)
+            .get()
+        )
+    return run.undo_transaction_id
 
 
 def _is_root(item):
@@ -157,7 +176,9 @@ def undo_analysis(run, analysis_id, items):
     """Undo the written *items* of one Analysis in one transaction; returns their ``UndoResult``.
 
     An item already undone, or no longer ``written``, is skipped. An Analysis
-    the run's user can no longer edit keeps its items (``not_editable``).
+    the run's user can no longer edit, or whose file-list nodegroup or
+    ``Data resource`` parent the user may no longer delete from, keeps its items
+    (``not_editable``).
     """
     analysis_id = str(analysis_id)
     tx = undo_transaction_id(run)
@@ -171,7 +192,11 @@ def undo_analysis(run, analysis_id, items):
             .filter(pk=analysis_id)
             .first()
         )
-        editable = row is not None and user_can_edit_resource(run.user, resource=row)
+        editable = (
+            row is not None
+            and user_can_edit_resource(run.user, resource=row)
+            and nodegroups_allow(run, "models.delete_nodegroup", _scope(analysis_id))
+        )
         fresh = MeasurementItem.objects.select_for_update(of=("self",)).filter(
             pk__in=[i.pk for i in items], state="written"
         )
@@ -280,6 +305,7 @@ def undo_run(run, *, chunk=None):
     at the start and the end of the chunk.
     """
     run.refresh_from_db()
+    run._ms_permitted = {}
     if run.state != "undoing":
         return False
     intake.beat(run.pk)

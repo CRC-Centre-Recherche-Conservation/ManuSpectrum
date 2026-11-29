@@ -17,6 +17,7 @@ from django.db import connection
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
+from arches.app.utils.permission_backend import assign_perm
 from arches.app.models.models import (
     CardModel,
     EditLog,
@@ -688,6 +689,94 @@ class RecheckTests(WriterCase):
         )
 
 
+class NodegroupPermissionTests(WriterCase):
+    def restrict(self, group, *perms):
+        for perm in perms:
+            assign_perm(perm, self.editor, NodeGroup.objects.get(pk=group.pk))
+        caches["user_permission"].clear()
+
+    def assert_refused(self, item):
+        item = self.fresh(item)
+        self.assertEqual((item.state, item.error), ("failed", "not_editable"))
+        self.assertEqual(self.tiles(self.target), [])
+        self.assertEqual(self.tiles(self.target, self.parent_group.pk), [])
+        self.assertEqual(File.objects.count(), 0)
+        self.assertEqual(self.uploaded_names(), [])
+
+    def test_a_file_list_nodegroup_the_user_cannot_write_refuses_the_item(self):
+        item = self.make_item(self.target)
+        self.restrict(
+            NodeGroup.objects.get(pk=DATA_FILE_NODEGROUP_ID), "read_nodegroup"
+        )
+        self.write()
+        self.assert_refused(item)
+
+    def test_a_parent_nodegroup_the_user_cannot_write_refuses_the_item(self):
+        item = self.make_item(self.target)
+        self.restrict(self.parent_group, "read_nodegroup")
+        self.write()
+        self.assert_refused(item)
+
+    def test_write_without_delete_is_enough_to_write(self):
+        item = self.make_item(self.target)
+        self.restrict(
+            NodeGroup.objects.get(pk=DATA_FILE_NODEGROUP_ID), "write_nodegroup"
+        )
+        self.restrict(self.parent_group, "write_nodegroup")
+        self.write()
+        self.assertEqual(self.fresh(item).state, "written")
+
+    def test_the_permissions_are_read_once_per_chunk_for_several_analyses(self):
+        other = self.new_analysis("Other")
+        first = self.make_item(self.target, "A.mca")
+        second = self.make_item(other, "B.mca")
+        with mock.patch.object(
+            writer,
+            "get_nodegroups_by_perm",
+            wraps=writer.get_nodegroups_by_perm,
+        ) as spy:
+            self.write()
+        self.assertEqual(
+            (self.fresh(first).state, self.fresh(second).state), ("written", "written")
+        )
+        self.assertEqual(spy.call_count, 1)
+
+
+class FileTypeTests(WriterCase):
+    def test_a_raw_whose_extension_left_the_whitelist_is_refused(self):
+        item = self.make_item(self.target)
+        with override_settings(FILE_TYPES=["csv"]):
+            self.write()
+        item = self.fresh(item)
+        self.assertEqual((item.state, item.error), ("failed", "type_not_allowed"))
+        self.assertEqual(File.objects.count(), 0)
+        self.assertEqual(self.tiles(self.target), [])
+
+    def test_a_lone_csv_needs_only_csv_in_the_whitelist(self):
+        item = self.make_item(self.target, "lab.csv", lone=True, raw=CSV)
+        with override_settings(FILE_TYPES=["csv"]):
+            self.write()
+        self.assertEqual(self.fresh(item).state, "written")
+
+
+class MissingBytesTests(WriterCase):
+    def test_a_staged_raw_that_is_gone_is_bytes_missing_not_write_failed(self):
+        item = self.make_item(self.target)
+        staging.remove_item(self.run.id, item.id)
+        self.write()
+        item = self.fresh(item)
+        self.assertEqual((item.state, item.error), ("failed", "bytes_missing"))
+        self.assertIn("bytes_missing", writer.WRITE_ERRORS)
+        self.assertEqual(File.objects.count(), 0)
+
+    def test_a_staged_conversion_that_is_gone_is_bytes_missing_too(self):
+        item = self.make_item(self.target)
+        (staging.run_dir(self.run.id) / f"{item.id}-converted.csv").unlink()
+        self.write()
+        self.assertEqual(self.fresh(item).error, "bytes_missing")
+        self.assertEqual(File.objects.count(), 0)
+
+
 class FailureTests(WriterCase):
     def test_an_exception_after_the_csv_file_leaves_no_file_no_bytes_no_tile(self):
         item = self.make_item(self.target)
@@ -1246,6 +1335,25 @@ class WriteRouteTests(WriterCase):
         self.run.refresh_from_db()
         self.assertEqual(self.run.state, "writing")
         self.send.assert_called_once()
+
+    def test_retry_in_review_with_an_item_pending_is_refused_and_changes_nothing(self):
+        failed = self.make_item(self.target, "a.mca")
+        pending = self.make_item(self.target, "b.mca")
+        MeasurementItem.objects.filter(pk=failed.pk).update(
+            state="failed", error="write_failed"
+        )
+        MeasurementItem.objects.filter(pk=pending.pk).update(decision="pending")
+        response = self.post("retry")
+        self.assertEqual(
+            (response.status_code, response.json()), (409, {"error": "items_pending"})
+        )
+        self.assertEqual(
+            (self.fresh(failed).state, self.fresh(failed).error),
+            ("failed", "write_failed"),
+        )
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "review")
+        self.send.assert_not_called()
 
     def test_the_summary_counts_what_a_write_added(self):
         self.make_item(self.target)

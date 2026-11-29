@@ -125,6 +125,44 @@ class WhatGoesTests(PurgeCase):
         self.assertFalse(self.staged(stuck))
         self.assertTrue(MeasurementItem.objects.filter(pk=item.pk).exists())
 
+    def test_a_run_that_still_has_items_to_write_keeps_its_staging(self):
+        for state, extra in (
+            ("review", {"state": "prepared", "decision": "ready"}),
+            ("review", {"state": "failed", "error": "write_failed"}),
+            ("written", {"state": "failed", "error": "bytes_missing"}),
+        ):
+            with self.subTest(state=state, extra=extra):
+                run = self.run_of(state, 60)
+                written = self.item_of(run, state="written")
+                waiting = self.item_of(run, **extra)
+                report = purge.purge()
+                self.assertTrue(self.staged(run))
+                self.assertTrue(MeasurementRun.objects.filter(pk=run.pk).exists())
+                self.assertTrue(MeasurementItem.objects.filter(pk=written.pk).exists())
+                self.assertTrue(MeasurementItem.objects.filter(pk=waiting.pk).exists())
+                self.assertNotIn(str(run.id), report.staging_removed)
+
+    def test_items_no_write_would_read_do_not_keep_the_staging(self):
+        for state, extra in (
+            ("review", {"state": "prepared", "decision": "pending"}),
+            ("review", {"state": "prepared", "decision": "aside"}),
+            ("review", {"state": "failed", "error": "prepare"}),
+        ):
+            with self.subTest(extra=extra):
+                run = self.run_of(state, 60)
+                self.item_of(run, state="written")
+                self.item_of(run, **extra)
+                purge.purge()
+                self.assertFalse(self.staged(run))
+
+    def test_an_item_made_ready_after_the_plan_keeps_the_staging(self):
+        run = self.run_of("review", 40)
+        self.item_of(run, state="written")
+        with mock.patch.object(purge, "_needs_staging", side_effect=[False, True]):
+            report = purge.purge()
+        self.assertTrue(self.staged(run))
+        self.assertEqual(report.staging_removed, [])
+
     def test_a_run_in_an_active_state_with_a_young_heartbeat_is_left_alone(self):
         for state in ("preparing", "writing", "undoing"):
             with self.subTest(state=state):
