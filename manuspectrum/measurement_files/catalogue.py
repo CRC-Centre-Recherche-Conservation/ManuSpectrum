@@ -85,8 +85,6 @@ def _links(key, targets, readable):
     node = role_node(*ROLES[key])
     if node is None or node.nodegroup_id not in readable:
         return []
-    if targets is not None and not targets:
-        return []
     return node_links(node, targets)
 
 

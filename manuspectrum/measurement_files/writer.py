@@ -399,9 +399,7 @@ def _write_item(run, scope, item, lab_csv):
             return written
     except BaseException:
         for row in created:
-            if File.objects.filter(pk=row.pk).exists():
-                row.delete()
-            elif row.path and row.path.name:
+            if row.path and row.path.name:
                 row.path.storage.delete(row.path.name)
         raise
 

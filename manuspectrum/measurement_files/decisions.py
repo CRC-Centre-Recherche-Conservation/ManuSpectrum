@@ -134,10 +134,8 @@ def _restore(item, values):
 
 
 def _settle(item):
-    """Give an item that is not set aside its ``ready``/``pending`` decision; no Analysis means cause ``no_analysis``."""
+    """Give an item that is not set aside its ``ready``/``pending`` decision."""
     if item.decision != "aside":
-        if not effective_analysis(item) and not item.cause:
-            item.cause = "no_analysis"
         prepare.settle(item)
 
 
@@ -150,8 +148,6 @@ def _decide(item, resolves):
     it as it was (a set-aside item comes back as ``pending``).
     """
     _reopen(item)
-    if not effective_analysis(item) and not item.cause:
-        item.cause = "no_analysis"
     if not item.cause or item.cause in resolves:
         ok = effective_analysis(item) and prepare.has_something_to_write(item)
         item.decision = "ready" if ok else "pending"
@@ -301,10 +297,8 @@ def _apply_display(ctx, item, params):
         config_id, source, cause = prepare.display_for(card, None)
     elif "config_id" in params:
         config_id, source, cause = params["config_id"], "chosen", None
-    elif "none" in params:
-        config_id, source, cause = None, "none", None
     else:
-        raise ActionError("bad_request")
+        config_id, source, cause = None, "none", None
     item.display_config_id, item.display_source = config_id, source
     _decide(item, set() if cause else DISPLAY_CAUSES | {"format_vs_technique"})
 

@@ -332,8 +332,6 @@ class RunFilesView(RunBase):
                 if len(files) > 1:
                     rejected.append(intake.Rejection(upload.name, "zip_alone"))
                     continue
-                if upload.size > settings.MEASUREMENT_MAX_ZIP_BYTES:
-                    return _error("request_too_large", 413)
                 try:
                     results = intake.expand_zip(run, upload)
                 except intake.ZipRefused as refused:
