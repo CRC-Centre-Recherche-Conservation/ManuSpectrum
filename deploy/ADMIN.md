@@ -471,6 +471,27 @@ completed workflows are never touched.
   shows who will be warned.
 - Alerts: `WorkflowCleanupFailures`, `WorkflowCleanupStale`.
 
+## Measurement files
+
+The measurement-files batch server (upload, conversion and matching in the background) keeps the
+uploaded bytes of a run in `measurement-staging/` under the media root. Nothing there is served
+(nginx refuses `/files/measurement-staging/`) and the backups leave it out: it is rebuilt by
+sending the files again.
+
+- **Daily purge.** Beat runs `manuspectrum.measurement_staging_purge` at 05:15 Europe/Paris and
+  removes the staging of runs untouched for 30 days (`MEASUREMENT_STAGING_DAYS`), their rows and
+  any orphan stored name. Written data is never touched.
+- **Dry run.** `make -C deploy manage ARGS="purge_measurement_staging"` lists what the pass would
+  remove and writes nothing; `--apply` runs it.
+- **Convert the raw files of a Document.** `make -C deploy manage ARGS="convert_raw_files
+  --document <uuid> --user <name>"` is a dry run; `--apply` writes the converted files and their
+  descriptions as that user (who needs edit rights on the Document). `--project <uuid>` restricts it
+  to one Project's Analyses.
+- **Undo a batch.** A signed-in Resource Editor who created the run posts to
+  `/api/measurement-files/runs/<run uuid>/undo` (the run's creator only; everyone else gets a 404). It
+  removes only the additions of that run that are still unchanged and keeps the rest.
+- Alerts: `MeasurementPurgeStale`, and `CeleryTaskFailures` for the task.
+
 ## Annotation zone frames
 
 A zone of an annotation (IIIF viewer, Data Lab) is stored in the units of the image
