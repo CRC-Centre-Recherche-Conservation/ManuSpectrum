@@ -222,7 +222,7 @@ def _check_lone_csv(item, data):
         item.outcome, item.reason = "csv", ""
 
 
-def _in_database(item, cards, target, hashes):
+def in_database(sha256, source_file_id, cards, target, hashes):
     """Whether a file of an Analysis already holds these bytes.
 
     Every card is checked by the source hash its converted CSV recorded
@@ -230,21 +230,21 @@ def _in_database(item, cards, target, hashes):
     hashed, once each per chunk (*hashes* memoises).
     """
     for card in cards:
-        if any(f.sha256 == item.sha256 for f in card.files):
+        if any(f.sha256 == sha256 for f in card.files):
             return True
     if target is None:
         return False
     for stored in target.files:
-        if str(stored.file_id) == str(item.source_file_id):
+        if str(stored.file_id) == str(source_file_id):
             continue
         if stored.file_id not in hashes:
             hashes[stored.file_id] = catalogue.stored_sha256(stored.file_id)
-        if hashes[stored.file_id] == item.sha256:
+        if hashes[stored.file_id] == sha256:
             return True
     return False
 
 
-def _display(card, content_preset):
+def display_for(card, content_preset):
     """``(config id, source, cause)`` of the display proposed for *card*.
 
     The technique's display by default; the converter's channel display for a
@@ -274,7 +274,7 @@ def apply_target(item, card):
     if item.outcome != "csv":
         item.display_config_id, item.display_source = None, "none"
         return
-    config_id, source, cause = _display(card, item.content_preset)
+    config_id, source, cause = display_for(card, item.content_preset)
     item.display_config_id, item.display_source = config_id, source
     if cause and not item.cause:
         item.cause = cause
@@ -303,6 +303,13 @@ def _set_aside(item, cause):
     item.proposed_analysis_id = None
 
 
+def format_vs_technique(card, content_family):
+    """Whether the family of the file's content differs from the family of *card*'s technique."""
+    card_family = matching.family_of(card.technique_preset) if card else None
+    family = matching.family_of(content_family)
+    return bool(card_family and family and card_family != family)
+
+
 def propose_item(item, cards, codes, shelfmark, content_family, hashes):
     """Read the name of *item* and propose its Analysis, cause and display.
 
@@ -321,9 +328,7 @@ def propose_item(item, cards, codes, shelfmark, content_family, hashes):
     if item.origin == "stored":
         item.proposed_analysis_id = item.source_analysis_id
         card = by_id.get(str(item.source_analysis_id))
-        card_family = matching.family_of(card.technique_preset) if card else None
-        family = matching.family_of(content_family)
-        if card_family and family and card_family != family:
+        if format_vs_technique(card, content_family):
             item.cause = "format_vs_technique"
     else:
         proposal = matching.propose(reading, content_family, cards, codes, shelfmark)
@@ -332,7 +337,7 @@ def propose_item(item, cards, codes, shelfmark, content_family, hashes):
     card = by_id.get(str(item.proposed_analysis_id))
     if item.outcome == "raw_only" and item.reason == "too_large":
         item.cause = item.cause or "too_large"
-    if _in_database(item, cards, card, hashes):
+    if in_database(item.sha256, item.source_file_id, cards, card, hashes):
         _set_aside(item, "in_database")
     else:
         apply_target(item, card)

@@ -282,7 +282,7 @@ def _apply_display(ctx, item, params):
         raise Skip("no_csv")
     card = ctx.card(item)
     if "technique" in params:
-        config_id, source, cause = prepare._display(card, None)
+        config_id, source, cause = prepare.display_for(card, None)
     elif "config_id" in params:
         config_id, source, cause = params["config_id"], "chosen", None
     elif "none" in params:

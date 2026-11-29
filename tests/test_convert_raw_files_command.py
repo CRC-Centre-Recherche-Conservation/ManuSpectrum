@@ -3,11 +3,20 @@ import io
 import tempfile
 from pathlib import Path
 
+from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase
 
+from guardian.shortcuts import assign_perm
+
+from arches.app.models.models import EditLog, File, TileModel
+
+from manuspectrum.constants.xy_presets import DATA_FILE_NODEGROUP_ID
 from manuspectrum.measurement_files.converters import check_csv, csv_name
+from manuspectrum.models import MeasurementItem, MeasurementRun
+from tests import test_measurement_writer as writer_base
+from tests.measurement_fixtures import FIXTURES as SAMPLES, elio_mca
 
 FIXTURES = Path(__file__).parent / "fixtures" / "measurement_files"
 OUTCOMES = ("csv", "raw-only", "unsupported")
@@ -116,3 +125,104 @@ class ConvertRawFilesTests(SimpleTestCase):
         first = lines[0].split("\t")
         self.assertEqual(first[:3], ["a.spx", "bruker_spx", "unreadable:malformed"])
         self.assertEqual(lines[1].split("\t")[:3], ["b.spx", "bruker_spx", "csv"])
+
+
+ELIO = elio_mca([(i * 7) % 97 + 1 for i in range(60)])
+OPUS = (SAMPLES / "indores_albi" / "IR1_parchment.0").read_bytes()
+
+
+class StoredRawFilesTests(writer_base.WriterCase):
+    def setUp(self):
+        super().setUp()
+        self.analysis = self.new_analysis("Stored")
+        self.tile(
+            self.analysis, "component_observed", self.refs(self.components["open"])
+        )
+        self.fresh_id = self.stored_file(self.analysis, "fresh.mca", ELIO)
+        self.twin_id = self.stored_file(self.analysis, "twin.mca", ELIO + b"\0")
+        self.stored_file(self.analysis, "twin.csv", b"energy,counts\n1,2\n")
+        self.wrong = self.new_analysis("Wrong family", technique=writer_base.XRF_ITEM)
+        self.tile(self.wrong, "component_observed", self.refs(self.components["open"]))
+        self.wrong_id = self.stored_file(self.wrong, "other.0", OPUS)
+
+    def command(self, *extra, user="explorer_editor"):
+        return run("--document", str(self.documents["open"].pk), "--user", user, *extra)
+
+    def counts(self):
+        return {
+            "runs": MeasurementRun.objects.count(),
+            "items": MeasurementItem.objects.count(),
+            "files": File.objects.count(),
+            "tiles": TileModel.objects.count(),
+            "edits": EditLog.objects.count(),
+        }
+
+    def media(self):
+        return sorted(
+            str(p.relative_to(self._media_root))
+            for p in Path(self._media_root).rglob("*")
+        )
+
+    def test_the_dry_run_touches_nothing(self):
+        before, media = self.counts(), self.media()
+        report = self.command()
+        self.assertEqual(self.counts(), before)
+        self.assertEqual(self.media(), media)
+        self.assertNotIn("measurement-staging", " ".join(self.media()))
+        lines = {l.split("\t")[0]: l.split("\t") for l in report.splitlines()}
+        self.assertIn("fresh.mca", lines)
+        self.assertEqual(lines["fresh.mca"][2], "csv")
+        self.assertNotIn("twin.mca", lines)
+        self.assertEqual(lines["other.0"][3], "format_vs_technique")
+
+    def test_a_raw_whose_bytes_are_already_on_the_analysis_is_in_database(self):
+        self.stored_file(self.analysis, "copy.mca", ELIO)
+        lines = {l.split("\t")[0]: l.split("\t") for l in self.command().splitlines()}
+        for name in ("fresh.mca", "copy.mca"):
+            self.assertEqual(lines[name][2:4], ["aside", "in_database"])
+
+    def test_apply_writes_one_csv_per_raw_without_twin(self):
+        report = self.command("--apply")
+        run_id = report.splitlines()[0].split("\t")[1]
+        run_row = MeasurementRun.objects.get(pk=run_id)
+        self.assertEqual(run_row.state, "written")
+        names = sorted(
+            e["name"]
+            for tile in TileModel.objects.filter(
+                resourceinstance=self.analysis, nodegroup_id=DATA_FILE_NODEGROUP_ID
+            )
+            for entries in tile.data.values()
+            for e in entries
+        )
+        self.assertEqual(names, ["fresh.csv", "fresh.mca", "twin.csv", "twin.mca"])
+        aside = MeasurementItem.objects.get(run=run_row, source_name="other.0")
+        self.assertEqual(
+            (aside.decision, aside.cause), ("aside", "format_vs_technique")
+        )
+        self.assertIn("format_vs_technique", report)
+        written = MeasurementItem.objects.filter(run=run_row, state="written")
+        self.assertEqual([i.source_name for i in written], ["fresh.mca"])
+        self.assertFalse(
+            EditLog.objects.filter(edittype="create")
+            .filter(resourceinstanceid=str(self.analysis.pk), note="resource creation")
+            .exists()
+        )
+
+    def test_a_user_who_cannot_edit_is_refused_before_anything_is_created(self):
+        reader = User.objects.create_user("reader_only", password="pw")
+        with self.captureOnCommitCallbacks(execute=True):
+            for analysis in (self.analysis, self.wrong, *self.analyses.values()):
+                assign_perm("no_access_to_resourceinstance", reader, analysis)
+        before, media = self.counts(), self.media()
+        with self.assertRaisesRegex(CommandError, "cannot edit"):
+            self.command("--apply", user="reader_only")
+        self.assertEqual(self.counts(), before)
+        self.assertEqual(self.media(), media)
+
+    def test_an_unknown_user_is_refused(self):
+        with self.assertRaisesRegex(CommandError, "Unknown user"):
+            self.command(user="nobody")
+
+    def test_paths_and_document_do_not_mix(self):
+        with self.assertRaisesRegex(CommandError, "not both"):
+            run("--document", str(self.documents["open"].pk), "x", "--user", "u")
