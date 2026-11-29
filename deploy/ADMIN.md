@@ -489,7 +489,9 @@ sending the files again.
   to one Project's Analyses.
 - **Undo a batch.** A signed-in Resource Editor who created the run posts to
   `/api/measurement-files/runs/<run uuid>/undo` (the run's creator only; everyone else gets a 404). It
-  removes only the additions of that run that are still unchanged and keeps the rest.
+  removes only the additions of that run that are still unchanged and keeps the rest. It is refused
+  while the batch prepares or writes (stop it first); an undo that failed on some Analyses leaves the
+  run `undoing`, and posting the same URL again retries those Analyses.
 - Alerts: `MeasurementPurgeStale`, and `CeleryTaskFailures` for the task.
 
 ## Annotation zone frames
