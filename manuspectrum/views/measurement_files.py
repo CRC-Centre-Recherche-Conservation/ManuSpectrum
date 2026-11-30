@@ -98,17 +98,29 @@ def _counts(run):
     return counts
 
 
+PLANNED_STATES = ("prepared", "claimed", "written", "failed")
+DISPLAY_KIND = {"technique": "auto", "chosen": "chosen", "converter": "chosen"}
+
+
 def _summary(run, report=None):
     """Counts the review, progress and result screens show, from one ``values_list``.
 
     ``decisions`` and ``outcomes`` count the items that reached ``prepared``
     or later; ``review`` splits them as ready, to decide, no analysis and
-    aside; ``written`` counts what the run added (raw files, CSV files,
+    aside; ``planned`` counts what the ready items add (same keys as
+    ``written`` plus ``displays``: CSV files by ``auto``, ``chosen`` or
+    ``none``), a written item by the roles of its record; ``written``
+    counts what the run added (raw files, CSV files,
     tiles, Analyses touched, files added next to one of the same format);
     ``undo`` carries the counts of *report*, the undo report the caller
     already holds (``None`` outside ``undoing`` and ``undone``).
     """
     rows = run.items.values_list(
+        "id",
+        "paired_item_id",
+        "origin",
+        "source_name",
+        "display_source",
         "state",
         "decision",
         "outcome",
@@ -127,8 +139,32 @@ def _summary(run, report=None):
         "analyses": 0,
         "same_format": 0,
     }
+    planned = {
+        "raw_files": 0,
+        "csv_files": 0,
+        "tiles": 0,
+        "analyses": 0,
+        "same_format": 0,
+        "displays": {"auto": 0, "chosen": 0, "none": 0},
+    }
+    rows = list(rows)
+    shapes = {row[0]: (row[2], row[3], row[7], row[4], None) for row in rows}
     analyses = set()
-    for state, decision, outcome, cause, record, chosen, proposed in rows:
+    planned_analyses = set()
+    for (
+        _id,
+        partner_id,
+        origin,
+        name,
+        display,
+        state,
+        decision,
+        outcome,
+        cause,
+        record,
+        chosen,
+        proposed,
+    ) in rows:
         if state not in ("queued", "claimed"):
             decisions_count[decision] += 1
             outcomes[outcome] = outcomes.get(outcome, 0) + 1
@@ -141,6 +177,23 @@ def _summary(run, report=None):
                 review["no_analysis"] += 1
             else:
                 review["to_decide"] += 1
+        if decision == "ready" and state in PLANNED_STATES:
+            item = shapes[_id]
+            partner = shapes.get(partner_id)
+            if state == "written":
+                roles = [t.get("role") for t in (record or {}).get("tiles", ())]
+            else:
+                roles = list(writer.planned_roles(item, partner))
+            planned["raw_files"] += roles.count("raw")
+            planned["csv_files"] += roles.count("csv")
+            planned["tiles"] += len(roles)
+            if roles:
+                planned_analyses.add(str(chosen or proposed))
+            if "csv" in roles:
+                source = writer.planned_display_source(item, partner)
+                planned["displays"][DISPLAY_KIND.get(source, "none")] += 1
+            if cause == "already_provided":
+                planned["same_format"] += 1
         if state == "written" and record and "tiles" in record:
             roles = [t.get("role") for t in record["tiles"]]
             written["raw_files"] += roles.count("raw")
@@ -151,7 +204,9 @@ def _summary(run, report=None):
             if cause == "already_provided":
                 written["same_format"] += 1
     written["analyses"] = len(analyses)
+    planned["analyses"] = len(planned_analyses)
     return {
+        "planned": planned,
         "decisions": decisions_count,
         "outcomes": outcomes,
         "review": review,
