@@ -284,6 +284,11 @@
     mf-toast-codes='{% trans "{n} codes saved" as mfToastCodes %} "{{ mfToastCodes|escapejs }}"'
     mf-toast-skipped='{% trans "Left as they were: {list}" as mfToastSkipped %} "{{ mfToastSkipped|escapejs }}"'
     mf-not-written-other='{% trans "Other reasons" as mfNotWrittenOther %} "{{ mfNotWrittenOther|escapejs }}"'
+    mf-step-document='{% trans "Document" as mfStepDocument %} "{{ mfStepDocument|escapejs }}"'
+    mf-step-files='{% trans "Files" as mfStepFiles %} "{{ mfStepFiles|escapejs }}"'
+    mf-step-review='{% trans "Review" as mfStepReview %} "{{ mfStepReview|escapejs }}"'
+    mf-step-run='{% trans "Run" as mfStepRun %} "{{ mfStepRun|escapejs }}"'
+    mf-step-summary='{% trans "Summary" as mfStepSummary %} "{{ mfStepSummary|escapejs }}"'
 
     {% comment %} File licences — catalogue of the licence picker and notice (utils/file-license.js). {% endcomment %}
     license-catalogue='{% license_catalogue_json %}'

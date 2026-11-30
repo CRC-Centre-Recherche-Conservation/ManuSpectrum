@@ -11,7 +11,9 @@ from pathlib import Path
 
 import polib
 from django.conf import settings
+from django.template.loader import render_to_string
 from django.test import SimpleTestCase
+from django.utils import translation
 
 APP = Path(settings.APP_ROOT)
 JS = APP / "media" / "js"
@@ -124,3 +126,51 @@ class MeasurementWorkflowStringsTests(SimpleTestCase):
         )
         self.assertEqual(match.groups(), ("mf-add-files", "Add files"))
         self.assertEqual(PLURAL_KEY.findall("plural(n, 'mfFiles', {n})"), ["mfFiles"])
+
+
+class MeasurementWorkflowHelpTests(SimpleTestCase):
+    def render(self, language):
+        with translation.override(language):
+            return " ".join(
+                render_to_string("help/measurement-files-workflow-help.htm").split()
+            )
+
+    def test_the_french_help_states_the_contract_the_rule_and_the_non_affiliation(self):
+        text = self.render("fr")
+        self.assertIn("UTF-8 sans BOM", text)
+        self.assertIn(
+            "ManuSpectrum n'est affilié à aucun fabricant ; les noms de produits "
+            "désignent des formats de fichiers.",
+            text,
+        )
+        self.assertIn(
+            "Un code d'une seule lettre (F, X, R) ne compte que s'il est suivi d'un nombre",
+            text,
+        )
+        self.assertIn("recalculé", text)
+
+    def test_the_english_help_states_the_contract_and_the_rule(self):
+        text = self.render("en")
+        self.assertIn("UTF-8 without BOM", text)
+        self.assertIn("A code of one letter (F, X, R) counts only when", text)
+        self.assertIn("is not affiliated with any manufacturer", text)
+
+    def test_every_paragraph_of_the_help_is_translated(self):
+        source = APP / "templates" / "help" / "measurement-files-workflow-help.htm"
+        french = {
+            entry.msgid: entry.msgstr
+            for entry in polib.pofile(
+                str(APP / "locale" / "fr" / "LC_MESSAGES" / "django.po")
+            )
+            if not entry.obsolete and "fuzzy" not in entry.flags
+        }
+        blocks = re.findall(
+            r"\{% blocktrans trimmed %\}(.*?)\{% endblocktrans %\}",
+            source.read_text(encoding="utf-8"),
+            re.S,
+        )
+        self.assertGreaterEqual(len(blocks), 8)
+        for block in blocks:
+            msgid = " ".join(block.split())
+            with self.subTest(msgid=msgid[:40]):
+                self.assertNotIn(french.get(msgid, ""), ("", msgid))

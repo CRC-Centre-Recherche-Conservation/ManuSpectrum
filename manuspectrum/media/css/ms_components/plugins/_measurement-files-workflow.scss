@@ -1,0 +1,36 @@
+// ============================================
+// Measurement files workflow
+// ============================================
+
+$mf-warn: #fef9ec;
+$mf-warn-line: #e6cf8a;
+$mf-warn-ink: #7a5a00;
+$mf-hair: #e8ecf0;
+$mf-accent-line: #b7d3f3;
+$mf-success-line: #b9dcc6;
+$mf-danger: #b3261e;
+
+// Arches' step container scrolls its body; the review step lays out its own
+// panes and scrolls inside them.
+.tabbed-workflow-step-container:has(> .tabbed-workflow-step-body > .mf-step-wrapper),
+.tabbed-workflow-step-container:has(> .tabbed-workflow-step-body > .mf-review-step-wrapper) {
+    overflow-y: hidden;
+}
+
+.mf-step-wrapper {
+    container: mf-step / inline-size;
+}
+
+.mf-review-step-wrapper {
+    height: 100%;
+    overflow: hidden;
+}
+
+.mf-review-frame {
+    height: 100%;
+    container: mf-review / size;
+}
+
+.mf-step-title {
+    padding: 16px 24px;
+}
