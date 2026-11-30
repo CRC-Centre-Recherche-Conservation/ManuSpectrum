@@ -927,9 +927,7 @@ class RunTests(WriterCase):
             with mock.patch.object(intake, "send") as send:
                 with mock.patch.object(writer, "_index_resource"):
                     measurement_write_task(str(self.run.id))
-                    send.assert_called_once_with(
-                        intake.WRITE_TASK, self.run.id, countdown=5
-                    )
+                    send.assert_called_once_with(intake.WRITE_TASK, self.run.id)
                     send.reset_mock()
                     measurement_write_task(str(self.run.id))
                     send.assert_not_called()

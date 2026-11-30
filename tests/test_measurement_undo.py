@@ -461,7 +461,7 @@ class RunTests(UndoCase):
             mock.patch.object(undo, "undo_run", return_value=True),
         ):
             measurement_undo_task(str(self.run.id))
-        send.assert_called_once_with(intake.UNDO_TASK, self.run.id, countdown=5)
+        send.assert_called_once_with(intake.UNDO_TASK, self.run.id)
         with mock.patch.object(intake, "send") as send:
             measurement_undo_task(str(self.run.id))
         send.assert_not_called()

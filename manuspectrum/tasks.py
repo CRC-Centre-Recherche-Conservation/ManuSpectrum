@@ -206,10 +206,11 @@ def record_activity_task():
 def _measurement_chunk(run_id, task, step):
     """Run one chunk of a measurement phase and keep its chain going.
 
-    Every exit path re-sends *task* (5 s later) when the phase still has work:
-    a chunk that ends with items left, a soft time limit and any exception (the
-    exception is raised again). A task whose worker is lost is redelivered
-    (``acks_late``, ``reject_on_worker_lost``).
+    A chunk that ends with items left re-sends *task* at once: the queue is
+    FIFO, so the tasks of other runs interleave. A soft time limit and any
+    exception re-send it ``RETRY_COUNTDOWN`` seconds later when the phase still
+    has work (the exception is raised again). A task whose worker is lost is
+    redelivered (``acks_late``, ``reject_on_worker_lost``).
     """
     from django.core.exceptions import ValidationError
 
@@ -225,10 +226,10 @@ def _measurement_chunk(run_id, task, step):
     except Exception:
         run.refresh_from_db()
         if intake.work_remains(run):
-            intake.send(task, run.id, countdown=intake.CHAIN_COUNTDOWN)
+            intake.send(task, run.id, countdown=intake.RETRY_COUNTDOWN)
         raise
     if more:
-        intake.send(task, run.id, countdown=intake.CHAIN_COUNTDOWN)
+        intake.send(task, run.id)
 
 
 @shared_task(

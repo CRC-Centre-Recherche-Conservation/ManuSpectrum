@@ -549,7 +549,6 @@ class TaskTests(PrepareCase):
                 app.send_task.assert_called_once_with(
                     "manuspectrum.measurement_prepare",
                     args=[str(self.run.id)],
-                    countdown=5,
                 )
                 app.reset_mock()
                 measurement_prepare_task(str(self.run.id))

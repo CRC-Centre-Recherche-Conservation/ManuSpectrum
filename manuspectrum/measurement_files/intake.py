@@ -476,7 +476,7 @@ PHASES = {
         & (Q(written__has_key="tiles") | Q(written__has_key="skipped")),
     ),
 }
-CHAIN_COUNTDOWN = 5
+RETRY_COUNTDOWN = 5
 
 
 def send(task, run_id, countdown=None):
