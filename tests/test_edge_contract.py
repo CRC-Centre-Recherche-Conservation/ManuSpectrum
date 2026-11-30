@@ -543,6 +543,21 @@ class EdgeContractTests(SimpleTestCase):
             with translation.override(code):
                 self.assertEqual(resolve(f"/{code}{path}").url_name, "manifest")
 
+    def test_public_concept_uris_resolve_bare_and_reach_the_catch_all(self):
+        item = f"/plugins/controlled-list-manager/item/{UUID}"
+        for path, view_name in (
+            (f"/{UUID}", "concept-uri"),
+            (item, "concept-uri-item"),
+        ):
+            with self.subTest(path=path):
+                self.assertView(path, view_name)
+                self.assertNotNamed("snippets/edge-rules.conf", path)
+        for code, _ in settings.LANGUAGES:
+            with translation.override(code), self.assertRaises(Resolver404):
+                resolve(f"/{code}/{UUID}")
+            with translation.override(code):
+                self.assertEqual(resolve(f"/{code}{item}").url_name, "plugins")
+
     def test_site_notice_falls_back_to_the_snapshot_django_writes(self):
         text = (NGINX_DIR / "snippets/edge-rules.conf").read_text()
         self.assertIn("error_page 500 502 503 504 = @site_notice_snapshot;", text)

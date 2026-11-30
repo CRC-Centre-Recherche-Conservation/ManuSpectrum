@@ -1996,11 +1996,27 @@ msgstr ""
 "ne trace pas un Dataset de plus de 5 Mo ; un tel fichier se trace toujours "
 "dans le Laboratoire des données ManuSpectrum."
 
+#: templates/iiif/xy_reading_1.htm:53
+msgid ""
+"A concept body of an interpretation annotation names its concept in "
+"<code>source</code>. When that is a URI of this site "
+"(<code>…/plugins/controlled-list-manager/item/&lt;uuid&gt;</code> or "
+"<code>…/&lt;uuid&gt;</code>), it answers a SKOS description as JSON-LD to "
+"any reader that does not ask for HTML; external URIs (INHA, Loterre, AAT…)"
+" are not served by this site."
+msgstr ""
+"Un corps de concept d'annotation de caractérisation nomme son concept dans"
+" <code>source</code>. Lorsque c'est une URI de ce site "
+"(<code>…/plugins/controlled-list-manager/item/&lt;uuid&gt;</code> ou "
+"<code>…/&lt;uuid&gt;</code>), elle répond par une description SKOS en "
+"JSON-LD à tout lecteur qui ne demande pas de HTML ; les URI externes "
+"(INHA, Loterre, AAT…) ne sont pas servies par ce site."
+
 #: templates/iiif/xy_reading_1.htm:51
 msgid "Restricted data (IIIF Authorization)"
 msgstr "Données restreintes (IIIF Authorization)"
 
-#: templates/iiif/xy_reading_1.htm:52
+#: templates/iiif/xy_reading_1.htm:53
 msgid ""
 "Open data needs no credential. A restricted spectrum, annotation or content "
 "state answers <code>401</code> with a description that names the IIIF "

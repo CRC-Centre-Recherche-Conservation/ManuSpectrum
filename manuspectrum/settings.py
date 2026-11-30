@@ -1121,7 +1121,10 @@ IIIF_AUTH_TOKEN_RATE = "30/m"
 # django-cors-headers leaves /iiif/ and the bare /manifest/<uuid> redirect
 # alone: every IIIF view answers its own CORS (Access-Control-Allow-Origin: *,
 # preflight with Authorization, on every status) and the auth pages answer none.
-CORS_URLS_REGEX = r"^(?!/iiif/|/manifest/).*$"
+# The public concept URIs (views/concept_uris.py) answer theirs the same way.
+CORS_URLS_REGEX = (
+    r"^(?!/iiif/|/manifest/|/plugins/controlled-list-manager/item/|/[0-9a-f-]{36}$).*$"
+)
 
 ####### PASSWORDS #######
 # Argon2 first. A PBKDF2 hash stays valid and is rehashed at the next sign-in;

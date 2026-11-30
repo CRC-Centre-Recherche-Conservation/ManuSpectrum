@@ -1,11 +1,11 @@
 """``LocaleMiddleware`` that leaves language-neutral machine answers alone.
 
 Django's middleware rewrites an unprefixed 404 into a redirect to ``/<lang>/…``
-when that path resolves. ``/plugins/controlled-list-manager/item/<uuid>`` is
-such a path (Arches' ``plugins`` route lives under the language prefix), so the
-bodyless 404 of an unknown concept URI would become a redirect to the sign-in
-page. A response marked ``language_neutral`` is returned as the view built it,
-without the redirect, ``Content-Language`` or ``Vary: Accept-Language``.
+when that path resolves, and adds ``Content-Language`` and
+``Vary: Accept-Language`` to every answer. A response marked
+``language_neutral`` (the public concept URIs, ``views/concept_uris.py``, whose
+item path also resolves under ``/<lang>/`` to Arches' ``plugins`` route) is
+returned as the view built it.
 """
 
 from django.middleware.locale import LocaleMiddleware

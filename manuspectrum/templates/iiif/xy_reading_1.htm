@@ -50,6 +50,8 @@
 
   <p>{% blocktrans trimmed %}The Dataset is never decimated, whatever its size. mirador-xyviewer does not plot a Dataset larger than 5 MB; such a file still plots in the ManuSpectrum Data Lab.{% endblocktrans %}</p>
 
+  <p>{% blocktrans trimmed %}A concept body of an interpretation annotation names its concept in <code>source</code>. When that is a URI of this site (<code>…/plugins/controlled-list-manager/item/&lt;uuid&gt;</code> or <code>…/&lt;uuid&gt;</code>), it answers a SKOS description as JSON-LD to any reader that does not ask for HTML; external URIs (INHA, Loterre, AAT…) are not served by this site.{% endblocktrans %}</p>
+
   <h2 id="auth">{% trans "Restricted data (IIIF Authorization)" %}</h2>
   <p>{% blocktrans trimmed %}Open data needs no credential. A restricted spectrum, annotation or content state answers <code>401</code> with a description that names the IIIF Authorization services; annotation pages and collections are never refused: they list what the reader may see and declare the same services.{% endblocktrans %}</p>
   <ol>
