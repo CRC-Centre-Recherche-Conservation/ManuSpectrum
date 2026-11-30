@@ -70,6 +70,8 @@ const viewModel = function (params) {
     this.statusError = ko.observable(null);
     // Kept on the form: Arches rebuilds this component while `form.save` runs.
     this.saveError = heldOn(form, "msSaveError", () => ko.observable(null));
+    // What a save left is shown by the instance live when it ends; a later visit starts clean.
+    if (form && !form.msSaving) this.saveError(null);
     this.initial = {
         documentId: null,
         documentName: "",
@@ -233,7 +235,7 @@ const viewModel = function (params) {
             );
         };
 
-        form.save = async () => {
+        const saveNow = async () => {
             form.complete(false);
             self.saveError(null);
             const result = await saveDocument({
@@ -251,6 +253,15 @@ const viewModel = function (params) {
             form.value(result.value);
             form.complete(true);
             form.dirty(false);
+        };
+
+        form.save = async () => {
+            form.msSaving = true;
+            try {
+                await saveNow();
+            } finally {
+                form.msSaving = false;
+            }
         };
     }
 

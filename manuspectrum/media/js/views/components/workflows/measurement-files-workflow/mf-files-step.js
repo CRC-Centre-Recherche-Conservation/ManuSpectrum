@@ -35,7 +35,7 @@ import {
     phase as phaseOf,
     stepComplete,
 } from "utils/measurement-files/run-state";
-import { persistValue } from "utils/measurement-files/step-state";
+import { heldOn, persistValue } from "utils/measurement-files/step-state";
 import {
     entriesFromDrop,
     entriesFromInput,
@@ -71,7 +71,8 @@ const viewModel = function (params) {
     this.busy = ko.observable(false);
     this.progress = ko.observable(null);
     this.refusals = ko.observableArray([]);
-    this.unsent = ko.observable(null);
+    // Kept on the form: a send stopped by leaving the step reports to the next instance.
+    this.unsent = heldOn(form, "msUnsent", () => ko.observable(null));
     this.uploads = ko.observableArray([]);
     this.groups = ko.observableArray([]);
     this.prepared = ko.observable(null);

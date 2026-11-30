@@ -42,6 +42,7 @@ import {
     tokenTitle,
     visibleGroups,
     analysisLabel,
+    analysisTitle,
     setAsideAllLabel,
     unlockedRows,
 } from "./review-step";
@@ -665,5 +666,13 @@ describe("analysisLabel", () => {
         );
         expect(analysisLabel({ analysis: { id: "a" } })).toBe("a");
         expect(analysisLabel({ analysis: null })).toBe("");
+    });
+});
+
+describe("analysisTitle", () => {
+    it("is the label, the id without one, « No analysis » without an analysis", () => {
+        expect(analysisTitle({ id: "a", label: "X 7" })).toBe("X 7");
+        expect(analysisTitle({ id: "a" })).toBe("a");
+        expect(analysisTitle(null)).toBe("No analysis");
     });
 });

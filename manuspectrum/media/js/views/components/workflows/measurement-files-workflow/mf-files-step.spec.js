@@ -174,5 +174,8 @@ describe("files step", () => {
             (c) => c.startsWith("POST ") && /\/files/.test(c),
         );
         expect(posts.length).toBeLessThan(2);
+        const unsent = mounted.form.msUnsent();
+        expect(unsent.text).toContain("Leaving this step stopped the upload");
+        expect(unsent.names).toEqual(["b.zip"]);
     });
 });

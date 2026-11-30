@@ -1,20 +1,4 @@
-const ESCAPES = {
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-};
-
-/**
- * Plain text as the body of an Arches alert. `AlertViewModel` text is bound
- * with `html`, so every text handed to it goes through this one helper: the
- * markup characters are escaped and a line break becomes `<br>`.
- */
-export const alertHtml = (text) =>
-    String(text ?? "")
-        .replace(/[&<>"']/g, (char) => ESCAPES[char])
-        .replace(/\r?\n/g, "<br>");
+import { alertHtml } from "utils/alert-text";
 
 /**
  * The `alertOf(type, text, cancel)` of a plugin: shows an `AlertViewModel`

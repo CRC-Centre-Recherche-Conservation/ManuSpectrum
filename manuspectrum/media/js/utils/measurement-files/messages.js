@@ -115,6 +115,10 @@ export const REASON_CODES = {
     too_many_codes: ["mfReasonTooManyCodes", "Too many codes at once."],
     request_too_large: ["mfReasonRequestTooLarge", "The request is too large."],
     too_many_files: ["mfReasonTooManyFiles", "Too many files in one request."],
+    step_left: [
+        "mfReasonStepLeft",
+        "Leaving this step stopped the upload: the files below were not sent.",
+    ],
     paths_mismatch: [
         "mfReasonPathsMismatch",
         "The file paths do not match the files.",

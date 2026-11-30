@@ -6,7 +6,7 @@ import arches from 'arches';
 import ko from 'knockout';
 import Cookies from 'js-cookie';
 import AlertViewModel from 'viewmodels/alert';
-import { alertHtml } from 'utils/measurement-files/alerts';
+import { alertHtml } from 'utils/alert-text';
 import {
     MULTI_Y_MEAN,
     MULTI_Y_REFERENCE,

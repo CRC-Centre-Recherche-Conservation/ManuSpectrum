@@ -407,6 +407,42 @@ describe("review step across the rebuild Arches does on save", () => {
         expect(mounted.form.complete()).toBe(false);
     });
 
+    it("starts a later visit clean: the notice belongs to the save that made it", async () => {
+        const mounted = await mount({ rebuildable: true });
+        await saveWithRebuild(mounted);
+        expect(mounted.el.textContent).toContain("Saved. 3 files left");
+        mounted.show(false);
+        await settle();
+        mounted.show(true);
+        await settle();
+        expect(mounted.el.textContent).not.toContain("Saved. 3 files left");
+    });
+
+    it("runs a decision asked during « Cancel » after it, never beside it", async () => {
+        const mounted = await mount({ rebuildable: true });
+        const vm = live(mounted.el);
+        await vm.setAsideAll();
+        await settle();
+        const working = window.fetch;
+        let release;
+        const gate = new Promise((resolve) => (release = resolve));
+        window.fetch = vi.fn(async (url, init) => {
+            if (/decisions\/undo$/.test(url)) await gate;
+            return working(url, init);
+        });
+        calls.length = 0;
+        const undoing = vm.undoLast();
+        const deciding = vm.setAsideAll();
+        await settle();
+        expect(calls.filter((c) => /\/decisions$/.test(c))).toHaveLength(0);
+        release();
+        await Promise.all([undoing, deciding]);
+        await settle();
+        const order = calls.filter((c) => /decisions(\/undo)?$/.test(c));
+        expect(order[0]).toMatch(/undo$/);
+        expect(order.some((c) => /POST .*\/decisions$/.test(c))).toBe(true);
+    });
+
     it("knows what the save kept, so « Cancel » undoes only what followed it", async () => {
         const mounted = await mount({ rebuildable: true });
         await live(mounted.el).setAsideAll();

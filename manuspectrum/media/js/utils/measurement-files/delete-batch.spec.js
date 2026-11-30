@@ -6,6 +6,7 @@ const mocked = vi.hoisted(() => ({
 vi.mock("arches", () => mocked);
 
 import { ApiError } from "./api";
+import { createAlertOf } from "./alerts";
 import { deleteBatch } from "./delete-batch";
 import {
     deleteWarning,
@@ -113,11 +114,38 @@ describe("deleteBatch", () => {
         expect(t.api.forgetWorkflow).not.toHaveBeenCalled();
     });
 
-    it("settles at once, with nothing pending, when the confirmation is closed", async () => {
-        const t = setup({ confirmed: false });
-        expect(await t.start()).toEqual({ leave: false });
-        await t.start();
-        expect(t.confirm).toHaveBeenCalledTimes(2);
+    it("settles at once, with nothing pending, when the alert is closed with its ×", async () => {
+        // Arches' `viewmodels/alert`: `close` alone, as the × binds it.
+        class Alert {
+            constructor(type, title, text, cancel, ok) {
+                this.close = () => {};
+                this.cancel = () => {
+                    this.close();
+                    cancel();
+                };
+                this.ok = () => {
+                    this.close();
+                    ok();
+                };
+            }
+        }
+        const shown = [];
+        const alertOf = createAlertOf({
+            AlertViewModel: Alert,
+            show: (alert) => shown.push(alert),
+            title: "Delete",
+        });
+        const t = setup();
+        const confirm = (text) => alertOf("ep-alert-red", text, true);
+        const first = t.start({ confirm });
+        await vi.waitFor(() => expect(shown).toHaveLength(1));
+        shown[0].close();
+        expect(await first).toEqual({ leave: false });
+        const second = t.start({ confirm });
+        await vi.waitFor(() => expect(shown).toHaveLength(2));
+        shown[1].close();
+        expect(await second).toEqual({ leave: false });
+        expect(t.api.undo).not.toHaveBeenCalled();
     });
 
     it("keeps everything when the gone confirmation is refused", async () => {

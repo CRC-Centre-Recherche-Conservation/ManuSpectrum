@@ -86,4 +86,21 @@ describe("document step across the rebuild Arches does on save", () => {
         );
         expect(form.complete()).toBe(false);
     });
+
+    it("starts a later visit clean", async () => {
+        const { el, form, show } = await mount();
+        show(false);
+        const saving = form.save();
+        show(true);
+        await saving;
+        await settle();
+        expect(el.querySelector(".mf-alert").textContent).toContain(
+            "Choose a document.",
+        );
+        show(false);
+        await settle();
+        show(true);
+        await settle();
+        expect(el.querySelector(".mf-alert").textContent.trim()).toBe("");
+    });
 });

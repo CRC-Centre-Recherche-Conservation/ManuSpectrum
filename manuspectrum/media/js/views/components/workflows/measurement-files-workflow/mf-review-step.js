@@ -54,6 +54,7 @@ import {
 import {
     afterText,
     analysisLabel,
+    analysisTitle,
     causeRowView,
     chipLabel,
     codeChoices,
@@ -143,7 +144,12 @@ const viewModel = function (params) {
     // A failed poll shows until the next one succeeds; an action's error until the next action.
     this.error = ko.pureComputed(() => actionError() || pollError());
     this.notice = heldOn(form, "msNotice", () => ko.observable(null));
-    this.backStep = heldOn(form, "msBackStep", () => ko.observable(null));
+    this.backStep = ko.observable(null);
+    // What a save left is shown by the instance live when it ends; a later visit starts clean.
+    if (form && !form.msSaving) {
+        actionError(null);
+        self.notice(null);
+    }
     this.busy = ko.observable(false);
     this.phase = ko.observable("review");
     this.review = ko.observable({});
@@ -339,10 +345,7 @@ const viewModel = function (params) {
     this.tokenTitle = tokenTitle;
     this.analysisLabel = analysisLabel;
     this.familyCaption = t("mfFamilyCaption", "Family…");
-    this.analysisTitle = (analysis) =>
-        analysis
-            ? analysis.label || analysis.id
-            : t("mfNoAnalysis", "No analysis");
+    this.analysisTitle = analysisTitle;
     this.titleOf = (group) => groupTitle(group.key, self.group());
     this.countsOf = (group) => groupCounts(group);
     this.groupState = (group) => groupSelection(group, self.selected());
@@ -551,21 +554,22 @@ const viewModel = function (params) {
     const perform = (action, ids, actionParams = {}) =>
         serial.run(() => performNow(action, ids, actionParams));
 
-    this.undoLast = async () => {
-        if (self.busy() || self.closed() || !self.last()) return;
-        self.busy(true);
-        setError(null);
-        try {
-            const answer = await api.undoDecision(runId);
-            self.last(answer.last_action);
-            showToast(t("mfToastUndone", "Last action cancelled"), false);
-            await reload();
-        } catch (error) {
-            await failure(error);
-        } finally {
-            self.busy(false);
-        }
-    };
+    this.undoLast = () =>
+        serial.run(async () => {
+            if (self.closed() || !self.last()) return;
+            self.busy(true);
+            setError(null);
+            try {
+                const answer = await api.undoDecision(runId);
+                self.last(answer.last_action);
+                showToast(t("mfToastUndone", "Last action cancelled"), false);
+                await reload();
+            } catch (error) {
+                await failure(error);
+            } finally {
+                self.busy(false);
+            }
+        });
 
     this.dismissToast = () => {
         if (toastTimer) clearTimeout(toastTimer);
@@ -814,7 +818,7 @@ const viewModel = function (params) {
     const persist = (value) => persistValue(form, value);
 
     if (form) {
-        form.save = async () => {
+        const saveNow = async () => {
             form.complete(false);
             form.error(null);
             setError(null);
@@ -857,7 +861,17 @@ const viewModel = function (params) {
             form.error(outcome.error);
         };
 
-        form.reset = async () => {
+        form.save = async () => {
+            form.msSaving = true;
+            try {
+                await saveNow();
+            } finally {
+                form.msSaving = false;
+            }
+        };
+
+        form.reset = () => serial.run(resetNow);
+        const resetNow = async () => {
             self.busy(true);
             setError(null);
             self.notice(null);

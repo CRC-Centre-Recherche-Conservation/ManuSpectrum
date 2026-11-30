@@ -8812,6 +8812,10 @@ msgid "The file paths do not match the files."
 msgstr "Les chemins ne correspondent pas aux fichiers."
 
 #: templates/javascript.htm
+msgid "Leaving this step stopped the upload: the files below were not sent."
+msgstr "Quitter cette étape a arrêté l'envoi : les fichiers ci-dessous n'ont pas été envoyés."
+
+#: templates/javascript.htm
 msgid "The ZIP archive does not match its declared size."
 msgstr "L'archive ZIP ne correspond pas à sa taille déclarée."
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertHtml, createAlertOf, showReport } from "./alerts";
+import { createAlertOf, showReport } from "./alerts";
 
 // The shape of Arches' `viewmodels/alert` (8.2): `ok` and `cancel` call
 // `close` first, then their callback; the × calls `close` alone.
@@ -30,18 +30,6 @@ class FakeAlert {
 }
 
 const HOSTILE = '<img src=x onerror="alert(1)">';
-
-describe("alertHtml", () => {
-    it("escapes markup and turns line breaks into <br>", () => {
-        expect(alertHtml(`a & ${HOSTILE}\nb 'c'`)).toBe(
-            "a &amp; &lt;img src=x onerror=&quot;alert(1)&quot;&gt;<br>b &#39;c&#39;",
-        );
-    });
-    it("reads nothing as an empty text", () => {
-        expect(alertHtml(null)).toBe("");
-        expect(alertHtml(undefined)).toBe("");
-    });
-});
 
 describe("createAlertOf", () => {
     const setup = () => {

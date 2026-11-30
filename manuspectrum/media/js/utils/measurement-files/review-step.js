@@ -540,3 +540,7 @@ export const unlockedRows = (rows, view) =>
 /** The label of the analysis of a row, its id when it has no label, empty without one. */
 export const analysisLabel = (row) =>
     row.analysis ? row.analysis.label || row.analysis.id : "";
+
+/** The title of an analysis group: its label (its id without one), « No analysis » without an analysis. */
+export const analysisTitle = (analysis) =>
+    analysis ? analysis.label || analysis.id : t("mfNoAnalysis", "No analysis");
