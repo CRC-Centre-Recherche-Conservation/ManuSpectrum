@@ -112,6 +112,16 @@ describe("files step", () => {
         if (el) ko.removeNode(el);
     });
 
+    it("the native file inputs are hidden by class", async () => {
+        ({ el } = await mount());
+        const inputs = [...el.querySelectorAll("input[type=file]")];
+        expect(inputs).toHaveLength(2);
+        for (const input of inputs) {
+            expect(input.classList.contains("hidden")).toBe(true);
+            expect(input.hasAttribute("hidden")).toBe(false);
+        }
+    });
+
     it("sends the files of a drop whose items hold no entry, reading them before it waits", async () => {
         const mounted = await mount();
         el = mounted.el;

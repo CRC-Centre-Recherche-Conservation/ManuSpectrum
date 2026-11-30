@@ -46,8 +46,8 @@
                         <button type="button" class="btn btn-default btn-sm" data-bind="enable: !locked(), click: pickZip">{% trans "Choose a ZIP" %}</button>
                     </div>
                     <small>{% trans "Files are sent in packages; their sha256 fingerprint is computed on receipt." %}</small>
-                    <input type="file" hidden multiple webkitdirectory data-bind="attr: { id: folderInputId }, event: { change: onPicked }" />
-                    <input type="file" hidden accept=".zip" data-bind="attr: { id: zipInputId }, event: { change: onPicked }" />
+                    <input type="file" class="hidden" multiple webkitdirectory data-bind="attr: { id: folderInputId }, event: { change: onPicked }" />
+                    <input type="file" class="hidden" accept=".zip" data-bind="attr: { id: zipInputId }, event: { change: onPicked }" />
                 </div>
                 <!-- /ko -->
 
