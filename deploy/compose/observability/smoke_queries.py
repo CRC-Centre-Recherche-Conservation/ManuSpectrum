@@ -39,7 +39,7 @@ LABELLED_APP_METRICS = frozenset(
 )
 
 # Series that can be legitimately absent from a running stack: the labelled
-# application metrics above (not primed), the backup, restore-test, release and log archive
+# application metrics above (not primed), the backup, restore-test, release and TSM check
 # gauges (they exist only after the first run of those jobs), the gauges the daily account
 # passes set (their run timestamps and the embargo counts, from the first
 # pass on), ALERTS (only while an alert is
@@ -58,6 +58,9 @@ OPTIONAL_METRICS = LABELLED_APP_METRICS | frozenset(
         "manuspectrum_restore_test_last_attempt_timestamp_seconds",
         "manuspectrum_restore_test_last_success_timestamp_seconds",
         "manuspectrum_restore_test_duration_seconds",
+        "manuspectrum_restic_repo_guard_mismatches",
+        "manuspectrum_restic_repo_guard_files_checked",
+        "manuspectrum_restic_repo_guard_last_success_timestamp_seconds",
         "manuspectrum_account_retention_timestamp_seconds",
         "manuspectrum_embargo_pass_timestamp_seconds",
         "manuspectrum_embargoes",
@@ -75,9 +78,9 @@ OPTIONAL_METRICS = LABELLED_APP_METRICS | frozenset(
         "manuspectrum_release_schedule_failed",
         "manuspectrum_login_records_prune_timestamp_seconds",
         "manuspectrum_workflow_cleanup_timestamp_seconds",
-        "manuspectrum_log_archive_enabled",
-        "manuspectrum_log_archive_files",
-        "manuspectrum_log_archive_last_success_timestamp_seconds",
+        "manuspectrum_tsm_check_enabled",
+        "manuspectrum_tsm_log_include_ok",
+        "manuspectrum_tsm_backup_last_success_timestamp_seconds",
     }
 )
 
