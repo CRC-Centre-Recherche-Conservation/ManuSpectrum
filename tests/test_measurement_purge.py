@@ -128,11 +128,13 @@ class WhatGoesTests(PurgeCase):
     def test_a_run_that_still_has_items_to_write_keeps_its_staging(self):
         for state, extra in (
             ("review", {"state": "prepared", "decision": "ready"}),
+            ("review", {"state": "prepared", "decision": "pending"}),
+            ("review", {"state": "prepared", "decision": "aside"}),
             ("review", {"state": "failed", "error": "write_failed"}),
             ("written", {"state": "failed", "error": "bytes_missing"}),
         ):
             with self.subTest(state=state, extra=extra):
-                run = self.run_of(state, 60)
+                run = self.run_of(state, 31)
                 written = self.item_of(run, state="written")
                 waiting = self.item_of(run, **extra)
                 report = purge.purge()
@@ -144,16 +146,30 @@ class WhatGoesTests(PurgeCase):
 
     def test_items_no_write_would_read_do_not_keep_the_staging(self):
         for state, extra in (
-            ("review", {"state": "prepared", "decision": "pending"}),
-            ("review", {"state": "prepared", "decision": "aside"}),
             ("review", {"state": "failed", "error": "prepare"}),
+            ("written", {"state": "failed", "error": "undo_failed"}),
         ):
             with self.subTest(extra=extra):
-                run = self.run_of(state, 60)
+                run = self.run_of(state, 31)
                 self.item_of(run, state="written")
                 self.item_of(run, **extra)
                 purge.purge()
                 self.assertFalse(self.staged(run))
+
+    def test_the_staging_kept_for_a_write_is_purged_after_twice_the_age(self):
+        for state, extra in (
+            ("review", {"state": "prepared", "decision": "ready"}),
+            ("written", {"state": "failed", "error": "too_large"}),
+        ):
+            with self.subTest(state=state, extra=extra):
+                run = self.run_of(state, 61)
+                written = self.item_of(run, state="written")
+                waiting = self.item_of(run, **extra)
+                report = purge.purge()
+                self.assertFalse(self.staged(run))
+                self.assertIn(str(run.id), report.staging_removed)
+                self.assertTrue(MeasurementItem.objects.filter(pk=written.pk).exists())
+                self.assertTrue(MeasurementItem.objects.filter(pk=waiting.pk).exists())
 
     def test_an_item_made_ready_after_the_plan_keeps_the_staging(self):
         run = self.run_of("review", 40)

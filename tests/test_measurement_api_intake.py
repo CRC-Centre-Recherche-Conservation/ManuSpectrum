@@ -691,12 +691,25 @@ class TypeWhitelistTests(IntakeCase):
             sorted((r["name"], r["reason"]) for r in body["rejected"]),
             [
                 ("noextension", "type_not_allowed"),
-                ("x.MCA", "type_not_allowed"),
                 ("x.html", "type_not_allowed"),
             ],
         )
         self.assertEqual(
-            sorted(i["name"] for i in body["accepted"]), ["x.wdf", "y.spa"]
+            sorted(i["name"] for i in body["accepted"]), ["x.MCA", "x.wdf", "y.spa"]
+        )
+
+    def test_case_variants_and_opus_numbers_are_accepted_and_other_types_are_not(self):
+        run = self.make_run()
+        names = ["X.SPA", "X.CSV", "sample.12", "x.HTML", "x.svg", "x.12a"]
+        body = self.upload(
+            run, [SimpleUploadedFile(name, b"1" + name.encode()) for name in names]
+        ).json()
+        self.assertEqual(
+            sorted(i["name"] for i in body["accepted"]),
+            ["X.CSV", "X.SPA", "sample.12"],
+        )
+        self.assertEqual(
+            sorted(r["name"] for r in body["rejected"]), ["x.12a", "x.HTML", "x.svg"]
         )
 
     def test_the_whitelist_is_the_site_setting(self):

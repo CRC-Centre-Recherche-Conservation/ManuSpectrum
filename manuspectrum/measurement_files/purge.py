@@ -11,8 +11,10 @@ worker heartbeat refreshes):
   younger than that age is left alone;
 - a ``written`` or ``undone`` run loses its staging directory only. Its rows
   stay: the undo of a written run reads them;
-- a run whose rows stay keeps its staging while an item is still ``ready`` to
-  be written or ``failed`` with an error a retry puts back;
+- a run whose rows stay keeps its staging while an item is still ``prepared``
+  (a write could use it once decided) or ``failed`` with an error a retry puts
+  back, until twice that age after its last change; then it is purged like any
+  other run (the writer answers ``bytes_missing``);
 - a name under ``uploadedfiles/`` that starts with the id of an item of a known
   run, that no ``File`` row references and that is older than ``ORPHAN_GRACE``,
   is a leftover of a write that rolled back and is removed.
@@ -81,16 +83,19 @@ def _holds_written(run):
     )
 
 
-def _needs_staging(run):
+def _needs_staging(run, limit):
     """Whether a write or a retry of *run* would still read its staging.
 
-    True while an item is ``prepared`` and ``ready``, or ``failed`` with an
+    True while the run changed since *limit* (twice the staging age ago) and
+    an item is ``prepared``, whatever its decision, or ``failed`` with an
     error a retry puts back.
     """
-    return run.items.filter(
-        Q(state="prepared", decision="ready")
-        | Q(state="failed", error__in=writer.WRITE_ERRORS)
-    ).exists()
+    return (
+        run.updated_at >= limit
+        and run.items.filter(
+            Q(state="prepared") | Q(state="failed", error__in=writer.WRITE_ERRORS)
+        ).exists()
+    )
 
 
 def _in_use(run, cutoff):
@@ -105,13 +110,13 @@ def _unplan(report, run):
             planned.remove(str(run.id))
 
 
-def _purge_run(run, cutoff, report, apply):
+def _purge_run(run, cutoff, limit, report, apply):
     """Plan, and with *apply* do, the purge of one old run."""
     if _in_use(run, cutoff):
         return
     has_staging = _staged(run.id)
     drop_rows = run.state not in KEEP_ROWS and not _holds_written(run)
-    if has_staging and (drop_rows or not _needs_staging(run)):
+    if has_staging and (drop_rows or not _needs_staging(run, limit)):
         report.staging_removed.append(str(run.id))
     if drop_rows:
         report.runs_deleted.append(str(run.id))
@@ -128,7 +133,7 @@ def _purge_run(run, cutoff, report, apply):
         if drop_rows:
             locked.delete()
             metrics.measurement_run("purged")
-        elif _needs_staging(locked):
+        elif _needs_staging(locked, limit):
             if str(run.id) in report.staging_removed:
                 report.staging_removed.remove(str(run.id))
             return
@@ -168,10 +173,11 @@ def _orphans(item_ids, now):
 
 def _run(now, report, apply):
     cutoff = now - timedelta(days=settings.MEASUREMENT_STAGING_DAYS)
+    limit = now - 2 * timedelta(days=settings.MEASUREMENT_STAGING_DAYS)
     item_ids = {str(pk) for pk in MeasurementItem.objects.values_list("pk", flat=True)}
     for run in _old_runs(cutoff):
         try:
-            _purge_run(run, cutoff, report, apply)
+            _purge_run(run, cutoff, limit, report, apply)
         except Exception:
             logger.exception("measurement staging purge failed")
             report.failed.append(str(run.id))
