@@ -8382,3 +8382,59 @@ msgstr "Le fichier enregistré est trop volumineux pour être lu."
 #: constants/measurement_files.py
 msgid "This file could not be removed."
 msgstr "Ce fichier n'a pas pu être retiré."
+
+#: templates/javascript.htm
+msgid "Binary signature"
+msgstr "Signature binaire"
+
+#: templates/javascript.htm
+msgid "XML structure"
+msgstr "Structure XML"
+
+#: templates/javascript.htm
+msgid "Text header"
+msgstr "En-tête texte"
+
+#: templates/javascript.htm
+msgid "Text columns"
+msgstr "Colonnes de texte"
+
+#: templates/javascript.htm
+msgid "FORS"
+msgstr "FORS"
+
+#: templates/javascript.htm
+msgid "FTIR"
+msgstr "FTIR"
+
+#: templates/javascript.htm
+msgid "XRF"
+msgstr "XRF"
+
+#: templates/javascript.htm
+msgid "Raman"
+msgstr "Raman"
+
+#: templates/javascript.htm
+msgid "Mass spectrometry"
+msgstr "Spectrométrie de masse"
+
+#: templates/javascript.htm
+msgid "X-ray diffraction"
+msgstr "Diffraction des rayons X"
+
+#: templates/javascript.htm
+msgid "UV-visible spectroscopy"
+msgstr "Spectroscopie UV-visible"
+
+#: templates/javascript.htm
+msgid "Laser-induced breakdown spectroscopy"
+msgstr "Spectroscopie de plasma induit par laser"
+
+#: templates/javascript.htm
+msgid "Luminescence spectroscopy"
+msgstr "Spectroscopie de luminescence"
+
+#: templates/javascript.htm
+msgid "Colorimetry"
+msgstr "Colorimétrie"

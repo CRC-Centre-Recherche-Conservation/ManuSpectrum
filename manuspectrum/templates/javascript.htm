@@ -129,6 +129,22 @@
     summary-spectrum='{% trans "Spectrum" as summarySpectrum %} "{{ summarySpectrum|escapejs }}"'
     summary-close='{% trans "Close" as summaryClose %} "{{ summaryClose|escapejs }}"'
 
+    {% comment %} Measurement files workflow — recognised formats and families (utils/measurement-files/recognised.js). {% endcomment %}
+    mf-clue-binary='{% trans "Binary signature" as mfClueBinary %} "{{ mfClueBinary|escapejs }}"'
+    mf-clue-xml='{% trans "XML structure" as mfClueXml %} "{{ mfClueXml|escapejs }}"'
+    mf-clue-text-header='{% trans "Text header" as mfClueTextHeader %} "{{ mfClueTextHeader|escapejs }}"'
+    mf-clue-text-columns='{% trans "Text columns" as mfClueTextColumns %} "{{ mfClueTextColumns|escapejs }}"'
+    mf-family-fors='{% trans "FORS" as mfFamilyFors %} "{{ mfFamilyFors|escapejs }}"'
+    mf-family-ftir='{% trans "FTIR" as mfFamilyFtir %} "{{ mfFamilyFtir|escapejs }}"'
+    mf-family-xrf='{% trans "XRF" as mfFamilyXrf %} "{{ mfFamilyXrf|escapejs }}"'
+    mf-family-raman='{% trans "Raman" as mfFamilyRaman %} "{{ mfFamilyRaman|escapejs }}"'
+    mf-family-mass-spec='{% trans "Mass spectrometry" as mfFamilyMassSpec %} "{{ mfFamilyMassSpec|escapejs }}"'
+    mf-family-xrd='{% trans "X-ray diffraction" as mfFamilyXrd %} "{{ mfFamilyXrd|escapejs }}"'
+    mf-family-uv-vis='{% trans "UV-visible spectroscopy" as mfFamilyUvVis %} "{{ mfFamilyUvVis|escapejs }}"'
+    mf-family-libs='{% trans "Laser-induced breakdown spectroscopy" as mfFamilyLibs %} "{{ mfFamilyLibs|escapejs }}"'
+    mf-family-luminescence='{% trans "Luminescence spectroscopy" as mfFamilyLuminescence %} "{{ mfFamilyLuminescence|escapejs }}"'
+    mf-family-colorimetry='{% trans "Colorimetry" as mfFamilyColorimetry %} "{{ mfFamilyColorimetry|escapejs }}"'
+
     {% comment %} File licences — catalogue of the licence picker and notice (utils/file-license.js). {% endcomment %}
     license-catalogue='{% license_catalogue_json %}'
 ></div>
