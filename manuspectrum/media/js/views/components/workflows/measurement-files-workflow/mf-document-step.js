@@ -266,7 +266,8 @@ const viewModel = function (params) {
     }
 
     const initialise = async () => {
-        saved = form?.savedData?.() || form?.value?.() || null;
+        const persisted = form?.savedData?.() || null;
+        saved = persisted || form?.value?.() || null;
         const selection = initialSelection(saved, window.location.search);
         const projectName = selection.projectId
             ? await projectNameOf(selection.projectId)
@@ -279,9 +280,10 @@ const viewModel = function (params) {
         self.documentName(selection.documentName);
         self.documentId(selection.documentId);
         restoring = false;
-        const read = selection.fromSaved
-            ? readLock(saved.run_id)
-            : Promise.resolve();
+        const read =
+            persisted && selection.fromSaved && !form?.msSaving
+                ? readLock(saved.run_id)
+                : Promise.resolve();
         await loadStatus();
         if (disposed) return;
         self.initial.documentName = self.documentName();

@@ -42,20 +42,27 @@ const settle = async () => {
     for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0));
 };
 
-const mount = async () => {
+const DRAFT = {
+    run_id: "r1",
+    document_id: "d1",
+    document_name: "Doc",
+    project_id: null,
+};
+
+const mount = async (seed = (form) => form) => {
     window.fetch = vi.fn(async () => ({
         ok: true,
         status: 200,
         text: async () => "{}",
     }));
-    const form = {
+    const form = seed({
         workflowId: "r1",
         complete: ko.observable(false),
         value: ko.observable(null),
         savedData: ko.observable(null),
         error: ko.observable(null),
         dirty: ko.observable(false),
-    };
+    });
     const show = ko.observable(true);
     const el = document.createElement("div");
     // Arches' `workflow-step.htm` removes the component while the step saves.
@@ -102,5 +109,51 @@ describe("document step across the rebuild Arches does on save", () => {
         show(true);
         await settle();
         expect(el.querySelector(".mf-alert").textContent.trim()).toBe("");
+    });
+});
+
+describe("document step reads the run lock only for a saved run", () => {
+    beforeEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    const runReads = () =>
+        window.fetch.mock.calls.filter(([url]) => /\/runs\/r1/.test(url));
+
+    it("a remount during the save does not read the run", async () => {
+        await mount((form) => {
+            form.value(DRAFT);
+            form.savedData(null);
+            form.msSaving = true;
+            return form;
+        });
+        expect(runReads()).toHaveLength(0);
+    });
+
+    it("a draft that was never saved does not read the run", async () => {
+        await mount((form) => {
+            form.value(DRAFT);
+            return form;
+        });
+        expect(runReads()).toHaveLength(0);
+    });
+
+    it("a saved value still reads the lock", async () => {
+        await mount((form) => {
+            form.value(DRAFT);
+            form.savedData(DRAFT);
+            return form;
+        });
+        expect(runReads().length).toBeGreaterThan(0);
+    });
+
+    it("a save in progress over an older saved value does not read the run", async () => {
+        await mount((form) => {
+            form.value(DRAFT);
+            form.savedData(DRAFT);
+            form.msSaving = true;
+            return form;
+        });
+        expect(runReads()).toHaveLength(0);
     });
 });
