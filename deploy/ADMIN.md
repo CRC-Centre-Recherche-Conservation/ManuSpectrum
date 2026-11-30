@@ -495,6 +495,14 @@ sending the files again.
   run `undoing`, and posting the same URL again retries those Analyses.
 - Alerts: `MeasurementPurgeStale`, and `CeleryTaskFailures` for the task.
 
+### Measurement files workflow
+
+The screens are the workflow « Measurement files » (slug `measurement-files-workflow`, group
+« Measurement data » of the workflows page). Resource Editors can open it (`view_plugin`, migration
+0016 pattern); a run is seen only by its creator. « Delete » on a batch removes only the tiles the batch
+added and that are unchanged; a tile edited since is kept and reported, and nothing is removed while the
+batch is writing. The uploaded bytes stay in the staging area for 30 days (daily purge above).
+
 ## Annotation zone frames
 
 A zone of an annotation (IIIF viewer, Data Lab) is stored in the units of the image
