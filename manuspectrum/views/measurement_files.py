@@ -22,10 +22,17 @@ from django.views import View
 
 from arches.app.utils.decorators import group_required
 
-from manuspectrum.constants.measurement_files import CAUSES, COMMON_CODES, ITEM_STATES
+from manuspectrum.constants.measurement_files import (
+    CAUSES,
+    COMMON_CODES,
+    ERROR_LABELS,
+    ITEM_STATES,
+    REASON_LABELS,
+)
 from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.measurement_files import catalogue, decisions, intake, matching
 from manuspectrum.measurement_files import prepare, staging, undo, writer
+from manuspectrum.measurement_files.catalogue import analysis_state
 from manuspectrum.measurement_files.converters.base import UNREADABLE_LABELS
 from manuspectrum.models import (
     MeasurementItem,
@@ -63,7 +70,14 @@ def _body(request):
     return data if isinstance(data, dict) else None
 
 
-def _item(item):
+def _error_label(item):
+    return gettext(ERROR_LABELS[item.error]) if item.error in ERROR_LABELS else ""
+
+
+def _item(item, language):
+    """One uploaded item as the files list and the progress screens show it; ``error_label`` is in *language*."""
+    with translation.override(language):
+        error_label = _error_label(item)
     return {
         "id": str(item.id),
         "origin": item.origin,
@@ -73,6 +87,8 @@ def _item(item):
         "sha256": item.sha256,
         "state": item.state,
         "outcome": item.outcome,
+        "error": item.error,
+        "error_label": error_label,
     }
 
 
@@ -333,7 +349,7 @@ class RunView(RunBase):
             "finished_at": run.finished_at.isoformat() if run.finished_at else None,
             "counts": _counts(run),
             "summary": _summary(run, report),
-            "recent": [_item(i) for i in recent],
+            "recent": [_item(i, run.language) for i in recent],
         }
         if report is not None:
             payload["report"] = report
@@ -373,7 +389,7 @@ class RunFilesView(RunBase):
         if run is None:
             return HttpResponseNotFound()
         items = run.items.filter(origin="upload").order_by("source_name", "id")
-        return _json({"items": [_item(i) for i in items]})
+        return _json({"items": [_item(i, run.language) for i in items]})
 
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -426,7 +442,7 @@ class RunFilesView(RunBase):
             return _error("run_not_collecting", 409)
         return _json(
             {
-                "accepted": [_item(i) for i in accepted],
+                "accepted": [_item(i, run.language) for i in accepted],
                 "rejected": _rejections(rejected),
             }
         )
@@ -477,7 +493,7 @@ class RunStoredView(RunBase):
             return _error("run_not_collecting", 409)
         return _json(
             {
-                "accepted": [_item(i) for i in accepted],
+                "accepted": [_item(i, run.language) for i in accepted],
                 "rejected": _rejections(rejected),
             }
         )
@@ -678,14 +694,20 @@ class RunBatchUndoView(RunBase):
 
 
 def _last_action(run):
+    """The newest decision, ``{id, action, items, codes, created_at, journal}``, or ``None`` when the log is empty.
+
+    ``journal`` is the length of the run's decision log: how many undos remain.
+    """
     last = run.decisions.first()
     if last is None:
         return None
     return {
+        "id": last.pk,
         "action": last.action,
         "items": len(last.before.get("items", {})),
         "codes": len(last.before.get("codes", {})),
         "created_at": last.created_at.isoformat(),
+        "journal": run.decisions.count(),
     }
 
 
@@ -701,6 +723,26 @@ def _display_names(items):
 
 def _folio(item):
     return next((t["piece"] for t in item.tokens if t["meaning"] == "folio"), "")
+
+
+def _reason_label(item):
+    """The wording of an item's ``reason``, in the active language.
+
+    Chosen in this order: the contract label (``REASON_LABELS``) when the
+    cause is ``csv_contract``, since a lone CSV refused for a contract code is
+    stored as ``unreadable`` and ``non_finite`` must not get the spectrum
+    wording; then ``UNREADABLE_LABELS`` for a converter code on an
+    ``unreadable`` item; then ``REASON_LABELS`` for any other reason. Empty
+    when none applies, as for ``raw_only`` / ``too_large``, which the cause
+    label already says.
+    """
+    if item.cause == "csv_contract" and item.reason in REASON_LABELS:
+        return gettext(REASON_LABELS[item.reason])
+    if item.outcome == "unreadable" and item.reason in UNREADABLE_LABELS:
+        return gettext(UNREADABLE_LABELS[item.reason])
+    if item.reason in REASON_LABELS:
+        return gettext(REASON_LABELS[item.reason])
+    return ""
 
 
 def _review_item(item, cards, names):
@@ -719,11 +761,10 @@ def _review_item(item, cards, names):
         "cause": item.cause,
         "cause_label": gettext(CAUSES[item.cause]) if item.cause in CAUSES else "",
         "reason": item.reason,
-        "reason_label": (
-            gettext(UNREADABLE_LABELS[item.reason])
-            if item.outcome == "unreadable" and item.reason in UNREADABLE_LABELS
-            else ""
-        ),
+        "reason_label": _reason_label(item),
+        "error": item.error,
+        "error_label": _error_label(item),
+        "content_family": matching.family_of(item.content_preset),
         "analysis": (
             {"id": str(target), "label": card.name if card else None}
             if target
@@ -867,16 +908,83 @@ class RunCausesView(RunBase):
         return _json(rows)
 
 
-class RunAnalysesView(RunBase):
-    """The analysis picker, read from the run's catalogue snapshot (never the database).
+def _incoming(run):
+    """``{analysis id: [entry]}``: the files of the batch each Analysis receives.
 
-    Editable analyses only. ``q`` searches name, folio sources and technique;
+    An entry is ``{id, name, decision, origin, roles, source_file_id}`` for an
+    item not set aside, in a state of ``PLANNED_STATES``; ``roles`` come from
+    ``writer.planned_roles`` (the record's tiles once written), and the
+    ``catalogue.json`` snapshot nothing removes stays the *before* picture.
+    """
+    rows = list(
+        run.items.values_list(
+            "id",
+            "paired_item_id",
+            "origin",
+            "source_name",
+            "display_source",
+            "state",
+            "decision",
+            "outcome",
+            "written",
+            "chosen_analysis_id",
+            "proposed_analysis_id",
+            "source_file_id",
+        )
+    )
+    shapes = {row[0]: (row[2], row[3], row[7], row[4], None) for row in rows}
+    found = {}
+    for (
+        item_id,
+        partner_id,
+        origin,
+        name,
+        _display,
+        state,
+        decision,
+        _outcome,
+        record,
+        chosen,
+        proposed,
+        source_file,
+    ) in rows:
+        target = chosen or proposed
+        if decision == "aside" or state not in PLANNED_STATES or not target:
+            continue
+        if state == "written":
+            roles = tuple(t.get("role") for t in (record or {}).get("tiles", ()))
+        else:
+            roles = writer.planned_roles(shapes[item_id], shapes.get(partner_id))
+        found.setdefault(str(target), []).append(
+            {
+                "id": str(item_id),
+                "name": name,
+                "decision": decision,
+                "origin": origin,
+                "roles": roles,
+                "source_file_id": str(source_file) if source_file else None,
+            }
+        )
+    return found
+
+
+class RunAnalysesView(RunBase):
+    """The analysis picker and the per-analysis view, read from the run's catalogue snapshot (never the database).
+
+    Every card of the snapshot is a row, ``editable: false`` for the ones the
+    user may not edit. ``q`` searches name, folio sources and technique;
     ``technique`` is a preset key or a technique id; ``folio`` a folio such as
     ``1r`` or ``f1r``; ``item`` marks the analysis proposed for that item and
     warns when it already holds a file of the item's format. ``hidden`` counts
     analyses matching ``q`` that the technique and folio filters leave out.
     ``receives`` counts the files of this batch (not set aside) going to the
-    analysis.
+    analysis. ``files`` lists what it holds (``name``, ``raw``, ``csv_twin``);
+    ``incoming`` the items of this batch it receives that are not set aside and
+    are ``prepared``, ``claimed``, ``written`` or ``failed``; ``after`` its
+    state (``catalogue.analysis_state``) counting only the ``ready`` ones.
+    ``totals`` counts every card of the snapshot, whatever ``q``,
+    ``technique`` and ``folio`` say, so the rows can sum to less than
+    ``analyses``.
     """
 
     def get(self, request, run_id):
@@ -903,11 +1011,15 @@ class RunAnalysesView(RunBase):
         folio = request.GET.get("folio", "").strip().lower()
         if folio and not folio.startswith("f"):
             folio = f"f{folio}"
+        incoming = _incoming(run)
         out, hidden = [], 0
+        totals = {"analyses": len(cards), "complete_before": 0, "complete_after": 0}
+        for card in cards:
+            ready = [e for e in incoming.get(card.id, ()) if e["decision"] == "ready"]
+            totals["complete_before"] += analysis_state(card.files) == "complete"
+            totals["complete_after"] += analysis_state(card.files, ready) == "complete"
         with translation.override(run.language):
             for card in cards:
-                if not card.editable:
-                    continue
                 if needle and needle not in catalogue.fold(
                     " ".join(
                         [card.name, *card.folio_sources, *card.technique_label.values()]
@@ -942,9 +1054,30 @@ class RunAnalysesView(RunBase):
                         "same_format": bool(
                             item and prepare._already_provided(item, card)
                         ),
+                        "editable": card.editable,
+                        "files": [
+                            {
+                                "name": f.name,
+                                "raw": f.is_raw,
+                                "csv_twin": f.has_csv_twin,
+                            }
+                            for f in card.files
+                        ],
+                        "incoming": [
+                            {k: e[k] for k in ("id", "name", "decision", "origin")}
+                            for e in incoming.get(card.id, ())
+                        ],
+                        "after": analysis_state(
+                            card.files,
+                            [
+                                e
+                                for e in incoming.get(card.id, ())
+                                if e["decision"] == "ready"
+                            ],
+                        ),
                     }
                 )
-        return _json({"analyses": out, "hidden": hidden})
+        return _json({"analyses": out, "hidden": hidden, "totals": totals})
 
 
 class RunDecisionsView(RunBase):

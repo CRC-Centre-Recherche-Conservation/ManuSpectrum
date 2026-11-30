@@ -8250,3 +8250,135 @@ msgstr "Le CSV converti est trop volumineux pour être enregistré."
 #, python-format
 msgid "Measurement files - added: %(files)d, analyses: %(analyses)d, failed: %(failed)d."
 msgstr "Fichiers de mesure - ajoutés : %(files)d, analyses : %(analyses)d, échecs : %(failed)d."
+
+#: constants/measurement_files.py
+msgid "The CSV starts with a byte order mark."
+msgstr "Le CSV commence par une marque d'ordre des octets."
+
+#: constants/measurement_files.py
+msgid "The CSV is not encoded in UTF-8."
+msgstr "Le CSV n'est pas encodé en UTF-8."
+
+#: constants/measurement_files.py
+msgid "The CSV uses Windows line endings."
+msgstr "Le CSV utilise des fins de ligne Windows."
+
+#: constants/measurement_files.py
+msgid "The CSV has no header row."
+msgstr "Le CSV n'a pas de ligne d'en-tête."
+
+#: constants/measurement_files.py
+msgid "The header cells are not plain column names."
+msgstr "Les cellules d'en-tête ne sont pas de simples noms de colonnes."
+
+#: constants/measurement_files.py
+msgid "The CSV holds a comment line."
+msgstr "Le CSV contient une ligne de commentaire."
+
+#: constants/measurement_files.py
+msgid "The CSV does not separate its columns with commas."
+msgstr "Le CSV ne sépare pas ses colonnes par des virgules."
+
+#: constants/measurement_files.py
+msgid "The CSV has fewer than two columns."
+msgstr "Le CSV a moins de deux colonnes."
+
+#: constants/measurement_files.py
+msgid "The CSV holds quoted values."
+msgstr "Le CSV contient des valeurs entre guillemets."
+
+#: constants/measurement_files.py
+msgid "The CSV rows do not all have the same length."
+msgstr "Les lignes du CSV n'ont pas toutes la même longueur."
+
+#: constants/measurement_files.py
+msgid "The CSV holds a value that is not a number."
+msgstr "Le CSV contient une valeur qui n'est pas un nombre."
+
+#: constants/measurement_files.py
+msgid "The CSV holds a value that is not finite."
+msgstr "Le CSV contient une valeur qui n'est pas finie."
+
+#: constants/measurement_files.py
+msgid "The first column does not strictly increase."
+msgstr "La première colonne n'est pas strictement croissante."
+
+#: constants/measurement_files.py
+msgid "The CSV has too few rows."
+msgstr "Le CSV a trop peu de lignes."
+
+#: constants/measurement_files.py
+msgid "No reader is available for this file."
+msgstr "Aucun lecteur n'est disponible pour ce fichier."
+
+#: constants/measurement_files.py
+msgid "No series could be read from this file."
+msgstr "Aucune série n'a pu être lue dans ce fichier."
+
+#: constants/measurement_files.py
+msgid "Only the raw file is kept."
+msgstr "Seul le fichier brut est conservé."
+
+#: constants/measurement_files.py
+msgid "The analysis no longer exists."
+msgstr "L'analyse n'existe plus."
+
+#: constants/measurement_files.py
+msgid "You can no longer edit this analysis."
+msgstr "Vous ne pouvez plus modifier cette analyse."
+
+#: constants/measurement_files.py
+msgid "No analysis was chosen for this file."
+msgstr "Aucune analyse n'a été choisie pour ce fichier."
+
+#: constants/measurement_files.py
+msgid "There was nothing to write for this file."
+msgstr "Il n'y avait rien à écrire pour ce fichier."
+
+#: constants/measurement_files.py
+msgid "The matching CSV or raw file is missing."
+msgstr "Le CSV ou le fichier brut correspondant est absent."
+
+#: constants/measurement_files.py
+msgid "The CSV is too large to be stored."
+msgstr "Le CSV est trop volumineux pour être stocké."
+
+#: constants/measurement_files.py
+msgid "The prepared file is no longer available."
+msgstr "Le fichier préparé n'est plus disponible."
+
+#: constants/measurement_files.py
+msgid "This type of file is not allowed."
+msgstr "Ce type de fichier n'est pas autorisé."
+
+#: constants/measurement_files.py
+msgid "The analysis no longer belongs to this document."
+msgstr "L'analyse n'appartient plus à ce document."
+
+#: constants/measurement_files.py
+msgid "The file could not be written."
+msgstr "Le fichier n'a pas pu être écrit."
+
+#: constants/measurement_files.py
+msgid "Writing this file took too long."
+msgstr "L'écriture de ce fichier a pris trop de temps."
+
+#: constants/measurement_files.py
+msgid "The file could not be prepared."
+msgstr "Le fichier n'a pas pu être préparé."
+
+#: constants/measurement_files.py
+msgid "Preparing this file took too long."
+msgstr "La préparation de ce fichier a pris trop de temps."
+
+#: constants/measurement_files.py
+msgid "The stored file could not be read."
+msgstr "Le fichier enregistré n'a pas pu être lu."
+
+#: constants/measurement_files.py
+msgid "The stored file is too large to be read."
+msgstr "Le fichier enregistré est trop volumineux pour être lu."
+
+#: constants/measurement_files.py
+msgid "This file could not be removed."
+msgstr "Ce fichier n'a pas pu être retiré."

@@ -6,6 +6,7 @@ from django.contrib.auth.models import Group, User
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db import connection
+from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 
 from arches.app.models.models import File, Node, NodeGroup, ResourceInstance, TileModel
@@ -436,3 +437,47 @@ class DocumentNameTests(CatalogueCase):
     def test_fold_drops_accents_and_case(self):
         self.assertEqual(catalogue.fold("Évêque ǅ"), catalogue.fold("eveque ǆ"))
         self.assertEqual(catalogue.fold(None), "")
+
+
+def stored(name, *, raw, twin=False, file_id=None):
+    return catalogue.StoredFile(
+        file_id=file_id or name,
+        name=name,
+        extension=name.rsplit(".", 1)[-1],
+        is_raw=raw,
+        has_csv_twin=twin,
+        sha256=None,
+    )
+
+
+def entry(*roles, source=None):
+    return {"roles": roles, "source_file_id": source}
+
+
+class AnalysisStateTests(SimpleTestCase):
+    def test_the_table(self):
+        raw, twinned = stored("a.0", raw=True), stored("b.0", raw=True, twin=True)
+        cases = [
+            ([], [], "without_file"),
+            ([], [entry("csv")], "csv_only"),
+            ([raw], [entry("raw", "csv")], "raw_without_csv"),
+            (
+                [raw, stored("c.0", raw=True)],
+                [entry("csv", source="c.0")],
+                "raw_without_csv",
+            ),
+            ([raw, stored("c.0", raw=True)], [], "raw_without_csv"),
+            ([twinned], [], "complete"),
+            ([raw], [], "raw_without_csv"),
+            ([raw], [entry("csv", source="a.0")], "complete"),
+            ([], [entry("raw", "csv")], "complete"),
+            ([], [entry("raw")], "raw_without_csv"),
+            ([stored("d.csv", raw=False)], [], "csv_only"),
+            ([], [entry()], "without_file"),
+        ]
+        for files, incoming, expected in cases:
+            with self.subTest(files=files, incoming=incoming):
+                self.assertEqual(catalogue.analysis_state(files, incoming), expected)
+
+    def test_incoming_defaults_to_nothing(self):
+        self.assertEqual(catalogue.analysis_state([]), "without_file")

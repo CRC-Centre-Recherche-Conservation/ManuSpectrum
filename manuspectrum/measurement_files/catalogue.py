@@ -311,6 +311,31 @@ def document_analyses(document_id, user, project_id=None):
     return sorted(cards, key=lambda card: (card.name.casefold(), card.id))
 
 
+def analysis_state(files, incoming=()):
+    """``complete``, ``raw_without_csv``, ``without_file`` or ``csv_only``: what an Analysis holds once *incoming* is added.
+
+    *files* are its ``StoredFile``s; *incoming* is
+    ``[{"roles": tuple, "source_file_id": str | None}]``, one entry per file
+    the batch adds. A raw file counts as paired when it has a CSV twin, when
+    the incoming item adds both roles, or when an incoming CSV names it
+    through ``source_file_id`` (a stored item's CSV twins its source raw).
+    An Analysis holding no raw file is ``csv_only`` when it holds any file.
+    """
+    covered = {
+        str(entry["source_file_id"])
+        for entry in incoming
+        if "csv" in entry["roles"] and entry.get("source_file_id")
+    }
+    raws = [f.has_csv_twin or f.file_id in covered for f in files if f.is_raw]
+    raws += ["csv" in entry["roles"] for entry in incoming if "raw" in entry["roles"]]
+    added = any(entry["roles"] for entry in incoming)
+    if not files and not added:
+        return "without_file"
+    if not raws:
+        return "csv_only"
+    return "complete" if all(raws) else "raw_without_csv"
+
+
 def document_status(document_id, user, project_id=None):
     """Counts of the Analyses of a Document, for the status card of step 1.
 
@@ -325,15 +350,7 @@ def document_status(document_id, user, project_id=None):
     counts = {"complete": 0, "raw_without_csv": 0, "without_file": 0, "csv_only": 0}
     techniques = {}
     for card in cards:
-        raws = [f for f in card.files if f.is_raw]
-        if not card.files:
-            counts["without_file"] += 1
-        elif not raws:
-            counts["csv_only"] += 1
-        elif all(f.has_csv_twin for f in raws):
-            counts["complete"] += 1
-        else:
-            counts["raw_without_csv"] += 1
+        counts[analysis_state(card.files)] += 1
         key = card.technique_ids
         entry = techniques.setdefault(
             key,

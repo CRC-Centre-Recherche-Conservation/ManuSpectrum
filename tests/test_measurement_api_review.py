@@ -1,4 +1,5 @@
 import json
+import re
 import uuid
 from unittest import mock
 
@@ -6,9 +7,21 @@ from django.contrib.auth.models import Group, User
 from django.urls import reverse
 from django.utils import translation
 
-from manuspectrum.constants.measurement_files import CAUSES
+from manuspectrum.constants.measurement_files import (
+    CAUSES,
+    ERROR_LABELS,
+    REASON_LABELS,
+)
 from manuspectrum.constants.xy_presets import XY_PRESETS
-from manuspectrum.measurement_files import decisions, prepare, staging
+from manuspectrum.measurement_files import (
+    catalogue,
+    decisions,
+    prepare,
+    staging,
+    undo,
+    writer,
+)
+from manuspectrum.measurement_files.converters.csv_writer import CONTRACT_CODES
 from manuspectrum.measurement_files.converters.base import UNREADABLE_LABELS
 from manuspectrum.models import (
     MeasurementDecision,
@@ -1150,3 +1163,230 @@ class CatalogueTests(ReviewCase):
         for cause, actions in decisions.CAUSE_ACTIONS.items():
             self.assertIn(cause, CAUSES)
             self.assertTrue(set(actions) <= set(decisions.ACTIONS), cause)
+
+
+SOURCES = ("writer.py", "prepare.py", "undo.py")
+
+
+def _error_literals():
+    root = __import__("pathlib").Path(writer.__file__).parent
+    found = set(writer.WRITE_ERRORS) | set(prepare.TIMEOUT_ERRORS.values())
+    found.add(undo.UNDO_FAILED)
+    pattern = re.compile(r"(?:error\s*=\s*|_Refused\(|\"failed\",\s*)\"([a-z_]+)\"")
+    for name in SOURCES:
+        found |= set(pattern.findall((root / name).read_text()))
+    found -= {"", "failed"}
+    return found
+
+
+class LabelTests(FileMakers, ReviewCase):
+    def test_every_reason_and_error_label_has_a_french_translation(self):
+        with translation.override("fr"):
+            for table in (REASON_LABELS, ERROR_LABELS):
+                for key, msgid in table.items():
+                    self.assertNotEqual(translation.gettext(msgid), msgid, key)
+
+    def test_the_reason_table_names_every_contract_code(self):
+        self.assertTrue(set(CONTRACT_CODES) <= set(REASON_LABELS))
+        self.assertTrue({"no_reader", "no_series", "kept_raw"} <= set(REASON_LABELS))
+
+    def test_the_error_table_names_every_error_the_server_writes(self):
+        literals = _error_literals()
+        self.assertTrue(
+            {"prepare_timeout", "write_timeout", "type_not_allowed", "bytes_missing"}
+            <= literals
+        )
+        self.assertEqual(literals - set(ERROR_LABELS), set())
+
+    def lone_csv_row(self, data):
+        item = self.upload("X7_f1r.csv", data)
+        self.reviewed()
+        rows = self.client.get(self.url("items")).json()["items"]
+        return next(r for r in rows if r["id"] == str(item.id))
+
+    def test_a_lone_csv_refused_for_non_finite_gets_the_contract_label(self):
+        row = self.lone_csv_row(b"a,b\n1,1e999\n2,3\n")
+        self.assertEqual((row["cause"], row["reason"]), ("csv_contract", "non_finite"))
+        self.assertEqual(row["reason_label"], REASON_LABELS["non_finite"])
+        self.assertNotEqual(row["reason_label"], UNREADABLE_LABELS["non_finite"])
+
+    def test_the_reason_label_is_french_in_a_french_run(self):
+        self.run.language = "fr"
+        self.run.save()
+        row = self.lone_csv_row(b"a,b\n1,2\n3\n")
+        self.assertEqual(row["reason"], "row_length")
+        with translation.override("fr"):
+            expected = translation.gettext(REASON_LABELS["row_length"])
+        self.assertEqual(row["reason_label"], expected)
+        self.assertNotEqual(expected, REASON_LABELS["row_length"])
+
+    def test_a_converter_code_keeps_its_own_label(self):
+        item = self.unreadable()
+        self.reviewed()
+        rows = self.client.get(self.url("items")).json()["items"]
+        row = next(r for r in rows if r["id"] == str(item.id))
+        self.assertEqual(row["outcome"], "unreadable")
+        self.assertEqual(row["reason_label"], UNREADABLE_LABELS[row["reason"]])
+
+    def test_a_raw_only_too_large_item_has_no_reason_label(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            outcome="raw_only", reason="too_large"
+        )
+        rows = self.client.get(self.url("items")).json()["items"]
+        row = next(r for r in rows if r["id"] == str(item.id))
+        self.assertEqual(row["reason_label"], "")
+
+    def test_a_failed_item_carries_its_error_label_in_the_run_language(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            state="failed", error="analysis_missing"
+        )
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            touched_at=self.run.created_at
+        )
+        type(self.run).objects.filter(pk=self.run.pk).update(language="fr")
+        with translation.override("fr"):
+            expected = translation.gettext(ERROR_LABELS["analysis_missing"])
+        recent = self.client.get(reverse("api-measurement-run", args=[self.run.id]))
+        first = recent.json()["recent"][0]
+        self.assertEqual(
+            (first["error"], first["error_label"]), ("analysis_missing", expected)
+        )
+        rows = self.client.get(self.url("items"), {"state": "failed"}).json()["items"]
+        self.assertEqual(rows[0]["error_label"], expected)
+        self.assertNotEqual(expected, ERROR_LABELS["analysis_missing"])
+        files = self.client.get(self.url("files")).json()["items"]
+        self.assertEqual(files[0]["error_label"], expected)
+
+    def test_an_item_without_error_has_an_empty_label(self):
+        self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        row = self.client.get(self.url("items")).json()["items"][0]
+        self.assertEqual((row["error"], row["error_label"]), ("", ""))
+
+    def test_content_family(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        plain = self.upload("zz.mca", b"nothing readable")
+        self.reviewed()
+        MeasurementItem.objects.filter(pk=item.pk).update(content_preset="xrf_channel")
+        MeasurementItem.objects.filter(pk=plain.pk).update(content_preset="")
+        rows = {r["id"]: r for r in self.client.get(self.url("items")).json()["items"]}
+        self.assertEqual(rows[str(item.id)]["content_family"], "xrf")
+        self.assertIsNone(rows[str(plain.id)]["content_family"])
+
+
+class JournalTests(ReviewCase):
+    def test_last_action_counts_the_journal(self):
+        item = self.upload("Zz_f1r.mca", ELIO)
+        self.reviewed()
+        self.assertIsNone(self.client.get(self.url("items")).json()["last_action"])
+        self.act("assign", [item], {"analysis_id": self.target("xrf7")})
+        answer = self.act("set_aside", [item]).json()["last_action"]
+        newest = MeasurementDecision.objects.first()
+        self.assertEqual((answer["journal"], answer["id"]), (2, newest.pk))
+        self.assertEqual(answer["action"], "set_aside")
+        listed = self.client.get(self.url("items")).json()["last_action"]
+        self.assertEqual(listed, answer)
+        self.assertEqual(self.undo().json()["last_action"]["journal"], 1)
+        self.assertIsNone(self.undo().json()["last_action"])
+
+
+class AnalysisViewTests(ReviewCase):
+    def listing(self, **query):
+        return self.client.get(self.url("analyses"), query).json()
+
+    def row(self, name, **query):
+        return next(r for r in self.listing(**query)["analyses"] if r["name"] == name)
+
+    def incoming(self, analysis, **fields):
+        card = {
+            c.name: c
+            for c in catalogue.document_analyses(self.document.pk, self.editor)
+        }["C raw"]
+        return MeasurementItem.objects.create(
+            run=self.run,
+            origin="stored",
+            source_name="c.mca",
+            sha256="e" * 64,
+            size=3,
+            source_file_id=card.files[0].file_id,
+            source_analysis_id=analysis.pk,
+            chosen_analysis_id=analysis.pk,
+            outcome=fields.pop("outcome", "csv"),
+            state=fields.pop("state", "prepared"),
+            decision=fields.pop("decision", "ready"),
+            **fields,
+        )
+
+    def test_totals_match_the_status_and_ignore_the_filters(self):
+        status = catalogue.document_status(self.document.pk, self.editor)
+        totals = self.listing()["totals"]
+        self.assertEqual(totals["analyses"], status["analyses"])
+        self.assertEqual(totals["complete_before"], status["complete"])
+        self.assertEqual(totals["complete_after"], status["complete"])
+        filtered = self.listing(q="zzzz")
+        self.assertEqual(filtered["analyses"], [])
+        self.assertEqual(filtered["totals"], totals)
+
+    def test_a_ready_stored_csv_completes_its_analysis(self):
+        before = self.listing()["totals"]["complete_before"]
+        self.incoming(self.a_raw)
+        body = self.listing()
+        self.assertEqual(body["totals"]["complete_after"], before + 1)
+        self.assertEqual(self.row("C raw")["after"], "complete")
+        self.assertEqual(
+            self.row("C raw")["files"],
+            [{"name": "c.mca", "raw": True, "csv_twin": False}],
+        )
+
+    def test_a_pending_item_is_listed_but_does_not_count_after(self):
+        item = self.incoming(self.a_raw, decision="pending")
+        row = self.row("C raw")
+        self.assertEqual(
+            row["incoming"],
+            [
+                {
+                    "id": str(item.id),
+                    "name": "c.mca",
+                    "decision": "pending",
+                    "origin": "stored",
+                }
+            ],
+        )
+        self.assertEqual(row["after"], "raw_without_csv")
+
+    def test_written_items_keep_their_place(self):
+        before = self.listing()["totals"]
+        self.incoming(self.a_raw, state="written", written={"tiles": [{"role": "csv"}]})
+        body = self.listing()
+        self.assertEqual(len(self.row("C raw")["incoming"]), 1)
+        self.assertEqual(
+            body["totals"]["complete_after"], before["complete_before"] + 1
+        )
+        self.assertEqual(body["totals"]["complete_before"], before["complete_before"])
+        self.assertEqual(body["totals"]["analyses"], before["analyses"])
+
+    def test_an_aside_item_is_not_incoming(self):
+        self.incoming(self.a_raw, decision="aside")
+        self.assertEqual(self.row("C raw")["incoming"], [])
+        self.assertEqual(self.row("C raw")["after"], "raw_without_csv")
+
+    def test_a_queued_item_is_not_incoming(self):
+        self.incoming(self.a_raw, state="queued")
+        self.assertEqual(self.row("C raw")["incoming"], [])
+
+    def test_a_non_editable_card_is_a_row_marked_so(self):
+        body = self.listing()
+        retired = next(r for r in body["analyses"] if r["name"] == "D retired")
+        self.assertFalse(retired["editable"])
+        self.assertTrue(self.row("C raw")["editable"])
+        self.assertEqual(body["totals"]["analyses"], len(body["analyses"]))
+
+    def test_a_query_changes_the_rows_not_the_totals(self):
+        every = self.listing()
+        some = self.listing(q="C raw")
+        self.assertEqual([r["name"] for r in some["analyses"]], ["C raw"])
+        self.assertEqual(some["totals"], every["totals"])
