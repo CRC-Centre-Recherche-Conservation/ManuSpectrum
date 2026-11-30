@@ -18,6 +18,8 @@ import importerConfigurationTemplate from 'templates/views/components/plugins/im
 import 'bindings/key-events-click';
 import 'bindings/select2-query';
 
+export const XY_RENDERER_ID = 'e93b7b27-40d8-4141-996e-e59ff08742f3';
+
 const vm = function (params) {
     this.alert = params.alert;
 
@@ -201,7 +203,7 @@ const vm = function (params) {
         }
     });
 
-    this.renderer = 'e93b7b27-40d8-4141-996e-e59ff08742f3';
+    this.renderer = XY_RENDERER_ID;
 
     this.cancelConfigEdit = () => {
         this.showConfigurationPanel(false);
@@ -335,7 +337,7 @@ const vm = function (params) {
             invalidate(this.renderer);
             await rendererConfigRefresh();
             if (this.onConfigSaved) {
-                this.onConfigSaved();
+                this.onConfigSaved(responseJson);
             }
             this.showConfigurationPanel(false);
             this.showImporterList(true);
@@ -494,6 +496,13 @@ const vm = function (params) {
             responseJson.message || arches.translations.importerInUseWarning
         );
     };
+
+    if (params.startNew) {
+        this.startNewConfiguration();
+        if (params.initialName) this.configurationName(params.initialName);
+    } else if (params.initialName) {
+        this.configurationName(params.initialName);
+    }
 
     rendererConfigRefresh();
 };
