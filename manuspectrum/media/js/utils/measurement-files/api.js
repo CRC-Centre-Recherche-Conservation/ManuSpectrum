@@ -130,6 +130,18 @@ export const createApi = ({
             }
             return rows;
         },
+        reviewItems: async (runId, params = {}) => {
+            const first = await items(runId, { ...params, page: 1 });
+            const rows = [...first.items];
+            for (let page = 2; page <= (first.pages || 1); page += 1) {
+                rows.push(...(await items(runId, { ...params, page })).items);
+            }
+            return {
+                items: rows,
+                ready_to_write: first.ready_to_write,
+                last_action: first.last_action ?? null,
+            };
+        },
         causes: (runId) => get(run(runId, "/causes")),
         analyses: (runId, params = {}) =>
             get(run(runId, `/analyses${query(params)}`)),

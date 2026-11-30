@@ -110,6 +110,33 @@ describe("requests", () => {
         ]);
     });
 
+    it("reviewItems follows every page and keeps the first page's last action", async () => {
+        const { api, fetchImpl } = make(
+            json({
+                items: [1],
+                pages: 2,
+                ready_to_write: false,
+                last_action: { id: 3, journal: 2 },
+            }),
+            json({
+                items: [2],
+                pages: 2,
+                ready_to_write: false,
+                last_action: null,
+            }),
+        );
+        const answer = await api.reviewItems("r1", { group: "folio" });
+        expect(answer).toEqual({
+            items: [1, 2],
+            ready_to_write: false,
+            last_action: { id: 3, journal: 2 },
+        });
+        expect(fetchImpl.mock.calls.map((c) => c[0])).toEqual([
+            "/api/measurement-files/runs/r1/items?group=folio&page=1",
+            "/api/measurement-files/runs/r1/items?group=folio&page=2",
+        ]);
+    });
+
     it("removeItems, selectStored, decide and the codes use the server's keys", async () => {
         const { api, fetchImpl } = make(
             json({}),

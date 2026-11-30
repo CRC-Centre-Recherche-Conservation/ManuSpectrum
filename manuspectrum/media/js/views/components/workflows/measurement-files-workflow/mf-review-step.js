@@ -1,11 +1,776 @@
-import ko from 'knockout';
-import mfStepTemplate from 'templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm';
+/**
+ * Measurement files workflow, step 3 (Review).
+ *
+ * Status line, causes to settle, the table of files with its groups, search
+ * and bulk bar, the analysis picker and the name-code dictionary. Output: the
+ * history value `{run_id, journal, last_id}`, saved from the decisions log
+ * (`last_action`). Decisions live in `utils/measurement-files/`; the display
+ * cell, the preview eye and the per-analysis view are bound through `hooks`.
+ */
+import ko from "knockout";
+import arches from "arches";
+import { t, tv } from "utils/i18n";
+import { afterLine } from "utils/measurement-files/analyses-view";
+import { createApi } from "utils/measurement-files/api";
+import {
+    actionBody,
+    byAnalysis,
+    causeList,
+    unknownCodes,
+} from "utils/measurement-files/causes";
+import { createLatest } from "utils/measurement-files/document-step";
+import { prepareProgress } from "utils/measurement-files/files-step";
+import {
+    actionToast,
+    errorText,
+    plural,
+} from "utils/measurement-files/messages";
+import { createPoller } from "utils/measurement-files/poll";
+import {
+    CHIPS,
+    bulkState,
+    chipCounts,
+    chipKeep,
+    groupRows,
+    initialCollapsed,
+    rowView,
+} from "utils/measurement-files/review-table";
+import {
+    afterText,
+    causeRowView,
+    chipLabel,
+    codeChoices,
+    codesView,
+    conflictHint,
+    createDebounce,
+    foldAll,
+    groupCounts,
+    groupSelection,
+    groupTitle,
+    hintText,
+    itemsQuery,
+    lastActionText,
+    pendingIds,
+    phaseNote,
+    pruneSelection,
+    readyText,
+    reviewValue,
+    runReset,
+    sameFormatText,
+    saveOutcome,
+    savedMark,
+    settledRowView,
+    statusLabel,
+    toggleFold,
+    toggleSelection,
+    tokenTitle,
+    visibleGroups,
+} from "utils/measurement-files/review-step";
+import {
+    nextHint,
+    phase as phaseOf,
+    reviewBar,
+    reviewDirty,
+    stepComplete,
+} from "utils/measurement-files/run-state";
+import "views/components/workflows/measurement-files-workflow/mf-analysis-picker";
+import "views/components/workflows/measurement-files-workflow/mf-codes-dialog";
+import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm";
 
-const viewModel = function(params) {
-    this.complete = params.form?.complete || ko.observable(false);
+const SEARCH_DELAY = 300;
+const TOAST_MS = 7000;
+const CAUSE_LIMIT = 5;
+const TABLE_PHASES = ["review", "writing", "written", "undoing", "undone"];
+
+ko.bindingHandlers.mfState = {
+    update: (element, valueAccessor) => {
+        const state = ko.unwrap(valueAccessor());
+        element.checked = state === "all";
+        element.indeterminate = state === "some";
+    },
 };
 
-ko.components.register('mf-review-step', {
+const viewModel = function (params) {
+    const self = this;
+    const form = params.form;
+    const runId = ko.unwrap(form?.workflowId);
+    const api = createApi({
+        transactionReverseUrl: arches.urls.transaction_reverse,
+    });
+    const nextAll = createLatest();
+    const nextTable = createLatest();
+    let disposed = false;
+    let pendingCache = null;
+    let toastTimer = null;
+    let autoOpened = false;
+
+    this.complete = form?.complete || ko.observable(false);
+    this.ready = ko.observable(false);
+    this.error = ko.observable(null);
+    this.notice = ko.observable(null);
+    this.backStep = ko.observable(null);
+    this.busy = ko.observable(false);
+    this.phase = ko.observable("review");
+    this.review = ko.observable({});
+    this.readyToWrite = ko.observable(false);
+    this.last = ko.observable(null);
+    this.saved = ko.observable(
+        savedMark(form?.savedData ? form.savedData() : null),
+    );
+    this.prepared = ko.observable(null);
+    this.causes = ko.observableArray([]);
+    this.analyses = ko.observable({ analyses: [], hidden: 0, totals: {} });
+    this.codes = ko.observable(codesView({}));
+    this.tableRows = ko.observableArray([]);
+    this.chip = ko.observable("all");
+    this.cause = ko.observable("");
+    this.search = ko.observable("");
+    this.query = ko.observable("");
+    this.group = ko.observable("");
+    this.mode = ko.observable("file");
+    this.collapsed = ko.observable(new Set());
+    this.selected = ko.observable(new Set());
+    this.showAllCauses = ko.observable(false);
+    this.showSettled = ko.observable(false);
+    this.openCauses = ko.observable(new Set());
+    this.detailRows = ko.observable({});
+    this.choices = ko.observable({});
+    this.picker = ko.observable(null);
+    this.dictionary = ko.observable(false);
+    this.toast = ko.observable(null);
+    this.displayAvailable = ko.observable(false);
+    this.previewAvailable = ko.observable(false);
+    this.hooks = { chooseDisplay: null, preview: null };
+
+    this.closed = ko.pureComputed(() => self.phase() !== "review");
+    this.reading = ko.pureComputed(() => self.phase() === "preparing");
+    this.shown = ko.pureComputed(() => TABLE_PHASES.includes(self.phase()));
+    this.closedNote = ko.pureComputed(() => phaseNote(self.phase()));
+    this.notReadyNote = ko.pureComputed(() =>
+        self.phase() === "collecting"
+            ? conflictHint("run_not_in_review", "collecting").text
+            : "",
+    );
+    this.dirty = ko.pureComputed(() => reviewDirty(self.saved(), self.last()));
+    this.bar = ko.pureComputed(() => reviewBar(self.review()));
+    this.readyLine = ko.pureComputed(() => readyText(self.bar()));
+    this.afterLine = ko.pureComputed(() => {
+        const totals = self.analyses().totals;
+        return totals && totals.analyses !== undefined
+            ? afterText(afterLine(totals))
+            : "";
+    });
+    this.hint = ko.pureComputed(() => {
+        const hint = nextHint(self.review(), self.dirty(), self.closed());
+        return {
+            text: hintText(hint),
+            ok: Boolean(hint && hint.kind === "save"),
+        };
+    });
+    this.chips = CHIPS.map((key) => ({
+        key,
+        label: chipLabel(key),
+        count: ko.pureComputed(() => chipCounts(self.review())[key]),
+    }));
+    this.causeLines = ko.pureComputed(() => {
+        const list = causeList(self.causes(), {
+            showAll: self.showAllCauses(),
+            limit: CAUSE_LIMIT,
+        });
+        return {
+            shown: list.shown.map(causeRowView),
+            hiddenCount: list.hiddenCount,
+            settled: list.settled.map(settledRowView),
+        };
+    });
+    this.hasCauses = ko.pureComputed(() => self.causeLines().shown.length > 0);
+    this.pendingCauses = ko.pureComputed(
+        () => self.causes().filter((c) => c.pending > 0).length,
+    );
+    this.moreCausesText = ko.pureComputed(() =>
+        plural(
+            self.causeLines().hiddenCount,
+            "mfCausesMore",
+            "Show {n} other cause",
+            "Show {n} other causes",
+        ),
+    );
+    this.settledText = ko.pureComputed(() =>
+        plural(
+            self.causeLines().settled.length,
+            "mfCausesSettled",
+            "{n} cause settled",
+            "{n} causes settled",
+        ),
+    );
+    this.dictionaryText = ko.pureComputed(() =>
+        tv("mfDictionaryLink", "Your dictionary ({n})", {
+            n: self.codes().count,
+        }),
+    );
+    this.setAsideAllText = ko.pureComputed(() => {
+        const review = self.review();
+        return tv("mfSetAsideAll", "Set everything aside ({n})", {
+            n: (review.to_decide || 0) + (review.no_analysis || 0),
+        });
+    });
+    this.lastText = ko.pureComputed(() => lastActionText(self.last()));
+    this.preparedText = ko.pureComputed(() => {
+        const p = self.prepared();
+        return p
+            ? plural(
+                  p.total,
+                  "mfPrepared",
+                  "{done} / {n} file read",
+                  "{done} / {n} files read",
+                  {
+                      done: p.done,
+                  },
+              )
+            : "";
+    });
+    this.preparedPercent = ko.pureComputed(
+        () => `${self.prepared() ? self.prepared().percent : 0}%`,
+    );
+
+    this.groups = ko.pureComputed(() =>
+        groupRows(self.tableRows(), self.group()),
+    );
+    this.shownGroups = ko.pureComputed(() =>
+        visibleGroups(self.groups(), self.collapsed()),
+    );
+    this.selectedRows = ko.pureComputed(() =>
+        self.tableRows().filter((row) => self.selected().has(row.id)),
+    );
+    this.bulk = ko.pureComputed(() =>
+        bulkState(self.selectedRows(), self.phase()),
+    );
+    this.bulkText = ko.pureComputed(() =>
+        plural(
+            self.bulk().count,
+            "mfBulkSelected",
+            "{n} file selected",
+            "{n} files selected",
+        ),
+    );
+    this.allSelected = ko.pureComputed(() => {
+        const open = self.tableRows();
+        if (!open.length) return "none";
+        return groupSelection({ rows: open }, self.selected());
+    });
+    this.causeChip = ko.pureComputed(() => {
+        const found = self.causes().find((c) => c.cause === self.cause());
+        return found ? found.label : self.cause();
+    });
+    this.empty = ko.pureComputed(
+        () => self.ready() && self.shown() && !self.tableRows().length,
+    );
+
+    this.view = (row) => rowView(row, self.phase());
+    this.buttonLabel = (button) => t(button.label[0], button.label[1]);
+    this.statusLabel = statusLabel;
+    this.sameFormatText = sameFormatText;
+    this.tokenTitle = tokenTitle;
+    this.analysisLabel = (row) =>
+        row.analysis ? row.analysis.label || row.analysis.id : "";
+    this.titleOf = (group) => groupTitle(group.key, self.group());
+    this.countsOf = (group) => groupCounts(group);
+    this.groupState = (group) => groupSelection(group, self.selected());
+    this.rowState = (row) => (self.selected().has(row.id) ? "all" : "none");
+    this.rowName = (row) =>
+        row.relative_dir ? `${row.relative_dir}/${row.name}` : row.name;
+    this.selectLabel = (row) =>
+        tv("mfSelectFile", "Select {name}", { name: row.name });
+    this.foldLabel = (group) =>
+        tv(
+            group.folded ? "mfUnfoldGroup" : "mfFoldGroup",
+            group.folded ? "Unfold {name}" : "Fold {name}",
+            {
+                name: self.titleOf(group),
+            },
+        );
+
+    const choiceCells = {};
+    this.choiceFor = (code) => {
+        if (!choiceCells[code]) {
+            choiceCells[code] = ko.pureComputed({
+                read: () => self.choices()[code] || "",
+                write: (value) =>
+                    self.choices({ ...self.choices(), [code]: value }),
+            });
+        }
+        return choiceCells[code];
+    };
+    this.canValidateCodes = ko.pureComputed(
+        () => Object.keys(codeChoices(self.choices())).length > 0,
+    );
+    this.isOpen = (cause) => self.openCauses().has(cause);
+    this.unknownOf = (cause) => unknownCodes(self.detailRows()[cause] || []);
+    this.sameGroupsOf = (cause) => byAnalysis(self.detailRows()[cause] || []);
+
+    const setError = (text, step = null) => {
+        self.error(text);
+        self.backStep(step);
+    };
+
+    const updateComplete = () => {
+        if (!form) return;
+        self.complete(
+            stepComplete("review", {
+                phase: self.phase(),
+                readyToWrite: self.readyToWrite(),
+                dirty: self.dirty(),
+            }),
+        );
+    };
+
+    const syncValue = () => {
+        if (!form || !form.value) return;
+        form.value(reviewValue(runId, self.last()));
+    };
+
+    const applyRun = (run) => {
+        const next = phaseOf(run);
+        if (next) self.phase(next);
+        self.review((run.summary && run.summary.review) || {});
+        self.readyToWrite(Boolean(run.ready_to_write));
+        if (run.counts) self.prepared(prepareProgress(run.counts, run.recent));
+    };
+
+    const fail = (error) => {
+        if (error && error.reason === "gone") {
+            if (form) self.complete(false);
+            self.phase("gone");
+            setError(errorText("gone"));
+        } else {
+            setError(errorText(error));
+        }
+    };
+
+    const loadTable = async () => {
+        const mine = nextTable();
+        const answer = await api.reviewItems(
+            runId,
+            itemsQuery({
+                chip: self.chip(),
+                cause: self.cause(),
+                q: self.query(),
+                group: self.group(),
+            }),
+        );
+        if (!mine() || disposed) return;
+        const rows = answer.items.filter(chipKeep(self.chip()));
+        self.tableRows(rows);
+        self.last(answer.last_action);
+        self.selected(pruneSelection(self.selected(), rows));
+    };
+
+    const loadDetail = async (cause) => {
+        const rows = await pendingRows();
+        if (disposed) return;
+        self.detailRows({
+            ...self.detailRows(),
+            [cause]: rows.filter((row) => row.cause === cause),
+        });
+    };
+
+    const pendingRows = () => {
+        if (!pendingCache) {
+            pendingCache = api
+                .allItems(runId, { decision: "pending" })
+                .catch((error) => {
+                    pendingCache = null;
+                    throw error;
+                });
+        }
+        return pendingCache;
+    };
+
+    const loadCodes = async () => {
+        self.codes(codesView(await api.codes()));
+    };
+
+    const loadAll = async () => {
+        const mine = nextAll();
+        pendingCache = null;
+        const [run, causes, analyses] = await Promise.all([
+            api.run(runId),
+            api.causes(runId),
+            api.analyses(runId),
+            loadTable(),
+        ]);
+        if (!mine() || disposed) return;
+        applyRun(run);
+        self.causes(causes);
+        self.analyses(analyses);
+        if (
+            !autoOpened &&
+            causes.some((c) => c.cause === "unknown_codes" && c.pending > 0)
+        ) {
+            autoOpened = true;
+            self.openCauses(toggleFold(self.openCauses(), "unknown_codes"));
+        }
+        await Promise.all([...self.openCauses()].map(loadDetail));
+        self.collapsed(initialCollapsed(self.groups()));
+        syncValue();
+        updateComplete();
+    };
+
+    const reload = async () => {
+        try {
+            await loadAll();
+        } catch (error) {
+            fail(error);
+        }
+    };
+
+    const reloadTable = async () => {
+        try {
+            await loadTable();
+        } catch (error) {
+            fail(error);
+        }
+    };
+
+    const failure = async (error) => {
+        if (error && error.reason === "gone") {
+            fail(error);
+            return errorText(error);
+        }
+        try {
+            applyRun(await api.run(runId));
+        } catch {
+            /* the refusal below is shown whatever the re-read says */
+        }
+        const refined = conflictHint(error && error.reason, self.phase());
+        setError(refined.text, refined.step);
+        await reload();
+        return refined.text;
+    };
+
+    const showToast = (text, undoable) => {
+        if (toastTimer) clearTimeout(toastTimer);
+        self.toast({ text, undoable });
+        toastTimer = setTimeout(() => {
+            toastTimer = null;
+            self.toast(null);
+        }, TOAST_MS);
+    };
+
+    const perform = async (action, ids, actionParams = {}) => {
+        if (self.busy() || self.closed()) return { ok: false };
+        self.busy(true);
+        setError(null);
+        self.notice(null);
+        try {
+            const answer = await api.decide(runId, action, ids, actionParams);
+            self.last(answer.last_action);
+            self.readyToWrite(Boolean(answer.ready_to_write));
+            showToast(actionToast(action, answer), true);
+            await reload();
+            if (action === "validate_codes") await loadCodes();
+            return { ok: true };
+        } catch (error) {
+            return { ok: false, text: await failure(error) };
+        } finally {
+            self.busy(false);
+        }
+    };
+
+    this.undoLast = async () => {
+        if (self.busy() || self.closed() || !self.last()) return;
+        self.busy(true);
+        setError(null);
+        try {
+            const answer = await api.undoDecision(runId);
+            self.last(answer.last_action);
+            showToast(t("mfToastUndone", "Last action cancelled"), false);
+            await reload();
+        } catch (error) {
+            await failure(error);
+        } finally {
+            self.busy(false);
+        }
+    };
+
+    this.dismissToast = () => {
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = null;
+        self.toast(null);
+    };
+
+    const withBusy = async (work) => {
+        if (self.busy()) return null;
+        self.busy(true);
+        try {
+            return await work();
+        } catch (error) {
+            await failure(error);
+            return null;
+        } finally {
+            self.busy(false);
+        }
+    };
+
+    const openPicker = (targets, onPick, event) => {
+        self.picker({
+            api,
+            runId,
+            targets,
+            opener: event && event.currentTarget,
+            onPick,
+            onClose: () => self.picker(null),
+        });
+    };
+
+    const assignTo = (rows) => (analysisId) =>
+        perform(
+            "assign",
+            rows.map((row) => row.id),
+            { analysis_id: analysisId },
+        );
+
+    this.pickRow = (row, event) => openPicker([row], assignTo([row]), event);
+
+    this.bulkAssign = (data, event) => {
+        const rows = self
+            .selectedRows()
+            .filter((row) => !self.view(row).locked);
+        openPicker(rows, assignTo(rows), event);
+    };
+    const bulkAct = async (action) => {
+        const ids = self
+            .selectedRows()
+            .filter((row) => !self.view(row).locked)
+            .map((row) => row.id);
+        const result = await perform(action, ids);
+        if (result.ok) self.selected(new Set());
+    };
+    this.bulkValidate = () => bulkAct("validate");
+    this.bulkSetAside = () => bulkAct("set_aside");
+    this.bulkRestore = () => bulkAct("restore_proposal");
+    this.bulkDisplay = (data, event) => {
+        if (self.hooks.chooseDisplay)
+            self.hooks.chooseDisplay(self.selectedRows(), event);
+    };
+    this.clearSelection = () => self.selected(new Set());
+
+    this.onCauseButton = async (view, button, event) => {
+        const rows = await withBusy(() => pendingRows());
+        if (!rows) return;
+        const targets = rows.filter((row) => row.cause === view.cause);
+        const ids = pendingIds(rows, view.cause);
+        if (button.kind === "analysis") {
+            openPicker(targets, assignTo(targets), event);
+        } else if (button.kind === "display") {
+            if (self.hooks.chooseDisplay)
+                self.hooks.chooseDisplay(targets, event);
+        } else if (button.kind === "codes") {
+            const body = actionBody(button, ids, codeChoices(self.choices()));
+            const result = await perform(
+                body.action,
+                body.item_ids,
+                body.params,
+            );
+            if (result.ok) self.choices({});
+        } else {
+            await perform(button.action, ids, button.params);
+        }
+    };
+
+    this.setAsideAll = async () => {
+        const rows = await withBusy(() => pendingRows());
+        if (rows) await perform("set_aside", pendingIds(rows));
+    };
+
+    this.toggleCause = (view) => {
+        const next = toggleFold(self.openCauses(), view.cause);
+        self.openCauses(next);
+        if (next.has(view.cause)) withBusy(() => loadDetail(view.cause));
+    };
+
+    this.seeCause = (view) => {
+        self.cause(view.cause);
+        reloadTable();
+    };
+    this.clearCause = () => {
+        self.cause("");
+        reloadTable();
+    };
+    this.setChip = (key) => {
+        self.chip(key);
+        reloadTable();
+    };
+
+    const applySearch = createDebounce((value) => {
+        self.query(value);
+        reloadTable();
+    }, SEARCH_DELAY);
+    this.search.subscribe(applySearch);
+    this.group.subscribe(async () => {
+        await reloadTable();
+        self.collapsed(initialCollapsed(self.groups()));
+    });
+
+    this.setMode = (mode) => self.mode(mode);
+    this.toggleGroupFold = (group) =>
+        self.collapsed(toggleFold(self.collapsed(), group.key));
+    this.foldEverything = () =>
+        self.collapsed(foldAll(self.groups(), self.collapsed()));
+    this.toggleRow = (row, on) =>
+        self.selected(toggleSelection(self.selected(), [row.id], on));
+    this.toggleGroupRows = (group, on) =>
+        self.selected(
+            toggleSelection(
+                self.selected(),
+                group.rows.map((row) => row.id),
+                on,
+            ),
+        );
+    this.toggleAllRows = (data, event) =>
+        self.selected(
+            toggleSelection(
+                self.selected(),
+                self.tableRows().map((row) => row.id),
+                event.target.checked,
+            ),
+        );
+
+    this.openDictionary = (data, event) => {
+        self.dictionaryParams.opener = event && event.currentTarget;
+        self.dictionary(true);
+    };
+    this.dictionaryParams = {
+        api,
+        opener: null,
+        readOnly: self.closed,
+        onClose: () => self.dictionary(false),
+        onChanged: () => loadCodes().catch(fail),
+    };
+
+    const persist = (value) => {
+        const before = form.savedData ? form.savedData() : null;
+        form.value(value);
+        if (JSON.stringify(before) !== JSON.stringify(value)) {
+            if (form.setToWorkflowHistory)
+                form.setToWorkflowHistory("value", value);
+            form.savedData(value);
+        }
+        if (form.dirty) form.dirty(false);
+        self.saved(savedMark(value));
+    };
+
+    if (form) {
+        form.save = async () => {
+            form.complete(false);
+            form.error(null);
+            setError(null);
+            self.notice(null);
+            try {
+                await loadAll();
+            } catch (error) {
+                fail(error);
+                form.error(self.error());
+                return;
+            }
+            persist(reviewValue(runId, self.last()));
+            const outcome = saveOutcome({
+                phase: self.phase(),
+                readyToWrite: self.readyToWrite(),
+                review: self.review(),
+            });
+            if (outcome.complete) {
+                form.complete(true);
+                return;
+            }
+            if (outcome.notice) {
+                self.notice(outcome.notice);
+                form.error(outcome.notice);
+                return;
+            }
+            setError(outcome.error);
+            form.error(outcome.error);
+        };
+
+        form.reset = async () => {
+            self.busy(true);
+            setError(null);
+            self.notice(null);
+            try {
+                const outcome = await runReset({
+                    api,
+                    runId,
+                    saved: self.saved(),
+                    last: self.last(),
+                    reread: async () =>
+                        (await api.items(runId, { page: 1 })).last_action ??
+                        null,
+                });
+                self.last(outcome.last);
+                await loadAll();
+                if (outcome.leaves) {
+                    self.notice(
+                        t(
+                            "mfResetLeaves",
+                            "Some actions undone one by one cannot be restored: the step is saved as it stands.",
+                        ),
+                    );
+                    persist(reviewValue(runId, self.last()));
+                    updateComplete();
+                } else if (form.savedData && form.savedData()) {
+                    form.value(form.savedData());
+                }
+            } catch (error) {
+                await failure(error);
+            } finally {
+                self.busy(false);
+            }
+        };
+    }
+
+    const poller = createPoller({
+        tick: () => api.run(runId),
+        onUpdate: (run) => {
+            applyRun(run);
+            if (!self.reading()) reload();
+        },
+        onError: (error) => fail(error),
+        isDone: (run) => phaseOf(run) !== "preparing",
+    });
+
+    this.dispose = () => {
+        disposed = true;
+        poller.stop();
+        applySearch.cancel();
+        if (toastTimer) clearTimeout(toastTimer);
+    };
+
+    const initialise = async () => {
+        if (!runId) {
+            setError(errorText("gone"));
+            return;
+        }
+        try {
+            const run = await api.run(runId);
+            applyRun(run);
+            await loadCodes();
+            if (self.phase() === "preparing") {
+                poller.start();
+            } else if (self.shown()) {
+                await loadAll();
+            } else {
+                if (form) self.complete(false);
+            }
+        } catch (error) {
+            fail(error);
+        }
+        self.ready(true);
+    };
+
+    initialise();
+};
+
+ko.components.register("mf-review-step", {
     viewModel: viewModel,
     template: mfStepTemplate,
 });

@@ -9330,3 +9330,419 @@ msgstr "Fichiers déjà en base, sans CSV"
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
 msgid "A group is selected as a whole; a file can be set aside afterwards at the « Review » step."
 msgstr "Un groupe se coche en entier ; on peut ensuite écarter un fichier à l'étape « Vérifier »."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "After this batch: {after} of {total} analyses complete (before: {before})"
+msgstr "Après ce lot : {after} analyses complètes sur {total} (avant : {before})"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} file selected"
+msgstr "{n} fichier sélectionné"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} files selected"
+msgstr "{n} fichiers sélectionnés"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "See it"
+msgstr "Voir le fichier"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "See the {n}"
+msgstr "Voir les {n}"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} file to decide"
+msgstr "{n} fichier à décider"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} files to decide"
+msgstr "{n} fichiers à décider"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Show {n} other cause"
+msgstr "Afficher {n} autre cause"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Show {n} other causes"
+msgstr "Afficher les {n} autres causes"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} cause settled"
+msgstr "{n} cause tranchée"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} causes settled"
+msgstr "{n} causes tranchées"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Set aside"
+msgstr "Mis de côté"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "To decide"
+msgstr "À décider"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Same folio · f. {folio}"
+msgstr "Même folio · f. {folio}"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Ready"
+msgstr "Prêt"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Same technique · {label}"
+msgstr "Même technique · {label}"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Delete {code}"
+msgstr "Supprimer {code}"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Your dictionary ({n})"
+msgstr "Votre dictionnaire ({n})"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Ignore this code"
+msgstr "Ignorer ce code"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Fold {name}"
+msgstr "Replier {name}"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Unfold {name}"
+msgstr "Déplier {name}"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Go back to the « {step} » step."
+msgstr "Revenez à l'étape « {step} »."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} set aside"
+msgstr "{n} mis de côté"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Folio {folio}"
+msgstr "f. {folio}"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "No folio"
+msgstr "Sans folio"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "No technique"
+msgstr "Sans technique"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} to decide"
+msgstr "{n} à décider"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} ready"
+msgstr "{n} prêts"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} file left to decide before continuing"
+msgstr "Il reste {n} fichier à décider avant de continuer"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} files left to decide before continuing"
+msgstr "Il reste {n} fichiers à décider avant de continuer"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid ", of which {m} without an analysis"
+msgstr ", dont {m} sans analyse"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "All set: save to continue"
+msgstr "Tout est prêt : sauvegardez pour continuer"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Last action: {text}"
+msgstr "Dernière action : {text}"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Added anyway"
+msgstr "Ajoutés malgré tout"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Analysis chosen"
+msgstr "Analyse choisie"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Codes validated"
+msgstr "Codes validés"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Display applied"
+msgstr "Affichage appliqué"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Raw file only"
+msgstr "Brut seul"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Kept as replicas"
+msgstr "Gardés comme réplicats"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Proposal restored"
+msgstr "Proposition remise"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Validated"
+msgstr "Validé"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} other outside the filters"
+msgstr "{n} autre hors filtres"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{n} others outside the filters"
+msgstr "{n} autres hors filtres"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Choose an analysis for {n} file"
+msgstr "Choisir une analyse pour {n} fichier"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Choose an analysis for {n} files"
+msgstr "Choisir une analyse pour {n} fichiers"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Choose an analysis for this file"
+msgstr "Choisir une analyse pour ce fichier"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{done} / {n} file ready"
+msgstr "{done} / {n} fichier prêt"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "{done} / {n} files ready"
+msgstr "{done} / {n} fichiers prêts"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Some actions undone one by one cannot be restored: the step is saved as it stands."
+msgstr "Certaines actions annulées une à une ne peuvent pas être rétablies : l'étape est enregistrée dans son état actuel."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "The batch has been run: these choices can no longer be changed."
+msgstr "Le lot est exécuté : ces choix ne sont plus modifiables."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "already {ext}"
+msgstr "déjà {ext}"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "already one of this format"
+msgstr "déjà un fichier de ce format"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Saved. {n} file left to decide before the next step."
+msgstr "Enregistré. Il reste {n} fichier à décider avant de passer à l'étape suivante."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Saved. {n} files left to decide before the next step."
+msgstr "Enregistré. Il reste {n} fichiers à décider avant de passer à l'étape suivante."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Select {name}"
+msgstr "Sélectionner {name}"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Set everything aside ({n})"
+msgstr "Tout mettre de côté ({n})"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Failed"
+msgstr "Échec"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Written"
+msgstr "Écrit"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "already: {n} file"
+msgstr "déjà : {n} fichier"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "already: {n} files"
+msgstr "déjà : {n} fichiers"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "proposed"
+msgstr "proposée"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "already receives {n} file of this batch"
+msgstr "reçoit déjà {n} fichier de ce lot"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "already receives {n} files of this batch"
+msgstr "reçoit déjà {n} fichiers de ce lot"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
+msgid "Last action cancelled"
+msgstr "Dernière action annulée"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "A code in a file name tells which technique the file belongs to. A code of one letter counts only when followed by a number (F2, not a bare F)."
+msgstr "Un code dans un nom de fichier dit à quelle technique il appartient. Un code d'une seule lettre ne compte que s'il est suivi d'un nombre (F2, pas un F seul)."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Added on"
+msgstr "Ajouté le"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Analysis, folio, technique…"
+msgstr "Analyse, folio, technique…"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Apply a display…"
+msgstr "Appliquer un affichage…"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Attach"
+msgstr "Rattacher"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Attach to no analysis"
+msgstr "Ne rattacher à aucune analyse"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "By analysis"
+msgstr "Par analyse"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "By file"
+msgstr "Par fichier"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "By folio"
+msgstr "Par folio"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "By technique"
+msgstr "Par technique"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "By state"
+msgstr "Par état"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "No grouping"
+msgstr "Aucun regroupement"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Clear the selection"
+msgstr "Effacer la sélection"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Name code"
+msgstr "Code du nom"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Every cause is settled."
+msgstr "Toutes les causes sont tranchées."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Family…"
+msgstr "Famille…"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "File"
+msgstr "Fichier"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "File, analysis, folio, colour…"
+msgstr "Fichier, analyse, folio, couleur…"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Fold or unfold all"
+msgstr "Tout déplier / replier"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Group by"
+msgstr "Regrouper"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Look again"
+msgstr "Revoir"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Name read as"
+msgstr "Nom lu comme"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "No analysis matches."
+msgstr "Aucune analyse ne correspond."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "No file matches."
+msgstr "Aucun fichier ne correspond."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Preview"
+msgstr "Aperçu"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Preview this file"
+msgstr "Aperçu de ce fichier"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Remove this filter"
+msgstr "Retirer ce filtre"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Restore the proposal"
+msgstr "Remettre la proposition"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Search an analysis"
+msgstr "Chercher une analyse"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Search the files"
+msgstr "Chercher dans les fichiers"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Select all the files shown"
+msgstr "Sélectionner tous les fichiers affichés"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Selected files"
+msgstr "Fichiers sélectionnés"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Set them aside"
+msgstr "Mettre de côté"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Show all"
+msgstr "Tout afficher"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Causes to settle"
+msgstr "À trancher"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Validate"
+msgstr "Valider"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "You have not saved any code yet."
+msgstr "Vous n'avez encore enregistré aucun code."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Your dictionary"
+msgstr "Votre dictionnaire"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "common to all"
+msgstr "commun à tous"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "stored"
+msgstr "en base"
