@@ -27,6 +27,7 @@ import {
     isBusy,
     isResume,
     progressView,
+    railText,
     recapMetrics,
     recentView,
     runValue,
@@ -77,6 +78,9 @@ const viewModel = function (params) {
     );
 
     this.metrics = ko.pureComputed(() => recapMetrics(self.summary()));
+    this.railText = ko.pureComputed(() =>
+        railText((self.summary() && self.summary().planned) || {}),
+    );
     this.recap = ko.pureComputed(() =>
         recapLines((self.summary() && self.summary().planned) || {}),
     );

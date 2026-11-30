@@ -141,7 +141,7 @@ describe("run step", () => {
         expect(text).toContain("Nothing else changes");
         expect(text).toContain("1 with a display you chose");
         expect(text).toContain("ASD (FieldSpec)");
-        const button = el.querySelector(".mf-run-act .btn-primary");
+        const button = el.querySelector(".mf-rail .btn-primary");
         expect(button.disabled).toBe(false);
         button.click();
         await settle();
@@ -155,6 +155,16 @@ describe("run step", () => {
             saved,
         );
         expect(el.textContent).toContain("Writing the tiles…");
+    });
+
+    it("the execute button sits in the rail", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        expect(el.querySelector(".mf-rail .btn-primary")).not.toBeNull();
+        expect(el.querySelector(".mf-rail").textContent).toContain(
+            "5 tiles to write on 2 analyses",
+        );
+        expect(el.querySelector(".mf-head")).toBeNull();
     });
 
     it("shows a failed poll until the next one succeeds", async () => {
@@ -195,9 +205,7 @@ describe("run step", () => {
         };
         const mounted = await mount();
         el = mounted.el;
-        expect(el.querySelector(".mf-run-act .btn-primary").disabled).toBe(
-            true,
-        );
+        expect(el.querySelector(".mf-rail .btn-primary").disabled).toBe(true);
         expect(el.textContent).toContain("2 files are still to decide");
         [...el.querySelectorAll(".mf-note button")]
             .find((b) => b.textContent.includes("Back to Review"))
@@ -209,7 +217,7 @@ describe("run step", () => {
         refusal = { reason: "items_pending" };
         const mounted = await mount();
         el = mounted.el;
-        el.querySelector(".mf-run-act .btn-primary").click();
+        el.querySelector(".mf-rail .btn-primary").click();
         await settle();
         expect(el.querySelector(".mf-alert").textContent).toContain(
             "Go back to the « Review » step.",
@@ -257,7 +265,7 @@ describe("run step", () => {
         expect(el.textContent).toContain(
             "The batch was stopped: 2 of 5 tiles written.",
         );
-        const button = el.querySelector(".mf-run-act .btn-primary");
+        const button = el.querySelector(".mf-rail .btn-primary");
         expect(button.textContent).toContain("Write the rest");
         expect(button.disabled).toBe(false);
         button.click();
@@ -276,9 +284,7 @@ describe("run step", () => {
         };
         const mounted = await mount();
         el = mounted.el;
-        expect(el.querySelector(".mf-run-act .btn-primary").disabled).toBe(
-            true,
-        );
+        expect(el.querySelector(".mf-rail .btn-primary").disabled).toBe(true);
         expect(el.textContent).toContain("2 files are still to decide");
         expect(el.textContent).toContain("Back to Review");
     });

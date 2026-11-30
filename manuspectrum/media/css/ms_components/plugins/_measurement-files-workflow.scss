@@ -21,13 +21,35 @@ $mf-danger: #b3261e;
     overflow-y: hidden;
 }
 
+// Arches' `workflow-component-based-step` gives the step its 20px frame.
 .mf-step-wrapper {
     container: mf-step / inline-size;
 }
 
 .mf-review-step-wrapper {
-    height: 100%;
     overflow: hidden;
+}
+
+@media (max-width: 768px) {
+    .mf-review-step-wrapper {
+        padding: 12px;
+    }
+}
+
+// One centred column and one rhythm for steps 1, 2, 4 and 5: 24px between
+// sections (a hidden alert at the top does not count as a section).
+.mf-col {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 8px 0 32px;
+
+    > :not(.mf-alert) ~ :not(.mf-alert) {
+        margin-top: 24px;
+    }
+
+    > .mf-alert {
+        margin-bottom: 24px;
+    }
 }
 
 mf-review-step,
@@ -41,22 +63,12 @@ mf-review-step,
     container: mf-review / size;
 }
 
-.mf-step-title {
-    padding: 16px 24px;
-}
-
 // ---- Step 1: Document ----
-
-.mf-document {
-    max-width: 720px;
-    padding: 16px 24px 32px;
-}
 
 .mf-head {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: 16px;
 }
 
 .mf-head-icon {
@@ -82,16 +94,6 @@ mf-review-step,
 .mf-head-sub {
     margin: 2px 0 0;
     color: #5f6b78;
-}
-
-.mf-field {
-    margin-bottom: 16px;
-}
-
-.mf-label {
-    display: block;
-    font-weight: 600;
-    margin-bottom: 2px;
 }
 
 .mf-req {
@@ -143,13 +145,7 @@ mf-review-step,
 }
 
 .mf-also {
-    display: flex;
-    gap: 8px;
-    padding: 8px 12px;
     margin-bottom: 12px;
-    background: #f4f8fd;
-    border: 1px solid $mf-accent-line;
-    border-radius: 6px;
 }
 
 .mf-also-list > span:not(:last-child)::after {
@@ -254,6 +250,14 @@ mf-review-step,
     margin-top: 12px;
 }
 
+.mf-tech {
+    margin-top: 12px;
+
+    th {
+        white-space: nowrap;
+    }
+}
+
 .mf-tech-table {
     width: 100%;
     border-collapse: collapse;
@@ -271,14 +275,6 @@ mf-review-step,
 }
 
 // ---- Step 2: Files ----
-
-.mf-files {
-    padding: 16px 24px 32px;
-}
-
-.mf-files-col {
-    max-width: 720px;
-}
 
 .mf-switcher {
     display: grid;
@@ -347,10 +343,6 @@ mf-review-step,
         background: #1b5fa8;
         border-color: #1b5fa8;
     }
-}
-
-.mf-block {
-    margin-top: 24px;
 }
 
 .mf-section-head {
@@ -439,10 +431,6 @@ mf-review-step,
     }
 }
 
-.mf-refused {
-    margin-top: 12px;
-}
-
 .mf-refusal {
     margin-top: 6px;
 }
@@ -507,10 +495,6 @@ mf-review-step,
     }
 }
 
-.mf-read-bar {
-    margin-top: 24px;
-}
-
 .mf-lab-aside,
 .mf-lab-refused {
     color: $mf-warn-ink;
@@ -521,9 +505,13 @@ mf-review-step,
     color: #1d7a47;
 }
 
+.mf-files-cols > * + * {
+    margin-top: 24px;
+}
+
 // Both sources side by side when the step is wide enough.
 @container mf-step (min-width: 1100px) {
-    .mf-files-both .mf-files-col {
+    .mf-col-wide {
         max-width: 1120px;
     }
 
@@ -533,7 +521,7 @@ mf-review-step,
         gap: 0 28px;
         align-items: start;
 
-        > .mf-block {
+        > * {
             margin-top: 0;
         }
     }
@@ -556,7 +544,7 @@ $mf-bg: #f4f6f8;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 12px 16px;
+    padding: 0;
     background: #fff;
 }
 
@@ -2223,12 +2211,7 @@ button.mf-fchip {
 
 .mf-recap {
     display: grid;
-    gap: 10px;
-    margin-top: 12px;
-    padding: 14px 16px;
-    border: 1px solid $mf-hair;
-    border-radius: 4px;
-    background: $mf-bg;
+    gap: 16px;
 }
 
 .mf-metrics {
@@ -2291,7 +2274,6 @@ button.mf-fchip {
     flex-wrap: wrap;
     gap: 10px;
     align-items: center;
-    margin-top: 18px;
 }
 
 .mf-loading {
@@ -2445,7 +2427,6 @@ button.mf-fchip {
 }
 
 .mf-run-formats {
-    margin-top: 16px;
     font-size: 12.5px;
 
     summary {
@@ -2460,17 +2441,9 @@ button.mf-fchip {
 
 // ---- Step 5: Summary -------------------------
 
-.mf-summary {
-    position: relative;
-    max-width: 920px;
-    margin: 0 auto;
-    padding: 24px 8px 40px;
-}
-
 .mf-sum-rail {
     display: block;
     height: 2px;
-    margin-bottom: 24px;
     background: linear-gradient(90deg, #489eed, #6db2f1, #b87a16);
 }
 
@@ -2489,14 +2462,21 @@ button.mf-fchip {
     }
 }
 
+.mf-pill-neutral {
+    background: #f1f3f5;
+    border-color: $mf-hair;
+    color: $mf-muted;
+
+    .bbma-summary-pill-dot {
+        background: #aab4bf;
+        box-shadow: 0 0 0 3px rgba(170, 180, 191, 0.25);
+    }
+}
+
 .mf-note-blue {
     background: #e8f0fb;
     border-color: $mf-accent-line;
     color: #2c6faa;
-}
-
-.mf-sum-section {
-    margin-top: 26px;
 }
 
 .mf-sum-list {
@@ -2533,7 +2513,6 @@ button.mf-fchip {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 10px;
-    margin-top: 28px;
 }
 
 .mf-cta {

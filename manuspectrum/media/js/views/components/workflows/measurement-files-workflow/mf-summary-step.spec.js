@@ -160,6 +160,16 @@ describe("summary step", () => {
         );
     });
 
+    it("shows a neutral count, not a warning, when files were only set aside", async () => {
+        run.counts = { total: 3, failed: 0, kept: 0 };
+        const mounted = await mount();
+        el = mounted.el;
+        const pill = el.querySelector(".bbma-summary-pill");
+        expect(pill.textContent).toContain("2 files not written");
+        expect(pill.classList.contains("mf-pill-neutral")).toBe(true);
+        expect(pill.classList.contains("mf-pill-warn")).toBe(false);
+    });
+
     it("copies the files without analysis, selecting them when the clipboard is absent", async () => {
         const mounted = await mount();
         el = mounted.el;

@@ -10174,3 +10174,50 @@ msgstr "Non écrits"
 #: templates/javascript.htm
 msgid "Write the rest"
 msgstr "Écrire le reste"
+
+#: templates/javascript.htm
+msgid "This batch no longer exists on the server. « Delete », top right, erases it; then start the workflow again."
+msgstr "Ce lot n'existe plus sur le serveur. « Supprimer », en haut à droite, l'efface ; relancez ensuite le workflow."
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} tiles to write"
+msgstr "{n} tuiles à écrire"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} tile to write"
+msgstr "{n} tuile à écrire"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{tiles} on {analyses}"
+msgstr "{tiles} sur {analyses}"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "The document has {n} complete analyses out of {total}."
+msgstr "Le document compte {n} analyses complètes sur {total}."
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "The document has {n} complete analysis out of {total}."
+msgstr "Le document compte {n} analyse complète sur {total}."
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} files not written"
+msgstr "{n} fichiers non écrits"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} file not written"
+msgstr "{n} fichier non écrit"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Without CSV"
+msgstr "Sans CSV"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Without a file"
+msgstr "Sans fichier"

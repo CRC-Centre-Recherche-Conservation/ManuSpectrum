@@ -1,13 +1,6 @@
 {% load i18n %}
 
-<div class="mf-step mf-run">
-    <div class="mf-head">
-        <div class="mf-head-icon"><i class="fa fa-bolt" aria-hidden="true"></i></div>
-        <div>
-            <h3 class="mf-head-title">{% trans "Run" %}</h3>
-        </div>
-    </div>
-
+<div class="mf-step mf-run mf-col">
     <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error">
         <span data-bind="text: error"></span>
         <!-- ko if: backStep() === 'review' -->
@@ -19,6 +12,17 @@
     </div>
 
     <!-- ko if: ready -->
+    <!-- ko if: showRun -->
+    <div>
+        <div class="mf-rail">
+            <span class="mf-big" data-bind="text: railText"></span>
+            <span class="mf-grow"></span>
+            <button type="button" class="btn btn-primary" data-bind="enable: can().ok && !busy(), click: execute"><i class="fa fa-bolt" aria-hidden="true"></i> <span data-bind="text: executeText"></span></button>
+        </div>
+        <p class="help-block">{% trans "Processing goes on if you close the page; a notification arrives at the end." %}</p>
+    </div>
+    <!-- /ko -->
+
     <div class="mf-recap">
         <div class="mf-section-head">
             <i class="fa fa-list" aria-hidden="true"></i>
@@ -50,13 +54,6 @@
 
     <!-- ko if: stopped -->
     <div class="mf-note" role="status" data-bind="text: stopped"></div>
-    <!-- /ko -->
-
-    <!-- ko if: showRun -->
-    <div class="mf-run-act">
-        <button type="button" class="btn btn-primary" data-bind="enable: can().ok && !busy(), click: execute"><i class="fa fa-bolt" aria-hidden="true"></i> <span data-bind="text: executeText"></span></button>
-        <span class="mf-hint">{% trans "Processing goes on if you close the page; a notification arrives at the end." %}</span>
-    </div>
     <!-- /ko -->
 
     <!-- ko if: showProgress -->
@@ -106,7 +103,7 @@
 
     <!-- ko if: formatLines().length -->
     <details class="mf-run-formats">
-        <summary>{% trans "By format: what will be written" %}</summary>
+        <summary class="btn btn-link btn-xs">{% trans "By format: what will be written" %}</summary>
         <ul>
             <!-- ko foreach: formatLines -->
             <li><span data-bind="text: label"></span> <span class="mf-count" data-bind="text: count"></span></li>

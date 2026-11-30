@@ -2,18 +2,36 @@ import { t, tv } from "../i18n";
 import { pathOf } from "./paths";
 import { plural } from "./messages";
 
-/** The pill of the hero: warnings when files were left out, failed or kept. */
+/**
+ * The pill of the hero: a warning when files failed or tiles were kept, a
+ * neutral count when files were only set aside or have no analysis (a choice,
+ * not a fault), « Done » otherwise.
+ */
 export const pillOf = (summary, counts) => {
     const review = (summary && summary.review) || {};
+    const left = (review.aside || 0) + (review.no_analysis || 0);
     const warning =
-        (review.aside || 0) +
-            (review.no_analysis || 0) +
-            ((counts && counts.failed) || 0) +
-            ((counts && counts.kept) || 0) >
-        0;
-    return warning
-        ? { warning, label: t("mfSumPillWarn", "With warnings") }
-        : { warning, label: t("mfSumPillDone", "Done") };
+        ((counts && counts.failed) || 0) + ((counts && counts.kept) || 0) > 0;
+    if (warning) {
+        return {
+            warning,
+            neutral: false,
+            label: t("mfSumPillWarn", "With warnings"),
+        };
+    }
+    if (left > 0) {
+        return {
+            warning,
+            neutral: true,
+            label: plural(
+                left,
+                "mfSumPillAside",
+                "{n} file not written",
+                "{n} files not written",
+            ),
+        };
+    }
+    return { warning, neutral: false, label: t("mfSumPillDone", "Done") };
 };
 
 /** The metrics of the summary, from `summary.written` and `counts`. */
@@ -43,7 +61,7 @@ export const summaryMetrics = (summary, counts) => {
             key: "aside",
             value: (review.aside || 0) + (review.no_analysis || 0),
             label: t("mfSumMetricAside", "not written"),
-            tone: "warn",
+            tone: ((counts && counts.failed) || 0) > 0 ? "warn" : "plain",
         },
         {
             key: "errors",
@@ -91,17 +109,30 @@ export const copyList = async (rows, clipboard) => {
 /** The paths as the list shows them (what a fallback selects). */
 export const listText = (rows) => rows.map(pathOf).join("\n");
 
-/** « The document now has X complete analyses out of Y (instead of Z) », from `afterLine`; empty without totals. */
-export const afterSentence = (line) =>
-    line && line.after !== undefined
-        ? plural(
-              line.after,
-              "mfSumAfter",
-              "The document now has {n} complete analysis out of {total} (instead of {before}).",
-              "The document now has {n} complete analyses out of {total} (instead of {before}).",
-              { total: line.total, before: line.before },
-          )
-        : "";
+/**
+ * « The document now has X complete analyses out of Y (instead of Z) », from
+ * `afterLine`; without « instead of » when the count did not change; empty
+ * without totals.
+ */
+export const afterSentence = (line) => {
+    if (!line || line.after === undefined) return "";
+    if (line.after === line.before) {
+        return plural(
+            line.after,
+            "mfSumAfterSame",
+            "The document has {n} complete analysis out of {total}.",
+            "The document has {n} complete analyses out of {total}.",
+            { total: line.total },
+        );
+    }
+    return plural(
+        line.after,
+        "mfSumAfter",
+        "The document now has {n} complete analysis out of {total} (instead of {before}).",
+        "The document now has {n} complete analyses out of {total} (instead of {before}).",
+        { total: line.total, before: line.before },
+    );
+};
 
 /** What « Delete » removes: the tiles this batch added. */
 export const deleteNotice = (tiles) =>

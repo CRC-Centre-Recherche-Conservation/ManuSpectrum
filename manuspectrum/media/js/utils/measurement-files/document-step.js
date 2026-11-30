@@ -81,6 +81,13 @@ export const saveDocument = async ({ api, workflowId, draft }) => {
     }
 };
 
+/** Said when the run of the saved value no longer exists: how to erase the workflow's batch. */
+export const documentGoneText = () =>
+    t(
+        "mfDocumentGone",
+        "This batch no longer exists on the server. « Delete », top right, erases it; then start the workflow again.",
+    );
+
 /**
  * Whether the Document and Project can still change, from `GET runs/<id>`
  * (or the error of reading it): not once a file was dropped or the run left

@@ -17,6 +17,7 @@ import { createApi } from "utils/measurement-files/api";
 import {
     createLatest,
     documentsAjax,
+    documentGoneText,
     documentsMoreHint,
     draftValue,
     initialSelection,
@@ -221,13 +222,13 @@ const viewModel = function (params) {
             self.locked(state.locked);
             if (state.gone) {
                 self.complete(false);
-                self.saveError(errorText("gone"));
+                self.saveError(documentGoneText());
             }
         } catch (error) {
             const state = lockOf(error);
             if (state.gone) {
                 self.complete(false);
-                self.saveError(errorText(error));
+                self.saveError(documentGoneText());
             }
         }
     };

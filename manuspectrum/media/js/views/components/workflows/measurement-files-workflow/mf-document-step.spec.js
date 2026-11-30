@@ -189,3 +189,28 @@ describe("document step shares the run store", () => {
         expect(status).toHaveLength(1);
     });
 });
+
+describe("document step on a run gone from the server", () => {
+    beforeEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    it("a run gone on the server says how to erase it", async () => {
+        window.fetch = vi.fn(async (url) =>
+            /\/runs\/r1/.test(url)
+                ? { ok: false, status: 404, text: async () => "{}" }
+                : { ok: true, status: 200, text: async () => "{}" },
+        );
+        const runStore = runStores(
+            createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
+        );
+        const { el } = await mount((form) => {
+            form.value(DRAFT);
+            form.savedData(DRAFT);
+            return form;
+        }, runStore);
+        expect(el.querySelector(".mf-alert").textContent).toBe(
+            "This batch no longer exists on the server. « Delete », top right, erases it; then start the workflow again.",
+        );
+    });
+});

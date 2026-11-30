@@ -1,14 +1,7 @@
 {% load i18n %}
 
 <div class="mf-step mf-files" data-bind="css: { 'mf-files-both': a() && b() }">
-    <div class="mf-files-col">
-        <div class="mf-head">
-            <div class="mf-head-icon"><i class="fa fa-folder-open" aria-hidden="true"></i></div>
-            <div>
-                <h3 class="mf-head-title">{% trans "Files" %}</h3>
-            </div>
-        </div>
-
+    <div class="mf-col" data-bind="css: { 'mf-col-wide': a() && b() }">
         <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error, text: error"></div>
 
         <div class="mf-switcher" role="group" aria-label="{% trans 'What you want to do' %}">

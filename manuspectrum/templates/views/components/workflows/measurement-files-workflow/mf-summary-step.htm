@@ -1,6 +1,6 @@
 {% load i18n %}
 
-<div class="mf-step mf-summary wf-summary">
+<div class="mf-step mf-summary wf-summary mf-col">
     <span class="mf-sum-rail" aria-hidden="true"></span>
 
     <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error, text: error"></div>
@@ -18,7 +18,7 @@
     <!-- ko if: final -->
     <header class="bbma-summary-hero mf-sum-hero">
         <h2 class="bbma-summary-title" data-bind="text: title"></h2>
-        <span class="bbma-summary-pill" data-bind="css: { 'mf-pill-warn': pill().warning }">
+        <span class="bbma-summary-pill" data-bind="css: { 'mf-pill-warn': pill().warning, 'mf-pill-neutral': pill().neutral }">
             <span class="bbma-summary-pill-dot" aria-hidden="true"></span>
             <span data-bind="text: pill().label"></span>
         </span>

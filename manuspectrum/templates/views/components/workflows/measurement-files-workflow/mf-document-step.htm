@@ -1,6 +1,6 @@
 {% load i18n %}
 
-<div class="mf-step mf-document">
+<div class="mf-step mf-document mf-col">
     <div class="mf-head">
         <div class="mf-head-icon"><i class="fa fa-flask" aria-hidden="true"></i></div>
         <div>
@@ -12,9 +12,9 @@
     <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: saveError, text: saveError"></div>
 
     <!-- ko if: ready -->
-    <div class="mf-field">
-        <label class="mf-label" data-bind="attr: { for: projectSelectId }">{% trans "Project" %}</label>
-        <p class="mf-hint">{% trans "Optional. Narrows the list of documents to those of this project, and the proposed analyses to those of this project on the chosen document." %}</p>
+    <div class="form-group">
+        <label class="control-label" data-bind="attr: { for: projectSelectId }">{% trans "Project" %}</label>
+        <p class="help-block">{% trans "Optional. Narrows the list of documents to those of this project, and the proposed analyses to those of this project on the chosen document." %}</p>
         <select class="mf-select"
             data-bind="select2Query: { select2Config: projectPicker.select2Config }, attr: { id: projectSelectId }">
             <!-- ko if: initial.projectId -->
@@ -23,20 +23,20 @@
         </select>
     </div>
 
-    <div class="mf-field">
-        <label class="mf-label" data-bind="attr: { for: documentSelectId }">{% trans "Document" %} <span class="mf-req" aria-hidden="true">*</span></label>
+    <div class="form-group">
+        <label class="control-label" data-bind="attr: { for: documentSelectId }">{% trans "Document" %} <span class="mf-req" aria-hidden="true">*</span></label>
         <select class="mf-select"
             data-bind="select2Query: { select2Config: documentConfig }, attr: { id: documentSelectId }">
             <!-- ko if: initial.documentId -->
             <option selected data-bind="value: initial.documentId, text: initial.documentName || initial.documentId"></option>
             <!-- /ko -->
         </select>
-        <p class="mf-hint" role="status" data-bind="visible: moreHint, text: moreHint"></p>
+        <p class="help-block" role="status" data-bind="visible: moreHint, text: moreHint"></p>
         <p class="mf-note" data-bind="visible: locked">{% trans "The document can no longer change: files have been dropped. « Delete » erases this batch." %}</p>
     </div>
     <!-- /ko -->
 
-    <p class="mf-hint mf-error-text" role="alert" data-bind="visible: statusError, text: statusError"></p>
+    <p class="help-block mf-error-text" role="alert" data-bind="visible: statusError, text: statusError"></p>
 
     <!-- ko if: status -->
     <!-- ko with: status -->
@@ -47,8 +47,8 @@
         </div>
 
         <!-- ko if: studiedBy -->
-        <div class="mf-also">
-            <i class="fa fa-info-circle" aria-hidden="true"></i>
+        <div class="d-flex gap-8 mf-also">
+            <i class="fa fa-info-circle text-muted" aria-hidden="true"></i>
             <div>
                 <strong data-bind="text: studiedBy.text"></strong>
                 <span class="mf-also-list" data-bind="foreach: others"><span data-bind="text: text"></span></span>
@@ -87,26 +87,26 @@
             </div>
         </div>
 
-        <div class="mf-scroll-x">
-            <table class="mf-tech-table">
+        <div class="table-responsive mf-tech">
+            <table class="table table-condensed">
                 <thead>
                     <tr>
                         <th scope="col">{% trans "Technique" %}</th>
-                        <th scope="col" class="mf-num">{% trans "Analyses" %}</th>
-                        <th scope="col" class="mf-num">{% trans "Complete" %}</th>
-                        <th scope="col" class="mf-num">{% trans "Raw without CSV" %}</th>
-                        <th scope="col" class="mf-num">{% trans "No file" %}</th>
-                        <th scope="col" class="mf-num">{% trans "CSV only" %}</th>
+                        <th scope="col" class="text-right">{% trans "Analyses" %}</th>
+                        <th scope="col" class="text-right">{% trans "Complete" %}</th>
+                        <th scope="col" class="text-right">{% trans "Without CSV" %}</th>
+                        <th scope="col" class="text-right">{% trans "Without a file" %}</th>
+                        <th scope="col" class="text-right">{% trans "CSV only" %}</th>
                     </tr>
                 </thead>
                 <tbody data-bind="foreach: techniques">
                     <tr>
                         <td data-bind="text: label"></td>
-                        <td class="mf-num" data-bind="text: analyses"></td>
-                        <td class="mf-num" data-bind="text: complete"></td>
-                        <td class="mf-num" data-bind="text: raw"></td>
-                        <td class="mf-num" data-bind="text: none"></td>
-                        <td class="mf-num" data-bind="text: csvOnly"></td>
+                        <td class="text-right" data-bind="text: analyses"></td>
+                        <td class="text-right" data-bind="text: complete"></td>
+                        <td class="text-right" data-bind="text: raw"></td>
+                        <td class="text-right" data-bind="text: none"></td>
+                        <td class="text-right" data-bind="text: csvOnly"></td>
                     </tr>
                 </tbody>
             </table>

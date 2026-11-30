@@ -76,7 +76,8 @@ const viewModel = function (params) {
             goTo,
             runStore,
             {
-                workflowstepclass: "mf-step-wrapper",
+                workflowstepclass:
+                    "workflow-component-based-step mf-step-wrapper",
             },
         ),
         step(
@@ -87,7 +88,8 @@ const viewModel = function (params) {
             goTo,
             runStore,
             {
-                workflowstepclass: "mf-step-wrapper",
+                workflowstepclass:
+                    "workflow-component-based-step mf-step-wrapper",
             },
         ),
         step(
@@ -98,7 +100,8 @@ const viewModel = function (params) {
             goTo,
             runStore,
             {
-                workflowstepclass: "mf-review-step-wrapper",
+                workflowstepclass:
+                    "workflow-component-based-step mf-review-step-wrapper",
             },
         ),
         step(
@@ -109,7 +112,8 @@ const viewModel = function (params) {
             goTo,
             runStore,
             {
-                workflowstepclass: "mf-step-wrapper",
+                workflowstepclass:
+                    "workflow-component-based-step mf-step-wrapper",
             },
         ),
         step(
@@ -120,7 +124,8 @@ const viewModel = function (params) {
             goTo,
             runStore,
             {
-                workflowstepclass: "mf-step-wrapper",
+                workflowstepclass:
+                    "workflow-component-based-step mf-step-wrapper",
             },
         ),
     ];

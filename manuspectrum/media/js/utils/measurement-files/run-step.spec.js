@@ -13,6 +13,7 @@ import {
     failureLine,
     isResume,
     progressView,
+    railText,
     recapMetrics,
     recentView,
     runValue,
@@ -63,8 +64,26 @@ describe("recapMetrics", () => {
         );
     });
 
+    it("tones the files left out as neutral: nothing has failed before the write", () => {
+        expect(recapMetrics(summary).find((m) => m.key === "aside").tone).toBe(
+            "plain",
+        );
+    });
+
     it("counts zero for a summary without numbers", () => {
         expect(recapMetrics({}).every((m) => m.value === 0)).toBe(true);
+    });
+});
+
+describe("railText", () => {
+    it("counts tiles and analyses with their plurals", () => {
+        expect(railText({ tiles: 1, analyses: 1 })).toBe(
+            "1 tile to write on 1 analysis",
+        );
+        expect(railText({ tiles: 290, analyses: 145 })).toBe(
+            "290 tiles to write on 145 analyses",
+        );
+        expect(railText({})).toBe("0 tiles to write on 0 analyses");
     });
 });
 
