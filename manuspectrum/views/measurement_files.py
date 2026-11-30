@@ -34,6 +34,7 @@ from manuspectrum.measurement_files import catalogue, decisions, intake, matchin
 from manuspectrum.measurement_files import prepare, staging, undo, writer
 from manuspectrum.measurement_files.catalogue import analysis_state
 from manuspectrum.measurement_files.converters.base import UNREADABLE_LABELS
+from manuspectrum.permissions.memo import resource_permission_memo
 from manuspectrum.models import (
     MeasurementItem,
     MeasurementNameCode,
@@ -245,6 +246,10 @@ def _summary(run, report=None):
     group_required("Resource Editor", raise_exception=True), name="dispatch"
 )
 class RunBase(View):
+    def dispatch(self, request, *args, **kwargs):
+        with resource_permission_memo(request.user):
+            return super().dispatch(request, *args, **kwargs)
+
     def own_run(self, request, run_id):
         run = MeasurementRun.objects.filter(pk=run_id, user=request.user).first()
         return run

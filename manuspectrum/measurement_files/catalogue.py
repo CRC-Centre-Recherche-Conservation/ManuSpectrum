@@ -24,6 +24,7 @@ from arches.app.utils.permission_backend import (
 from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif.facts import names_of
+from manuspectrum.permissions import memo as permission_memo
 from manuspectrum.utils.file_pairs import pair
 from manuspectrum.utils.public_visibility import readable_nodegroup_ids
 from manuspectrum.utils.role_links import graph_id_of, node_links, role_node
@@ -231,6 +232,7 @@ def document_analyses(document_id, user, project_id=None):
             "resource_instance_lifecycle_state"
         )
     }
+    permission_memo.prefetch(rows.values())
     ids = [a for a in rows if user_can_read_resource(user, resource=rows[a])]
     if not ids:
         return []
@@ -390,6 +392,7 @@ def _other_projects(document_id, user, project_id):
             "resource_instance_lifecycle_state"
         )
     }
+    permission_memo.prefetch(rows.values())
     others = [
         p
         for p in others
@@ -469,6 +472,7 @@ def editable_documents(user, project_id=None, query="", limit=None):
             pk__in=set().union(*analyses_of.values())
         ).select_related("resource_instance_lifecycle_state")
     }
+    permission_memo.prefetch([*rows.values(), *analysis_rows.values()])
     names = names_of(analyses_of, readable)
     needle = fold(query).strip()
     ordered = sorted(

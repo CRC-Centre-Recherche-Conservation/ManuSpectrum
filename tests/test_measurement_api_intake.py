@@ -28,6 +28,7 @@ from arches.app.utils.permission_backend import assign_perm
 
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
 from manuspectrum.measurement_files import intake, prepare, staging
+from manuspectrum.permissions import memo
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.views import measurement_files as views
 from tests.test_measurement_catalogue import CatalogueCase
@@ -428,6 +429,32 @@ class DocumentRouteTests(IntakeCase):
         scoped = self.client.get(url, {"project": str(self.p1.pk)}).json()
         self.assertEqual(scoped["document_status"]["analyses"], 2)
         self.assertEqual(self.client.get(url, {"project": "x"}).status_code, 400)
+
+    def counted(self, call):
+        with CaptureQueriesContext(connection) as queries:
+            call()
+        return len(queries)
+
+    def test_the_routes_query_count_does_not_grow_with_the_analyses(self):
+        status = reverse("api-measurement-document-status", args=[self.document.pk])
+        calls = {
+            "status": lambda: self.client.get(status),
+            "documents": lambda: self.client.get(reverse("api-measurement-documents")),
+            "runs": lambda: self.create_run(),
+        }
+        self.add_analyses(2)
+        for call in calls.values():
+            call()
+        self.add_analyses(4)
+        few = {name: self.counted(call) for name, call in calls.items()}
+        self.add_analyses(6)
+        many = {name: self.counted(call) for name, call in calls.items()}
+        self.assertEqual(many, few)
+
+    def test_a_request_leaves_no_memo_behind(self):
+        url = reverse("api-measurement-document-status", args=[self.document.pk])
+        self.client.get(url)
+        self.assertIsNone(memo.current(self.editor))
 
     def test_an_unknown_document_has_a_bodyless_404(self):
         url = reverse("api-measurement-document-status", args=[uuid.uuid4()])

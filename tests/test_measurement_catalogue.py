@@ -14,6 +14,7 @@ from arches.app.utils.permission_backend import assign_perm
 
 from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
 from manuspectrum.measurement_files import catalogue
+from manuspectrum.permissions.memo import resource_permission_memo
 from tests.explorer_fixtures import ExplorerCase
 
 RETIRED = "d95d9c0e-0e2c-4450-93a3-d788b91abcc8"
@@ -143,6 +144,15 @@ class CatalogueCase(ExplorerCase):
                 entry["msSourceSha256"] = "ab" * 32
         TileModel.objects.filter(pk=tile.pk).update(data=tile.data)
 
+    def add_analyses(self, count):
+        for i in range(count):
+            analysis = self.new_resource("analysis", f"Extra {self.extra_count}")
+            self.extra_count += 1
+            self.tile(analysis, "component_observed", self.refs(self.comp1))
+            self.tile(analysis, "analysis_by_project", self.refs(self.p1))
+
+    extra_count = 0
+
     def cards(self, user=None, project=None):
         found = catalogue.document_analyses(
             self.document.pk, user or self.editor, project and project.pk
@@ -153,6 +163,20 @@ class CatalogueCase(ExplorerCase):
 class DocumentAnalysesTests(CatalogueCase):
     def test_lists_the_analyses_of_the_document_and_its_components(self):
         self.assertEqual(list(self.cards()), ["A link", "B name", "C raw", "D retired"])
+
+    def test_under_a_memo_the_query_count_does_not_grow_with_the_analyses(self):
+        def measured():
+            with resource_permission_memo(self.editor):
+                with CaptureQueriesContext(connection) as queries:
+                    self.cards()
+            return len(queries)
+
+        self.add_analyses(2)
+        measured()
+        self.add_analyses(4)
+        few = measured()
+        self.add_analyses(6)
+        self.assertEqual(measured(), few)
 
     def test_project_keeps_only_its_analyses(self):
         self.assertEqual(list(self.cards(project=self.p1)), ["A link", "C raw"])
