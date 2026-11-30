@@ -263,7 +263,22 @@
                                     <span class="mf-ana-warn" data-bind="visible: $component.view($data).sameFormat"><i class="fa fa-exclamation-triangle" aria-hidden="true"></i> <span data-bind="text: $component.sameFormatText(name)"></span></span>
                                 </td>
                                 <td data-bind="text: technique ? technique.label : ''"></td>
-                                <td class="mf-cell-display"><span class="mf-disp-l" data-bind="text: display && display.name ? display.name : ''"></span></td>
+                                <td class="mf-cell-display">
+                                    <!-- ko let: { cell: $component.cell($data) } -->
+                                    <!-- ko if: $component.canChoose($data) -->
+                                    <button type="button" class="mf-disp-btn" aria-haspopup="dialog" data-bind="css: { 'mf-disp-none': cell.kind === 'none' }, attr: { title: cell.title }, enable: !$component.busy(), click: $component.chooseRowDisplay">
+                                        <span class="mf-disp-l" data-bind="text: cell.text"></span>
+                                        <span class="mf-disp-auto" data-bind="visible: cell.badge && cell.kind === 'auto', text: cell.badge"></span>
+                                        <span class="mf-disp-why" data-bind="visible: cell.badge && cell.kind === 'reason', text: cell.badge"></span>
+                                        <i class="fa fa-chevron-down mf-disp-pen" aria-hidden="true"></i>
+                                    </button>
+                                    <!-- /ko -->
+                                    <!-- ko ifnot: $component.canChoose($data) -->
+                                    <span class="mf-disp-plain" data-bind="css: { 'mf-disp-none': cell.kind === 'none', 'mf-disp-raw': cell.kind === 'raw_only' }, text: cell.text, attr: { title: cell.title }"></span>
+                                    <span class="mf-disp-why" data-bind="visible: cell.badge, text: cell.badge"></span>
+                                    <!-- /ko -->
+                                    <!-- /ko -->
+                                </td>
                                 <td>
                                     <span class="mf-how" data-bind="foreach: tokens">
                                         <span class="mf-p" data-bind="text: piece, css: { 'mf-p-unknown': meaning === 'unknown_code', 'mf-p-ignored': meaning === 'sequence' }, attr: { title: $component.tokenTitle($data) }"></span>
@@ -275,8 +290,15 @@
                                         <span class="mf-why" data-bind="text: $component.view($data).why, attr: { title: $component.view($data).why }"></span>
                                     </div>
                                 </td>
-                                <td class="mf-cell-eye"><button type="button" class="mf-eye" aria-label="{% trans 'Preview this file' %}" data-bind="visible: $component.previewAvailable, click: function() { $component.hooks.preview($data); }"><i class="fa fa-eye" aria-hidden="true"></i></button></td>
+                                <td class="mf-cell-eye"><button type="button" class="mf-eye" aria-label="{% trans 'Preview this file' %}" data-bind="visible: $component.previewAvailable() && $component.canPreview($data), attr: { 'aria-expanded': $component.openPreview() === id ? 'true' : 'false' }, click: $component.togglePreview"><i class="fa fa-eye" aria-hidden="true"></i></button></td>
                             </tr>
+                            <!-- ko if: $component.openPreview() === id -->
+                            <tr class="mf-detail">
+                                <td colspan="8">
+                                    <!-- ko component: { name: 'mf-file-preview', params: $component.previewParams($data) } --><!-- /ko -->
+                                </td>
+                            </tr>
+                            <!-- /ko -->
                             <!-- /ko -->
                             <!-- /ko -->
                         </tbody>
@@ -285,7 +307,54 @@
                 </div>
 
                 <div class="mf-by-analysis" data-bind="visible: mode() === 'analysis'">
-                    {# The per-analysis view mounts here; `analyses` holds the payload of GET runs/<id>/analyses. #}
+                    <div class="mf-tools-row mf-alist-tools">
+                        <div class="mf-chips" role="group" aria-label="{% trans 'Show' %}">
+                            <!-- ko foreach: analysisFilters -->
+                            <button type="button" class="mf-chip" data-bind="css: { 'mf-chip-on': $component.analysisFilter() === key }, attr: { 'aria-pressed': $component.analysisFilter() === key ? 'true' : 'false' }, click: function() { $component.analysisFilter(key); }">
+                                <span data-bind="text: label"></span> <b data-bind="text: count"></b>
+                            </button>
+                            <!-- /ko -->
+                        </div>
+                        <span class="mf-alist-count" role="status" data-bind="text: analysesShown"></span>
+                    </div>
+                    <table class="mf-alist">
+                        <thead>
+                            <tr>
+                                <th scope="col">{% trans "Analysis" %}</th>
+                                <th scope="col">{% trans "Already stored" %}</th>
+                                <th scope="col">{% trans "Arrives with this batch" %}</th>
+                                <th scope="col">{% trans "After the batch" %}</th>
+                            </tr>
+                        </thead>
+                        <tbody data-bind="foreach: analysisRows">
+                            <tr data-bind="css: { 'mf-alist-dim': dimmed }">
+                                <td>
+                                    <strong data-bind="text: name"></strong>
+                                    <div class="mf-alist-sub" data-bind="visible: sub, text: sub"></div>
+                                    <div class="mf-alist-note" data-bind="visible: note, text: note"></div>
+                                </td>
+                                <td>
+                                    <!-- ko foreach: base -->
+                                    <span class="mf-fchip mf-fchip-base" data-bind="text: $data"></span>
+                                    <!-- /ko -->
+                                    <span class="mf-alist-sub" data-bind="visible: !base.length">—</span>
+                                </td>
+                                <td>
+                                    <!-- ko foreach: incoming -->
+                                    <!-- ko if: $component.closed -->
+                                    <span class="mf-fchip" data-bind="css: 'mf-fchip-' + kind, text: name"></span>
+                                    <!-- /ko -->
+                                    <!-- ko ifnot: $component.closed -->
+                                    <button type="button" class="mf-fchip" title="{% trans 'Change the analysis of this file' %}" data-bind="css: 'mf-fchip-' + kind, text: name, enable: !$component.busy(), click: $component.pickIncoming"></button>
+                                    <!-- /ko -->
+                                    <!-- /ko -->
+                                    <span class="mf-alist-sub" data-bind="visible: !incoming.length">{% trans "nothing" %}</span>
+                                </td>
+                                <td><span class="mf-after-b" data-bind="css: 'mf-after-' + after.kind, text: after.text"></span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <p class="mf-empty" role="status" data-bind="visible: noAnalysis">{% trans "No analysis matches." %}</p>
                 </div>
             </div>
             <!-- /ko -->
@@ -295,6 +364,12 @@
     <div class="mf-overlays">
         <!-- ko if: picker -->
         <!-- ko component: { name: 'mf-analysis-picker', params: picker() } --><!-- /ko -->
+        <!-- /ko -->
+        <!-- ko if: menu -->
+        <!-- ko component: { name: 'mf-display-menu', params: menu() } --><!-- /ko -->
+        <!-- /ko -->
+        <!-- ko if: createPanel -->
+        <!-- ko component: { name: 'mf-display-create', params: createPanel() } --><!-- /ko -->
         <!-- /ko -->
         <!-- ko if: dictionary -->
         <!-- ko component: { name: 'mf-codes-dialog', params: dictionaryParams } --><!-- /ko -->

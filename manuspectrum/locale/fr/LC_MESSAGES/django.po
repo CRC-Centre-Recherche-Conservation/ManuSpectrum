@@ -9332,8 +9332,10 @@ msgid "A group is selected as a whole; a file can be set aside afterwards at the
 msgstr "Un groupe se coche en entier ; on peut ensuite écarter un fichier à l'étape « Vérifier »."
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
-msgid "After this batch: {after} of {total} analyses complete (before: {before})"
-msgstr "Après ce lot : {after} analyses complètes sur {total} (avant : {before})"
+msgid ""
+"After this batch: {after} of {total} analyses complete (before: {before})"
+msgstr ""
+"Après ce lot : {after} analyses complètes sur {total} (avant : {before})"
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
 msgid "{n} file selected"
@@ -9524,8 +9526,12 @@ msgid "{done} / {n} files ready"
 msgstr "{done} / {n} fichiers prêts"
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
-msgid "Some actions undone one by one cannot be restored: the step is saved as it stands."
-msgstr "Certaines actions annulées une à une ne peuvent pas être rétablies : l'étape est enregistrée dans son état actuel."
+msgid ""
+"Some actions undone one by one cannot be restored: the step is saved as it "
+"stands."
+msgstr ""
+"Certaines actions annulées une à une ne peuvent pas être rétablies : l'étape"
+" est enregistrée dans son état actuel."
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
 msgid "The batch has been run: these choices can no longer be changed."
@@ -9541,11 +9547,15 @@ msgstr "déjà un fichier de ce format"
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
 msgid "Saved. {n} file left to decide before the next step."
-msgstr "Enregistré. Il reste {n} fichier à décider avant de passer à l'étape suivante."
+msgstr ""
+"Enregistré. Il reste {n} fichier à décider avant de passer à l'étape "
+"suivante."
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
 msgid "Saved. {n} files left to decide before the next step."
-msgstr "Enregistré. Il reste {n} fichiers à décider avant de passer à l'étape suivante."
+msgstr ""
+"Enregistré. Il reste {n} fichiers à décider avant de passer à l'étape "
+"suivante."
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
 msgid "Select {name}"
@@ -9588,8 +9598,13 @@ msgid "Last action cancelled"
 msgstr "Dernière action annulée"
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
-msgid "A code in a file name tells which technique the file belongs to. A code of one letter counts only when followed by a number (F2, not a bare F)."
-msgstr "Un code dans un nom de fichier dit à quelle technique il appartient. Un code d'une seule lettre ne compte que s'il est suivi d'un nombre (F2, pas un F seul)."
+msgid ""
+"A code in a file name tells which technique the file belongs to. A code of "
+"one letter counts only when followed by a number (F2, not a bare F)."
+msgstr ""
+"Un code dans un nom de fichier dit à quelle technique il appartient. Un code"
+" d'une seule lettre ne compte que s'il est suivi d'un nombre (F2, pas un F "
+"seul)."
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
 msgid "Added on"
@@ -9746,3 +9761,196 @@ msgstr "commun à tous"
 #: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
 msgid "stored"
 msgstr "en base"
+
+#: templates/javascript.htm
+msgid "complete"
+msgstr "complet"
+
+#: templates/javascript.htm
+msgid "CSV only"
+msgstr "CSV seul"
+
+#: templates/javascript.htm
+msgid "no file"
+msgstr "sans fichier"
+
+#: templates/javascript.htm
+msgid "raw without CSV"
+msgstr "brut sans CSV"
+
+#: templates/javascript.htm
+msgid "Still without a file"
+msgstr "Toujours sans fichier"
+
+#: templates/javascript.htm
+msgid "Receive a file"
+msgstr "Reçoivent un fichier"
+
+#: templates/javascript.htm
+msgid "Several files"
+msgstr "Plusieurs fichiers"
+
+#: templates/javascript.htm
+msgid "{n} of {total} analyses"
+msgstr "{n} analyses sur {total}"
+
+#: templates/javascript.htm
+msgid "The new display is applied to {n} file(s)"
+msgstr "Le nouvel affichage est appliqué à {n} fichier(s)"
+
+#: templates/javascript.htm
+msgid "automatic"
+msgstr "auto"
+
+#: templates/javascript.htm
+msgid "Same family ({family})"
+msgstr "Même famille ({family})"
+
+#: templates/javascript.htm
+msgid "Other displays ({n})"
+msgstr "Autres affichages ({n})"
+
+#: templates/javascript.htm
+msgid "The technique's display"
+msgstr "Celui de la technique"
+
+#: templates/javascript.htm
+msgid "Used in this batch"
+msgstr "Utilisés dans ce lot"
+
+#: templates/javascript.htm
+msgid "No display for “{query}”"
+msgstr "Aucun affichage pour « {query} »"
+
+#: templates/javascript.htm
+msgid "Display of {n} files"
+msgstr "Affichage de {n} fichiers"
+
+#: templates/javascript.htm
+msgid "Display of this file"
+msgstr "Affichage de ce fichier"
+
+#: templates/javascript.htm
+msgid "no calibration"
+msgstr "sans calibration"
+
+#: templates/javascript.htm
+msgid "no display"
+msgstr "aucun"
+
+#: templates/javascript.htm
+msgid "No display for this file: choose one"
+msgstr "Aucun affichage pour ce fichier : choisissez-en un"
+
+#: templates/javascript.htm
+msgid "raw only"
+msgstr "brut seul"
+
+#: templates/javascript.htm
+msgid "Raw file only: no CSV, so no display"
+msgstr "Fichier brut seul : pas de CSV, donc pas d'affichage"
+
+#: templates/javascript.htm
+msgid "Search a display"
+msgstr "Rechercher un affichage"
+
+#: templates/javascript.htm
+msgid "The displays could not be loaded."
+msgstr "Les affichages n'ont pas pu être chargés."
+
+#: templates/javascript.htm
+msgid ""
+"The file says another quantity than this display: check the axes before "
+"validating."
+msgstr ""
+"Le fichier indique une autre grandeur que cet affichage : vérifiez les axes "
+"avant de valider."
+
+#: templates/javascript.htm
+msgid "CSV written (new tile)"
+msgstr "CSV écrit (nouvelle tuile)"
+
+#: templates/javascript.htm
+msgid "The CSV cannot be drawn with this display: choose another one."
+msgstr ""
+"Le CSV ne peut pas être tracé avec cet affichage : choisissez-en un autre."
+
+#: templates/javascript.htm
+msgid "No CSV is staged for this file."
+msgstr "Aucun CSV n'est préparé pour ce fichier."
+
+#: templates/javascript.htm
+msgid ""
+"No display: the XY card will ask for one. The curve is drawn without axis "
+"titles."
+msgstr ""
+"Aucun affichage : la carte XY en demandera un. La courbe est tracée sans "
+"titres d'axes."
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Choose a display"
+msgstr "Choisir un affichage"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Search a display (name, technique, unit)"
+msgstr "Rechercher un affichage (nom, technique, unité)"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Displays"
+msgstr "Affichages"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Create a display…"
+msgstr "Créer un affichage…"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Restore the technique's display"
+msgstr "Remettre celui de la technique"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Create a display"
+msgstr "Créer un affichage"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Loading the preview…"
+msgstr "Chargement de l'aperçu…"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Curve"
+msgstr "Courbe"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Description written in “Additional metadata” of the CSV"
+msgstr "Description écrite dans « Additional metadata » du CSV"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "No description for this file."
+msgstr "Aucune description pour ce fichier."
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Facts read from the file"
+msgstr "Faits lus dans le fichier"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Warnings"
+msgstr "Avertissements"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Already stored"
+msgstr "Déjà en base"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Arrives with this batch"
+msgstr "Arrive avec ce lot"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "After the batch"
+msgstr "Après le lot"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Change the analysis of this file"
+msgstr "Changer l'analyse de ce fichier"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "nothing"
+msgstr "rien"

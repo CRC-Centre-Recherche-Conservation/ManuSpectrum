@@ -1,0 +1,187 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("arches", () => ({ default: { translations: {} } }));
+
+import {
+    MENU_SIZE,
+    applyParams,
+    createListWatch,
+    displayCell,
+    displayTargets,
+    groupHeading,
+    menuHeading,
+    menuInputs,
+    savedConfigId,
+} from "./display-step";
+
+const csv = (display, extra = {}) => ({
+    outcome: "csv",
+    technique: { preset: "fors", label: "FORS" },
+    display,
+    ...extra,
+});
+
+describe("displayCell", () => {
+    it("says « raw only » for a file with no CSV", () => {
+        const cell = displayCell({ outcome: "raw_only", display: {} });
+        expect(cell).toMatchObject({
+            kind: "raw_only",
+            text: "raw only",
+            choosable: false,
+        });
+    });
+
+    it("shows a dash for a file that is neither", () => {
+        expect(displayCell({ outcome: "unreadable" })).toMatchObject({
+            kind: "na",
+            choosable: false,
+        });
+    });
+
+    it("warns when a CSV has no display", () => {
+        const cell = displayCell(csv({ config_id: null, source: "none" }));
+        expect(cell).toMatchObject({
+            kind: "none",
+            text: "no display",
+            choosable: true,
+        });
+    });
+
+    it("tags the technique's display « auto »", () => {
+        const cell = displayCell(
+            csv({
+                config_id: "c1",
+                name: "FORS",
+                source: "technique",
+                auto: true,
+            }),
+        );
+        expect(cell).toMatchObject({
+            kind: "auto",
+            text: "FORS",
+            badge: "automatic",
+        });
+    });
+
+    it("gives the converter's reason", () => {
+        const cell = displayCell(
+            csv({ config_id: "c2", name: "XRF channel", source: "converter" }),
+        );
+        expect(cell).toMatchObject({
+            kind: "reason",
+            text: "XRF channel",
+            badge: "no calibration",
+        });
+    });
+
+    it("shows a chosen display plainly", () => {
+        const cell = displayCell(
+            csv({ config_id: "c3", name: "Mine", source: "chosen" }),
+        );
+        expect(cell).toMatchObject({ kind: "chosen", text: "Mine", badge: "" });
+    });
+});
+
+describe("menuInputs", () => {
+    const configs = [
+        { configid: "c1", family: "fors", config: { presetKey: "fors" } },
+        { configid: "c2", family: "fors", config: { presetKey: "fors_other" } },
+        { configid: "c3", family: "xrf", config: { presetKey: "xrf" } },
+    ];
+    const rows = [
+        csv({ config_id: "c1", source: "technique" }),
+        csv({ config_id: "c9", source: "chosen" }),
+        csv({ config_id: "c8", source: "converter" }),
+        { outcome: "raw_only", display: { config_id: "c7", source: "chosen" } },
+    ];
+
+    it("names the technique, family, and the displays chosen in the batch", () => {
+        const found = menuInputs({ configs, rows: [rows[0]], tableRows: rows });
+        expect(found.techniquePreset).toBe("fors");
+        expect(found.fileFamily).toBe("fors");
+        expect(found.usedIds).toEqual(["c9", "c8"]);
+        expect(found.currentId).toBe("c1");
+        expect(found.techniqueCurrent).toBe(true);
+    });
+
+    it("has no technique or family when the targets differ", () => {
+        const mixed = [rows[0], csv({}, { technique: { preset: "xrf" } })];
+        const found = menuInputs({ configs, rows: mixed, tableRows: rows });
+        expect(found.techniquePreset).toBeNull();
+        expect(found.fileFamily).toBeNull();
+        expect(found.currentId).toBeNull();
+        expect(found.techniqueCurrent).toBe(false);
+    });
+
+    it("has no current display for a target without one", () => {
+        const found = menuInputs({
+            configs,
+            rows: [
+                csv({ config_id: null, source: "none" }, { technique: null }),
+            ],
+            tableRows: [],
+        });
+        expect(found.techniquePreset).toBeNull();
+        expect(found.currentId).toBeNull();
+    });
+});
+
+describe("displayTargets", () => {
+    it("keeps the rows that write a CSV", () => {
+        const kept = displayTargets([
+            { outcome: "csv", id: 1 },
+            { outcome: "raw_only", id: 2 },
+        ]);
+        expect(kept.map((r) => r.id)).toEqual([1]);
+    });
+});
+
+describe("groupHeading and menuHeading", () => {
+    it("titles the four groups", () => {
+        expect(groupHeading({ key: "technique" })).toBe(
+            "The technique's display",
+        );
+        expect(groupHeading({ key: "used" })).toBe("Used in this batch");
+        expect(groupHeading({ key: "family" }, "xrf")).toMatch(
+            /^Same family \(.+\)$/,
+        );
+        expect(groupHeading({ key: "others", total: 7 })).toBe(
+            "Other displays (7)",
+        );
+    });
+
+    it("counts the files in the menu heading", () => {
+        expect(menuHeading(1)).toBe("Display of this file");
+        expect(menuHeading(3)).toBe("Display of 3 files");
+    });
+});
+
+describe("applyParams", () => {
+    it("asks for the technique's display or a configuration", () => {
+        expect(applyParams("technique")).toEqual({ technique: true });
+        expect(applyParams("c1")).toEqual({ config_id: "c1" });
+    });
+});
+
+describe("savedConfigId", () => {
+    it("reads the saved configuration, and nothing after a delete", () => {
+        expect(savedConfigId({ configid: "n1" })).toBe("n1");
+        expect(savedConfigId(undefined)).toBeNull();
+        expect(savedConfigId({})).toBeNull();
+    });
+});
+
+describe("createListWatch", () => {
+    it("ignores the list shown at construction and closes when the form is left", () => {
+        const watch = createListWatch();
+        expect(watch(true)).toBe(false);
+        expect(watch(false)).toBe(false);
+        expect(watch(true)).toBe(true);
+    });
+});
+
+describe("MENU_SIZE", () => {
+    it("is the box the menu is laid out in", () => {
+        expect(MENU_SIZE).toEqual({ width: 300, height: 360 });
+    });
+});

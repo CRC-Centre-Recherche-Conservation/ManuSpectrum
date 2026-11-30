@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Binds the real Review step, picker and dictionary templates (Django tags
@@ -24,8 +24,16 @@ const tpl = vi.hoisted(async () => {
         "mf-review-step": read("mf-review-step"),
         "mf-analysis-picker": read("mf-analysis-picker"),
         "mf-codes-dialog": read("mf-codes-dialog"),
+        "mf-display-menu": read("mf-display-menu"),
+        "mf-display-create": read("mf-display-create"),
+        "mf-file-preview": read("mf-file-preview"),
     };
 });
+const hooked = vi.hoisted(() => ({
+    plots: [],
+    invalidated: [],
+    importer: null,
+}));
 vi.mock("arches", () => ({
     default: {
         activeLanguage: "en",
@@ -47,8 +55,62 @@ vi.mock(
     async () => ({ default: (await tpl)["mf-codes-dialog"] }),
 );
 
+vi.mock(
+    "templates/views/components/workflows/measurement-files-workflow/mf-display-menu.htm",
+    async () => ({ default: (await tpl)["mf-display-menu"] }),
+);
+vi.mock(
+    "templates/views/components/workflows/measurement-files-workflow/mf-display-create.htm",
+    async () => ({ default: (await tpl)["mf-display-create"] }),
+);
+vi.mock(
+    "templates/views/components/workflows/measurement-files-workflow/mf-file-preview.htm",
+    async () => ({ default: (await tpl)["mf-file-preview"] }),
+);
+vi.mock("utils/renderer-cache", () => ({
+    getRendererConfig: async () => ({ configs: CONFIGS }),
+    invalidate: (id) => hooked.invalidated.push(id),
+}));
+vi.mock("views/components/plugins/importer-configuration", () => ({
+    XY_RENDERER_ID: "xy-renderer",
+}));
+vi.mock("bindings/plotly", async () => {
+    const ko = (await import("knockout")).default;
+    ko.bindingHandlers.plotly = {
+        init: (element, accessor) => {
+            hooked.plots.push(ko.unwrap(accessor()));
+        },
+    };
+    return { default: {} };
+});
+
 import ko from "knockout";
 import "views/components/workflows/measurement-files-workflow/mf-review-step";
+
+ko.components.register("importer-configuration", {
+    viewModel: function (params) {
+        hooked.importer = params;
+    },
+    template: '<div class="stub-importer"></div>',
+});
+
+const CONFIGS = [
+    {
+        configid: "c-fors",
+        name: "FORS reflectance",
+        family: "fors",
+        config: {
+            presetKey: "fors",
+            display: {
+                xAxisLabel: "Wavelength (nm)",
+                yAxisLabel: "Reflectance",
+            },
+        },
+    },
+    { configid: "c-fors2", name: "FORS other", family: "fors", config: {} },
+    { configid: "c-mine", name: "My lab display", family: null, config: {} },
+    { configid: "c-xrf", name: "XRF energy", family: "xrf", config: {} },
+];
 
 const row = (id, over = {}) => ({
     id,
@@ -69,7 +131,12 @@ const row = (id, over = {}) => ({
     analysis: { id: "a1", label: "Analysis 1" },
     proposed_analysis_id: "a1",
     technique: { preset: "fors", label: "FORS" },
-    display: { config_id: null, name: "Auto", source: "technique", auto: true },
+    display: {
+        config_id: "c-fors",
+        name: "FORS reflectance",
+        source: "technique",
+        auto: true,
+    },
     tokens: [
         { piece: "f1r", meaning: "folio", source: "name" },
         { piece: "Q9", meaning: "unknown_code", source: "name" },
@@ -92,11 +159,26 @@ const ROWS = [
 ];
 
 let calls;
+let bodies;
 let last;
+const PREVIEW = {
+    csv: "wavelength (nm),reflectance\n400,0.1\n410,0.2\n420,0.3\n",
+    description: { en: "English description", fr: "Description française" },
+    display: {
+        config_id: "c-fors",
+        name: "FORS reflectance",
+        config: { presetKey: "fors" },
+        source: "technique",
+    },
+    facts: [{ key: "tube_voltage", value: "40", unit: "kV" }],
+    warnings: ["no_calibration"],
+};
 const answer = (url, init) => {
     const method = (init && init.method) || "GET";
     calls.push(method + " " + url);
     const body = init && init.body ? JSON.parse(init.body) : null;
+    if (body) bodies.push(body);
+    if (/\/items\/[^/?]+\/preview$/.test(url)) return PREVIEW;
     if (/\/decisions\/undo$/.test(url)) {
         last = {
             id: 1,
@@ -162,9 +244,36 @@ const answer = (url, init) => {
                     proposed: true,
                     same_format: true,
                     editable: true,
+                    files: [{ name: "old.asd", raw: true, csv_twin: false }],
+                    incoming: [
+                        {
+                            id: "r2",
+                            name: "r2.asd",
+                            decision: "ready",
+                            origin: "upload",
+                        },
+                        {
+                            id: "r3",
+                            name: "r3.asd",
+                            decision: "pending",
+                            origin: "upload",
+                        },
+                    ],
+                    after: "complete",
+                },
+                {
+                    id: "a2",
+                    name: "Analysis 2",
+                    technique: { preset: "xrf", label: "XRF" },
+                    folios: [],
+                    already: 0,
+                    receives: 0,
+                    proposed: false,
+                    same_format: false,
+                    editable: false,
                     files: [],
                     incoming: [],
-                    after: "complete",
+                    after: "without_file",
                 },
             ],
             hidden: 2,
@@ -214,6 +323,10 @@ const settle = async () => {
 
 const mount = async () => {
     calls = [];
+    bodies = [];
+    hooked.plots.length = 0;
+    hooked.invalidated.length = 0;
+    hooked.importer = null;
     last = null;
     window.fetch = vi.fn(async (url, init) => ({
         ok: true,
@@ -381,5 +494,299 @@ describe("review step smoke", () => {
         cancel.click();
         await settle();
         expect(calls.some((c) => c.endsWith("/decisions/undo"))).toBe(true);
+    });
+});
+
+describe("review step: displays, preview and the per-analysis view", () => {
+    let saved;
+    beforeEach(() => {
+        document.body.innerHTML = "";
+        saved = structuredClone(ROWS);
+    });
+    afterEach(() => {
+        ROWS.splice(0, ROWS.length, ...saved);
+    });
+
+    const press = (el, key) =>
+        el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    const decisions = () =>
+        bodies.filter((b) => Object.prototype.hasOwnProperty.call(b, "action"));
+    const openMenu = async (el, index = 0) => {
+        const button = el.querySelectorAll("tr.mf-row .mf-disp-btn")[index];
+        button.focus();
+        button.click();
+        await settle();
+        return button;
+    };
+
+    it("shows the display cell by kind", async () => {
+        ROWS[1].display = { config_id: null, name: null, source: "none" };
+        ROWS[2].display = {
+            config_id: "c-xrf",
+            name: "XRF energy",
+            source: "converter",
+        };
+        ROWS[3].outcome = "raw_only";
+        const { el } = await mount();
+        const cells = [...el.querySelectorAll("tr.mf-row .mf-cell-display")];
+        expect(cells[0].textContent).toContain("FORS reflectance");
+        expect(cells[0].querySelector(".mf-disp-auto").textContent).toBe(
+            "automatic",
+        );
+        expect(cells[1].querySelector(".mf-disp-none")).not.toBeNull();
+        expect(cells[1].textContent).toContain("no display");
+        expect(cells[2].querySelector(".mf-disp-why").textContent).toBe(
+            "no calibration",
+        );
+        expect(cells[3].textContent).toContain("raw only");
+        expect(cells[3].querySelector("button")).toBeNull();
+    });
+
+    it("opens the menu focused on its search, with the four groups and the fixed foot", async () => {
+        ROWS[1].display = {
+            config_id: "c-mine",
+            name: "My lab display",
+            source: "chosen",
+        };
+        const { el } = await mount();
+        await openMenu(el, 0);
+        const menu = el.querySelector(".mf-dmenu");
+        const input = menu.querySelector("input");
+        expect(menu.getAttribute("role")).toBe("dialog");
+        expect(document.activeElement).toBe(input);
+        expect(input.getAttribute("role")).toBe("combobox");
+        expect(input.getAttribute("aria-expanded")).toBe("true");
+        expect(input.getAttribute("aria-activedescendant")).toMatch(
+            /mf-dmenu-opt-/,
+        );
+        const heads = [...menu.querySelectorAll(".mf-dm-group")].map((g) =>
+            g.textContent.trim(),
+        );
+        expect(heads[0]).toBe("The technique's display");
+        expect(heads[1]).toBe("Used in this batch");
+        expect(heads[2]).toMatch(/^Same family/);
+        expect(heads[3]).toBe("Other displays (1)");
+        expect(menu.querySelectorAll(".mf-dm-opt").length).toBe(3);
+        const foot = [...menu.querySelectorAll(".mf-dm-foot button")].map((b) =>
+            b.textContent.trim(),
+        );
+        expect(foot).toEqual([
+            "Restore the technique's display",
+            "Create a display…",
+        ]);
+    });
+
+    it("applies the chosen display from the keyboard and closes", async () => {
+        const { el } = await mount();
+        const trigger = await openMenu(el, 1);
+        const input = el.querySelector(".mf-dmenu input");
+        press(input, "ArrowDown");
+        press(input, "Enter");
+        await settle();
+        expect(decisions().at(-1)).toMatchObject({
+            action: "apply_display",
+            item_ids: ["r2"],
+        });
+        expect(decisions().at(-1).params.config_id).toBe("c-fors2");
+        expect(el.querySelector(".mf-dmenu")).toBeNull();
+        expect(trigger).toBeTruthy();
+    });
+
+    it("restores the technique's display from the foot", async () => {
+        const { el } = await mount();
+        await openMenu(el, 0);
+        el.querySelectorAll(".mf-dm-foot button")[0].click();
+        await settle();
+        expect(decisions().at(-1)).toMatchObject({
+            action: "apply_display",
+            item_ids: ["r1"],
+            params: { technique: true },
+        });
+    });
+
+    it("closes on Escape and returns focus to the trigger", async () => {
+        const { el } = await mount();
+        const trigger = await openMenu(el, 0);
+        press(el.querySelector(".mf-dmenu input"), "Escape");
+        await settle();
+        expect(el.querySelector(".mf-dmenu")).toBeNull();
+        expect(document.activeElement).toBe(trigger);
+    });
+
+    it("offers to create a display from an empty search and applies the saved one", async () => {
+        const { el } = await mount();
+        await openMenu(el, 1);
+        const input = el.querySelector(".mf-dmenu input");
+        input.value = "zzz";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await settle();
+        expect(el.querySelector(".mf-dm-empty").textContent).toContain(
+            "No display for “zzz”",
+        );
+        press(input, "Enter");
+        await settle();
+        expect(el.querySelector(".mf-dmenu")).toBeNull();
+        expect(el.querySelector(".mf-side-panel")).not.toBeNull();
+        expect(hooked.importer.startNew).toBe(true);
+        expect(hooked.importer.initialName).toBe("zzz");
+        hooked.importer.showingList(false);
+        hooked.importer.onConfigSaved({ configid: "new-1" });
+        await settle();
+        expect(hooked.invalidated).toEqual(["xy-renderer"]);
+        expect(decisions().at(-1)).toMatchObject({
+            action: "apply_display",
+            item_ids: ["r2"],
+            params: { config_id: "new-1" },
+        });
+        hooked.importer.showingList(true);
+        await settle();
+        expect(el.querySelector(".mf-side-panel")).toBeNull();
+    });
+
+    it("applies nothing when the importer reports a delete, and closes the panel on cancel", async () => {
+        const { el } = await mount();
+        await openMenu(el, 0);
+        el.querySelectorAll(".mf-dm-foot button")[1].click();
+        await settle();
+        expect(el.querySelector(".mf-side-panel")).not.toBeNull();
+        hooked.importer.showingList(false);
+        const before = decisions().length;
+        hooked.importer.onConfigSaved();
+        await settle();
+        expect(decisions().length).toBe(before);
+        expect(el.querySelector(".mf-side-panel")).not.toBeNull();
+        hooked.importer.showingList(true);
+        await settle();
+        expect(el.querySelector(".mf-side-panel")).toBeNull();
+    });
+
+    it("opens the menu from the bulk bar for the selected rows", async () => {
+        const { el } = await mount();
+        const boxes = el.querySelectorAll("tr.mf-row input[type=checkbox]");
+        for (const index of [0, 1]) {
+            boxes[index].checked = true;
+            boxes[index].dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        await settle();
+        const apply = [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+            b.textContent.includes("Apply a display"),
+        );
+        expect(apply.disabled).toBe(false);
+        apply.click();
+        await settle();
+        expect(el.querySelector(".mf-dmenu-head").textContent).toBe(
+            "Display of 2 files",
+        );
+    });
+
+    it("requests the preview only on click, then draws the curve and the description", async () => {
+        const { el } = await mount();
+        expect(calls.some((c) => c.includes("/preview"))).toBe(false);
+        const answered = window.fetch;
+        let release;
+        const gate = new Promise((resolve) => {
+            release = resolve;
+        });
+        window.fetch = vi.fn(async (url, init) => {
+            if (/\/preview$/.test(url)) await gate;
+            return answered(url, init);
+        });
+        const eye = el.querySelectorAll("tr.mf-row .mf-eye")[0];
+        eye.click();
+        await tick();
+        const loading = el.querySelector(".mf-pv-loading");
+        expect(loading.textContent).toContain("Loading the preview…");
+        expect(el.querySelector(".mf-pv-grid").style.display).toBe("none");
+        release();
+        await settle();
+        expect(calls.filter((c) => c.includes("/preview")).length).toBe(1);
+        expect(eye.getAttribute("aria-expanded")).toBe("true");
+        const plot = hooked.plots.at(-1);
+        expect(plot.traces()).toHaveLength(1);
+        expect(plot.traces()[0].x).toEqual([400, 410, 420]);
+        expect(plot.xAxisLabel()).toBe("Wavelength (nm)");
+        expect(plot.yAxisLabel()).toBe("Reflectance");
+        const detail = el.querySelector("tr.mf-detail");
+        expect(detail.querySelector(".mf-pv-csv").textContent).toContain(
+            "wavelength (nm),reflectance",
+        );
+        expect(detail.querySelector(".mf-pv-desc").textContent).toBe(
+            "English description",
+        );
+        const tabs = detail.querySelectorAll(".mf-segctl button");
+        tabs[0].click();
+        await settle();
+        expect(detail.querySelector(".mf-pv-desc").textContent).toBe(
+            "Description française",
+        );
+        expect(detail.textContent).toContain("Tube voltage");
+        expect(detail.textContent).toContain("energy calibration");
+        eye.click();
+        await settle();
+        expect(el.querySelector("tr.mf-detail")).toBeNull();
+    });
+
+    it("changes the display from the preview and reloads it", async () => {
+        const { el } = await mount();
+        el.querySelectorAll("tr.mf-row .mf-eye")[0].click();
+        await settle();
+        el.querySelector(".mf-pv-pick").click();
+        await settle();
+        el.querySelectorAll(".mf-dm-foot button")[0].click();
+        await settle();
+        expect(decisions().at(-1)).toMatchObject({
+            action: "apply_display",
+            params: { technique: true },
+        });
+        expect(calls.filter((c) => c.includes("/preview")).length).toBe(2);
+    });
+
+    it("lists the analyses with their files, the chips by decision and the badges", async () => {
+        const { el } = await mount();
+        [...el.querySelectorAll(".mf-segctl button")]
+            .find((b) => b.textContent.includes("By analysis"))
+            .click();
+        await settle();
+        const rows = el.querySelectorAll(".mf-alist tbody tr");
+        expect(rows.length).toBe(2);
+        expect(rows[0].textContent).toContain("old.asd");
+        const chips = rows[0].querySelectorAll("button.mf-fchip");
+        expect(chips[0].className).toContain("mf-fchip-ready");
+        expect(chips[1].className).toContain("mf-fchip-decide");
+        expect(rows[0].querySelector(".mf-after-ok").textContent).toBe(
+            "complete",
+        );
+        expect(rows[1].className).toContain("mf-alist-dim");
+        expect(rows[1].textContent).toContain("You cannot edit this analysis.");
+        expect(el.querySelector(".mf-alist-count").textContent).toBe(
+            "2 of 5 analyses",
+        );
+    });
+
+    it("filters the analyses and opens the picker from an incoming file", async () => {
+        const { el } = await mount();
+        [...el.querySelectorAll(".mf-segctl button")]
+            .find((b) => b.textContent.includes("By analysis"))
+            .click();
+        await settle();
+        const filters = [...el.querySelectorAll(".mf-by-analysis .mf-chip")];
+        expect(
+            filters.map((b) => b.textContent.replace(/\s+/g, " ").trim()),
+        ).toEqual([
+            "All 2",
+            "Receive a file 1",
+            "Several files 1",
+            "Still without a file 1",
+        ]);
+        filters[3].click();
+        await settle();
+        const rows = el.querySelectorAll(".mf-alist tbody tr");
+        expect(rows.length).toBe(1);
+        expect(rows[0].textContent).toContain("Analysis 2");
+        filters[0].click();
+        await settle();
+        el.querySelector("button.mf-fchip").click();
+        await settle();
+        expect(el.querySelector(".mf-modal")).not.toBeNull();
     });
 });

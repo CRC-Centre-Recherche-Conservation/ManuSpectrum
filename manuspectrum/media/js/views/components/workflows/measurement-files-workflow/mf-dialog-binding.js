@@ -7,7 +7,7 @@ import ko from "knockout";
 import { tabTarget } from "utils/measurement-files/review-step";
 
 const FOCUSABLE =
-    'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 ko.bindingHandlers.mfDialog = {
     init: (element, valueAccessor) => {

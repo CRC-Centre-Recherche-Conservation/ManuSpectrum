@@ -5,12 +5,21 @@
  * and bulk bar, the analysis picker and the name-code dictionary. Output: the
  * history value `{run_id, journal, last_id}`, saved from the decisions log
  * (`last_action`). Decisions live in `utils/measurement-files/`; the display
- * cell, the preview eye and the per-analysis view are bound through `hooks`.
+ * cell and its menu, the create-display panel, the preview eye and the
+ * per-analysis view are bound here.
  */
 import ko from "knockout";
 import arches from "arches";
 import { t, tv } from "utils/i18n";
-import { afterLine } from "utils/measurement-files/analyses-view";
+import {
+    ANALYSIS_FILTERS,
+    afterLine,
+    analysisRowView,
+    filterAnalyses,
+    filterCounts,
+    filterLabel,
+    searchAnalyses,
+} from "utils/measurement-files/analyses-view";
 import { createApi } from "utils/measurement-files/api";
 import {
     actionBody,
@@ -18,6 +27,13 @@ import {
     causeList,
     unknownCodes,
 } from "utils/measurement-files/causes";
+import {
+    applyParams,
+    canPreview,
+    displayCell,
+    displayTargets,
+    savedConfigId,
+} from "utils/measurement-files/display-step";
 import { createLatest } from "utils/measurement-files/document-step";
 import { prepareProgress } from "utils/measurement-files/files-step";
 import {
@@ -73,8 +89,13 @@ import {
     reviewDirty,
     stepComplete,
 } from "utils/measurement-files/run-state";
+import { getRendererConfig, invalidate } from "utils/renderer-cache";
+import { XY_RENDERER_ID } from "views/components/plugins/importer-configuration";
 import "views/components/workflows/measurement-files-workflow/mf-analysis-picker";
 import "views/components/workflows/measurement-files-workflow/mf-codes-dialog";
+import "views/components/workflows/measurement-files-workflow/mf-display-create";
+import "views/components/workflows/measurement-files-workflow/mf-display-menu";
+import "views/components/workflows/measurement-files-workflow/mf-file-preview";
 import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm";
 
 const SEARCH_DELAY = 300;
@@ -101,6 +122,7 @@ const viewModel = function (params) {
     const nextTable = createLatest();
     let disposed = false;
     let pendingCache = null;
+    const previewCache = new Map();
     let toastTimer = null;
     let autoOpened = false;
 
@@ -139,8 +161,12 @@ const viewModel = function (params) {
     this.dictionary = ko.observable(false);
     this.toast = ko.observable(null);
     this.displayAvailable = ko.observable(false);
-    this.previewAvailable = ko.observable(false);
-    this.hooks = { chooseDisplay: null, preview: null };
+    this.previewAvailable = ko.observable(true);
+    this.configs = ko.observableArray([]);
+    this.menu = ko.observable(null);
+    this.createPanel = ko.observable(null);
+    this.openPreview = ko.observable(null);
+    this.analysisFilter = ko.observable("all");
 
     this.closed = ko.pureComputed(() => self.phase() !== "review");
     this.reading = ko.pureComputed(() => self.phase() === "preparing");
@@ -266,7 +292,37 @@ const viewModel = function (params) {
         () => self.ready() && self.shown() && !self.tableRows().length,
     );
 
+    this.analysisFilters = ANALYSIS_FILTERS.map((key) => ({
+        key,
+        label: filterLabel(key),
+        count: ko.pureComputed(
+            () => filterCounts(self.analyses().analyses || [])[key],
+        ),
+    }));
+    this.analysisRows = ko.pureComputed(() =>
+        filterAnalyses(
+            searchAnalyses(self.analyses().analyses || [], self.query()),
+            self.analysisFilter(),
+        ).map(analysisRowView),
+    );
+    this.analysesShown = ko.pureComputed(() => {
+        const totals = self.analyses().totals || {};
+        return tv("mfAnalysesShown", "{n} of {total} analyses", {
+            n: self.analysisRows().length,
+            total: totals.analyses ?? self.analysisRows().length,
+        });
+    });
+    this.noAnalysis = ko.pureComputed(
+        () => self.ready() && !self.analysisRows().length,
+    );
+
     this.view = (row) => rowView(row, self.phase());
+    this.cell = (row) => displayCell(row);
+    this.canChoose = (row) =>
+        self.displayAvailable() &&
+        self.cell(row).choosable &&
+        !self.view(row).locked;
+    this.canPreview = canPreview;
     this.buttonLabel = (button) => t(button.label[0], button.label[1]);
     this.statusLabel = statusLabel;
     this.sameFormatText = sameFormatText;
@@ -393,6 +449,7 @@ const viewModel = function (params) {
     const loadAll = async () => {
         const mine = nextAll();
         pendingCache = null;
+        previewCache.clear();
         const [run, causes, analyses] = await Promise.all([
             api.run(runId),
             api.causes(runId),
@@ -549,13 +606,108 @@ const viewModel = function (params) {
     this.bulkValidate = () => bulkAct("validate");
     this.bulkSetAside = () => bulkAct("set_aside");
     this.bulkRestore = () => bulkAct("restore_proposal");
-    this.bulkDisplay = (data, event) => {
-        if (self.hooks.chooseDisplay)
-            self.hooks.chooseDisplay(self.selectedRows(), event);
+    const idsOf = (rows) => rows.map((row) => row.id);
+
+    const loadConfigs = async () => {
+        const answer = await getRendererConfig(XY_RENDERER_ID);
+        if (disposed) return;
+        self.configs(answer.configs || []);
+        self.displayAvailable(true);
+    };
+
+    const refreshConfigs = () => {
+        invalidate(XY_RENDERER_ID);
+        return loadConfigs();
+    };
+
+    const applySaved = async (rows, saved) => {
+        const id = savedConfigId(saved);
+        if (!id) return;
+        try {
+            await refreshConfigs();
+        } catch {
+            setError(
+                t("mfDisplaysFailed", "The displays could not be loaded."),
+            );
+            return;
+        }
+        await perform("apply_display", idsOf(rows), applyParams(id));
+    };
+
+    const openCreate = (rows, name, opener) => {
+        self.menu(null);
+        self.createPanel({
+            alert: params.pageVm && params.pageVm.alert,
+            initialName: name,
+            count: rows.length,
+            opener,
+            onSaved: (saved) => applySaved(rows, saved),
+            onClose: () => self.createPanel(null),
+        });
+    };
+
+    this.chooseDisplay = (rows, event) => {
+        const targets = displayTargets(rows).filter(
+            (row) => !self.view(row).locked,
+        );
+        if (!targets.length || !self.displayAvailable()) return;
+        const trigger = event && event.currentTarget;
+        self.createPanel(null);
+        self.menu({
+            configs: self.configs(),
+            rows: targets,
+            tableRows: self.tableRows(),
+            trigger,
+            onApply: (choice) =>
+                perform("apply_display", idsOf(targets), applyParams(choice)),
+            onCreate: (name) => openCreate(targets, name, trigger),
+            onClose: () => self.menu(null),
+        });
+    };
+    this.chooseRowDisplay = (row, event) => self.chooseDisplay([row], event);
+    this.bulkDisplay = (data, event) =>
+        self.chooseDisplay(self.selectedRows(), event);
+
+    this.togglePreview = (row) =>
+        self.openPreview(self.openPreview() === row.id ? null : row.id);
+    const previewAnswer = (id) => {
+        if (!previewCache.has(id)) {
+            previewCache.set(
+                id,
+                api.preview(runId, id).catch((error) => {
+                    previewCache.delete(id);
+                    throw error;
+                }),
+            );
+        }
+        return previewCache.get(id);
+    };
+
+    this.previewParams = (row) => ({
+        load: () => previewAnswer(row.id),
+        row,
+        configs: self.configs(),
+        canChange: self.canChoose(row),
+        onChoose: (event) => self.chooseDisplay([row], event),
+        onCreate: (event) =>
+            openCreate([row], "", event && event.currentTarget),
+    });
+
+    this.pickIncoming = async (file, event) => {
+        if (self.closed()) return;
+        const opener = event && event.currentTarget;
+        let row = self.tableRows().find((item) => item.id === file.id);
+        if (!row) {
+            const rows = await withBusy(() => api.allItems(runId));
+            row = rows && rows.find((item) => item.id === file.id);
+        }
+        if (!row || self.view(row).locked) return;
+        openPicker([row], assignTo([row]), { currentTarget: opener });
     };
     this.clearSelection = () => self.selected(new Set());
 
-    this.onCauseButton = async (view, button, event) => {
+    this.onCauseButton = async (view, button, clicked) => {
+        const event = { currentTarget: clicked && clicked.currentTarget };
         const rows = await withBusy(() => pendingRows());
         if (!rows) return;
         const targets = rows.filter((row) => row.cause === view.cause);
@@ -563,8 +715,7 @@ const viewModel = function (params) {
         if (button.kind === "analysis") {
             openPicker(targets, assignTo(targets), event);
         } else if (button.kind === "display") {
-            if (self.hooks.chooseDisplay)
-                self.hooks.chooseDisplay(targets, event);
+            self.chooseDisplay(targets, event);
         } else if (button.kind === "codes") {
             const body = actionBody(button, ids, codeChoices(self.choices()));
             const result = await perform(
@@ -754,6 +905,11 @@ const viewModel = function (params) {
             const run = await api.run(runId);
             applyRun(run);
             await loadCodes();
+            loadConfigs().catch(() =>
+                setError(
+                    t("mfDisplaysFailed", "The displays could not be loaded."),
+                ),
+            );
             if (self.phase() === "preparing") {
                 poller.start();
             } else if (self.shown()) {
