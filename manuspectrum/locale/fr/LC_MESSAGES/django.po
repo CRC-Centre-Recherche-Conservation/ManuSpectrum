@@ -9135,6 +9135,10 @@ msgstr "Aucun fichier"
 msgid "To complete by an upload"
 msgstr "à compléter par un dépôt"
 
+#: templates/views/components/workflows/measurement-files-workflow/mf-document-step.htm
+msgid "Files, none of them raw"
+msgstr "Des fichiers, aucun brut"
+
 #: templates/javascript.htm
 msgid "From the analysis"
 msgstr "D'après l'analyse"

@@ -342,6 +342,38 @@ describe("statusCard", () => {
         });
     });
 
+    it("counts the csv-only analyses", () => {
+        const csv = {
+            document_status: {
+                analyses: 169,
+                complete: 20,
+                raw_without_csv: 4,
+                without_file: 20,
+                csv_only: 125,
+                by_technique: [
+                    {
+                        label: { en: "XRF" },
+                        analyses: 169,
+                        complete: 20,
+                        raw_without_csv: 4,
+                        without_file: 20,
+                        csv_only: 125,
+                    },
+                ],
+            },
+        };
+        const card = statusCard(csv, { language: "en", hasProject: true });
+        expect(card.csvOnly).toBe(125);
+        expect(card.complete + card.raw + card.none + card.csvOnly).toBe(
+            card.total,
+        );
+        const widths = Object.values(card.widths).map(parseFloat);
+        expect(Math.abs(widths.reduce((a, b) => a + b, 0) - 100)).toBeLessThan(
+            0.011,
+        );
+        expect(card.techniques[0].csvOnly).toBe(125);
+    });
+
     it("has empty shares for a document without analysis", () => {
         const card = statusCard(
             { document_status: { analyses: 0 } },

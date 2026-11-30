@@ -177,6 +177,7 @@ export const statusCard = (answer, { language, hasProject }) => {
     const complete = status.complete || 0;
     const raw = status.raw_without_csv || 0;
     const none = status.without_file || 0;
+    const csvOnly = status.csv_only || 0;
     const others = (status.other_projects || []).map((p) => ({
         id: p.project_id,
         name: p.name,
@@ -201,10 +202,12 @@ export const statusCard = (answer, { language, hasProject }) => {
         complete,
         raw,
         none,
+        csvOnly,
         widths: {
             complete: pct(complete, total),
             raw: pct(raw, total),
             none: pct(none, total),
+            csvOnly: pct(csvOnly, total),
         },
         techniques: (status.by_technique || []).map((row) => ({
             label: labelIn(row.label, language),
@@ -212,6 +215,7 @@ export const statusCard = (answer, { language, hasProject }) => {
             complete: row.complete || 0,
             raw: row.raw_without_csv || 0,
             none: row.without_file || 0,
+            csvOnly: row.csv_only || 0,
         })),
         studiedBy,
         others,

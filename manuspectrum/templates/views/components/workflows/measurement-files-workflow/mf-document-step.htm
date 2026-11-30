@@ -74,10 +74,16 @@
                 <span class="mf-state-n" data-bind="text: none"></span>
                 <span class="mf-state-what">{% trans "No file" %}<small>{% trans "To complete by an upload" %}</small></span>
             </div>
+            <div class="mf-state-row">
+                <span class="mf-dot mf-dot-csv"><i class="fa fa-file-text-o" aria-hidden="true"></i></span>
+                <span class="mf-state-n" data-bind="text: csvOnly"></span>
+                <span class="mf-state-what">{% trans "CSV only" %}<small>{% trans "Files, none of them raw" %}</small></span>
+            </div>
             <div class="mf-bar" aria-hidden="true">
                 <i class="mf-bar-ok" data-bind="style: { width: widths.complete }"></i>
                 <i class="mf-bar-raw" data-bind="style: { width: widths.raw }"></i>
                 <i class="mf-bar-none" data-bind="style: { width: widths.none }"></i>
+                <i class="mf-bar-csv" data-bind="style: { width: widths.csvOnly }"></i>
             </div>
         </div>
 
@@ -90,6 +96,7 @@
                         <th scope="col" class="mf-num">{% trans "Complete" %}</th>
                         <th scope="col" class="mf-num">{% trans "Raw without CSV" %}</th>
                         <th scope="col" class="mf-num">{% trans "No file" %}</th>
+                        <th scope="col" class="mf-num">{% trans "CSV only" %}</th>
                     </tr>
                 </thead>
                 <tbody data-bind="foreach: techniques">
@@ -99,6 +106,7 @@
                         <td class="mf-num" data-bind="text: complete"></td>
                         <td class="mf-num" data-bind="text: raw"></td>
                         <td class="mf-num" data-bind="text: none"></td>
+                        <td class="mf-num" data-bind="text: csvOnly"></td>
                     </tr>
                 </tbody>
             </table>

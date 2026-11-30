@@ -213,6 +213,12 @@ mf-review-step,
     color: #5f6b78;
 }
 
+.mf-dot-csv {
+    background: #e8f1fb;
+    border: 1px solid $mf-accent-line;
+    color: #1b5fa8;
+}
+
 .mf-bar {
     display: flex;
     height: 8px;
@@ -237,6 +243,10 @@ mf-review-step,
 
 .mf-bar-none {
     background: #c3cad2;
+}
+
+.mf-bar-csv {
+    background: $mf-accent-line;
 }
 
 .mf-scroll-x {
