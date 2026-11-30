@@ -427,23 +427,38 @@ class RunFilesView(RunBase):
         alone_zip = len(files) == 1 and files[0].name.lower().endswith(".zip")
         if length > settings.MEASUREMENT_MAX_REQUEST_BYTES and not alone_zip:
             return _error("request_too_large", 413)
+        limit = intake.max_file_bytes()
+        results, staged = [], []
+        try:
+            for number, upload in enumerate(files):
+                relative_dir = paths[number] if paths else ""
+                if upload.name.lower().endswith(".zip"):
+                    if len(files) > 1:
+                        results.append(intake.Rejection(upload.name, "zip_alone"))
+                        continue
+                    try:
+                        results.extend(intake.expand_zip(run, upload, limit=limit))
+                    except intake.ZipRefused as refused:
+                        return _error(f"zip_{refused.reason}", 400)
+                else:
+                    item = intake.stage_upload(
+                        run, upload.name, relative_dir, upload, limit=limit
+                    )
+                    if isinstance(item, MeasurementItem):
+                        staged.append((len(results), item))
+                    results.append(item)
+            for (slot, _), result in zip(
+                staged, intake.insert_staged(run, [i for _, i in staged])
+            ):
+                results[slot] = result
+        except BaseException:
+            intake.discard_staged(run, [i for _, i in staged])
+            raise
         accepted, rejected = [], []
-        for number, upload in enumerate(files):
-            relative_dir = paths[number] if paths else ""
-            if upload.name.lower().endswith(".zip"):
-                if len(files) > 1:
-                    rejected.append(intake.Rejection(upload.name, "zip_alone"))
-                    continue
-                try:
-                    results = intake.expand_zip(run, upload)
-                except intake.ZipRefused as refused:
-                    return _error(f"zip_{refused.reason}", 400)
-            else:
-                results = [intake.accept_upload(run, upload.name, relative_dir, upload)]
-            for result in results:
-                (rejected if isinstance(result, intake.Rejection) else accepted).append(
-                    result
-                )
+        for result in results:
+            (rejected if isinstance(result, intake.Rejection) else accepted).append(
+                result
+            )
         if not accepted and any(r.reason == "run_not_collecting" for r in rejected):
             return _error("run_not_collecting", 409)
         return _json(

@@ -858,6 +858,131 @@ class CollectingTests(IntakeCase):
         self.assertEqual(second, intake.Rejection("b.mca", "run_full"))
 
 
+class UploadPacketTests(IntakeCase):
+    def packet(self, run, count, prefix="p"):
+        files = [
+            SimpleUploadedFile(f"{prefix}{n}.mca", f"{prefix} bytes {n}".encode())
+            for n in range(count)
+        ]
+        with CaptureQueriesContext(connection) as queries:
+            response = self.upload(run, files)
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json(), queries
+
+    def locks(self, queries):
+        return [q for q in queries.captured_queries if "FOR UPDATE" in q["sql"]]
+
+    def test_a_packet_reads_the_size_limit_once(self):
+        run = self.make_run()
+        with mock.patch.object(
+            intake, "max_file_bytes", wraps=intake.max_file_bytes
+        ) as spy:
+            body, _ = self.packet(run, 3)
+        self.assertEqual(len(body["accepted"]), 3)
+        self.assertEqual(spy.call_count, 1)
+
+    def test_a_packet_locks_the_run_once(self):
+        run = self.make_run()
+        _, queries = self.packet(run, 3)
+        self.assertEqual(len(self.locks(queries)), 1)
+
+    def test_the_query_count_of_a_packet_does_not_grow_with_its_files(self):
+        small, large = self.make_run(), self.make_run()
+        _, few = self.packet(small, 3)
+        _, many = self.packet(large, 12)
+        self.assertEqual(len(many), len(few))
+
+    def test_the_same_bytes_twice_in_one_packet_keep_the_first(self):
+        run = self.make_run()
+        body = self.upload(
+            run,
+            [
+                SimpleUploadedFile("first.mca", b"same"),
+                SimpleUploadedFile("second.mca", b"same"),
+            ],
+        ).json()
+        self.assertEqual([i["name"] for i in body["accepted"]], ["first.mca"])
+        self.assertEqual(
+            body["rejected"], [{"name": "second.mca", "reason": "duplicate"}]
+        )
+        self.assertEqual(len(os.listdir(staging.run_dir(run.id))), 1)
+
+    def test_a_refused_file_leaves_no_staged_bytes(self):
+        run = self.make_run()
+        self.upload(run, [SimpleUploadedFile("a.mca", b"same")])
+        kept = MeasurementItem.objects.get(run=run)
+        self.upload(run, [SimpleUploadedFile("again.mca", b"same")])
+        self.assertEqual(
+            [n for n in os.listdir(staging.run_dir(run.id))],
+            [kept.staged_name],
+        )
+
+    def test_run_full_falls_on_the_files_past_the_cap_in_order(self):
+        run = self.make_run()
+        with override_settings(MEASUREMENT_MAX_RUN_FILES=2):
+            body = self.upload(
+                run,
+                [SimpleUploadedFile(f"{n}.mca", f"b{n}".encode()) for n in "abc"],
+            ).json()
+        self.assertEqual([i["name"] for i in body["accepted"]], ["a.mca", "b.mca"])
+        self.assertEqual(body["rejected"], [{"name": "c.mca", "reason": "run_full"}])
+        self.assertEqual(len(os.listdir(staging.run_dir(run.id))), 2)
+
+    def test_a_zip_is_inserted_in_batches_of_the_request_bound(self):
+        run = self.make_run()
+        archive = zip_bytes([(f"m{n}.mca", f"data {n}".encode()) for n in range(5)])
+        with override_settings(MEASUREMENT_MAX_REQUEST_FILES=2):
+            with CaptureQueriesContext(connection) as queries:
+                body = self.upload(
+                    run, [SimpleUploadedFile("pack.zip", archive)]
+                ).json()
+        self.assertEqual(len(body["accepted"]), 5)
+        self.assertEqual(len(self.locks(queries)), 3)
+
+    def test_results_keep_the_order_of_the_packet(self):
+        run = self.make_run()
+        body = self.upload(
+            run,
+            [
+                SimpleUploadedFile("a.mca", b"1"),
+                SimpleUploadedFile("bad.exe", b"2"),
+                SimpleUploadedFile("c.mca", b"3"),
+                SimpleUploadedFile("d.mca", b"1"),
+            ],
+        ).json()
+        self.assertEqual([i["name"] for i in body["accepted"]], ["a.mca", "c.mca"])
+        self.assertEqual(
+            body["rejected"],
+            [
+                {"name": "bad.exe", "reason": "type_not_allowed"},
+                {"name": "d.mca", "reason": "duplicate"},
+            ],
+        )
+
+    def test_a_staging_failure_in_a_packet_leaves_no_bytes_and_no_item(self):
+        run = self.make_run()
+        real = intake.staging.store
+        calls = []
+
+        def flaky(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise OSError("disk")
+            return real(*args, **kwargs)
+
+        with mock.patch.object(intake.staging, "store", side_effect=flaky):
+            with self.assertRaises(OSError):
+                self.upload(
+                    run,
+                    [
+                        SimpleUploadedFile("a.mca", b"1"),
+                        SimpleUploadedFile("b.mca", b"2"),
+                    ],
+                )
+        self.assertFalse(MeasurementItem.objects.filter(run=run).exists())
+        self.assertEqual(os.listdir(staging.run_dir(run.id)), [])
+
+
 class StagingFailureTests(IntakeCase):
     def test_a_file_that_cannot_be_staged_leaves_no_item_and_the_error_surfaces(self):
         run = self.make_run()
@@ -1390,6 +1515,37 @@ class ConcurrentIntakeTests(TransactionTestCase):
             MeasurementItem.objects.filter(run=self.run).aggregate(s=Sum("size"))["s"],
             10,
         )
+
+    def test_parallel_packets_with_the_same_bytes_accept_it_once(self):
+        meeting = threading.Barrier(2)
+
+        def go(number):
+            try:
+                item = intake.stage_upload(
+                    self.run,
+                    f"m{number}.mca",
+                    "",
+                    io.BytesIO(b"same bytes"),
+                    limit=1 << 20,
+                )
+                try:
+                    meeting.wait(timeout=2)
+                except threading.BrokenBarrierError:
+                    pass
+                return intake.insert_staged(self.run, [item])[0]
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(go, range(2)))
+        self.assertEqual(
+            len([r for r in results if isinstance(r, MeasurementItem)]), 1, results
+        )
+        self.assertEqual(
+            [r.reason for r in results if isinstance(r, intake.Rejection)],
+            ["duplicate"],
+        )
+        self.assertEqual(len(os.listdir(staging.run_dir(self.run.id))), 1)
 
 
 class RunFilesListTests(IntakeCase):
