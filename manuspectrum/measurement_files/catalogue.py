@@ -9,6 +9,7 @@ nodegroups and resources the permission framework lets them read.
 
 import hashlib
 import os
+import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -72,6 +73,12 @@ def stored_sha256(file_id):
     return digest.hexdigest()
 
 
+def fold(text):
+    """Case- and accent-insensitive form used by the search boxes."""
+    text = unicodedata.normalize("NFKD", str(text or "")).casefold()
+    return "".join(c for c in text if not unicodedata.combining(c))
+
+
 def _plain(language_map):
     """One display string of a language map: English, then no language, then the first."""
     for key in _PREFERRED:
@@ -132,6 +139,19 @@ def _readable_document(document_id, user):
     if row is None or not user_can_read_resource(user, resource=row):
         raise PermissionDenied
     return row
+
+
+def document_name(document_id, user):
+    """Display name of a Document the *user* reads.
+
+    Raises ``PermissionDenied`` when the Document is missing or unreadable.
+    """
+    document = _readable_document(document_id, user)
+    return _plain(
+        names_of([str(document.pk)], readable_nodegroup_ids(user)).get(
+            str(document.pk), {}
+        )
+    )
 
 
 def _technique(value):
@@ -376,14 +396,15 @@ def _other_projects(document_id, user, project_id):
     ]
 
 
-def editable_documents(user, project_id=None, query=""):
+def editable_documents(user, project_id=None, query="", limit=None):
     """``[{id, name}]`` of the Documents *user* reads that hold an Analysis they may edit.
 
     With *project_id*, the Documents that Project studies and its own
-    Analyses only. *query* keeps names containing it (case and accents
-    ignored only by ``casefold``). At most ``EDITABLE_DOCUMENTS_LIMIT``,
-    ordered by name.
+    Analyses only. *query* keeps names containing it, case and accents
+    ignored (``fold``). At most *limit* rows (``EDITABLE_DOCUMENTS_LIMIT``
+    when None, read at call time), ordered by name.
     """
+    limit = EDITABLE_DOCUMENTS_LIMIT if limit is None else limit
     readable = readable_nodegroup_ids(user)
     observed = defaultdict(set)
     for analysis, target in _links("component_observed", None, readable):
@@ -426,18 +447,18 @@ def editable_documents(user, project_id=None, query=""):
         ).select_related("resource_instance_lifecycle_state")
     }
     names = names_of(analyses_of, readable)
-    needle = (query or "").casefold().strip()
+    needle = fold(query).strip()
     ordered = sorted(
         (
             (_plain(names.get(d, {})), d)
             for d in analyses_of
-            if needle in _plain(names.get(d, {})).casefold()
+            if needle in fold(_plain(names.get(d, {})))
         ),
         key=lambda pair_: (pair_[0].casefold(), pair_[1]),
     )
     result = []
     for name, document in ordered:
-        if len(result) >= EDITABLE_DOCUMENTS_LIMIT:
+        if len(result) >= limit:
             break
         if not user_can_read_resource(user, resource=rows[document]):
             continue

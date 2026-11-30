@@ -1,5 +1,6 @@
 import hashlib
 import uuid
+from unittest import mock
 
 from django.contrib.auth.models import Group, User
 from django.core.cache import cache
@@ -400,7 +401,38 @@ class EditableDocumentsTests(CatalogueCase):
         self.assertEqual(len(listed), 50)
         self.assertEqual(listed[0]["name"], "Doc 00")
 
+    def test_an_explicit_limit_and_the_module_default(self):
+        for index in range(3):
+            document = self.new_resource("document", f"Lim {index}")
+            analysis = self.new_resource("analysis", f"Lim analysis {index}")
+            self.tile(analysis, "component_observed", self.refs(document))
+        self.assertEqual(len(self.names(self.editor, query="lim ", limit=2)), 2)
+        with mock.patch.object(catalogue, "EDITABLE_DOCUMENTS_LIMIT", 1):
+            self.assertEqual(len(self.names(self.editor, query="lim ")), 1)
+
+    def test_the_query_ignores_accents_and_case(self):
+        document = self.new_resource("document", "Évêque")
+        analysis = self.new_resource("analysis", "Evêque analysis")
+        self.tile(analysis, "component_observed", self.refs(document))
+        self.assertEqual(self.names(self.editor, query="EVEQUE"), ["Évêque"])
+
     def test_unreadable_document_is_left_out(self):
         with self.captureOnCommitCallbacks(execute=True):
             assign_perm("no_access_to_resourceinstance", self.editor, self.document)
         self.assertNotIn("Catalogue manuscript", self.names(self.editor))
+
+
+class DocumentNameTests(CatalogueCase):
+    def test_names_a_readable_document(self):
+        self.assertEqual(
+            catalogue.document_name(self.document.pk, self.editor),
+            "Catalogue manuscript",
+        )
+
+    def test_an_unknown_or_unreadable_document_is_refused(self):
+        with self.assertRaises(PermissionDenied):
+            catalogue.document_name(uuid.uuid4(), self.editor)
+
+    def test_fold_drops_accents_and_case(self):
+        self.assertEqual(catalogue.fold("Évêque ǅ"), catalogue.fold("eveque ǆ"))
+        self.assertEqual(catalogue.fold(None), "")

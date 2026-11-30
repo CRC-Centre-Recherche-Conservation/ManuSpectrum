@@ -7,7 +7,6 @@ reason code, never a translated sentence. Request bounds are checked from
 """
 
 import json
-import unicodedata
 import uuid
 
 from django.conf import settings
@@ -23,7 +22,7 @@ from django.views import View
 
 from arches.app.utils.decorators import group_required
 
-from manuspectrum.constants.measurement_files import CAUSES, ITEM_STATES
+from manuspectrum.constants.measurement_files import CAUSES, COMMON_CODES, ITEM_STATES
 from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.measurement_files import catalogue, decisions, intake, matching
 from manuspectrum.measurement_files import prepare, staging, undo, writer
@@ -99,14 +98,15 @@ def _counts(run):
     return counts
 
 
-def _summary(run):
+def _summary(run, report=None):
     """Counts the review, progress and result screens show, from one ``values_list``.
 
     ``decisions`` and ``outcomes`` count the items that reached ``prepared``
     or later; ``review`` splits them as ready, to decide, no analysis and
     aside; ``written`` counts what the run added (raw files, CSV files,
     tiles, Analyses touched, files added next to one of the same format);
-    ``undo`` carries the counts of the undo report.
+    ``undo`` carries the counts of *report*, the undo report the caller
+    already holds (``None`` outside ``undoing`` and ``undone``).
     """
     rows = run.items.values_list(
         "state",
@@ -151,7 +151,6 @@ def _summary(run):
             if cause == "already_provided":
                 written["same_format"] += 1
     written["analyses"] = len(analyses)
-    report = undo.report(run) if run.state in ("undoing", "undone") else None
     return {
         "decisions": decisions_count,
         "outcomes": outcomes,
@@ -256,9 +255,10 @@ class RunView(RunBase):
     """State, counts, ``summary``, the last items and the stop and end markers.
 
     ``recent`` lists the 20 items touched last. ``report`` (the undo report)
-    comes with ``undoing`` and ``undone``. ``?with=status`` adds
-    ``document_status``, which costs about five queries per Analysis, so polls
-    leave it out.
+    comes with ``undoing`` and ``undone``. ``?with=`` takes a comma list:
+    ``status`` adds ``document_status`` (about five queries per Analysis, so
+    polls leave it out), ``limits`` adds the bounds that apply to this run's
+    uploads (``request_*``, ``zip_bytes``, ``file_bytes``, ``run_*``).
     """
 
     def get(self, request, run_id):
@@ -267,41 +267,44 @@ class RunView(RunBase):
             return HttpResponseNotFound()
         intake.resume_if_stalled(run)
         run.refresh_from_db()
+        wanted = set(request.GET.get("with", "").split(","))
         recent = run.items.order_by(F("touched_at").desc(nulls_last=True), "-id")[
             :RECENT_ITEMS
         ]
-        status = None
-        if request.GET.get("with") == "status":
+        report = undo.report(run) if run.state in ("undoing", "undone") else None
+        payload = {
+            "state": run.state,
+            "stop_requested": run.stop_requested,
+            "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+            "counts": _counts(run),
+            "summary": _summary(run, report),
+            "recent": [_item(i) for i in recent],
+        }
+        if report is not None:
+            payload["report"] = report
+        if "status" in wanted:
             try:
-                status = catalogue.document_status(
+                payload["document_status"] = catalogue.document_status(
                     run.document_id, request.user, run.project_id
                 )
             except PermissionDenied:
-                pass
-        return _json(
-            {
-                "state": run.state,
-                "stop_requested": run.stop_requested,
-                "finished_at": run.finished_at.isoformat() if run.finished_at else None,
-                "counts": _counts(run),
-                "summary": _summary(run),
-                "recent": [_item(i) for i in recent],
-                **(
-                    {"report": undo.report(run)}
-                    if run.state in ("undoing", "undone")
-                    else {}
-                ),
-                **(
-                    {"document_status": status}
-                    if request.GET.get("with") == "status"
-                    else {}
-                ),
+                payload["document_status"] = None
+        if "limits" in wanted:
+            payload["limits"] = {
+                "request_files": settings.MEASUREMENT_MAX_REQUEST_FILES,
+                "request_bytes": settings.MEASUREMENT_MAX_REQUEST_BYTES,
+                "zip_bytes": settings.MEASUREMENT_MAX_ZIP_BYTES,
+                "file_bytes": intake.max_file_bytes(),
+                "run_files": settings.MEASUREMENT_MAX_RUN_FILES,
+                "run_bytes": settings.MEASUREMENT_MAX_RUN_BYTES,
             }
-        )
+        return _json(payload)
 
 
 class RunFilesView(RunBase):
-    """``POST``: add uploaded files (multipart ``files``, ``paths``) to a collecting run.
+    """``GET``: the run's uploaded items, any state, by name.
+
+    ``POST``: add uploaded files (multipart ``files``, ``paths``) to a collecting run.
 
     The declared ``Content-Length`` is compared with
     ``MEASUREMENT_MAX_REQUEST_BYTES`` before the body is parsed. A client
@@ -309,6 +312,13 @@ class RunFilesView(RunBase):
     to ``MEASUREMENT_MAX_ZIP_BYTES``; once parsed, anything but exactly one ZIP
     part is held to the lower bound again (413 ``request_too_large``).
     """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        items = run.items.filter(origin="upload").order_by("source_name", "id")
+        return _json({"items": [_item(i) for i in items]})
 
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -416,6 +426,38 @@ class RunStoredView(RunBase):
                 "rejected": _rejections(rejected),
             }
         )
+
+
+class RunRemoveView(RunBase):
+    """``POST {item_ids?, file_ids?}``: take files out of a collecting run.
+
+    ``item_ids`` name items, ``file_ids`` stored files by their source file;
+    unknown ids count as 0. 400 ``bad_request`` without either list or with a
+    malformed uuid, 409 ``run_not_collecting`` once the run moved on.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = _body(request)
+        if data is None:
+            return _error("bad_request", 400)
+        lists = {}
+        for key in ("item_ids", "file_ids"):
+            if key not in data:
+                continue
+            values = data[key]
+            if not isinstance(values, list) or not all(_uuid(v) for v in values):
+                return _error("bad_request", 400)
+            lists[key] = [_uuid(v) for v in values]
+        if not lists:
+            return _error("bad_request", 400)
+        try:
+            removed = intake.remove_items(run, **lists)
+        except intake.NotCollecting:
+            return _error("run_not_collecting", 409)
+        return _json({"removed": removed})
 
 
 class RunPrepareView(RunBase):
@@ -580,12 +622,6 @@ class RunBatchUndoView(RunBase):
         return _json({"state": "undoing", "retried": retried}, 202)
 
 
-def _fold(text):
-    """Case- and accent-insensitive form used by the search boxes."""
-    text = unicodedata.normalize("NFKD", str(text or "")).casefold()
-    return "".join(c for c in text if not unicodedata.combining(c))
-
-
 def _last_action(run):
     last = run.decisions.first()
     if last is None:
@@ -699,7 +735,7 @@ class RunItemsView(RunBase):
         if cause:
             rows = rows.filter(cause=cause)
         rows = list(rows.order_by("relative_dir", "source_name", "id"))
-        needle = _fold(request.GET.get("q", "")).strip()
+        needle = catalogue.fold(request.GET.get("q", "")).strip()
         if needle:
             rows = [i for i in rows if needle in self._haystack(i, cards)]
         with translation.override(run.language):
@@ -712,7 +748,9 @@ class RunItemsView(RunBase):
                 "state": row["decision"],
             }.get(group, "")
         if group:
-            data.sort(key=lambda r: (_fold(r["group"]), r["relative_dir"], r["name"]))
+            data.sort(
+                key=lambda r: (catalogue.fold(r["group"]), r["relative_dir"], r["name"])
+            )
         total = len(data)
         start = (page - 1) * ITEMS_PER_PAGE
         return _json(
@@ -734,7 +772,7 @@ class RunItemsView(RunBase):
         parts += [t["piece"] for t in item.tokens]
         if card:
             parts += [card.name, *card.folio_sources, *card.technique_label.values()]
-        return _fold(" ".join(parts))
+        return catalogue.fold(" ".join(parts))
 
 
 class RunCausesView(RunBase):
@@ -805,7 +843,7 @@ class RunAnalysesView(RunBase):
         ):
             key = str(chosen or target or "")
             receives[key] = receives.get(key, 0) + 1
-        needle = _fold(request.GET.get("q", "")).strip()
+        needle = catalogue.fold(request.GET.get("q", "")).strip()
         technique = request.GET.get("technique", "")
         folio = request.GET.get("folio", "").strip().lower()
         if folio and not folio.startswith("f"):
@@ -815,7 +853,7 @@ class RunAnalysesView(RunBase):
             for card in cards:
                 if not card.editable:
                     continue
-                if needle and needle not in _fold(
+                if needle and needle not in catalogue.fold(
                     " ".join(
                         [card.name, *card.folio_sources, *card.technique_label.values()]
                     )
@@ -948,9 +986,10 @@ class RunPreviewView(RunBase):
 class DocumentsView(RunBase):
     """``GET ?project=&q=``: the Documents the editor can add measurement files to (step 1 picker).
 
-    ``[{id, name}]`` of the Documents with an Analysis they may edit, at most
-    50, by name; ``project`` narrows to a Project's Documents and Analyses, ``q``
-    keeps names containing it.
+    ``{documents: [{id, name}], more}``: the Documents with an Analysis they
+    may edit, at most ``catalogue.EDITABLE_DOCUMENTS_LIMIT``, by name, and
+    whether others matched; ``project`` narrows to a Project's Documents and
+    Analyses, ``q`` keeps names containing it (case and accents ignored).
     """
 
     def get(self, request):
@@ -958,20 +997,18 @@ class DocumentsView(RunBase):
         project_id = _uuid(project_raw) if project_raw else None
         if project_raw and project_id is None:
             return _error("bad_request", 400)
-        return _json(
-            {
-                "documents": catalogue.editable_documents(
-                    request.user, project_id, request.GET.get("q", "")
-                )
-            }
+        limit = catalogue.EDITABLE_DOCUMENTS_LIMIT
+        found = catalogue.editable_documents(
+            request.user, project_id, request.GET.get("q", ""), limit + 1
         )
+        return _json({"documents": found[:limit], "more": len(found) > limit})
 
 
 class DocumentStatusView(RunBase):
     """``GET <document>/status?project=``: the status card of step 1, before any run exists.
 
-    Same payload as ``?with=status`` of a run (``catalogue.document_status``);
-    404 when the Document is missing or the editor cannot read it.
+    ``document_status`` is the payload of ``?with=status`` of a run
+    (``catalogue.document_status``) and ``document`` is ``{id, name}``; 404 when the Document is missing or the editor cannot read it.
     """
 
     def get(self, request, document_id):
@@ -981,9 +1018,15 @@ class DocumentStatusView(RunBase):
             return _error("bad_request", 400)
         try:
             status = catalogue.document_status(document_id, request.user, project_id)
+            name = catalogue.document_name(document_id, request.user)
         except PermissionDenied:
             return HttpResponseNotFound()
-        return _json({"document_status": status})
+        return _json(
+            {
+                "document_status": status,
+                "document": {"id": str(document_id), "name": name},
+            }
+        )
 
 
 class CodesView(RunBase):
@@ -1012,6 +1055,10 @@ class CodesView(RunBase):
                     for r in rows
                 ],
                 "families": sorted(decisions.FAMILIES | {matching.IGNORE}),
+                "common": [
+                    {"code": code, "family": family}
+                    for code, family in sorted(COMMON_CODES.items())
+                ],
             }
         )
 

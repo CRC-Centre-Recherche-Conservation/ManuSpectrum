@@ -570,6 +570,16 @@ class ActionValidationTests(ReviewCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(MeasurementNameCode.objects.get(code="k1").family, "xrf")
 
+    def test_the_common_codes_are_listed_next_to_the_users_own(self):
+        body = self.client.get(reverse("api-measurement-codes")).json()
+        self.assertIn({"code": "FORS", "family": "fors"}, body["common"])
+        self.assertIn({"code": "X", "family": "xrf"}, body["common"])
+        self.assertEqual(
+            [c["code"] for c in body["common"]],
+            sorted(c["code"] for c in body["common"]),
+        )
+        self.assertEqual(body["codes"], [])
+
     def test_deleting_a_code_needs_its_name(self):
         response = self.client.delete(reverse("api-measurement-codes"))
         self.error(response, 400, "bad_request")
