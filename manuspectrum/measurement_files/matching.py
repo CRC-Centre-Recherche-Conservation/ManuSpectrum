@@ -58,9 +58,31 @@ _HYPHEN_CODES = re.compile(
 _SEQUENCE = re.compile(r"\s*\d{4}-\d{4}(?=[-_.\s]|$)")
 
 
-def family_of(preset):
-    """Matching family of an ``XY_PRESETS`` key (``ftir_reflection`` is ``ftir``)."""
-    return _FAMILY_ALIASES.get(preset, preset) if preset else None
+# Axis-title fragments of a configuration without ``presetKey``, in order.
+_AXIS_FAMILIES = (
+    (re.compile(r"kev|channel"), "xrf"),
+    (re.compile(r"raman"), "raman"),
+    (re.compile(r"cm-1|cm\u207b\u00b9|wavenumber"), "ftir"),
+    (re.compile(r"m/z"), "mass_spec"),
+    (re.compile(r"2\u03b8|2theta"), "xrd"),
+    (re.compile(r"\bnm\b|wavelength"), "fors"),
+)
+
+
+def family_of(preset, x_axis_label=None):
+    """Matching family of an ``XY_PRESETS`` key (``ftir_reflection`` is ``ftir``).
+
+    Without a key, ``x_axis_label`` (the x-axis title of a configuration that
+    is not a seeded preset) is read for its unit, case-insensitively; an
+    unrecognised title gives ``None``.
+    """
+    if preset:
+        return _FAMILY_ALIASES.get(preset, preset)
+    label = (x_axis_label or "").casefold()
+    for pattern, family in _AXIS_FAMILIES:
+        if pattern.search(label):
+            return family
+    return None
 
 
 @dataclass(frozen=True)

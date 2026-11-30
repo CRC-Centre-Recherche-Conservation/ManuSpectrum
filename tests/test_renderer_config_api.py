@@ -88,10 +88,42 @@ class RendererViewTests(EnglishResponseTestCase):
             body_of(response),
             {
                 "configs": [
-                    {"configid": SEEDED_CONFIG, "name": "FORS", "protected": True},
-                    {"configid": CURATOR_CONFIG, "name": "My own", "protected": False},
+                    {
+                        "configid": SEEDED_CONFIG,
+                        "name": "FORS",
+                        "protected": True,
+                        "family": None,
+                    },
+                    {
+                        "configid": CURATOR_CONFIG,
+                        "name": "My own",
+                        "protected": False,
+                        "family": None,
+                    },
                 ]
             },
+        )
+
+    def test_each_configuration_carries_its_family(self):
+        queryset = self.model.objects.filter.return_value
+        queryset.__bool__.return_value = True
+        queryset.values.return_value = [
+            {"configid": SEEDED_CONFIG, "config": {"presetKey": "xrf_channel"}},
+            {
+                "configid": CURATOR_CONFIG,
+                "config": {"display": {"xAxisLabel": "Raman shift (cm\u207b\u00b9)"}},
+            },
+            {"configid": "c", "config": {"display": {"xAxisLabel": "Time (s)"}}},
+            {"configid": "d", "config": {"display": None}},
+            {"configid": "e", "config": {"display": {"xAxisLabel": 3}}},
+            {"configid": "f", "config": None},
+        ]
+
+        response = RendererView().get(self.request, renderer_id=RENDERER_ID)
+
+        self.assertEqual(
+            [c["family"] for c in body_of(response)["configs"]],
+            ["xrf", "raman", None, None, None, None],
         )
 
     def test_it_asks_only_for_the_renderer_it_was_given(self):
