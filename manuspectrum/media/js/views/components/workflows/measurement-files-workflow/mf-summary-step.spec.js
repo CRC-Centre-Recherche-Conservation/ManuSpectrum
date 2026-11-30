@@ -31,6 +31,8 @@ vi.mock(
 );
 
 import ko from "knockout";
+import { createApi } from "utils/measurement-files/api";
+import { runStores } from "utils/measurement-files/run-store";
 import "views/components/workflows/measurement-files-workflow/mf-summary-step";
 
 const RUN = {
@@ -84,7 +86,7 @@ const answer = (url) => {
 const settle = async () => {
     for (let i = 0; i < 30; i += 1) await new Promise((r) => setTimeout(r, 0));
 };
-const mount = async () => {
+const mount = async (runStore = null) => {
     window.fetch = vi.fn(async (url) => ({
         ok: true,
         status: 200,
@@ -94,12 +96,13 @@ const mount = async () => {
     const goToStep = vi.fn();
     const el = document.createElement("div");
     el.innerHTML =
-        '<mf-summary-step params="form: form, goToStep: goToStep, documentStep: documentStep"></mf-summary-step>';
+        '<mf-summary-step params="form: form, goToStep: goToStep, documentStep: documentStep, runStore: runStore"></mf-summary-step>';
     document.body.appendChild(el);
     ko.applyBindings(
         {
             form,
             goToStep,
+            runStore,
             documentStep: { document_id: "d1", document_name: "Codex 1" },
         },
         el,
@@ -182,5 +185,21 @@ describe("summary step", () => {
         const again = await mount();
         el = again.el;
         expect(el.textContent).toContain("This batch has been deleted.");
+    });
+});
+
+describe("summary step shares the run store", () => {
+    it("a second visit asks nothing the store holds", async () => {
+        document.body.innerHTML = "";
+        run = RUN;
+        const runStore = runStores(
+            createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
+        );
+        const first = await mount(runStore);
+        const count = window.fetch.mock.calls.length;
+        expect(count).toBeGreaterThan(0);
+        document.body.removeChild(first.el);
+        await mount(runStore);
+        expect(window.fetch.mock.calls).toHaveLength(0);
     });
 });

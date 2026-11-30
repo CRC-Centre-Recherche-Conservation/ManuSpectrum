@@ -23,7 +23,6 @@ import {
     hintText,
     itemsQuery,
     lastActionText,
-    pendingIds,
     phaseNote,
     pickerChips,
     pickerParams,
@@ -79,7 +78,7 @@ describe("reviewValue and savedMark", () => {
     });
 });
 
-describe("itemsQuery and pendingIds", () => {
+describe("itemsQuery", () => {
     it("joins the chip, the cause, the search and the grouping", () => {
         expect(
             itemsQuery({
@@ -95,16 +94,6 @@ describe("itemsQuery and pendingIds", () => {
             group: "folio",
         });
         expect(itemsQuery({})).toEqual({ cause: "", q: "", group: "" });
-    });
-
-    it("lists the pending rows, of one cause when asked", () => {
-        const rows = [
-            { id: "a", decision: "pending", cause: "near_name" },
-            { id: "b", decision: "ready", cause: "near_name" },
-            { id: "c", decision: "pending", cause: "no_analysis" },
-        ];
-        expect(pendingIds(rows)).toEqual(["a", "c"]);
-        expect(pendingIds(rows, "no_analysis")).toEqual(["c"]);
     });
 });
 

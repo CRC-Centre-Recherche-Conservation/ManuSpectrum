@@ -35,6 +35,7 @@ import {
     phase as phaseOf,
     stepComplete,
 } from "utils/measurement-files/run-state";
+import { KEYS, storeFor } from "utils/measurement-files/run-store";
 import { heldOn, persistValue } from "utils/measurement-files/step-state";
 import {
     entriesFromDrop,
@@ -50,9 +51,10 @@ const viewModel = function (params) {
     const self = this;
     const form = params.form;
     const runId = ko.unwrap(form?.workflowId);
-    const api = createApi({
-        transactionReverseUrl: arches.urls.transaction_reverse,
-    });
+    const store = storeFor(params, runId, () =>
+        createApi({ transactionReverseUrl: arches.urls.transaction_reverse }),
+    );
+    const api = store.api;
     const guard = createUnloadGuard(window);
     let limits = null;
     let finishing = false;
@@ -221,11 +223,22 @@ const viewModel = function (params) {
     };
 
     const loadUploads = async () => {
-        self.uploads((await api.listFiles(runId)).items || []);
+        const items = await store.memo(
+            KEYS.uploads,
+            async () => (await api.listFiles(runId)).items || [],
+        );
+        self.uploads(items);
+    };
+
+    const refreshUploads = () => {
+        store.drop(KEYS.uploads);
+        return loadUploads();
     };
 
     const loadStored = async () => {
-        const groups = storedGroups(await api.stored(runId));
+        const groups = storedGroups(
+            await store.memo(KEYS.stored, () => api.stored(runId)),
+        );
         self.groups(groups);
         self.sources(sourcesFor(self.sources(), groups.length > 0));
     };
@@ -240,7 +253,9 @@ const viewModel = function (params) {
         if (finishing || disposed) return;
         finishing = true;
         try {
-            const rows = await api.allItems(runId);
+            const rows = await store.memo(KEYS.allItems, () =>
+                api.allItems(runId),
+            );
             self.recognised(recognisedTable(rows));
             self.lab(labView(labRows(rows)));
             await Promise.all([loadUploads(), loadStored()]);
@@ -253,7 +268,7 @@ const viewModel = function (params) {
     };
 
     const poller = createPoller({
-        tick: () => api.run(runId),
+        tick: () => store.run({ fresh: true }),
         onUpdate: (run) => {
             pollError(null);
             self.prepared(prepareProgress(run.counts, run.recent));
@@ -306,12 +321,12 @@ const viewModel = function (params) {
                         names: result.unsent,
                     });
                     if (result.stopped === "run_not_collecting") {
-                        setPhase(phaseOf(await api.run(runId)));
+                        setPhase(phaseOf(await store.run({ fresh: true })));
                     }
                 }
             }
             self.refusals(refused);
-            await loadUploads();
+            await refreshUploads();
         } catch (error) {
             fail(error);
         } finally {
@@ -359,10 +374,11 @@ const viewModel = function (params) {
         self.busy(true);
         try {
             await api.removeItems(runId, { itemIds: [item.id] });
-            await loadUploads();
+            await refreshUploads();
         } catch (error) {
             fail(error);
-            if (error && error.reason === "run_not_collecting") await reload();
+            if (error && error.reason === "run_not_collecting")
+                await reload({ fresh: true });
         } finally {
             self.busy(false);
         }
@@ -384,6 +400,7 @@ const viewModel = function (params) {
             fail(error);
         }
         try {
+            store.drop(KEYS.stored);
             await loadStored();
         } catch (error) {
             fail(error);
@@ -399,20 +416,28 @@ const viewModel = function (params) {
         self.busy(true);
         try {
             await api.prepare(runId);
+            store.forgetRun();
             self.prepared(null);
             setPhase("preparing");
             poller.start();
         } catch (error) {
             fail(error);
-            if (error && error.reason === "run_not_collecting") await reload();
+            if (error && error.reason === "run_not_collecting")
+                await reload({ fresh: true });
         } finally {
             self.busy(false);
         }
     };
 
-    const reload = async () => {
-        const run = await api.run(runId, { with: ["limits"] });
-        if (run.limits) limits = run.limits;
+    const reload = async ({ fresh = false } = {}) => {
+        const known = await store.memo(KEYS.limits, async () => {
+            const answer = await api.run(runId, { with: ["limits"] });
+            store.seed(answer);
+            return answer.limits;
+        });
+        if (known) limits = known;
+        else store.drop(KEYS.limits);
+        const run = await store.run({ fresh });
         setPhase(phaseOf(run));
         if (self.phase() === "preparing") {
             self.prepared(prepareProgress(run.counts, run.recent));

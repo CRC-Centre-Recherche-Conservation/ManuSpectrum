@@ -98,6 +98,7 @@ import {
     heldOn,
     persistValue,
 } from "utils/measurement-files/step-state";
+import { KEYS, storeFor } from "utils/measurement-files/run-store";
 import { getRendererConfig, invalidate } from "utils/renderer-cache";
 import { XY_RENDERER_ID } from "views/components/plugins/importer-configuration";
 import "views/components/workflows/measurement-files-workflow/mf-analysis-picker";
@@ -124,13 +125,13 @@ const viewModel = function (params) {
     const self = this;
     const form = params.form;
     const runId = ko.unwrap(form?.workflowId);
-    const api = createApi({
-        transactionReverseUrl: arches.urls.transaction_reverse,
-    });
+    const store = storeFor(params, runId, () =>
+        createApi({ transactionReverseUrl: arches.urls.transaction_reverse }),
+    );
+    const api = store.api;
     const nextAll = createLatest();
     const nextTable = createLatest();
     let disposed = false;
-    let pendingCache = null;
     let analysesStale = false;
     const previewCache = new Map();
     let toastTimer = null;
@@ -421,16 +422,17 @@ const viewModel = function (params) {
 
     const loadTable = async () => {
         const mine = nextTable();
-        const answer = await api.reviewItems(
-            runId,
-            itemsQuery({
-                chip: self.chip(),
-                cause: self.cause(),
-                q: self.query(),
-                group: self.group(),
-            }),
+        const query = itemsQuery({
+            chip: self.chip(),
+            cause: self.cause(),
+            q: self.query(),
+            group: self.group(),
+        });
+        const answer = await store.memo(KEYS.table(JSON.stringify(query)), () =>
+            api.reviewItems(runId, query),
         );
         if (!mine() || disposed) return;
+        store.put(KEYS.last, answer.last_action ?? null);
         const rows = answer.items.filter(chipKeep(self.chip()));
         self.tableRows(rows);
         self.last(answer.last_action);
@@ -446,20 +448,14 @@ const viewModel = function (params) {
         });
     };
 
-    const pendingRows = () => {
-        if (!pendingCache) {
-            pendingCache = api
-                .allItems(runId, { decision: "pending" })
-                .catch((error) => {
-                    pendingCache = null;
-                    throw error;
-                });
-        }
-        return pendingCache;
-    };
+    const pendingRows = () =>
+        store.memo(KEYS.pending, () =>
+            api.allItems(runId, { decision: "pending" }),
+        );
 
-    const loadCodes = async () => {
-        self.codes(codesView(await api.codes()));
+    const loadCodes = async ({ refresh = false } = {}) => {
+        if (refresh) store.drop(KEYS.codes);
+        self.codes(codesView(await store.memo(KEYS.codes, () => api.codes())));
     };
 
     const showCauses = (causes) => {
@@ -473,15 +469,15 @@ const viewModel = function (params) {
         }
     };
 
-    const loadAll = async () => {
+    const loadAll = async ({ fresh = false } = {}) => {
         const mine = nextAll();
-        pendingCache = null;
+        if (fresh) store.drop("review:");
         analysesStale = false;
         previewCache.clear();
         const [run, causes, analyses] = await Promise.all([
-            api.run(runId),
-            api.causes(runId),
-            api.analyses(runId),
+            store.run(),
+            store.memo(KEYS.causes, () => api.causes(runId)),
+            store.memo(KEYS.analyses, () => api.analyses(runId)),
             loadTable(),
         ]);
         if (!mine() || disposed) return;
@@ -496,13 +492,18 @@ const viewModel = function (params) {
 
     const loadAnalyses = async () => {
         analysesStale = false;
-        const analyses = await api.analyses(runId);
+        const analyses = await store.memo(KEYS.analyses, () =>
+            api.analyses(runId),
+        );
         if (!disposed) self.analyses(analyses);
     };
 
     const applyDecision = async (answer) => {
         const mine = nextAll();
-        pendingCache = null;
+        store.drop("review:");
+        store.forgetRun();
+        store.put(KEYS.last, answer.last_action ?? null);
+        store.put(KEYS.causes, answer.causes || []);
         previewCache.clear();
         self.last(answer.last_action);
         self.readyToWrite(Boolean(answer.ready_to_write));
@@ -523,7 +524,7 @@ const viewModel = function (params) {
 
     const reload = async () => {
         try {
-            await loadAll();
+            await loadAll({ fresh: true });
         } catch (error) {
             fail(error);
         }
@@ -543,7 +544,7 @@ const viewModel = function (params) {
             return errorText(error);
         }
         try {
-            applyRun(await api.run(runId));
+            applyRun(await store.run({ fresh: true }));
         } catch {
             /* the refusal below is shown whatever the re-read says */
         }
@@ -581,7 +582,7 @@ const viewModel = function (params) {
                   : await api.decide(runId, action, ids, actionParams);
             showToast(actionToast(action, answer), true);
             await applyDecision(answer);
-            if (action === "validate_codes") await loadCodes();
+            if (action === "validate_codes") await loadCodes({ refresh: true });
             return { ok: true };
         } catch (error) {
             return { ok: false, text: await failure(error) };
@@ -752,7 +753,9 @@ const viewModel = function (params) {
         const opener = event && event.currentTarget;
         let row = self.tableRows().find((item) => item.id === file.id);
         if (!row) {
-            const rows = await withBusy(() => api.allItems(runId));
+            const rows = await withBusy(() =>
+                store.memo(KEYS.allItems, () => api.allItems(runId)),
+            );
             row = rows && rows.find((item) => item.id === file.id);
         }
         if (!row || self.view(row).locked) return;
@@ -852,6 +855,7 @@ const viewModel = function (params) {
     };
     this.dictionaryParams = {
         api,
+        store,
         opener: null,
         readOnly: self.closed,
         onClose: () => self.dictionary(false),
@@ -870,10 +874,12 @@ const viewModel = function (params) {
             let last;
             try {
                 [run, last] = await Promise.all([
-                    api.run(runId),
-                    api
-                        .items(runId, { page: 1 })
-                        .then((answer) => answer.last_action ?? null),
+                    store.run({ fresh: true }),
+                    store.memo(KEYS.last, () =>
+                        api
+                            .items(runId, { page: 1 })
+                            .then((answer) => answer.last_action ?? null),
+                    ),
                 ]);
             } catch (error) {
                 const text = errorText(error);
@@ -929,7 +935,8 @@ const viewModel = function (params) {
                         null,
                 });
                 self.last(outcome.last);
-                await loadAll();
+                store.forgetRun();
+                await loadAll({ fresh: true });
                 if (outcome.leaves) {
                     self.notice(
                         t(
@@ -951,7 +958,7 @@ const viewModel = function (params) {
     }
 
     const poller = createPoller({
-        tick: () => api.run(runId),
+        tick: () => store.run({ fresh: true }),
         onUpdate: (run) => {
             pollError(null);
             applyRun(run);
@@ -977,7 +984,7 @@ const viewModel = function (params) {
             return;
         }
         try {
-            const run = await api.run(runId);
+            const run = await store.run();
             applyRun(run);
             loadCodes().catch((error) => setError(errorText(error)));
             loadConfigs().catch(() =>

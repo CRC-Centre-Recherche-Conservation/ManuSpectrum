@@ -85,6 +85,8 @@ vi.mock("bindings/plotly", async () => {
 });
 
 import ko from "knockout";
+import { createApi } from "utils/measurement-files/api";
+import { runStores } from "utils/measurement-files/run-store";
 import "views/components/workflows/measurement-files-workflow/mf-review-step";
 
 ko.components.register("importer-configuration", {
@@ -308,6 +310,7 @@ const answer = (url, init) => {
             ready_to_write: false,
             last_action: last,
         };
+    if (method === "DELETE" && /\/codes\?/.test(url)) return {};
     if (/\/codes$/.test(url))
         return {
             codes: [
@@ -338,7 +341,7 @@ const settle = async () => {
     for (let i = 0; i < 40; i += 1) await tick();
 };
 
-const mount = async ({ rebuildable = false } = {}) => {
+const mount = async ({ rebuildable = false, runStore = null } = {}) => {
     journal = 0;
     calls = [];
     bodies = [];
@@ -368,10 +371,10 @@ const mount = async ({ rebuildable = false } = {}) => {
     const show = ko.observable(true);
     // Arches' `workflow-step.htm` removes the component while the step saves.
     el.innerHTML = rebuildable
-        ? '<!-- ko if: show --><mf-review-step params="form: form"></mf-review-step><!-- /ko -->'
-        : '<mf-review-step params="form: form"></mf-review-step>';
+        ? '<!-- ko if: show --><mf-review-step params="form: form, runStore: runStore"></mf-review-step><!-- /ko -->'
+        : '<mf-review-step params="form: form, runStore: runStore"></mf-review-step>';
     document.body.appendChild(el);
-    ko.applyBindings({ form, show }, el);
+    ko.applyBindings({ form, show, runStore }, el);
     await settle();
     return { el, form, show };
 };
@@ -995,5 +998,101 @@ describe("review step: displays, preview and the per-analysis view", () => {
         el.querySelector("button.mf-fchip").click();
         await settle();
         expect(el.querySelector(".mf-modal")).not.toBeNull();
+    });
+});
+
+describe("review step shares the run store", () => {
+    beforeEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    const sharedStore = () =>
+        runStores(createApi({ transactionReverseUrl: (id) => "/tx/" + id }));
+
+    it("entering the step reads the run, the codes, the causes, the analyses, the table and the pending items once each", async () => {
+        await mount();
+        const base = "/api/measurement-files";
+        expect([...calls].sort()).toEqual(
+            [
+                `GET ${base}/runs/r1`,
+                `GET ${base}/codes`,
+                `GET ${base}/runs/r1/causes`,
+                `GET ${base}/runs/r1/analyses`,
+                `GET ${base}/runs/r1/items?page=1`,
+                `GET ${base}/runs/r1/items?decision=pending&page=1`,
+            ].sort(),
+        );
+    });
+
+    it("save reads no items page", async () => {
+        const { form } = await mount();
+        calls.length = 0;
+        await form.save();
+        expect(calls.filter((c) => /\/items\?/.test(c))).toEqual([]);
+        expect(calls).toEqual(["GET /api/measurement-files/runs/r1"]);
+        expect(form.savedData()).toMatchObject({ last_id: null });
+    });
+
+    it("save after a decision keeps the last action the decision answered", async () => {
+        const { el, form } = await mount();
+        await ko.dataFor(el.querySelector(".mf-review")).setAsideAll();
+        await settle();
+        calls.length = 0;
+        await form.save();
+        expect(calls.filter((c) => /\/items\?/.test(c))).toEqual([]);
+        expect(form.savedData()).toMatchObject({ journal: 1 });
+    });
+
+    it("a remount after a save asks nothing the store holds", async () => {
+        const runStore = sharedStore();
+        const mounted = await mount({ rebuildable: true, runStore });
+        calls.length = 0;
+        mounted.show(false);
+        const saving = mounted.form.save();
+        mounted.show(true);
+        await saving;
+        await settle();
+        expect(calls).toEqual(["GET /api/measurement-files/runs/r1"]);
+    });
+
+    it("a second visit to the step asks nothing the store holds", async () => {
+        const runStore = sharedStore();
+        const first = await mount({ runStore });
+        ko.removeNode(first.el);
+        const seen = window.fetch;
+        calls.length = 0;
+        document.body.innerHTML = "";
+        const el = document.createElement("div");
+        el.innerHTML =
+            '<mf-review-step params="form: form, runStore: runStore"></mf-review-step>';
+        document.body.appendChild(el);
+        ko.applyBindings({ form: first.form, runStore }, el);
+        await settle();
+        expect(window.fetch).toBe(seen);
+        expect(calls).toEqual([]);
+    });
+
+    it("codes are asked once per run and again after a dictionary change", async () => {
+        const runStore = sharedStore();
+        const first = await mount({ runStore });
+        const codeCalls = () => calls.filter((c) => /\/codes$/.test(c));
+        expect(codeCalls()).toHaveLength(1);
+        ko.removeNode(first.el);
+        const el = document.createElement("div");
+        el.innerHTML =
+            '<mf-review-step params="form: form, runStore: runStore"></mf-review-step>';
+        document.body.appendChild(el);
+        ko.applyBindings({ form: first.form, runStore }, el);
+        await settle();
+        expect(codeCalls()).toHaveLength(1);
+        el.querySelector(".mf-dict-link").click();
+        await settle();
+        expect(codeCalls()).toHaveLength(1);
+        [...el.querySelectorAll(".mf-modal .mf-linkbtn")]
+            .find((b) => b.textContent.trim() === "Delete")
+            .click();
+        await settle();
+        expect(calls.some((c) => c.startsWith("DELETE "))).toBe(true);
+        expect(codeCalls()).toHaveLength(2);
     });
 });

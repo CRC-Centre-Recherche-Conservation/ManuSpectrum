@@ -40,15 +40,6 @@ export const itemsQuery = ({
     group,
 });
 
-/** Ids of the rows still to decide, of one cause when `cause` is given. */
-export const pendingIds = (rows, cause = "") =>
-    rows
-        .filter(
-            (row) =>
-                row.decision === "pending" && (!cause || row.cause === cause),
-        )
-        .map((row) => row.id);
-
 /** « N / M files ready »; the plural agrees with the total. */
 export const readyText = (bar) =>
     plural(

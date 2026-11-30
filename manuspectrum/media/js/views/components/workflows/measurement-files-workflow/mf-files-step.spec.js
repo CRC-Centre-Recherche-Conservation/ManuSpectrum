@@ -27,6 +27,8 @@ vi.mock(
 );
 
 import ko from "knockout";
+import { createApi } from "utils/measurement-files/api";
+import { runStores } from "utils/measurement-files/run-store";
 import "views/components/workflows/measurement-files-workflow/mf-files-step";
 
 const LIMITS = {
@@ -58,7 +60,7 @@ const settle = async () => {
     for (let i = 0; i < 30; i += 1) await new Promise((r) => setTimeout(r, 0));
 };
 
-const mount = async () => {
+const mount = async (runStore = null) => {
     calls = [];
     window.fetch = vi.fn(async (url, init) => ({
         ok: true,
@@ -77,9 +79,10 @@ const mount = async () => {
         form.setToWorkflowHistory("value", value),
     );
     const el = document.createElement("div");
-    el.innerHTML = '<mf-files-step params="form: form"></mf-files-step>';
+    el.innerHTML =
+        '<mf-files-step params="form: form, runStore: runStore"></mf-files-step>';
     document.body.appendChild(el);
-    ko.applyBindings({ form }, el);
+    ko.applyBindings({ form, runStore }, el);
     await settle();
     return { el, form, vm: ko.dataFor(el.querySelector(".mf-step")) };
 };
@@ -110,6 +113,35 @@ describe("files step", () => {
     });
     afterEach(() => {
         if (el) ko.removeNode(el);
+    });
+
+    it("a remount asks nothing the store holds", async () => {
+        const runStore = runStores(
+            createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
+        );
+        const first = await mount(runStore);
+        expect(calls.length).toBeGreaterThan(0);
+        ko.removeNode(first.el);
+        ({ el } = await mount(runStore));
+        expect(calls).toEqual([]);
+    });
+
+    it("entering a step whose run is in review reads the run, the files, the stored files and the items once each", async () => {
+        run = {
+            state: "review",
+            counts: { total: 2, prepared: 2 },
+            recent: [],
+        };
+        ({ el } = await mount());
+        const base = "/api/measurement-files/runs/r1";
+        expect([...calls].sort()).toEqual(
+            [
+                `GET ${base}?with=limits`,
+                `GET ${base}/files`,
+                `GET ${base}/stored`,
+                `GET ${base}/items?page=1`,
+            ].sort(),
+        );
     });
 
     it("the native file inputs are hidden by class", async () => {

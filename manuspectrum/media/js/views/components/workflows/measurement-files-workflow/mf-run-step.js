@@ -36,6 +36,7 @@ import {
     statusTitle,
     stoppedNote,
 } from "utils/measurement-files/run-step";
+import { KEYS, storeFor } from "utils/measurement-files/run-store";
 import { persistValue } from "utils/measurement-files/step-state";
 import {
     canExecute,
@@ -49,9 +50,10 @@ const viewModel = function (params) {
     const self = this;
     const form = params.form;
     const runId = ko.unwrap(form?.workflowId);
-    const api = createApi({
-        transactionReverseUrl: arches.urls.transaction_reverse,
-    });
+    const store = storeFor(params, runId, () =>
+        createApi({ transactionReverseUrl: arches.urls.transaction_reverse }),
+    );
+    const api = store.api;
     let disposed = false;
 
     this.complete = form?.complete || ko.observable(false);
@@ -156,7 +158,9 @@ const viewModel = function (params) {
     };
 
     const loadFormats = async () => {
-        const rows = await api.allItems(runId, { decision: "ready" });
+        const rows = await store.memo(KEYS.ready, () =>
+            api.allItems(runId, { decision: "ready" }),
+        );
         if (!disposed) self.formats(countByFormat(rows));
     };
 
@@ -167,7 +171,7 @@ const viewModel = function (params) {
     };
 
     const poller = createPoller({
-        tick: () => api.run(runId),
+        tick: () => store.run({ fresh: true }),
         onUpdate: (run) => {
             pollError(null);
             applyRun(run);
@@ -185,7 +189,7 @@ const viewModel = function (params) {
             return;
         }
         try {
-            applyRun(await api.run(runId));
+            applyRun(await store.run({ fresh: true }));
         } catch {
             /* the refusal below is shown whatever the re-read says */
         }
@@ -200,6 +204,7 @@ const viewModel = function (params) {
         setError(null);
         try {
             const answer = await call(runId);
+            store.forgetRun();
             if (phaseOf(answer)) self.phase(phaseOf(answer));
             self.stopRequested(Boolean(answer.stop_requested));
             if (restart) {
@@ -242,7 +247,7 @@ const viewModel = function (params) {
             return;
         }
         try {
-            const run = await api.run(runId);
+            const run = await store.run();
             applyRun(run);
             if (self.phase() === "writing") poller.start();
             if (["review", "writing", "written"].includes(self.phase())) {

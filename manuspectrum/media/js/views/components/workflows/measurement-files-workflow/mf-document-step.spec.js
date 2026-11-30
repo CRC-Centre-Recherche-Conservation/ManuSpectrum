@@ -36,6 +36,8 @@ vi.mock("viewmodels/resource-instance-select", () => ({
 }));
 
 import ko from "knockout";
+import { createApi } from "utils/measurement-files/api";
+import { runStores } from "utils/measurement-files/run-store";
 import "views/components/workflows/measurement-files-workflow/mf-document-step";
 
 const settle = async () => {
@@ -49,12 +51,14 @@ const DRAFT = {
     project_id: null,
 };
 
-const mount = async (seed = (form) => form) => {
-    window.fetch = vi.fn(async () => ({
-        ok: true,
-        status: 200,
-        text: async () => "{}",
-    }));
+const mount = async (seed = (form) => form, runStore = null) => {
+    if (!runStore) {
+        window.fetch = vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            text: async () => "{}",
+        }));
+    }
     const form = seed({
         workflowId: "r1",
         complete: ko.observable(false),
@@ -67,9 +71,9 @@ const mount = async (seed = (form) => form) => {
     const el = document.createElement("div");
     // Arches' `workflow-step.htm` removes the component while the step saves.
     el.innerHTML =
-        '<!-- ko if: show --><mf-document-step params="form: form"></mf-document-step><!-- /ko -->';
+        '<!-- ko if: show --><mf-document-step params="form: form, runStore: runStore"></mf-document-step><!-- /ko -->';
     document.body.appendChild(el);
-    ko.applyBindings({ form, show }, el);
+    ko.applyBindings({ form, show, runStore }, el);
     await settle();
     return { el, form, show };
 };
@@ -155,5 +159,33 @@ describe("document step reads the run lock only for a saved run", () => {
             return form;
         });
         expect(runReads()).toHaveLength(0);
+    });
+});
+
+describe("document step shares the run store", () => {
+    beforeEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    it("two mounts with the same document ask its status once", async () => {
+        window.fetch = vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            text: async () => "{}",
+        }));
+        const runStore = runStores(
+            createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
+        );
+        const seed = (form) => {
+            form.value(DRAFT);
+            return form;
+        };
+        await mount(seed, runStore);
+        document.body.innerHTML = "";
+        await mount(seed, runStore);
+        const status = window.fetch.mock.calls.filter(([url]) =>
+            /\/documents\/d1\/status/.test(url),
+        );
+        expect(status).toHaveLength(1);
     });
 });

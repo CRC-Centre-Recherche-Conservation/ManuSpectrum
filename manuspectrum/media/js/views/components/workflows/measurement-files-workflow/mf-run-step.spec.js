@@ -26,6 +26,8 @@ vi.mock(
 );
 
 import ko from "knockout";
+import { createApi } from "utils/measurement-files/api";
+import { runStores } from "utils/measurement-files/run-store";
 import "views/components/workflows/measurement-files-workflow/mf-run-step";
 
 const PLANNED = {
@@ -87,7 +89,7 @@ const settle = async () => {
     }
 };
 
-const mount = async (savedData = null) => {
+const mount = async (savedData = null, runStore = null) => {
     window.fetch = vi.fn(async (url, init) => {
         try {
             const body = JSON.stringify(answer(url, init));
@@ -112,9 +114,9 @@ const mount = async (savedData = null) => {
     const goToStep = vi.fn();
     const el = document.createElement("div");
     el.innerHTML =
-        '<mf-run-step params="form: form, goToStep: goToStep"></mf-run-step>';
+        '<mf-run-step params="form: form, goToStep: goToStep, runStore: runStore"></mf-run-step>';
     document.body.appendChild(el);
-    ko.applyBindings({ form, goToStep }, el);
+    ko.applyBindings({ form, goToStep, runStore }, el);
     await settle();
     return { el, form, goToStep };
 };
@@ -288,5 +290,24 @@ describe("run step", () => {
         el = mounted.el;
         expect(el.querySelector(".mf-timer")).toBeNull();
         expect(el.textContent).toContain("All the tiles were written.");
+    });
+});
+
+describe("run step shares the run store", () => {
+    it("a second visit asks nothing the store holds", async () => {
+        document.body.innerHTML = "";
+        calls = [];
+        refusal = null;
+        run = JSON.parse(JSON.stringify(REVIEW));
+        const runStore = runStores(
+            createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
+        );
+        const first = await mount(null, runStore);
+        const runReads = () =>
+            window.fetch.mock.calls.filter(([url]) => /\/runs\/r1$/.test(url));
+        expect(runReads()).toHaveLength(1);
+        document.body.removeChild(first.el);
+        await mount(null, runStore);
+        expect(runReads()).toHaveLength(0);
     });
 });

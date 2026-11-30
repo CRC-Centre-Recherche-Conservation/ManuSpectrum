@@ -25,6 +25,7 @@ import {
     statusCard,
 } from "utils/measurement-files/document-step";
 import { errorText } from "utils/measurement-files/messages";
+import { KEYS, storeFor } from "utils/measurement-files/run-store";
 import { heldOn } from "utils/measurement-files/step-state";
 import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-document-step.htm";
 
@@ -48,9 +49,10 @@ const ensureOption = (selectId, id, text) => {
 const viewModel = function (params) {
     const self = this;
     const form = params.form;
-    const api = createApi({
-        transactionReverseUrl: arches.urls.transaction_reverse,
-    });
+    const store = storeFor(params, ko.unwrap(form?.workflowId), () =>
+        createApi({ transactionReverseUrl: arches.urls.transaction_reverse }),
+    );
+    const api = store.api;
     const next = createLatest();
     instances += 1;
 
@@ -138,9 +140,13 @@ const viewModel = function (params) {
         }
         self.statusBusy(true);
         try {
-            const answer = await api.documentStatus(documentId, {
-                project: projectId || undefined,
-            });
+            const answer = await store.memo(
+                KEYS.status(documentId, projectId),
+                () =>
+                    api.documentStatus(documentId, {
+                        project: projectId || undefined,
+                    }),
+            );
             if (!isLatest()) return;
             self.status(
                 statusCard(answer, {
@@ -209,9 +215,9 @@ const viewModel = function (params) {
         await loadStatus();
     };
 
-    const readLock = async (runId) => {
+    const readLock = async () => {
         try {
-            const state = lockOf(await api.run(runId));
+            const state = lockOf(await store.run());
             self.locked(state.locked);
             if (state.gone) {
                 self.complete(false);
@@ -282,7 +288,7 @@ const viewModel = function (params) {
         restoring = false;
         const read =
             persisted && selection.fromSaved && !form?.msSaving
-                ? readLock(saved.run_id)
+                ? readLock()
                 : Promise.resolve();
         await loadStatus();
         if (disposed) return;

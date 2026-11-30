@@ -1,0 +1,121 @@
+export const RUN_FRESH_MS = 2000;
+
+export const KEYS = {
+    limits: "limits",
+    uploads: "uploads",
+    stored: "stored",
+    codes: "codes",
+    status: (documentId, projectId) =>
+        `status:${documentId}|${projectId || ""}`,
+    causes: "review:causes",
+    analyses: "review:analyses",
+    table: (query) => `review:table:${query}`,
+    allItems: "review:all",
+    pending: "review:pending",
+    ready: "review:ready",
+    last: "review:last",
+};
+
+const RESET_ON_NEW_STATE = ["uploads", "stored", "status:", "review:"];
+
+/**
+ * What is known about one run, shared by the steps that show it.
+ *
+ * `memo(key, load)` asks once per key and hands the same promise to every
+ * caller; a rejected load is forgotten. `put` sets a value without asking,
+ * `drop(...prefixes)` forgets every key starting with a prefix. `run()` serves
+ * the last run read less than `RUN_FRESH_MS` ago unless `fresh`, and shares
+ * one call between concurrent readers. A run whose `state` differs from the
+ * previous one drops the keys the state changes (uploads, stored files,
+ * statuses, the review). `seed(run)` records a run read elsewhere;
+ * `forgetRun()` makes the next `run()` ask again.
+ *
+ * Holds no Knockout and no step logic: one store per run id, created by the
+ * workflow plugin.
+ */
+export const createRunStore = ({ api, runId, now = () => Date.now() }) => {
+    const memos = new Map();
+    let cached = null;
+    let cachedAt = 0;
+    let inFlight = null;
+    let lastState;
+
+    const drop = (...prefixes) => {
+        for (const key of [...memos.keys()]) {
+            if (prefixes.some((prefix) => key.startsWith(prefix)))
+                memos.delete(key);
+        }
+    };
+
+    const seed = (run) => {
+        if (run && run.state !== lastState) {
+            if (lastState !== undefined) drop(...RESET_ON_NEW_STATE);
+            lastState = run.state;
+        }
+        cached = run;
+        cachedAt = now();
+        return run;
+    };
+
+    const run = ({ fresh = false } = {}) => {
+        if (!fresh && cached && now() - cachedAt < RUN_FRESH_MS) {
+            return Promise.resolve(cached);
+        }
+        if (!inFlight) {
+            inFlight = api
+                .run(runId)
+                .then(seed)
+                .finally(() => {
+                    inFlight = null;
+                });
+        }
+        return inFlight;
+    };
+
+    const memo = (key, load) => {
+        if (!memos.has(key)) {
+            const promise = Promise.resolve()
+                .then(load)
+                .catch((error) => {
+                    if (memos.get(key) === promise) memos.delete(key);
+                    throw error;
+                });
+            memos.set(key, promise);
+        }
+        return memos.get(key);
+    };
+
+    const put = (key, value) => {
+        memos.set(key, Promise.resolve(value));
+    };
+
+    const forgetRun = () => {
+        cached = null;
+    };
+
+    return { api, runId, run, memo, put, drop, seed, forgetRun };
+};
+
+/**
+ * The stores of one workflow page, one per run id, created on first use.
+ * Handed to the steps as the function `runStore(runId)`.
+ */
+export const runStores = (api, options = {}) => {
+    const stores = new Map();
+    return (runId) => {
+        const key = String(runId);
+        if (!stores.has(key)) {
+            stores.set(key, createRunStore({ api, runId, ...options }));
+        }
+        return stores.get(key);
+    };
+};
+
+/**
+ * The store a step uses: the workflow's (`params.runStore`) or, for a step
+ * rendered on its own, a private one.
+ */
+export const storeFor = (params, runId, makeApi) =>
+    params && typeof params.runStore === "function"
+        ? params.runStore(runId)
+        : createRunStore({ api: makeApi(), runId });

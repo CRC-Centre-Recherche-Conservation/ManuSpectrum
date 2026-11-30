@@ -14,6 +14,7 @@ import { createApi } from "utils/measurement-files/api";
 import { errorText, notWrittenGroups } from "utils/measurement-files/messages";
 import { pathOf } from "utils/measurement-files/paths";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
+import { KEYS, storeFor } from "utils/measurement-files/run-store";
 import { stepNameOf } from "utils/measurement-files/steps";
 import {
     afterSentence,
@@ -36,9 +37,10 @@ const viewModel = function (params) {
     const self = this;
     const form = params.form;
     const runId = ko.unwrap(form?.workflowId);
-    const api = createApi({
-        transactionReverseUrl: arches.urls.transaction_reverse,
-    });
+    const store = storeFor(params, runId, () =>
+        createApi({ transactionReverseUrl: arches.urls.transaction_reverse }),
+    );
+    const api = store.api;
     let disposed = false;
 
     this.complete = form?.complete || ko.observable(true);
@@ -140,14 +142,16 @@ const viewModel = function (params) {
             return;
         }
         try {
-            const run = await api.run(runId);
+            const run = await store.run();
             self.phase(phaseOf(run) || "written");
             self.summary(run.summary || {});
             self.counts(run.counts || {});
             if (self.final()) {
                 const [rows, analyses] = await Promise.all([
-                    api.allItems(runId),
-                    api.analyses(runId).catch(() => null),
+                    store.memo(KEYS.allItems, () => api.allItems(runId)),
+                    store
+                        .memo(KEYS.analyses, () => api.analyses(runId))
+                        .catch(() => null),
                 ]);
                 if (disposed) return;
                 self.rows(rows);
