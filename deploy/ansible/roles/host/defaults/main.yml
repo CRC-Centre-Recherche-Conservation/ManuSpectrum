@@ -11,6 +11,11 @@ host_log_rotations:
   - { rule: wtmp, rotate: 4, frequency: weekly }
   - { rule: btmp, rotate: 4, frequency: weekly }
 
+# The journald drop-in of the one-month retention, written under the same
+# condition. A run that cannot apply the retention reads it to say whether the
+# one-month retention is already in place.
+host_journald_dropin: /etc/systemd/journald.conf.d/manuspectrum.conf
+
 # The hosting provider's TSM client (Huma-Num): its options file and the nightly
 # job that runs `dsmc incremental`. When they exist, the role adds /var/log to the
 # backup domain, drops the job's `-se` (dsm.opt names the server) and runs the job
