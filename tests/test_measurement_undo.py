@@ -440,9 +440,58 @@ class RunTests(UndoCase):
     def test_the_analysis_is_indexed_once_after_the_undo(self):
         self.make_item(self.target, "A.mca")
         self.written()
-        with mock.patch.object(undo, "_index_resource") as index:
-            self.undo()
+        with mock.patch.object(writer, "_index_resource") as index:
+            with self.captureOnCommitCallbacks(execute=True):
+                undo.undo_analysis(self.run, self.target.pk, list(self.run.items.all()))
         index.assert_called_once_with(str(self.target.pk))
+
+    def test_a_chunk_indexes_its_analyses_once_at_its_end(self):
+        other = self.new_analysis("Other")
+        self.make_item(self.target, "A.mca")
+        self.make_item(other, "B.mca")
+        self.written()
+        with (
+            mock.patch.object(writer, "index_resources_using_singleprocessing") as bulk,
+            mock.patch("arches.app.models.resource.Resource.index") as single,
+            self.commit_at_once(),
+        ):
+            while undo.undo_run(self.run):
+                pass
+        bulk.assert_called_once()
+        queryset = bulk.call_args.args[0]
+        self.assertEqual(
+            sorted(str(pk) for pk in queryset.values_list("pk", flat=True)),
+            sorted([str(self.target.pk), str(other.pk)]),
+        )
+        self.assertEqual(bulk.call_args.kwargs, {"batch_size": 2, "quiet": True})
+        single.assert_not_called()
+
+    def test_a_soft_time_limit_still_indexes_what_was_undone(self):
+        from celery.exceptions import SoftTimeLimitExceeded
+
+        other = self.new_analysis("Other")
+        self.make_item(self.target, "A.mca")
+        self.make_item(other, "B.mca")
+        self.written()
+        real = undo.undo_analysis
+        calls = []
+
+        def undo_analysis(run, analysis_id, items, touched=None):
+            calls.append(analysis_id)
+            if len(calls) > 1:
+                raise SoftTimeLimitExceeded()
+            return real(run, analysis_id, items, touched)
+
+        with (
+            mock.patch.object(writer, "index_resources_using_singleprocessing") as bulk,
+            mock.patch.object(undo, "undo_analysis", side_effect=undo_analysis),
+            mock.patch.object(intake, "send"),
+            self.commit_at_once(),
+        ):
+            with self.assertRaises(SoftTimeLimitExceeded):
+                measurement_undo_task(str(self.run.id))
+        bulk.assert_called_once()
+        self.assertEqual(bulk.call_args.kwargs["batch_size"], 1)
 
     def test_an_analysis_the_user_can_no_longer_edit_keeps_its_items(self):
         item = self.make_item(self.target)

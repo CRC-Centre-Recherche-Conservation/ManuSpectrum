@@ -244,6 +244,13 @@ class WriterFixtures:
             )
         return item
 
+    def commit_at_once(self):
+        """Run on-commit callbacks as they are registered (the test's transaction never commits)."""
+        return mock.patch(
+            "django.db.transaction.on_commit",
+            side_effect=lambda func, using=None, robust=False: func(),
+        )
+
     def write(self, **kwargs):
         with self.captureOnCommitCallbacks(execute=True):
             while writer.write_run(self.run, **kwargs):
@@ -835,31 +842,74 @@ class FailureTests(WriterCase):
 
 
 class RunTests(WriterCase):
-    def test_each_analysis_is_indexed_once_after_commit(self):
-        other = self.new_analysis("Other")
+    def test_a_chunk_indexes_its_analyses_once_at_its_end(self):
+        others = [self.new_analysis(f"Other{n}") for n in range(2)]
         self.make_item(self.target, "A.mca")
         self.make_item(self.target, "B.mca")
-        self.make_item(other, "C.mca")
-        with mock.patch.object(writer, "_index_resource") as index:
+        for n, other in enumerate(others):
+            self.make_item(other, f"C{n}.mca")
+        with (
+            mock.patch.object(writer, "index_resources_using_singleprocessing") as bulk,
+            mock.patch("arches.app.models.resource.Resource.index") as single,
+            self.commit_at_once(),
+        ):
             self.write()
+        bulk.assert_called_once()
+        queryset = bulk.call_args.args[0]
         self.assertEqual(
-            sorted(c.args[0] for c in index.call_args_list),
-            sorted([str(self.target.pk), str(other.pk)]),
+            sorted(str(pk) for pk in queryset.values_list("pk", flat=True)),
+            sorted(str(a.pk) for a in [self.target, *others]),
         )
+        self.assertEqual(bulk.call_args.kwargs, {"batch_size": 3, "quiet": True})
+        single.assert_not_called()
+
+    def test_a_soft_time_limit_still_indexes_what_was_committed(self):
+        other = self.new_analysis("Other")
+        self.make_item(self.target, "A.mca")
+        self.make_item(other, "C.mca")
+        real = writer._write_group
+        calls = []
+
+        def write_group(run, scope, item):
+            calls.append(item)
+            if len(calls) > 1:
+                raise SoftTimeLimitExceeded()
+            return real(run, scope, item)
+
+        with (
+            mock.patch.object(writer, "index_resources_using_singleprocessing") as bulk,
+            mock.patch.object(writer, "_write_group", side_effect=write_group),
+            mock.patch.object(intake, "send"),
+            self.commit_at_once(),
+        ):
+            with self.assertRaises(SoftTimeLimitExceeded):
+                measurement_write_task(str(self.run.id))
+        bulk.assert_called_once()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(bulk.call_args.kwargs["batch_size"], 1)
+
+    def test_a_direct_write_without_a_touched_set_indexes_on_commit(self):
+        item = self.make_item(self.target, "A.mca")
+        with mock.patch.object(writer, "_index_resource") as index:
+            with self.captureOnCommitCallbacks(execute=True):
+                writer.write_analysis(self.run, self.target.pk, [item])
+        index.assert_called_once_with(str(self.target.pk))
 
     def test_no_index_for_an_analysis_that_received_nothing(self):
         self.stored_file(self.target, "have.mca", b"present")
         self.make_item(
             self.target, "x.mca", raw=b"present", outcome="raw_only", reason="kept_raw"
         )
-        with mock.patch.object(writer, "_index_resource") as index:
+        with mock.patch.object(
+            writer, "index_resources_using_singleprocessing"
+        ) as bulk:
             self.write()
-        index.assert_not_called()
+        bulk.assert_not_called()
 
     def test_a_chunk_reports_whether_items_remain(self):
         for n in range(3):
             self.make_item(self.new_analysis(f"T{n}"), f"f{n}.mca")
-        with mock.patch.object(writer, "_index_resource"):
+        with mock.patch.object(writer, "index_resources_using_singleprocessing"):
             self.assertTrue(writer.write_run(self.run, chunk=1))
             self.assertTrue(writer.write_run(self.run, chunk=1))
             self.assertFalse(writer.write_run(self.run, chunk=1))
@@ -896,13 +946,13 @@ class RunTests(WriterCase):
         second = self.make_item(self.new_analysis("Second"), "b.mca")
         real = writer.write_analysis
 
-        def write_then_stop(run, analysis_id, items):
-            result = real(run, analysis_id, items)
+        def write_then_stop(run, analysis_id, items, touched=None):
+            result = real(run, analysis_id, items, touched)
             MeasurementRun.objects.filter(pk=run.pk).update(stop_requested=True)
             return result
 
         with mock.patch.object(writer, "write_analysis", write_then_stop):
-            with mock.patch.object(writer, "_index_resource"):
+            with mock.patch.object(writer, "index_resources_using_singleprocessing"):
                 self.assertFalse(writer.write_run(self.run, chunk=10))
         self.run.refresh_from_db()
         self.assertEqual((self.run.state, self.run.stop_requested), ("review", False))
@@ -925,7 +975,9 @@ class RunTests(WriterCase):
             self.make_item(self.new_analysis(f"T{n}"), f"f{n}.mca")
         with mock.patch.object(writer, "WRITE_CHUNK", 1):
             with mock.patch.object(intake, "send") as send:
-                with mock.patch.object(writer, "_index_resource"):
+                with mock.patch.object(
+                    writer, "index_resources_using_singleprocessing"
+                ):
                     measurement_write_task(str(self.run.id))
                     send.assert_called_once_with(intake.WRITE_TASK, self.run.id)
                     send.reset_mock()
@@ -974,7 +1026,7 @@ class FinishTests(WriterCase):
             updated_at=timezone.now() - timedelta(days=3), heartbeat_at=None
         )
         before = timezone.now()
-        with mock.patch.object(writer, "_index_resource"):
+        with mock.patch.object(writer, "index_resources_using_singleprocessing"):
             writer.write_run(self.run)
         self.run.refresh_from_db()
         self.assertGreaterEqual(self.run.heartbeat_at, before)
@@ -1016,13 +1068,13 @@ class AttemptTests(WriterCase):
         second = self.make_item(self.new_analysis("Second"), "b.mca")
         real = writer.write_analysis
 
-        def write_then_stop(run, analysis_id, items):
-            result = real(run, analysis_id, items)
+        def write_then_stop(run, analysis_id, items, touched=None):
+            result = real(run, analysis_id, items, touched)
             MeasurementRun.objects.filter(pk=run.pk).update(stop_requested=True)
             return result
 
         with mock.patch.object(writer, "write_analysis", write_then_stop):
-            with mock.patch.object(writer, "_index_resource"):
+            with mock.patch.object(writer, "index_resources_using_singleprocessing"):
                 writer.write_run(self.run, chunk=10)
         done = [self.fresh(i) for i in (first, second)]
         self.assertEqual(sorted(i.state for i in done), ["prepared", "written"])
@@ -1233,10 +1285,10 @@ class EdgeTests(WriterCase):
         good = self.make_item(other, "good.mca")
         real = writer.write_analysis
 
-        def write_analysis(run, analysis_id, members):
+        def write_analysis(run, analysis_id, members, touched=None):
             if str(analysis_id) == str(self.target.pk):
                 raise RuntimeError("injected")
-            return real(run, analysis_id, members)
+            return real(run, analysis_id, members, touched)
 
         with mock.patch.object(writer, "write_analysis", write_analysis):
             with self.assertLogs(writer.logger, "ERROR"):
@@ -1484,7 +1536,7 @@ class ConcurrencyTests(WriterFixtures, TransactionTestCase):
                 connection.close()
 
         with mock.patch.object(writer, "_entries", slow):
-            with mock.patch.object(writer, "_index_resource"):
+            with mock.patch.object(writer, "index_resources_using_singleprocessing"):
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     list(pool.map(go, runs))
         csv_entries = [
