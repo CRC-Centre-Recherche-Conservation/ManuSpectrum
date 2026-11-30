@@ -59,14 +59,20 @@ def is_readable(path, name=None):
 _OPUS_EXTENSION = re.compile(r"\.\d+")
 
 
+def is_opus_numbered(name):
+    """Whether the last extension of *name* is a bare number (OPUS numbers its files ``.0``, ``.1``, ...)."""
+    extension = os.path.splitext(str(name or ""))[1]
+    return bool(_OPUS_EXTENSION.fullmatch(extension))
+
+
 def is_raw_instrument(name):
     """Whether *name* is a raw instrument file, which is listed and served but never read for display.
 
     The last extension, lower-cased, is one of ``RAW_INSTRUMENT_EXTENSIONS`` or
-    a bare number (OPUS numbers its files ``.0``, ``.1``, ...).
+    an OPUS number (``is_opus_numbered``).
     """
     extension = os.path.splitext(str(name or ""))[1].lower()
-    return bool(_OPUS_EXTENSION.fullmatch(extension)) or extension in {
+    return is_opus_numbered(name) or extension in {
         entry.lower() for entry in settings.RAW_INSTRUMENT_EXTENSIONS
     }
 

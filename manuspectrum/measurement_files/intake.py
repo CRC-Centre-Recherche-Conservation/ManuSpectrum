@@ -30,6 +30,7 @@ from arches.app.models.models import CardXNodeXWidget, File
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
 from manuspectrum.measurement_files import catalogue, staging
 from manuspectrum.models import MeasurementItem, MeasurementRun
+from manuspectrum.utils.spectrum_preview import is_opus_numbered
 
 CHUNK = 1 << 20
 RELATIVE_DIR_MAX = 400
@@ -133,10 +134,12 @@ def _suffix(name):
 def type_allowed(name) -> bool:
     """Whether the site accepts the extension of *name*.
 
-    The extension is what Arches' ``FileValidator`` compares with
-    ``settings.FILE_TYPES``: the text after the last dot, case kept.
+    The text after the last dot, lower-cased, is one of ``settings.FILE_TYPES``
+    (instrument PCs write ``X.SPA`` and ``X.CSV``; only case variants of listed
+    types pass), or *name* is an OPUS numbered file (``.0``, ``.12``...), the
+    rule of ``spectrum_preview.is_opus_numbered``.
     """
-    return name.split(".")[-1] in settings.FILE_TYPES
+    return name.split(".")[-1].lower() in settings.FILE_TYPES or is_opus_numbered(name)
 
 
 def _insert(run, item):

@@ -481,7 +481,9 @@ sending the files again.
 
 - **Daily purge.** Beat runs `manuspectrum.measurement_staging_purge` at 05:15 Europe/Paris and
   removes the staging of runs untouched for 30 days (`MEASUREMENT_STAGING_DAYS`), their rows and
-  any orphan stored name. Written data is never touched.
+  any orphan stored name. A run that still holds a prepared item, or one whose write can be
+  retried, keeps its staging for 60 days; later the writer answers `bytes_missing` and the files
+  are sent again. Written data is never touched.
 - **Dry run.** `make -C deploy manage ARGS="purge_measurement_staging"` lists what the pass would
   remove and writes nothing; `--apply` runs it.
 - **Convert the raw files of a Document.** `make -C deploy manage ARGS="convert_raw_files
