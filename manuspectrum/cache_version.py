@@ -34,6 +34,7 @@ CACHE_SHAPE_MODULES = (
     "views/explorer/service.py",
     "views/explorer/memo.py",
     "views/explorer/values.py",
+    "utils/file_pairs.py",
     "views/explorer/swatches.py",
     "views/explorer/terms.py",
     # The thumbnail-source rule a search hit advertises.

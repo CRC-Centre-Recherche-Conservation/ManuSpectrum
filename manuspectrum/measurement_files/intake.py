@@ -1,0 +1,494 @@
+"""Intake of a measurement-files run: uploads, ZIP expansion, stored files.
+
+Every function acts on a run in the ``collecting`` state and never touches an
+existing tile. Uploaded bytes go to the run's staging directory
+(``staging.store``) with their SHA-256 computed while they are copied; a file
+over ``max_file_bytes()`` is refused without being stored. A ZIP is checked
+from its central directory (entries, total size, ratio) before anything is
+extracted, then again while each member streams; it is never kept, and the
+folders of its members become ``relative_dir``.
+"""
+
+import hashlib
+import lzma
+import re
+import unicodedata
+import zipfile
+import zlib
+from dataclasses import dataclass
+from datetime import timedelta
+
+from celery import current_app
+from django.conf import settings
+from django.core.cache import cache
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Q, Sum
+from django.utils import timezone
+
+from arches.app.models.models import CardXNodeXWidget, File
+
+from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
+from manuspectrum.measurement_files import catalogue, staging
+from manuspectrum.models import MeasurementItem, MeasurementRun
+from manuspectrum.utils.spectrum_preview import is_opus_numbered
+
+CHUNK = 1 << 20
+RELATIVE_DIR_MAX = 400
+PREPARE_TASK = "manuspectrum.measurement_prepare"
+WRITE_TASK = "manuspectrum.measurement_write"
+UNDO_TASK = "manuspectrum.measurement_undo"
+CLAIM_STALE = timedelta(minutes=10)
+STALL = timedelta(minutes=10)
+RESUME_THROTTLE = 120
+ZIP_MAX_RATIO = 100
+IGNORED_NAMES = {".ds_store", "thumbs.db", "desktop.ini"}
+
+
+@dataclass(frozen=True)
+class Rejection:
+    name: str
+    reason: str
+
+
+class ZipRefused(Exception):
+    """The whole ZIP is refused; ``reason`` is the code returned to the client."""
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def transition(run_id, from_states, to_state, **extra) -> int:
+    """Move a run from one of *from_states* to *to_state*; returns the rows moved (0 or 1).
+
+    Every state change of a run goes through here: ``updated_at`` is set (a
+    queryset ``update`` never refreshes ``auto_now``), and the caller acts on
+    the end of a phase only when the answer is 1.
+    """
+    if isinstance(from_states, str):
+        from_states = (from_states,)
+    now = timezone.now()
+    return MeasurementRun.objects.filter(pk=run_id, state__in=from_states).update(
+        state=to_state, updated_at=now, **extra
+    )
+
+
+def beat(run_id) -> None:
+    """Record that a worker is on the run (start and end of every task chunk)."""
+    now = timezone.now()
+    MeasurementRun.objects.filter(pk=run_id).update(updated_at=now, heartbeat_at=now)
+
+
+def max_file_bytes() -> int:
+    """Per-file limit: ``maxFilesize`` (MB) of the file widget of the Analysis card.
+
+    Read from the database at each call. A missing, non-numeric or non-positive
+    value falls back to ``MEASUREMENT_DEFAULT_MAX_FILE_MB``.
+    """
+    config = (
+        CardXNodeXWidget.objects.filter(node_id=DATA_FILE_NODE_ID)
+        .values_list("config", flat=True)
+        .first()
+    )
+    config = getattr(config, "raw_value", config)
+    megabytes = None
+    if isinstance(config, dict):
+        try:
+            megabytes = float(config.get("maxFilesize"))
+        except (TypeError, ValueError):
+            megabytes = None
+    if megabytes is None or megabytes <= 0 or megabytes != megabytes:
+        megabytes = settings.MEASUREMENT_DEFAULT_MAX_FILE_MB
+    return int(megabytes * 1024 * 1024)
+
+
+def clean_relative_dir(raw) -> str:
+    """Folder of a file: NFC, control characters removed, no empty, ``.`` or ``..`` segment."""
+    text = unicodedata.normalize("NFC", str(raw or ""))
+    text = "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cf"))
+    parts = [p.strip() for p in text.replace("\\", "/").split("/")]
+    parts = [p for p in parts if p not in ("", ".", "..")]
+    return "/".join(parts)[:RELATIVE_DIR_MAX]
+
+
+def _not_measure(name, relative_dir) -> bool:
+    segments = [s.lower() for s in relative_dir.split("/")]
+    return (
+        name.lower() in IGNORED_NAMES or name.startswith("._") or "__macosx" in segments
+    )
+
+
+def _run_usage(run):
+    totals = run.items.aggregate(count=Count("pk"), size=Sum("size"))
+    return totals["count"], totals["size"] or 0
+
+
+def _suffix(name):
+    return re.sub(r"\.{2,}", ".", staging.bounded_name(name))
+
+
+def type_allowed(name) -> bool:
+    """Whether the site accepts the extension of *name*.
+
+    The text after the last dot, lower-cased, is one of ``settings.FILE_TYPES``
+    (instrument PCs write ``X.SPA`` and ``X.CSV``; only case variants of listed
+    types pass), or *name* is an OPUS numbered file (``.0``, ``.12``...), the
+    rule of ``spectrum_preview.is_opus_numbered``.
+    """
+    return name.split(".")[-1].lower() in settings.FILE_TYPES or is_opus_numbered(name)
+
+
+def _insert(run, item):
+    """Insert *item* under the run's row lock; returns ``None`` or the reason it was refused.
+
+    The lock serialises the ``collecting`` check and the caps of concurrent
+    requests; reading and staging the bytes stay outside it.
+    """
+    with transaction.atomic():
+        locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+        if locked.state != "collecting":
+            return "run_not_collecting"
+        count, used = _run_usage(locked)
+        if (
+            count >= settings.MEASUREMENT_MAX_RUN_FILES
+            or used + item.size > settings.MEASUREMENT_MAX_RUN_BYTES
+        ):
+            return "run_full"
+        MeasurementRun.objects.filter(pk=locked.pk).update(updated_at=timezone.now())
+        try:
+            with transaction.atomic():
+                item.save(force_insert=True)
+        except IntegrityError:
+            return "duplicate"
+    return None
+
+
+def accept_upload(
+    run, name, relative_dir, stream, *, declared_size=None, limit=None, usage=None
+):
+    """Store one uploaded file of *run*; returns the item or a ``Rejection``.
+
+    Reasons: ``not_measure``, ``type_not_allowed`` (extension outside
+    ``settings.FILE_TYPES``), ``too_large``, ``run_full``, ``duplicate``,
+    ``run_not_collecting`` (the run left ``collecting`` meanwhile).
+    ``declared_size`` (a ZIP member's central-directory size) refuses an
+    oversized file before any byte is read. *limit* is the per-file limit when
+    the caller read it once; *usage* is a caller's ``{"count", "bytes"}`` tally
+    that spares the first look at the run's caps (the caps are checked again
+    under the run's lock before the item is inserted).
+    """
+    relative_dir = clean_relative_dir(relative_dir)
+    name = staging.safe_name(name)
+    if _not_measure(name, relative_dir):
+        return Rejection(name, "not_measure")
+    if not type_allowed(name):
+        return Rejection(name, "type_not_allowed")
+    limit = max_file_bytes() if limit is None else limit
+    if declared_size is not None and declared_size > limit:
+        return Rejection(name, "too_large")
+    if usage is not None and usage["count"] >= settings.MEASUREMENT_MAX_RUN_FILES:
+        return Rejection(name, "run_full")
+    digest = hashlib.sha256()
+    chunks = []
+    size = 0
+    while True:
+        chunk = stream.read(CHUNK)
+        if not chunk:
+            break
+        size += len(chunk)
+        if size > limit:
+            return Rejection(name, "too_large")
+        digest.update(chunk)
+        chunks.append(chunk)
+    sha = digest.hexdigest()
+    item = MeasurementItem(
+        run=run,
+        origin="upload",
+        source_name=name,
+        relative_dir=relative_dir,
+        sha256=sha,
+        size=size,
+        touched_at=timezone.now(),
+    )
+    suffix = _suffix(name)
+    item.staged_name = f"{item.id}-{suffix}"
+    refused = _insert(run, item)
+    if refused:
+        return Rejection(name, refused)
+    if usage is not None:
+        usage["count"] += 1
+        usage["bytes"] += size
+    try:
+        staging.store(run.id, item.id, b"".join(chunks), suffix)
+    except BaseException:
+        item.delete()
+        raise
+    return item
+
+
+class _Member:
+    """A ZIP member's stream that refuses to yield more than its declared size or the shared budget."""
+
+    def __init__(self, handle, declared, budget):
+        self.handle, self.declared, self.budget, self.read_bytes = (
+            handle,
+            declared,
+            budget,
+            0,
+        )
+
+    def read(self, size=-1):
+        try:
+            data = self.handle.read(size)
+        except OSError as error:
+            raise zipfile.BadZipFile("unreadable member") from error
+        self.read_bytes += len(data)
+        self.budget["left"] -= len(data)
+        if self.read_bytes > self.declared or self.budget["left"] < 0:
+            raise ZipRefused("size_mismatch")
+        return data
+
+
+def check_zip(archive):
+    """Check a ZIP's central directory; returns its file entries or raises ``ZipRefused``."""
+    entries = [i for i in archive.infolist() if not i.is_dir()]
+    if len(entries) > settings.MEASUREMENT_MAX_RUN_FILES:
+        raise ZipRefused("too_many_entries")
+    total = sum(i.file_size for i in entries)
+    if total > settings.MEASUREMENT_MAX_RUN_BYTES:
+        raise ZipRefused("too_large_uncompressed")
+    packed = sum(i.compress_size for i in entries)
+    if total > ZIP_MAX_RATIO * max(packed, 1):
+        raise ZipRefused("ratio")
+    for info in entries:
+        if info.compress_size and (info.file_size > ZIP_MAX_RATIO * info.compress_size):
+            raise ZipRefused("ratio")
+    return entries
+
+
+def expand_zip(run, stream):
+    """Accept the members of a ZIP uploaded as one part; returns items and rejections.
+
+    Raises ``ZipRefused`` when the archive is unreadable or exceeds an entry,
+    size or ratio cap. Members' paths count only as ``relative_dir``;
+    encrypted members and members whose data cannot be decoded (``unreadable``)
+    are rejected one by one, the others are kept. A failure to stage a member
+    is not a decoding failure and surfaces.
+    """
+    try:
+        archive = zipfile.ZipFile(stream)
+    except (zipfile.BadZipFile, OSError, ValueError):
+        raise ZipRefused("bad_zip")
+    results = []
+    with archive:
+        entries = check_zip(archive)
+        budget = {"left": settings.MEASUREMENT_MAX_RUN_BYTES}
+        limit = max_file_bytes()
+        count, used = _run_usage(run)
+        usage = {"count": count, "bytes": used}
+        for info in entries:
+            directory, _, base = info.filename.replace("\\", "/").rpartition("/")
+            if info.flag_bits & 0x1:
+                results.append(Rejection(staging.safe_name(base), "encrypted"))
+                continue
+            try:
+                with archive.open(info) as handle:
+                    results.append(
+                        accept_upload(
+                            run,
+                            base,
+                            directory,
+                            _Member(handle, info.file_size, budget),
+                            declared_size=info.file_size,
+                            limit=limit,
+                            usage=usage,
+                        )
+                    )
+            except (
+                zipfile.BadZipFile,
+                RuntimeError,
+                NotImplementedError,
+                EOFError,
+                zlib.error,
+                lzma.LZMAError,
+            ):
+                results.append(Rejection(staging.safe_name(base), "unreadable"))
+    return results
+
+
+def stored_candidates(run, user):
+    """Raw files of the run's Analyses without a CSV twin: ``[(card, StoredFile)]``.
+
+    One ``document_analyses`` call: call it once per request.
+    """
+    cards = catalogue.document_analyses(run.document_id, user, run.project_id)
+    return [
+        (card, stored)
+        for card in cards
+        for stored in card.files
+        if stored.is_raw and not stored.has_csv_twin
+    ]
+
+
+def select_stored(run, user, file_ids):
+    """Add stored raw files to *run*; returns ``(items, rejections)``.
+
+    Reasons: ``not_in_document`` (not a raw file without twin of an Analysis
+    of the run's Document), ``not_editable``, ``duplicate``, ``missing`` (the
+    bytes cannot be read), ``too_large`` (over ``max_file_bytes()``, judged
+    from the stored size before any byte is read), ``run_full``,
+    ``run_not_collecting``. The caps and the ``collecting`` state are checked
+    under the run's row lock when each item is inserted.
+    """
+    candidates = {
+        stored.file_id: (card, stored) for card, stored in stored_candidates(run, user)
+    }
+    limit = max_file_bytes()
+    taken = {
+        str(f)
+        for f in run.items.filter(origin="stored").values_list(
+            "source_file_id", flat=True
+        )
+    }
+    accepted, rejected = [], []
+    for file_id in file_ids:
+        file_id = str(file_id)
+        found = candidates.get(file_id)
+        if found is None:
+            rejected.append(Rejection(file_id, "not_in_document"))
+            continue
+        card, stored = found
+        if not card.editable:
+            rejected.append(Rejection(stored.name, "not_editable"))
+        elif file_id in taken:
+            rejected.append(Rejection(stored.name, "duplicate"))
+        else:
+            row = File.objects.filter(pk=file_id).first()
+            try:
+                size = row.path.size if row is not None and row.path else None
+            except OSError:
+                size = None
+            if size is None:
+                rejected.append(Rejection(stored.name, "missing"))
+            elif size > limit:
+                rejected.append(Rejection(stored.name, "too_large"))
+            else:
+                item = _stored_item(run, card, stored, file_id, size)
+                if isinstance(item, Rejection):
+                    rejected.append(item)
+                else:
+                    accepted.append(item)
+                    taken.add(file_id)
+    return accepted, rejected
+
+
+def _stored_item(run, card, stored, file_id, size):
+    """The item of one stored file, or the ``Rejection`` (``missing`` when the bytes cannot be hashed).
+
+    The caps are looked at before the file is hashed and decided under the
+    run's lock when the item is inserted.
+    """
+    name = staging.safe_name(stored.name)
+    count, used = _run_usage(run)
+    if (
+        count >= settings.MEASUREMENT_MAX_RUN_FILES
+        or used + size > settings.MEASUREMENT_MAX_RUN_BYTES
+    ):
+        return Rejection(name, "run_full")
+    sha = catalogue.stored_sha256(file_id)
+    if sha is None:
+        return Rejection(name, "missing")
+    item = MeasurementItem(
+        run=run,
+        origin="stored",
+        source_name=name,
+        sha256=sha,
+        size=size,
+        source_file_id=file_id,
+        source_analysis_id=card.id,
+        touched_at=timezone.now(),
+    )
+    refused = _insert(run, item)
+    return Rejection(name, refused) if refused else item
+
+
+def start_preparation(run):
+    """Move a collecting run to ``preparing`` and enqueue its task after commit.
+
+    Returns ``"started"``, ``"already"`` (already preparing) or ``"refused"``
+    (another state). The conditional update waits for the inserts in flight
+    (they hold the run's row lock).
+    """
+    with transaction.atomic():
+        changed = transition(
+            run.pk, "collecting", "preparing", heartbeat_at=timezone.now()
+        )
+        if changed:
+            transaction.on_commit(
+                lambda: current_app.send_task(PREPARE_TASK, args=[str(run.id)])
+            )
+            return "started"
+    run.refresh_from_db(fields=["state"])
+    return "already" if run.state == "preparing" else "refused"
+
+
+PHASES = {
+    "preparing": (PREPARE_TASK, Q(state="queued")),
+    "writing": (WRITE_TASK, Q(state="prepared", decision="ready")),
+    "undoing": (
+        UNDO_TASK,
+        Q(state="written")
+        & (Q(written__has_key="tiles") | Q(written__has_key="skipped")),
+    ),
+}
+CHAIN_COUNTDOWN = 5
+
+
+def send(task, run_id, countdown=None):
+    """Send the task *task* for a run through the Celery app."""
+    options = {} if countdown is None else {"countdown": countdown}
+    current_app.send_task(task, args=[str(run_id)], **options)
+
+
+def work_remains(run):
+    """Whether the run's current phase still has items for a worker (free, or claimed)."""
+    phase = PHASES.get(run.state)
+    return (
+        phase is not None and run.items.filter(phase[1] | Q(state="claimed")).exists()
+    )
+
+
+def _awaits_end_step(run):
+    """Whether the run has nothing left for a worker but has not taken its end step.
+
+    An ``undoing`` run holding failed undos waits for a retry, not for a worker.
+    """
+    if run.state == "undoing":
+        return not run.items.filter(state="failed", error="undo_failed").exists()
+    return True
+
+
+def resume_if_stalled(run):
+    """Re-send the task of a ``preparing``, ``writing`` or ``undoing`` run whose worker is gone.
+
+    The run is stalled when items wait for a worker (free for its phase, or
+    ``claimed``) or its end step is still to run (nothing left, run still in
+    its phase; the end steps are idempotent), and its heartbeat (``heartbeat_at``, set when a task is sent
+    and at the start and end of every chunk; ``updated_at`` for a run that
+    never had one) is older than ``STALL``. At most one re-send per
+    ``RESUME_THROTTLE`` seconds, whoever polls. Returns whether the task was
+    sent.
+    """
+    phase = PHASES.get(run.state)
+    if phase is None:
+        return False
+    alive = run.heartbeat_at or run.updated_at
+    if alive and alive >= timezone.now() - STALL:
+        return False
+    if not work_remains(run) and not _awaits_end_step(run):
+        return False
+    if not cache.add(f"ms-measurement-resume-{run.id}", 1, RESUME_THROTTLE):
+        return False
+    send(phase[0], run.id)
+    beat(run.id)
+    return True

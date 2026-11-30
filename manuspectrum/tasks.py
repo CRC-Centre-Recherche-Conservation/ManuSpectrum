@@ -201,3 +201,88 @@ def record_activity_task():
     from manuspectrum.observability import activity
 
     activity.publish_gauges()
+
+
+def _measurement_chunk(run_id, task, step):
+    """Run one chunk of a measurement phase and keep its chain going.
+
+    Every exit path re-sends *task* (5 s later) when the phase still has work:
+    a chunk that ends with items left, a soft time limit and any exception (the
+    exception is raised again). A task whose worker is lost is redelivered
+    (``acks_late``, ``reject_on_worker_lost``).
+    """
+    from django.core.exceptions import ValidationError
+
+    from manuspectrum.measurement_files import intake
+    from manuspectrum.models import MeasurementRun
+
+    try:
+        run = MeasurementRun.objects.get(pk=str(run_id))
+    except (MeasurementRun.DoesNotExist, ValidationError):
+        return
+    try:
+        more = step(run)
+    except Exception:
+        run.refresh_from_db()
+        if intake.work_remains(run):
+            intake.send(task, run.id, countdown=intake.CHAIN_COUNTDOWN)
+        raise
+    if more:
+        intake.send(task, run.id, countdown=intake.CHAIN_COUNTDOWN)
+
+
+@shared_task(
+    name="manuspectrum.measurement_prepare",
+    acks_late=True,
+    reject_on_worker_lost=True,
+    soft_time_limit=45,
+    time_limit=55,
+)
+def measurement_prepare_task(run_id):
+    """Prepare one chunk of a measurement-files run, then send itself again while items remain."""
+    from manuspectrum.measurement_files import intake, prepare
+
+    _measurement_chunk(run_id, intake.PREPARE_TASK, prepare.prepare_run)
+
+
+@shared_task(
+    name="manuspectrum.measurement_write",
+    acks_late=True,
+    reject_on_worker_lost=True,
+    soft_time_limit=45,
+    time_limit=55,
+)
+def measurement_write_task(run_id):
+    """Write one chunk of a measurement-files run, then send itself again while items remain."""
+    from manuspectrum.measurement_files import intake, writer
+
+    _measurement_chunk(run_id, intake.WRITE_TASK, writer.write_run)
+
+
+@shared_task(
+    name="manuspectrum.measurement_undo",
+    acks_late=True,
+    reject_on_worker_lost=True,
+    soft_time_limit=45,
+    time_limit=55,
+)
+def measurement_undo_task(run_id):
+    """Undo one chunk of a measurement-files run, then send itself again while work remains."""
+    from manuspectrum.measurement_files import intake, undo
+
+    _measurement_chunk(run_id, intake.UNDO_TASK, undo.undo_run)
+
+
+@shared_task(name="manuspectrum.measurement_staging_purge")
+def measurement_staging_purge_task():
+    """Run the daily measurement staging purge (measurement_files/purge.py); returns the counts."""
+    from manuspectrum.measurement_files.purge import purge
+
+    report = purge()
+    return {
+        "locked": report.locked,
+        "staging_removed": len(report.staging_removed),
+        "runs_deleted": len(report.runs_deleted),
+        "orphans": len(report.orphans),
+        "failed": len(report.failed),
+    }
