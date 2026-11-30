@@ -202,7 +202,11 @@ RESOURCE_MODELS = (
     "sample",
 )
 CHANGE_KINDS = ("created", "modified", "deleted", "cleaned")
-WORKFLOW_KINDS = ("create-project-workflow", "import-biblissima-workflow")
+WORKFLOW_KINDS = (
+    "create-project-workflow",
+    "import-biblissima-workflow",
+    "measurement-files-workflow",
+)
 WORKFLOW_STATES = ("open", "stale")
 WORKFLOW_CLEANUP_OUTCOMES = ("cleaned", "kept_resources", "failed")
 WORKFLOW_CLEANUP_RESOURCE_OUTCOMES = ("deleted", "kept")

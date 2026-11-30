@@ -575,6 +575,7 @@ def consultations(prom, start, end):
 WORKFLOW_NAMES = {
     "create-project-workflow": "Nouveau projet",
     "import-biblissima-workflow": "Import Biblissima",
+    "measurement-files-workflow": "Fichiers de mesure",
 }
 
 
