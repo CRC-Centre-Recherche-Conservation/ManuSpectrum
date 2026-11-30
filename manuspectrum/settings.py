@@ -259,7 +259,7 @@ MIDDLEWARE = [
     #'arches.app.utils.middleware.TokenMiddleware',
     # Before LocaleMiddleware: drops the language headers it adds to /iiif/.
     "manuspectrum.utils.iiif_middleware.IIIFLanguageNeutralMiddleware",
-    "django.middleware.locale.LocaleMiddleware",
+    "manuspectrum.utils.locale_middleware.ProjectLocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "arches.app.utils.middleware.ModifyAuthorizationHeader",
