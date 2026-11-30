@@ -131,6 +131,26 @@ def observes_document(analysis_id, document_id, project_id=None, components=None
     )
 
 
+def _permission_rows(ids, **filters):
+    """Resources loaded only to be handed to the permission checks, by id.
+
+    Arches' per-resource checks and guardian read the primary key, ``graph``
+    and the lifecycle state; every other column stays deferred, which spares
+    building the i18n fields (``name``, ``descriptors``) of thousands of rows.
+    """
+    return {
+        str(r.pk): r
+        for r in ResourceInstance.objects.filter(pk__in=ids, **filters)
+        .select_related("resource_instance_lifecycle_state")
+        .only(
+            "resourceinstanceid",
+            "graph",
+            "resource_instance_lifecycle_state__can_edit_resource_instances",
+            "resource_instance_lifecycle_state__can_delete_resource_instances",
+        )
+    }
+
+
 def _readable_document(document_id, user):
     row = (
         ResourceInstance.objects.filter(pk=document_id)
@@ -226,12 +246,7 @@ def document_analyses(document_id, user, project_id=None):
         else None
     )
     ids = [a for a in observed if in_project is None or a in in_project]
-    rows = {
-        str(row.pk): row
-        for row in ResourceInstance.objects.filter(pk__in=ids).select_related(
-            "resource_instance_lifecycle_state"
-        )
-    }
+    rows = _permission_rows(ids)
     permission_memo.prefetch(rows.values())
     ids = [a for a in rows if user_can_read_resource(user, resource=rows[a])]
     if not ids:
@@ -386,12 +401,7 @@ def _other_projects(document_id, user, project_id):
     if project_id is None and len(studying) < 2:
         return []
     others = [p for p in studying if p != str(project_id)]
-    rows = {
-        str(r.pk): r
-        for r in ResourceInstance.objects.filter(pk__in=others).select_related(
-            "resource_instance_lifecycle_state"
-        )
-    }
+    rows = _permission_rows(others)
     permission_memo.prefetch(rows.values())
     others = [
         p
@@ -451,12 +461,7 @@ def editable_documents(user, project_id=None, query="", limit=None):
         }
     else:
         candidates, in_project = set(components) | set(observed), None
-    rows = {
-        str(r.pk): r
-        for r in ResourceInstance.objects.filter(
-            pk__in=candidates, graph_id=graph_id_of("document")
-        ).select_related("resource_instance_lifecycle_state")
-    }
+    rows = _permission_rows(candidates, graph_id=graph_id_of("document"))
     analyses_of = {}
     for document in rows:
         found = set(observed.get(document, ()))
@@ -466,12 +471,7 @@ def editable_documents(user, project_id=None, query="", limit=None):
             found &= in_project
         if found:
             analyses_of[document] = found
-    analysis_rows = {
-        str(r.pk): r
-        for r in ResourceInstance.objects.filter(
-            pk__in=set().union(*analyses_of.values())
-        ).select_related("resource_instance_lifecycle_state")
-    }
+    analysis_rows = _permission_rows(set().union(*analyses_of.values()))
     permission_memo.prefetch([*rows.values(), *analysis_rows.values()])
     names = names_of(analyses_of, readable)
     needle = fold(query).strip()
