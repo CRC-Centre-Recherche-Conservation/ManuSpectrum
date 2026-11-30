@@ -440,12 +440,14 @@ class TsmBranchRunTests(TsmPlayCase):
         self.assertIn("The log retention was left as it is", output)
         self.assertNotIn("retention tasks were skipped", output)
 
-    def test_a_held_run_over_another_journald_drop_in_says_the_tasks_were_skipped(
+    def test_a_held_run_over_the_1_0_4_journald_drop_in_says_the_tasks_were_skipped(
         self,
     ):
         self.tsm_host()
         self.journald.write_text(
-            "[Journal]\nStorage=persistent\nMaxRetentionSec=1year\n", encoding="utf-8"
+            "# Managed by deploy/ansible (host role).\n[Journal]\nStorage=persistent\n"
+            "SystemMaxUse=12G\nMaxRetentionSec=1year\nMaxFileSec=1day\nSystemMaxFiles=2000\n",
+            encoding="utf-8",
         )
         code, output, _ = self.run_play()
         self.assertEqual(code, 0, output)

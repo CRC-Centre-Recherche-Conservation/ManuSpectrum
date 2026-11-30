@@ -12,8 +12,9 @@ host_log_rotations:
   - { rule: btmp, rotate: 4, frequency: weekly }
 
 # The journald drop-in of the one-month retention, written under the same
-# condition. A run that cannot apply the retention reads it to say whether the
-# one-month retention is already in place.
+# condition. A run the gate holds back reads it to say whether the one-month
+# retention is already in place. The role also creates its directory: keep it
+# in a directory of its own (the tests point it to a scratch file).
 host_journald_dropin: /etc/systemd/journald.conf.d/manuspectrum.conf
 
 # The hosting provider's TSM client (Huma-Num): its options file and the nightly
