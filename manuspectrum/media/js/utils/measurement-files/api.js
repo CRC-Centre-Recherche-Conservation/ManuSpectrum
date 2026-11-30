@@ -150,6 +150,13 @@ export const createApi = ({
                 item_ids: itemIds,
                 params,
             }),
+        decideCause: (runId, action, cause, params = {}) =>
+            post(run(runId, "/decisions"), { action, cause, params }),
+        setAsideAllPending: (runId) =>
+            post(run(runId, "/decisions"), {
+                action: "set_aside",
+                all_pending: true,
+            }),
         undoDecision: (runId) => post(run(runId, "/decisions/undo")),
         preview: (runId, itemId) => get(run(runId, `/items/${itemId}/preview`)),
 

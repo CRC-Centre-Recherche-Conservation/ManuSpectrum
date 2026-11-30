@@ -137,6 +137,27 @@ describe("requests", () => {
         ]);
     });
 
+    it("decideCause posts the cause, not ids", async () => {
+        const { api, fetchImpl } = make(json({}));
+        await api.decideCause("r", "set_aside", "already_provided");
+        const call = fetchImpl.mock.calls[0];
+        expect(call[0]).toBe("/api/measurement-files/runs/r/decisions");
+        expect(JSON.parse(call[1].body)).toEqual({
+            action: "set_aside",
+            cause: "already_provided",
+            params: {},
+        });
+    });
+
+    it("setAsideAllPending posts all_pending", async () => {
+        const { api, fetchImpl } = make(json({}));
+        await api.setAsideAllPending("r");
+        expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({
+            action: "set_aside",
+            all_pending: true,
+        });
+    });
+
     it("removeItems, selectStored, decide and the codes use the server's keys", async () => {
         const { api, fetchImpl } = make(
             json({}),

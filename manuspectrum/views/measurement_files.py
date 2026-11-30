@@ -901,6 +901,31 @@ class RunItemsView(RunBase):
         return catalogue.fold(" ".join(parts))
 
 
+def _causes(run):
+    """Every cause a prepared item of *run* carries: ``{cause, label, actions, pending, settled}``, most pending first."""
+    counts = {}
+    for cause, decision in (
+        run.items.filter(state="prepared")
+        .exclude(cause="")
+        .values_list("cause", "decision")
+    ):
+        entry = counts.setdefault(cause, [0, 0])
+        entry[decision == "pending"] += 1
+    with translation.override(run.language):
+        rows = [
+            {
+                "cause": cause,
+                "label": gettext(CAUSES[cause]) if cause in CAUSES else cause,
+                "actions": list(decisions.CAUSE_ACTIONS.get(cause, ())),
+                "pending": pending,
+                "settled": settled,
+            }
+            for cause, (settled, pending) in counts.items()
+        ]
+    rows.sort(key=lambda r: (-r["pending"], -(r["pending"] + r["settled"]), r["cause"]))
+    return rows
+
+
 class RunCausesView(RunBase):
     """Every cause a prepared item carries, with the actions each offers.
 
@@ -913,29 +938,7 @@ class RunCausesView(RunBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        counts = {}
-        for cause, decision in (
-            run.items.filter(state="prepared")
-            .exclude(cause="")
-            .values_list("cause", "decision")
-        ):
-            entry = counts.setdefault(cause, [0, 0])
-            entry[decision == "pending"] += 1
-        with translation.override(run.language):
-            rows = [
-                {
-                    "cause": cause,
-                    "label": gettext(CAUSES[cause]) if cause in CAUSES else cause,
-                    "actions": list(decisions.CAUSE_ACTIONS.get(cause, ())),
-                    "pending": pending,
-                    "settled": settled,
-                }
-                for cause, (settled, pending) in counts.items()
-            ]
-        rows.sort(
-            key=lambda r: (-r["pending"], -(r["pending"] + r["settled"]), r["cause"])
-        )
-        return _json(rows)
+        return _json(_causes(run))
 
 
 def _incoming(run):
@@ -1002,6 +1005,21 @@ def _incoming(run):
     return found
 
 
+def _totals_of(cards, incoming):
+    totals = {"analyses": len(cards), "complete_before": 0, "complete_after": 0}
+    for card in cards:
+        ready = [e for e in incoming.get(card.id, ()) if e["decision"] == "ready"]
+        totals["complete_before"] += analysis_state(card.files) == "complete"
+        totals["complete_after"] += analysis_state(card.files, ready) == "complete"
+    return totals
+
+
+def _analysis_totals(run):
+    """``{analyses, complete_before, complete_after}`` of the run's catalogue snapshot and incoming files."""
+    cards, _ = prepare.load_snapshot(run)
+    return _totals_of(cards, _incoming(run))
+
+
 class RunAnalysesView(RunBase):
     """The analysis picker and the per-analysis view, read from the run's catalogue snapshot (never the database).
 
@@ -1040,11 +1058,7 @@ class RunAnalysesView(RunBase):
             folio = f"f{folio}"
         incoming = _incoming(run)
         out, hidden = [], 0
-        totals = {"analyses": len(cards), "complete_before": 0, "complete_after": 0}
-        for card in cards:
-            ready = [e for e in incoming.get(card.id, ()) if e["decision"] == "ready"]
-            totals["complete_before"] += analysis_state(card.files) == "complete"
-            totals["complete_after"] += analysis_state(card.files, ready) == "complete"
+        totals = _totals_of(cards, incoming)
         with translation.override(run.language):
             for card in cards:
                 if needle and needle not in catalogue.fold(
@@ -1111,7 +1125,12 @@ class RunAnalysesView(RunBase):
 
 
 class RunDecisionsView(RunBase):
-    """``POST {action, item_ids, params}``: one action, one journal row; see ``decisions``."""
+    """``POST {action, item_ids | cause | all_pending, params}``: one action, one journal row; see ``decisions``.
+
+    Exactly one of ``item_ids``, ``cause`` and ``all_pending`` selects the
+    items; ``validate_codes`` takes none. The answer carries what the review
+    screen shows (``review``, ``causes``, ``totals``).
+    """
 
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -1120,9 +1139,23 @@ class RunDecisionsView(RunBase):
         data = _body(request)
         if data is None:
             return _error("bad_request", 400)
+        selectors = [k for k in ("item_ids", "cause", "all_pending") if k in data]
+        if data.get("action") == "validate_codes" and not data.get("item_ids"):
+            selectors = [k for k in selectors if k != "item_ids"]
+            if selectors:
+                return _error("bad_request", 400)
+        elif len(selectors) > 1:
+            return _error("bad_request", 400)
+        if "all_pending" in data and data["all_pending"] is not True:
+            return _error("bad_request", 400)
         try:
             result = decisions.apply_action(
-                run.pk, data.get("action"), data.get("item_ids"), data.get("params", {})
+                run.pk,
+                data.get("action"),
+                data.get("item_ids"),
+                data.get("params", {}),
+                cause=data.get("cause"),
+                all_pending=data.get("all_pending") is True,
             )
         except decisions.ActionError as refused:
             return _error(refused.reason, refused.status)
@@ -1147,6 +1180,9 @@ def _decision_answer(run, changed, skipped):
         "skipped": skipped,
         "ready_to_write": decisions.ready_to_write(run),
         "last_action": _last_action(run),
+        "review": _summary(run)["review"],
+        "causes": _causes(run),
+        "totals": _analysis_totals(run),
     }
 
 

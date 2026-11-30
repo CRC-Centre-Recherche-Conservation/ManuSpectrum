@@ -68,7 +68,6 @@ import {
     hintText,
     itemsQuery,
     lastActionText,
-    pendingIds,
     phaseNote,
     pruneSelection,
     readyText,
@@ -132,6 +131,7 @@ const viewModel = function (params) {
     const nextTable = createLatest();
     let disposed = false;
     let pendingCache = null;
+    let analysesStale = false;
     const previewCache = new Map();
     let toastTimer = null;
     let autoOpened = false;
@@ -462,9 +462,21 @@ const viewModel = function (params) {
         self.codes(codesView(await api.codes()));
     };
 
+    const showCauses = (causes) => {
+        self.causes(causes);
+        if (
+            !autoOpened &&
+            causes.some((c) => c.cause === "unknown_codes" && c.pending > 0)
+        ) {
+            autoOpened = true;
+            self.openCauses(toggleFold(self.openCauses(), "unknown_codes"));
+        }
+    };
+
     const loadAll = async () => {
         const mine = nextAll();
         pendingCache = null;
+        analysesStale = false;
         previewCache.clear();
         const [run, causes, analyses] = await Promise.all([
             api.run(runId),
@@ -474,16 +486,36 @@ const viewModel = function (params) {
         ]);
         if (!mine() || disposed) return;
         applyRun(run);
-        self.causes(causes);
         self.analyses(analyses);
-        if (
-            !autoOpened &&
-            causes.some((c) => c.cause === "unknown_codes" && c.pending > 0)
-        ) {
-            autoOpened = true;
-            self.openCauses(toggleFold(self.openCauses(), "unknown_codes"));
-        }
+        showCauses(causes);
         await Promise.all([...self.openCauses()].map(loadDetail));
+        self.collapsed(initialCollapsed(self.groups()));
+        syncValue();
+        updateComplete();
+    };
+
+    const loadAnalyses = async () => {
+        analysesStale = false;
+        const analyses = await api.analyses(runId);
+        if (!disposed) self.analyses(analyses);
+    };
+
+    const applyDecision = async (answer) => {
+        const mine = nextAll();
+        pendingCache = null;
+        previewCache.clear();
+        self.last(answer.last_action);
+        self.readyToWrite(Boolean(answer.ready_to_write));
+        self.review(answer.review || {});
+        showCauses(answer.causes || []);
+        self.analyses({ ...self.analyses(), totals: answer.totals });
+        analysesStale = true;
+        await Promise.all([
+            loadTable(),
+            self.mode() === "analysis" ? loadAnalyses() : null,
+            ...[...self.openCauses()].map(loadDetail),
+        ]);
+        if (!mine() || disposed) return;
         self.collapsed(initialCollapsed(self.groups()));
         syncValue();
         updateComplete();
@@ -531,17 +563,24 @@ const viewModel = function (params) {
     };
 
     const serial = createSerial();
-    const performNow = async (action, ids, actionParams) => {
+    const performNow = async (action, ids, actionParams, scope = {}) => {
         if (self.closed()) return { ok: false };
         self.busy(true);
         setError(null);
         self.notice(null);
         try {
-            const answer = await api.decide(runId, action, ids, actionParams);
-            self.last(answer.last_action);
-            self.readyToWrite(Boolean(answer.ready_to_write));
+            const answer = scope.cause
+                ? await api.decideCause(
+                      runId,
+                      action,
+                      scope.cause,
+                      actionParams,
+                  )
+                : scope.allPending
+                  ? await api.setAsideAllPending(runId)
+                  : await api.decide(runId, action, ids, actionParams);
             showToast(actionToast(action, answer), true);
-            await reload();
+            await applyDecision(answer);
             if (action === "validate_codes") await loadCodes();
             return { ok: true };
         } catch (error) {
@@ -551,8 +590,8 @@ const viewModel = function (params) {
         }
     };
 
-    const perform = (action, ids, actionParams = {}) =>
-        serial.run(() => performNow(action, ids, actionParams));
+    const perform = (action, ids, actionParams = {}, scope = {}) =>
+        serial.run(() => performNow(action, ids, actionParams, scope));
 
     this.undoLast = () =>
         serial.run(async () => {
@@ -561,9 +600,8 @@ const viewModel = function (params) {
             setError(null);
             try {
                 const answer = await api.undoDecision(runId);
-                self.last(answer.last_action);
                 showToast(t("mfToastUndone", "Last action cancelled"), false);
-                await reload();
+                await applyDecision(answer);
             } catch (error) {
                 await failure(error);
             } finally {
@@ -724,16 +762,17 @@ const viewModel = function (params) {
 
     this.onCauseButton = async (view, button, clicked) => {
         const event = { currentTarget: clicked && clicked.currentTarget };
-        const rows = await withBusy(() => pendingRows());
-        if (!rows) return;
-        const targets = rows.filter((row) => row.cause === view.cause);
-        const ids = pendingIds(rows, view.cause);
-        if (button.kind === "analysis") {
-            openPicker(targets, assignTo(targets), event);
-        } else if (button.kind === "display") {
-            self.chooseDisplay(targets, event);
+        if (button.kind === "analysis" || button.kind === "display") {
+            const rows = await withBusy(() => pendingRows());
+            if (!rows) return;
+            const targets = rows.filter((row) => row.cause === view.cause);
+            if (button.kind === "analysis") {
+                openPicker(targets, assignTo(targets), event);
+            } else {
+                self.chooseDisplay(targets, event);
+            }
         } else if (button.kind === "codes") {
-            const body = actionBody(button, ids, codeChoices(self.choices()));
+            const body = actionBody(button, [], codeChoices(self.choices()));
             const result = await perform(
                 body.action,
                 body.item_ids,
@@ -741,14 +780,13 @@ const viewModel = function (params) {
             );
             if (result.ok) self.choices({});
         } else {
-            await perform(button.action, ids, button.params);
+            await perform(button.action, [], button.params, {
+                cause: view.cause,
+            });
         }
     };
 
-    this.setAsideAll = async () => {
-        const rows = await withBusy(() => pendingRows());
-        if (rows) await perform("set_aside", pendingIds(rows));
-    };
+    this.setAsideAll = () => perform("set_aside", [], {}, { allPending: true });
 
     this.toggleCause = (view) => {
         const next = toggleFold(self.openCauses(), view.cause);
@@ -779,7 +817,12 @@ const viewModel = function (params) {
         self.collapsed(initialCollapsed(self.groups()));
     });
 
-    this.setMode = (mode) => self.mode(mode);
+    this.setMode = (mode) => {
+        self.mode(mode);
+        if (mode === "analysis" && analysesStale) {
+            withBusy(loadAnalyses);
+        }
+    };
     this.toggleGroupFold = (group) =>
         self.collapsed(toggleFold(self.collapsed(), group.key));
     this.foldEverything = () =>

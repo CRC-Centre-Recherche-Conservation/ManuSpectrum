@@ -174,6 +174,16 @@ const PREVIEW = {
     facts: [{ key: "tube_voltage", value: "40", unit: "kV" }],
     warnings: ["no_calibration"],
 };
+const decisionExtras = () => {
+    const seen = calls.length;
+    const extras = {
+        review: answer("/runs/r1").summary.review,
+        causes: answer("/causes"),
+        totals: answer("/analyses").totals,
+    };
+    calls.length = seen;
+    return extras;
+};
 const answer = (url, init) => {
     const method = (init && init.method) || "GET";
     calls.push(method + " " + url);
@@ -190,7 +200,11 @@ const answer = (url, init) => {
             created_at: "",
         };
         last = null;
-        return { last_action: null, ready_to_write: false };
+        return {
+            last_action: null,
+            ready_to_write: false,
+            ...decisionExtras(),
+        };
     }
     if (/\/decisions$/.test(url)) {
         journal += 1;
@@ -207,6 +221,7 @@ const answer = (url, init) => {
             skipped: [],
             ready_to_write: false,
             last_action: last,
+            ...decisionExtras(),
         };
     }
     if (/\/causes$/.test(url))
@@ -506,6 +521,87 @@ describe("review step smoke", () => {
         );
         expect(form.value().journal).toBe(1);
         expect(el.textContent).toContain("Last action: Set aside · 1 file");
+    });
+
+    const causeButton = (el, label) =>
+        [...el.querySelectorAll(".mf-crow-acts button")].find((b) =>
+            b.textContent.includes(label),
+        );
+
+    const closeOpenCauses = async (el) => {
+        for (const toggle of el.querySelectorAll(
+            '.mf-crow-toggle[aria-expanded="true"]',
+        )) {
+            toggle.click();
+        }
+        await settle();
+    };
+
+    it("a decision applies its answer and reloads only the table", async () => {
+        const { el } = await mount();
+        await closeOpenCauses(el);
+        const boxes = el.querySelectorAll("tr.mf-row input[type=checkbox]");
+        boxes[1].checked = true;
+        boxes[1].dispatchEvent(new Event("change", { bubbles: true }));
+        await settle();
+        calls.length = 0;
+        [...el.querySelectorAll(".mf-bulk button")]
+            .find((b) => b.textContent.trim() === "Validate")
+            .click();
+        await settle();
+        expect(calls.length).toBe(2);
+        expect(calls[0]).toMatch(/^POST .*\/decisions$/);
+        expect(calls[1]).toMatch(/^GET .*\/items\?/);
+        expect(el.textContent).toContain(
+            "3 files left to decide before continuing, of which 1 without an analysis",
+        );
+    });
+
+    it("« Ne pas les ajouter » sends the cause without reading the pending items", async () => {
+        const { el } = await mount();
+        await closeOpenCauses(el);
+        calls.length = 0;
+        bodies.length = 0;
+        causeButton(el, "Set these files aside").click();
+        await settle();
+        expect(calls.some((c) => /decision=pending/.test(c))).toBe(false);
+        expect(bodies).toEqual([
+            { action: "set_aside", cause: "unknown_codes", params: {} },
+        ]);
+    });
+
+    it("« Tout mettre de côté » sends all_pending", async () => {
+        const { el } = await mount();
+        await closeOpenCauses(el);
+        calls.length = 0;
+        bodies.length = 0;
+        [...el.querySelectorAll(".mf-linkbtn")]
+            .find((b) => b.textContent.includes("Set everything aside"))
+            .click();
+        await settle();
+        expect(calls.some((c) => /decision=pending/.test(c))).toBe(false);
+        expect(bodies).toEqual([{ action: "set_aside", all_pending: true }]);
+    });
+
+    it("an empty selection by cause shows the refusal and reloads the table", async () => {
+        const { el } = await mount();
+        const working = window.fetch;
+        window.fetch = vi.fn(async (url, init) => {
+            if (init && init.method === "POST" && /\/decisions$/.test(url)) {
+                return {
+                    ok: false,
+                    status: 422,
+                    text: async () =>
+                        JSON.stringify({ error: "nothing_changed" }),
+                };
+            }
+            return working(url, init);
+        });
+        calls.length = 0;
+        causeButton(el, "Set these files aside").click();
+        await settle();
+        expect(el.textContent).toContain("Nothing changed.");
+        expect(calls.some((c) => /\/items\?/.test(c))).toBe(true);
     });
 
     it("opens the picker from a row, closes it on Escape and returns focus", async () => {
