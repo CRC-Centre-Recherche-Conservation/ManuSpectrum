@@ -8614,3 +8614,375 @@ msgstr "Ignorer ces essais"
 #: templates/javascript.htm
 msgid "Set these files aside"
 msgstr "Mettre ces fichiers de côté"
+
+#: templates/javascript.htm
+msgid "Not a measurement file."
+msgstr "Ce n'est pas un fichier de mesure."
+
+#: templates/javascript.htm
+msgid "The file is too large."
+msgstr "Le fichier est trop volumineux."
+
+#: templates/javascript.htm
+msgid "The batch is full."
+msgstr "Le lot est complet."
+
+#: templates/javascript.htm
+msgid "Already in this batch."
+msgstr "Déjà dans ce lot."
+
+#: templates/javascript.htm
+msgid "A ZIP archive must be sent on its own."
+msgstr "Une archive ZIP doit être envoyée seule."
+
+#: templates/javascript.htm
+msgid "Not attached to this document."
+msgstr "N'appartient pas à ce document."
+
+#: templates/javascript.htm
+msgid "You cannot edit this analysis."
+msgstr "Vous ne pouvez pas modifier cette analyse."
+
+#: templates/javascript.htm
+msgid "The file is missing on the server."
+msgstr "Le fichier est introuvable sur le serveur."
+
+#: templates/javascript.htm
+msgid "This file type is not accepted."
+msgstr "Ce type de fichier n'est pas accepté."
+
+#: templates/javascript.htm
+msgid "The archive entry is encrypted."
+msgstr "L'entrée de l'archive est chiffrée."
+
+#: templates/javascript.htm
+msgid "The file cannot be read."
+msgstr "Le fichier est illisible."
+
+#: templates/javascript.htm
+msgid "Not prepared yet."
+msgstr "Pas encore préparé."
+
+#: templates/javascript.htm
+msgid "Nothing left to decide for it."
+msgstr "Plus rien à décider pour lui."
+
+#: templates/javascript.htm
+msgid "Already as asked."
+msgstr "Déjà dans l'état demandé."
+
+#: templates/javascript.htm
+msgid "Follows its partner file."
+msgstr "Suit son fichier associé."
+
+#: templates/javascript.htm
+msgid "No CSV to write."
+msgstr "Aucun CSV à écrire."
+
+#: templates/javascript.htm
+msgid "Already kept as a raw file only."
+msgstr "Déjà gardé comme fichier brut seul."
+
+#: templates/javascript.htm
+msgid "Its analysis cannot be changed."
+msgstr "Son analyse ne peut pas être changée."
+
+#: templates/javascript.htm
+msgid "No analysis chosen."
+msgstr "Aucune analyse choisie."
+
+#: templates/javascript.htm
+msgid "The request is not valid."
+msgstr "La requête n'est pas valide."
+
+#: templates/javascript.htm
+msgid "Unknown action."
+msgstr "Action inconnue."
+
+#: templates/javascript.htm
+msgid "Unknown file."
+msgstr "Fichier inconnu."
+
+#: templates/javascript.htm
+msgid "Nothing to validate."
+msgstr "Rien à valider."
+
+#: templates/javascript.htm
+msgid "Not an already provided file."
+msgstr "Ce n'est pas un fichier déjà fourni."
+
+#: templates/javascript.htm
+msgid "Not a set of replicas."
+msgstr "Ce n'est pas un ensemble de répliques."
+
+#: templates/javascript.htm
+msgid "This batch belongs to another document."
+msgstr "Ce lot appartient à un autre document."
+
+#: templates/javascript.htm
+msgid "No analysis of this document can be edited."
+msgstr "Aucune analyse de ce document n'est modifiable."
+
+#: templates/javascript.htm
+msgid "The document is unavailable."
+msgstr "Le document est indisponible."
+
+#: templates/javascript.htm
+msgid "Files can no longer be added to this batch."
+msgstr "On ne peut plus ajouter de fichiers à ce lot."
+
+#: templates/javascript.htm
+msgid "No file was sent."
+msgstr "Aucun fichier n'a été envoyé."
+
+#: templates/javascript.htm
+msgid "Some files are still to decide at the Review step"
+msgstr "Il reste des fichiers à décider à l'étape « Vérifier »"
+
+#: templates/javascript.htm
+msgid "Nothing to write."
+msgstr "Rien à écrire."
+
+#: templates/javascript.htm
+msgid "The batch is not at the Review step."
+msgstr "Le lot n'est pas à l'étape « Vérifier »."
+
+#: templates/javascript.htm
+msgid "This batch cannot be retried."
+msgstr "Ce lot ne peut pas être relancé."
+
+#: templates/javascript.htm
+msgid "Nothing to retry."
+msgstr "Rien à relancer."
+
+#: templates/javascript.htm
+msgid "The batch is not being written."
+msgstr "Le lot n'est pas en cours d'écriture."
+
+#: templates/javascript.htm
+msgid "The batch is being written: wait for the end or stop it first."
+msgstr "Le lot est en cours d'écriture : attendez la fin ou arrêtez-le d'abord."
+
+#: templates/javascript.htm
+msgid "The batch is being prepared: wait for the end or stop it first."
+msgstr "Le lot est en cours de préparation : attendez la fin ou arrêtez-le d'abord."
+
+#: templates/javascript.htm
+msgid "Nothing to undo."
+msgstr "Rien à annuler."
+
+#: templates/javascript.htm
+msgid "The batch is already written: decisions can no longer change."
+msgstr "Le lot est déjà écrit : les décisions ne peuvent plus changer."
+
+#: templates/javascript.htm
+msgid "Nothing changed."
+msgstr "Rien n'a changé."
+
+#: templates/javascript.htm
+msgid "This code is not valid."
+msgstr "Ce code n'est pas valide."
+
+#: templates/javascript.htm
+msgid "This family is not valid."
+msgstr "Cette famille n'est pas valide."
+
+#: templates/javascript.htm
+msgid "Unknown display."
+msgstr "Affichage inconnu."
+
+#: templates/javascript.htm
+msgid "Unknown analysis."
+msgstr "Analyse inconnue."
+
+#: templates/javascript.htm
+msgid "Too many codes at once."
+msgstr "Trop de codes à la fois."
+
+#: templates/javascript.htm
+msgid "The request is too large."
+msgstr "La requête est trop volumineuse."
+
+#: templates/javascript.htm
+msgid "Too many files in one request."
+msgstr "Trop de fichiers dans une même requête."
+
+#: templates/javascript.htm
+msgid "The file paths do not match the files."
+msgstr "Les chemins ne correspondent pas aux fichiers."
+
+#: templates/javascript.htm
+msgid "The ZIP archive does not match its declared size."
+msgstr "L'archive ZIP ne correspond pas à sa taille déclarée."
+
+#: templates/javascript.htm
+msgid "The ZIP archive holds too many files."
+msgstr "L'archive ZIP contient trop de fichiers."
+
+#: templates/javascript.htm
+msgid "The ZIP archive is too large once unpacked."
+msgstr "L'archive ZIP est trop volumineuse une fois décompressée."
+
+#: templates/javascript.htm
+msgid "The ZIP archive expands too much."
+msgstr "L'archive ZIP se décompresse trop fortement."
+
+#: templates/javascript.htm
+msgid "The ZIP archive cannot be read."
+msgstr "L'archive ZIP est illisible."
+
+#: templates/javascript.htm
+msgid "The staged file is missing on the server."
+msgstr "Le fichier déposé a disparu du serveur."
+
+#: templates/javascript.htm
+msgid "The raw file and its CSV are not both ready."
+msgstr "Le fichier brut et son CSV ne sont pas tous deux prêts."
+
+#: templates/javascript.htm
+msgid "The write failed."
+msgstr "L'écriture a échoué."
+
+#: templates/javascript.htm
+msgid "The write took too long."
+msgstr "L'écriture a pris trop de temps."
+
+#: templates/javascript.htm
+msgid "The server could not be reached."
+msgstr "Le serveur est injoignable."
+
+#: templates/javascript.htm
+msgid "Your session has expired: sign in again."
+msgstr "Votre session a expiré : reconnectez-vous."
+
+#: templates/javascript.htm
+msgid "This batch no longer exists on the server."
+msgstr "Ce lot n'existe plus sur le serveur."
+
+#: templates/javascript.htm
+msgid "The server's answer could not be read."
+msgstr "La réponse du serveur est illisible."
+
+#: templates/javascript.htm
+msgid "The server refused the request ({code})."
+msgstr "Le serveur a refusé la requête ({code})."
+
+#: templates/javascript.htm
+msgid "{n} raw file"
+msgstr "{n} fichier brut"
+
+#: templates/javascript.htm
+msgid "{n} raw files"
+msgstr "{n} fichiers bruts"
+
+#: templates/javascript.htm
+msgid "{n} CSV file"
+msgstr "{n} fichier CSV"
+
+#: templates/javascript.htm
+msgid "{n} CSV files"
+msgstr "{n} fichiers CSV"
+
+#: templates/javascript.htm
+msgid "Nothing has been written to the analyses yet: only your upload and your choices will be erased."
+msgstr "Rien n'a encore été écrit dans les analyses : seuls votre dépôt et vos choix seront effacés."
+
+#: templates/javascript.htm
+msgid "This batch added {raw} and {csv}: only those will be removed. The analyses, their earlier files and everything not added here stay as they are. An addition someone has changed since is kept and reported."
+msgstr "Ce lot a ajouté {raw} et {csv} : seuls ceux-là seront retirés. Les analyses, leurs fichiers d'avant et tout ce qui n'a pas été ajouté ici restent intacts. Un ajout modifié depuis par quelqu'un est gardé et signalé."
+
+#: templates/javascript.htm
+msgid "This batch no longer exists on the server (erased after 30 days without activity, or deleted from another tab). Only this workflow will be erased."
+msgstr "Ce lot n'existe plus sur le serveur (effacé après 30 jours sans activité, ou supprimé depuis un autre onglet). Seul ce workflow sera effacé."
+
+#: templates/javascript.htm
+msgid "Removing what this batch added…"
+msgstr "Retrait de ce que ce lot a ajouté…"
+
+#: templates/javascript.htm
+msgid "Some additions could not be removed. The workflow is kept: delete again to retry."
+msgstr "Certains ajouts n'ont pas pu être retirés. Le workflow est conservé : supprimez à nouveau pour réessayer."
+
+#: templates/javascript.htm
+msgid "{n} addition removed"
+msgstr "{n} ajout retiré"
+
+#: templates/javascript.htm
+msgid "{n} additions removed"
+msgstr "{n} ajouts retirés"
+
+#: templates/javascript.htm
+msgid "{n} addition was already gone"
+msgstr "{n} ajout avait déjà disparu"
+
+#: templates/javascript.htm
+msgid "{n} additions were already gone"
+msgstr "{n} ajouts avaient déjà disparu"
+
+#: templates/javascript.htm
+msgid "{n} addition changed since and kept: {list}"
+msgstr "{n} ajout modifié depuis et gardé : {list}"
+
+#: templates/javascript.htm
+msgid "{n} additions changed since and kept: {list}"
+msgstr "{n} ajouts modifiés depuis et gardés : {list}"
+
+#: templates/javascript.htm
+msgid "{n} addition kept, you cannot edit its analysis: {list}"
+msgstr "{n} ajout gardé, vous ne pouvez pas modifier son analyse : {list}"
+
+#: templates/javascript.htm
+msgid "{n} additions kept, you cannot edit their analysis: {list}"
+msgstr "{n} ajouts gardés, vous ne pouvez pas modifier leur analyse : {list}"
+
+#: templates/javascript.htm
+msgid "{n} addition could not be removed"
+msgstr "{n} ajout n'a pas pu être retiré"
+
+#: templates/javascript.htm
+msgid "{n} additions could not be removed"
+msgstr "{n} ajouts n'ont pas pu être retirés"
+
+#: templates/javascript.htm
+msgid "of which {n} file added next to one of the same format"
+msgstr "dont {n} fichier ajouté à côté d'un fichier du même format"
+
+#: templates/javascript.htm
+msgid "of which {n} files added next to one of the same format"
+msgstr "dont {n} fichiers ajoutés à côté d'un fichier du même format"
+
+#: templates/javascript.htm
+msgid "{n} with the display of their technique"
+msgstr "{n} avec l'affichage de leur technique"
+
+#: templates/javascript.htm
+msgid "{n} with a display you chose"
+msgstr "{n} avec un affichage choisi"
+
+#: templates/javascript.htm
+msgid "{n} without a display"
+msgstr "{n} sans affichage"
+
+#: templates/javascript.htm
+msgid "{n} file updated"
+msgstr "{n} fichier mis à jour"
+
+#: templates/javascript.htm
+msgid "{n} files updated"
+msgstr "{n} fichiers mis à jour"
+
+#: templates/javascript.htm
+msgid "{n} code saved"
+msgstr "{n} code enregistré"
+
+#: templates/javascript.htm
+msgid "{n} codes saved"
+msgstr "{n} codes enregistrés"
+
+#: templates/javascript.htm
+msgid "Left as they were: {list}"
+msgstr "Laissés tels quels : {list}"
+
+#: templates/javascript.htm
+msgid "Other reasons"
+msgstr "Autres raisons"
