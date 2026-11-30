@@ -8438,3 +8438,179 @@ msgstr "Spectroscopie de luminescence"
 #: templates/javascript.htm
 msgid "Colorimetry"
 msgstr "Colorimétrie"
+
+#: templates/javascript.htm
+msgid "Do not add them"
+msgstr "Ne pas les ajouter"
+
+#: templates/javascript.htm
+msgid "Keep the raw file only"
+msgstr "Garder le brut seulement"
+
+#: templates/javascript.htm
+msgid "Choose a display…"
+msgstr "Choisir un affichage…"
+
+#: templates/javascript.htm
+msgid "Already provided"
+msgstr "Déjà fourni"
+
+#: templates/javascript.htm
+msgid "Add anyway"
+msgstr "Ajouter quand même"
+
+#: templates/javascript.htm
+msgid "Same target"
+msgstr "Même cible"
+
+#: templates/javascript.htm
+msgid "Keep (replicas)"
+msgstr "Garder (répliques)"
+
+#: templates/javascript.htm
+msgid "Unknown codes"
+msgstr "Codes inconnus"
+
+#: templates/javascript.htm
+msgid "Validate the codes"
+msgstr "Valider les codes"
+
+#: templates/javascript.htm
+msgid "Add them as replicas"
+msgstr "Les ajouter comme répliques"
+
+#: templates/javascript.htm
+msgid "Near name"
+msgstr "Nom proche"
+
+#: templates/javascript.htm
+msgid "Yes, validate the proposal"
+msgstr "Oui, valider la proposition"
+
+#: templates/javascript.htm
+msgid "Format vs technique"
+msgstr "Format ≠ technique"
+
+#: templates/javascript.htm
+msgid "Change the analysis…"
+msgstr "Changer l'analyse…"
+
+#: templates/javascript.htm
+msgid "No display"
+msgstr "Sans affichage"
+
+#: templates/javascript.htm
+msgid "Write without a display"
+msgstr "Écrire sans affichage"
+
+#: templates/javascript.htm
+msgid "Content vs display"
+msgstr "Contenu ≠ affichage"
+
+#: templates/javascript.htm
+msgid "Keep"
+msgstr "Garder"
+
+#: templates/javascript.htm
+msgid "Other shelfmark"
+msgstr "Autre cote"
+
+#: templates/javascript.htm
+msgid "Choose an analysis…"
+msgstr "Choisir une analyse…"
+
+#: templates/javascript.htm
+msgid "No analysis"
+msgstr "Sans analyse"
+
+#: templates/javascript.htm
+msgid "Unreadable"
+msgstr "Illisible"
+
+#: templates/javascript.htm
+msgid "Too large"
+msgstr "Trop gros"
+
+#: templates/javascript.htm
+msgid "Already in the database"
+msgstr "Déjà en base"
+
+#: templates/javascript.htm
+msgid "Not a measurement"
+msgstr "Pas une mesure"
+
+#: templates/javascript.htm
+msgid "Lab CSV"
+msgstr "CSV du labo"
+
+#: templates/javascript.htm
+msgid "CSV refused"
+msgstr "CSV refusé"
+
+#: templates/javascript.htm
+msgid "Shelfmark"
+msgstr "Cote"
+
+#: templates/javascript.htm
+msgid "Folio reference"
+msgstr "Référence de folio"
+
+#: templates/javascript.htm
+msgid "Colour"
+msgstr "Couleur"
+
+#: templates/javascript.htm
+msgid "Alert"
+msgstr "Alerte"
+
+#: templates/javascript.htm
+msgid "Word"
+msgstr "Mot"
+
+#: templates/javascript.htm
+msgid "Technique code"
+msgstr "Code de technique"
+
+#: templates/javascript.htm
+msgid "Unknown code"
+msgstr "Code inconnu"
+
+#: templates/javascript.htm
+msgid "Sequence number"
+msgstr "Numéro d'ordre"
+
+#: templates/javascript.htm
+msgid "name"
+msgstr "nom"
+
+#: templates/javascript.htm
+msgid "folder"
+msgstr "dossier"
+
+#: templates/javascript.htm
+msgid "your dictionary"
+msgstr "votre dictionnaire"
+
+#: templates/javascript.htm
+msgid "common codes"
+msgstr "codes communs"
+
+#: templates/javascript.htm
+msgid "header"
+msgstr "en-tête"
+
+#: templates/javascript.htm
+msgid "content"
+msgstr "contenu"
+
+#: templates/javascript.htm
+msgid "Choose another analysis…"
+msgstr "Choisir une autre analyse…"
+
+#: templates/javascript.htm
+msgid "Ignore these trials"
+msgstr "Ignorer ces essais"
+
+#: templates/javascript.htm
+msgid "Set these files aside"
+msgstr "Mettre ces fichiers de côté"
