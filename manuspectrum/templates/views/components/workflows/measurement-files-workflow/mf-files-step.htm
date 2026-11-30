@@ -1,3 +1,210 @@
 {% load i18n %}
 
-<div class="mf-step-title"><h3>{% trans "Files" %}</h3></div>
+<div class="mf-step mf-files" data-bind="css: { 'mf-files-both': a() && b() }">
+    <div class="mf-files-col">
+        <div class="mf-head">
+            <div class="mf-head-icon"><i class="fa fa-folder-open" aria-hidden="true"></i></div>
+            <div>
+                <h3 class="mf-head-title">{% trans "Files" %}</h3>
+            </div>
+        </div>
+
+        <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error, text: error"></div>
+
+        <div class="mf-switcher" role="group" aria-label="{% trans 'What you want to do' %}">
+            <button type="button" class="mf-opt" data-bind="css: { 'mf-opt-on': a }, attr: { 'aria-pressed': a() ? 'true' : 'false' }, click: function() { toggle('a'); }">
+                <span class="mf-tick"><i class="fa fa-check" aria-hidden="true"></i></span>
+                <i class="fa fa-upload mf-opt-icon" aria-hidden="true"></i>
+                <span class="mf-opt-title">{% trans "Drop files" %}</span>
+                <small>{% trans "A folder or a ZIP of a campaign" %}</small>
+            </button>
+            <button type="button" class="mf-opt" data-bind="css: { 'mf-opt-on': b }, attr: { 'aria-pressed': b() ? 'true' : 'false' }, enable: hasStored, click: function() { toggle('b'); }">
+                <span class="mf-tick"><i class="fa fa-check" aria-hidden="true"></i></span>
+                <i class="fa fa-refresh mf-opt-icon" aria-hidden="true"></i>
+                <span class="mf-opt-title">{% trans "Convert the files already stored" %}</span>
+                <small data-bind="text: storedSummary"></small>
+            </button>
+        </div>
+
+        <p class="mf-note" role="status" data-bind="visible: read">{% trans "The files have been read. To add more, start another batch after this one; to leave some out, set them aside at the « Review » step." %}</p>
+
+        <div class="mf-files-cols">
+            <!-- ko if: a -->
+            <div class="mf-block">
+                <div class="mf-section-head">
+                    <i class="fa fa-upload" aria-hidden="true"></i>
+                    <h4>{% trans "Deposit" %}</h4>
+                    <span class="mf-count" data-bind="text: receivedText"></span>
+                </div>
+
+                <!-- ko ifnot: readOnly -->
+                <div class="mf-drop" data-bind="css: { 'mf-drop-over': dragging, 'mf-drop-busy': sending }, event: { dragover: onDragOver, dragleave: onDragLeave, drop: onDrop }">
+                    <i class="fa fa-cloud-upload mf-drop-icon" aria-hidden="true"></i>
+                    <div>{% trans "Drag a folder or a ZIP here" %}</div>
+                    <div class="mf-drop-acts">
+                        <button type="button" class="btn btn-default btn-sm" data-bind="enable: !locked(), click: pickFolder">{% trans "Choose a folder" %}</button>
+                        <button type="button" class="btn btn-default btn-sm" data-bind="enable: !locked(), click: pickZip">{% trans "Choose a ZIP" %}</button>
+                    </div>
+                    <small>{% trans "Files are sent in packages; their sha256 fingerprint is computed on receipt." %}</small>
+                    <input type="file" hidden multiple webkitdirectory data-bind="attr: { id: folderInputId }, event: { change: onPicked }" />
+                    <input type="file" hidden accept=".zip" data-bind="attr: { id: zipInputId }, event: { change: onPicked }" />
+                </div>
+                <!-- /ko -->
+
+                <!-- ko if: progress -->
+                <div class="mf-upload-line" role="status">
+                    <span data-bind="text: uploadText"></span>
+                </div>
+                <div class="mf-progress"><i data-bind="style: { width: uploadPercent() }"></i></div>
+                <!-- /ko -->
+
+                <!-- ko if: unsent -->
+                <div class="mf-note mf-refused" role="alert">
+                    <strong>{% trans "Sending stopped." %}</strong>
+                    <span data-bind="text: unsentText"></span>
+                    {% trans "These files were not sent:" %}
+                    <span class="mf-names" data-bind="foreach: unsent().names.slice(0, 5)"><span class="mf-tag mf-mono" data-bind="text: $data"></span></span>
+                    <!-- ko if: unsent().names.length > 5 -->
+                    <span data-bind="text: moreText(unsent().names.length - 5)"></span>
+                    <!-- /ko -->
+                </div>
+                <!-- /ko -->
+
+                <!-- ko if: refusalView().length -->
+                <div class="mf-note mf-refused" role="status">
+                    <strong>{% trans "Files not taken" %}</strong>
+                    <!-- ko foreach: refusalView -->
+                    <div class="mf-refusal">
+                        <span data-bind="text: text"></span>
+                        <span class="mf-count" data-bind="text: $parent.countText(count)"></span>
+                        <div class="mf-names">
+                            <!-- ko foreach: shown -->
+                            <span class="mf-tag mf-mono" data-bind="text: $data"></span>
+                            <!-- /ko -->
+                            <!-- ko if: more -->
+                            <span data-bind="text: $parent.moreText(more)"></span>
+                            <!-- /ko -->
+                        </div>
+                    </div>
+                    <!-- /ko -->
+                </div>
+                <!-- /ko -->
+
+                <!-- ko if: uploads().length -->
+                <ul class="mf-received" aria-label="{% trans 'Files received' %}">
+                    <!-- ko foreach: uploadsShown -->
+                    <li>
+                        <span class="mf-mono" data-bind="text: $parent.uploadName($data)"></span>
+                        <!-- ko ifnot: $parent.readOnly -->
+                        <button type="button" class="mf-remove" data-bind="enable: !$parent.locked(), click: $parent.removeUpload, attr: { 'aria-label': $parent.removeLabel($data), title: $parent.removeLabel($data) }"><i class="fa fa-times" aria-hidden="true"></i></button>
+                        <!-- /ko -->
+                    </li>
+                    <!-- /ko -->
+                </ul>
+                <p class="mf-hint" data-bind="visible: uploadsMore, text: uploadsMoreText"></p>
+                <!-- /ko -->
+
+                <!-- ko if: recognised -->
+                <!-- ko with: recognised -->
+                <div class="mf-block">
+                    <div class="mf-section-head">
+                        <i class="fa fa-list" aria-hidden="true"></i>
+                        <h4>{% trans "What was recognised" %}</h4>
+                        <span class="mf-count">{% trans "by the content of the files" %}</span>
+                    </div>
+                    <div class="mf-scroll-x">
+                        <table class="mf-tech-table">
+                            <thead><tr><th>{% trans "Format" %}</th><th>{% trans "Recognised by" %}</th><th>{% trans "Technique" %}</th><th class="mf-num">{% trans "Files" %}</th></tr></thead>
+                            <tbody>
+                                <!-- ko foreach: rows -->
+                                <tr>
+                                    <td data-bind="text: label"></td>
+                                    <td>
+                                        <span class="mf-tag" data-bind="visible: clue, text: clue"></span>
+                                        <span class="mf-tag" data-bind="visible: !reader">{% trans "no reader" %}</span>
+                                    </td>
+                                    <td data-bind="text: technique || $component.fromAnalysis"></td>
+                                    <td class="mf-num" data-bind="text: count"></td>
+                                </tr>
+                                <!-- /ko -->
+                                <!-- ko if: notMeasure -->
+                                <tr>
+                                    <td>{% trans "Not a measurement" %}</td>
+                                    <td>—</td>
+                                    <td>—</td>
+                                    <td class="mf-num" data-bind="text: notMeasure"></td>
+                                </tr>
+                                <!-- /ko -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <!-- /ko -->
+                <!-- /ko -->
+
+                <!-- ko if: lab().length -->
+                <div class="mf-block">
+                    <div class="mf-section-head">
+                        <i class="fa fa-file-o" aria-hidden="true"></i>
+                        <h4>{% trans "CSV and unconverted files dropped with the raw files" %}</h4>
+                        <span class="mf-count">{% trans "a raw file = a CSV" %}</span>
+                    </div>
+                    <div class="mf-scroll-x">
+                        <table class="mf-tech-table">
+                            <thead><tr><th>{% trans "Files" %}</th><th>{% trans "What will be done" %}</th></tr></thead>
+                            <tbody data-bind="foreach: lab">
+                                <tr>
+                                    <td><!-- ko foreach: names --><span class="mf-tag mf-mono" data-bind="text: $data"></span> <!-- /ko --></td>
+                                    <td><span data-bind="css: 'mf-lab-' + kind, text: text"></span></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="mf-hint">{% trans "A CSV you made yourself is written as it is when it follows the format the viewer reads (described in the help). Next to a raw file we can convert, our conversion is written." %}</p>
+                </div>
+                <!-- /ko -->
+            </div>
+            <!-- /ko -->
+
+            <!-- ko if: b -->
+            <div class="mf-block">
+                <div class="mf-section-head">
+                    <i class="fa fa-refresh" aria-hidden="true"></i>
+                    <h4>{% trans "Files already stored, without a CSV" %}</h4>
+                    <span class="mf-count" data-bind="text: selectedText"></span>
+                </div>
+                <div class="mf-scroll-x">
+                    <table class="mf-tech-table">
+                        <thead><tr><th></th><th>{% trans "Format" %}</th><th class="mf-num">{% trans "Files" %}</th><th class="mf-num">{% trans "Analyses" %}</th><th>{% trans "Example" %}</th></tr></thead>
+                        <tbody data-bind="foreach: groups">
+                            <tr>
+                                <td><input type="checkbox" data-bind="attr: { checked: checked, 'aria-label': $parent.groupLabel($data) }, enable: !$parent.locked(), event: { change: $parent.toggleGroup }" /></td>
+                                <td data-bind="text: label"></td>
+                                <td class="mf-num" data-bind="text: count"></td>
+                                <td class="mf-num" data-bind="text: analyses"></td>
+                                <td class="mf-mono" data-bind="text: example"></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="mf-hint" data-bind="visible: skippedText, text: skippedText"></p>
+                <p class="mf-hint">{% trans "A group is selected as a whole; a file can be set aside afterwards at the « Review » step." %}</p>
+            </div>
+            <!-- /ko -->
+        </div>
+
+        <!-- ko ifnot: readOnly -->
+        <div class="mf-read-bar">
+            <button type="button" class="btn btn-primary" data-bind="enable: canRead, text: readLabel, click: readFiles"></button>
+        </div>
+        <!-- /ko -->
+
+        <!-- ko if: reading -->
+        <div class="mf-block" role="status">
+            <div class="mf-upload-line"><span data-bind="text: preparedText"></span></div>
+            <div class="mf-progress"><i data-bind="style: { width: preparedPercent() }"></i></div>
+            <p class="mf-hint mf-mono" data-bind="visible: preparedNames, text: preparedNames"></p>
+        </div>
+        <!-- /ko -->
+    </div>
+</div>

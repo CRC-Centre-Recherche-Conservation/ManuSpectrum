@@ -9122,3 +9122,211 @@ msgstr "Aucun fichier"
 #: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
 msgid "To complete by an upload"
 msgstr "à compléter par un dépôt"
+
+#: templates/javascript.htm
+msgid "From the analysis"
+msgstr "D'après l'analyse"
+
+#: templates/javascript.htm
+msgid "and {n} more"
+msgstr "et {n} autres"
+
+#: templates/javascript.htm
+msgid "{n} raw file without a CSV"
+msgstr "{n} fichier brut sans CSV"
+
+#: templates/javascript.htm
+msgid "{n} raw files without a CSV"
+msgstr "{n} fichiers bruts sans CSV"
+
+#: templates/javascript.htm
+msgid "No raw file without a CSV"
+msgstr "Aucun fichier brut sans CSV"
+
+#: templates/javascript.htm
+msgid "{n} file received"
+msgstr "{n} fichier reçu"
+
+#: templates/javascript.htm
+msgid "{n} files received"
+msgstr "{n} fichiers reçus"
+
+#: templates/javascript.htm
+msgid "{n} / {total} selected"
+msgstr "{n} / {total} cochés"
+
+#: templates/javascript.htm
+msgid "{n} file you cannot edit is left out."
+msgstr "{n} fichier que vous ne pouvez pas modifier est laissé de côté."
+
+#: templates/javascript.htm
+msgid "{n} files you cannot edit are left out."
+msgstr "{n} fichiers que vous ne pouvez pas modifier sont laissés de côté."
+
+#: templates/javascript.htm
+msgid "Read {n} file"
+msgstr "Lire {n} fichier"
+
+#: templates/javascript.htm
+msgid "Read {n} files"
+msgstr "Lire les {n} fichiers"
+
+#: templates/javascript.htm
+msgid "{done} / {n} file read"
+msgstr "{done} / {n} fichier lu"
+
+#: templates/javascript.htm
+msgid "{done} / {n} files read"
+msgstr "{done} / {n} fichiers lus"
+
+#: templates/javascript.htm
+msgid "Remove {name}"
+msgstr "Retirer {name}"
+
+#: templates/javascript.htm
+msgid "{label}, {n} file"
+msgstr "{label}, {n} fichier"
+
+#: templates/javascript.htm
+msgid "{label}, {n} files"
+msgstr "{label}, {n} fichiers"
+
+#: templates/javascript.htm
+msgid "{n} file"
+msgstr "{n} fichier"
+
+#: templates/javascript.htm
+msgid "{n} files"
+msgstr "{n} fichiers"
+
+#: templates/javascript.htm
+msgid "{sent} / {n} file sent"
+msgstr "{sent} / {n} fichier envoyé"
+
+#: templates/javascript.htm
+msgid "{sent} / {n} files sent"
+msgstr "{sent} / {n} fichiers envoyés"
+
+#: templates/javascript.htm
+msgid "{n} package"
+msgstr "{n} paquet"
+
+#: templates/javascript.htm
+msgid "{n} packages"
+msgstr "{n} paquets"
+
+#: templates/javascript.htm
+msgid "Files are still being sent. Leave anyway?"
+msgstr "Des fichiers sont encore en cours d'envoi. Quitter quand même ?"
+
+#: templates/javascript.htm
+msgid "Set aside: a raw file gets one CSV, our conversion is written."
+msgstr "Mis de côté : un brut = un CSV, notre conversion est écrite."
+
+#: templates/javascript.htm
+msgid "Refused: {reason}"
+msgstr "Refusé : {reason}"
+
+#: templates/javascript.htm
+msgid "Written together, without conversion (no reader for this format)."
+msgstr "Écrits ensemble, sans conversion (pas de lecteur pour ce format)."
+
+#: templates/javascript.htm
+msgid "CSV checked, written as it is."
+msgstr "CSV vérifié, écrit tel quel."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "What you want to do"
+msgstr "Ce que vous voulez faire"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Drop files"
+msgstr "Déposer des fichiers"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "A folder or a ZIP of a campaign"
+msgstr "Dossier ou ZIP d'une campagne"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Convert the files already stored"
+msgstr "Convertir les fichiers déjà en base"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "The files have been read. To add more, start another batch after this one; to leave some out, set them aside at the « Review » step."
+msgstr "Les fichiers ont été lus. Pour en ajouter, lancez un autre lot après celui-ci ; pour en écarter, mettez-les de côté à l'étape « Vérifier »."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Deposit"
+msgstr "Dépôt"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Drag a folder or a ZIP here"
+msgstr "Glissez un dossier ou un ZIP ici"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Choose a folder"
+msgstr "Choisir un dossier"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Choose a ZIP"
+msgstr "Choisir un ZIP"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Files are sent in packages; their sha256 fingerprint is computed on receipt."
+msgstr "Les fichiers partent par paquets ; leur empreinte sha256 est calculée à la réception."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Sending stopped."
+msgstr "L'envoi s'est arrêté."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "These files were not sent:"
+msgstr "Ces fichiers n'ont pas été envoyés :"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Files not taken"
+msgstr "Fichiers non retenus"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Files received"
+msgstr "Fichiers reçus"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "What was recognised"
+msgstr "Ce qui a été reconnu"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "by the content of the files"
+msgstr "par le contenu des fichiers"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Recognised by"
+msgstr "Reconnu par"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "no reader"
+msgstr "pas de lecteur"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "CSV and unconverted files dropped with the raw files"
+msgstr "CSV et fichiers non convertis déposés avec les bruts"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "a raw file = a CSV"
+msgstr "un brut = un CSV"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "What will be done"
+msgstr "Ce qui sera fait"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "A CSV you made yourself is written as it is when it follows the format the viewer reads (described in the help). Next to a raw file we can convert, our conversion is written."
+msgstr "Un CSV que vous avez fait vous-même est écrit tel quel s'il respecte le format lu par la visionneuse (décrit dans l'aide). À côté d'un brut que l'on sait convertir, c'est notre conversion qui est écrite."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Files already stored, without a CSV"
+msgstr "Fichiers déjà en base, sans CSV"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "A group is selected as a whole; a file can be set aside afterwards at the « Review » step."
+msgstr "Un groupe se coche en entier ; on peut ensuite écarter un fichier à l'étape « Vérifier »."
