@@ -11,7 +11,8 @@ Folio forms: ``f`` + number + ``r|v`` (or ``fol``/``folio`` + number). An
 unsuffixed ``f<number>`` is a folio only when another code follows it in the
 name and no folder carries one; otherwise it is the code ``F`` and a number.
 A lone letters+digits group before the folio (or at the start) that is neither
-the shelfmark of the Document nor a known code is another shelfmark.
+the shelfmark of the Document nor a known code is another shelfmark when the
+Document has one, and is read as a shelfmark token otherwise.
 """
 
 import os
@@ -330,7 +331,7 @@ def _scan(text, shelfmark, tables, source, folder_has_folio=False, check_other=T
             )
             if lead:
                 mark(i, i + 1, "shelfmark")
-                scan.other_shelfmark = True
+                scan.other_shelfmark = bool(wanted)
             else:
                 mark(i, i + 1, "unknown_code")
                 scan.unknown_codes.append(run.text)
