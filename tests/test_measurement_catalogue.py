@@ -327,6 +327,14 @@ class DocumentStatusTests(CatalogueCase):
             {(XRF_ITEM,): 1, (): 3},
         )
 
+    def test_each_technique_carries_the_state_counts(self):
+        status = catalogue.document_status(self.document.pk, self.editor)
+        states = ("complete", "raw_without_csv", "without_file", "csv_only")
+        for entry in status["by_technique"]:
+            self.assertEqual(sum(entry[k] for k in states), entry["analyses"])
+        for key in states:
+            self.assertEqual(sum(e[key] for e in status["by_technique"]), status[key])
+
     def test_other_projects_lists_the_second_project(self):
         status = catalogue.document_status(
             self.document.pk, self.editor, project_id=self.p1.pk

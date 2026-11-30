@@ -341,7 +341,7 @@ def document_status(document_id, user, project_id=None):
 
     ``complete`` has a raw file with its CSV, ``raw_without_csv`` a raw file
     and no CSV twin, ``without_file`` no file at all; ``csv_only`` has files
-    but no raw one. ``by_technique`` groups by technique id. ``other_projects``
+    but no raw one. ``by_technique`` groups by technique id and repeats the four counts per group. ``other_projects``
     lists the Projects studying the Document apart from *project_id*, with
     how many of its Analyses each holds, when the Document is studied by
     several.
@@ -350,7 +350,8 @@ def document_status(document_id, user, project_id=None):
     counts = {"complete": 0, "raw_without_csv": 0, "without_file": 0, "csv_only": 0}
     techniques = {}
     for card in cards:
-        counts[analysis_state(card.files)] += 1
+        state = analysis_state(card.files)
+        counts[state] += 1
         key = card.technique_ids
         entry = techniques.setdefault(
             key,
@@ -358,9 +359,14 @@ def document_status(document_id, user, project_id=None):
                 "technique_ids": list(key),
                 "label": card.technique_label,
                 "analyses": 0,
+                "complete": 0,
+                "raw_without_csv": 0,
+                "without_file": 0,
+                "csv_only": 0,
             },
         )
         entry["analyses"] += 1
+        entry[state] += 1
     return {
         "analyses": len(cards),
         **counts,
