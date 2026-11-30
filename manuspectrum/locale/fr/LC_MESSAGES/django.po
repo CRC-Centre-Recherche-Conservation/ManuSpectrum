@@ -9038,3 +9038,87 @@ msgstr "« Supprimer » retire seulement ce que le lot a ajouté. Un ajout modif
 #: templates/help/measurement-files-workflow-help.htm
 msgid "You may close the page while the batch works: a notification in the bell tells you when it is done."
 msgstr "Vous pouvez fermer la page pendant que le lot travaille : une notification dans la cloche vous prévient à la fin."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "{n} analysis"
+msgstr "{n} analyse"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "{n} analyses"
+msgstr "{n} analyses"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "The first {n} by name: type part of the name"
+msgstr "Les {n} premiers par nom : tapez une partie du nom"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "All projects"
+msgstr "Tous les projets"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "Choose a document"
+msgstr "Choisir un document"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "Choose a document."
+msgstr "Choisissez un document."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "Also studied by:"
+msgstr "Aussi étudié par :"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "Studied by {n} project:"
+msgstr "Étudié par {n} projet :"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "Studied by {n} projects:"
+msgstr "Étudié par {n} projets :"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "Add and convert the raw files of the analyses of a document."
+msgstr "Ajouter et convertir les fichiers bruts des analyses d'un document."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "Optional. Narrows the list of documents to those of this project, and the proposed analyses to those of this project on the chosen document."
+msgstr "Facultatif. Réduit la liste des documents à ceux de ce projet, et les analyses proposées à celles de ce projet sur le document choisi."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "The document can no longer change: files have been dropped. « Delete » erases this batch."
+msgstr "Le document ne peut plus changer : des fichiers ont été déposés. « Supprimer » efface ce lot."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "Measurement files of this document"
+msgstr "Fichiers de mesure de ce document"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "Only the analyses of the chosen project are proposed."
+msgstr "Seules les analyses du projet choisi sont proposées."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "All the analyses of the document are proposed, whatever the project."
+msgstr "Toutes les analyses du document sont proposées, tous projets confondus."
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "Complete"
+msgstr "Complètes"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "Raw file and readable CSV"
+msgstr "brut et CSV lisible"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "Raw without CSV"
+msgstr "Brut sans CSV"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "To convert, at the next step"
+msgstr "à convertir, à l'étape suivante"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "No file"
+msgstr "Aucun fichier"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
+msgid "To complete by an upload"
+msgstr "à compléter par un dépôt"

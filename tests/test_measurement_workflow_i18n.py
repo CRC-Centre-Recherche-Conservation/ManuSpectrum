@@ -37,7 +37,9 @@ TEMPLATE_GLOBS = (
 )
 SAME_IN_FRENCH = {
     "CSV",
+    "Analyses",
     "Document",
+    "{n} analyses",
     "Format",
     "Technique",
     "XRF",
