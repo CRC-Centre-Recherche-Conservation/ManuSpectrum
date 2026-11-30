@@ -21,6 +21,8 @@ centre as the VM, its storage and its snapshots, so a loss of that centre takes
 every copy. A second restic repository on another site is a later decision; until
 then the honest summary is that copies A to D protect against a mistake, a
 corrupted database, a lost VM and a lost disk, not against the loss of the site.
+On a host with the provider's job, a guard checks copy B just before each nightly
+copy C ([The repository guard](#the-repository-guard)).
 
 ### What the backups hold
 
@@ -54,7 +56,7 @@ The excludes are the `RESTIC_EXCLUDES` list in `scripts/lib-backup.sh`.
 | Cantaloupe cache | Derived from the uploads (a restore clears it) |
 | `static` | Republished from the image at each `web` start |
 | TLS certificates | `make cert-init` issues them again, and a new host has a new address |
-| nginx logs | One year on the host; not in restic (the hosting provider's TSM backup copies `/data`, which holds them, daily) |
+| nginx logs | About one month on the host; not in restic (the hosting provider's TSM backup copies them daily and keeps them one year, « Logs ») |
 
 ### Database and files are not taken atomically
 
@@ -271,7 +273,10 @@ reindex; the rehearsal figures are in `ACCEPTANCE.md`.
 2. `make -C deploy backup-init`: it checks that the repository opens and creates
    `BACKUP_DUMP_DIR/latest` and `BACKUP_DUMP_DIR/tmp`, which every `restic`
    service run (`restore-files` included) binds and which only this command
-   creates. It needs nothing but the repository path and `restic_password`.
+   creates. It needs nothing but the repository path and `restic_password`. On a
+   host with the provider's job, delete
+   `/var/lib/manuspectrum/repo-guard/config.sha256` if the repository is a restored or
+   new one (it holds another `config` than the recorded reference).
 3. `make -C deploy secrets` creates the other files; set the ones you want to keep
    from the vault (`SECRETS.md`, section 5). To read an old value that is not in
    the vault, pull it from the backup:
@@ -309,36 +314,158 @@ reindex; the rehearsal figures are in `ACCEPTANCE.md`.
 - **The restic password is lost**: the backups are unreadable, all of them, and
   nothing can recover them. This is why `restic_password` goes in the vault before
   the first backup. Recover the stack from copy A or the provider's copies,
-  create a new repository and start again.
+  create a new repository and start again. Delete
+  `/var/lib/manuspectrum/repo-guard/config.sha256` too (root), or the next
+  morning's guard reports an alteration and the TSM copy does not run.
 - **`restic check` fails**: read the errors with
   `make -C deploy restic ARGS="check --read-data"`. Take a copy of the whole
   repository directory before trying `repair index`, then
   `make -C deploy restic ARGS="repair index"`; a damaged pack is repaired by the
   next `backup` re-uploading what is missing.
+- **`ResticRepoAltered`** (the TSM copy did not run today): a file of the
+  repository no longer has the SHA-256 in its name, `config` changed or is gone,
+  or a hash-named entry is not a regular file. See
+  [The repository guard](#the-repository-guard) and
+  [runbooks/backup.md](runbooks/backup.md#resticrepoaltered).
+- **A suspected compromise**: freeze the backups before anything else, as the first
+  step of [INCIDENT.md](INCIDENT.md#suspected-compromise).
 
 ## Logs
 
-The server logs stay one year on the host: the nginx access and error logs
-(logrotate, 365 days), the container logs and the system journal (journald, one
-year), the rsyslog, ufw and fail2ban files of `/var/log` (52 weeks), `wtmp` and
-`btmp` (12 months); other packages' own log files keep their own rotation. The
-logs are not in restic. The hosting provider's TSM backup (`/etc/cron.daily/tsm`, 06:25) copies `/data`, `/etc`,
-`/home`, `/root` and `/var/log` daily; the VM cannot delete those backups. Where the
-provider's client is installed, the Ansible `host` role adds `/var/log` to the `DOMAIN`
-of `/var/spool/tsm/etc/dsm.sys` (with its `VirtualMountpoint`), drops the job's `-se`
-option (`dsm.opt` names the server) and runs the job in the `C.UTF-8` locale: without a
-UTF-8 locale `dsmc` refuses every file name holding a non-ASCII character (`ANS4042E`).
-The job's report is `/var/spool/tsm/log/dsmc.incremental.local.log`.
+The server logs stay about one month on the host: the nginx access and error logs
+(logrotate, 30 days), the container logs and the system journal (journald, 30 days,
+one file per day, at most 2 GB), the rsyslog, ufw and fail2ban files of `/var/log`,
+`wtmp` and `btmp` (weekly, 4 rotations); other packages' own log files keep their
+own rotation. The logs are not in restic.
 
-Once a day (`manuspectrum-log-archive.timer`, 07:30, `scripts/log-archive.sh`,
-run as root) the closed logs are also archived into TSM with `dsmc archive`: the
-rotated nginx logs, every rotated `*.gz` under `/var/log` and the archived
-journal files (`/var/log/journal/*/*@*.journal`), each file once, identified by
-its sha256 (state in `/var/lib/manuspectrum/log-archive/archived.sha256`).
-TSM keeps an archive 365 days. The node can delete archives, so root on the VM
-can delete them. A host without `dsmc` installs the timer and archives nothing
-(`manuspectrum_log_archive_enabled 0`). The `LogArchiveStale` alert fires after
-two days without a successful run; its runbook is `runbooks/backup.md`.
+The hosting provider's TSM backup (`/etc/cron.daily/tsm`, 06:25) copies `/data`,
+`/etc`, `/home`, `/root` and `/var/log` daily. The Ansible `host` role writes two
+include lines in the provider's include file (`/var/spool/tsm/etc/inclexcl.def`):
+
+```
+include /var/log/.../* LOG_ROTATED_FILES_MG
+include <nginx log directory>/.../* LOG_ROTATED_FILES_MG
+```
+
+They bind every file under `/var/log` and the nginx log directory
+(`NGINX_LOG_HOST_DIR`) to the provider's class for rotated logs: one version per
+file name, a file deleted from the host kept 365 days, and the VM cannot delete
+backups. A log therefore exists at least one year and at most about thirteen
+months, from the day it was written. The class keeps one version per name, so
+rotated logs must carry dated names: the role refuses to run when
+`/etc/logrotate.conf` has no `dateext`.
+
+Where the provider's client is installed, the role also adds `/var/log` to the
+`DOMAIN` of `/var/spool/tsm/etc/dsm.sys` (with its `VirtualMountpoint`), drops the
+job's `-se` option (`dsm.opt` names the server) and runs the job in the `C.UTF-8`
+locale: without a UTF-8 locale `dsmc` refuses every file name holding a non-ASCII
+character (`ANS4042E`). The job's report is
+`/var/spool/tsm/log/dsmc.incremental.local.log`.
+
+**Order on a TSM host.** The shorter retention is applied only when the
+include lines are in the include file and the provider's last report shows a
+successful backup of `/var/log` and the data mount, written at least an hour
+after those lines. The first Ansible run writes the include lines and leaves the
+retention unchanged (it says so). Run Ansible again after the next 06:25 backup:
+it then applies the retention. A run limited to the `app` role obeys the same
+rule for the nginx rotation rule. Run the playbook outside 05:00–08:00, while
+the provider's job and the daily check are not running. A host without the
+provider's files gets the retention at once. A new host with the provider's
+files gets its journald settings and its nginx rotation rule at that second run.
+
+**Limits.**
+
+- After a month the TSM copy is the only copy.
+- The class keeps one version per file: a log overwritten in place on the host,
+  by root or, for the nginx logs, by the service account, is copied as
+  overwritten by the next backup.
+- The daily check sees that the include lines are there, not that TSM applies
+  them: `sudo dsmc query inclexcl` shows the statements in force, and a
+  statement added below ours takes precedence over them.
+- TSM is in the same computing centre as the VM.
+
+**Reading an old log.** On the host, from a directory root can write, into a
+directory outside the backup domain (a restored log under `/root` or `/home`
+would be backed up again, with a new retention), deleted once read:
+
+```bash
+sudo mkdir -m 0700 /var/tmp/restored-logs
+sudo dsmc query backup -inactive "/var/log/auth.log*"
+sudo dsmc restore -inactive -pick "<file>" /var/tmp/restored-logs/
+sudo rm -r /var/tmp/restored-logs
+```
+
+**Daily check.** `manuspectrum-tsm-check.timer` (07:30, root,
+`scripts/tsm-check.sh`, installed root-owned under
+`/usr/local/lib/manuspectrum/tsm-check/`) never calls `dsmc`. It reads the
+provider's report and checks that it is from today and holds
+`Successful incremental backup of` for `/data` and `/var/log`, and that the
+include lines are still in the include file. It writes
+`manuspectrum_tsm_backup_last_success_timestamp_seconds`,
+`manuspectrum_tsm_log_include_ok` and `manuspectrum_tsm_check_enabled` to the
+node exporter's textfile directory. A host without the provider's TSM options file writes
+`manuspectrum_tsm_check_enabled 0` and exits successfully. Two warnings read
+these metrics: `TsmBackupStale` (no successful backup for two days) and
+`TsmLogIncludeMissing` (the include lines are gone); their runbook is
+`runbooks/backup.md`.
+
+## The repository guard
+
+On a host with the provider's nightly job, `scripts/restic-repo-guard.sh` runs as
+root just before `dsmc`, from one line the Ansible `host` role adds to
+`/etc/cron.daily/tsm`. It is installed root-owned under
+`/usr/local/lib/manuspectrum/repo-guard/`; its state (reference of `config`, pass
+stamps) is in `/var/lib/manuspectrum/repo-guard/` (root, `0700`). A host without
+the provider's job has neither.
+
+**What it checks.** A restic file never changes once written, and its name is the
+SHA-256 of its content. The guard checks that every repository file named by a
+SHA-256 still has it, and that `config` equals the SHA-256 recorded at the first
+run. A hash-named entry that is not a regular file is an alteration, so is one of
+`data`, `index`, `snapshots` and `keys` replaced by a symlink, and so is a
+missing `config` while repository files remain (whether or not a reference was
+recorded); a truly absent or empty
+repository is not. It needs no restic password and no Docker (`sha256sum`, `find`,
+`stat`).
+
+**When.** The daily pass hashes the files changed since one hour before the previous
+pass (a file written in place moves its ctime, which user tools cannot set back);
+a full pass hashes everything every 3 days, or when a stamp is missing or later
+than now.
+
+**Exit codes.** Exit 1 means an alteration, and only that: the provider's job then
+stops before its copy of every filespace, logs included, so the good versions TSM
+holds are not replaced, and `ResticRepoAltered` fires. Anything that prevents the
+guard from judging (an unreadable file, a full disk, an unexpected error) is exit 2
+and never stops the copy, except after a pass that found an alteration: the verdict
+stays « altered » until a pass finds the repository intact.
+`ResticRepoGuardStale` covers the guard not running or not passing.
+`manuspectrum_restic_repo_guard_last_success_timestamp_seconds` says when it last
+passed. Neither guard alert is hidden by a critical backup alert (the Alertmanager
+routing exempts them).
+
+**Where to read it.** The guard writes its messages to the system log under the tag
+`restic-repo-guard`: `sudo journalctl -t restic-repo-guard --since today`. It holds
+`ALTERED: <path>` for the first 100 altered files, then a total. After an
+alteration, follow [INCIDENT.md](INCIDENT.md#suspected-compromise).
+
+**The verdict file.** A pass that finds an alteration writes
+`/var/lib/manuspectrum/repo-guard/altered`; the first pass that finds the repository
+intact removes it. While it exists every pass is a full pass, and a run that cannot
+judge also stops the copy. Never delete it by hand to make the copy run.
+
+**Metrics.** The verdict does not depend on them: when the metrics directory is
+unusable the guard logs a WARNING and still gives its verdict. The journal
+(`journalctl -t restic-repo-guard`) is the reference.
+
+**Limits.** The guard stops ransomware that overwrites the repository without
+knowing the guard. An attacker who knows the setup and controls the service account
+(which owns the repository and is in the `docker` group, so root-equivalent), or
+root, can defeat it. Deleted files are not an alteration (the nightly backup raises
+`BackupFailed`).
+
+**A `config` changed on purpose** (a repository restored or created again). Delete
+`/var/lib/manuspectrum/repo-guard/config.sha256`: the next run records the new one.
 
 ## Personal data
 
@@ -349,7 +476,7 @@ This section is the reference the scripts point to: `restore.sh` refuses without
 accounts (names, e-mail addresses, password hashes, group memberships), the
 records of who signed in and when (the `axes_*` tables), and any personal data in the scientific
 records. The uploaded files and the secrets are in the repository too. nginx logs
-are not: they stay one year on the host, and the hosting provider's TSM backup copies `/data`, which holds them, daily.
+are not: they stay about one month on the host, and the hosting provider's TSM backup keeps them one year (« Logs »).
 
 **Retention, and why.** Snapshots follow the retention above: 7 daily, 4 weekly,
 6 monthly, so the oldest backup is about six months old. The login records are
@@ -419,4 +546,6 @@ for risk at once and notified when there is one.
   repository is chosen.
 - Restores are logical: minutes of downtime and an Elasticsearch reindex, not a
   hot failover.
+- The guard protects copy C from an altered copy B; it does not protect copy B
+  from a root attacker on the VM.
 - The backup is as old as its last night: up to a day of edits is lost.
