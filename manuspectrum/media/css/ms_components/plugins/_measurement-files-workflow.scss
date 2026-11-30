@@ -2204,3 +2204,351 @@ button.mf-fchip {
     background: $mf-warn;
     color: $mf-warn-ink;
 }
+
+// ---- Step 4: Run -----------------------------
+
+.mf-recap {
+    display: grid;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 14px 16px;
+    border: 1px solid $mf-hair;
+    border-radius: 4px;
+    background: $mf-bg;
+}
+
+.mf-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    margin: 0;
+    border: 1px solid $mf-hair;
+    border-radius: 3px;
+    background: #fff;
+}
+
+.mf-metric {
+    padding: 12px 14px;
+    border-right: 1px solid $mf-hair;
+
+    &:last-child {
+        border-right: 0;
+    }
+}
+
+.mf-metric-v {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 300;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+.mf-metric-l {
+    margin-top: 4px;
+    color: $mf-muted;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+.mf-tone-primary {
+    color: #2c6faa;
+}
+
+.mf-tone-warn {
+    color: #b87a16;
+}
+
+.mf-tone-alert {
+    color: #a23535;
+}
+
+.mf-safe {
+    display: flex;
+    gap: 6px;
+    margin: 0;
+    color: $mf-success;
+    font-size: 12.5px;
+}
+
+.mf-run-act {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-top: 18px;
+}
+
+.mf-loading {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: center;
+    margin-top: 16px;
+    padding: 14px 18px;
+    border: 1px solid #bcdcf8;
+    border-left: 3px solid #489eed;
+    border-radius: 4px;
+    background: linear-gradient(135deg, #f1f6fd, $mf-bg);
+}
+
+.mf-pulse {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #489eed;
+    animation: mf-pulse 1.6s infinite;
+}
+
+@keyframes mf-pulse {
+    70% {
+        box-shadow: 0 0 0 10px rgba(72, 158, 237, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(72, 158, 237, 0);
+    }
+}
+
+.mf-loading-txt {
+    flex: 1;
+    min-width: 200px;
+}
+
+.mf-loading-msg {
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.mf-loading-hint {
+    color: $mf-muted;
+    font-size: 11px;
+    font-style: italic;
+}
+
+.mf-timer {
+    padding-left: 14px;
+    border-left: 1px solid rgba(72, 158, 237, 0.25);
+    text-align: right;
+
+    span {
+        display: block;
+        color: $mf-muted;
+        font-size: 9px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+
+    b {
+        color: #2c6faa;
+        font-size: 15px;
+        font-variant-numeric: tabular-nums;
+        font-weight: 500;
+    }
+}
+
+.mf-run-items {
+    max-height: 300px;
+    margin: 12px 0 0;
+    padding: 0;
+    overflow-y: auto;
+    border: 1px solid $mf-hair;
+    border-radius: 4px;
+    background: #fff;
+    list-style: none;
+}
+
+.mf-run-item {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 8px 14px;
+    border-bottom: 1px solid $mf-hair;
+    font-size: 12.5px;
+
+    &:last-child {
+        border-bottom: 0;
+    }
+}
+
+.mf-run-item-err {
+    background: #fdf1f0;
+}
+
+.mf-run-name {
+    flex: 1;
+    min-width: 0;
+
+    .mf-mono {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    small {
+        color: $mf-muted;
+    }
+}
+
+.mf-badge-written {
+    background: $mf-success-bg;
+    color: $mf-success;
+}
+
+.mf-badge-running {
+    background: #e8f0fb;
+    color: #2c6faa;
+}
+
+.mf-badge-failed {
+    background: #fdf1f0;
+    color: $mf-danger;
+}
+
+.mf-run-warn,
+.mf-run-ok {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-top: 12px;
+    padding: 10px 14px;
+    border-radius: 3px;
+    font-size: 13px;
+}
+
+.mf-run-warn {
+    background: $mf-warn;
+    color: $mf-warn-ink;
+}
+
+.mf-run-ok {
+    background: $mf-success-bg;
+    color: $mf-success;
+}
+
+.mf-run-formats {
+    margin-top: 16px;
+    font-size: 12.5px;
+
+    summary {
+        cursor: pointer;
+    }
+
+    ul {
+        margin: 6px 0 0;
+        padding-left: 18px;
+    }
+}
+
+// ---- Step 5: Summary -------------------------
+
+.mf-summary {
+    position: relative;
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 24px 8px 40px;
+}
+
+.mf-sum-rail {
+    display: block;
+    height: 2px;
+    margin-bottom: 24px;
+    background: linear-gradient(90deg, #489eed, #6db2f1, #b87a16);
+}
+
+.mf-sum-hero {
+    flex-wrap: wrap;
+}
+
+.mf-pill-warn {
+    background: #fdf6e6;
+    border-color: rgba(184, 122, 22, 0.3);
+    color: #b87a16;
+
+    .bbma-summary-pill-dot {
+        background: #b87a16;
+        box-shadow: 0 0 0 3px rgba(184, 122, 22, 0.18);
+    }
+}
+
+.mf-note-blue {
+    background: #e8f0fb;
+    border-color: $mf-accent-line;
+    color: #2c6faa;
+}
+
+.mf-sum-section {
+    margin-top: 26px;
+}
+
+.mf-sum-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    li {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        padding: 9px 2px;
+        border-bottom: 1px solid $mf-hair;
+        font-size: 13px;
+    }
+
+    small {
+        display: block;
+        color: $mf-muted;
+        font-size: 11.5px;
+    }
+}
+
+.mf-sum-copy {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-top: 10px;
+}
+
+.mf-ctas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+    margin-top: 28px;
+}
+
+.mf-cta {
+    display: grid;
+    gap: 2px;
+    padding: 12px 14px;
+    border: 1px solid $mf-hair;
+    border-radius: 3px;
+    background: #fff;
+    color: inherit;
+    text-decoration: none;
+
+    &:hover,
+    &:focus-visible {
+        border-color: #489eed;
+        text-decoration: none;
+    }
+
+    small {
+        color: $mf-muted;
+        font-size: 9.5px;
+        font-weight: 600;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+    }
+
+    span {
+        color: #2c6faa;
+        font-size: 14px;
+        font-weight: 500;
+    }
+}

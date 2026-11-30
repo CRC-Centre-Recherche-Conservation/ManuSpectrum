@@ -9954,3 +9954,207 @@ msgstr "Changer l'analyse de ce fichier"
 #: templates/views/components/workflows/measurement-files-workflow/
 msgid "nothing"
 msgstr "rien"
+
+#: templates/javascript.htm
+msgid "Waiting"
+msgstr "En attente"
+
+#: templates/javascript.htm
+msgid "Batch processed"
+msgstr "Lot traité"
+
+#: templates/javascript.htm
+msgid "{done} written · {n} failed"
+msgstr "{done} écrites · {n} échouée"
+
+#: templates/javascript.htm
+msgid "analyses touched"
+msgstr "analyses touchées"
+
+#: templates/javascript.htm
+msgid "not written"
+msgstr "non écrits"
+
+#: templates/javascript.htm
+msgid "CSV written"
+msgstr "CSV écrits"
+
+#: templates/javascript.htm
+msgid "raw files added"
+msgstr "bruts ajoutés"
+
+#: templates/javascript.htm
+msgid "new tiles"
+msgstr "nouvelles tuiles"
+
+#: templates/javascript.htm
+msgid "Nothing to write: every file is set aside or has no analysis. Go back to the « Review » step."
+msgstr "Rien à écrire : chaque fichier est écarté ou n'a pas d'analyse. Retournez à l'étape « Vérifier »."
+
+#: templates/javascript.htm
+msgid "{n} files are still to decide at the « Review » step: the batch cannot run yet."
+msgstr "{n} fichiers restent à décider à l'étape « Vérifier » : le lot ne peut pas encore être exécuté."
+
+#: templates/javascript.htm
+msgid "{n} file is still to decide at the « Review » step: the batch cannot run yet."
+msgstr "{n} fichier reste à décider à l'étape « Vérifier » : le lot ne peut pas encore être exécuté."
+
+#: templates/javascript.htm
+msgid "The batch was stopped: {done} of {total} tiles written."
+msgstr "Le lot a été arrêté : {done} tuiles écrites sur {total}."
+
+#: templates/javascript.htm
+msgid "Stopping after the current analysis…"
+msgstr "Arrêt après l'analyse en cours…"
+
+#: templates/javascript.htm
+msgid "{done} / {n} tiles"
+msgstr "{done} / {n} tuiles"
+
+#: templates/javascript.htm
+msgid "{done} / {n} tile"
+msgstr "{done} / {n} tuile"
+
+#: templates/javascript.htm
+msgid "Writing the tiles…"
+msgstr "Écriture des tuiles…"
+
+#: templates/javascript.htm
+msgid "The document now has {n} complete analyses out of {total} (instead of {before})."
+msgstr "Le document compte maintenant {n} analyses complètes sur {total} (au lieu de {before})."
+
+#: templates/javascript.htm
+msgid "The document now has {n} complete analysis out of {total} (instead of {before})."
+msgstr "Le document compte maintenant {n} analyse complète sur {total} (au lieu de {before})."
+
+#: templates/javascript.htm
+msgid "List copied."
+msgstr "Liste copiée."
+
+#: templates/javascript.htm
+msgid "The list is selected: copy it with Ctrl+C."
+msgstr "La liste est sélectionnée : copiez-la avec Ctrl+C."
+
+#: templates/javascript.htm
+msgid "Measurement files of another document"
+msgstr "Fichiers de mesure d'un autre document"
+
+#: templates/javascript.htm
+msgid "The curves in the Data Lab"
+msgstr "Les courbes dans le Laboratoire des données"
+
+#: templates/javascript.htm
+msgid "The document sheet"
+msgstr "La fiche du document"
+
+#: templates/javascript.htm
+msgid "Open"
+msgstr "Ouvrir"
+
+#: templates/javascript.htm
+msgid "See"
+msgstr "Voir"
+
+#: templates/javascript.htm
+msgid "« Delete », at the top right, removes only the {n} tiles added by this batch; it keeps and reports those changed by someone else since."
+msgstr "« Supprimer », en haut à droite, retire uniquement les {n} tuiles ajoutées par ce lot ; il garde et signale celles qu'un tiers a modifiées depuis."
+
+#: templates/javascript.htm
+msgid "« Delete », at the top right, removes only the {n} tile added by this batch; it keeps and reports those changed by someone else since."
+msgstr "« Supprimer », en haut à droite, retire uniquement la {n} tuile ajoutée par ce lot ; il garde et signale celle qu'un tiers a modifiée depuis."
+
+#: templates/javascript.htm
+msgid "No matching analysis in this document: create it first, then run this workflow again."
+msgstr "Aucune analyse correspondante dans ce document : à créer d'abord, puis relancer ce workflow."
+
+#: templates/javascript.htm
+msgid "With warnings"
+msgstr "Avec avertissements"
+
+#: templates/javascript.htm
+msgid "The batch is still being written. Go back to the « Run » step to follow it."
+msgstr "Le lot est encore en cours d'écriture. Retournez à l'étape « Exécuter » pour le suivre."
+
+#: templates/javascript.htm
+msgid "Batch finished: {name}"
+msgstr "Lot terminé : {name}"
+
+#: templates/javascript.htm
+msgid "Batch finished"
+msgstr "Lot terminé"
+
+#: templates/javascript.htm
+msgid "This batch is being deleted."
+msgstr "Ce lot est en cours de suppression."
+
+#: templates/javascript.htm
+msgid "This batch has been deleted."
+msgstr "Ce lot a été supprimé."
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Back to Review"
+msgstr "Retour à Vérifier"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Back to Files"
+msgstr "Retour à Fichiers"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Back to Run"
+msgstr "Retour à Exécuter"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "What will be written"
+msgstr "Ce qui sera écrit"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Nothing else changes: no existing file, no existing tile, no analysis field. The files are visible as soon as they are written, like a file added by hand (except on an analysis under embargo)."
+msgstr "Rien d'autre ne change : aucun fichier existant, aucune tuile existante, aucun champ d'analyse. Les fichiers seront visibles dès l'écriture, comme un ajout à la main (sauf analyse sous embargo)."
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Run the batch"
+msgstr "Exécuter le lot"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Processing goes on if you close the page; a notification arrives at the end."
+msgstr "Le traitement continue si vous fermez la page ; une notification arrive à la fin."
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "You can close this page: processing goes on on the server."
+msgstr "Vous pouvez fermer cette page : le traitement continue sur le serveur."
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Stop after the current analysis"
+msgstr "Arrêter après l'analyse en cours"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Retry the failures"
+msgstr "Réessayer les échecs"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "All the tiles were written."
+msgstr "Toutes les tuiles ont été écrites."
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "By format: what will be written"
+msgstr "Par format : ce qui sera écrit"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Files without analysis"
+msgstr "Fichiers sans analyse"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Copy the list"
+msgstr "Copier la liste"
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "These files stay in the deposit for 30 days."
+msgstr "Ces fichiers restent dans le dépôt 30 jours."
+
+#: templates/views/components/workflows/measurement-files-workflow/
+msgid "Not written"
+msgstr "Non écrits"
+
+#: templates/javascript.htm
+msgid "Write the rest"
+msgstr "Écrire le reste"
