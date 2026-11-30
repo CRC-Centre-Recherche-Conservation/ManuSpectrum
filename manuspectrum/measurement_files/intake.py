@@ -419,7 +419,8 @@ def remove_items(run, item_ids=(), file_ids=()) -> int:
     *item_ids* name items of the run, *file_ids* its stored items by source
     file. Unknown ids count for nothing. The run's row lock serialises the
     ``collecting`` check with ``start_preparation``; the staged bytes of the
-    removed uploads are deleted once the transaction commits. Raises
+    removed uploads are deleted once the transaction commits (a failure there
+    is logged, never raised: the daily purge removes what is left). Raises
     ``NotCollecting`` unless the run is ``collecting``.
     """
     with transaction.atomic():
@@ -437,7 +438,9 @@ def remove_items(run, item_ids=(), file_ids=()) -> int:
         locked.items.filter(pk__in=[r.pk for r in rows]).delete()
         MeasurementRun.objects.filter(pk=locked.pk).update(updated_at=timezone.now())
         uploads = [r.id for r in rows if r.origin == "upload"]
-        transaction.on_commit(lambda: [staging.remove_item(run.id, i) for i in uploads])
+        transaction.on_commit(
+            lambda: [staging.remove_item(run.id, i) for i in uploads], robust=True
+        )
     return len(rows)
 
 

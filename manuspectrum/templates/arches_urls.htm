@@ -4,7 +4,7 @@
 {{ block.super }}
 <div class="arches-urls"
     renderer_config = "{% url 'renderer_config' %}"
-    renderer = '(rendererid)=>{return "{% url "renderer" "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" %}".replace("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", rendererid)}',
-    analysis_explorer="{% url 'analysis-explorer' %}",
+    renderer = '(rendererid)=>{return "{% url "renderer" "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" %}".replace("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", rendererid)}'
+    analysis_explorer="{% url 'analysis-explorer' %}"
 ></div>
 {% endblock arches_urls %}

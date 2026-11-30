@@ -79,8 +79,12 @@ const REVIEW = {
     recent: [],
 };
 
+let fakeTimers = false;
 const settle = async () => {
-    for (let i = 0; i < 30; i += 1) await new Promise((r) => setTimeout(r, 0));
+    for (let i = 0; i < 30; i += 1) {
+        if (fakeTimers) await vi.advanceTimersByTimeAsync(0);
+        else await new Promise((r) => setTimeout(r, 0));
+    }
 };
 
 const mount = async (savedData = null) => {
@@ -101,15 +105,18 @@ const mount = async (savedData = null) => {
         dirty: ko.observable(false),
         setToWorkflowHistory: vi.fn(),
     };
-    const steps = [{ name: "mf-review" }, { name: "mf-run" }];
-    const pageVm = { steps: () => steps, activeStep: vi.fn() };
+    // The abstract posts the history from this subscription: once per saved value.
+    form.savedData.subscribe((value) =>
+        form.setToWorkflowHistory("value", value),
+    );
+    const goToStep = vi.fn();
     const el = document.createElement("div");
     el.innerHTML =
-        '<mf-run-step params="form: form, pageVm: pageVm"></mf-run-step>';
+        '<mf-run-step params="form: form, goToStep: goToStep"></mf-run-step>';
     document.body.appendChild(el);
-    ko.applyBindings({ form, pageVm }, el);
+    ko.applyBindings({ form, goToStep }, el);
     await settle();
-    return { el, form, pageVm };
+    return { el, form, goToStep };
 };
 
 describe("run step", () => {
@@ -140,11 +147,40 @@ describe("run step", () => {
         const saved = mounted.form.value();
         expect(saved.run_id).toBe("r1");
         expect(Number.isNaN(Date.parse(saved.started_at))).toBe(false);
+        expect(mounted.form.setToWorkflowHistory).toHaveBeenCalledTimes(1);
         expect(mounted.form.setToWorkflowHistory).toHaveBeenCalledWith(
             "value",
             saved,
         );
         expect(el.textContent).toContain("Writing the tiles…");
+    });
+
+    it("shows a failed poll until the next one succeeds", async () => {
+        fakeTimers = true;
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            run = { ...run, state: "writing" };
+            const mounted = await mount();
+            el = mounted.el;
+            const working = window.fetch;
+            let down = true;
+            window.fetch = vi.fn(async (url, init) => {
+                if (down) throw new TypeError("offline");
+                return working(url, init);
+            });
+            await vi.advanceTimersByTimeAsync(2500);
+            await settle();
+            expect(el.querySelector(".mf-alert").textContent).toContain(
+                "could not be reached",
+            );
+            down = false;
+            await vi.advanceTimersByTimeAsync(9000);
+            await settle();
+            expect(el.querySelector(".mf-alert").textContent.trim()).toBe("");
+        } finally {
+            vi.useRealTimers();
+            fakeTimers = false;
+        }
     });
 
     it("keeps the button off while files are still to decide and offers the way back", async () => {
@@ -164,9 +200,7 @@ describe("run step", () => {
         [...el.querySelectorAll(".mf-note button")]
             .find((b) => b.textContent.includes("Back to Review"))
             .click();
-        expect(mounted.pageVm.activeStep).toHaveBeenCalledWith(
-            mounted.pageVm.steps()[0],
-        );
+        expect(mounted.goToStep).toHaveBeenCalledWith("mf-review");
     });
 
     it("shows the server's reason with the step to go back to on a 409", async () => {

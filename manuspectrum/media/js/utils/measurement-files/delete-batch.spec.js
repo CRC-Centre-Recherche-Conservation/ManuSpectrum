@@ -11,8 +11,10 @@ import {
     deleteWarning,
     errorText,
     goneText,
+    noBatchText,
     undoFailedText,
     undoingText,
+    undoSlowText,
 } from "./messages";
 
 const RUN = (state, extra = {}) => ({
@@ -64,8 +66,16 @@ const setup = ({
         calls.push("report");
     });
     const sleep = vi.fn(async () => {});
-    const start = () =>
-        deleteBatch({ api, runId: "r1", confirm, onWait, onReport, sleep });
+    const start = (extra = {}) =>
+        deleteBatch({
+            api,
+            runId: "r1",
+            confirm,
+            onWait,
+            onReport,
+            sleep,
+            ...extra,
+        });
     return { api, calls, confirm, onWait, onReport, sleep, start };
 };
 
@@ -81,6 +91,33 @@ describe("deleteBatch", () => {
         expect(out).toEqual({ leave: true });
         expect(t.confirm).toHaveBeenCalledWith(goneText());
         expect(t.calls).toEqual(["run", "confirm", "forget"]);
+    });
+
+    it("says no batch was ever started when the first step was never saved", async () => {
+        const t = setup({ runs: [new ApiError(404, "gone")] });
+        expect(await t.start({ created: () => false })).toEqual({
+            leave: true,
+        });
+        expect(t.confirm).toHaveBeenCalledWith(noBatchText());
+        expect(noBatchText()).not.toContain("30 days");
+    });
+
+    it("stops waiting for an undo that never ends and keeps the history", async () => {
+        const t = setup({
+            runs: [RUN("written"), RUN("undoing")],
+            undo: { state: "undoing" },
+        });
+        const out = await t.start({ maxWaitMs: 6000 });
+        expect(out).toEqual({ leave: false, message: undoSlowText() });
+        expect(t.sleep).toHaveBeenCalledTimes(3);
+        expect(t.api.forgetWorkflow).not.toHaveBeenCalled();
+    });
+
+    it("settles at once, with nothing pending, when the confirmation is closed", async () => {
+        const t = setup({ confirmed: false });
+        expect(await t.start()).toEqual({ leave: false });
+        await t.start();
+        expect(t.confirm).toHaveBeenCalledTimes(2);
     });
 
     it("keeps everything when the gone confirmation is refused", async () => {

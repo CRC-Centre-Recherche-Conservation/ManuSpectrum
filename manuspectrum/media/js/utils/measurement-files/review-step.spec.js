@@ -41,6 +41,9 @@ import {
     tabTarget,
     tokenTitle,
     visibleGroups,
+    analysisLabel,
+    setAsideAllLabel,
+    unlockedRows,
 } from "./review-step";
 
 beforeEach(() => {
@@ -636,5 +639,31 @@ describe("runReset with a fresh read", () => {
         });
         expect(out.last).toEqual({ id: 9, journal: 2 });
         expect(out.leaves).toBe(true);
+    });
+});
+
+describe("setAsideAllLabel", () => {
+    it("counts every file still to decide", () => {
+        expect(setAsideAllLabel({ to_decide: 2, no_analysis: 1 })).toBe(
+            "Set everything aside (3)",
+        );
+    });
+});
+
+describe("unlockedRows", () => {
+    it("keeps the rows whose view is not locked", () => {
+        const rows = [{ id: 1 }, { id: 2 }, { id: 3 }];
+        const view = (row) => ({ locked: row.id === 2 });
+        expect(unlockedRows(rows, view)).toEqual([{ id: 1 }, { id: 3 }]);
+    });
+});
+
+describe("analysisLabel", () => {
+    it("is the label, the id without one, empty without an analysis", () => {
+        expect(analysisLabel({ analysis: { id: "a", label: "X 7" } })).toBe(
+            "X 7",
+        );
+        expect(analysisLabel({ analysis: { id: "a" } })).toBe("a");
+        expect(analysisLabel({ analysis: null })).toBe("");
     });
 });

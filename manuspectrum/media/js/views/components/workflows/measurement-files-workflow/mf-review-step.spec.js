@@ -161,6 +161,7 @@ const ROWS = [
 let calls;
 let bodies;
 let last;
+let journal = 0;
 const PREVIEW = {
     csv: "wavelength (nm),reflectance\n400,0.1\n410,0.2\n420,0.3\n",
     description: { en: "English description", fr: "Description française" },
@@ -192,12 +193,13 @@ const answer = (url, init) => {
         return { last_action: null, ready_to_write: false };
     }
     if (/\/decisions$/.test(url)) {
+        journal += 1;
         last = {
-            id: 10,
+            id: 10 + journal,
             action: body.action,
             items: 1,
             codes: 0,
-            journal: 1,
+            journal,
             created_at: "",
         };
         return {
@@ -321,7 +323,8 @@ const settle = async () => {
     for (let i = 0; i < 40; i += 1) await tick();
 };
 
-const mount = async () => {
+const mount = async ({ rebuildable = false } = {}) => {
+    journal = 0;
     calls = [];
     bodies = [];
     hooked.plots.length = 0;
@@ -342,13 +345,85 @@ const mount = async () => {
         dirty: ko.observable(false),
         setToWorkflowHistory: vi.fn(),
     };
+    // The abstract posts the history from this subscription: once per saved value.
+    form.savedData.subscribe((value) =>
+        form.setToWorkflowHistory("value", value),
+    );
     const el = document.createElement("div");
-    el.innerHTML = '<mf-review-step params="form: form"></mf-review-step>';
+    const show = ko.observable(true);
+    // Arches' `workflow-step.htm` removes the component while the step saves.
+    el.innerHTML = rebuildable
+        ? '<!-- ko if: show --><mf-review-step params="form: form"></mf-review-step><!-- /ko -->'
+        : '<mf-review-step params="form: form"></mf-review-step>';
     document.body.appendChild(el);
-    ko.applyBindings({ form }, el);
+    ko.applyBindings({ form, show }, el);
     await settle();
-    return { el, form };
+    return { el, form, show };
 };
+
+describe("review step across the rebuild Arches does on save", () => {
+    beforeEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    const live = (el) => ko.dataFor(el.querySelector(".mf-review"));
+    const saveWithRebuild = async ({ form, show }) => {
+        show(false);
+        const saving = form.save();
+        show(true);
+        await saving;
+        await settle();
+    };
+
+    it("shows the save notice in the instance that is live when the save ends", async () => {
+        const mounted = await mount({ rebuildable: true });
+        const first = live(mounted.el);
+        await saveWithRebuild(mounted);
+        expect(live(mounted.el)).not.toBe(first);
+        expect(mounted.el.textContent).toContain(
+            "Saved. 3 files left to decide before the next step.",
+        );
+    });
+
+    it("shows the refusal of a save in the live instance", async () => {
+        const mounted = await mount({ rebuildable: true });
+        const working = window.fetch;
+        let refused = false;
+        window.fetch = vi.fn(async (url, init) => {
+            if (!refused && /\/runs\/r1$/.test(url)) {
+                refused = true;
+                return {
+                    ok: false,
+                    status: 500,
+                    text: async () => JSON.stringify({ error: "boom" }),
+                };
+            }
+            return working(url, init);
+        });
+        await saveWithRebuild(mounted);
+        expect(
+            mounted.el.querySelector(".mf-alert").textContent.trim(),
+        ).not.toBe("");
+        expect(mounted.form.complete()).toBe(false);
+    });
+
+    it("knows what the save kept, so « Cancel » undoes only what followed it", async () => {
+        const mounted = await mount({ rebuildable: true });
+        await live(mounted.el).setAsideAll();
+        await settle();
+        await saveWithRebuild(mounted);
+        const rebuilt = live(mounted.el);
+        expect(mounted.form.savedData()).toMatchObject({ journal: 1 });
+        expect(rebuilt.dirty()).toBe(false);
+        await rebuilt.setAsideAll();
+        await settle();
+        expect(rebuilt.dirty()).toBe(true);
+        calls.length = 0;
+        await mounted.form.reset();
+        await settle();
+        expect(calls.filter((c) => /decisions\/undo$/.test(c))).toHaveLength(1);
+    });
+});
 
 describe("review step smoke", () => {
     beforeEach(() => {

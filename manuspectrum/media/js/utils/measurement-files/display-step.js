@@ -174,3 +174,45 @@ export const optionChoice = (groupKey, option) =>
 /** Whether a row has something to preview: a CSV it writes, or a raw file the facts describe. */
 export const canPreview = (row) =>
     row.outcome === "csv" || row.outcome === "raw_only";
+
+/**
+ * The lines of the display menu from its `groups` (`displayGroups`): heading,
+ * fold state and options with their running `index` and `id` (`<prefix><n>`).
+ * An option is `current` for the target's display, and every option of the
+ * technique group when the target already follows its technique's display
+ * (`inputs.techniqueCurrent`). The « others » group folds only without a
+ * search `query`.
+ */
+export const menuLines = (groups, inputs, { query, idPrefix }) => {
+    let index = 0;
+    return groups.map((group) => ({
+        key: group.key,
+        heading: groupHeading(group, inputs.fileFamily),
+        foldable: group.key === "others" && !query.trim(),
+        folded: group.folded,
+        options: group.folded
+            ? []
+            : group.options.map((option) => {
+                  const at = index++;
+                  return {
+                      index: at,
+                      id: `${idPrefix}${at}`,
+                      name: option.name,
+                      choice: optionChoice(group.key, option),
+                      current:
+                          group.key === "technique"
+                              ? inputs.techniqueCurrent ||
+                                option.configid === inputs.currentId
+                              : option.configid === inputs.currentId,
+                      auto: group.key === "technique",
+                  };
+              }),
+    }));
+};
+
+/** The option the menu opens on: the current one, else the first. */
+export const startIndex = (lines) =>
+    Math.max(
+        lines.flatMap((line) => line.options).findIndex((o) => o.current),
+        0,
+    );

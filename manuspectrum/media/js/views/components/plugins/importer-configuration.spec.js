@@ -209,6 +209,19 @@ describe('saveConfigEdit', () => {
         expect(getRendererConfig).toHaveBeenCalledTimes(1);
     });
 
+    it('hands the alert the server message as escaped text, never markup', async () => {
+        respondWith(409, {
+            saved: false,
+            reason: 'not_found',
+            message: '<img src=x onerror="alert(1)">',
+        });
+
+        await vm.saveConfigEdit();
+
+        expect(alerts[0].text).not.toContain('<img');
+        expect(alerts[0].text).toContain('&lt;img');
+    });
+
     it('still reports a failure that carries no body', async () => {
         // A 500 from RendererConfig.DoesNotExist has no JSON to read.
         respondWith(500, undefined);

@@ -54,22 +54,8 @@ export const uploadLine = ({ sentFiles, totalFiles, chunks }) =>
         { sent: sentFiles },
     )} · ${plural(chunks, "mfUploadPackages", "{n} package", "{n} packages")}`;
 
-const STORED_FORMAT = {
-    opus: "opus",
-    asd: "asd",
-    spc: "galactic_spc",
-    spx: "bruker_spx",
-    mzxml: "mzxml",
-    mca: "elio_mca",
-};
-
-const storedLabel = (key) => {
-    const info = FORMAT_INFO[STORED_FORMAT[key]];
-    return info ? info.label[1] : `.${key.toUpperCase()}`;
-};
-
 /**
- * Groups of « Fichiers déjà en base » from `GET runs/<id>/stored`: label,
+ * Groups of « Fichiers déjà en base » from `GET runs/<id>/stored`: the server's label,
  * count of editable files, an example name, the Analyses they belong to and
  * how many are selected. `checked` is true when every editable file is
  * selected; `skipped` counts the files the visitor cannot edit, left out
@@ -77,13 +63,13 @@ const storedLabel = (key) => {
  */
 export const storedGroups = (answer) => {
     const groups = [];
-    for (const { format, files } of (answer && answer.formats) || []) {
+    for (const { format, label, files } of (answer && answer.formats) || []) {
         const editable = files.filter((f) => f.editable);
         if (!editable.length) continue;
         const selected = editable.filter((f) => f.selected).length;
         groups.push({
             key: format,
-            label: storedLabel(format),
+            label: label || format,
             count: editable.length,
             analyses: new Set(editable.map((f) => f.analysis_id)).size,
             example: editable[0].name,
@@ -191,3 +177,26 @@ const labText = (row) => {
 /** The rows of `labRows` with the sentence of what will be done. */
 export const labView = (rows) =>
     rows.map((row) => ({ ...row, text: labText(row) }));
+
+/** The width of the upload bar, as a CSS percentage of the files sent. */
+export const uploadPercent = (progress) =>
+    `${progress && progress.totalFiles ? Math.floor((progress.sentFiles * 100) / progress.totalFiles) : 0}%`;
+
+/**
+ * The sources once the stored files are known: with nothing stored `b` goes
+ * off (and `a` on when that left none), whatever was chosen before.
+ */
+export const sourcesFor = (current, hasStored) =>
+    hasStored || !current.b ? current : { a: true, b: false };
+
+/** The totals of the stored groups: files, selected, and left out. */
+export const storedTotals = (groups) => ({
+    count: groups.reduce((sum, g) => sum + g.count, 0),
+    selected: groups.reduce((sum, g) => sum + g.selected, 0),
+    skipped: groups.reduce((sum, g) => sum + g.skipped, 0),
+});
+
+const READ_PHASES = ["review", "writing", "written"];
+
+/** The files were read and their table exists: the run is in review or beyond it (not undone). */
+export const isRead = (phase) => READ_PHASES.includes(phase);

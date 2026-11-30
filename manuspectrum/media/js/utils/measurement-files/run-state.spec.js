@@ -12,6 +12,7 @@ import {
     reviewDirty,
     stepComplete,
     writeProgress,
+    toDecideCount,
 } from "./run-state";
 
 const STEPS = ["document", "files", "review", "run"];
@@ -257,5 +258,17 @@ describe("elapsed", () => {
         expect(elapsed(start, Date.parse("2026-11-29T09:59:00Z"))).toBe(
             "00:00",
         );
+    });
+});
+
+describe("toDecideCount", () => {
+    it("adds the files to decide and those without an analysis", () => {
+        expect(toDecideCount({ to_decide: 2, no_analysis: 3, ready: 9 })).toBe(
+            5,
+        );
+    });
+    it("reads a missing count as zero", () => {
+        expect(toDecideCount({})).toBe(0);
+        expect(toDecideCount(undefined)).toBe(0);
     });
 });

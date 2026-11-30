@@ -75,6 +75,10 @@ export const reviewBar = (review) => {
     };
 };
 
+/** Files still to decide in a `review` count: those to decide and those without an analysis. */
+export const toDecideCount = (review) =>
+    ((review && review.to_decide) || 0) + ((review && review.no_analysis) || 0);
+
 /**
  * The line under the bar: files still to decide (`decide`, counting those
  * without an analysis), else a decision not yet saved (`save`), else none.
@@ -83,7 +87,7 @@ export const reviewBar = (review) => {
 export const nextHint = (review, dirty, readOnly) => {
     if (readOnly) return null;
     const noAnalysis = review.no_analysis || 0;
-    const n = (review.to_decide || 0) + noAnalysis;
+    const n = toDecideCount(review);
     if (n > 0) return { kind: "decide", n, noAnalysis };
     return dirty ? { kind: "save" } : null;
 };
@@ -115,7 +119,7 @@ export const canExecute = ({ phase: current, readyToWrite, summary }) => {
         return {
             ok: false,
             reason: "pending",
-            n: (review.to_decide || 0) + (review.no_analysis || 0),
+            n: toDecideCount(review),
         };
     }
     if (!(summary && summary.planned && summary.planned.tiles > 0)) {

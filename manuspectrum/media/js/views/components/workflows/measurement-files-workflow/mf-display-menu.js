@@ -18,10 +18,10 @@ import {
 } from "utils/measurement-files/displays";
 import {
     MENU_SIZE,
-    groupHeading,
     menuHeading,
     menuInputs,
-    optionChoice,
+    menuLines,
+    startIndex,
 } from "utils/measurement-files/display-step";
 import "views/components/workflows/measurement-files-workflow/mf-dialog-binding";
 import mfMenuTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-display-menu.htm";
@@ -72,32 +72,12 @@ const viewModel = function (params) {
     );
     const options = ko.pureComputed(() => flatOptions(groups()));
 
-    this.lines = ko.pureComputed(() => {
-        let index = 0;
-        return groups().map((group) => ({
-            key: group.key,
-            heading: groupHeading(group, inputs.fileFamily),
-            foldable: group.key === "others" && !self.q().trim(),
-            folded: group.folded,
-            options: group.folded
-                ? []
-                : group.options.map((option) => {
-                      const at = index++;
-                      return {
-                          index: at,
-                          id: `mf-dmenu-opt-${uid}-${at}`,
-                          name: option.name,
-                          choice: optionChoice(group.key, option),
-                          current:
-                              group.key === "technique"
-                                  ? inputs.techniqueCurrent ||
-                                    option.configid === inputs.currentId
-                                  : option.configid === inputs.currentId,
-                          auto: group.key === "technique",
-                      };
-                  }),
-        }));
-    });
+    this.lines = ko.pureComputed(() =>
+        menuLines(groups(), inputs, {
+            query: self.q(),
+            idPrefix: `mf-dmenu-opt-${uid}-`,
+        }),
+    );
     this.empty = ko.pureComputed(
         () => Boolean(self.q().trim()) && !groups().length,
     );
@@ -115,12 +95,7 @@ const viewModel = function (params) {
     const flat = ko.pureComputed(() =>
         self.lines().flatMap((line) => line.options),
     );
-    const startAt = () =>
-        Math.max(
-            flat().findIndex((o) => o.current),
-            0,
-        );
-    this.active(startAt());
+    this.active(startIndex(self.lines()));
     this.q.subscribe(() => self.active(0));
 
     const apply = async (choice) => {

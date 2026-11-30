@@ -342,7 +342,7 @@ def planned_roles(item, partner=None):
     if partner is not None:
         paired_outcome = partner[2]
     if outcome in UNCONVERTED and paired_outcome == "csv":
-        return ("raw", "csv")
+        return ("raw", "csv") if origin == "upload" else ("csv",)
     if outcome == "csv" and paired_outcome in UNCONVERTED:
         return ()
     if origin == "upload" and prepare._is_csv_name(name):

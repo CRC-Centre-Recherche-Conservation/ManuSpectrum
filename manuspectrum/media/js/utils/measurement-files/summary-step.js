@@ -1,4 +1,5 @@
 import { t, tv } from "../i18n";
+import { pathOf } from "./paths";
 import { plural } from "./messages";
 
 /** The pill of the hero: warnings when files were left out, failed or kept. */
@@ -69,8 +70,9 @@ export const notWrittenRows = (rows) => {
     );
 };
 
-const pathOf = (row) =>
-    row.relative_dir ? `${row.relative_dir}/${row.name}` : row.name;
+/** The first *shown* names joined by commas, with an ellipsis when more follow. */
+export const namesLine = (names, shown = 4) =>
+    names.slice(0, shown).join(", ") + (names.length > shown ? "…" : "");
 
 /**
  * Copies the file names, one path per line, to the clipboard. Resolves to

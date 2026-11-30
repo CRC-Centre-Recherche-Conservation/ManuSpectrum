@@ -16,6 +16,7 @@ import {
     phaseNote,
     pillOf,
     summaryMetrics,
+    namesLine,
 } from "./summary-step";
 
 const written = { raw_files: 3, csv_files: 4, tiles: 7, analyses: 2 };
@@ -129,7 +130,7 @@ describe("sentences", () => {
     });
 
     it("titles the hero with the document", () => {
-        expect(heroTitle("MS 59")).toBe("Batch finished: MS 59");
+        expect(heroTitle("Codex 1")).toBe("Batch finished: Codex 1");
         expect(heroTitle("")).toBe("Batch finished");
     });
 
@@ -158,5 +159,14 @@ describe("ctaLinks", () => {
 
     it("keeps only the new batch when the document is unknown", () => {
         expect(ctaLinks(null, urls).map((c) => c.key)).toEqual(["again"]);
+    });
+});
+
+describe("namesLine", () => {
+    it("lists the first names and ends on an ellipsis when more follow", () => {
+        expect(namesLine(["a", "b"])).toBe("a, b");
+        expect(namesLine(["a", "b", "c", "d"])).toBe("a, b, c, d");
+        expect(namesLine(["a", "b", "c", "d", "e"])).toBe("a, b, c, d…");
+        expect(namesLine(["a", "b", "c"], 2)).toBe("a, b…");
     });
 });

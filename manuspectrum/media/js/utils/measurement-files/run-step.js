@@ -1,6 +1,7 @@
 import { t, tv } from "../i18n";
 import { plural } from "./messages";
 import { elapsed } from "./run-state";
+import { FORMAT_INFO } from "./recognised";
 
 /** The history value of the Run step: the run and the client's start time. */
 export const runValue = (runId, startedAt) => ({
@@ -171,3 +172,33 @@ export const recentView = (items) =>
             badge: badgeOf(item.state),
             detail: item.state === "failed" ? item.error_label || "" : "",
         }));
+
+const BUSY_PHASES = ["writing", "undoing", "preparing"];
+
+/** True while the server works on the run: the poller follows it until then. */
+export const isBusy = (phase) => BUSY_PHASES.includes(phase);
+
+/** The start button and the recap show while the run is in `review`. */
+export const showRun = (phase) => phase === "review";
+
+/** The progress box shows while the batch writes and once it is written. */
+export const showProgress = (phase) =>
+    phase === "writing" || phase === "written";
+
+/** « Try again » is offered when a write failed on some item, once the run is back in `review` or `written`. */
+export const canRetry = (phase, progress) =>
+    progress.failed > 0 && (phase === "written" || phase === "review");
+
+/** The batch is written in full: nothing failed and every planned tile is there. */
+export const allWritten = (phase, progress) =>
+    phase === "written" &&
+    progress.failed === 0 &&
+    progress.total > 0 &&
+    progress.done >= progress.total;
+
+/** `[format, count]` pairs as lines `{label, count}`; a format the table does not know keeps its name. */
+export const formatLines = (formats) =>
+    formats.map(([format, count]) => ({
+        label: FORMAT_INFO[format] ? FORMAT_INFO[format].label[1] : format,
+        count,
+    }));

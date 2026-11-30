@@ -200,6 +200,22 @@ describe("sendChunks", () => {
         expect(out.unsent).toEqual([]);
     });
 
+    it("stops before the next chunk once the step that sends was left", async () => {
+        let left = false;
+        const api = {
+            uploadFiles: vi.fn(async () => {
+                left = true;
+                return answer(["a"]);
+            }),
+        };
+        const out = await sendChunks(api, "r", chunksOf(1, 1, 1), {
+            shouldStop: () => left,
+        });
+        expect(api.uploadFiles).toHaveBeenCalledTimes(1);
+        expect(out.stopped).toBe("step_left");
+        expect(out.unsent).toEqual(["c1f0.0", "c2f0.0"]);
+    });
+
     it("rejects a bad ZIP with its code and goes on", async () => {
         const api = {
             uploadFiles: vi

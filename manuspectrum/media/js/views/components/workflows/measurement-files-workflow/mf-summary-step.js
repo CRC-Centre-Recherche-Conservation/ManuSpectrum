@@ -12,13 +12,16 @@ import { t } from "utils/i18n";
 import { afterLine } from "utils/measurement-files/analyses-view";
 import { createApi } from "utils/measurement-files/api";
 import { errorText, notWrittenGroups } from "utils/measurement-files/messages";
+import { pathOf } from "utils/measurement-files/paths";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
+import { stepNameOf } from "utils/measurement-files/steps";
 import {
     afterSentence,
     copyList,
     ctaLinks,
     deleteNotice,
     heroTitle,
+    namesLine,
     noAnalysisRows,
     notWrittenRows,
     phaseNote,
@@ -67,20 +70,12 @@ const viewModel = function (params) {
             : "";
     });
     this.noAnalysis = ko.pureComputed(() => noAnalysisRows(self.rows()));
-    this.noAnalysisNames = ko.pureComputed(() =>
-        self
-            .noAnalysis()
-            .map((row) =>
-                row.relative_dir ? `${row.relative_dir}/${row.name}` : row.name,
-            ),
-    );
+    this.noAnalysisNames = ko.pureComputed(() => self.noAnalysis().map(pathOf));
     this.notWritten = ko.pureComputed(() =>
         notWrittenGroups(notWrittenRows(self.rows())).map((group) => ({
             label: group.label,
             count: group.names.length,
-            names:
-                group.names.slice(0, 4).join(", ") +
-                (group.names.length > 4 ? "…" : ""),
+            names: namesLine(group.names),
         })),
     );
     this.notWrittenCount = ko.pureComputed(
@@ -99,12 +94,7 @@ const viewModel = function (params) {
     );
 
     this.goToRun = () => {
-        const workflow = params.pageVm;
-        if (!workflow || !workflow.steps) return;
-        const target = workflow
-            .steps()
-            .find((s) => ko.unwrap(s.name) === "mf-run");
-        if (target) workflow.activeStep(target);
+        if (params.goToStep) params.goToStep(stepNameOf("run"));
     };
 
     this.copy = async (data, event) => {
@@ -133,18 +123,7 @@ const viewModel = function (params) {
     };
 
     const documentOf = () => {
-        const path = ko.unwrap(params.documentStep);
-        let value = path;
-        if (typeof path === "string") {
-            const reader =
-                (form && form.getDataFromComponentPath) ||
-                (params.pageVm && params.pageVm.getDataFromComponentPath);
-            try {
-                value = reader ? reader(path) : null;
-            } catch {
-                value = null;
-            }
-        }
+        const value = ko.unwrap(params.documentStep);
         return value && typeof value === "object"
             ? {
                   id: value.document_id || null,

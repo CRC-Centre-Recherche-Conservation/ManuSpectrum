@@ -53,6 +53,7 @@ import {
 } from "utils/measurement-files/review-table";
 import {
     afterText,
+    analysisLabel,
     causeRowView,
     chipLabel,
     codeChoices,
@@ -75,11 +76,13 @@ import {
     sameFormatText,
     saveOutcome,
     savedMark,
+    setAsideAllLabel,
     settledRowView,
     statusLabel,
     toggleFold,
     toggleSelection,
     tokenTitle,
+    unlockedRows,
     visibleGroups,
 } from "utils/measurement-files/review-step";
 import {
@@ -89,6 +92,12 @@ import {
     reviewDirty,
     stepComplete,
 } from "utils/measurement-files/run-state";
+import { pathOf } from "utils/measurement-files/paths";
+import {
+    createSerial,
+    heldOn,
+    persistValue,
+} from "utils/measurement-files/step-state";
 import { getRendererConfig, invalidate } from "utils/renderer-cache";
 import { XY_RENDERER_ID } from "views/components/plugins/importer-configuration";
 import "views/components/workflows/measurement-files-workflow/mf-analysis-picker";
@@ -128,15 +137,19 @@ const viewModel = function (params) {
 
     this.complete = form?.complete || ko.observable(false);
     this.ready = ko.observable(false);
-    this.error = ko.observable(null);
-    this.notice = ko.observable(null);
-    this.backStep = ko.observable(null);
+    // Kept on the form: Arches rebuilds this component while `form.save` runs.
+    const actionError = heldOn(form, "msError", () => ko.observable(null));
+    const pollError = ko.observable(null);
+    // A failed poll shows until the next one succeeds; an action's error until the next action.
+    this.error = ko.pureComputed(() => actionError() || pollError());
+    this.notice = heldOn(form, "msNotice", () => ko.observable(null));
+    this.backStep = heldOn(form, "msBackStep", () => ko.observable(null));
     this.busy = ko.observable(false);
     this.phase = ko.observable("review");
     this.review = ko.observable({});
     this.readyToWrite = ko.observable(false);
     this.last = ko.observable(null);
-    this.saved = ko.observable(
+    this.saved = ko.pureComputed(() =>
         savedMark(form?.savedData ? form.savedData() : null),
     );
     this.prepared = ko.observable(null);
@@ -234,12 +247,9 @@ const viewModel = function (params) {
             n: self.codes().count,
         }),
     );
-    this.setAsideAllText = ko.pureComputed(() => {
-        const review = self.review();
-        return tv("mfSetAsideAll", "Set everything aside ({n})", {
-            n: (review.to_decide || 0) + (review.no_analysis || 0),
-        });
-    });
+    this.setAsideAllText = ko.pureComputed(() =>
+        setAsideAllLabel(self.review()),
+    );
     this.lastText = ko.pureComputed(() => lastActionText(self.last()));
     this.preparedText = ko.pureComputed(() => {
         const p = self.prepared();
@@ -327,14 +337,17 @@ const viewModel = function (params) {
     this.statusLabel = statusLabel;
     this.sameFormatText = sameFormatText;
     this.tokenTitle = tokenTitle;
-    this.analysisLabel = (row) =>
-        row.analysis ? row.analysis.label || row.analysis.id : "";
+    this.analysisLabel = analysisLabel;
+    this.familyCaption = t("mfFamilyCaption", "Family…");
+    this.analysisTitle = (analysis) =>
+        analysis
+            ? analysis.label || analysis.id
+            : t("mfNoAnalysis", "No analysis");
     this.titleOf = (group) => groupTitle(group.key, self.group());
     this.countsOf = (group) => groupCounts(group);
     this.groupState = (group) => groupSelection(group, self.selected());
     this.rowState = (row) => (self.selected().has(row.id) ? "all" : "none");
-    this.rowName = (row) =>
-        row.relative_dir ? `${row.relative_dir}/${row.name}` : row.name;
+    this.rowName = pathOf;
     this.selectLabel = (row) =>
         tv("mfSelectFile", "Select {name}", { name: row.name });
     this.foldLabel = (group) =>
@@ -365,7 +378,7 @@ const viewModel = function (params) {
     this.sameGroupsOf = (cause) => byAnalysis(self.detailRows()[cause] || []);
 
     const setError = (text, step = null) => {
-        self.error(text);
+        actionError(text);
         self.backStep(step);
     };
 
@@ -514,8 +527,9 @@ const viewModel = function (params) {
         }, TOAST_MS);
     };
 
-    const perform = async (action, ids, actionParams = {}) => {
-        if (self.busy() || self.closed()) return { ok: false };
+    const serial = createSerial();
+    const performNow = async (action, ids, actionParams) => {
+        if (self.closed()) return { ok: false };
         self.busy(true);
         setError(null);
         self.notice(null);
@@ -533,6 +547,9 @@ const viewModel = function (params) {
             self.busy(false);
         }
     };
+
+    const perform = (action, ids, actionParams = {}) =>
+        serial.run(() => performNow(action, ids, actionParams));
 
     this.undoLast = async () => {
         if (self.busy() || self.closed() || !self.last()) return;
@@ -590,16 +607,13 @@ const viewModel = function (params) {
     this.pickRow = (row, event) => openPicker([row], assignTo([row]), event);
 
     this.bulkAssign = (data, event) => {
-        const rows = self
-            .selectedRows()
-            .filter((row) => !self.view(row).locked);
+        const rows = unlockedRows(self.selectedRows(), self.view);
         openPicker(rows, assignTo(rows), event);
     };
     const bulkAct = async (action) => {
-        const ids = self
-            .selectedRows()
-            .filter((row) => !self.view(row).locked)
-            .map((row) => row.id);
+        const ids = unlockedRows(self.selectedRows(), self.view).map(
+            (row) => row.id,
+        );
         const result = await perform(action, ids);
         if (result.ok) self.selected(new Set());
     };
@@ -647,9 +661,7 @@ const viewModel = function (params) {
     };
 
     this.chooseDisplay = (rows, event) => {
-        const targets = displayTargets(rows).filter(
-            (row) => !self.view(row).locked,
-        );
+        const targets = unlockedRows(displayTargets(rows), self.view);
         if (!targets.length || !self.displayAvailable()) return;
         const trigger = event && event.currentTarget;
         self.createPanel(null);
@@ -799,17 +811,7 @@ const viewModel = function (params) {
         onChanged: () => loadCodes().catch(fail),
     };
 
-    const persist = (value) => {
-        const before = form.savedData ? form.savedData() : null;
-        form.value(value);
-        if (JSON.stringify(before) !== JSON.stringify(value)) {
-            if (form.setToWorkflowHistory)
-                form.setToWorkflowHistory("value", value);
-            form.savedData(value);
-        }
-        if (form.dirty) form.dirty(false);
-        self.saved(savedMark(value));
-    };
+    const persist = (value) => persistValue(form, value);
 
     if (form) {
         form.save = async () => {
@@ -817,18 +819,30 @@ const viewModel = function (params) {
             form.error(null);
             setError(null);
             self.notice(null);
+            let run;
+            let last;
             try {
-                await loadAll();
+                [run, last] = await Promise.all([
+                    api.run(runId),
+                    api
+                        .items(runId, { page: 1 })
+                        .then((answer) => answer.last_action ?? null),
+                ]);
             } catch (error) {
-                fail(error);
-                form.error(self.error());
+                const text = errorText(error);
+                setError(text);
+                form.error(text);
                 return;
             }
-            persist(reviewValue(runId, self.last()));
+            if (!disposed) {
+                applyRun(run);
+                self.last(last);
+            }
+            persist(reviewValue(runId, last));
             const outcome = saveOutcome({
-                phase: self.phase(),
-                readyToWrite: self.readyToWrite(),
-                review: self.review(),
+                phase: phaseOf(run) || "review",
+                readyToWrite: Boolean(run.ready_to_write),
+                review: (run.summary && run.summary.review) || {},
             });
             if (outcome.complete) {
                 form.complete(true);
@@ -882,10 +896,14 @@ const viewModel = function (params) {
     const poller = createPoller({
         tick: () => api.run(runId),
         onUpdate: (run) => {
+            pollError(null);
             applyRun(run);
             if (!self.reading()) reload();
         },
-        onError: (error) => fail(error),
+        onError: (error) => {
+            if (error && error.reason === "gone") fail(error);
+            else pollError(errorText(error));
+        },
         isDone: (run) => phaseOf(run) !== "preparing",
     });
 
@@ -904,7 +922,7 @@ const viewModel = function (params) {
         try {
             const run = await api.run(runId);
             applyRun(run);
-            await loadCodes();
+            loadCodes().catch((error) => setError(errorText(error)));
             loadConfigs().catch(() =>
                 setError(
                     t("mfDisplaysFailed", "The displays could not be loaded."),

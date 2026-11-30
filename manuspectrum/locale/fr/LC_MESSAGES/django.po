@@ -8904,6 +8904,14 @@ msgid "Some additions could not be removed. The workflow is kept: delete again t
 msgstr "Certains ajouts n'ont pas pu être retirés. Le workflow est conservé : supprimez à nouveau pour réessayer."
 
 #: templates/javascript.htm
+msgid "This workflow has not started a batch yet. Only this workflow will be erased."
+msgstr "Ce workflow n'a pas encore démarré de lot. Seul ce workflow sera effacé."
+
+#: templates/javascript.htm
+msgid "The removal is taking longer than expected. The workflow is kept: delete again later to check it."
+msgstr "Le retrait prend plus de temps que prévu. Le workflow est conservé : relancez la suppression plus tard pour vérifier."
+
+#: templates/javascript.htm
 msgid "{n} addition removed"
 msgstr "{n} ajout retiré"
 
@@ -9662,7 +9670,7 @@ msgstr "Code du nom"
 msgid "Every cause is settled."
 msgstr "Toutes les causes sont tranchées."
 
-#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+#: templates/javascript.htm
 msgid "Family…"
 msgstr "Famille…"
 

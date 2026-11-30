@@ -198,6 +198,47 @@ describe("requests", () => {
     });
 });
 
+describe("every endpoint", () => {
+    const ok = () => json({});
+    const urlAndMethod = (fetchImpl) => {
+        const [url, init] = fetchImpl.mock.calls[0];
+        return [(init && init.method) || "GET", url];
+    };
+    const base = "/api/measurement-files";
+
+    it.each([
+        ["listFiles", ["r1"], "GET", `${base}/runs/r1/files`],
+        ["stored", ["r1"], "GET", `${base}/runs/r1/stored`],
+        ["prepare", ["r1"], "POST", `${base}/runs/r1/prepare`],
+        ["causes", ["r1"], "GET", `${base}/runs/r1/causes`],
+        ["undoDecision", ["r1"], "POST", `${base}/runs/r1/decisions/undo`],
+        ["preview", ["r1", "i1"], "GET", `${base}/runs/r1/items/i1/preview`],
+        ["write", ["r1"], "POST", `${base}/runs/r1/write`],
+        ["retry", ["r1"], "POST", `${base}/runs/r1/retry`],
+        ["stop", ["r1"], "POST", `${base}/runs/r1/stop`],
+        ["undo", ["r1"], "POST", `${base}/runs/r1/undo`],
+        ["codes", [], "GET", `${base}/codes`],
+        ["deleteCode", ["F 2"], "DELETE", `${base}/codes?code=F%202`],
+        ["saveCode", ["F2", "fors"], "POST", `${base}/codes`],
+    ])("%s calls its route", async (name, args, method, url) => {
+        const { api, fetchImpl } = make(ok());
+        await api[name](...args);
+        expect(urlAndMethod(fetchImpl)).toEqual([method, url]);
+    });
+
+    it("analyses and items pass their filters in the query", async () => {
+        const first = make(ok());
+        await first.api.analyses("r1", { q: "x 7", folio: "1r" });
+        expect(first.fetchImpl.mock.calls[0][0]).toContain(
+            "/runs/r1/analyses?",
+        );
+        expect(first.fetchImpl.mock.calls[0][0]).toContain("q=x+7");
+        const second = make(json({ items: [], pages: 1 }));
+        await second.api.items("r1", { chip: "ready", page: 2 });
+        expect(second.fetchImpl.mock.calls[0][0]).toContain("/runs/r1/items?");
+    });
+});
+
 describe("errors", () => {
     it("keeps the server's error code", async () => {
         const { api } = make(json({ error: "run_not_collecting" }, 409));

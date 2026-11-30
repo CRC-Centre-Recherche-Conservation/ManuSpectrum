@@ -6,42 +6,53 @@
  * the history value `{run_id, files}`, saved once the run reaches `review`.
  * Decisions live in `utils/measurement-files/`.
  */
-import ko from 'knockout';
-import arches from 'arches';
-import { t, tv } from 'utils/i18n';
-import { createApi } from 'utils/measurement-files/api';
+import ko from "knockout";
+import arches from "arches";
+import { t, tv } from "utils/i18n";
+import { createApi } from "utils/measurement-files/api";
 import {
     createUnloadGuard,
     filesValue,
+    isRead,
     isReadOnly,
     labView,
     prepareProgress,
     readCount,
     recognisedTable,
     refusalGroups,
+    sourcesFor,
     storedGroups,
+    storedTotals,
     toggleSource,
     uploadLine,
-} from 'utils/measurement-files/files-step';
-import { errorText, plural } from 'utils/measurement-files/messages';
-import { createPoller } from 'utils/measurement-files/poll';
-import { labRows } from 'utils/measurement-files/recognised';
-import { phase as phaseOf, stepComplete } from 'utils/measurement-files/run-state';
+    uploadPercent,
+} from "utils/measurement-files/files-step";
+import { errorText, plural } from "utils/measurement-files/messages";
+import { pathOf } from "utils/measurement-files/paths";
+import { createPoller } from "utils/measurement-files/poll";
+import { labRows } from "utils/measurement-files/recognised";
+import {
+    phase as phaseOf,
+    stepComplete,
+} from "utils/measurement-files/run-state";
+import { persistValue } from "utils/measurement-files/step-state";
 import {
     entriesFromDrop,
     entriesFromInput,
     planChunks,
     sendChunks,
-} from 'utils/measurement-files/upload';
-import mfStepTemplate from 'templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm';
+} from "utils/measurement-files/upload";
+import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm";
 
 const UPLOADS_SHOWN = 100;
 
-const viewModel = function(params) {
+const viewModel = function (params) {
     const self = this;
     const form = params.form;
     const runId = ko.unwrap(form?.workflowId);
-    const api = createApi({ transactionReverseUrl: arches.urls.transaction_reverse });
+    const api = createApi({
+        transactionReverseUrl: arches.urls.transaction_reverse,
+    });
     const guard = createUnloadGuard(window);
     let limits = null;
     let finishing = false;
@@ -49,8 +60,11 @@ const viewModel = function(params) {
 
     this.complete = form?.complete || ko.observable(false);
     this.ready = ko.observable(false);
-    this.error = ko.observable(null);
-    this.phase = ko.observable('collecting');
+    const actionError = ko.observable(null);
+    const pollError = ko.observable(null);
+    // A failed poll shows until the next one succeeds; an action's error until the next action.
+    this.error = ko.pureComputed(() => actionError() || pollError());
+    this.phase = ko.observable("collecting");
     this.sources = ko.observable({ a: true, b: true });
     this.dragging = ko.observable(false);
     this.sending = ko.observable(false);
@@ -63,72 +77,94 @@ const viewModel = function(params) {
     this.prepared = ko.observable(null);
     this.recognised = ko.observable(null);
     this.lab = ko.observableArray([]);
-    this.fromAnalysis = t('mfFromAnalysis', 'From the analysis');
+    this.fromAnalysis = t("mfFromAnalysis", "From the analysis");
     this.folderInputId = `mf-folder-input-${runId}`;
     this.zipInputId = `mf-zip-input-${runId}`;
 
     this.a = ko.pureComputed(() => self.sources().a);
     this.b = ko.pureComputed(() => self.sources().b);
     this.readOnly = ko.pureComputed(() => isReadOnly(self.phase()));
-    this.reading = ko.pureComputed(() => self.phase() === 'preparing');
-    this.read = ko.pureComputed(() => self.readOnly() && !self.reading());
+    this.reading = ko.pureComputed(() => self.phase() === "preparing");
+    this.read = ko.pureComputed(() => isRead(self.phase()));
     this.hasStored = ko.pureComputed(() => self.groups().length > 0);
-    this.locked = ko.pureComputed(() => self.sending() || self.busy() || self.readOnly());
-    this.count = ko.pureComputed(() => readCount(self.uploads().length, self.groups()));
+    this.locked = ko.pureComputed(
+        () => self.sending() || self.busy() || self.readOnly(),
+    );
+    this.count = ko.pureComputed(() =>
+        readCount(self.uploads().length, self.groups()),
+    );
     this.canRead = ko.pureComputed(
         () => !self.locked() && self.count() > 0 && self.ready(),
     );
     this.refusalView = ko.pureComputed(() => refusalGroups(self.refusals()));
-    this.uploadsShown = ko.pureComputed(() => self.uploads().slice(0, UPLOADS_SHOWN));
+    this.uploadsShown = ko.pureComputed(() =>
+        self.uploads().slice(0, UPLOADS_SHOWN),
+    );
     this.uploadsMore = ko.pureComputed(() =>
         Math.max(self.uploads().length - UPLOADS_SHOWN, 0),
     );
     this.uploadsMoreText = ko.pureComputed(() =>
-        tv('mfAndMore', 'and {n} more', { n: self.uploadsMore() }),
+        tv("mfAndMore", "and {n} more", { n: self.uploadsMore() }),
     );
 
+    const totals = ko.pureComputed(() => storedTotals(self.groups()));
+
     this.storedSummary = ko.pureComputed(() => {
-        const n = self.groups().reduce((sum, g) => sum + g.count, 0);
-        return n
-            ? plural(n, 'mfStoredRaw', '{n} raw file without a CSV', '{n} raw files without a CSV')
-            : t('mfNoStoredRaw', 'No raw file without a CSV');
-    });
-    this.receivedText = ko.pureComputed(() =>
-        plural(self.uploads().length, 'mfReceived', '{n} file received', '{n} files received'),
-    );
-    this.selectedText = ko.pureComputed(() => {
-        const groups = self.groups();
-        return tv('mfSelectedCount', '{n} / {total} selected', {
-            n: groups.reduce((sum, g) => sum + g.selected, 0),
-            total: groups.reduce((sum, g) => sum + g.count, 0),
-        });
-    });
-    this.skippedText = ko.pureComputed(() => {
-        const n = self.groups().reduce((sum, g) => sum + g.skipped, 0);
+        const n = totals().count;
         return n
             ? plural(
                   n,
-                  'mfStoredSkipped',
-                  '{n} file you cannot edit is left out.',
-                  '{n} files you cannot edit are left out.',
+                  "mfStoredRaw",
+                  "{n} raw file without a CSV",
+                  "{n} raw files without a CSV",
               )
-            : '';
+            : t("mfNoStoredRaw", "No raw file without a CSV");
     });
-    this.uploadText = ko.pureComputed(() => (self.progress() ? uploadLine(self.progress()) : ''));
-    this.uploadPercent = ko.pureComputed(() => {
-        const p = self.progress();
-        return `${p && p.totalFiles ? Math.floor((p.sentFiles * 100) / p.totalFiles) : 0}%`;
+    this.receivedText = ko.pureComputed(() =>
+        plural(
+            self.uploads().length,
+            "mfReceived",
+            "{n} file received",
+            "{n} files received",
+        ),
+    );
+    this.selectedText = ko.pureComputed(() =>
+        tv("mfSelectedCount", "{n} / {total} selected", {
+            n: totals().selected,
+            total: totals().count,
+        }),
+    );
+    this.skippedText = ko.pureComputed(() => {
+        const n = totals().skipped;
+        return n
+            ? plural(
+                  n,
+                  "mfStoredSkipped",
+                  "{n} file you cannot edit is left out.",
+                  "{n} files you cannot edit are left out.",
+              )
+            : "";
     });
+    this.uploadText = ko.pureComputed(() =>
+        self.progress() ? uploadLine(self.progress()) : "",
+    );
+    this.uploadPercent = ko.pureComputed(() => uploadPercent(self.progress()));
     this.readLabel = ko.pureComputed(() =>
-        plural(self.count(), 'mfReadFiles', 'Read {n} file', 'Read {n} files'),
+        plural(self.count(), "mfReadFiles", "Read {n} file", "Read {n} files"),
     );
     this.preparedText = ko.pureComputed(() => {
         const p = self.prepared();
         return p
-            ? plural(p.total, 'mfPrepared', '{done} / {n} file read', '{done} / {n} files read', {
-                  done: p.done,
-              })
-            : '';
+            ? plural(
+                  p.total,
+                  "mfPrepared",
+                  "{done} / {n} file read",
+                  "{done} / {n} files read",
+                  {
+                      done: p.done,
+                  },
+              )
+            : "";
     });
     this.preparedPercent = ko.pureComputed(() => {
         const p = self.prepared();
@@ -136,39 +172,50 @@ const viewModel = function(params) {
     });
     this.preparedNames = ko.pureComputed(() => {
         const p = self.prepared();
-        return p ? p.names.join(', ') : '';
+        return p ? p.names.join(", ") : "";
     });
     this.unsentText = ko.pureComputed(() => {
         const u = self.unsent();
-        return u ? u.text : '';
+        return u ? u.text : "";
     });
 
-    this.removeLabel = (item) => tv('mfRemoveFile', 'Remove {name}', { name: item.name });
+    this.removeLabel = (item) =>
+        tv("mfRemoveFile", "Remove {name}", { name: item.name });
     this.groupLabel = (group) =>
-        plural(group.count, 'mfStoredGroupLabel', '{label}, {n} file', '{label}, {n} files', {
-            label: group.label,
-        });
-    this.uploadName = (item) =>
-        item.relative_dir ? `${item.relative_dir}/${item.name}` : item.name;
-    this.moreText = (n) => tv('mfAndMore', 'and {n} more', { n });
-    this.countText = (n) => plural(n, 'mfFileCount', '{n} file', '{n} files');
+        plural(
+            group.count,
+            "mfStoredGroupLabel",
+            "{label}, {n} file",
+            "{label}, {n} files",
+            {
+                label: group.label,
+            },
+        );
+    this.uploadName = pathOf;
+    this.moreText = (n) => tv("mfAndMore", "and {n} more", { n });
+    this.countText = (n) => plural(n, "mfFileCount", "{n} file", "{n} files");
 
     this.toggle = (which) => {
-        self.sources(toggleSource(self.sources(), which, { bAllowed: self.hasStored() }));
+        self.sources(
+            toggleSource(self.sources(), which, { bAllowed: self.hasStored() }),
+        );
+    };
+
+    const updateComplete = () => {
+        if (form) self.complete(stepComplete("files", { phase: self.phase() }));
     };
 
     const setPhase = (value) => {
         if (value) self.phase(value);
-        if (!form) return;
-        self.complete(stepComplete('files', { phase: self.phase() }));
+        updateComplete();
     };
 
     const fail = (error) => {
-        if (error && error.reason === 'gone') {
+        if (error && error.reason === "gone") {
             self.complete(false);
-            self.error(errorText('gone'));
+            actionError(errorText("gone"));
         } else {
-            self.error(errorText(error));
+            actionError(errorText(error));
         }
     };
 
@@ -179,23 +226,13 @@ const viewModel = function(params) {
     const loadStored = async () => {
         const groups = storedGroups(await api.stored(runId));
         self.groups(groups);
-        if (!groups.length && self.sources().b) {
-            self.sources({ ...self.sources(), b: false });
-            if (!self.sources().a) self.sources({ a: true, b: false });
-        }
+        self.sources(sourcesFor(self.sources(), groups.length > 0));
     };
 
     const saveValue = (files) => {
         if (!form) return;
-        const value = filesValue(runId, files);
-        const saved = form.savedData ? form.savedData() : null;
-        form.value(value);
-        if (JSON.stringify(saved) !== JSON.stringify(value)) {
-            if (form.setToWorkflowHistory) form.setToWorkflowHistory('value', value);
-            form.savedData(value);
-        }
-        if (form.dirty) form.dirty(false);
-        self.complete(true);
+        persistValue(form, filesValue(runId, files));
+        updateComplete();
     };
 
     const finish = async () => {
@@ -217,20 +254,33 @@ const viewModel = function(params) {
     const poller = createPoller({
         tick: () => api.run(runId),
         onUpdate: (run) => {
+            pollError(null);
             self.prepared(prepareProgress(run.counts, run.recent));
             setPhase(phaseOf(run));
-            if (!self.reading()) finish();
+            if (self.read()) finish();
         },
-        onError: (error) => fail(error),
-        isDone: (run) => phaseOf(run) !== 'preparing',
+        onError: (error) => {
+            if (error && error.reason === "gone") fail(error);
+            else pollError(errorText(error));
+        },
+        isDone: (run) => phaseOf(run) !== "preparing",
     });
 
     this.send = async (entries) => {
-        if (!entries.length || self.locked() || !limits) return;
-        self.error(null);
+        if (!entries.length || self.locked()) return;
+        if (!limits) {
+            actionError(errorText("network"));
+            return;
+        }
+        actionError(null);
         self.refusals([]);
         self.unsent(null);
-        self.progress({ sentFiles: 0, totalFiles: entries.length, chunksDone: 0, chunks: 0 });
+        self.progress({
+            sentFiles: 0,
+            totalFiles: entries.length,
+            chunksDone: 0,
+            chunks: 0,
+        });
         self.sending(true);
         guard.set(true);
         try {
@@ -246,11 +296,15 @@ const viewModel = function(params) {
             if (chunks.length) {
                 const result = await sendChunks(api, runId, chunks, {
                     onProgress: (p) => self.progress(p),
+                    shouldStop: () => disposed,
                 });
                 refused.push(...result.rejected);
                 if (result.stopped) {
-                    self.unsent({ text: errorText(result.stopped), names: result.unsent });
-                    if (result.stopped === 'run_not_collecting') {
+                    self.unsent({
+                        text: errorText(result.stopped),
+                        names: result.unsent,
+                    });
+                    if (result.stopped === "run_not_collecting") {
                         setPhase(phaseOf(await api.run(runId)));
                     }
                 }
@@ -279,8 +333,10 @@ const viewModel = function(params) {
         self.dragging(false);
         if (self.locked()) return false;
         const transfer = event.dataTransfer;
+        // The browser protects the DataTransfer once the handler yields.
+        const dropped = Array.from((transfer && transfer.files) || []);
         let entries = await entriesFromDrop(transfer && transfer.items);
-        if (!entries.length) entries = entriesFromInput(transfer && transfer.files);
+        if (!entries.length) entries = entriesFromInput(dropped);
         await self.send(entries);
         return false;
     };
@@ -293,7 +349,7 @@ const viewModel = function(params) {
     this.onPicked = async (data, event) => {
         const input = event.target;
         const entries = entriesFromInput(input.files);
-        input.value = '';
+        input.value = "";
         await self.send(entries);
     };
 
@@ -305,7 +361,7 @@ const viewModel = function(params) {
             await loadUploads();
         } catch (error) {
             fail(error);
-            if (error && error.reason === 'run_not_collecting') await reload();
+            if (error && error.reason === "run_not_collecting") await reload();
         } finally {
             self.busy(false);
         }
@@ -315,7 +371,7 @@ const viewModel = function(params) {
         if (self.locked()) return true;
         const wanted = event.target.checked;
         self.busy(true);
-        self.error(null);
+        actionError(null);
         try {
             if (wanted) {
                 const answer = await api.selectStored(runId, group.fileIds);
@@ -338,26 +394,26 @@ const viewModel = function(params) {
 
     this.readFiles = async () => {
         if (!self.canRead()) return;
-        self.error(null);
+        actionError(null);
         self.busy(true);
         try {
             await api.prepare(runId);
             self.prepared(null);
-            setPhase('preparing');
+            setPhase("preparing");
             poller.start();
         } catch (error) {
             fail(error);
-            if (error && error.reason === 'run_not_collecting') await reload();
+            if (error && error.reason === "run_not_collecting") await reload();
         } finally {
             self.busy(false);
         }
     };
 
     const reload = async () => {
-        const run = await api.run(runId, { with: ['limits'] });
+        const run = await api.run(runId, { with: ["limits"] });
         if (run.limits) limits = run.limits;
         setPhase(phaseOf(run));
-        if (self.phase() === 'preparing') {
+        if (self.phase() === "preparing") {
             self.prepared(prepareProgress(run.counts, run.recent));
             poller.start();
         } else if (self.read()) {
@@ -366,20 +422,20 @@ const viewModel = function(params) {
     };
 
     const keepBrowserOnPage = (event) => event.preventDefault();
-    window.addEventListener('dragover', keepBrowserOnPage);
-    window.addEventListener('drop', keepBrowserOnPage);
+    window.addEventListener("dragover", keepBrowserOnPage);
+    window.addEventListener("drop", keepBrowserOnPage);
 
     this.dispose = () => {
         disposed = true;
         poller.stop();
         guard.dispose();
-        window.removeEventListener('dragover', keepBrowserOnPage);
-        window.removeEventListener('drop', keepBrowserOnPage);
+        window.removeEventListener("dragover", keepBrowserOnPage);
+        window.removeEventListener("drop", keepBrowserOnPage);
     };
 
     const initialise = async () => {
         if (!runId) {
-            self.error(errorText('gone'));
+            actionError(errorText("gone"));
             return;
         }
         try {
@@ -393,7 +449,7 @@ const viewModel = function(params) {
     initialise();
 };
 
-ko.components.register('mf-files-step', {
+ko.components.register("mf-files-step", {
     viewModel: viewModel,
     template: mfStepTemplate,
 });

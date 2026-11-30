@@ -6,6 +6,7 @@ import arches from 'arches';
 import ko from 'knockout';
 import Cookies from 'js-cookie';
 import AlertViewModel from 'viewmodels/alert';
+import { alertHtml } from 'utils/measurement-files/alerts';
 import {
     MULTI_Y_MEAN,
     MULTI_Y_REFERENCE,
@@ -35,7 +36,7 @@ const vm = function (params) {
     const confirmThen = (title, text, onConfirm) => {
         if (canAlert()) {
             this.alert(
-                new AlertViewModel('ep-alert-red', title, text, function () {}, onConfirm)
+                new AlertViewModel('ep-alert-red', title, alertHtml(text), function () {}, onConfirm)
             );
             return;
         }
@@ -44,7 +45,7 @@ const vm = function (params) {
 
     const notify = (title, text) => {
         if (canAlert()) {
-            this.alert(new AlertViewModel('ep-alert-red', title, text));
+            this.alert(new AlertViewModel('ep-alert-red', title, alertHtml(text)));
             return;
         }
         window.alert(`${title}\n\n${text}`);

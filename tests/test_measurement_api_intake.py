@@ -9,7 +9,7 @@ import threading
 import uuid
 import zipfile
 import zlib
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import timedelta
 from unittest import mock
 
@@ -1006,6 +1006,7 @@ class StoredTests(IntakeCase):
         body = self.client.get(self.url("stored", run)).json()
         found = {f["format"]: [x["name"] for x in f["files"]] for f in body["formats"]}
         self.assertEqual(found, {"mca": ["c.mca"]})
+        self.assertEqual([f["label"] for f in body["formats"]], [".MCA"])
 
     def test_selects_a_stored_raw_file(self):
         run = self.make_run()
@@ -1553,28 +1554,30 @@ class ConcurrentRemoveTests(TransactionTestCase):
         media.enable()
         self.addCleanup(media.disable)
 
-    def test_a_removal_racing_the_preparation_never_leaves_a_row_without_bytes(self):
+    def test_preparation_waits_for_a_removal_that_holds_the_run_lock(self):
         items = [
             intake.accept_upload(
                 self.run, f"m{n}.mca", "", io.BytesIO(f"b{n}".encode())
             )
             for n in range(3)
         ]
-        target = items[0]
-        meeting = threading.Barrier(2)
+        paused, release = threading.Event(), threading.Event()
+        real_q = intake.Q
+
+        def pausing_q(*args, **kwargs):
+            paused.set()
+            release.wait(timeout=10)
+            return real_q(*args, **kwargs)
 
         def remove():
             try:
-                meeting.wait(timeout=2)
-                return intake.remove_items(self.run, item_ids=[target.id])
-            except intake.NotCollecting:
-                return "refused"
+                with mock.patch.object(intake, "Q", pausing_q):
+                    return intake.remove_items(self.run, item_ids=[items[0].id])
             finally:
                 connection.close()
 
         def prepare_now():
             try:
-                meeting.wait(timeout=2)
                 with mock.patch.object(intake.current_app, "send_task"):
                     return intake.start_preparation(self.run)
             finally:
@@ -1582,12 +1585,26 @@ class ConcurrentRemoveTests(TransactionTestCase):
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             removal = pool.submit(remove)
+            self.assertTrue(paused.wait(timeout=10))
             preparation = pool.submit(prepare_now)
+            done, _ = wait([preparation], timeout=1)
+            blocked = not done
+            release.set()
             removed, started = removal.result(), preparation.result()
+        self.assertTrue(blocked, "start_preparation did not wait for the run lock")
+        self.assertEqual((removed, started), (1, "started"))
         self.run.refresh_from_db()
         self.assertEqual(self.run.state, "preparing")
         rows = MeasurementItem.objects.filter(run=self.run)
-        self.assertEqual(rows.count(), 2 if removed == 1 else 3, (removed, started))
-        self.assertIn(removed, (1, "refused"))
+        self.assertEqual(rows.count(), 2)
         for row in rows:
             self.assertTrue(staging.read(self.run.id, row.staged_name))
+
+    def test_a_failing_byte_cleanup_does_not_undo_a_committed_removal(self):
+        item = intake.accept_upload(self.run, "m.mca", "", io.BytesIO(b"b"))
+        with mock.patch.object(
+            intake.staging, "remove_item", side_effect=PermissionError("denied")
+        ):
+            removed = intake.remove_items(self.run, item_ids=[item.id])
+        self.assertEqual(removed, 1)
+        self.assertFalse(MeasurementItem.objects.filter(pk=item.pk).exists())

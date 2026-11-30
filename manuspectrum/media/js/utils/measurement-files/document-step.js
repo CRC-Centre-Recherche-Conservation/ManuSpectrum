@@ -231,3 +231,20 @@ export const createLatest = () => {
         return () => mine === current;
     };
 };
+
+/**
+ * Whether the workflow saved its first step, which is what creates the batch:
+ * the first step's component holds a saved value naming a `run_id`. *steps* is
+ * the workflow's `steps()`; each step's `workflowComponentAbstractLookup()`
+ * maps instance names to the persistent components.
+ */
+export const batchCreated = (steps) => {
+    const first = steps && steps[0];
+    if (!first) return false;
+    return Object.values(first.workflowComponentAbstractLookup()).some(
+        (component) => {
+            const saved = component.savedData();
+            return Boolean(saved && saved.run_id);
+        },
+    );
+};

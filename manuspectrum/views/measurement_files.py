@@ -474,7 +474,16 @@ class RunStoredView(RunBase):
                 }
             )
         return _json(
-            {"formats": [{"format": k, "files": v} for k, v in sorted(groups.items())]}
+            {
+                "formats": [
+                    {
+                        "format": k,
+                        "label": "OPUS" if k == "opus" else f".{k.upper()}",
+                        "files": v,
+                    }
+                    for k, v in sorted(groups.items())
+                ]
+            }
         )
 
     def post(self, request, run_id):
@@ -912,9 +921,10 @@ class RunCausesView(RunBase):
 def _incoming(run):
     """``{analysis id: [entry]}``: the files of the batch each Analysis receives.
 
-    An entry is ``{id, name, decision, origin, roles, source_file_id}`` for an
-    item not set aside, in a state of ``PLANNED_STATES``; ``roles`` come from
-    ``writer.planned_roles`` (the record's tiles once written), and the
+    An entry is ``{id, name, decision, origin, state, roles, source_file_id}``
+    for an item not set aside, in a state of ``PLANNED_STATES``; ``roles``
+    come from ``writer.planned_roles`` (the record's tiles once written, none
+    for a failed write, which stays listed but adds nothing), and the
     ``catalogue.json`` snapshot nothing removes stays the *before* picture.
     """
     rows = list(
@@ -952,7 +962,9 @@ def _incoming(run):
         target = chosen or proposed
         if decision == "aside" or state not in PLANNED_STATES or not target:
             continue
-        if state == "written":
+        if state == "failed":
+            roles = ()
+        elif state == "written":
             roles = tuple(t.get("role") for t in (record or {}).get("tiles", ()))
         else:
             roles = writer.planned_roles(shapes[item_id], shapes.get(partner_id))
@@ -962,6 +974,7 @@ def _incoming(run):
                 "name": name,
                 "decision": decision,
                 "origin": origin,
+                "state": state,
                 "roles": roles,
                 "source_file_id": str(source_file) if source_file else None,
             }
@@ -978,11 +991,12 @@ class RunAnalysesView(RunBase):
     ``1r`` or ``f1r``; ``item`` marks the analysis proposed for that item and
     warns when it already holds a file of the item's format. ``hidden`` counts
     analyses matching ``q`` that the technique and folio filters leave out.
-    ``receives`` counts the files of this batch (not set aside) going to the
-    analysis. ``files`` lists what it holds (``name``, ``raw``, ``csv_twin``);
+    ``files`` lists what it holds (``name``, ``raw``, ``csv_twin``);
     ``incoming`` the items of this batch it receives that are not set aside and
-    are ``prepared``, ``claimed``, ``written`` or ``failed``; ``after`` its
-    state (``catalogue.analysis_state``) counting only the ``ready`` ones.
+    are ``prepared``, ``claimed``, ``written`` or ``failed`` (each with its
+    ``state``), and ``receives`` is the length of that list; ``after`` is its
+    state (``catalogue.analysis_state``) counting only the ``ready`` ones, a
+    failed write adding nothing.
     ``totals`` counts every card of the snapshot, whatever ``q``,
     ``technique`` and ``folio`` say, so the rows can sum to less than
     ``analyses``.
@@ -999,14 +1013,6 @@ class RunAnalysesView(RunBase):
             item = run.items.filter(pk=_uuid(request.GET["item"])).first()
             if item is None:
                 return HttpResponseNotFound()
-        receives = {}
-        for target, chosen in (
-            run.items.filter(state="prepared")
-            .exclude(decision="aside")
-            .values_list("proposed_analysis_id", "chosen_analysis_id")
-        ):
-            key = str(chosen or target or "")
-            receives[key] = receives.get(key, 0) + 1
         needle = catalogue.fold(request.GET.get("q", "")).strip()
         technique = request.GET.get("technique", "")
         folio = request.GET.get("folio", "").strip().lower()
@@ -1048,7 +1054,7 @@ class RunAnalysesView(RunBase):
                         },
                         "folios": sorted(keys.folios),
                         "already": len(card.files),
-                        "receives": receives.get(card.id, 0),
+                        "receives": len(incoming.get(card.id, ())),
                         "proposed": bool(
                             item and str(item.proposed_analysis_id) == card.id
                         ),
@@ -1065,7 +1071,10 @@ class RunAnalysesView(RunBase):
                             for f in card.files
                         ],
                         "incoming": [
-                            {k: e[k] for k in ("id", "name", "decision", "origin")}
+                            {
+                                k: e[k]
+                                for k in ("id", "name", "decision", "origin", "state")
+                            }
                             for e in incoming.get(card.id, ())
                         ],
                         "after": analysis_state(

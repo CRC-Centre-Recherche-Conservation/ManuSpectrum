@@ -3,7 +3,12 @@ import { CAUSE_UI, causeButtons } from "./causes";
 import { errorText, plural } from "./messages";
 import { chipQuery, tokenView } from "./review-table";
 import { FAMILY_LABELS } from "./recognised";
-import { resetLeavesChanges, resetPlan, stepComplete } from "./run-state";
+import {
+    resetLeavesChanges,
+    resetPlan,
+    stepComplete,
+    toDecideCount,
+} from "./run-state";
 
 /**
  * The history value of the Review step. `journal` and `last_id` come from
@@ -123,7 +128,7 @@ export const saveOutcome = ({ phase, readyToWrite, review }) => {
         return { complete: true };
     }
     if (phase === "review" && !readyToWrite) {
-        const n = (review.to_decide || 0) + (review.no_analysis || 0);
+        const n = toDecideCount(review);
         return {
             complete: false,
             notice: plural(
@@ -521,3 +526,17 @@ export const tabTarget = (length, index, shift) => {
     if (shift && index === 0) return length - 1;
     return null;
 };
+
+/** The text of the « set everything aside » button: every file still to decide. */
+export const setAsideAllLabel = (review) =>
+    tv("mfSetAsideAll", "Set everything aside ({n})", {
+        n: toDecideCount(review),
+    });
+
+/** The rows an action may touch: those whose `view` is not locked. */
+export const unlockedRows = (rows, view) =>
+    rows.filter((row) => !view(row).locked);
+
+/** The label of the analysis of a row, its id when it has no label, empty without one. */
+export const analysisLabel = (row) =>
+    row.analysis ? row.analysis.label || row.analysis.id : "";

@@ -72,7 +72,7 @@
                                 <!-- ko foreach: $component.unknownOf(cause) -->
                                 <span class="mf-code-map">
                                     <span class="mf-tag mf-mono" data-bind="text: code"></span>
-                                    <select class="mf-code-select" data-bind="options: $component.codes().families, optionsText: 'label', optionsValue: 'value', optionsCaption: '{% trans 'Family…' %}', value: $component.choiceFor(code), enable: !$component.busy(), attr: { 'aria-label': code }"></select>
+                                    <select class="mf-code-select" data-bind="options: $component.codes().families, optionsText: 'label', optionsValue: 'value', optionsCaption: $component.familyCaption, value: $component.choiceFor(code), enable: !$component.busy(), attr: { 'aria-label': code }"></select>
                                 </span>
                                 <!-- /ko -->
                             </div>
@@ -80,7 +80,7 @@
                             <!-- ko if: cause === 'same_target' -->
                             <!-- ko foreach: $component.sameGroupsOf(cause) -->
                             <div class="mf-same-group">
-                                <strong data-bind="text: analysis ? (analysis.label || analysis.id) : '{% trans 'No analysis' %}'"></strong>
+                                <strong data-bind="text: $component.analysisTitle(analysis)"></strong>
                                 <!-- ko foreach: rows -->
                                 <div class="mf-same-file">
                                     <span class="mf-tag mf-mono" data-bind="text: name"></span>

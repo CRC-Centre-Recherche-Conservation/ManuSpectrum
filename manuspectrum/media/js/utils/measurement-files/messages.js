@@ -218,6 +218,20 @@ export const goneText = () =>
         "This batch no longer exists on the server (erased after 30 days without activity, or deleted from another tab). Only this workflow will be erased.",
     );
 
+/** Shown when the workflow never created a batch (its first step was not saved). */
+export const noBatchText = () =>
+    t(
+        "mfDeleteNoBatch",
+        "This workflow has not started a batch yet. Only this workflow will be erased.",
+    );
+
+/** Shown when the undo takes longer than the page waits for. */
+export const undoSlowText = () =>
+    t(
+        "mfDeleteSlow",
+        "The removal is taking longer than expected. The workflow is kept: delete again later to check it.",
+    );
+
 /** Shown while the undo of a written batch runs. */
 export const undoingText = () =>
     t("mfDeleteUndoing", "Removing what this batch added…");

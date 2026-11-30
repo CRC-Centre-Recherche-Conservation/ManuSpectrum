@@ -109,9 +109,16 @@ export const planChunks = (entries, limits) => {
  * whole for its size (`request_too_large`) or as a bad ZIP (`zip_*`) is
  * rejected file by file and sending goes on; any other failure (a 400 such
  * as `paths_mismatch`, `run_not_collecting`, `network`, `forbidden`, `gone`)
- * stops it and the names not sent are listed in `unsent`.
+ * stops it and the names not sent are listed in `unsent`. `shouldStop()` is
+ * asked before each chunk: true stops with `step_left` (the step that sends
+ * was left, nobody follows the upload any more).
  */
-export const sendChunks = async (api, runId, chunks, { onProgress } = {}) => {
+export const sendChunks = async (
+    api,
+    runId,
+    chunks,
+    { onProgress, shouldStop = () => false } = {},
+) => {
     const totalFiles = chunks.reduce((n, chunk) => n + chunk.length, 0);
     const accepted = [];
     const rejected = [];
@@ -119,6 +126,10 @@ export const sendChunks = async (api, runId, chunks, { onProgress } = {}) => {
     let stopped = null;
     let done = 0;
     for (; done < chunks.length; done += 1) {
+        if (shouldStop()) {
+            stopped = "step_left";
+            break;
+        }
         const chunk = chunks[done];
         const zip = chunk.length === 1 && isZip(chunk[0]);
         try {

@@ -13,22 +13,30 @@ import arches from "arches";
 import { createApi } from "utils/measurement-files/api";
 import { errorText, recapLines } from "utils/measurement-files/messages";
 import { createPoller } from "utils/measurement-files/poll";
-import { countByFormat, FORMAT_INFO } from "utils/measurement-files/recognised";
+import { countByFormat } from "utils/measurement-files/recognised";
 import { conflictHint } from "utils/measurement-files/review-step";
+import { stepNameOf } from "utils/measurement-files/steps";
 import {
+    allWritten,
     blockedNotice,
+    canRetry,
     clockText,
     executeLabel,
     failureLine,
+    formatLines,
+    isBusy,
     isResume,
     progressView,
     recapMetrics,
     recentView,
     runValue,
+    showProgress,
+    showRun,
     startedAtOf,
     statusTitle,
     stoppedNote,
 } from "utils/measurement-files/run-step";
+import { persistValue } from "utils/measurement-files/step-state";
 import {
     canExecute,
     phase as phaseOf,
@@ -36,8 +44,6 @@ import {
     writeProgress,
 } from "utils/measurement-files/run-state";
 import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-run-step.htm";
-
-const BUSY_PHASES = ["writing", "undoing", "preparing"];
 
 const viewModel = function (params) {
     const self = this;
@@ -50,7 +56,10 @@ const viewModel = function (params) {
 
     this.complete = form?.complete || ko.observable(false);
     this.ready = ko.observable(false);
-    this.error = ko.observable(null);
+    const actionError = ko.observable(null);
+    const pollError = ko.observable(null);
+    // A failed poll shows until the next poll succeeds; an action's error until the next action.
+    this.error = ko.pureComputed(() => actionError() || pollError());
     this.backStep = ko.observable(null);
     this.busy = ko.observable(false);
     this.phase = ko.observable("review");
@@ -77,10 +86,8 @@ const viewModel = function (params) {
         }),
     );
     this.blocked = ko.pureComputed(() => blockedNotice(self.can()));
-    this.showRun = ko.pureComputed(() => self.phase() === "review");
-    this.showProgress = ko.pureComputed(
-        () => self.phase() === "writing" || self.phase() === "written",
-    );
+    this.showRun = ko.pureComputed(() => showRun(self.phase()));
+    this.showProgress = ko.pureComputed(() => showProgress(self.phase()));
     this.writing = ko.pureComputed(() => self.phase() === "writing");
     this.progress = ko.pureComputed(() =>
         writeProgress(self.summary(), self.counts()),
@@ -95,10 +102,8 @@ const viewModel = function (params) {
     this.clock = ko.pureComputed(() => clockText(self.startedAt(), self.now()));
     this.rows = ko.pureComputed(() => recentView(self.recent()));
     this.failures = ko.pureComputed(() => failureLine(self.progress()));
-    this.canRetry = ko.pureComputed(
-        () =>
-            self.progress().failed > 0 &&
-            (self.phase() === "written" || self.phase() === "review"),
+    this.canRetry = ko.pureComputed(() =>
+        canRetry(self.phase(), self.progress()),
     );
     this.resume = ko.pureComputed(() =>
         isResume(self.phase(), self.progress()),
@@ -109,32 +114,18 @@ const viewModel = function (params) {
             ? stoppedNote(self.progress())
             : "",
     );
-    this.allWritten = ko.pureComputed(
-        () =>
-            self.phase() === "written" &&
-            self.progress().failed === 0 &&
-            self.progress().total > 0 &&
-            self.progress().done >= self.progress().total,
+    this.allWritten = ko.pureComputed(() =>
+        allWritten(self.phase(), self.progress()),
     );
-    this.formatLines = ko.pureComputed(() =>
-        self.formats().map(([format, count]) => ({
-            label: FORMAT_INFO[format] ? FORMAT_INFO[format].label[1] : format,
-            count,
-        })),
-    );
+    this.formatLines = ko.pureComputed(() => formatLines(self.formats()));
 
     const setError = (text, step = null) => {
-        self.error(text);
+        actionError(text);
         self.backStep(step);
     };
 
     this.goTo = (step) => {
-        const workflow = params.pageVm;
-        if (!step || !workflow || !workflow.steps) return;
-        const target = workflow
-            .steps()
-            .find((s) => ko.unwrap(s.name) === `mf-${step}`);
-        if (target) workflow.activeStep(target);
+        if (step && params.goToStep) params.goToStep(stepNameOf(step));
     };
 
     const updateComplete = () => {
@@ -172,20 +163,20 @@ const viewModel = function (params) {
     const persist = (startedAt) => {
         self.startedAt(startedAt);
         if (!form || !form.value) return;
-        const value = runValue(runId, startedAt);
-        form.value(value);
-        if (form.setToWorkflowHistory) {
-            form.setToWorkflowHistory("value", value);
-        }
-        if (form.savedData) form.savedData(value);
-        if (form.dirty) form.dirty(false);
+        persistValue(form, runValue(runId, startedAt));
     };
 
     const poller = createPoller({
         tick: () => api.run(runId),
-        onUpdate: applyRun,
-        onError: (error) => fail(error),
-        isDone: (run) => !BUSY_PHASES.includes(phaseOf(run)),
+        onUpdate: (run) => {
+            pollError(null);
+            applyRun(run);
+        },
+        onError: (error) => {
+            if (error && error.reason === "gone") fail(error);
+            else pollError(errorText(error));
+        },
+        isDone: (run) => !isBusy(phaseOf(run)),
     });
 
     const failure = async (error) => {

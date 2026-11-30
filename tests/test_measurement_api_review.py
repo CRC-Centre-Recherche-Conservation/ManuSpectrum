@@ -1367,6 +1367,7 @@ class AnalysisViewTests(ReviewCase):
                     "name": "c.mca",
                     "decision": "pending",
                     "origin": "stored",
+                    "state": "prepared",
                 }
             ],
         )
@@ -1382,6 +1383,32 @@ class AnalysisViewTests(ReviewCase):
         )
         self.assertEqual(body["totals"]["complete_before"], before["complete_before"])
         self.assertEqual(body["totals"]["analyses"], before["analyses"])
+
+    def test_a_failed_write_is_listed_but_adds_nothing(self):
+        before = self.listing()["totals"]
+        item = self.incoming(self.a_raw, state="failed")
+        body = self.listing()
+        row = self.row("C raw")
+        self.assertEqual(row["after"], "raw_without_csv")
+        self.assertEqual(
+            row["incoming"],
+            [
+                {
+                    "id": str(item.id),
+                    "name": "c.mca",
+                    "decision": "ready",
+                    "origin": "stored",
+                    "state": "failed",
+                }
+            ],
+        )
+        self.assertEqual(body["totals"]["complete_after"], before["complete_before"])
+
+    def test_receives_counts_the_listed_files(self):
+        self.incoming(self.a_raw, state="written", written={"tiles": [{"role": "csv"}]})
+        row = self.row("C raw")
+        self.assertEqual(row["receives"], len(row["incoming"]))
+        self.assertEqual(row["receives"], 1)
 
     def test_an_aside_item_is_not_incoming(self):
         self.incoming(self.a_raw, decision="aside")

@@ -91,22 +91,21 @@ const mount = async () => {
         text: async () => JSON.stringify(answer(url)),
     }));
     const form = { workflowId: "r1", complete: ko.observable(false) };
-    const steps = [{ name: "mf-run" }];
-    const pageVm = { steps: () => steps, activeStep: vi.fn() };
+    const goToStep = vi.fn();
     const el = document.createElement("div");
     el.innerHTML =
-        '<mf-summary-step params="form: form, pageVm: pageVm, documentStep: documentStep"></mf-summary-step>';
+        '<mf-summary-step params="form: form, goToStep: goToStep, documentStep: documentStep"></mf-summary-step>';
     document.body.appendChild(el);
     ko.applyBindings(
         {
             form,
-            pageVm,
-            documentStep: { document_id: "d1", document_name: "MS 59" },
+            goToStep,
+            documentStep: { document_id: "d1", document_name: "Codex 1" },
         },
         el,
     );
     await settle();
-    return { el, form, pageVm };
+    return { el, form, goToStep };
 };
 
 describe("summary step", () => {
@@ -124,7 +123,7 @@ describe("summary step", () => {
         el = mounted.el;
         const text = el.textContent;
         expect(mounted.form.complete()).toBe(true);
-        expect(text).toContain("Batch finished: MS 59");
+        expect(text).toContain("Batch finished: Codex 1");
         expect(text).toContain("With warnings");
         expect(text).toContain("removes only the 5 tiles");
         expect(text).toContain(
@@ -177,9 +176,7 @@ describe("summary step", () => {
         expect(el.textContent).toContain("still being written");
         expect(el.querySelector(".mf-ctas")).toBeNull();
         [...el.querySelectorAll(".mf-note button")][0].click();
-        expect(mounted.pageVm.activeStep).toHaveBeenCalledWith(
-            mounted.pageVm.steps()[0],
-        );
+        expect(mounted.goToStep).toHaveBeenCalledWith("mf-run");
         ko.removeNode(el);
         run.state = "undone";
         const again = await mount();

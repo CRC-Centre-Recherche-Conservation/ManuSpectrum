@@ -1575,6 +1575,24 @@ class PlannedTests(WriterCase):
         self.assertLess(summary["written"]["tiles"], planned["tiles"])
         self.assertEqual(summary["planned"]["tiles"], planned["tiles"])
 
+    def test_a_failed_item_is_incoming_with_no_role(self):
+        from manuspectrum.views.measurement_files import _incoming
+
+        self.build_batch()
+        real = writer._save_tile
+
+        def boom(run, tile, written, role):
+            if role == "csv":
+                raise RuntimeError("injected")
+            return real(run, tile, written, role)
+
+        with mock.patch.object(writer, "_save_tile", boom):
+            self.write()
+        entries = _incoming(self.run)[str(self.target.pk)]
+        failed = [e for e in entries if e["state"] == "failed"]
+        self.assertTrue(failed)
+        self.assertTrue(all(e["roles"] == () for e in failed))
+
     def test_a_ready_item_with_a_same_format_cause_is_counted(self):
         self.make_item(self.target, cause="already_provided")
         self.make_item(self.target, "b.mca")
@@ -1598,6 +1616,10 @@ class PlannedTests(WriterCase):
         self.assertEqual(roles(("upload", "a.csv", "csv", "x", None)), ("csv",))
         self.assertEqual(roles(("upload", "a.mca", "csv", "x", None)), ("raw", "csv"))
         self.assertEqual(roles(("stored", "a.mca", "csv", "x", None)), ("csv",))
+        self.assertEqual(
+            roles(("stored", "a.mca", "unreadable", "none", "csv")), ("csv",)
+        )
+
         self.assertEqual(roles(("upload", "a.mca", "raw_only", "x", None)), ("raw",))
         self.assertEqual(roles(("stored", "a.mca", "raw_only", "x", None)), ())
         self.assertEqual(roles(("upload", "a.mca", "unreadable", "x", None)), ())
@@ -1607,6 +1629,27 @@ class PlannedTests(WriterCase):
         self.assertEqual(
             roles(csv, partner=("upload", "a.mca", "unsupported", "x", None)), ()
         )
+
+    def test_a_stored_raw_paired_with_a_lab_csv_is_planned_as_written(self):
+        raw_id = self.stored_file(self.target, "old.mca", b"stored raw")
+        odd = self.make_item(
+            self.target,
+            "old.mca",
+            raw=b"stored raw",
+            origin="stored",
+            source_file_id=raw_id,
+            outcome="unreadable",
+            reason="bad",
+            display=("none", None),
+        )
+        lab = self.make_item(self.target, "old.csv", raw=b"x,y\n5,6\n7,8\n", lone=True)
+        MeasurementItem.objects.filter(pk=odd.pk).update(paired_item=lab)
+        MeasurementItem.objects.filter(pk=lab.pk).update(paired_item=odd)
+        planned = self.summary()["planned"]
+        self.write()
+        written = self.summary()["written"]
+        for key in ("raw_files", "csv_files", "tiles", "analyses"):
+            self.assertEqual(written[key], planned[key], key)
 
     def test_the_pair_display_is_the_lab_csvs(self):
         raw = ("upload", "a.mca", "unreadable", "none", None)

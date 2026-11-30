@@ -89,6 +89,15 @@ export const createApi = ({
 
     const items = (runId, params) => get(run(runId, `/items${query(params)}`));
 
+    const everyPage = async (runId, params) => {
+        const first = await items(runId, { ...params, page: 1 });
+        const rows = [...first.items];
+        for (let page = 2; page <= (first.pages || 1); page += 1) {
+            rows.push(...(await items(runId, { ...params, page })).items);
+        }
+        return { first, items: rows };
+    };
+
     return {
         createRun: ({ workflowId, documentId, projectId, language }) =>
             post(`${BASE}/runs`, {
@@ -122,24 +131,14 @@ export const createApi = ({
         prepare: (runId) => post(run(runId, "/prepare")),
 
         items,
-        allItems: async (runId, params = {}) => {
-            const first = await items(runId, { ...params, page: 1 });
-            const rows = [...first.items];
-            for (let page = 2; page <= (first.pages || 1); page += 1) {
-                rows.push(...(await items(runId, { ...params, page })).items);
-            }
-            return rows;
-        },
+        allItems: async (runId, params = {}) =>
+            (await everyPage(runId, params)).items,
         reviewItems: async (runId, params = {}) => {
-            const first = await items(runId, { ...params, page: 1 });
-            const rows = [...first.items];
-            for (let page = 2; page <= (first.pages || 1); page += 1) {
-                rows.push(...(await items(runId, { ...params, page })).items);
-            }
+            const all = await everyPage(runId, params);
             return {
-                items: rows,
-                ready_to_write: first.ready_to_write,
-                last_action: first.last_action ?? null,
+                items: all.items,
+                ready_to_write: all.first.ready_to_write,
+                last_action: all.first.last_action ?? null,
             };
         },
         causes: (runId) => get(run(runId, "/causes")),

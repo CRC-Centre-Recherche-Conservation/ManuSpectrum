@@ -12,11 +12,15 @@ import {
     recognisedTable,
     isReadOnly,
     prepareProgress,
+    isRead,
     readCount,
     refusalGroups,
     storedGroups,
     toggleSource,
     uploadLine,
+    sourcesFor,
+    storedTotals,
+    uploadPercent,
 } from "./files-step";
 
 beforeEach(() => {
@@ -116,6 +120,7 @@ describe("storedGroups", () => {
         formats: [
             {
                 format: "opus",
+                label: "OPUS",
                 files: [
                     {
                         file_id: "f1",
@@ -142,6 +147,7 @@ describe("storedGroups", () => {
             },
             {
                 format: "spa",
+                label: ".SPA",
                 files: [
                     {
                         file_id: "f4",
@@ -159,7 +165,7 @@ describe("storedGroups", () => {
         const [opus] = storedGroups(answer);
         expect(opus).toMatchObject({
             key: "opus",
-            label: "OPUS (Bruker)",
+            label: "OPUS",
             count: 2,
             analyses: 1,
             example: "a.0",
@@ -197,6 +203,7 @@ describe("storedGroups", () => {
             formats: [
                 {
                     format: "spa",
+                    label: ".SPA",
                     files: [
                         {
                             file_id: "f",
@@ -212,12 +219,12 @@ describe("storedGroups", () => {
         expect(spa[0].label).toBe(".SPA");
     });
 
-    it("maps the extensions to the format names", () => {
-        const one = (format) =>
+    it("shows the label the server sends, never a product name of its own", () => {
+        const one = (group) =>
             storedGroups({
                 formats: [
                     {
-                        format,
+                        ...group,
                         files: [
                             {
                                 file_id: "f",
@@ -230,9 +237,8 @@ describe("storedGroups", () => {
                     },
                 ],
             })[0].label;
-        expect(one("asd")).toBe("ASD (FieldSpec)");
-        expect(one("spc")).toBe("SPC (Galactic)");
-        expect(one("mca")).toBe("MCA (Elio)");
+        expect(one({ format: "mca", label: ".MCA" })).toBe(".MCA");
+        expect(one({ format: "mca" })).toBe("mca");
     });
 
     it("tells that nothing is stored", () => {
@@ -393,5 +399,66 @@ describe("labView", () => {
             "Written together, without conversion (no reader for this format).",
         );
         expect(view[3].names).toEqual(["d.wdf", "d.csv"]);
+    });
+});
+
+describe("uploadPercent", () => {
+    it("is the share of files sent, rounded down", () => {
+        expect(uploadPercent({ sentFiles: 1, totalFiles: 3 })).toBe("33%");
+        expect(uploadPercent({ sentFiles: 3, totalFiles: 3 })).toBe("100%");
+    });
+    it("is zero without a total or a progress", () => {
+        expect(uploadPercent({ sentFiles: 0, totalFiles: 0 })).toBe("0%");
+        expect(uploadPercent(null)).toBe("0%");
+    });
+});
+
+describe("sourcesFor", () => {
+    it("keeps the sources while files are stored", () => {
+        const current = { a: false, b: true };
+        expect(sourcesFor(current, true)).toBe(current);
+    });
+    it("turns b off when nothing is stored, and a on when that left none", () => {
+        expect(sourcesFor({ a: true, b: true }, false)).toEqual({
+            a: true,
+            b: false,
+        });
+        expect(sourcesFor({ a: false, b: true }, false)).toEqual({
+            a: true,
+            b: false,
+        });
+    });
+    it("leaves a choice that already excludes b", () => {
+        const current = { a: false, b: false };
+        expect(sourcesFor(current, false)).toBe(current);
+    });
+});
+
+describe("storedTotals", () => {
+    it("sums files, selection and left-out files over the groups", () => {
+        expect(
+            storedTotals([
+                { count: 2, selected: 1, skipped: 0 },
+                { count: 3, selected: 3, skipped: 2 },
+            ]),
+        ).toEqual({ count: 5, selected: 4, skipped: 2 });
+        expect(storedTotals([])).toEqual({ count: 0, selected: 0, skipped: 0 });
+    });
+});
+
+describe("isRead", () => {
+    it("is true in review, writing and written, false before and after", () => {
+        for (const phase of ["review", "writing", "written"]) {
+            expect(isRead(phase)).toBe(true);
+        }
+        for (const phase of [
+            "collecting",
+            "preparing",
+            "undoing",
+            "undone",
+            "gone",
+        ]) {
+            expect(isRead(phase)).toBe(false);
+        }
     });
 });

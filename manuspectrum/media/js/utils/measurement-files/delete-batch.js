@@ -2,13 +2,16 @@ import {
     deleteWarning,
     errorText,
     goneText,
+    noBatchText,
     undoFailedText,
     undoingText,
     undoReportLines,
+    undoSlowText,
 } from "./messages";
 import { phase } from "./run-state";
 
 const NETWORK_RETRIES = 3;
+const UNDO_WAIT_MS = 300000;
 
 const reasonOf = (error) => (error && error.reason) || "bad_response";
 
@@ -20,7 +23,9 @@ let running = null;
  * history is gone; otherwise `message` tells why the page stays.
  *
  * 1. The run is read. A vanished run (`gone`: bodyless 404) asks for the
- *    confirmation of `goneText()`, then only the history is deleted. A
+ *    confirmation of `goneText()` (`noBatchText()` when `created()` says the
+ *    workflow never saved its first step, so no batch ever existed), then
+ *    only the history is deleted. A
  *    refused read (`forbidden`: the session ended) or any other failure
  *    stops with its text and deletes nothing.
  * 2. A run `writing` or `preparing` is refused without a question.
@@ -28,7 +33,8 @@ let running = null;
  * 4. `api.undo`. `undoing` is polled every `pollMs` (`sleep` first, then
  *    read) until `undone`, or until `undoing` with `report.failed > 0`: the
  *    history is kept, and another call asks again and retries the failures.
- *    A run that vanishes meanwhile counts as undone.
+ *    A run that vanishes meanwhile counts as undone. The wait is bounded by
+ *    `maxWaitMs`: past it the history is kept with `undoSlowText()`.
  * 5. A report with items kept is shown through `onReport(lines)`.
  * 6. `api.forgetWorkflow(runId)`.
  *
@@ -59,6 +65,8 @@ const sequence = async ({
     onReport = async () => {},
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     pollMs = 2000,
+    maxWaitMs = UNDO_WAIT_MS,
+    created = () => true,
 }) => {
     let run;
     try {
@@ -67,7 +75,8 @@ const sequence = async ({
         if (reasonOf(error) !== "gone") {
             return { leave: false, message: errorText(error) };
         }
-        if (!(await confirm(goneText()))) return { leave: false };
+        const text = created() ? goneText() : noBatchText();
+        if (!(await confirm(text))) return { leave: false };
         return forget(api, runId);
     }
 
@@ -89,8 +98,13 @@ const sequence = async ({
     if (phase(answer) === "undoing") {
         onWait(undoingText());
         let failures = 0;
+        let waited = 0;
         for (;;) {
+            if (waited >= maxWaitMs) {
+                return { leave: false, message: undoSlowText() };
+            }
             await sleep(pollMs);
+            waited += pollMs;
             let polled;
             try {
                 polled = await api.run(runId);

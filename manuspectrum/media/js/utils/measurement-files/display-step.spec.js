@@ -12,6 +12,8 @@ import {
     menuHeading,
     menuInputs,
     savedConfigId,
+    menuLines,
+    startIndex,
 } from "./display-step";
 
 const csv = (display, extra = {}) => ({
@@ -183,5 +185,72 @@ describe("createListWatch", () => {
 describe("MENU_SIZE", () => {
     it("is the box the menu is laid out in", () => {
         expect(MENU_SIZE).toEqual({ width: 300, height: 360 });
+    });
+});
+
+describe("menuLines", () => {
+    const groups = [
+        {
+            key: "technique",
+            folded: false,
+            options: [{ name: "FORS", configid: "c1" }],
+        },
+        {
+            key: "others",
+            folded: false,
+            options: [
+                { name: "A", configid: "c2" },
+                { name: "B", configid: "c3" },
+            ],
+        },
+        { key: "used", folded: true, options: [{ name: "Z", configid: "c9" }] },
+    ];
+    const lines = (inputs, query = "") =>
+        menuLines(
+            groups,
+            { fileFamily: null, ...inputs },
+            { query, idPrefix: "o-" },
+        );
+
+    it("numbers the options of the unfolded groups and leaves the folded one empty", () => {
+        const out = lines({ currentId: null, techniqueCurrent: false });
+        expect(out.flatMap((l) => l.options.map((o) => o.id))).toEqual([
+            "o-0",
+            "o-1",
+            "o-2",
+        ]);
+        expect(out[2].options).toEqual([]);
+        expect(out[0].options[0].auto).toBe(true);
+        expect(out[1].options[0].auto).toBe(false);
+    });
+
+    it("marks the technique option current when the target follows its technique", () => {
+        const out = lines({ currentId: null, techniqueCurrent: true });
+        expect(out[0].options[0].current).toBe(true);
+        expect(out[1].options.some((o) => o.current)).toBe(false);
+    });
+
+    it("marks the option of the target's own display", () => {
+        const out = lines({ currentId: "c3", techniqueCurrent: false });
+        expect(out[0].options[0].current).toBe(false);
+        expect(out[1].options.map((o) => o.current)).toEqual([false, true]);
+    });
+
+    it("folds the others group only without a search", () => {
+        const base = { currentId: null, techniqueCurrent: false };
+        expect(lines(base)[1].foldable).toBe(true);
+        expect(lines(base, " fors ")[1].foldable).toBe(false);
+        expect(lines(base)[0].foldable).toBe(false);
+    });
+});
+
+describe("startIndex", () => {
+    it("opens on the current option, else on the first", () => {
+        const line = (flags) => ({
+            options: flags.map((current) => ({ current })),
+        });
+        expect(startIndex([line([false, false]), line([false, true])])).toBe(3);
+        expect(startIndex([line([false, false])])).toBe(0);
+        expect(startIndex([])).toBe(0);
     });
 });

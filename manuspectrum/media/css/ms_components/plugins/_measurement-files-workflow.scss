@@ -12,8 +12,12 @@ $mf-danger: #b3261e;
 
 // Arches' step container scrolls its body; the review step lays out its own
 // panes and scrolls inside them.
-.tabbed-workflow-step-container:has(> .tabbed-workflow-step-body > .mf-step-wrapper),
-.tabbed-workflow-step-container:has(> .tabbed-workflow-step-body > .mf-review-step-wrapper) {
+.tabbed-workflow-step-container:has(
+        > .tabbed-workflow-step-body > .mf-step-wrapper
+    ),
+.tabbed-workflow-step-container:has(
+        > .tabbed-workflow-step-body > .mf-review-step-wrapper
+    ) {
     overflow-y: hidden;
 }
 
@@ -920,7 +924,7 @@ $mf-bg: #f4f6f8;
             border-right: 0;
         }
 
-        &[aria-pressed='true'] {
+        &[aria-pressed="true"] {
             background: $mf-accent;
             color: #fff;
         }
@@ -1122,7 +1126,7 @@ $mf-bg: #f4f6f8;
     transition: transform 0.2s;
 }
 
-.mf-grp-btn[aria-expanded='false'] .mf-chev {
+.mf-grp-btn[aria-expanded="false"] .mf-chev {
     transform: rotate(-90deg);
 }
 
@@ -1633,8 +1637,8 @@ $mf-bg: #f4f6f8;
         grid-template-columns: clamp(300px, 24cqi, 420px) minmax(0, 1fr);
         grid-template-rows: auto minmax(0, 1fr);
         grid-template-areas:
-            'status status'
-            'causes main';
+            "status status"
+            "causes main";
         gap: 10px 12px;
 
         > .mf-status {
@@ -2550,5 +2554,54 @@ button.mf-fchip {
         color: #2c6faa;
         font-size: 14px;
         font-weight: 500;
+    }
+}
+
+// ---- « Delete » report (plugin level, outside every step) ----
+
+.mf-report-back {
+    position: fixed;
+    inset: 0;
+    z-index: 1070;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.35);
+}
+
+.mf-report {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 520px;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 64px);
+    padding: 16px 18px;
+    border: 1px solid $mf-border;
+    border-radius: 4px;
+    background: #fff;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+
+    .btn {
+        align-self: flex-end;
+    }
+}
+
+.mf-report-title {
+    margin: 0;
+    color: $mf-ink;
+    font-weight: 600;
+}
+
+.mf-report-lines {
+    margin: 0;
+    padding-left: 18px;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    color: $mf-ink;
+    font-size: 13px;
+
+    li + li {
+        margin-top: 6px;
     }
 }

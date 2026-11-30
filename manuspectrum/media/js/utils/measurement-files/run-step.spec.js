@@ -19,6 +19,12 @@ import {
     startedAtOf,
     statusTitle,
     stoppedNote,
+    allWritten,
+    canRetry,
+    formatLines,
+    isBusy,
+    showProgress,
+    showRun,
 } from "./run-step";
 
 const summary = {
@@ -184,5 +190,66 @@ describe("resuming a stopped run", () => {
     it("labels the button for the rest", () => {
         expect(executeLabel(true)).toBe("Write the rest");
         expect(executeLabel(false)).toBe("Run the batch");
+    });
+});
+
+describe("phase rules", () => {
+    it("follows a run while the server works on it", () => {
+        for (const phase of ["writing", "undoing", "preparing"]) {
+            expect(isBusy(phase)).toBe(true);
+        }
+        for (const phase of ["review", "written", "undone", "gone"]) {
+            expect(isBusy(phase)).toBe(false);
+        }
+    });
+
+    it("shows the recap in review and the progress while writing or written", () => {
+        expect(showRun("review")).toBe(true);
+        expect(showRun("written")).toBe(false);
+        expect(showProgress("writing")).toBe(true);
+        expect(showProgress("written")).toBe(true);
+        expect(showProgress("review")).toBe(false);
+    });
+
+    it("offers a retry only when something failed, in review or written", () => {
+        const failed = { failed: 1, done: 3, total: 4 };
+        const clean = { failed: 0, done: 4, total: 4 };
+        expect(canRetry("written", failed)).toBe(true);
+        expect(canRetry("review", failed)).toBe(true);
+        expect(canRetry("writing", failed)).toBe(false);
+        expect(canRetry("undone", failed)).toBe(false);
+        expect(canRetry("written", clean)).toBe(false);
+    });
+
+    it("calls the batch written only when every tile is there and none failed", () => {
+        expect(allWritten("written", { failed: 0, done: 4, total: 4 })).toBe(
+            true,
+        );
+        expect(allWritten("written", { failed: 1, done: 4, total: 4 })).toBe(
+            false,
+        );
+        expect(allWritten("written", { failed: 0, done: 3, total: 4 })).toBe(
+            false,
+        );
+        expect(allWritten("written", { failed: 0, done: 0, total: 0 })).toBe(
+            false,
+        );
+        expect(allWritten("review", { failed: 0, done: 4, total: 4 })).toBe(
+            false,
+        );
+    });
+});
+
+describe("formatLines", () => {
+    it("names a known format by its product and keeps an unknown one as is", () => {
+        expect(
+            formatLines([
+                ["asd", 2],
+                ["zzz", 1],
+            ]),
+        ).toEqual([
+            { label: "ASD (FieldSpec)", count: 2 },
+            { label: "zzz", count: 1 },
+        ]);
     });
 });
