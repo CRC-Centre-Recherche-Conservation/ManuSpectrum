@@ -10,11 +10,17 @@ import io
 import tempfile
 import uuid
 from pathlib import Path
+from unittest import mock
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import (
+    SimpleTestCase,
+    TestCase,
+    TransactionTestCase,
+    override_settings,
+)
 from django.test.utils import CaptureQueriesContext
 
 from arches.app.models.models import (
@@ -148,6 +154,8 @@ class AuditFixtures:
             ("choice.jpg", b"N" * 11),
             ("canv.jpg", b"O" * 12),
             ("int.jpg", b"P" * 13),
+            ("extra.jpg", b"S" * 16),
+            ("extra2.jpg", b"T" * 17),
             ("trail.jpg", b"Q" * 14),
             ("cropped.jpg", b"R" * 15),
         ):
@@ -172,6 +180,8 @@ class AuditFixtures:
         cls.config = on("Card config", "cfg.jpg")
         cls.copy_one = on("Copy", "shared.jpg")
         cls.copy_two = on("Copy", "shared.jpg")
+        cls.partial = on("Partial", "extra.jpg", "extra2.jpg")
+        cls.pair = on("Pair", "extra.jpg")
         cls.empty = on("=Untitled()")
         cls.choice = IIIFManifest.objects.create(
             label="Choice",
@@ -379,7 +389,11 @@ class AuditFixtures:
             }
         )
         CardModel.objects.filter(pk=cls.card.pk).update(
-            config={"defaultManifest": f"/manifest/{cls.config.globalid}"}
+            config={
+                "defaultManifest": f"/manifest/{cls.config.globalid}",
+                "thumbnail": f"{SERVER}/iiifserver/iiif/2/a.jpg/full/full/0/default.jpg",
+                "other": f"{SERVER}/iiifserver/iiif/2/not-a-file.jpg",
+            }
         )
         EditLog.objects.create(
             resourceinstanceid=str(cls.resource.pk),
@@ -487,6 +501,38 @@ class AuditCase(AuditFixtures, TestCase):
             c for c in self.report.canvases() if c["manifest_id"] == self.copy_one.id
         )
         self.assertEqual(canvas["other_canvases_same_image"], f"{self.copy_two.id}#1")
+
+    def test_a_manifest_sharing_only_some_images_is_hinted(self):
+        self.assertEqual(
+            self.row(self.partial)["hint"],
+            f"shares images with #{self.pair.id}",
+        )
+
+    def test_an_image_mention_outside_tiles_names_a_known_file_only(self):
+        images = {
+            m["value"]: m for m in self.report.other_mentions() if m["kind"] == "image"
+        }
+        self.assertEqual(set(images), {"a.jpg"})
+        self.assertEqual(images["a.jpg"]["manifests"], str(self.bare.id))
+
+    def test_a_storage_error_leaves_the_disk_state_unknown(self):
+        with mock.patch.object(
+            iiif_audit.default_storage, "exists", side_effect=OSError("down")
+        ):
+            report = iiif_audit.Report(self.facts)
+        self.assertEqual({r["on_disk"] for r in report.files()}, {"unknown"})
+
+    def test_an_unreadable_file_is_left_without_a_checksum(self):
+        with mock.patch.object(iiif_audit, "_hash_of", side_effect=OSError("gone")):
+            report = iiif_audit.Report(self.facts, checksums=True)
+        self.assertEqual({r["sha256"] for r in report.files()}, {""})
+
+    def test_node_names_skip_a_key_that_is_not_a_uuid(self):
+        with connection.cursor() as cursor:
+            names = iiif_audit._node_names(
+                cursor, {"not-a-uuid", str(self.manifest_node.pk)}
+            )
+        self.assertEqual(names, {str(self.manifest_node.pk): "manifest_node"})
 
     def test_a_lone_unused_manifest_is_the_only_copy_of_its_images(self):
         self.assertEqual(self.row(self.config)["hint"], "only copy of these images")
@@ -757,3 +803,70 @@ class SnapshotCase(TransactionTestCase):
                     )
         self.assertIn("read-only", str(caught.exception))
         self.assertEqual(IIIFManifest.objects.count(), 0)
+
+
+class HelperCase(SimpleTestCase):
+    def test_a_text_naming_no_image_has_no_candidates(self):
+        self.assertIsNone(iiif_audit.image_candidates("https://x.example/a"))
+
+    def test_a_value_that_is_not_a_manifest_has_no_canvas(self):
+        self.assertEqual(iiif_audit.canvases_of("text"), [])
+        self.assertEqual(iiif_audit.canvases_of(None), [])
+
+    def test_jsonb_text_that_is_not_json_reads_as_nothing(self):
+        self.assertIsNone(iiif_audit._json("{broken"))
+        self.assertEqual(iiif_audit._json('{"a": 1}'), {"a": 1})
+
+    def test_a_bare_unknown_uuid_in_a_manifest_node_is_dangling(self):
+        dangling = iiif_audit._Dangling()
+        ghost = str(uuid.uuid4()).upper()
+        iiif_audit._check_manifest_value(
+            ghost, set(), set(), set(), dangling, "t1", "r1"
+        )
+        self.assertEqual(list(dangling.found), [("manifest", ghost.lower())])
+
+    def test_a_manifest_node_url_that_is_a_known_url_is_not_dangling(self):
+        dangling = iiif_audit._Dangling()
+        iiif_audit._check_manifest_value(
+            "https://ext.example/m/1/",
+            set(),
+            {"ext.example/m/1"},
+            set(),
+            dangling,
+            "t1",
+            "r1",
+        )
+        self.assertEqual(dangling.found, {})
+
+    def test_a_language_map_gives_the_page_language_else_any(self):
+        self.assertEqual(iiif_audit._plain({"en": "E", "fr": "F"}), "E")
+        self.assertEqual(iiif_audit._plain({"fr": "F"}), "F")
+        self.assertEqual(iiif_audit._plain("Plain"), "Plain")
+
+    def test_a_descriptor_name_falls_back_to_another_language(self):
+        self.assertEqual(iiif_audit._descriptor_name("x"), "")
+        self.assertEqual(
+            iiif_audit._descriptor_name({"fr": {"name": "Nom"}, "en": {"name": ""}}),
+            "Nom",
+        )
+        self.assertEqual(iiif_audit._descriptor_name({"en": {"name": "Name"}}), "Name")
+
+    def test_a_known_image_mention_gives_its_file_and_manifests(self):
+        by_name = {"a.jpg": {3}}
+        self.assertEqual(
+            iiif_audit._known_image("/iiif/2/a.jpg/full", {"a.jpg"}, by_name),
+            ("a.jpg", {3}),
+        )
+        self.assertEqual(
+            iiif_audit._known_image("/iiif/2/z.jpg", {"a.jpg"}, by_name), ("", set())
+        )
+
+
+class NotReadOnlyCase(TransactionTestCase):
+    serialized_rollback = True
+
+    def test_a_snapshot_that_stays_writable_is_refused(self):
+        with mock.patch.object(iiif_audit, "SNAPSHOT_SQL", "SELECT 1"):
+            with self.assertRaises(CommandError):
+                with iiif_audit.read_only_snapshot():
+                    self.fail("the body must not run")
