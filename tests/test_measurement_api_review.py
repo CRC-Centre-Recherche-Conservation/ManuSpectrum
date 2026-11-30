@@ -635,6 +635,20 @@ class ReviewStateTests(ReviewCase):
         self.assertFalse(MeasurementNameCode.objects.exists())
 
 
+class RunReadyToWriteTests(ReviewCase):
+    def test_run_view_carries_the_server_rule(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        read = lambda: self.client.get(self.url("run")).json()["ready_to_write"]
+        self.assertEqual(read(), decisions.ready_to_write(self.run))
+        self.assertTrue(read())
+        item = self.item(item)
+        item.decision = "pending"
+        item.save()
+        self.assertFalse(read())
+        self.assertEqual(read(), decisions.ready_to_write(self.run))
+
+
 class UndoTests(ReviewCase):
     def test_undo_restores_the_last_action_and_deletes_its_row(self):
         item = self.upload("Zz_f1r.mca", ELIO)

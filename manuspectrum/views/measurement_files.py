@@ -323,7 +323,7 @@ class RunCreateView(RunBase):
 
 
 class RunView(RunBase):
-    """State, counts, ``summary``, the last items and the stop and end markers.
+    """State, counts, ``summary``, ``ready_to_write``, the last items and the stop and end markers.
 
     ``recent`` lists the 20 items touched last. ``report`` (the undo report)
     comes with ``undoing`` and ``undone``. ``?with=`` takes a comma list:
@@ -349,6 +349,7 @@ class RunView(RunBase):
             "finished_at": run.finished_at.isoformat() if run.finished_at else None,
             "counts": _counts(run),
             "summary": _summary(run, report),
+            "ready_to_write": decisions.ready_to_write(run),
             "recent": [_item(i, run.language) for i in recent],
         }
         if report is not None:
