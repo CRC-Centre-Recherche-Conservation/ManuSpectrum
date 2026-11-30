@@ -1,10 +1,12 @@
 import hashlib
 import uuid
+from unittest import mock
 
 from django.contrib.auth.models import Group, User
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db import connection
+from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 
 from arches.app.models.models import File, Node, NodeGroup, ResourceInstance, TileModel
@@ -325,6 +327,14 @@ class DocumentStatusTests(CatalogueCase):
             {(XRF_ITEM,): 1, (): 3},
         )
 
+    def test_each_technique_carries_the_state_counts(self):
+        status = catalogue.document_status(self.document.pk, self.editor)
+        states = ("complete", "raw_without_csv", "without_file", "csv_only")
+        for entry in status["by_technique"]:
+            self.assertEqual(sum(entry[k] for k in states), entry["analyses"])
+        for key in states:
+            self.assertEqual(sum(e[key] for e in status["by_technique"]), status[key])
+
     def test_other_projects_lists_the_second_project(self):
         status = catalogue.document_status(
             self.document.pk, self.editor, project_id=self.p1.pk
@@ -400,7 +410,82 @@ class EditableDocumentsTests(CatalogueCase):
         self.assertEqual(len(listed), 50)
         self.assertEqual(listed[0]["name"], "Doc 00")
 
+    def test_an_explicit_limit_and_the_module_default(self):
+        for index in range(3):
+            document = self.new_resource("document", f"Lim {index}")
+            analysis = self.new_resource("analysis", f"Lim analysis {index}")
+            self.tile(analysis, "component_observed", self.refs(document))
+        self.assertEqual(len(self.names(self.editor, query="lim ", limit=2)), 2)
+        with mock.patch.object(catalogue, "EDITABLE_DOCUMENTS_LIMIT", 1):
+            self.assertEqual(len(self.names(self.editor, query="lim ")), 1)
+
+    def test_the_query_ignores_accents_and_case(self):
+        document = self.new_resource("document", "Évêque")
+        analysis = self.new_resource("analysis", "Evêque analysis")
+        self.tile(analysis, "component_observed", self.refs(document))
+        self.assertEqual(self.names(self.editor, query="EVEQUE"), ["Évêque"])
+
     def test_unreadable_document_is_left_out(self):
         with self.captureOnCommitCallbacks(execute=True):
             assign_perm("no_access_to_resourceinstance", self.editor, self.document)
         self.assertNotIn("Catalogue manuscript", self.names(self.editor))
+
+
+class DocumentNameTests(CatalogueCase):
+    def test_names_a_readable_document(self):
+        self.assertEqual(
+            catalogue.document_name(self.document.pk, self.editor),
+            "Catalogue manuscript",
+        )
+
+    def test_an_unknown_or_unreadable_document_is_refused(self):
+        with self.assertRaises(PermissionDenied):
+            catalogue.document_name(uuid.uuid4(), self.editor)
+
+    def test_fold_drops_accents_and_case(self):
+        self.assertEqual(catalogue.fold("Évêque ǅ"), catalogue.fold("eveque ǆ"))
+        self.assertEqual(catalogue.fold(None), "")
+
+
+def stored(name, *, raw, twin=False, file_id=None):
+    return catalogue.StoredFile(
+        file_id=file_id or name,
+        name=name,
+        extension=name.rsplit(".", 1)[-1],
+        is_raw=raw,
+        has_csv_twin=twin,
+        sha256=None,
+    )
+
+
+def entry(*roles, source=None):
+    return {"roles": roles, "source_file_id": source}
+
+
+class AnalysisStateTests(SimpleTestCase):
+    def test_the_table(self):
+        raw, twinned = stored("a.0", raw=True), stored("b.0", raw=True, twin=True)
+        cases = [
+            ([], [], "without_file"),
+            ([], [entry("csv")], "csv_only"),
+            ([raw], [entry("raw", "csv")], "raw_without_csv"),
+            (
+                [raw, stored("c.0", raw=True)],
+                [entry("csv", source="c.0")],
+                "raw_without_csv",
+            ),
+            ([raw, stored("c.0", raw=True)], [], "raw_without_csv"),
+            ([twinned], [], "complete"),
+            ([raw], [], "raw_without_csv"),
+            ([raw], [entry("csv", source="a.0")], "complete"),
+            ([], [entry("raw", "csv")], "complete"),
+            ([], [entry("raw")], "raw_without_csv"),
+            ([stored("d.csv", raw=False)], [], "csv_only"),
+            ([], [entry()], "without_file"),
+        ]
+        for files, incoming, expected in cases:
+            with self.subTest(files=files, incoming=incoming):
+                self.assertEqual(catalogue.analysis_state(files, incoming), expected)
+
+    def test_incoming_defaults_to_nothing(self):
+        self.assertEqual(catalogue.analysis_state([]), "without_file")

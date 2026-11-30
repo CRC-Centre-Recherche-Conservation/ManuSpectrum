@@ -261,6 +261,38 @@ class ReadingTests(SimpleTestCase):
         self.assertEqual(matching.family_of("xrf_channel"), "xrf")
         self.assertIsNone(matching.family_of(None))
 
+    def test_every_seeded_preset_has_a_family(self):
+        from manuspectrum.constants.xy_presets import XY_PRESETS
+
+        aliases = {"ftir_reflection": "ftir", "xrf_channel": "xrf"}
+        for key in XY_PRESETS:
+            with self.subTest(key=key):
+                self.assertEqual(matching.family_of(key), aliases.get(key, key))
+
+    def test_axis_unit_fallback_without_a_preset(self):
+        cases = {
+            "Energy (keV)": "xrf",
+            "Channel": "xrf",
+            "Raman shift (cm\u207b\u00b9)": "raman",
+            "Wavenumber (cm-1)": "ftir",
+            "cm\u207b\u00b9": "ftir",
+            "m/z": "mass_spec",
+            "2\u03b8 (\u00b0)": "xrd",
+            "2Theta": "xrd",
+            "Wavelength (nm)": "fors",
+            "nm": "fors",
+            "Time (s)": None,
+            "Enmity": None,
+            None: None,
+            "": None,
+        }
+        for label, family in cases.items():
+            with self.subTest(label=label):
+                self.assertEqual(matching.family_of(None, label), family)
+
+    def test_a_preset_wins_over_the_axis_label(self):
+        self.assertEqual(matching.family_of("fors", "Energy (keV)"), "fors")
+
 
 class AnalysisKeysTests(SimpleTestCase):
     def test_name_carries_everything(self):

@@ -1,0 +1,23 @@
+{
+    "pluginid": "aaf54d75-ec9c-48da-84d8-de3b2d13745a",
+    "name": {
+        "en": "Measurement files",
+        "fr": "Fichiers de mesure"
+    },
+    "icon": "fa fa-flask",
+    "component": "views/components/plugins/measurement-files-workflow",
+    "componentname": "measurement-files-workflow",
+    "config": {
+        "show": false,
+        "is_workflow": true,
+        "thumbnailBackgroundColor": "#4a9d8c",
+        "thumbnailCircleColor": "#7ebdb0",
+        "description": {
+            "en": "Add the raw files of a document's analyses and convert them to readable CSV",
+            "fr": "Ajouter les fichiers bruts des analyses d'un document et les convertir en CSV lisible"
+        }
+    },
+    "slug": "measurement-files-workflow",
+    "sortorder": 2,
+    "helptemplate": "measurement-files-workflow-help"
+}

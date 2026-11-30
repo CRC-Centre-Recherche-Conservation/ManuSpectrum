@@ -7,7 +7,6 @@ reason code, never a translated sentence. Request bounds are checked from
 """
 
 import json
-import unicodedata
 import uuid
 
 from django.conf import settings
@@ -23,10 +22,17 @@ from django.views import View
 
 from arches.app.utils.decorators import group_required
 
-from manuspectrum.constants.measurement_files import CAUSES, ITEM_STATES
+from manuspectrum.constants.measurement_files import (
+    CAUSES,
+    COMMON_CODES,
+    ERROR_LABELS,
+    ITEM_STATES,
+    REASON_LABELS,
+)
 from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.measurement_files import catalogue, decisions, intake, matching
 from manuspectrum.measurement_files import prepare, staging, undo, writer
+from manuspectrum.measurement_files.catalogue import analysis_state
 from manuspectrum.measurement_files.converters.base import UNREADABLE_LABELS
 from manuspectrum.models import (
     MeasurementItem,
@@ -64,7 +70,14 @@ def _body(request):
     return data if isinstance(data, dict) else None
 
 
-def _item(item):
+def _error_label(item):
+    return gettext(ERROR_LABELS[item.error]) if item.error in ERROR_LABELS else ""
+
+
+def _item(item, language):
+    """One uploaded item as the files list and the progress screens show it; ``error_label`` is in *language*."""
+    with translation.override(language):
+        error_label = _error_label(item)
     return {
         "id": str(item.id),
         "origin": item.origin,
@@ -74,6 +87,8 @@ def _item(item):
         "sha256": item.sha256,
         "state": item.state,
         "outcome": item.outcome,
+        "error": item.error,
+        "error_label": error_label,
     }
 
 
@@ -99,16 +114,29 @@ def _counts(run):
     return counts
 
 
-def _summary(run):
+PLANNED_STATES = ("prepared", "claimed", "written", "failed")
+DISPLAY_KIND = {"technique": "auto", "chosen": "chosen", "converter": "chosen"}
+
+
+def _summary(run, report=None):
     """Counts the review, progress and result screens show, from one ``values_list``.
 
     ``decisions`` and ``outcomes`` count the items that reached ``prepared``
     or later; ``review`` splits them as ready, to decide, no analysis and
-    aside; ``written`` counts what the run added (raw files, CSV files,
+    aside; ``planned`` counts what the ready items add (same keys as
+    ``written`` plus ``displays``: CSV files by ``auto``, ``chosen`` or
+    ``none``), a written item by the roles of its record; ``written``
+    counts what the run added (raw files, CSV files,
     tiles, Analyses touched, files added next to one of the same format);
-    ``undo`` carries the counts of the undo report.
+    ``undo`` carries the counts of *report*, the undo report the caller
+    already holds (``None`` outside ``undoing`` and ``undone``).
     """
     rows = run.items.values_list(
+        "id",
+        "paired_item_id",
+        "origin",
+        "source_name",
+        "display_source",
         "state",
         "decision",
         "outcome",
@@ -127,8 +155,32 @@ def _summary(run):
         "analyses": 0,
         "same_format": 0,
     }
+    planned = {
+        "raw_files": 0,
+        "csv_files": 0,
+        "tiles": 0,
+        "analyses": 0,
+        "same_format": 0,
+        "displays": {"auto": 0, "chosen": 0, "none": 0},
+    }
+    rows = list(rows)
+    shapes = {row[0]: (row[2], row[3], row[7], row[4], None) for row in rows}
     analyses = set()
-    for state, decision, outcome, cause, record, chosen, proposed in rows:
+    planned_analyses = set()
+    for (
+        _id,
+        partner_id,
+        origin,
+        name,
+        display,
+        state,
+        decision,
+        outcome,
+        cause,
+        record,
+        chosen,
+        proposed,
+    ) in rows:
         if state not in ("queued", "claimed"):
             decisions_count[decision] += 1
             outcomes[outcome] = outcomes.get(outcome, 0) + 1
@@ -141,6 +193,23 @@ def _summary(run):
                 review["no_analysis"] += 1
             else:
                 review["to_decide"] += 1
+        if decision == "ready" and state in PLANNED_STATES:
+            item = shapes[_id]
+            partner = shapes.get(partner_id)
+            if state == "written":
+                roles = [t.get("role") for t in (record or {}).get("tiles", ())]
+            else:
+                roles = list(writer.planned_roles(item, partner))
+            planned["raw_files"] += roles.count("raw")
+            planned["csv_files"] += roles.count("csv")
+            planned["tiles"] += len(roles)
+            if roles:
+                planned_analyses.add(str(chosen or proposed))
+            if "csv" in roles:
+                source = writer.planned_display_source(item, partner)
+                planned["displays"][DISPLAY_KIND.get(source, "none")] += 1
+            if cause == "already_provided":
+                planned["same_format"] += 1
         if state == "written" and record and "tiles" in record:
             roles = [t.get("role") for t in record["tiles"]]
             written["raw_files"] += roles.count("raw")
@@ -151,8 +220,9 @@ def _summary(run):
             if cause == "already_provided":
                 written["same_format"] += 1
     written["analyses"] = len(analyses)
-    report = undo.report(run) if run.state in ("undoing", "undone") else None
+    planned["analyses"] = len(planned_analyses)
     return {
+        "planned": planned,
         "decisions": decisions_count,
         "outcomes": outcomes,
         "review": review,
@@ -253,12 +323,13 @@ class RunCreateView(RunBase):
 
 
 class RunView(RunBase):
-    """State, counts, ``summary``, the last items and the stop and end markers.
+    """State, counts, ``summary``, ``ready_to_write``, the last items and the stop and end markers.
 
     ``recent`` lists the 20 items touched last. ``report`` (the undo report)
-    comes with ``undoing`` and ``undone``. ``?with=status`` adds
-    ``document_status``, which costs about five queries per Analysis, so polls
-    leave it out.
+    comes with ``undoing`` and ``undone``. ``?with=`` takes a comma list:
+    ``status`` adds ``document_status`` (about five queries per Analysis, so
+    polls leave it out), ``limits`` adds the bounds that apply to this run's
+    uploads (``request_*``, ``zip_bytes``, ``file_bytes``, ``run_*``).
     """
 
     def get(self, request, run_id):
@@ -267,41 +338,45 @@ class RunView(RunBase):
             return HttpResponseNotFound()
         intake.resume_if_stalled(run)
         run.refresh_from_db()
+        wanted = set(request.GET.get("with", "").split(","))
         recent = run.items.order_by(F("touched_at").desc(nulls_last=True), "-id")[
             :RECENT_ITEMS
         ]
-        status = None
-        if request.GET.get("with") == "status":
+        report = undo.report(run) if run.state in ("undoing", "undone") else None
+        payload = {
+            "state": run.state,
+            "stop_requested": run.stop_requested,
+            "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+            "counts": _counts(run),
+            "summary": _summary(run, report),
+            "ready_to_write": decisions.ready_to_write(run),
+            "recent": [_item(i, run.language) for i in recent],
+        }
+        if report is not None:
+            payload["report"] = report
+        if "status" in wanted:
             try:
-                status = catalogue.document_status(
+                payload["document_status"] = catalogue.document_status(
                     run.document_id, request.user, run.project_id
                 )
             except PermissionDenied:
-                pass
-        return _json(
-            {
-                "state": run.state,
-                "stop_requested": run.stop_requested,
-                "finished_at": run.finished_at.isoformat() if run.finished_at else None,
-                "counts": _counts(run),
-                "summary": _summary(run),
-                "recent": [_item(i) for i in recent],
-                **(
-                    {"report": undo.report(run)}
-                    if run.state in ("undoing", "undone")
-                    else {}
-                ),
-                **(
-                    {"document_status": status}
-                    if request.GET.get("with") == "status"
-                    else {}
-                ),
+                payload["document_status"] = None
+        if "limits" in wanted:
+            payload["limits"] = {
+                "request_files": settings.MEASUREMENT_MAX_REQUEST_FILES,
+                "request_bytes": settings.MEASUREMENT_MAX_REQUEST_BYTES,
+                "zip_bytes": settings.MEASUREMENT_MAX_ZIP_BYTES,
+                "file_bytes": intake.max_file_bytes(),
+                "run_files": settings.MEASUREMENT_MAX_RUN_FILES,
+                "run_bytes": settings.MEASUREMENT_MAX_RUN_BYTES,
             }
-        )
+        return _json(payload)
 
 
 class RunFilesView(RunBase):
-    """``POST``: add uploaded files (multipart ``files``, ``paths``) to a collecting run.
+    """``GET``: the run's uploaded items, any state, by name.
+
+    ``POST``: add uploaded files (multipart ``files``, ``paths``) to a collecting run.
 
     The declared ``Content-Length`` is compared with
     ``MEASUREMENT_MAX_REQUEST_BYTES`` before the body is parsed. A client
@@ -309,6 +384,13 @@ class RunFilesView(RunBase):
     to ``MEASUREMENT_MAX_ZIP_BYTES``; once parsed, anything but exactly one ZIP
     part is held to the lower bound again (413 ``request_too_large``).
     """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        items = run.items.filter(origin="upload").order_by("source_name", "id")
+        return _json({"items": [_item(i, run.language) for i in items]})
 
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -361,7 +443,7 @@ class RunFilesView(RunBase):
             return _error("run_not_collecting", 409)
         return _json(
             {
-                "accepted": [_item(i) for i in accepted],
+                "accepted": [_item(i, run.language) for i in accepted],
                 "rejected": _rejections(rejected),
             }
         )
@@ -392,7 +474,16 @@ class RunStoredView(RunBase):
                 }
             )
         return _json(
-            {"formats": [{"format": k, "files": v} for k, v in sorted(groups.items())]}
+            {
+                "formats": [
+                    {
+                        "format": k,
+                        "label": "OPUS" if k == "opus" else f".{k.upper()}",
+                        "files": v,
+                    }
+                    for k, v in sorted(groups.items())
+                ]
+            }
         )
 
     def post(self, request, run_id):
@@ -412,10 +503,42 @@ class RunStoredView(RunBase):
             return _error("run_not_collecting", 409)
         return _json(
             {
-                "accepted": [_item(i) for i in accepted],
+                "accepted": [_item(i, run.language) for i in accepted],
                 "rejected": _rejections(rejected),
             }
         )
+
+
+class RunRemoveView(RunBase):
+    """``POST {item_ids?, file_ids?}``: take files out of a collecting run.
+
+    ``item_ids`` name items, ``file_ids`` stored files by their source file;
+    unknown ids count as 0. 400 ``bad_request`` without either list or with a
+    malformed uuid, 409 ``run_not_collecting`` once the run moved on.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = _body(request)
+        if data is None:
+            return _error("bad_request", 400)
+        lists = {}
+        for key in ("item_ids", "file_ids"):
+            if key not in data:
+                continue
+            values = data[key]
+            if not isinstance(values, list) or not all(_uuid(v) for v in values):
+                return _error("bad_request", 400)
+            lists[key] = [_uuid(v) for v in values]
+        if not lists:
+            return _error("bad_request", 400)
+        try:
+            removed = intake.remove_items(run, **lists)
+        except intake.NotCollecting:
+            return _error("run_not_collecting", 409)
+        return _json({"removed": removed})
 
 
 class RunPrepareView(RunBase):
@@ -580,21 +703,21 @@ class RunBatchUndoView(RunBase):
         return _json({"state": "undoing", "retried": retried}, 202)
 
 
-def _fold(text):
-    """Case- and accent-insensitive form used by the search boxes."""
-    text = unicodedata.normalize("NFKD", str(text or "")).casefold()
-    return "".join(c for c in text if not unicodedata.combining(c))
-
-
 def _last_action(run):
+    """The newest decision, ``{id, action, items, codes, created_at, journal}``, or ``None`` when the log is empty.
+
+    ``journal`` is the length of the run's decision log: how many undos remain.
+    """
     last = run.decisions.first()
     if last is None:
         return None
     return {
+        "id": last.pk,
         "action": last.action,
         "items": len(last.before.get("items", {})),
         "codes": len(last.before.get("codes", {})),
         "created_at": last.created_at.isoformat(),
+        "journal": run.decisions.count(),
     }
 
 
@@ -610,6 +733,26 @@ def _display_names(items):
 
 def _folio(item):
     return next((t["piece"] for t in item.tokens if t["meaning"] == "folio"), "")
+
+
+def _reason_label(item):
+    """The wording of an item's ``reason``, in the active language.
+
+    Chosen in this order: the contract label (``REASON_LABELS``) when the
+    cause is ``csv_contract``, since a lone CSV refused for a contract code is
+    stored as ``unreadable`` and ``non_finite`` must not get the spectrum
+    wording; then ``UNREADABLE_LABELS`` for a converter code on an
+    ``unreadable`` item; then ``REASON_LABELS`` for any other reason. Empty
+    when none applies, as for ``raw_only`` / ``too_large``, which the cause
+    label already says.
+    """
+    if item.cause == "csv_contract" and item.reason in REASON_LABELS:
+        return gettext(REASON_LABELS[item.reason])
+    if item.outcome == "unreadable" and item.reason in UNREADABLE_LABELS:
+        return gettext(UNREADABLE_LABELS[item.reason])
+    if item.reason in REASON_LABELS:
+        return gettext(REASON_LABELS[item.reason])
+    return ""
 
 
 def _review_item(item, cards, names):
@@ -628,11 +771,10 @@ def _review_item(item, cards, names):
         "cause": item.cause,
         "cause_label": gettext(CAUSES[item.cause]) if item.cause in CAUSES else "",
         "reason": item.reason,
-        "reason_label": (
-            gettext(UNREADABLE_LABELS[item.reason])
-            if item.outcome == "unreadable" and item.reason in UNREADABLE_LABELS
-            else ""
-        ),
+        "reason_label": _reason_label(item),
+        "error": item.error,
+        "error_label": _error_label(item),
+        "content_family": matching.family_of(item.content_preset),
         "analysis": (
             {"id": str(target), "label": card.name if card else None}
             if target
@@ -699,7 +841,7 @@ class RunItemsView(RunBase):
         if cause:
             rows = rows.filter(cause=cause)
         rows = list(rows.order_by("relative_dir", "source_name", "id"))
-        needle = _fold(request.GET.get("q", "")).strip()
+        needle = catalogue.fold(request.GET.get("q", "")).strip()
         if needle:
             rows = [i for i in rows if needle in self._haystack(i, cards)]
         with translation.override(run.language):
@@ -712,7 +854,9 @@ class RunItemsView(RunBase):
                 "state": row["decision"],
             }.get(group, "")
         if group:
-            data.sort(key=lambda r: (_fold(r["group"]), r["relative_dir"], r["name"]))
+            data.sort(
+                key=lambda r: (catalogue.fold(r["group"]), r["relative_dir"], r["name"])
+            )
         total = len(data)
         start = (page - 1) * ITEMS_PER_PAGE
         return _json(
@@ -734,7 +878,7 @@ class RunItemsView(RunBase):
         parts += [t["piece"] for t in item.tokens]
         if card:
             parts += [card.name, *card.folio_sources, *card.technique_label.values()]
-        return _fold(" ".join(parts))
+        return catalogue.fold(" ".join(parts))
 
 
 class RunCausesView(RunBase):
@@ -774,16 +918,88 @@ class RunCausesView(RunBase):
         return _json(rows)
 
 
-class RunAnalysesView(RunBase):
-    """The analysis picker, read from the run's catalogue snapshot (never the database).
+def _incoming(run):
+    """``{analysis id: [entry]}``: the files of the batch each Analysis receives.
 
-    Editable analyses only. ``q`` searches name, folio sources and technique;
+    An entry is ``{id, name, decision, origin, state, roles, source_file_id}``
+    for an item not set aside, in a state of ``PLANNED_STATES``; ``roles``
+    come from ``writer.planned_roles`` (the record's tiles once written, none
+    for a failed write, which stays listed but adds nothing), and the
+    ``catalogue.json`` snapshot nothing removes stays the *before* picture.
+    """
+    rows = list(
+        run.items.values_list(
+            "id",
+            "paired_item_id",
+            "origin",
+            "source_name",
+            "display_source",
+            "state",
+            "decision",
+            "outcome",
+            "written",
+            "chosen_analysis_id",
+            "proposed_analysis_id",
+            "source_file_id",
+        )
+    )
+    shapes = {row[0]: (row[2], row[3], row[7], row[4], None) for row in rows}
+    found = {}
+    for (
+        item_id,
+        partner_id,
+        origin,
+        name,
+        _display,
+        state,
+        decision,
+        _outcome,
+        record,
+        chosen,
+        proposed,
+        source_file,
+    ) in rows:
+        target = chosen or proposed
+        if decision == "aside" or state not in PLANNED_STATES or not target:
+            continue
+        if state == "failed":
+            roles = ()
+        elif state == "written":
+            roles = tuple(t.get("role") for t in (record or {}).get("tiles", ()))
+        else:
+            roles = writer.planned_roles(shapes[item_id], shapes.get(partner_id))
+        found.setdefault(str(target), []).append(
+            {
+                "id": str(item_id),
+                "name": name,
+                "decision": decision,
+                "origin": origin,
+                "state": state,
+                "roles": roles,
+                "source_file_id": str(source_file) if source_file else None,
+            }
+        )
+    return found
+
+
+class RunAnalysesView(RunBase):
+    """The analysis picker and the per-analysis view, read from the run's catalogue snapshot (never the database).
+
+    Every card of the snapshot is a row, ``editable: false`` for the ones the
+    user may not edit. ``q`` searches name, folio sources and technique;
     ``technique`` is a preset key or a technique id; ``folio`` a folio such as
     ``1r`` or ``f1r``; ``item`` marks the analysis proposed for that item and
     warns when it already holds a file of the item's format. ``hidden`` counts
     analyses matching ``q`` that the technique and folio filters leave out.
-    ``receives`` counts the files of this batch (not set aside) going to the
-    analysis.
+    ``files`` lists what it holds (``name``, ``raw``, ``csv_twin``);
+    ``incoming`` the items of this batch it receives that are not set aside and
+    are ``prepared``, ``claimed``, ``written`` or ``failed`` (each with its
+    ``state``), and ``receives`` is the length of that list; ``after`` is its
+    state (``catalogue.analysis_state``) counting only the ``ready`` ones, a
+    failed write adding nothing.
+    ``totals`` counts every card of the snapshot, whatever ``q``,
+    ``technique`` and ``folio`` say, so the rows can sum to less than
+    ``analyses``.
     """
 
     def get(self, request, run_id):
@@ -797,25 +1013,21 @@ class RunAnalysesView(RunBase):
             item = run.items.filter(pk=_uuid(request.GET["item"])).first()
             if item is None:
                 return HttpResponseNotFound()
-        receives = {}
-        for target, chosen in (
-            run.items.filter(state="prepared")
-            .exclude(decision="aside")
-            .values_list("proposed_analysis_id", "chosen_analysis_id")
-        ):
-            key = str(chosen or target or "")
-            receives[key] = receives.get(key, 0) + 1
-        needle = _fold(request.GET.get("q", "")).strip()
+        needle = catalogue.fold(request.GET.get("q", "")).strip()
         technique = request.GET.get("technique", "")
         folio = request.GET.get("folio", "").strip().lower()
         if folio and not folio.startswith("f"):
             folio = f"f{folio}"
+        incoming = _incoming(run)
         out, hidden = [], 0
+        totals = {"analyses": len(cards), "complete_before": 0, "complete_after": 0}
+        for card in cards:
+            ready = [e for e in incoming.get(card.id, ()) if e["decision"] == "ready"]
+            totals["complete_before"] += analysis_state(card.files) == "complete"
+            totals["complete_after"] += analysis_state(card.files, ready) == "complete"
         with translation.override(run.language):
             for card in cards:
-                if not card.editable:
-                    continue
-                if needle and needle not in _fold(
+                if needle and needle not in catalogue.fold(
                     " ".join(
                         [card.name, *card.folio_sources, *card.technique_label.values()]
                     )
@@ -842,16 +1054,40 @@ class RunAnalysesView(RunBase):
                         },
                         "folios": sorted(keys.folios),
                         "already": len(card.files),
-                        "receives": receives.get(card.id, 0),
+                        "receives": len(incoming.get(card.id, ())),
                         "proposed": bool(
                             item and str(item.proposed_analysis_id) == card.id
                         ),
                         "same_format": bool(
                             item and prepare._already_provided(item, card)
                         ),
+                        "editable": card.editable,
+                        "files": [
+                            {
+                                "name": f.name,
+                                "raw": f.is_raw,
+                                "csv_twin": f.has_csv_twin,
+                            }
+                            for f in card.files
+                        ],
+                        "incoming": [
+                            {
+                                k: e[k]
+                                for k in ("id", "name", "decision", "origin", "state")
+                            }
+                            for e in incoming.get(card.id, ())
+                        ],
+                        "after": analysis_state(
+                            card.files,
+                            [
+                                e
+                                for e in incoming.get(card.id, ())
+                                if e["decision"] == "ready"
+                            ],
+                        ),
                     }
                 )
-        return _json({"analyses": out, "hidden": hidden})
+        return _json({"analyses": out, "hidden": hidden, "totals": totals})
 
 
 class RunDecisionsView(RunBase):
@@ -948,9 +1184,10 @@ class RunPreviewView(RunBase):
 class DocumentsView(RunBase):
     """``GET ?project=&q=``: the Documents the editor can add measurement files to (step 1 picker).
 
-    ``[{id, name}]`` of the Documents with an Analysis they may edit, at most
-    50, by name; ``project`` narrows to a Project's Documents and Analyses, ``q``
-    keeps names containing it.
+    ``{documents: [{id, name}], more}``: the Documents with an Analysis they
+    may edit, at most ``catalogue.EDITABLE_DOCUMENTS_LIMIT``, by name, and
+    whether others matched; ``project`` narrows to a Project's Documents and
+    Analyses, ``q`` keeps names containing it (case and accents ignored).
     """
 
     def get(self, request):
@@ -958,20 +1195,18 @@ class DocumentsView(RunBase):
         project_id = _uuid(project_raw) if project_raw else None
         if project_raw and project_id is None:
             return _error("bad_request", 400)
-        return _json(
-            {
-                "documents": catalogue.editable_documents(
-                    request.user, project_id, request.GET.get("q", "")
-                )
-            }
+        limit = catalogue.EDITABLE_DOCUMENTS_LIMIT
+        found = catalogue.editable_documents(
+            request.user, project_id, request.GET.get("q", ""), limit + 1
         )
+        return _json({"documents": found[:limit], "more": len(found) > limit})
 
 
 class DocumentStatusView(RunBase):
     """``GET <document>/status?project=``: the status card of step 1, before any run exists.
 
-    Same payload as ``?with=status`` of a run (``catalogue.document_status``);
-    404 when the Document is missing or the editor cannot read it.
+    ``document_status`` is the payload of ``?with=status`` of a run
+    (``catalogue.document_status``) and ``document`` is ``{id, name}``; 404 when the Document is missing or the editor cannot read it.
     """
 
     def get(self, request, document_id):
@@ -981,9 +1216,15 @@ class DocumentStatusView(RunBase):
             return _error("bad_request", 400)
         try:
             status = catalogue.document_status(document_id, request.user, project_id)
+            name = catalogue.document_name(document_id, request.user)
         except PermissionDenied:
             return HttpResponseNotFound()
-        return _json({"document_status": status})
+        return _json(
+            {
+                "document_status": status,
+                "document": {"id": str(document_id), "name": name},
+            }
+        )
 
 
 class CodesView(RunBase):
@@ -1012,6 +1253,10 @@ class CodesView(RunBase):
                     for r in rows
                 ],
                 "families": sorted(decisions.FAMILIES | {matching.IGNORE}),
+                "common": [
+                    {"code": code, "family": family}
+                    for code, family in sorted(COMMON_CODES.items())
+                ],
             }
         )
 

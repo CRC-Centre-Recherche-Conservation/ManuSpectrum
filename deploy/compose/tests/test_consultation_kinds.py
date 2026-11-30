@@ -117,6 +117,7 @@ for _name in (
     "stored",
     "prepare",
     "write",
+    "remove",
     "retry",
     "stop",
     "undo",

@@ -50,6 +50,10 @@ class Rejection:
     reason: str
 
 
+class NotCollecting(Exception):
+    """The run left ``collecting`` before the change could be applied."""
+
+
 class ZipRefused(Exception):
     """The whole ZIP is refused; ``reason`` is the code returned to the client."""
 
@@ -410,6 +414,37 @@ def _stored_item(run, card, stored, file_id, size):
     )
     refused = _insert(run, item)
     return Rejection(name, refused) if refused else item
+
+
+def remove_items(run, item_ids=(), file_ids=()) -> int:
+    """Remove items from a collecting run; returns how many rows were deleted.
+
+    *item_ids* name items of the run, *file_ids* its stored items by source
+    file. Unknown ids count for nothing. The run's row lock serialises the
+    ``collecting`` check with ``start_preparation``; the staged bytes of the
+    removed uploads are deleted once the transaction commits (a failure there
+    is logged, never raised: the daily purge removes what is left). Raises
+    ``NotCollecting`` unless the run is ``collecting``.
+    """
+    with transaction.atomic():
+        locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+        if locked.state != "collecting":
+            raise NotCollecting
+        rows = list(
+            locked.items.filter(
+                Q(pk__in=list(item_ids))
+                | Q(origin="stored", source_file_id__in=list(file_ids))
+            )
+        )
+        if not rows:
+            return 0
+        locked.items.filter(pk__in=[r.pk for r in rows]).delete()
+        MeasurementRun.objects.filter(pk=locked.pk).update(updated_at=timezone.now())
+        uploads = [r.id for r in rows if r.origin == "upload"]
+        transaction.on_commit(
+            lambda: [staging.remove_item(run.id, i) for i in uploads], robust=True
+        )
+    return len(rows)
 
 
 def start_preparation(run):

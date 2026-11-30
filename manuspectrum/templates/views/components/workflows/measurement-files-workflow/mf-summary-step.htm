@@ -1,0 +1,87 @@
+{% load i18n %}
+
+<div class="mf-step mf-summary wf-summary">
+    <span class="mf-sum-rail" aria-hidden="true"></span>
+
+    <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error, text: error"></div>
+
+    <!-- ko if: ready -->
+    <!-- ko if: note -->
+    <div class="mf-note" role="status">
+        <span data-bind="text: note().text"></span>
+        <!-- ko if: note().step === 'run' -->
+        <button type="button" class="mf-linkbtn" data-bind="click: goToRun">{% trans "Back to Run" %}</button>
+        <!-- /ko -->
+    </div>
+    <!-- /ko -->
+
+    <!-- ko if: final -->
+    <header class="bbma-summary-hero mf-sum-hero">
+        <h2 class="bbma-summary-title" data-bind="text: title"></h2>
+        <span class="bbma-summary-pill" data-bind="css: { 'mf-pill-warn': pill().warning }">
+            <span class="bbma-summary-pill-dot" aria-hidden="true"></span>
+            <span data-bind="text: pill().label"></span>
+        </span>
+    </header>
+
+    <dl class="mf-metrics mf-sum-metrics">
+        <!-- ko foreach: metrics -->
+        <div class="mf-metric">
+            <dd class="mf-metric-v" data-bind="text: value, css: 'mf-tone-' + tone"></dd>
+            <dt class="mf-metric-l" data-bind="text: label"></dt>
+        </div>
+        <!-- /ko -->
+    </dl>
+
+    <div class="mf-note" role="note" data-bind="text: deleteNote"></div>
+    <!-- ko if: after -->
+    <div class="mf-note mf-note-blue" role="status" data-bind="text: after"></div>
+    <!-- /ko -->
+
+    <!-- ko if: noAnalysis().length -->
+    <section class="mf-sum-section">
+        <header class="bbma-summary-section-head">
+            <h3 class="bbma-summary-section-title">{% trans "Files without analysis" %}</h3>
+            <span class="bbma-summary-section-count" data-bind="text: noAnalysis().length"></span>
+        </header>
+        <ul class="mf-sum-list" data-mf-copy>
+            <!-- ko foreach: noAnalysisNames -->
+            <li><span class="mf-mono" data-bind="text: $data"></span></li>
+            <!-- /ko -->
+        </ul>
+        <p class="mf-hint" data-bind="text: noAnalysisHint"></p>
+        <div class="mf-sum-copy">
+            <button type="button" class="btn btn-default btn-sm" data-bind="click: copy"><i class="fa fa-copy" aria-hidden="true"></i> {% trans "Copy the list" %}</button>
+            <span class="mf-hint" role="status" data-bind="text: copyMessage"></span>
+            <span class="mf-hint">{% trans "These files stay in the deposit for 30 days." %}</span>
+        </div>
+    </section>
+    <!-- /ko -->
+
+    <!-- ko if: notWrittenCount() -->
+    <section class="mf-sum-section">
+        <header class="bbma-summary-section-head">
+            <h3 class="bbma-summary-section-title">{% trans "Not written" %}</h3>
+            <span class="bbma-summary-section-count" data-bind="text: notWrittenCount"></span>
+        </header>
+        <ul class="mf-sum-list">
+            <!-- ko foreach: notWritten -->
+            <li>
+                <span class="mf-grow"><span data-bind="text: label"></span> (<span data-bind="text: count"></span>)<small data-bind="text: names"></small></span>
+            </li>
+            <!-- /ko -->
+        </ul>
+    </section>
+    <!-- /ko -->
+
+    <div class="mf-ctas">
+        <!-- ko foreach: links -->
+        <a class="mf-cta" data-bind="attr: { href: href, target: external ? '_blank' : null, rel: external ? 'noopener' : null }">
+            <small data-bind="text: eyebrow"></small>
+            <span data-bind="text: label"></span>
+        </a>
+        <!-- /ko -->
+    </div>
+    <!-- /ko -->
+    <!-- /ko -->
+</div>

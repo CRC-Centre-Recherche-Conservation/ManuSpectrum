@@ -329,6 +329,38 @@ def free_name(name, entries):
     return f"{stem}-{number}{extension}"
 
 
+def planned_roles(item, partner=None):
+    """The roles an item adds, without reading bytes: ``("raw", "csv")``, ``("csv",)``, ``("raw",)`` or ``()``.
+
+    *item* is ``(origin, name, outcome, display_source, paired_outcome)``;
+    *partner*, a tuple of the same shape for the paired item, replaces
+    ``paired_outcome`` when given. The branches are those of ``_plan`` and
+    ``_pair``: a pair is written from its unreadable raw item, whose partner
+    is the lab CSV, so the CSV item of a pair adds nothing by itself.
+    """
+    origin, name, outcome, _display, paired_outcome = item
+    if partner is not None:
+        paired_outcome = partner[2]
+    if outcome in UNCONVERTED and paired_outcome == "csv":
+        return ("raw", "csv") if origin == "upload" else ("csv",)
+    if outcome == "csv" and paired_outcome in UNCONVERTED:
+        return ()
+    if origin == "upload" and prepare._is_csv_name(name):
+        return ("csv",)
+    if outcome == "csv":
+        return ("raw", "csv") if origin == "upload" else ("csv",)
+    if outcome == "raw_only" and origin == "upload":
+        return ("raw",)
+    return ()
+
+
+def planned_display_source(item, partner=None):
+    """The display source stamped on the CSV an item writes (the lab CSV's, for a pair)."""
+    if partner is not None and item[2] in UNCONVERTED:
+        return partner[3]
+    return item[3]
+
+
 def _plan(run, item, lab_csv):
     """What an item adds: ``(raw bytes or None, csv spec or None)``.
 

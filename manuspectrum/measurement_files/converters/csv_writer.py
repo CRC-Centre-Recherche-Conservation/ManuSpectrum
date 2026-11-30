@@ -15,6 +15,24 @@ from django.conf import settings
 
 from .base import MIN_ROWS, Series
 
+CONTRACT_CODES = (
+    "bom",
+    "not_utf8",
+    "line_ending",
+    "no_header",
+    "header_invalid",
+    "comment_line",
+    "separator",
+    "too_few_columns",
+    "quoted",
+    "row_length",
+    "not_numeric",
+    "non_finite",
+    "x_not_ascending",
+    "too_few_rows",
+)
+"""Every code `check_csv` can return, in the order of its docstring."""
+
 _NUMBER = re.compile(r"^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$", re.ASCII)
 _HEADER_CELL = re.compile(r"^[^\W\d_][\w .()/%+\-]*$")
 _OPUS_EXTENSION = re.compile(r"\.\d+$")

@@ -9,6 +9,7 @@ import json
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from django.apps import apps
 from django.contrib.auth.models import Group, User
@@ -26,6 +27,10 @@ migration = importlib.import_module(
     "manuspectrum.migrations.0016_workflow_plugin_access"
 )
 
+measurement_migration = importlib.import_module(
+    "manuspectrum.migrations.0021_measurement_files_workflow"
+)
+
 json_importer_migration = importlib.import_module(
     "manuspectrum.migrations.0018_arches_json_importer_access"
 )
@@ -37,6 +42,7 @@ PLUGIN_GROUPS = {
     "init-workflow": {"Resource Editor"},
     "create-project-workflow": {"Resource Editor"},
     "import-biblissima-workflow": {"Resource Editor"},
+    "measurement-files-workflow": {"Resource Editor"},
     "bulk-data-manager": {"Resource Editor"},
     "image-service-manager": {
         "Guest",
@@ -273,3 +279,46 @@ class ArchesJsonImporterGrantTests(TestCase):
         ETLModule.objects.filter(slug="arches-json-importer").delete()
         with self.assertRaises(RuntimeError):
             self.run_migration()
+
+
+class MeasurementWorkflowGrantTests(TestCase):
+    def plugin(self):
+        return Plugin.objects.get(slug="measurement-files-workflow")
+
+    def run_migration(self):
+        measurement_migration.register(apps, SCHEMA_EDITOR)
+
+    def test_the_plugin_is_shown_to_resource_editor_only(self):
+        self.assertEqual(
+            granted_groups(self.plugin(), "view_plugin"), {"Resource Editor"}
+        )
+
+    def test_running_twice_adds_nothing(self):
+        before = all_grants()
+        self.run_migration()
+        self.run_migration()
+        self.assertEqual(all_grants(), before)
+
+    def test_it_registers_a_plugin_that_is_absent_then_grants_it(self):
+        Plugin.objects.filter(slug="measurement-files-workflow").delete()
+        self.run_migration()
+        self.assertEqual(
+            granted_groups(self.plugin(), "view_plugin"), {"Resource Editor"}
+        )
+
+    def test_it_grants_a_group_that_lost_its_row(self):
+        GroupObjectPermission.objects.filter(
+            permission__codename="view_plugin", object_pk=str(self.plugin().pk)
+        ).delete()
+        self.run_migration()
+        self.assertEqual(
+            granted_groups(self.plugin(), "view_plugin"), {"Resource Editor"}
+        )
+
+    def test_a_plugin_that_cannot_be_registered_is_an_error(self):
+        Plugin.objects.filter(slug="measurement-files-workflow").delete()
+        with mock.patch.object(
+            measurement_migration.workflow_plugins, "register_plugins"
+        ):
+            with self.assertRaises(RuntimeError):
+                self.run_migration()

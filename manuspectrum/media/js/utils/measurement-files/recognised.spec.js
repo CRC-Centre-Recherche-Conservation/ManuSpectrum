@@ -1,0 +1,183 @@
+import { describe, expect, it } from "vitest";
+
+import {
+    FAMILY_LABELS,
+    FORMAT_INFO,
+    countByFormat,
+    labRows,
+    recognisedRows,
+} from "./recognised";
+
+let seq = 0;
+const row = (extra) => ({
+    id: `i${(seq += 1)}`,
+    name: `f${seq}`,
+    origin: "upload",
+    format: null,
+    outcome: "csv",
+    cause: null,
+    decision: "pending",
+    paired_item_id: null,
+    ...extra,
+});
+
+describe("FORMAT_INFO", () => {
+    it("names the ten formats, two without a reader", () => {
+        expect(Object.keys(FORMAT_INFO).sort()).toEqual(
+            [
+                "opus",
+                "asd",
+                "galactic_spc",
+                "bruker_spx",
+                "mzxml",
+                "elio_mca",
+                "delimited",
+                "amptek_mca",
+                "renishaw_wdf",
+                "csv",
+            ].sort(),
+        );
+        const without = Object.entries(FORMAT_INFO)
+            .filter(([, v]) => !v.reader)
+            .map(([k]) => k);
+        expect(without.sort()).toEqual(["amptek_mca", "renishaw_wdf"]);
+        for (const { label, clue } of Object.values(FORMAT_INFO)) {
+            expect(label).toHaveLength(2);
+            expect(clue).toHaveLength(2);
+        }
+    });
+
+    it("has the ten families", () => {
+        expect(Object.keys(FAMILY_LABELS)).toEqual([
+            "fors",
+            "ftir",
+            "xrf",
+            "raman",
+            "mass_spec",
+            "xrd",
+            "uv_vis",
+            "libs",
+            "luminescence",
+            "colorimetry",
+        ]);
+    });
+});
+
+describe("recognisedRows", () => {
+    it("counts by format, sorted, and sets not-measure files aside", () => {
+        const rows = [
+            ...[1, 2, 3].map(() =>
+                row({ format: "opus", content_family: "ftir" }),
+            ),
+            ...[1, 2].map(() => row({ format: "asd", content_family: "fors" })),
+            row({ outcome: "not_measure" }),
+        ];
+        expect(recognisedRows(rows)).toEqual({
+            formats: [
+                { format: "opus", family: "ftir", count: 3 },
+                { format: "asd", family: "fors", count: 2 },
+            ],
+            notMeasure: 1,
+        });
+    });
+
+    it("breaks a tie by format and takes the most frequent family", () => {
+        const rows = [
+            row({ format: "mzxml", content_family: "xrf" }),
+            row({ format: "asd", content_family: "fors" }),
+            row({ format: "asd", content_family: "ftir" }),
+            row({ format: "asd", content_family: "ftir" }),
+            row({ format: "csv" }),
+            row({ format: "csv" }),
+            row({ format: "csv" }),
+        ];
+        const { formats } = recognisedRows(rows);
+        expect(formats.map((f) => f.format)).toEqual(["asd", "csv", "mzxml"]);
+        expect(formats[0].family).toBe("ftir");
+        expect(formats[1].family).toBeNull();
+    });
+});
+
+describe("labRows", () => {
+    it("gives the four kinds", () => {
+        const raw = row({ id: "raw", name: "x.wdf", format: "renishaw_wdf" });
+        const csv = row({
+            id: "csv",
+            name: "x.csv",
+            format: "csv",
+            paired_item_id: "raw",
+        });
+        raw.paired_item_id = "csv";
+        const rows = [
+            row({
+                name: "aside.csv",
+                format: "csv",
+                cause: "lab_csv_set_aside",
+            }),
+            row({
+                name: "bad.csv",
+                format: "csv",
+                cause: "csv_contract",
+                reason_label: "x is not ascending",
+            }),
+            row({
+                name: "own.csv",
+                format: "csv",
+                decision: "ready",
+            }),
+            raw,
+            csv,
+        ];
+        expect(labRows(rows)).toEqual([
+            { names: ["aside.csv"], kind: "aside", reason: "" },
+            {
+                names: ["bad.csv"],
+                kind: "refused",
+                reason: "x is not ascending",
+            },
+            { names: ["own.csv"], kind: "ok", reason: "" },
+            { names: ["x.wdf", "x.csv"], kind: "pair", reason: "" },
+        ]);
+    });
+
+    it("names the raw file first when the CSV comes first", () => {
+        const csv = row({
+            id: "c",
+            name: "x.csv",
+            format: "csv",
+            paired_item_id: "r",
+        });
+        const raw = row({
+            id: "r",
+            name: "x.wdf",
+            format: "renishaw_wdf",
+            paired_item_id: "c",
+        });
+        const out = labRows([csv, raw]);
+        expect(out).toHaveLength(1);
+        expect(out[0].names).toEqual(["x.wdf", "x.csv"]);
+    });
+
+    it("ignores a stored file and an undecided CSV", () => {
+        const rows = [
+            row({ origin: "stored", format: "csv", decision: "ready" }),
+            row({ format: "csv", decision: "pending" }),
+        ];
+        expect(labRows(rows)).toEqual([]);
+    });
+});
+
+describe("countByFormat", () => {
+    it("lists formats by count then name, skipping rows without one", () => {
+        const rows = [
+            row({ format: "asd" }),
+            row({ format: "opus" }),
+            row({ format: "opus" }),
+            row({ format: null }),
+        ];
+        expect(countByFormat(rows)).toEqual([
+            ["opus", 2],
+            ["asd", 1],
+        ]);
+    });
+});

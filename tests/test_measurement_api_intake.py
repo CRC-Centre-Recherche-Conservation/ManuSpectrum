@@ -9,7 +9,7 @@ import threading
 import uuid
 import zipfile
 import zlib
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import timedelta
 from unittest import mock
 
@@ -413,7 +413,8 @@ class DocumentRouteTests(IntakeCase):
         project = self.client.get(url, {"project": str(self.p1.pk)}).json()
         self.assertEqual(len(project["documents"]), 1)
         self.assertEqual(
-            self.client.get(url, {"q": "nothing like it"}).json(), {"documents": []}
+            self.client.get(url, {"q": "nothing like it"}).json(),
+            {"documents": [], "more": False},
         )
         self.assertEqual(
             len(self.client.get(url, {"q": "CATALOGUE"}).json()["documents"]), 1
@@ -1018,6 +1019,7 @@ class StoredTests(IntakeCase):
         body = self.client.get(self.url("stored", run)).json()
         found = {f["format"]: [x["name"] for x in f["files"]] for f in body["formats"]}
         self.assertEqual(found, {"mca": ["c.mca"]})
+        self.assertEqual([f["label"] for f in body["formats"]], [".MCA"])
 
     def test_selects_a_stored_raw_file(self):
         run = self.make_run()
@@ -1361,3 +1363,261 @@ class ConcurrentIntakeTests(TransactionTestCase):
             MeasurementItem.objects.filter(run=self.run).aggregate(s=Sum("size"))["s"],
             10,
         )
+
+
+class RunFilesListTests(IntakeCase):
+    def test_lists_the_uploads_of_the_run_by_name_in_any_state(self):
+        run = self.make_run()
+        self.upload(
+            run,
+            [SimpleUploadedFile("b.mca", b"bb"), SimpleUploadedFile("a.mca", b"aa")],
+        )
+        MeasurementItem.objects.filter(run=run, source_name="b.mca").update(
+            state="prepared"
+        )
+        file_id = StoredTests.file_id(self, self.a_raw, "c.mca")
+        self.client.post(
+            self.url("stored", run),
+            json.dumps({"file_ids": [file_id]}),
+            content_type="application/json",
+        )
+        body = self.client.get(self.url("files", run)).json()
+        self.assertEqual(
+            [(i["name"], i["state"]) for i in body["items"]],
+            [("a.mca", "queued"), ("b.mca", "prepared")],
+        )
+
+    def test_another_users_run_is_a_bodyless_404(self):
+        other = User.objects.create_user("other_list", password="pw")
+        run = self.make_run(user=other)
+        response = self.client.get(self.url("files", run))
+        self.assertEqual((response.status_code, response.content), (404, b""))
+
+
+class RunRemoveTests(IntakeCase):
+    def remove(self, run, body):
+        return self.client.post(
+            self.url("remove", run), json.dumps(body), content_type="application/json"
+        )
+
+    def test_removing_an_upload_by_item_id_drops_the_row_and_the_staged_bytes(self):
+        run = self.make_run()
+        self.upload(run, [SimpleUploadedFile("a.mca", b"aa")])
+        item = MeasurementItem.objects.get(run=run)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.remove(run, {"item_ids": [str(item.id)]})
+        self.assertEqual(response.json(), {"removed": 1})
+        self.assertFalse(MeasurementItem.objects.filter(run=run).exists())
+        with self.assertRaises(FileNotFoundError):
+            staging.read(run.id, item.staged_name)
+        again = self.upload(run, [SimpleUploadedFile("a.mca", b"aa")]).json()
+        self.assertEqual(len(again["accepted"]), 1, again)
+
+    def test_removing_a_stored_file_by_file_id_unselects_it(self):
+        run = self.make_run()
+        file_id = StoredTests.file_id(self, self.a_raw, "c.mca")
+        self.client.post(
+            self.url("stored", run),
+            json.dumps({"file_ids": [file_id]}),
+            content_type="application/json",
+        )
+        response = self.remove(run, {"file_ids": [file_id]})
+        self.assertEqual(response.json(), {"removed": 1})
+        listed = self.client.get(self.url("stored", run)).json()
+        self.assertEqual(
+            [f["selected"] for g in listed["formats"] for f in g["files"]], [False]
+        )
+
+    def test_unknown_ids_count_as_zero(self):
+        run = self.make_run()
+        response = self.remove(
+            run, {"item_ids": [str(uuid.uuid4())], "file_ids": [str(uuid.uuid4())]}
+        )
+        self.assertEqual(response.json(), {"removed": 0})
+
+    def test_a_run_past_collecting_is_a_409(self):
+        run = self.make_run(state="preparing")
+        response = self.remove(run, {"item_ids": [str(uuid.uuid4())]})
+        self.assertEqual(
+            (response.status_code, response.json()),
+            (409, {"error": "run_not_collecting"}),
+        )
+
+    def test_a_missing_list_or_a_malformed_uuid_is_a_400(self):
+        run = self.make_run()
+        for body in ({}, {"item_ids": ["x"]}, {"file_ids": "nope"}, {"item_ids": 3}):
+            with self.subTest(body=body):
+                response = self.remove(run, body)
+                self.assertEqual(
+                    (response.status_code, response.json()),
+                    (400, {"error": "bad_request"}),
+                )
+        bad = self.client.post(
+            self.url("remove", run), "[1]", content_type="application/json"
+        )
+        self.assertEqual(bad.status_code, 400)
+
+    def test_another_users_run_is_a_bodyless_404(self):
+        other = User.objects.create_user("other_rm", password="pw")
+        run = self.make_run(user=other)
+        response = self.remove(run, {"item_ids": [str(uuid.uuid4())]})
+        self.assertEqual((response.status_code, response.content), (404, b""))
+
+
+class RunLimitsTests(IntakeCase):
+    def test_the_limits_come_from_the_settings_and_the_widget(self):
+        run = self.make_run()
+        body = self.client.get(self.url("run", run), {"with": "limits"}).json()
+        self.assertEqual(
+            body["limits"],
+            {
+                "request_files": 50,
+                "request_bytes": 26214400,
+                "zip_bytes": 104857600,
+                "file_bytes": 10485760,
+                "run_files": 500,
+                "run_bytes": 524288000,
+            },
+        )
+        self.set_widget({"maxFilesize": 4})
+        body = self.client.get(self.url("run", run), {"with": "limits"}).json()
+        self.assertEqual(body["limits"]["file_bytes"], 4194304)
+
+    def test_settings_changes_are_reported(self):
+        run = self.make_run()
+        with override_settings(MEASUREMENT_MAX_RUN_FILES=7):
+            body = self.client.get(self.url("run", run), {"with": "limits"}).json()
+        self.assertEqual(body["limits"]["run_files"], 7)
+
+    def test_with_is_a_comma_list(self):
+        run = self.make_run()
+        both = self.client.get(self.url("run", run), {"with": "status,limits"}).json()
+        self.assertIn("limits", both)
+        self.assertIn("document_status", both)
+        plain = self.client.get(self.url("run", run)).json()
+        self.assertNotIn("limits", plain)
+        self.assertNotIn("document_status", plain)
+        only = self.client.get(self.url("run", run), {"with": "status"}).json()
+        self.assertNotIn("limits", only)
+
+    def test_the_undo_report_is_computed_once_per_call(self):
+        run = self.make_run(state="undone")
+        with mock.patch.object(
+            views.undo,
+            "report",
+            return_value={
+                "removed": 0,
+                "already_gone": 0,
+                "kept_modified": [],
+                "not_editable": [],
+                "failed": 0,
+            },
+        ) as report:
+            body = self.client.get(self.url("run", run)).json()
+        self.assertEqual(report.call_count, 1)
+        self.assertIn("report", body)
+
+
+class DocumentPayloadTests(IntakeCase):
+    def test_the_status_names_its_document(self):
+        url = reverse("api-measurement-document-status", args=[self.document.pk])
+        body = self.client.get(url).json()
+        self.assertEqual(
+            body["document"],
+            {"id": str(self.document.pk), "name": "Catalogue manuscript"},
+        )
+        self.assertIn("document_status", body)
+
+    def make_documents(self, names):
+        for name in names:
+            document = self.new_resource("document", name)
+            analysis = self.new_resource("analysis", f"An {name}")
+            self.tile(analysis, "component_observed", self.refs(document))
+
+    def test_the_picker_ignores_accents_and_case(self):
+        self.make_documents(["Évêque de Paris"])
+        url = reverse("api-measurement-documents")
+        found = self.client.get(url, {"q": "eveque"}).json()["documents"]
+        self.assertEqual([d["name"] for d in found], ["Évêque de Paris"])
+        found = self.client.get(url, {"q": "ÉVÊQUE"}).json()["documents"]
+        self.assertEqual(len(found), 1)
+
+    def test_the_picker_says_when_there_are_more(self):
+        self.make_documents(["Zdoc 1", "Zdoc 2", "Zdoc 3"])
+        url = reverse("api-measurement-documents")
+        with mock.patch.object(views.catalogue, "EDITABLE_DOCUMENTS_LIMIT", 2):
+            body = self.client.get(url, {"q": "zdoc"}).json()
+        self.assertEqual((len(body["documents"]), body["more"]), (2, True))
+        with mock.patch.object(views.catalogue, "EDITABLE_DOCUMENTS_LIMIT", 3):
+            body = self.client.get(url, {"q": "zdoc"}).json()
+        self.assertEqual((len(body["documents"]), body["more"]), (3, False))
+
+
+class ConcurrentRemoveTests(TransactionTestCase):
+    serialized_rollback = True
+
+    def setUp(self):
+        self.user = User.objects.create_user("editor-remove-race", password="x")
+        self.run = MeasurementRun.objects.create(
+            id=uuid.uuid4(), user=self.user, document_id=uuid.uuid4(), language="en"
+        )
+        self._media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self._media, True)
+        media = override_settings(MEDIA_ROOT=self._media)
+        media.enable()
+        self.addCleanup(media.disable)
+
+    def test_preparation_waits_for_a_removal_that_holds_the_run_lock(self):
+        items = [
+            intake.accept_upload(
+                self.run, f"m{n}.mca", "", io.BytesIO(f"b{n}".encode())
+            )
+            for n in range(3)
+        ]
+        paused, release = threading.Event(), threading.Event()
+        real_q = intake.Q
+
+        def pausing_q(*args, **kwargs):
+            paused.set()
+            release.wait(timeout=10)
+            return real_q(*args, **kwargs)
+
+        def remove():
+            try:
+                with mock.patch.object(intake, "Q", pausing_q):
+                    return intake.remove_items(self.run, item_ids=[items[0].id])
+            finally:
+                connection.close()
+
+        def prepare_now():
+            try:
+                with mock.patch.object(intake.current_app, "send_task"):
+                    return intake.start_preparation(self.run)
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            removal = pool.submit(remove)
+            self.assertTrue(paused.wait(timeout=10))
+            preparation = pool.submit(prepare_now)
+            done, _ = wait([preparation], timeout=1)
+            blocked = not done
+            release.set()
+            removed, started = removal.result(), preparation.result()
+        self.assertTrue(blocked, "start_preparation did not wait for the run lock")
+        self.assertEqual((removed, started), (1, "started"))
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "preparing")
+        rows = MeasurementItem.objects.filter(run=self.run)
+        self.assertEqual(rows.count(), 2)
+        for row in rows:
+            self.assertTrue(staging.read(self.run.id, row.staged_name))
+
+    def test_a_failing_byte_cleanup_does_not_undo_a_committed_removal(self):
+        item = intake.accept_upload(self.run, "m.mca", "", io.BytesIO(b"b"))
+        with mock.patch.object(
+            intake.staging, "remove_item", side_effect=PermissionError("denied")
+        ):
+            removed = intake.remove_items(self.run, item_ids=[item.id])
+        self.assertEqual(removed, 1)
+        self.assertFalse(MeasurementItem.objects.filter(pk=item.pk).exists())

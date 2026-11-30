@@ -62,6 +62,7 @@ LOCK_KEY = "workflow-cleanup-pass-lock"
 KIND_LABELS = {
     "create-project-workflow": _("Create a project"),
     "import-biblissima-workflow": _("Import from Biblissima"),
+    "measurement-files-workflow": _("Add measurement files"),
 }
 
 CLEANED, KEPT_RESOURCES, FAILED = metrics.WORKFLOW_CLEANUP_OUTCOMES

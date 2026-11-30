@@ -1,0 +1,186 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const tpl = vi.hoisted(async () => {
+    const fs = await import("fs");
+    return fs
+        .readFileSync(
+            "manuspectrum/templates/views/components/workflows/measurement-files-workflow/mf-summary-step.htm",
+            "utf8",
+        )
+        .replace("{% load i18n %}", "")
+        .replace(
+            /\{%\s*trans\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*%\}/g,
+            (m, a, b) => a || b,
+        );
+});
+vi.mock("arches", () => ({
+    default: {
+        activeLanguage: "en",
+        translations: {},
+        urls: {
+            transaction_reverse: (id) => "/tx/" + id,
+            resource_report: "/en/report/",
+            analysis_explorer: "/en/discover",
+            plugin: (name) => "/en/plugins/" + name,
+        },
+    },
+}));
+vi.mock(
+    "templates/views/components/workflows/measurement-files-workflow/mf-summary-step.htm",
+    async () => ({ default: await tpl }),
+);
+
+import ko from "knockout";
+import "views/components/workflows/measurement-files-workflow/mf-summary-step";
+
+const RUN = {
+    state: "written",
+    counts: { total: 4, failed: 1, kept: 0 },
+    summary: {
+        written: { raw_files: 2, csv_files: 3, tiles: 5, analyses: 2 },
+        review: { ready: 3, to_decide: 0, no_analysis: 1, aside: 1 },
+    },
+};
+const ROWS = [
+    { id: "1", name: "w.asd", cause: "", decision: "ready", state: "written" },
+    {
+        id: "2",
+        name: "lost.asd",
+        relative_dir: "f1",
+        cause: "no_analysis",
+        decision: "pending",
+        state: "prepared",
+    },
+    {
+        id: "3",
+        name: "side.asd",
+        cause: "near_name",
+        cause_label: "Near name",
+        decision: "aside",
+        state: "prepared",
+    },
+    {
+        id: "4",
+        name: "bad.asd",
+        cause: "",
+        decision: "ready",
+        state: "failed",
+        error_label: "Unreadable",
+    },
+];
+let run;
+
+const answer = (url) => {
+    if (/\/items\?/.test(url)) return { items: ROWS, pages: 1 };
+    if (/\/analyses/.test(url))
+        return {
+            analyses: [],
+            hidden: 0,
+            totals: { analyses: 9, complete_before: 2, complete_after: 5 },
+        };
+    if (/\/runs\/r1$/.test(url)) return run;
+    throw new Error("unexpected " + url);
+};
+const settle = async () => {
+    for (let i = 0; i < 30; i += 1) await new Promise((r) => setTimeout(r, 0));
+};
+const mount = async () => {
+    window.fetch = vi.fn(async (url) => ({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(answer(url)),
+    }));
+    const form = { workflowId: "r1", complete: ko.observable(false) };
+    const goToStep = vi.fn();
+    const el = document.createElement("div");
+    el.innerHTML =
+        '<mf-summary-step params="form: form, goToStep: goToStep, documentStep: documentStep"></mf-summary-step>';
+    document.body.appendChild(el);
+    ko.applyBindings(
+        {
+            form,
+            goToStep,
+            documentStep: { document_id: "d1", document_name: "Codex 1" },
+        },
+        el,
+    );
+    await settle();
+    return { el, form, goToStep };
+};
+
+describe("summary step", () => {
+    let el;
+    beforeEach(() => {
+        document.body.innerHTML = "";
+        run = JSON.parse(JSON.stringify(RUN));
+    });
+    afterEach(() => {
+        if (el) ko.removeNode(el);
+    });
+
+    it("shows the hero, the numbers, the lists and the links", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        const text = el.textContent;
+        expect(mounted.form.complete()).toBe(true);
+        expect(text).toContain("Batch finished: Codex 1");
+        expect(text).toContain("With warnings");
+        expect(text).toContain("removes only the 5 tiles");
+        expect(text).toContain(
+            "The document now has 5 complete analyses out of 9 (instead of 2).",
+        );
+        expect(text).toContain("f1/lost.asd");
+        expect(text).toContain("Near name");
+        expect(text).toContain("Unreadable");
+        const hrefs = [...el.querySelectorAll(".mf-cta")].map((a) =>
+            a.getAttribute("href"),
+        );
+        expect(hrefs).toEqual([
+            "/en/report/d1",
+            "/en/discover?doc=d1",
+            "/en/plugins/measurement-files-workflow",
+        ]);
+    });
+
+    it("says it is done when nothing was left out", async () => {
+        run.counts = { total: 1, failed: 0, kept: 0 };
+        run.summary.review = {
+            ready: 1,
+            to_decide: 0,
+            no_analysis: 0,
+            aside: 0,
+        };
+        const mounted = await mount();
+        el = mounted.el;
+        expect(el.querySelector(".bbma-summary-pill").textContent).toContain(
+            "Done",
+        );
+    });
+
+    it("copies the files without analysis, selecting them when the clipboard is absent", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        const button = [...el.querySelectorAll(".mf-sum-copy button")][0];
+        button.click();
+        await settle();
+        expect(el.querySelector(".mf-sum-copy").textContent).toContain(
+            "The list is selected",
+        );
+        expect(window.getSelection().toString()).toContain("f1/lost.asd");
+    });
+
+    it("points back to the run while it is still writing, and shows a deleted batch", async () => {
+        run.state = "writing";
+        const mounted = await mount();
+        el = mounted.el;
+        expect(el.textContent).toContain("still being written");
+        expect(el.querySelector(".mf-ctas")).toBeNull();
+        [...el.querySelectorAll(".mf-note button")][0].click();
+        expect(mounted.goToStep).toHaveBeenCalledWith("mf-run");
+        ko.removeNode(el);
+        run.state = "undone";
+        const again = await mount();
+        el = again.el;
+        expect(el.textContent).toContain("This batch has been deleted.");
+    });
+});

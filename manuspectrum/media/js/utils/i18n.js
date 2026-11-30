@@ -16,11 +16,12 @@ export const tv = (key, fallback, vars) =>
     );
 
 // True when the page language uses its singular form for `n`: `one` in the
-// CLDR plural rules, which French also gives to 0 ("0 notice publiée").
-export const isSingular = (n) => {
+// CLDR plural rules, which French also gives to 0 ("0 notice publiée"). `lang`
+// defaults to the page language.
+export const isSingular = (n, lang = document.documentElement.lang) => {
     let rules;
     try {
-        rules = new Intl.PluralRules(document.documentElement.lang || "en");
+        rules = new Intl.PluralRules(lang || "en");
     } catch {
         rules = new Intl.PluralRules("en");
     }

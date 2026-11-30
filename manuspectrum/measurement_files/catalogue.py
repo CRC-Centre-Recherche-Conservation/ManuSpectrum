@@ -9,6 +9,7 @@ nodegroups and resources the permission framework lets them read.
 
 import hashlib
 import os
+import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -72,6 +73,12 @@ def stored_sha256(file_id):
     return digest.hexdigest()
 
 
+def fold(text):
+    """Case- and accent-insensitive form used by the search boxes."""
+    text = unicodedata.normalize("NFKD", str(text or "")).casefold()
+    return "".join(c for c in text if not unicodedata.combining(c))
+
+
 def _plain(language_map):
     """One display string of a language map: English, then no language, then the first."""
     for key in _PREFERRED:
@@ -132,6 +139,19 @@ def _readable_document(document_id, user):
     if row is None or not user_can_read_resource(user, resource=row):
         raise PermissionDenied
     return row
+
+
+def document_name(document_id, user):
+    """Display name of a Document the *user* reads.
+
+    Raises ``PermissionDenied`` when the Document is missing or unreadable.
+    """
+    document = _readable_document(document_id, user)
+    return _plain(
+        names_of([str(document.pk)], readable_nodegroup_ids(user)).get(
+            str(document.pk), {}
+        )
+    )
 
 
 def _technique(value):
@@ -291,12 +311,37 @@ def document_analyses(document_id, user, project_id=None):
     return sorted(cards, key=lambda card: (card.name.casefold(), card.id))
 
 
+def analysis_state(files, incoming=()):
+    """``complete``, ``raw_without_csv``, ``without_file`` or ``csv_only``: what an Analysis holds once *incoming* is added.
+
+    *files* are its ``StoredFile``s; *incoming* is
+    ``[{"roles": tuple, "source_file_id": str | None}]``, one entry per file
+    the batch adds. A raw file counts as paired when it has a CSV twin, when
+    the incoming item adds both roles, or when an incoming CSV names it
+    through ``source_file_id`` (a stored item's CSV twins its source raw).
+    An Analysis holding no raw file is ``csv_only`` when it holds any file.
+    """
+    covered = {
+        str(entry["source_file_id"])
+        for entry in incoming
+        if "csv" in entry["roles"] and entry.get("source_file_id")
+    }
+    raws = [f.has_csv_twin or f.file_id in covered for f in files if f.is_raw]
+    raws += ["csv" in entry["roles"] for entry in incoming if "raw" in entry["roles"]]
+    added = any(entry["roles"] for entry in incoming)
+    if not files and not added:
+        return "without_file"
+    if not raws:
+        return "csv_only"
+    return "complete" if all(raws) else "raw_without_csv"
+
+
 def document_status(document_id, user, project_id=None):
     """Counts of the Analyses of a Document, for the status card of step 1.
 
     ``complete`` has a raw file with its CSV, ``raw_without_csv`` a raw file
     and no CSV twin, ``without_file`` no file at all; ``csv_only`` has files
-    but no raw one. ``by_technique`` groups by technique id. ``other_projects``
+    but no raw one. ``by_technique`` groups by technique id and repeats the four counts per group. ``other_projects``
     lists the Projects studying the Document apart from *project_id*, with
     how many of its Analyses each holds, when the Document is studied by
     several.
@@ -305,15 +350,8 @@ def document_status(document_id, user, project_id=None):
     counts = {"complete": 0, "raw_without_csv": 0, "without_file": 0, "csv_only": 0}
     techniques = {}
     for card in cards:
-        raws = [f for f in card.files if f.is_raw]
-        if not card.files:
-            counts["without_file"] += 1
-        elif not raws:
-            counts["csv_only"] += 1
-        elif all(f.has_csv_twin for f in raws):
-            counts["complete"] += 1
-        else:
-            counts["raw_without_csv"] += 1
+        state = analysis_state(card.files)
+        counts[state] += 1
         key = card.technique_ids
         entry = techniques.setdefault(
             key,
@@ -321,9 +359,14 @@ def document_status(document_id, user, project_id=None):
                 "technique_ids": list(key),
                 "label": card.technique_label,
                 "analyses": 0,
+                "complete": 0,
+                "raw_without_csv": 0,
+                "without_file": 0,
+                "csv_only": 0,
             },
         )
         entry["analyses"] += 1
+        entry[state] += 1
     return {
         "analyses": len(cards),
         **counts,
@@ -376,14 +419,15 @@ def _other_projects(document_id, user, project_id):
     ]
 
 
-def editable_documents(user, project_id=None, query=""):
+def editable_documents(user, project_id=None, query="", limit=None):
     """``[{id, name}]`` of the Documents *user* reads that hold an Analysis they may edit.
 
     With *project_id*, the Documents that Project studies and its own
-    Analyses only. *query* keeps names containing it (case and accents
-    ignored only by ``casefold``). At most ``EDITABLE_DOCUMENTS_LIMIT``,
-    ordered by name.
+    Analyses only. *query* keeps names containing it, case and accents
+    ignored (``fold``). At most *limit* rows (``EDITABLE_DOCUMENTS_LIMIT``
+    when None, read at call time), ordered by name.
     """
+    limit = EDITABLE_DOCUMENTS_LIMIT if limit is None else limit
     readable = readable_nodegroup_ids(user)
     observed = defaultdict(set)
     for analysis, target in _links("component_observed", None, readable):
@@ -426,18 +470,18 @@ def editable_documents(user, project_id=None, query=""):
         ).select_related("resource_instance_lifecycle_state")
     }
     names = names_of(analyses_of, readable)
-    needle = (query or "").casefold().strip()
+    needle = fold(query).strip()
     ordered = sorted(
         (
             (_plain(names.get(d, {})), d)
             for d in analyses_of
-            if needle in _plain(names.get(d, {})).casefold()
+            if needle in fold(_plain(names.get(d, {})))
         ),
         key=lambda pair_: (pair_[0].casefold(), pair_[1]),
     )
     result = []
     for name, document in ordered:
-        if len(result) >= EDITABLE_DOCUMENTS_LIMIT:
+        if len(result) >= limit:
             break
         if not user_can_read_resource(user, resource=rows[document]):
             continue

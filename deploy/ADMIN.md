@@ -109,7 +109,7 @@ IIIF manifest widget, which then shows « An error occurred while creating the m
 Arches opens a tool page only for a holder of `view_plugin` on that tool, and lists a bulk data
 manager module only for a holder of `view_etlmodule` on that module; a superuser holds both
 everywhere. Behind the pages, Arches lets only `Resource Editor` write records, keep a
-workflow's progress and run the bulk data manager. The grants (migration `0016`, and `0018` for
+workflow's progress and run the bulk data manager. The grants (migration `0016`, `0021` for the measurement files workflow, and `0018` for
 the Arches JSON importer) are the reference:
 
 | Tool | Groups |
@@ -117,6 +117,7 @@ the Arches JSON importer) are the reference:
 | Workflows launcher (`init-workflow`) | `Resource Editor` |
 | New Project (`create-project-workflow`) | `Resource Editor` |
 | Import Biblissima (`import-biblissima-workflow`) and its API (`api/biblissima/*`) | `Resource Editor` |
+| Measurement files (`measurement-files-workflow`) and its API (`api/measurement-files/*`) | `Resource Editor` |
 | Bulk Data Manager (`bulk-data-manager`) | `Resource Editor` |
 | Image Service Manager (`image-service-manager`) | open: everyone; create, edit, delete: `Resource Editor`, `Resource Reviewer` |
 | Controlled List Manager (`controlled-list-manager`) | `RDM Administrator` (set by Arches) |
@@ -495,6 +496,14 @@ sending the files again.
   while the batch prepares or writes (stop it first); an undo that failed on some Analyses leaves the
   run `undoing`, and posting the same URL again retries those Analyses.
 - Alerts: `MeasurementPurgeStale`, and `CeleryTaskFailures` for the task.
+
+### Measurement files workflow
+
+The screens are the workflow « Measurement files » (slug `measurement-files-workflow`, group
+« Measurement data » of the workflows page). Resource Editors can open it (`view_plugin`, migration
+0016 pattern); a run is seen only by its creator. « Delete » on a batch removes only the tiles the batch
+added and that are unchanged; a tile edited since is kept and reported, and nothing is removed while the
+batch is writing. The uploaded bytes stay in the staging area for 30 days (daily purge above).
 
 ## Annotation zone frames
 

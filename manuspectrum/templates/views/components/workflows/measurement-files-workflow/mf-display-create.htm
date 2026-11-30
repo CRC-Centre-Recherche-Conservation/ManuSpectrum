@@ -1,0 +1,16 @@
+{% load i18n %}
+
+<div class="mf-side-back" data-bind="click: backdrop, mfDialog: close">
+    <div class="mf-side-panel" role="dialog" aria-modal="true" tabindex="-1" data-bind="attr: { 'aria-labelledby': titleId }">
+        <header class="mf-side-head">
+            <div class="mf-side-title">
+                <h3 data-bind="attr: { id: titleId }">{% trans "Create a display" %}</h3>
+                <small data-bind="text: subtitle"></small>
+            </div>
+            <button type="button" class="mf-modal-close" aria-label="{% trans 'Close' %}" data-bind="click: close"><i class="fa fa-times" aria-hidden="true"></i></button>
+        </header>
+        <div class="mf-side-body">
+            <!-- ko component: { name: 'importer-configuration', params: importerParams } --><!-- /ko -->
+        </div>
+    </div>
+</div>

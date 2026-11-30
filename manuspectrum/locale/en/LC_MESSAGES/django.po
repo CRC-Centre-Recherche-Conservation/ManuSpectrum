@@ -8086,3 +8086,135 @@ msgstr "The converted CSV is too large to be stored."
 #, python-format
 msgid "Measurement files - added: %(files)d, analyses: %(analyses)d, failed: %(failed)d."
 msgstr "Measurement files - added: %(files)d, analyses: %(analyses)d, failed: %(failed)d."
+
+#: constants/measurement_files.py
+msgid "The CSV starts with a byte order mark."
+msgstr "The CSV starts with a byte order mark."
+
+#: constants/measurement_files.py
+msgid "The CSV is not encoded in UTF-8."
+msgstr "The CSV is not encoded in UTF-8."
+
+#: constants/measurement_files.py
+msgid "The CSV uses Windows line endings."
+msgstr "The CSV uses Windows line endings."
+
+#: constants/measurement_files.py
+msgid "The CSV has no header row."
+msgstr "The CSV has no header row."
+
+#: constants/measurement_files.py
+msgid "The header cells are not plain column names."
+msgstr "The header cells are not plain column names."
+
+#: constants/measurement_files.py
+msgid "The CSV holds a comment line."
+msgstr "The CSV holds a comment line."
+
+#: constants/measurement_files.py
+msgid "The CSV does not separate its columns with commas."
+msgstr "The CSV does not separate its columns with commas."
+
+#: constants/measurement_files.py
+msgid "The CSV has fewer than two columns."
+msgstr "The CSV has fewer than two columns."
+
+#: constants/measurement_files.py
+msgid "The CSV holds quoted values."
+msgstr "The CSV holds quoted values."
+
+#: constants/measurement_files.py
+msgid "The CSV rows do not all have the same length."
+msgstr "The CSV rows do not all have the same length."
+
+#: constants/measurement_files.py
+msgid "The CSV holds a value that is not a number."
+msgstr "The CSV holds a value that is not a number."
+
+#: constants/measurement_files.py
+msgid "The CSV holds a value that is not finite."
+msgstr "The CSV holds a value that is not finite."
+
+#: constants/measurement_files.py
+msgid "The first column does not strictly increase."
+msgstr "The first column does not strictly increase."
+
+#: constants/measurement_files.py
+msgid "The CSV has too few rows."
+msgstr "The CSV has too few rows."
+
+#: constants/measurement_files.py
+msgid "No reader is available for this file."
+msgstr "No reader is available for this file."
+
+#: constants/measurement_files.py
+msgid "No series could be read from this file."
+msgstr "No series could be read from this file."
+
+#: constants/measurement_files.py
+msgid "Only the raw file is kept."
+msgstr "Only the raw file is kept."
+
+#: constants/measurement_files.py
+msgid "The analysis no longer exists."
+msgstr "The analysis no longer exists."
+
+#: constants/measurement_files.py
+msgid "You can no longer edit this analysis."
+msgstr "You can no longer edit this analysis."
+
+#: constants/measurement_files.py
+msgid "No analysis was chosen for this file."
+msgstr "No analysis was chosen for this file."
+
+#: constants/measurement_files.py
+msgid "There was nothing to write for this file."
+msgstr "There was nothing to write for this file."
+
+#: constants/measurement_files.py
+msgid "The matching CSV or raw file is missing."
+msgstr "The matching CSV or raw file is missing."
+
+#: constants/measurement_files.py
+msgid "The CSV is too large to be stored."
+msgstr "The CSV is too large to be stored."
+
+#: constants/measurement_files.py
+msgid "The prepared file is no longer available."
+msgstr "The prepared file is no longer available."
+
+#: constants/measurement_files.py
+msgid "This type of file is not allowed."
+msgstr "This type of file is not allowed."
+
+#: constants/measurement_files.py
+msgid "The analysis no longer belongs to this document."
+msgstr "The analysis no longer belongs to this document."
+
+#: constants/measurement_files.py
+msgid "The file could not be written."
+msgstr "The file could not be written."
+
+#: constants/measurement_files.py
+msgid "Writing this file took too long."
+msgstr "Writing this file took too long."
+
+#: constants/measurement_files.py
+msgid "The file could not be prepared."
+msgstr "The file could not be prepared."
+
+#: constants/measurement_files.py
+msgid "Preparing this file took too long."
+msgstr "Preparing this file took too long."
+
+#: constants/measurement_files.py
+msgid "The stored file could not be read."
+msgstr "The stored file could not be read."
+
+#: constants/measurement_files.py
+msgid "The stored file is too large to be read."
+msgstr "The stored file is too large to be read."
+
+#: constants/measurement_files.py
+msgid "This file could not be removed."
+msgstr "This file could not be removed."
