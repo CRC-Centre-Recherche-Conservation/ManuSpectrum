@@ -9157,10 +9157,6 @@ msgid "{n} raw files without a CSV"
 msgstr "{n} fichiers bruts sans CSV"
 
 #: templates/javascript.htm
-msgid "{n} / {total} selected"
-msgstr "{n} / {total} cochés"
-
-#: templates/javascript.htm
 msgid "{n} file you cannot edit is left out."
 msgstr "{n} fichier que vous ne pouvez pas modifier est laissé de côté."
 
@@ -9237,8 +9233,8 @@ msgid "Reading started — see « Review »"
 msgstr "Lecture lancée — voir « Vérifier »"
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
-msgid "« Save and Continue » reads the files on the server and opens « Review »."
-msgstr "« Sauvegarder et continuer » lit les fichiers sur le serveur et ouvre « Vérifier »."
+msgid "Saving this step, at the bottom of the page, reads the files on the server and opens « Review »."
+msgstr "La sauvegarde de cette étape, en bas de la page, lit les fichiers sur le serveur et ouvre « Vérifier »."
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
 msgid "Choose a folder"

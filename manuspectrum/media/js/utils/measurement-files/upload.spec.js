@@ -8,6 +8,8 @@ import {
     sendChunks,
 } from "./upload";
 
+const TOO_LARGE = "The file is too large.";
+
 const LIMITS = {
     request_files: 50,
     request_bytes: 26214400,
@@ -152,14 +154,16 @@ describe("planChunks", () => {
         );
         expect(plan.chunks).toEqual([]);
         expect(plan.refused).toEqual([
-            { name: "y.zip", reason: "too_large" },
-            { name: "z.zip", reason: "too_large" },
+            { name: "y.zip", reason: "too_large", label: TOO_LARGE },
+            { name: "z.zip", reason: "too_large", label: TOO_LARGE },
         ]);
     });
 
     it("refuses a file over file_bytes", () => {
         const plan = planChunks([entry("big.0", 11000000)], LIMITS);
-        expect(plan.refused).toEqual([{ name: "big.0", reason: "too_large" }]);
+        expect(plan.refused).toEqual([
+            { name: "big.0", reason: "too_large", label: TOO_LARGE },
+        ]);
     });
 
     it("refuses a non-ZIP over request_bytes even under file_bytes", () => {

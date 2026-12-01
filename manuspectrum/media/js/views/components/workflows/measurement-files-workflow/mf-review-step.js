@@ -121,6 +121,7 @@ import mfStepTemplate from "templates/views/components/workflows/measurement-fil
 const SEARCH_DELAY = 300;
 const TOAST_MS = 7000;
 const CAUSE_LIMIT = 5;
+const WAITING_PHASES = ["collecting", "preparing"];
 const TABLE_PHASES = ["review", "writing", "written", "undoing", "undone"];
 let causesSeq = 0;
 
@@ -691,12 +692,13 @@ const viewModel = function (params) {
         }
     };
 
-    const openPicker = (targets, onPick) => {
+    const openPicker = (targets, onPick, opener) => {
         self.picker({
             api,
             runId,
             targets,
             onPick,
+            opener,
             onClose: () => self.picker(null),
         });
     };
@@ -827,7 +829,7 @@ const viewModel = function (params) {
             if (!rows) return;
             const targets = rows.filter((row) => row.cause === view.cause);
             if (button.kind === "analysis") {
-                openPicker(targets, assignTo(targets));
+                openPicker(targets, assignTo(targets), event.currentTarget);
             } else {
                 self.chooseDisplay(targets, event);
             }
@@ -1008,11 +1010,11 @@ const viewModel = function (params) {
         onUpdate: (run) => {
             pollError(null);
             applyRun(run);
-            if (!self.reading()) reload();
+            if (self.shown()) reload();
         },
         onGone: fail,
         onError: (error) => pollError(errorText(error)),
-        isDone: (run) => phaseOf(run) !== "preparing",
+        isDone: (run) => !WAITING_PHASES.includes(phaseOf(run)),
     });
 
     this.dispose = () => {
@@ -1036,7 +1038,8 @@ const viewModel = function (params) {
                     t("mfDisplaysFailed", "The displays could not be loaded."),
                 ),
             );
-            if (self.phase() === "preparing") {
+            if (WAITING_PHASES.includes(self.phase())) {
+                if (form && self.phase() === "collecting") self.complete(false);
                 poller.start();
             } else if (self.shown()) {
                 await loadAll();

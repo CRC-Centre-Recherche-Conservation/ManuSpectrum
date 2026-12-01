@@ -731,7 +731,8 @@ def _finish(run):
 def write_run(run, *, chunk=None):
     """Write one chunk of *run* synchronously; returns whether items remain.
 
-    ``False`` when the run is not ``writing``, when a stop was requested (the
+    ``intake.WAIT`` (truthy) when items remain but the chunk claimed none (the
+    rest are fresh claims); ``False`` when the run is not ``writing``, when a stop was requested (the
     run goes back to ``review``, written items kept) or once nothing is left
     (the run is ``written`` and its owner gets a bell notice, once). The stop is
     read between Analyses; the items of the Analyses not reached go back to
@@ -749,12 +750,24 @@ def write_run(run, *, chunk=None):
         intake.beat(run.pk)
 
 
+_FINISH = object()
+
+
 def _write_chunk(run, chunk):
+    """Write the chunk, index its Analyses, then end the phase when nothing is left.
+
+    The index pass comes before ``_finish`` so the run is never ``written``
+    (nor its owner notified) ahead of the index.
+    """
     touched = set()
     try:
-        return _write_items(run, chunk, touched)
+        more = _write_items(run, chunk, touched)
     finally:
         index_touched(sorted(touched))
+    if more is _FINISH:
+        _finish(run)
+        return False
+    return more
 
 
 def _write_items(run, chunk, touched):
@@ -784,9 +797,8 @@ def _write_items(run, chunk, touched):
             _fail([m.pk for m in members], "write_failed")
             _count(_failed_results(members, "write_failed"))
     if _remaining(run):
-        return True
-    _finish(run)
-    return False
+        return True if items else intake.WAIT
+    return _FINISH
 
 
 def _pause(run):

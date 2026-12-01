@@ -1034,6 +1034,71 @@ class UploadPacketTests(IntakeCase):
         self.assertEqual(os.listdir(staging.run_dir(run.id)), [])
 
 
+class RefusedBytesCleanupTests(IntakeCase):
+    def failing_once(self):
+        real = intake.staging.remove_item
+        calls = []
+
+        def remove(run_id, item_id):
+            calls.append(item_id)
+            if len(calls) == 1:
+                raise OSError("busy")
+            return real(run_id, item_id)
+
+        return mock.patch.object(intake.staging, "remove_item", side_effect=remove)
+
+    def test_a_failed_removal_of_refused_bytes_keeps_the_kept_items_bytes(self):
+        run = self.make_run()
+        self.upload(run, [SimpleUploadedFile("a.mca", b"same")])
+        with self.failing_once():
+            response = self.upload(
+                run,
+                [
+                    SimpleUploadedFile("again.mca", b"same"),
+                    SimpleUploadedFile("b.mca", b"new"),
+                ],
+            )
+        self.assertEqual(response.status_code, 200, response.content)
+        kept = MeasurementItem.objects.get(run=run, source_name="b.mca")
+        self.assertEqual(staging.read(run.id, kept.staged_name), b"new")
+
+    def test_a_failed_removal_in_a_zip_batch_keeps_the_inserted_items_bytes(self):
+        run = self.make_run()
+        self.upload(run, [SimpleUploadedFile("a.mca", b"same")])
+        archive = zip_bytes([("dupe.mca", b"same"), ("ok.mca", b"ok")])
+        with self.failing_once():
+            results = intake.expand_zip(run, io.BytesIO(archive))
+        kept = MeasurementItem.objects.get(run=run, source_name="ok.mca")
+        self.assertEqual(staging.read(run.id, kept.staged_name), b"ok")
+        self.assertEqual(len(results), 2)
+
+    def test_a_zip_failing_after_a_flush_keeps_inserted_batches_and_drops_the_pending_one(
+        self,
+    ):
+        run = self.make_run()
+        archive = zip_bytes([(f"m{n}.mca", f"data {n}".encode()) for n in range(4)])
+        real = intake.staging.store
+        calls = []
+
+        def flaky(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 4:
+                raise OSError("disk")
+            return real(*args, **kwargs)
+
+        with override_settings(MEASUREMENT_MAX_REQUEST_FILES=2):
+            with mock.patch.object(intake.staging, "store", side_effect=flaky):
+                with self.assertRaises(OSError):
+                    intake.expand_zip(run, io.BytesIO(archive))
+        names = sorted(
+            MeasurementItem.objects.filter(run=run).values_list(
+                "source_name", flat=True
+            )
+        )
+        self.assertEqual(names, ["m0.mca", "m1.mca"])
+        self.assertEqual(len(os.listdir(staging.run_dir(run.id))), 2)
+
+
 class StagingFailureTests(IntakeCase):
     def test_a_file_that_cannot_be_staged_leaves_no_item_and_the_error_surfaces(self):
         run = self.make_run()

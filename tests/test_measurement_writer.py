@@ -986,6 +986,28 @@ class RunTests(WriterCase):
         measurement_write_task("not-a-uuid")
         measurement_write_task(str(uuid.uuid4()))
 
+    def test_a_chunk_that_claims_nothing_while_claimed_items_remain_waits(self):
+        item = self.make_item(self.target)
+        self.assertEqual(len(prepare.claim(self.run, ("prepared",), 10)), 1)
+        with mock.patch.object(intake, "send") as send:
+            measurement_write_task(str(self.run.id))
+        send.assert_called_once_with(intake.WRITE_TASK, self.run.id, countdown=5)
+        self.assertEqual(MeasurementItem.objects.get(pk=item.pk).state, "claimed")
+
+    def test_the_run_is_finished_only_after_the_chunk_is_indexed(self):
+        self.make_item(self.target)
+        order = []
+        with (
+            mock.patch.object(
+                writer, "index_touched", side_effect=lambda ids: order.append("index")
+            ),
+            mock.patch.object(
+                writer, "_finish", side_effect=lambda run: order.append("finish")
+            ),
+        ):
+            writer.write_run(self.run)
+        self.assertEqual(order, ["index", "finish"])
+
     def test_a_soft_time_limit_sends_the_write_chain_again_and_raises(self):
         self.make_item(self.target)
         with mock.patch.object(intake, "send") as send:

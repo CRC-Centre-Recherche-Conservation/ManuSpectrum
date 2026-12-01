@@ -780,6 +780,22 @@ describe("review step smoke", () => {
         expect(document.activeElement).toBe(trigger);
     });
 
+    it("the picker of a cause gives the focus back to the button that opened it", async () => {
+        const { el } = await mount();
+        const button = causeButton(el, "Choose an analysis");
+        button.focus();
+        const elsewhere = document.createElement("input");
+        document.body.appendChild(elsewhere);
+        button.click();
+        elsewhere.focus();
+        await settle();
+        const dialog = el.querySelector("dialog.mf-modal");
+        expect(dialog).not.toBeNull();
+        dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+        await settle();
+        expect(document.activeElement).toBe(button);
+    });
+
     it("the picker and the dictionary open as modal dialogs named by their title", async () => {
         const { el } = await mount();
         const showModal = window.HTMLDialogElement.prototype.showModal;
@@ -1348,6 +1364,20 @@ describe("review step shows the read and what was recognised", () => {
         expect(el.textContent).not.toContain("is not ready");
         expect(el.querySelector(".mf-recognised")).toBeNull();
     });
+
+    it("a run still collecting right after the footer save is polled until it is read", async () => {
+        runAnswer = { state: "collecting", counts: {}, summary: {} };
+        const { el } = await mount();
+        const note = () => el.querySelectorAll(".mf-note")[2];
+        expect(note().style.display).not.toBe("none");
+        expect(note().textContent.trim()).not.toBe("");
+        expect(el.querySelector(".mf-recognised")).toBeNull();
+        runAnswer = null;
+        await new Promise((r) => setTimeout(r, 2200));
+        await settle();
+        expect(note().style.display).toBe("none");
+        expect(el.querySelector(".mf-recognised")).not.toBeNull();
+    }, 10000);
 
     it("the recognised section opens on a first visit and is folded once a decision exists", async () => {
         const first = await mount();

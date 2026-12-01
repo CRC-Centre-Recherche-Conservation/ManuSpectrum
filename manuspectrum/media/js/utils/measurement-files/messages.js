@@ -68,6 +68,9 @@ export const errorText = (errorOrRow) => {
 export const notInReviewText = () =>
     t("mfReasonRunNotInReview", "The batch is not at the Review step.");
 
+export const tooLargeText = () =>
+    t("mfReasonTooLarge", "The file is too large.");
+
 export const notEditableText = () =>
     t("mfReasonNotEditable", "You cannot edit this analysis.");
 

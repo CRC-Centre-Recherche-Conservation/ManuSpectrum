@@ -1175,7 +1175,7 @@ class RunDecisionsView(RunBase):
                 all_pending=data.get("all_pending") is True,
             )
         except decisions.ActionError as refused:
-            return _error(refused.reason, refused.status)
+            return _error(refused.reason, refused.status, run.language)
         return _json(_decision_answer(run, result["changed"], result["skipped"]))
 
 
@@ -1187,7 +1187,7 @@ class RunUndoView(RunBase):
         try:
             action = decisions.undo_last(run.pk)
         except decisions.ActionError as refused:
-            return _error(refused.reason, refused.status)
+            return _error(refused.reason, refused.status, run.language)
         return _json({**_decision_answer(run, 0, []), "undone": action})
 
 

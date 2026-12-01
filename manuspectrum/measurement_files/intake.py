@@ -10,6 +10,7 @@ folders of its members become ``relative_dir``.
 """
 
 import hashlib
+import logging
 import lzma
 import re
 import unicodedata
@@ -31,6 +32,8 @@ from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
 from manuspectrum.measurement_files import catalogue, staging
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.utils.spectrum_preview import is_opus_numbered
+
+logger = logging.getLogger(__name__)
 
 CHUNK = 1 << 20
 RELATIVE_DIR_MAX = 400
@@ -223,7 +226,8 @@ def insert_staged(run, items):
     already holds the bytes, or an earlier item of the list does), ``run_full``
     (file or byte cap, counted with the items kept before it). The kept items
     go in with one ``bulk_create``. The staged bytes of the refused items are
-    removed once the transaction is over.
+    removed once the transaction is over; a failure there is logged, never
+    raised, so a caller's cleanup only ever sees items that were not inserted.
     """
     if not items:
         return []
@@ -261,7 +265,10 @@ def insert_staged(run, items):
                 )
     for item, result in zip(items, results):
         if isinstance(result, Rejection):
-            staging.remove_item(run.id, item.id)
+            try:
+                staging.remove_item(run.id, item.id)
+            except OSError:
+                logger.exception("measurement staging: refused bytes not removed")
     return results
 
 
@@ -563,6 +570,7 @@ PHASES = {
     ),
 }
 RETRY_COUNTDOWN = 5
+WAIT = "wait"
 
 
 def send(task, run_id, countdown=None):

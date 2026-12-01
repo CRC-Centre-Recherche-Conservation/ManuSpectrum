@@ -3,7 +3,8 @@
  *
  * Params: `api`, `runId`, `targets` (the rows to attach; the chips and the
  * proposal tags need exactly one),
- * `onPick(analysisId | null)` resolving to `{ok, text}`, `onClose`.
+ * `onPick(analysisId | null)` resolving to `{ok, text}`, `onClose`, and
+ * optionally `opener` (the element to give the focus back to).
  */
 import ko from "knockout";
 import _ from "underscore";
@@ -29,6 +30,7 @@ const viewModel = function (params) {
     const next = createLatest();
     const row = params.targets.length === 1 ? params.targets[0] : null;
 
+    this.opener = params.opener || null;
     this.titleId = `mf-picker-title-${Math.random().toString(36).slice(2)}`;
     this.fileName = row ? row.name : "";
     this.chipList = pickerChips(row);

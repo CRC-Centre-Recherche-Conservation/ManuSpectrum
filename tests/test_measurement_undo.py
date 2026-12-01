@@ -517,6 +517,31 @@ class RunTests(UndoCase):
         self.run.refresh_from_db()
         self.assertEqual(self.run.state, "undone")
 
+    def test_a_chunk_that_moves_no_item_waits_before_the_next(self):
+        self.make_item(self.target)
+        self.written()
+        with (
+            mock.patch.object(intake, "send") as send,
+            mock.patch.object(undo, "undo_analysis"),
+        ):
+            measurement_undo_task(str(self.run.id))
+        send.assert_called_once_with(intake.UNDO_TASK, self.run.id, countdown=5)
+
+    def test_the_run_is_ended_only_after_the_chunk_is_indexed(self):
+        self.make_item(self.target)
+        self.written()
+        order = []
+        with (
+            mock.patch.object(
+                undo, "index_touched", side_effect=lambda ids: order.append("index")
+            ),
+            mock.patch.object(
+                undo, "_finish", side_effect=lambda run: order.append("finish")
+            ),
+        ):
+            undo.undo_run(self.run)
+        self.assertEqual(order, ["index", "finish"])
+
     def test_a_soft_time_limit_sends_the_undo_chain_again_and_raises(self):
         from celery.exceptions import SoftTimeLimitExceeded
 

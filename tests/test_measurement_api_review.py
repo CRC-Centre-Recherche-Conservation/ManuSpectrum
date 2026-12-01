@@ -29,6 +29,7 @@ from manuspectrum.models import (
     MeasurementDecision,
     MeasurementItem,
     MeasurementNameCode,
+    MeasurementRun,
     RendererConfig,
 )
 from tests import test_measurement_prepare as base
@@ -708,6 +709,17 @@ class DecisionScopeTests(ReviewCase):
             "nothing_changed",
         )
         self.assertEqual(MeasurementDecision.objects.count(), 0)
+
+    def test_a_refused_decision_and_a_refused_undo_speak_the_run_language(self):
+        self.reviewed()
+        self.pending("already_provided", decision="aside")
+        MeasurementRun.objects.filter(pk=self.run.pk).update(language="fr")
+        self.client.cookies["django_language"] = "en"
+        decision = self.post(action="set_aside", cause="already_provided")
+        self.assertEqual(decision.json()["message"], "Rien n'a changé.")
+        undone = self.undo()
+        self.assertEqual(undone.status_code, 409)
+        self.assertEqual(undone.json()["message"], "Rien à annuler.")
 
     def test_the_answer_carries_review_causes_and_totals(self):
         self.reviewed()

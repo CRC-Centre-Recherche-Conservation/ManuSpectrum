@@ -1,4 +1,5 @@
 import { ApiError } from "./api";
+import { tooLargeText } from "./messages";
 
 const KIB = 1024;
 export const FILE_MARGIN = KIB;
@@ -82,7 +83,11 @@ export const planChunks = (entries, limits) => {
         const { size, name } = entry.file;
         if (isZip(entry)) {
             if (size > limits.zip_bytes - ZIP_MARGIN) {
-                refused.push({ name, reason: "too_large" });
+                refused.push({
+                    name,
+                    reason: "too_large",
+                    label: tooLargeText(),
+                });
             } else {
                 flush();
                 chunks.push([entry]);
@@ -91,7 +96,11 @@ export const planChunks = (entries, limits) => {
         }
         const cost = size + FILE_MARGIN;
         if (size > limits.file_bytes || cost > budget) {
-            refused.push({ name, reason: "too_large" });
+            refused.push({
+                name,
+                reason: "too_large",
+                label: tooLargeText(),
+            });
             continue;
         }
         if (current.length >= limits.request_files || bytes + cost > budget) {

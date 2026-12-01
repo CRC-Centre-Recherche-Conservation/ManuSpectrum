@@ -103,14 +103,39 @@ describe("run store", () => {
 
     it("run dedupes concurrent calls", async () => {
         const { api, store } = make();
-        const [a, b, c] = await Promise.all([
-            store.run(),
-            store.run({ fresh: true }),
-            store.run(),
-        ]);
+        const [a, b] = await Promise.all([store.run(), store.run()]);
         expect(a).toBe(b);
-        expect(b).toBe(c);
         expect(api.run).toHaveBeenCalledTimes(1);
+    });
+
+    it("run({fresh: true}) never joins a read sent before it", async () => {
+        const { api, store } = make();
+        const resolvers = [];
+        api.run.mockImplementation(
+            () => new Promise((resolve) => resolvers.push(resolve)),
+        );
+        const old = store.run();
+        const fresh = store.run({ fresh: true });
+        expect(api.run).toHaveBeenCalledTimes(2);
+        expect(store.run()).not.toBe(old);
+        resolvers[1]({ state: "preparing" });
+        expect((await fresh).state).toBe("preparing");
+        resolvers[0]({ state: "collecting" });
+        expect((await old).state).toBe("preparing");
+        expect((await store.run()).state).toBe("preparing");
+    });
+
+    it("an older answer never overwrites a run seeded after its request", async () => {
+        const { api, store } = make();
+        let resolve;
+        api.run.mockImplementation(
+            () => new Promise((done) => (resolve = done)),
+        );
+        const old = store.run();
+        store.seed({ state: "preparing" });
+        resolve({ state: "collecting" });
+        await old;
+        expect((await store.run()).state).toBe("preparing");
     });
 
     it("a failed run read is not cached", async () => {

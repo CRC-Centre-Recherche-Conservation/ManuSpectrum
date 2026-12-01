@@ -13,13 +13,13 @@ const stubDialog = () => {
     });
 };
 
-const mount = (close) => {
+const mount = (close, opener = null) => {
     const host = document.createElement("div");
     host.innerHTML =
-        '<!-- ko if: shown --><dialog data-bind="mfModal: close"><button class="inside">in</button></dialog><!-- /ko -->';
+        '<!-- ko if: shown --><dialog data-bind="mfModal: close, modalOpener: opener"><button class="inside">in</button></dialog><!-- /ko -->';
     document.body.appendChild(host);
     const shown = ko.observable(true);
-    ko.applyBindings({ shown, close }, host);
+    ko.applyBindings({ shown, close, opener }, host);
     return { host, shown, dialog: () => host.querySelector("dialog") };
 };
 
@@ -68,6 +68,14 @@ describe("mfModal", () => {
         shown(false);
         expect(window.HTMLDialogElement.prototype.close).toHaveBeenCalledOnce();
         expect(node.open).toBe(false);
+        expect(document.activeElement).toBe(opener);
+    });
+
+    it("gives the focus back to the named opener, not to the body it opened from", () => {
+        const opener = document.getElementById("opener");
+        document.body.focus();
+        const { shown } = mount(vi.fn(), opener);
+        shown(false);
         expect(document.activeElement).toBe(opener);
     });
 

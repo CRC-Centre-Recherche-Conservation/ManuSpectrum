@@ -25,7 +25,11 @@ const RESET_ON_NEW_STATE = ["uploads", "stored", "status:", "review:"];
  * caller; a rejected load is forgotten. `put` sets a value without asking,
  * `drop(...prefixes)` forgets every key starting with a prefix. `run()` serves
  * the last run read less than `RUN_FRESH_MS` ago unless `fresh`, and shares
- * one call between concurrent readers. A run whose `state` differs from the
+ * the newest call between concurrent readers; `fresh` always starts its own
+ * (a call already in flight may have been sent before the change the caller
+ * just made). Every answer carries the sequence number of its request, and
+ * one older than the last answer applied is dropped for the newer cached
+ * run. A run whose `state` differs from the
  * previous one drops the keys the state changes (uploads, stored files,
  * statuses, the review). `seed(run)` records a run read elsewhere;
  * `forgetRun()` makes the next `run()` ask again.
@@ -39,6 +43,8 @@ export const createRunStore = ({ api, runId, now = () => Date.now() }) => {
     let cachedAt = 0;
     let inFlight = null;
     let lastState;
+    let counter = 0;
+    let appliedSeq = 0;
 
     const drop = (...prefixes) => {
         for (const key of [...memos.keys()]) {
@@ -47,7 +53,9 @@ export const createRunStore = ({ api, runId, now = () => Date.now() }) => {
         }
     };
 
-    const seed = (run) => {
+    const apply = (run, seq) => {
+        if (seq < appliedSeq) return cached || run;
+        appliedSeq = seq;
         if (run && run.state !== lastState) {
             if (lastState !== undefined) drop(...RESET_ON_NEW_STATE);
             lastState = run.state;
@@ -57,17 +65,21 @@ export const createRunStore = ({ api, runId, now = () => Date.now() }) => {
         return run;
     };
 
+    const seed = (run) => apply(run, ++counter);
+
     const run = ({ fresh = false } = {}) => {
         if (!fresh && cached && now() - cachedAt < RUN_FRESH_MS) {
             return Promise.resolve(cached);
         }
-        if (!inFlight) {
-            inFlight = api
+        if (fresh || !inFlight) {
+            const seq = ++counter;
+            const request = api
                 .run(runId)
-                .then(seed)
+                .then((answer) => apply(answer, seq))
                 .finally(() => {
-                    inFlight = null;
+                    if (inFlight === request) inFlight = null;
                 });
+            inFlight = request;
         }
         return inFlight;
     };

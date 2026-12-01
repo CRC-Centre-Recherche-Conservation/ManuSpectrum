@@ -6,6 +6,7 @@
         <h4 class="modal-title" data-bind="attr: { id: titleId }">{% trans "Create a display" %}</h4>
         <small data-bind="text: subtitle"></small>
     </div>
+    {# The alert markup is a copy of the page alert of arches/app/templates/base-manager.htm (Arches 8.2.0a27): a modal dialog makes the page's own alert inert. #}
     <!-- ko with: alert -->
     <div class="ep-form-alert mf-dialog-alert" role="alert" data-bind="css: type, visible: active">
         <div class="d-flex">

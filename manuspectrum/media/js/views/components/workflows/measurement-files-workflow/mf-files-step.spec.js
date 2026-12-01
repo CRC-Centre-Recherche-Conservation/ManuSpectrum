@@ -377,7 +377,9 @@ describe("files step", () => {
         el = mounted.el;
         const help = el.querySelector(".mf-read-help");
         expect(help.style.display).not.toBe("none");
-        expect(help.textContent).toContain("Save and Continue");
+        expect(help.textContent).toContain(
+            "Saving this step, at the bottom of the page",
+        );
         mounted.vm.sending(true);
         expect(help.style.display).toBe("none");
     });
@@ -509,7 +511,7 @@ describe("files step", () => {
         expect(rail.textContent).toContain("5 folders");
         expect(rail.textContent).toContain("1 not taken");
         expect(el.querySelector(".mf-read-help").textContent).toContain(
-            "Save and Continue",
+            "Saving this step, at the bottom of the page",
         );
         const toggle = el.querySelector(".mf-grp-toggle");
         expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -608,6 +610,21 @@ describe("files step", () => {
             { file: { name: "a.asd", size: 3 }, relativeDir: "" },
         ]);
         expect(mounted.vm.zipText()).toBe("");
+    });
+
+    it("a file the browser refuses as too large is worded, never shown as a code", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        const file = {
+            name: "big.asd",
+            size: 11000000,
+            webkitRelativePath: "",
+        };
+        await mounted.vm.onDrop(null, dropEvent([file]));
+        await settle();
+        const well = el.querySelector(".mf-refusals");
+        expect(well.textContent).toContain("The file is too large. (1)");
+        expect(well.textContent).not.toContain("too_large");
     });
 
     it("refusals add up over the sends and are summarised by reason", async () => {

@@ -299,6 +299,7 @@ def _finish(run):
 def undo_run(run, *, chunk=None):
     """Undo one chunk of *run* synchronously; returns whether work remains.
 
+    ``intake.WAIT`` (truthy) when work remains but the chunk moved no item;
     ``False`` when the run is not ``undoing``, once nothing is left to undo, or
     when only failed items are left. An Analysis that fails goes to ``failed``
     with ``error="undo_failed"`` and keeps what it holds; the run is
@@ -317,18 +318,25 @@ def undo_run(run, *, chunk=None):
         intake.beat(run.pk)
 
 
+_FINISH = object()
+
+
 def _undo_chunk(run, chunk):
+    """Undo the chunk, index its Analyses, then end the phase when nothing is left."""
     touched = set()
     try:
-        return _undo_items(run, chunk, touched)
+        more = _undo_items(run, chunk, touched)
     finally:
         index_touched(sorted(touched))
+    if more is _FINISH:
+        _finish(run)
+        return False
+    return more
 
 
 def _undo_items(run, chunk, touched):
-    items = [
-        i for i in run.items.filter(state="written").order_by("id") if _is_root(i)
-    ][: chunk or WRITE_CHUNK]
+    roots = [i for i in run.items.filter(state="written").order_by("id") if _is_root(i)]
+    items = roots[: chunk or WRITE_CHUNK]
     groups = defaultdict(list)
     for item in items:
         groups[_analysis_of(item)].append(item)
@@ -345,10 +353,10 @@ def _undo_items(run, chunk, touched):
             MeasurementItem.objects.filter(pk__in=ids, state="written").update(
                 state="failed", error=UNDO_FAILED, touched_at=timezone.now()
             )
-    if roots_left(run):
-        return True
-    _finish(run)
-    return False
+    left = sum(1 for i in run.items.filter(state="written") if _is_root(i))
+    if left:
+        return True if left < len(roots) else intake.WAIT
+    return _FINISH
 
 
 def report(run):
