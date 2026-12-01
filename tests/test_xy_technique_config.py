@@ -11,6 +11,7 @@ from manuspectrum.utils.file_entries import (
     normalize_metadata,
 )
 from manuspectrum.constants.xy_presets import (
+    ALREADY_COMPUTED_TWIN,
     ANALYST_ONLY_TRANSFORMS,
     CORRECTIVE_TRANSFORMS,
     DATA_FILE_NODE_ID,
@@ -260,6 +261,32 @@ class PresetTableTests(SimpleTestCase):
                 {"columnIndex": 2, "role": ROLE_REFERENCE},
             ],
         )
+
+    def test_the_already_computed_twin_names_the_same_axes_and_divides_nothing(self):
+        twin = XY_PRESETS["fors_reflectance"]
+        config = twin["config"]
+
+        self.assertEqual(twin["config_id"], "8e309ea0-605c-4425-97db-2f85bb825b40")
+        self.assertEqual(config["display"]["xAxisLabel"], "Wavelength (nm)")
+        self.assertEqual(
+            config["display"]["yAxisLabel"],
+            XY_PRESETS["fors"]["config"]["display"]["yAxisLabel"],
+        )
+        self.assertTrue(config["yPrecorrected"])
+        self.assertEqual(config["multiYHandling"], MULTI_Y_SEPARATE)
+        self.assertNotIn("columnAssignments", config["display"])
+        self.assertEqual(config["presetKey"], "fors_reflectance")
+
+    def test_a_twin_is_never_a_technique_default(self):
+        # The trigger resolves one configuration per technique; the twin is
+        # reached only by the refinement after the file is read.
+        self.assertNotIn("fors_reflectance", set(TECHNIQUE_PRESETS.values()))
+        for key, twin_key in ALREADY_COMPUTED_TWIN.items():
+            self.assertIn(key, set(TECHNIQUE_PRESETS.values()))
+            self.assertIn(twin_key, XY_PRESETS)
+            self.assertNotEqual(
+                XY_PRESETS[key]["config_id"], XY_PRESETS[twin_key]["config_id"]
+            )
 
     def test_the_dark_column_is_left_for_the_curator_to_tag(self):
         # The export carries it only sometimes. Tagging it here would subtract

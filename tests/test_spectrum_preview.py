@@ -1275,7 +1275,7 @@ class ConfigurationParityTests(SimpleTestCase):
     def test_the_cases_cover_every_configuration_in_use(self):
         self.assertEqual(
             sorted({case["configId"][-4:] for case in self.cases()}),
-            ["6a01", "6a03", "6a04", "6a06", "6a0c"],
+            ["5b40", "6a01", "6a03", "6a04", "6a06", "6a0c"],
         )
 
     def test_each_case_holds_the_configuration_its_preset_seeds(self):

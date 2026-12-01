@@ -12,17 +12,29 @@ This function does what a trigger cannot:
   a shape invariant the upload widget expects (see :func:`normalize_metadata`);
 * after the write, reload the row the trigger just stamped into ``tile.data``,
   so the response Arches serialises back to the browser carries the
-  configuration and the XY reader mounts without a page reload.
+  configuration and the XY reader mounts without a page reload;
+* then read the stored files whose configuration expects a reference column
+  and move to the "already computed" twin those that hold a reflectance
+  (:mod:`manuspectrum.utils.xy_config_refinement`), which needs the file on disk.
 """
+
+import logging
+
+from django.core.cache import cache
+from django.db import transaction
 
 from arches.app.functions.base import BaseFunction
 from arches.app.models.models import TileModel
 
 from manuspectrum.utils.file_entries import normalize_metadata
+from manuspectrum.utils.xy_config_refinement import refine_entries
+from manuspectrum.views.spectrum_preview import file_record_key
 from manuspectrum.constants.xy_presets import (
     DATA_FILE_NODE_ID,
     DATA_FILE_NODEGROUP_ID,
 )
+
+logger = logging.getLogger(__name__)
 
 details = {
     "functionid": "0f5a9c74-8e21-4c3d-b6f7-91d2ae4c5b08",
@@ -32,8 +44,9 @@ details = {
     "type": "node",
     "description": (
         "Applies a default XY viewer configuration to measurement files, "
-        "derived from the analysis technique, without ever overwriting a "
-        "configuration chosen by a curator."
+        "derived from the analysis technique and, for a file that holds a "
+        "reflectance already computed, from its columns, without ever "
+        "overwriting a configuration chosen by a curator."
     ),
     "defaultconfig": {"triggering_nodegroups": [DATA_FILE_NODEGROUP_ID]},
     "classname": "XYTechniqueConfig",
@@ -55,18 +68,41 @@ class XYTechniqueConfig(BaseFunction):
         return tile
 
     def post_save(self, tile, request, context=None):
-        """Reload ``tile.data`` from the row the trigger has just rewritten.
+        """Reload ``tile.data`` from the row the trigger has just rewritten, then refine it.
 
         A BEFORE trigger changes the stored row without Django hearing about
-        it; the in-memory tile is stale until read back.
+        it; the in-memory tile is stale until read back. The refinement
+        rewrites the row with a targeted ``UPDATE`` (the trigger leaves an
+        entry that holds a configuration alone) and ``tile.data`` follows it.
+        The preview memo of each switched file is dropped on commit. A failure
+        of the refinement is logged and never fails the save.
         """
         if str(tile.nodegroup_id) != DATA_FILE_NODEGROUP_ID:
             return
         stored = (
             TileModel.objects.filter(pk=tile.pk).values_list("data", flat=True).first()
         )
-        if stored is not None:
-            tile.data = stored
+        if stored is None:
+            return
+        tile.data = stored
+        try:
+            self._refine(tile)
+        except Exception:
+            logger.exception("XY refinement failed for tile %s", tile.pk)
+
+    @staticmethod
+    def _refine(tile):
+        entries = tile.data.get(DATA_FILE_NODE_ID)
+        if not isinstance(entries, list):
+            return
+        refined, switched = refine_entries(entries)
+        if not switched:
+            return
+        data = {**tile.data, DATA_FILE_NODE_ID: refined}
+        TileModel.objects.filter(pk=tile.pk).update(data=data)
+        tile.data = data
+        keys = [file_record_key(file_id) for file_id in switched]
+        transaction.on_commit(lambda: cache.delete_many(keys))
 
     def delete(self, tile, request):
         raise NotImplementedError

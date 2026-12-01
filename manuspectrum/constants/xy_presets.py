@@ -41,8 +41,10 @@ do*: does it bring the data to the quantity the technique measures, or does it
 apply a model to data that is already correct? Reflectance IS the ratio of
 measurement to white reference, so ``reference-normalize`` is corrective and an
 axis reading "Reflectance" is false without it — unless the instrument reached
-the ratio itself, which a preset states with ``y_precorrected`` rather than
-leaving to inference. Note the unit: the ratio is a **fraction in [0, 1]**,
+the ratio itself, which a preset states with ``y_precorrected``. The technique
+alone never says so: the already-computed twin of a configuration
+(``ALREADY_COMPUTED_TWIN``) is chosen from the file's own columns and values,
+marked ``auto``, and a curator can change it. Note the unit: the ratio is a **fraction in [0, 1]**,
 never a percentage, because ``log(1/R)`` and Kubelka-Munk both consume it and
 both return nonsense from a percentage. A derivative, a smoothing,
 log(1/R) — those are ways of *reading* a correct curve, and which one you want
@@ -264,7 +266,7 @@ def _preset(config_id, name, description, x_label, y_label, **kwargs):
     # quantity it does not compute is indistinguishable from one that forgot
     # to — which is what the axis-label test exists to catch. Setting it is a
     # claim about the instrument, so it is written next to the preset that
-    # makes it, never assumed.
+    # makes it; a technique never implies it.
     if kwargs.pop("y_precorrected", False):
         config["yPrecorrected"] = True
     config.update(kwargs)
@@ -359,6 +361,18 @@ XY_PRESETS = {
             (1, ROLE_Y_LEFT),
             (2, ROLE_REFERENCE),
         ],
+    ),
+    # The configuration a FORS file takes when it holds a reflectance computed
+    # before deposit. It is never a technique's default (``ALREADY_COMPUTED_TWIN``).
+    "fors_reflectance": _preset(
+        "8e309ea0-605c-4425-97db-2f85bb825b40",
+        "FORS — wavelength / reflectance (already computed)",
+        "Columns: 1 = wavelength (nm), 2 = reflectance (0-1, not %). The "
+        "reflectance was computed before deposit, by the instrument or its "
+        "software; nothing is divided here.",
+        "Wavelength (nm)",
+        "Reflectance (0-1)",
+        y_precorrected=True,
     ),
     # One preset for every mass spectrum. There used to be two — "MALDI-TOF"
     # and "Mass spectrometry" — carrying axis labels identical to the
@@ -570,6 +584,13 @@ TECHNIQUE_PRESETS = {
     "48d3a300-705a-3264-93bb-a583f85e0b16": "colorimetry",  # 61184 — Colorimétrie
     "966226ac-7d75-3265-bec6-6b70691fc174": "colorimetry",  # 61185 — Spectrocolorimétrie
 }
+
+
+#: Preset key -> key of its "already computed" twin: the configuration a file
+#: takes when it holds the quantity the first one would compute, deduced from
+#: the file after deposit (``utils.xy_config_refinement``). The SQL trigger
+#: never resolves a twin; each technique keeps one configuration.
+ALREADY_COMPUTED_TWIN = {"fors": "fors_reflectance"}
 
 
 #: Config ids of the seeded presets. They are the shared baseline every

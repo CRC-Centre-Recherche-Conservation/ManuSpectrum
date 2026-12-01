@@ -62,12 +62,15 @@ const derivative = (order) =>
         { type: TRANSFORM_DERIVATIVE, order: order, window: 9, polyOrder: 2 },
     ]);
 
+const FORS_VIEWS = [PSEUDO_ABSORBANCE, KUBELKA_MUNK, derivative(1), derivative(2)];
+
 export const VIEWS_BY_PRESET = {
     // Reflectance spectroscopy. Pseudo-absorbance and derivatives are protocol
     // here rather than garnish: for dye identification, first-derivative
     // features are more reliable markers than raw reflectance minima, because
     // absorption band positions shift with the substrate.
-    fors: [PSEUDO_ABSORBANCE, KUBELKA_MUNK, derivative(1), derivative(2)],
+    fors: FORS_VIEWS,
+    fors_reflectance: FORS_VIEWS,
     colorimetry: [PSEUDO_ABSORBANCE, KUBELKA_MUNK],
 
     // Reflection-mode infrared holds a reflectance, so it gets the reflectance

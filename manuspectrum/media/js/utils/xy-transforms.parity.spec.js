@@ -49,8 +49,9 @@ const drawn = (text, stored) => {
 };
 
 describe('utils/xy-transforms — parity with the server for every configuration in use', () => {
-    it('covers the five configurations in use', () => {
+    it('covers the six configurations in use', () => {
         expect([...new Set(cases.map((c) => c.configId.slice(-4)))].sort()).toEqual([
+            '5b40',
             '6a01',
             '6a03',
             '6a04',

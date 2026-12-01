@@ -179,7 +179,7 @@ def _regroup(spans, budget):
     return groups
 
 
-def _open(path):
+def open_text(path):
     """A stored text file; decoding errors are replaced rather than raised.
 
     A text export with one stray byte still has a spectrum in it: the
@@ -194,7 +194,7 @@ def _points(path, config):
 
     The caller checks the format (``is_readable``).
     """
-    with _open(path) as handle:
+    with open_text(path) as handle:
         yield apply_config(parse_rows(handle), config)
 
 
@@ -214,7 +214,7 @@ def file_shape(path, config=None):
                 widths.append(len(row))
             yield row
 
-    with _open(path) as handle:
+    with open_text(path) as handle:
         points = list(itertools.islice(apply_config(rows(handle), config), 2))
     return (widths[0] if widths else None, len(points) == 2)
 

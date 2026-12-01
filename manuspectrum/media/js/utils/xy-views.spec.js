@@ -27,6 +27,12 @@ describe('view palettes', () => {
         expect(keys('fors')).toContain('kubelka-munk');
     });
 
+    it('offers the already-computed FORS configuration the views of FORS', () => {
+        const keys = (preset) => viewsFor({ presetKey: preset }).map((v) => v.key);
+        expect(keys('fors_reflectance')).toEqual(keys('fors'));
+        expect(keys('fors_reflectance').length).toBeGreaterThan(1);
+    });
+
     it('offers derivatives only where the field reads them', () => {
         const hasDerivative = (preset) =>
             viewsFor({ presetKey: preset }).some((v) =>
