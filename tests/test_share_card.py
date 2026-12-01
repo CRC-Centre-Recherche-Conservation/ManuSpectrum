@@ -156,7 +156,6 @@ class ReportCardTests(ShareCardCase):
             mock.patch(
                 f"{module}.safe_fetch",
                 side_effect=AssertionError("network"),
-                create=True,
             ),
         ):
             html = self.report(doc)
@@ -218,12 +217,25 @@ class ReportCardTests(ShareCardCase):
 
     def test_a_placeholder_inside_markup_is_no_text(self):
         doc = self.documents["open"]
+        self.describe(doc, en={"name": "N", "description": "<p>Undefined</p>"})
+        self.assertEqual(meta(self.report(doc), "og:description"), "document")
+
+    def test_nested_lists_and_tables_keep_their_words_apart(self):
+        doc = self.documents["open"]
         self.describe(
-            doc, en={"name": "<b>Undefined</b>", "description": "<p>Undefined</p>"}
+            doc,
+            en={
+                "name": "N",
+                "description": "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>"
+                "<table><tr><td>d</td><td>e</td></tr></table>Titre<p>f",
+            },
         )
-        html = self.report(doc)
-        self.assertEqual(meta(html, "og:description"), "document")
-        self.assertNotEqual(meta(html, "og:description"), "Undefined")
+        self.assertEqual(meta(self.report(doc), "og:description"), "a b c d e Titre f")
+
+    def test_a_first_word_longer_than_the_limit_is_cut_inside(self):
+        doc = self.documents["open"]
+        self.describe(doc, en={"name": "N", "description": "x" * 250})
+        self.assertEqual(meta(self.report(doc), "og:description"), "x" * 199 + "…")
 
 
 class TagTests(ShareCardCase):

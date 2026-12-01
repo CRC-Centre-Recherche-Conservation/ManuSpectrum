@@ -57,8 +57,8 @@ class AnalysisExplorerPageView(TemplateView):
 
 def _first_doc(query):
     """The first ``doc`` value of *query*, trimmed and lower-cased ("" without one)."""
-    values = query.getlist("doc") if hasattr(query, "getlist") else [query.get("doc")]
-    return (values[0] or "").strip().lower() if values else ""
+    values = query.getlist("doc")
+    return values[0].strip().lower() if values else ""
 
 
 def _document_card(document_id):

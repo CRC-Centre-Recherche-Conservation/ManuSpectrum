@@ -1,4 +1,5 @@
 import re
+import textwrap
 import uuid
 
 from django import template
@@ -13,7 +14,7 @@ from arches.app.utils.search_thumbnail_fetcher_factory import (
 )
 
 from manuspectrum.utils import search_thumbnail_fetchers  # noqa: F401  (registers)
-from manuspectrum.views.explorer.service import plain_text
+from manuspectrum.views.summary_service import plain_text
 from manuspectrum.views.explorer.values import label
 
 register = template.Library()
@@ -30,11 +31,24 @@ def _placeholders():
     return found
 
 
+def _description(markup):
+    """*markup* as the plain text of the summary popup (``plain_text``), cut on a word.
+
+    A first word longer than ``DESCRIPTION_CHARS`` is cut inside, so the
+    result is never a bare « … ».
+    """
+    text = " ".join(plain_text(markup).split())
+    short = textwrap.shorten(text, DESCRIPTION_CHARS, placeholder="…")
+    if text and short == "…":
+        short = text[: DESCRIPTION_CHARS - 1] + "…"
+    return short
+
+
 def _picked(descriptors, key, skip=(), markup=False):
     """The *key* descriptor in the active language, cleaned, else "".
 
     A description is reduced to plain text of at most ``DESCRIPTION_CHARS``
-    characters (``plain_text``); a name only has its whitespace collapsed.
+    characters (``_description``); a name only has its whitespace collapsed.
     A text equal to a placeholder in *skip* after cleaning counts as missing.
     """
     texts = {}
@@ -42,11 +56,7 @@ def _picked(descriptors, key, skip=(), markup=False):
         text = entry.get(key) if isinstance(entry, dict) else None
         if not isinstance(text, str):
             continue
-        text = (
-            plain_text(text, length=DESCRIPTION_CHARS)
-            if markup
-            else re.sub(r"\s+", " ", text).strip()
-        )
+        text = _description(text) if markup else re.sub(r"\s+", " ", text).strip()
         if text and text not in skip:
             texts[lang] = text
     found = label(texts, translation.get_language() or settings.LANGUAGE_CODE)
