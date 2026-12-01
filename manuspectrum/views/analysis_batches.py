@@ -1,0 +1,558 @@
+"""Analyses-batch API: runs, campaign options, deposits, rows and decisions.
+
+Back-office endpoints for Resource Editors, below the language boundary. A run
+of kind ``analyses`` is visible only to its creator (a bodyless 404 otherwise,
+also for a run of kind ``files``). Errors are ``{"error": code}`` as in the
+measurement API (``views/measurement_files``, whose helpers are shared); a
+write while the run is not ``collecting`` or ``review`` is 409 ``busy``.
+Nothing here writes an Arches resource.
+"""
+
+import datetime
+
+from django.conf import settings
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.http import HttpResponse, HttpResponseNotFound
+
+from manuspectrum.analysis_batches import intake as batch_intake
+from manuspectrum.analysis_batches import rows, settings_store
+from manuspectrum.analysis_batches.sources.table import IGNORED
+from manuspectrum.constants.analysis_batches import (
+    DEFAULT_PRIORITY,
+    FIELD_PRIORITY,
+    FIELDS,
+    RUN_KIND,
+    SETTING_KINDS,
+    SOURCES,
+)
+from manuspectrum.measurement_files import catalogue, decisions, intake
+from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
+from manuspectrum.views.measurement_files import (
+    RunBase,
+    _body,
+    _error,
+    _json,
+    _uuid,
+)
+
+EDITABLE_STATES = ("collecting", "review")
+OPTION_KEYS = (
+    "date_start",
+    "date_end",
+    "operators",
+    "place",
+    "embargo",
+    "include_existing",
+)
+SHOWN_OPTIONS = OPTION_KEYS + ("naming_rule_confirmed", "excluded_words", "pairs")
+REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
+
+
+def _day(value):
+    """The ISO day *value* is, or ``None`` when it is no ``YYYY-MM-DD`` string."""
+    if not isinstance(value, str) or len(value) != 10:
+        return None
+    try:
+        return datetime.date.fromisoformat(value).isoformat()
+    except ValueError:
+        return None
+
+
+def clean_options(data):
+    """The campaign options of *data* checked and normalised, or ``None`` when one is invalid.
+
+    Keys outside ``OPTION_KEYS`` and values of another type are refused.
+    """
+    if not isinstance(data, dict) or not set(data) <= set(OPTION_KEYS):
+        return None
+    cleaned = {}
+    for key, value in data.items():
+        if key in ("date_start", "date_end"):
+            if value is not None and _day(value) is None:
+                return None
+            cleaned[key] = value
+        elif key == "operators":
+            ids = (
+                [_uuid(v) if isinstance(v, str) else None for v in value]
+                if isinstance(value, list)
+                else [None]
+            )
+            if None in ids:
+                return None
+            cleaned[key] = [str(i) for i in ids]
+        elif key == "place":
+            if value is not None and not (isinstance(value, str) and _uuid(value)):
+                return None
+            cleaned[key] = str(_uuid(value)) if value else None
+        else:
+            if not isinstance(value, bool):
+                return None
+            cleaned[key] = value
+    return cleaned
+
+
+def _span_valid(options):
+    start, end = options.get("date_start"), options.get("date_end")
+    return not (start and end and end < start)
+
+
+def _update_options(run, compute):
+    """Merge ``compute(locked options)`` into ``run.options`` under the run's row lock."""
+    with transaction.atomic():
+        locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+        rows.set_options(run, **compute(locked.options))
+
+
+def _run(run):
+    return {
+        "id": str(run.id),
+        "state": run.state,
+        "kind": run.kind,
+        "document_id": str(run.document_id),
+        "project_id": str(run.project_id) if run.project_id else None,
+        "language": run.language,
+        "options": {k: v for k, v in run.options.items() if k in SHOWN_OPTIONS},
+    }
+
+
+def _cell(cell, claims):
+    shown = {k: cell.get(k) for k in ("value", "degree", "source", "conflict")}
+    if claims:
+        shown["claims"] = cell.get("claims", [])
+    return shown
+
+
+def _row(row, items, claims=False):
+    return {
+        "id": str(row.id),
+        "position": row.position,
+        "kind": row.kind,
+        "origin": row.origin,
+        "state": row.state,
+        "analysis_id": str(row.analysis_id) if row.analysis_id else None,
+        "cells": {f: _cell(c, claims) for f, c in row.cells.items()},
+        "files": [
+            {
+                "id": str(i.id),
+                "name": i.source_name,
+                "nature": i.nature,
+                "outcome": i.outcome,
+            }
+            for i in items
+        ],
+    }
+
+
+def _items_by_row(run, row_ids=None):
+    found = {}
+    query = MeasurementItem.objects.filter(run=run, row__isnull=False)
+    if row_ids is not None:
+        query = query.filter(row_id__in=row_ids)
+    for item in query.order_by("source_name", "id"):
+        found.setdefault(item.row_id, []).append(item)
+    return found
+
+
+def _to_decide(run):
+    return [
+        {"kind": d.kind, "key": d.key, "rows": list(d.rows), "detail": d.detail}
+        for d in rows.to_decide(run)
+    ]
+
+
+class BatchBase(RunBase):
+    def own_run(self, request, run_id):
+        return MeasurementRun.objects.filter(
+            pk=run_id, user=request.user, kind=RUN_KIND
+        ).first()
+
+    @staticmethod
+    def busy(run):
+        return _error("busy", 409, run.language)
+
+
+class BatchCreateView(BatchBase):
+    """201 for a new run, 200 when the same user repeats a ``workflow_id``.
+
+    The document must be readable by the user (404 ``document_unavailable``);
+    a ``workflow_id`` of another user or of a ``files`` run is a bodyless 404.
+    A repeated ``workflow_id`` answers the stored run, whatever the body
+    names.
+    """
+
+    def post(self, request):
+        data = _body(request)
+        if data is None:
+            return _error("bad_request", 400)
+        workflow_id = _uuid(data.get("workflow_id"))
+        document_id = _uuid(data.get("document_id"))
+        project_raw = data.get("project_id")
+        project_id = _uuid(project_raw) if project_raw else None
+        language = data.get("language")
+        options = clean_options(data.get("options", {}))
+        if (
+            workflow_id is None
+            or document_id is None
+            or (project_raw and project_id is None)
+            or language not in {code for code, _ in settings.LANGUAGES}
+            or options is None
+            or not _span_valid(options)
+        ):
+            return _error("bad_request", 400)
+        existing = MeasurementRun.objects.filter(pk=workflow_id).first()
+        if existing is not None:
+            if existing.user_id != request.user.pk or existing.kind != RUN_KIND:
+                return HttpResponseNotFound()
+            return _json({"run": _run(existing)})
+        try:
+            catalogue.document_name(document_id, request.user)
+        except PermissionDenied:
+            return _error("document_unavailable", 404, language)
+        run, created = MeasurementRun.objects.get_or_create(
+            pk=workflow_id,
+            defaults={
+                "user": request.user,
+                "document_id": document_id,
+                "project_id": project_id,
+                "language": language,
+                "kind": RUN_KIND,
+                "options": options,
+            },
+        )
+        if run.user_id != request.user.pk or run.kind != RUN_KIND:
+            return HttpResponseNotFound()
+        return _json({"run": _run(run)}, 201 if created else 200)
+
+
+class BatchView(BatchBase):
+    """State, options, counts per nature, rows ``{total, ready}`` and the number of decisions pending."""
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        intake.resume_if_stalled(run)
+        run.refresh_from_db()
+        states = list(
+            AnalysisRow.objects.filter(run=run).values_list("state", flat=True)
+        )
+        return _json(
+            {
+                "run": _run(run),
+                "counts": batch_intake.counts(run),
+                "rows": {"total": len(states), "ready": states.count("ready")},
+                "to_decide": len(run.options.get("to_decide", ())),
+            }
+        )
+
+
+class BatchOptionsView(BatchBase):
+    """``PATCH``: the campaign options, merged into the run's.
+
+    Allowed keys ``OPTION_KEYS``. A change of ``date_start``, ``date_end`` or
+    ``include_existing`` on a run in ``review`` rebuilds its rows.
+    """
+
+    def patch(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        cleaned = clean_options(_body(request))
+        if cleaned is None:
+            return _error("bad_request", 400, run.language)
+        with transaction.atomic():
+            locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+            if locked.state not in EDITABLE_STATES:
+                return self.busy(run)
+            if not _span_valid({**locked.options, **cleaned}):
+                return _error("bad_request", 400, run.language)
+            changed = any(locked.options.get(k) != cleaned[k] for k in cleaned)
+            rebuild = locked.state == "review" and any(
+                locked.options.get(k) != cleaned[k]
+                for k in cleaned
+                if k in REBUILDING_KEYS
+            )
+            if changed:
+                rows.set_options(run, **cleaned)
+            if rebuild:
+                rows.build_rows(run)
+        return _json({"run": _run(run)})
+
+
+class BatchFilesView(BatchBase):
+    """``POST``: deposit files (multipart ``files``, ``paths``) or one ZIP into a ``collecting`` or ``review`` run.
+
+    Same bounds as the measurement upload: ``Content-Length`` against
+    ``MEASUREMENT_MAX_REQUEST_BYTES`` (``MEASUREMENT_MAX_ZIP_BYTES`` for a
+    ``?zip=1`` request) before the body is read, one ZIP part alone. A file
+    added in ``review`` is taken by the next ``prepare``.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        length = request.META.get("CONTENT_LENGTH")
+        try:
+            length = int(length) if length else 0
+        except ValueError:
+            length = 0
+        cap = (
+            settings.MEASUREMENT_MAX_ZIP_BYTES
+            if request.GET.get("zip") == "1"
+            else settings.MEASUREMENT_MAX_REQUEST_BYTES
+        )
+        if length > cap:
+            return _error("request_too_large", 413, run.language)
+        if not intake.accepts_files(run):
+            return self.busy(run)
+        files = request.FILES.getlist("files")
+        if not files:
+            return _error("no_files", 400, run.language)
+        if len(files) > settings.MEASUREMENT_MAX_REQUEST_FILES:
+            return _error("too_many_files", 400, run.language)
+        paths = request.POST.getlist("paths")
+        if len(paths) not in (0, len(files)):
+            return _error("paths_mismatch", 400, run.language)
+        alone_zip = len(files) == 1 and files[0].name.lower().endswith(".zip")
+        if length > settings.MEASUREMENT_MAX_REQUEST_BYTES and not alone_zip:
+            return _error("request_too_large", 413, run.language)
+        accepted, rejected = [], []
+        for number, upload in enumerate(files):
+            if upload.name.lower().endswith(".zip"):
+                if len(files) > 1:
+                    rejected.append(intake.Rejection(upload.name, "zip_alone"))
+                    continue
+                try:
+                    items, refused = batch_intake.expand(run, upload)
+                except intake.ZipRefused as refusal:
+                    return _error(f"zip_{refusal.reason}", 400, run.language)
+                accepted.extend(items)
+                rejected.extend(refused)
+                continue
+            result = batch_intake.accept(
+                run,
+                upload.name,
+                paths[number] if paths else "",
+                upload,
+                declared_size=upload.size,
+            )
+            (rejected if isinstance(result, intake.Rejection) else accepted).append(
+                result
+            )
+        if not accepted and any(r.reason == "run_not_collecting" for r in rejected):
+            return self.busy(run)
+        return _json(
+            {
+                "accepted": [
+                    {"id": str(i.id), "name": i.source_name, "nature": i.nature}
+                    for i in accepted
+                ],
+                "rejected": [{"name": r.name, "reason": r.reason} for r in rejected],
+                "counts": batch_intake.counts(run),
+            }
+        )
+
+
+class BatchPrepareView(BatchBase):
+    """``POST``: prepare the run's files; 202 when started or already running, 409 ``busy`` otherwise."""
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        if intake.start_preparation(run) == "refused":
+            return self.busy(run)
+        return _json({"state": "preparing"}, 202)
+
+
+class BatchRowsView(BatchBase):
+    """``GET``: the rows by position, cells without their claims.
+
+    ``?row=<id>&claims=1`` returns that row alone with every claim of its
+    cells (404 for a row of another run). ``POST {kind?}`` adds a typed row.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        claims = request.GET.get("claims") == "1"
+        query = AnalysisRow.objects.filter(run=run).order_by("position")
+        if request.GET.get("row"):
+            row_id = _uuid(request.GET["row"])
+            query = query.filter(pk=row_id) if row_id else query.none()
+            found = list(query)
+            if not found:
+                return HttpResponseNotFound()
+        else:
+            found = list(query)
+        items = _items_by_row(run, [r.id for r in found])
+        return _json({"rows": [_row(r, items.get(r.id, ()), claims) for r in found]})
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = _body(request)
+        if data is None:
+            return _error("bad_request", 400, run.language)
+        run.refresh_from_db(fields=["state"])
+        if run.state not in EDITABLE_STATES:
+            return self.busy(run)
+        try:
+            row = rows.add_row(run, data.get("kind", "point"))
+        except ValueError:
+            return _error("bad_request", 400, run.language)
+        return _json({"row": _row(row, ())}, 201)
+
+
+class BatchRowView(BatchBase):
+    """``PATCH {field, value}`` types one cell; ``DELETE`` removes a typed row (409 ``not_typed`` otherwise)."""
+
+    def row_of(self, run, row_id):
+        return AnalysisRow.objects.filter(run=run, pk=row_id).first()
+
+    def patch(self, request, run_id, row_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        row = self.row_of(run, row_id)
+        if row is None:
+            return HttpResponseNotFound()
+        data = _body(request)
+        if (
+            data is None
+            or not isinstance(data.get("field"), str)
+            or "value" not in data
+        ):
+            return _error("bad_request", 400, run.language)
+        run.refresh_from_db(fields=["state"])
+        if run.state not in EDITABLE_STATES:
+            return self.busy(run)
+        try:
+            rows.set_cell(row, data["field"], data["value"])
+        except ValueError as refused:
+            return _error(str(refused), 400, run.language)
+        items = _items_by_row(run, [row.id]).get(row.id, ())
+        return _json({"row": _row(row, items)})
+
+    def delete(self, request, run_id, row_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        row = self.row_of(run, row_id)
+        if row is None:
+            return HttpResponseNotFound()
+        run.refresh_from_db(fields=["state"])
+        if run.state not in EDITABLE_STATES:
+            return self.busy(run)
+        if row.origin != rows.TYPED:
+            return _error("not_typed", 409, run.language)
+        row.delete()
+        response = HttpResponse(status=204)
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+
+class BatchToDecideView(BatchBase):
+    """``GET``: what the last build left to decide, ``{items: [{kind, key, rows, detail}]}``."""
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        return _json({"items": _to_decide(run)})
+
+
+def _priority_after(field, source):
+    order = FIELD_PRIORITY.get(field, DEFAULT_PRIORITY)
+    return [source, *(s for s in order if s != source)]
+
+
+def _add_word(options, word):
+    words = list(options.get("excluded_words", []))
+    if word not in words:
+        words.append(word)
+    return {"excluded_words": words}
+
+
+def _decide(run, user, kind, key, action, value):
+    """Apply one decision; returns ``False`` when the kind, action or value is invalid."""
+    if kind == "naming_rule" and action == "confirm":
+        _update_options(run, lambda o: {"naming_rule_confirmed": True})
+    elif kind == "unknown_column" and action == "map" and value in FIELDS:
+        settings_store.remember(user, "column", key, value)
+    elif kind == "unknown_column" and action == "ignore":
+        settings_store.remember(user, "column", key, IGNORED)
+    elif kind == "unknown_word" and action == "map" and value in decisions.FAMILIES:
+        settings_store.remember(user, "word", key, value)
+    elif kind == "unknown_word" and action == "exclude":
+        _update_options(run, lambda o: _add_word(o, key))
+    elif kind == "conflict" and action == "keep" and key in FIELDS and value in SOURCES:
+        settings_store.remember(user, "priority", key, _priority_after(key, value))
+    elif kind == "ambiguous_pair" and action in ("join", "separate"):
+        entry = {"action": action, "value": value if action == "join" else None}
+        _update_options(run, lambda o: {"pairs": {**o.get("pairs", {}), key: entry}})
+    else:
+        return False
+    return True
+
+
+class BatchDecisionsView(BatchBase):
+    """``POST {kind, key, action, value?}``: one decision, then the new to-decide list.
+
+    ``naming_rule``/``confirm``; ``unknown_column``/``map`` (a field) or
+    ``ignore``; ``unknown_word``/``map`` (a family) or ``exclude``;
+    ``conflict``/``keep`` (a source, put first for that field);
+    ``ambiguous_pair``/``join`` or ``separate`` (recorded in
+    ``options["pairs"]``, not applied to the merge). ``map``, ``ignore`` and
+    ``keep`` are remembered in the person's settings. A run in ``review``
+    rebuilds its rows after the decision.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = _body(request)
+        kind, key, action = (
+            (data or {}).get("kind"),
+            (data or {}).get("key"),
+            (data or {}).get("action"),
+        )
+        value = (data or {}).get("value")
+        if not all(isinstance(v, str) and v for v in (kind, key, action)) or (
+            value is not None and not isinstance(value, str)
+        ):
+            return _error("bad_request", 400, run.language)
+        run.refresh_from_db(fields=["state"])
+        if run.state not in EDITABLE_STATES:
+            return self.busy(run)
+        with transaction.atomic():
+            if not _decide(run, request.user, kind, key, action, value):
+                return _error("bad_request", 400, run.language)
+            run.refresh_from_db(fields=["options"])
+            if run.state == "review":
+                rows.build_rows(run)
+        return _json({"items": _to_decide(run)})
+
+
+class BatchSettingsView(BatchBase):
+    """``GET``: the caller's remembered choices, ``{column, word, priority}``."""
+
+    def get(self, request):
+        return _json({k: settings_store.load(request.user, k) for k in SETTING_KINDS})
+
+
+class BatchSettingView(BatchBase):
+    """``DELETE``: forget one remembered choice (204; 400 for an unknown kind)."""
+
+    def delete(self, request, kind, key):
+        if kind not in SETTING_KINDS:
+            return _error("bad_request", 400)
+        settings_store.forget(request.user, kind, key)
+        response = HttpResponse(status=204)
+        response["Cache-Control"] = "private, no-store"
+        return response

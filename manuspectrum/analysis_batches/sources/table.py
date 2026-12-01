@@ -28,6 +28,7 @@ BUILT_IN_COLUMNS = {
     **dict.fromkeys(("note", "notes", "remarque", "comment", "commentaire"), "note"),
     **dict.fromkeys(("instrument", "appareil"), "instrument"),
 }
+IGNORED = "ignore"
 SAMPLE_TRUE = ("oui", "yes", "x", "1", "true")
 SAMPLE_FALSE = ("", "non", "no", "0")
 DELIMITERS = (";", "\t", ",")
@@ -107,12 +108,16 @@ def read_table(data, name):
 
 
 def map_columns(headers, known):
-    """``{header: field or None}``; a remembered header wins over a built-in one."""
+    """``{header: field, ``IGNORED`` or ``None``}``; a remembered header wins over a built-in one.
+
+    ``IGNORED`` is a header the person chose to leave out: it maps to no
+    field and is not unknown. ``None`` is a header nobody has placed.
+    """
     mapping = {}
     for header in headers:
         key = fold(header.strip())
         field = known.get(key) or BUILT_IN_COLUMNS.get(key)
-        mapping[header] = field if field in FIELDS else None
+        mapping[header] = field if field in FIELDS or field == IGNORED else None
     return mapping
 
 
@@ -175,11 +180,13 @@ def partials(table, mapping, shelfmark, codes):
 
     The code cell gives family, number and a folio; a mapped ``folio`` cell
     that names a page wins over the folio read in the code. A row with no code
-    and no other value is skipped.
+    and no other value is skipped. An ignored header is neither a field nor
+    unknown.
     """
     _check_length(len(table.rows))
-    fields = [mapping.get(h) for h in table.headers]
-    unknown = [h for h, f in zip(table.headers, fields) if f is None and h.strip()]
+    mapped = [mapping.get(h) for h in table.headers]
+    fields = [f if f in FIELDS else None for f in mapped]
+    unknown = [h for h, f in zip(table.headers, mapped) if f is None and h.strip()]
     found = []
     for number, row in enumerate(table.rows, start=2):
         cells = [(i, f, c) for i, (f, c) in enumerate(zip(fields, row)) if f]

@@ -116,6 +116,21 @@ class MapColumnsTests(TestCase):
         self.assertEqual(got, {"Code": "note", "Date": None})
 
 
+class IgnoredColumnTests(SimpleTestCase):
+    def test_an_ignored_header_maps_to_no_field(self):
+        got = table.map_columns(("Code", "Opérateur"), {"operateur": "ignore"})
+        self.assertEqual(got, {"Code": "code", "Opérateur": "ignore"})
+
+    def test_an_ignored_header_is_not_unknown_and_gives_no_claim(self):
+        found, unknown = run(
+            [("X03", "1", "Ana")],
+            headers=("Code", "Folio", "Opérateur"),
+            known={"operateur": "ignore"},
+        )
+        self.assertEqual(unknown, [])
+        self.assertEqual({c.field for c in found[0].claims}, {"code", "folio"})
+
+
 class PartialsTests(SimpleTestCase):
     def test_a_row_becomes_a_partial_with_located_claims(self):
         found, unknown = run(ROWS)

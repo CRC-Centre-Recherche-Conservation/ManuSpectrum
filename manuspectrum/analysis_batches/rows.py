@@ -49,7 +49,7 @@ UNREADABLE = "unreadable_table"
 _COMMON = {k.replace("-", "").casefold(): v for k, v in COMMON_CODES.items()}
 
 
-def _set_options(run, **values):
+def set_options(run, **values):
     """Merge *values* into ``run.options`` under the run's row lock; other keys are kept."""
     with transaction.atomic():
         locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
@@ -312,7 +312,7 @@ def build_rows(run):
                 MeasurementItem.objects.filter(run=run, pk__in=ids).update(row=row)
         MeasurementItem.objects.filter(run=run).exclude(pk__in=named).update(row=None)
 
-        _set_options(
+        set_options(
             run,
             to_decide=[
                 {"kind": d.kind, "key": d.key, "rows": list(d.rows), "detail": d.detail}

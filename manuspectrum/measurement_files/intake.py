@@ -147,6 +147,11 @@ def type_allowed(name) -> bool:
     return name.split(".")[-1].lower() in settings.FILE_TYPES or is_opus_numbered(name)
 
 
+def accepts_files(run):
+    """Whether *run* takes new files: ``collecting``, or ``review`` for an ``analyses`` run."""
+    return run.state == "collecting" or (run.kind == RUN_KIND and run.state == "review")
+
+
 def _insert(run, item):
     """Insert *item* under the run's row lock; returns ``None`` or the reason it was refused.
 
@@ -155,7 +160,7 @@ def _insert(run, item):
     """
     with transaction.atomic():
         locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-        if locked.state != "collecting":
+        if not accepts_files(locked):
             return "run_not_collecting"
         count, used = _run_usage(locked)
         if (
@@ -251,7 +256,7 @@ def insert_staged(run, items):
     """Insert staged *items* under one lock of the run; returns one result per item, in order.
 
     Each result is the item or a ``Rejection``: ``run_not_collecting`` for
-    every item when the run left ``collecting``, else ``duplicate`` (the run
+    every item when the run no longer takes files (``accepts_files``), else ``duplicate`` (the run
     already holds the bytes, or an earlier item of the list does), ``run_full``
     (file or byte cap, counted with the items kept before it). The kept items
     go in with one ``bulk_create``. The staged bytes of the refused items are
@@ -263,7 +268,7 @@ def insert_staged(run, items):
     results = []
     with transaction.atomic():
         locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-        if locked.state != "collecting":
+        if not accepts_files(locked):
             results = [Rejection(i.source_name, "run_not_collecting") for i in items]
         else:
             count, used = _run_usage(locked)

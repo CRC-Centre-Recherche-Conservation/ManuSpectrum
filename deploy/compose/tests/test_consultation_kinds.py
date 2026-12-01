@@ -133,6 +133,21 @@ for _name in (
 ):
     IGNORED[f"api-measurement-{_name}"] = "back-office workflow API, not a consultation"
 
+for _name in (
+    "run-create",
+    "run",
+    "options",
+    "files",
+    "prepare",
+    "rows",
+    "row",
+    "to-decide",
+    "decisions",
+    "settings",
+    "setting",
+):
+    IGNORED[f"api-analysis-{_name}"] = "back-office workflow API, not a consultation"
+
 
 def project_route_names():
     """Every `name=` of manuspectrum/urls.py; `{version}` expands to 2 and 3."""
