@@ -1460,10 +1460,12 @@ sizes of the data directories.
 - [ ] Where TSM is installed, the two-run switch of the log retention: before the first run,
   `sudo grep -n dateext /etc/logrotate.conf` shows an uncommented line. First Ansible run: `sudo cat /var/spool/tsm/etc/inclexcl.def`
   holds `include /var/log/.../* LOG_ROTATED_FILES_MG` and the same line for the nginx log directory, the play says the log
-  retention was left unchanged, and `/etc/systemd/journald.conf.d/manuspectrum.conf` still holds the old values. The day after 06:25,
+  retention tasks were skipped, and `/etc/systemd/journald.conf.d/manuspectrum.conf` still holds the old values. The day after 06:25,
   `sudo grep -a -E "objects rebound|objects failed" /var/spool/tsm/log/dsmc.incremental.local.log` shows a rebound count above 0 and
   `objects failed: 0`, and `sudo dsmc query backup "/var/log/auth.log*"` shows `LOG_ROTATED_FILES_MG`. Second Ansible run: journald
   holds `MaxRetentionSec=30day`, the rotation rules `rotate 4`, nginx `rotate 30`; Docker and the containers were not restarted.
+  Then remove one include line from `inclexcl.def` by hand and run once more: the play writes the line back and says the
+  log retention was left as it is, and journald still holds `MaxRetentionSec=30day`.
 - [ ] Where TSM is installed, after the playbook: `/var/log` in the `DOMAIN` of `/var/spool/tsm/etc/dsm.sys` with an active
   `VirtualMountpoint /var/log`, and `/etc/cron.daily/tsm` sets `LANG=C.UTF-8` before `dsmc` and passes no `-se`; the next
   morning `/var/spool/tsm/log/dsmc.incremental.local.log` holds no `ANS…E` and `sudo dsmc query filespace` lists `/var/log`.

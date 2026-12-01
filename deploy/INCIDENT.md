@@ -133,8 +133,8 @@ evidence first.
      `sudo systemctl disable --now manuspectrum-backup.timer manuspectrum-restore-test.timer`
    - As an administrator, leave a marker: `sudo touch /etc/manuspectrum/backups-frozen`.
      While that file exists, a playbook run leaves the backup and restore-test
-     timers alone (it says so); without it the run enables them again and the
-     missed nightly backup runs at once.
+     timers alone (it says so); without it the run enables them again, and a
+     run that fell during the freeze starts at once.
    - As an administrator, cancel a planned update, which makes a backup first
      (`sudo manuspectrum-update --status` shows one): `sudo manuspectrum-update --cancel`
    - As an administrator, suspend the provider's nightly job:
@@ -211,8 +211,9 @@ reinstalls the guard, then:
 4. As an administrator, remove the marker, then enable the timers:
    `sudo rm /etc/manuspectrum/backups-frozen`
    `sudo systemctl enable --now manuspectrum-backup.timer manuspectrum-restore-test.timer`
-   Enabling runs the missed nightly backup at once (and the restore test if a
-   Sunday was missed): no manual backup is needed. Watch it with
+   Each timer runs at once if one of its runs fell during the freeze (the
+   backup at 02:00, the restore test on Sunday at 05:30); otherwise it waits
+   for its next time. No manual backup is needed. Watch a run with
    `journalctl -u manuspectrum-backup -f`.
 5. Next morning: `journalctl -u manuspectrum-backup -e` shows the 02:00 run succeeded,
    `sudo journalctl -t restic-repo-guard --since today` shows the guard ran before the

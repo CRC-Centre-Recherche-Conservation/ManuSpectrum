@@ -171,12 +171,26 @@
 - name: Decide whether the log retention may shrink
   ansible.builtin.import_tasks: log_retention_gate.yml
 
+- name: Read the journald drop-in left by an earlier run
+  ansible.builtin.slurp:
+    src: "{{ host_journald_dropin }}"
+  register: host_journald_current
+  failed_when: false
+  check_mode: false
+  when: not host_log_retention_ready
+
 - name: Say the log retention was left unchanged
   ansible.builtin.debug:
     msg: >-
+      {% if host_journald_current.content is defined
+      and (host_journald_current.content | b64decode | trim) == (lookup('ansible.builtin.template', 'journald.conf.j2') | trim) -%}
+      The log retention was left as it is: the one-month retention applied by an earlier run stays in place.
+      This run did not apply it again (the provider's last report is not a successful backup at least
+      {{ host_tsm_report_margin_seconds // 60 }} minutes newer than the include lines, or the include lines
+      are missing); a run after the next successful nightly backup will.{%- else -%}
       The log retention tasks were skipped: the provider's last report is not a successful backup
       at least {{ host_tsm_report_margin_seconds // 60 }} minutes newer than the include lines, or
-      the include lines are missing. Run the playbook again after the next successful nightly backup.
+      the include lines are missing. Run the playbook again after the next successful nightly backup.{%- endif %}
   when: not host_log_retention_ready
 
 - name: Count the lines of the provider's job the guard line can be placed before
@@ -252,7 +266,7 @@
 
 - name: Create the journald drop-in directory
   ansible.builtin.file:
-    path: /etc/systemd/journald.conf.d
+    path: "{{ host_journald_dropin | dirname }}"
     state: directory
     owner: root
     group: root
@@ -262,7 +276,7 @@
 - name: Keep a persistent journal for thirty days, one file per day
   ansible.builtin.template:
     src: journald.conf.j2
-    dest: /etc/systemd/journald.conf.d/manuspectrum.conf
+    dest: "{{ host_journald_dropin }}"
     owner: root
     group: root
     mode: "0644"
