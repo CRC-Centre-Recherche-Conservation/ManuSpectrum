@@ -138,7 +138,7 @@ const mount = async (runStore = null) => {
 describe("summary step", () => {
     let el;
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         run = JSON.parse(JSON.stringify(RUN));
     });
     afterEach(() => {
@@ -239,7 +239,7 @@ describe("summary step", () => {
 
 describe("summary step shares the run store", () => {
     it("a second visit asks nothing the store holds", async () => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         run = RUN;
         const runStore = runStores(
             createApi({ transactionReverseUrl: (id) => "/tx/" + id }),

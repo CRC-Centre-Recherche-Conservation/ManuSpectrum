@@ -131,7 +131,7 @@ const mount = async (savedData = null, runStore = null) => {
 describe("run step", () => {
     let el;
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         calls = [];
         refusal = null;
         run = JSON.parse(JSON.stringify(REVIEW));
@@ -313,7 +313,7 @@ describe("run step", () => {
 
 describe("run step shares the run store", () => {
     it("a second visit asks nothing the store holds", async () => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         calls = [];
         refusal = null;
         run = JSON.parse(JSON.stringify(REVIEW));

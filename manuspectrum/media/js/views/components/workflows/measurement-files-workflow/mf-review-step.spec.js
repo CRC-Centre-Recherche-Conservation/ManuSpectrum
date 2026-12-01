@@ -439,7 +439,7 @@ const mount = async ({
 
 describe("review step across the rebuild Arches does on save", () => {
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
     });
 
     const live = (el) => ko.dataFor(el.querySelector(".mf-review"));
@@ -546,7 +546,7 @@ describe("review step across the rebuild Arches does on save", () => {
 
 describe("review step: per-row work", () => {
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         rowViews.mockClear();
     });
 
@@ -583,7 +583,7 @@ describe("review step: per-row work", () => {
 
 describe("review step smoke", () => {
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
     });
 
     it("renders the status, causes and table", async () => {
@@ -916,7 +916,7 @@ describe("review step smoke", () => {
 describe("review step: displays, preview and the per-analysis view", () => {
     let saved;
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         saved = structuredClone(ROWS);
     });
     afterEach(() => {
@@ -1258,7 +1258,7 @@ describe("review step: displays, preview and the per-analysis view", () => {
 
 describe("review step shares the run store", () => {
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
     });
 
     const sharedStore = () =>
@@ -1316,7 +1316,7 @@ describe("review step shares the run store", () => {
         ko.removeNode(first.el);
         const seen = window.fetch;
         calls.length = 0;
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         const el = document.createElement("div");
         el.innerHTML =
             '<mf-review-step params="form: form, runStore: runStore"></mf-review-step>';
@@ -1354,7 +1354,7 @@ describe("review step shares the run store", () => {
 
 describe("review step shows the read and what was recognised", () => {
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         runAnswer = null;
     });
     afterEach(() => {

@@ -141,7 +141,7 @@ const dropEvent = (files) => {
 describe("files step", () => {
     let el;
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         run = { state: "collecting", counts: { total: 0 }, recent: [] };
         limitsFail = false;
         files = [];
