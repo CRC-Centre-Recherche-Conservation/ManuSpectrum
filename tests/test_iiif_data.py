@@ -273,6 +273,29 @@ class SeriesTests(DataCase):
             lines, [f"{repr(x)},{repr(y)}" for x, y in zip(series["x"], series["y"])]
         )
 
+    def test_a_two_column_file_under_the_fors_configuration_is_served_as_it_stands(
+        self,
+    ):
+        file_id = self.stored_file(
+            self.analyses["open"],
+            "reflectance.csv",
+            b"350;0.1\n351;0.25\n352;0.5\n",
+            config=self.fors,
+        )
+
+        response = self.series(file_id)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            self.body(response).decode().splitlines(),
+            [
+                "Wavelength (nm),Reflectance (0-1)",
+                "350.0,0.1",
+                "351.0,0.25",
+                "352.0,0.5",
+            ],
+        )
+
     def rename(self, file_id, name):
         tile = File.objects.get(pk=file_id).tile
         data = {

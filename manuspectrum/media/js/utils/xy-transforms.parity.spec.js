@@ -50,7 +50,7 @@ const drawn = (text, stored) => {
 
 describe('utils/xy-transforms — parity with the server for every configuration in use', () => {
     it('covers the five configurations in use', () => {
-        expect(cases.map((c) => c.configId.slice(-4)).sort()).toEqual([
+        expect([...new Set(cases.map((c) => c.configId.slice(-4)))].sort()).toEqual([
             '6a01',
             '6a03',
             '6a04',
@@ -59,7 +59,7 @@ describe('utils/xy-transforms — parity with the server for every configuration
         ]);
     });
 
-    it.each(cases.map((c) => [c.name, c]))('draws %s as the server does', (_, c) => {
+    it.each(cases.map((c) => [c.file, c]))('draws %s as the server does', (_, c) => {
         const text = fs.readFileSync(path.join(PARITY, c.file), 'utf-8');
 
         const curve = drawn(text, c.config);

@@ -253,9 +253,37 @@ class ApplyConfigTests(SimpleTestCase):
         self.assertEqual(self.points(rows, config), [(350.0, 8.0)])
 
     def test_a_row_too_short_for_its_columns_is_left_out(self):
-        rows = [[350.0, 8.0], [351.0, 9.0, 90.0]]
+        rows = [[351.0, 9.0, 90.0], [350.0, 8.0]]
 
         self.assertEqual(self.points(rows, FORS_CONFIG), [(351.0, 0.1)])
+
+    def test_a_two_column_file_is_drawn_as_it_stands_under_a_reference_configuration(
+        self,
+    ):
+        rows = [[350.0, 0.15], [351.0, 0.16]]
+
+        self.assertEqual(self.points(rows, FORS_CONFIG), [(350.0, 0.15), (351.0, 0.16)])
+
+    def test_a_text_header_row_is_not_the_first_data_row(self):
+        rows = list(parse_rows(["wavelength;tgt;ref", "350;0.15", "351;0.16"]))
+
+        self.assertEqual(self.points(rows, FORS_CONFIG), [(350.0, 0.15), (351.0, 0.16)])
+
+    def test_a_dark_column_the_file_does_not_hold_is_zero(self):
+        config = {
+            "multiYHandling": "reference-normalize",
+            "display": {
+                "columnAssignments": [
+                    {"role": "x", "columnIndex": 0},
+                    {"role": "yLeft", "columnIndex": 1},
+                    {"role": "reference", "columnIndex": 2},
+                    {"role": "dark", "columnIndex": 3},
+                ]
+            },
+        }
+        rows = [[350.0, 8.0, 80.0], [351.0, 9.0, 90.0]]
+
+        self.assertEqual(self.points(rows, config), [(350.0, 0.1), (351.0, 0.1)])
 
     def test_non_numeric_rows_are_left_out(self):
         rows = list(parse_rows(["wavelength,tgt,ref", "350.0,8.0,80.0"]))
@@ -1112,7 +1140,7 @@ class ConfigurationParityTests(SimpleTestCase):
 
     def test_the_cases_cover_every_configuration_in_use(self):
         self.assertEqual(
-            sorted(case["configId"][-4:] for case in self.cases()),
+            sorted({case["configId"][-4:] for case in self.cases()}),
             ["6a01", "6a03", "6a04", "6a06", "6a0c"],
         )
 
@@ -1137,6 +1165,10 @@ class ConfigurationParityTests(SimpleTestCase):
         by_file = {case["file"]: case["expected"] for case in self.cases()}
 
         self.assertEqual(by_file["fors.csv"]["y"][0], 214 / 414)
+        self.assertEqual(
+            by_file["fors_two_columns.csv"]["y"],
+            [0.1, 0.12, 0.15, 0.19, 0.24, 0.3, 0.37, 0.45],
+        )
         self.assertEqual(by_file["xrf.csv"]["y"][:2], [52.0, 68.0])
         self.assertTrue(by_file["ftir_reflection.csv"]["x_reversed"])
         self.assertEqual(by_file["ftir_reflection.csv"]["x"][0], 4000.0)

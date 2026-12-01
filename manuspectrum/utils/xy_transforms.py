@@ -86,21 +86,40 @@ def reference_normalize(row_values, columns):
     return (measurement - dark) / denominator
 
 
+def _is_data_row(row, x_index):
+    """Whether the row reaches the x column with a finite x."""
+    return len(row) > x_index and math.isfinite(row[x_index])
+
+
 def apply_config(rows, config):
     """Yield the ``(x, y)`` the XY reader plots, row by row.
 
-    Under ``reference-normalize`` with a reference column, y is the normalised
-    ratio; under any other handling it is the measurement column as it stands.
-    A row missing a column it needs, or holding a value that is not finite, is
-    left out — as it is left out of the chart.
+    The file's column count is the length of its first data row, the first row
+    holding a finite x; rows before it (headers read as NaN) are skipped. A
+    reference column the file does not hold means no normalisation: y is the
+    measurement column as it stands. A dark column the file does not hold is
+    zero. Under ``reference-normalize`` with a reference column, y is the
+    normalised ratio. Once the count is fixed, a row too short for a column it
+    needs, or holding a value that is not finite, is left out — as it is left
+    out of the chart.
     """
     columns = resolve_columns(config)
-    normalize = (
+    wants_reference = (
         multi_y_handling(config) == "reference-normalize"
         and columns["reference"] is not None
     )
     x_index, y_index = columns["x"], columns["y"]
+    normalize = False
+    counted = False
     for row in rows:
+        if not counted:
+            if not _is_data_row(row, x_index):
+                continue
+            counted = True
+            width = len(row)
+            normalize = wants_reference and columns["reference"] < width
+            if columns["dark"] is not None and columns["dark"] >= width:
+                columns = dict(columns, dark=None)
         try:
             x = row[x_index]
             y = reference_normalize(row, columns) if normalize else row[y_index]
