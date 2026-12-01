@@ -97,11 +97,14 @@
             </div>
 
             <!-- ko if: shown && !closed() -->
-            <div class="mf-causes" data-bind="css: { 'is-done': !hasCauses() }">
+            <div class="mf-causes" data-bind="css: { 'is-done': !hasCauses(), 'is-open': causesOpen }">
                 <!-- ko if: hasCauses -->
                 <div class="mf-causes-head">
                     <strong>{% trans "Causes to settle" %}</strong>
                     <span class="mf-count" data-bind="text: pendingCauses"></span>
+                    <button type="button" class="mf-linkbtn mf-causes-toggle" data-bind="click: toggleCauses, attr: { 'aria-expanded': causesOpen() ? 'true' : 'false', 'aria-controls': causesId }">
+                        <span data-bind="visible: !causesOpen()">{% trans "Show" %}</span><span data-bind="visible: causesOpen">{% trans "Hide" %}</span>
+                    </button>
                 </div>
                 <!-- /ko -->
                 <!-- ko ifnot: hasCauses -->
@@ -110,7 +113,7 @@
                 </div>
                 <!-- /ko -->
 
-                <div class="mf-causes-list">
+                <div class="mf-causes-list" data-bind="attr: { id: causesId }">
                     <!-- ko foreach: causeLines().shown -->
                     <div class="mf-crow" data-bind="css: { 'mf-crow-open': $component.isOpen(cause) }">
                         <div class="mf-crow-head">
@@ -260,16 +263,16 @@
                 <div class="mf-table" data-bind="visible: mode() === 'file'">
                     <table class="mf-review-table">
                         <colgroup>
-                            <col class="c-sel" /><col class="c-file" /><col class="c-ana" /><col class="c-tech" /><col class="c-disp" /><col class="c-how" /><col class="c-st" /><col class="c-eye" />
+                            <col class="c-sel" /><col class="c-file" /><col class="c-ana" /><col class="c-tech mf-col-tech" /><col class="c-disp" /><col class="c-how mf-col-how" /><col class="c-st" /><col class="c-eye" />
                         </colgroup>
                         <thead>
                             <tr>
                                 <th scope="col"><input type="checkbox" aria-label="{% trans 'Select all the files shown' %}" data-bind="mfState: allSelected, event: { change: toggleAllRows }, enable: !closed()" /></th>
                                 <th scope="col">{% trans "File" %}</th>
                                 <th scope="col">{% trans "Analysis" %}</th>
-                                <th scope="col">{% trans "Technique" %}</th>
+                                <th scope="col" class="mf-col-tech">{% trans "Technique" %}</th>
                                 <th scope="col">{% trans "Display" %}</th>
-                                <th scope="col">{% trans "Name read as" %}</th>
+                                <th scope="col" class="mf-col-how">{% trans "Name read as" %}</th>
                                 <th scope="col">{% trans "State" %}</th>
                                 <th scope="col"><span class="sr-only">{% trans "Preview" %}</span></th>
                             </tr>
@@ -324,7 +327,7 @@
                                     <!-- /ko -->
                                     <span class="mf-ana-warn" data-bind="visible: $component.view($data).sameFormat"><i class="fa fa-exclamation-triangle" aria-hidden="true"></i> <span data-bind="text: $component.sameFormatText(name)"></span></span>
                                 </td>
-                                <td data-bind="text: technique ? technique.label : ''"></td>
+                                <td class="mf-col-tech" data-bind="text: technique ? technique.label : ''"></td>
                                 <td class="mf-cell-display">
                                     <!-- ko let: { cell: $component.cell($data) } -->
                                     <!-- ko if: $component.canChoose($data) -->
@@ -341,15 +344,15 @@
                                     <!-- /ko -->
                                     <!-- /ko -->
                                 </td>
-                                <td>
+                                <td class="mf-col-how">
                                     <span class="mf-how" data-bind="foreach: tokens">
                                         <span class="mf-p" data-bind="text: piece, css: { 'mf-p-unknown': meaning === 'unknown_code', 'mf-p-ignored': meaning === 'sequence' }, attr: { title: $component.tokenTitle($data) }"></span>
                                     </span>
                                 </td>
                                 <td>
-                                    <div class="mf-st">
+                                    <div class="mf-st" data-bind="attr: { title: $component.view($data).why || null }">
                                         <span class="mf-badge" data-bind="css: 'mf-b-' + $component.view($data).status, text: $component.statusLabel($component.view($data).status)"></span>
-                                        <span class="mf-why" data-bind="text: $component.view($data).why, attr: { title: $component.view($data).why }"></span>
+                                        <span class="sr-only" data-bind="text: $component.view($data).why"></span>
                                     </div>
                                 </td>
                                 <td class="mf-cell-eye"><button type="button" class="mf-eye" aria-label="{% trans 'Preview this file' %}" data-bind="visible: $component.previewAvailable() && $component.canPreview($data), attr: { 'aria-expanded': $component.openPreview() === id ? 'true' : 'false' }, click: $component.togglePreview"><i class="fa fa-eye" aria-hidden="true"></i></button></td>

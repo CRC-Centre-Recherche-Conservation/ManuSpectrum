@@ -119,6 +119,7 @@ const SEARCH_DELAY = 300;
 const TOAST_MS = 7000;
 const CAUSE_LIMIT = 5;
 const TABLE_PHASES = ["review", "writing", "written", "undoing", "undone"];
+let causesSeq = 0;
 
 const viewModel = function (params) {
     const self = this;
@@ -175,6 +176,9 @@ const viewModel = function (params) {
     this.showAllCauses = ko.observable(false);
     this.showSettled = ko.observable(false);
     this.openCauses = ko.observable(new Set());
+    this.causesOpen = ko.observable(false);
+    this.causesId = `mf-causes-list-${(causesSeq += 1)}`;
+    this.toggleCauses = () => self.causesOpen(!self.causesOpen());
     this.detailRows = ko.observable({});
     this.choices = ko.observable({});
     this.picker = ko.observable(null);

@@ -519,6 +519,50 @@ describe("review step smoke", () => {
         });
     });
 
+    it("the state cell carries its reason as a title and as screen-reader text", async () => {
+        const { el } = await mount();
+        const st = el.querySelectorAll("tr.mf-row")[1].querySelector(".mf-st");
+        expect(st.getAttribute("title")).toBe("Near name");
+        expect(st.querySelector(".mf-badge")).not.toBeNull();
+        expect(st.querySelector(".sr-only").textContent).toBe("Near name");
+        expect(st.querySelector(".mf-why")).toBeNull();
+    });
+
+    it("the hideable columns carry their classes on col, th and td", async () => {
+        const { el } = await mount();
+        for (const [name, head] of [
+            ["tech", "Technique"],
+            ["how", "Name read as"],
+        ]) {
+            const cls = `mf-col-${name}`;
+            expect(el.querySelector(`col.c-${name}.${cls}`)).not.toBeNull();
+            const th = el.querySelector(`th.${cls}`);
+            expect(th.textContent).toBe(head);
+            const rows = el.querySelectorAll("tr.mf-row");
+            expect(el.querySelectorAll(`tr.mf-row td.${cls}`).length).toBe(
+                rows.length,
+            );
+        }
+    });
+
+    it("the causes toggle flips aria-expanded and is-open", async () => {
+        const { el } = await mount();
+        const causes = el.querySelector(".mf-causes");
+        const toggle = causes.querySelector(".mf-causes-toggle");
+        expect(causes.classList.contains("is-open")).toBe(false);
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(toggle.getAttribute("aria-controls")).toBe(
+            causes.querySelector(".mf-causes-list").id,
+        );
+        toggle.click();
+        expect(causes.classList.contains("is-open")).toBe(true);
+        expect(toggle.getAttribute("aria-expanded")).toBe("true");
+        expect(toggle.textContent).toContain("Hide");
+        toggle.click();
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(toggle.textContent).toContain("Show");
+    });
+
     it("decides a cause, shows the toast and the history value", async () => {
         const { el, form } = await mount();
         const btn = [...el.querySelectorAll(".mf-crow-acts button")].find(

@@ -793,6 +793,11 @@ $mf-bg: #f4f6f8;
     color: $mf-success;
 }
 
+.mf-causes-toggle {
+    display: none;
+    margin-left: auto;
+}
+
 .mf-causes-list {
     flex: 1 1 auto;
     min-height: 0;
@@ -1082,8 +1087,10 @@ $mf-bg: #f4f6f8;
     cursor: pointer;
 }
 
-// Table: the second and last scroller, so the header sticks.
+// Table: the second and last scroller, so the header sticks. It is the size
+// container of the column priorities below.
 .mf-table {
+    container: mf-table / inline-size;
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
@@ -1097,7 +1104,7 @@ $mf-bg: #f4f6f8;
 .mf-review-table {
     table-layout: fixed;
     width: 100%;
-    min-width: 940px;
+    min-width: 760px;
     border-collapse: collapse;
     font-size: 12.5px;
 
@@ -1127,15 +1134,15 @@ $mf-bg: #f4f6f8;
     }
 
     .c-file {
-        width: 23%;
+        width: 22%;
     }
 
     .c-ana {
-        width: 19%;
+        width: 18%;
     }
 
     .c-tech {
-        width: 7%;
+        width: 8%;
     }
 
     .c-disp {
@@ -1143,11 +1150,11 @@ $mf-bg: #f4f6f8;
     }
 
     .c-how {
-        width: 12%;
+        width: 18%;
     }
 
     .c-st {
-        width: 12%;
+        width: 11%;
     }
 
     .c-eye {
@@ -1162,6 +1169,51 @@ $mf-bg: #f4f6f8;
 
     tr.mf-row td:last-child {
         padding: 0 4px;
+    }
+}
+
+// Column priorities: « Name read as » goes first, then « Technique ». Each
+// column is hidden on its `col`, `th` and `td` so the fixed layout keeps its
+// widths; the remaining columns share the room.
+@container mf-table (max-width: 999px) {
+    .mf-col-how {
+        display: none;
+    }
+
+    .mf-review-table {
+        .c-file {
+            width: 27%;
+        }
+
+        .c-ana,
+        .c-disp {
+            width: 22%;
+        }
+
+        .c-tech {
+            width: 9%;
+        }
+
+        .c-st {
+            width: 14%;
+        }
+    }
+}
+
+@container mf-table (max-width: 859px) {
+    .mf-col-tech {
+        display: none;
+    }
+
+    .mf-review-table {
+        .c-file {
+            width: 30%;
+        }
+
+        .c-ana,
+        .c-disp {
+            width: 25%;
+        }
     }
 }
 
@@ -1435,16 +1487,6 @@ $mf-bg: #f4f6f8;
 .mf-b-failed {
     background: #fdf0f0;
     color: $mf-danger;
-}
-
-.mf-why {
-    display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: $mf-muted;
-    font-size: 11.5px;
 }
 
 .mf-eye {
@@ -1767,6 +1809,21 @@ $mf-bg: #f4f6f8;
 
     .mf-causes-list {
         overflow: visible;
+    }
+
+    .mf-causes-toggle {
+        display: inline-block;
+    }
+
+    .mf-causes:not(.is-done):not(.is-open) {
+        .mf-causes-head {
+            border-bottom: 0;
+        }
+
+        .mf-causes-list,
+        .mf-causes-foot {
+            display: none;
+        }
     }
 
     .mf-main {
