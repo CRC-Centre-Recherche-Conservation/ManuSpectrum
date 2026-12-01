@@ -86,7 +86,10 @@ pass=(); for v in $(compgen -v FAKE_); do pass+=("$v=${!v}"); done
 exec env -i PATH="$PATH" "${pass[@]}" "$@"'
 stub timedatectl 'echo "${FAKE_TZ:-Europe/Paris}"'
 stub make 'echo "make $*" >>"$FAKE_LOG"
-case "$*" in *"ARGS=plan"*) [ -z "${FAKE_NOTICE_FAIL-}" ] || { echo "boom"; exit 1; }; echo "planned notice id=42" ;; esac
+case "$*" in
+  *"ARGS=plan"*) [ -z "${FAKE_NOTICE_FAIL-}" ] || { echo "boom"; exit 1; }; echo "planned notice id=42" ;;
+  *"ARGS=end"*) [ -z "${FAKE_END_FAIL-}" ] || exit 1; [ -z "${FAKE_END_ABSENT-}" ] || echo absent ;;
+esac
 exit 0'
 stub sendmail 'echo "sendmail" >>"$FAKE_LOG"; cat >>"$FAKE_MAILS"'
 export FAKE_LOG="$LOG" FAKE_MAILS="$MAILS" FAKE_DROPIN="$DROP"
@@ -110,6 +113,7 @@ mkfront() {
     -e "s|^RELEASE_SENDMAIL=.*|RELEASE_SENDMAIL=$BIN/sendmail|" \
     -e "s|^RELEASE_NOW_EPOCH=.*|RELEASE_NOW_EPOCH=${1:-$NOW_SPRING}|" \
     -e "s|^FOLLOW_GRACE=.*|FOLLOW_GRACE=0|" \
+    -e "s|^END_LOCK_WAIT=.*|END_LOCK_WAIT=1|" \
     "$FRONT_SRC" >"$f"
   echo "$f"
 }
@@ -123,7 +127,7 @@ reset() { # reset: fresh state, armed v1.2.0
   release_state_write "$STATE/current" TAG=v1.1.0 IMAGE="${IMG%@*}@sha256:$(printf 'c%.0s' {1..64})" COMMIT="$(printf 'd%.0s' {1..40})" APPLIED_AT=1
   release_state_write "$STATE/armed" TAG=v1.2.0 IMAGE="$IMG" COMMIT="$COMMIT" ARMED_AT=2 SECURITY=1 NOTIFIED=1 NEEDS_ANSIBLE=0
   local v
-  for v in FAKE_ACTIVE FAKE_STATUS FAKE_NEXT FAKE_TIMER_FAIL FAKE_UNIT_FAIL FAKE_START_SLEEP FAKE_NOTICE_FAIL FAKE_CHECK_RC FAKE_CODE FAKE_GONE FAKE_TZ; do
+  for v in FAKE_ACTIVE FAKE_STATUS FAKE_NEXT FAKE_TIMER_FAIL FAKE_UNIT_FAIL FAKE_START_SLEEP FAKE_NOTICE_FAIL FAKE_CHECK_RC FAKE_CODE FAKE_GONE FAKE_TZ FAKE_END_FAIL FAKE_END_ABSENT; do
     unset "$v"
     export "${v?}="
   done
@@ -609,6 +613,242 @@ equals "--at whose slot passed during the prompt refused" 1 "$RC"
 contains "--at re-parse message" "no longer valid" "$OUT"
 equals "--at re-parse refusal scheduled nothing" no "$([ -e "$STATE/scheduled" ] && echo yes || echo no)"
 lacks "--at re-parse refusal touched no timer" "update-at.timer" "$(logtext)"
+
+# --- --hold-notice, --end-notice
+HELD="$STATE/held-notice"
+hget() { release_state_get "$HELD" "$1" 2>/dev/null; }
+for bad in "--now --hold-notice" "--now --hold-notice v1.2.0 v1.2.0" "--at 2027-03-22\ 23:00 --no-notice --hold-notice v1.2.0" "--end-notice x" "--hold-notice v1.2.0"; do
+  reset
+  eval "run $bad"
+  equals "usage exit 2 for: $bad" 2 "$RC"
+done
+
+reset
+run --now --hold-notice v1.2.0
+equals "--now --hold-notice: exit 0" 0 "$RC"
+L="$(logtext)"
+contains "--now --hold-notice plans a notice from now for 4 h (Paris time)" "ARGS=plan --start 2027-03-20T13:00 --end 2027-03-20T17:00" "$L"
+equals "--now --hold-notice: request tag" v1.2.0 "$(hget TAG)"
+equals "--now --hold-notice: request notice id" 42 "$(hget NOTICE_ID)"
+equals "--now --hold-notice: request has no SINCE yet" "" "$(hget SINCE)"
+contains "--now --hold-notice: says the announcement stays up" "--end-notice" "$OUT"
+n_plan="$(grep -n -m1 'ARGS=plan' "$LOG" | cut -d: -f1)"; n_start="$(grep -n -m1 'systemctl start manuspectrum-update@' "$LOG" | cut -d: -f1)"
+{ [ -n "$n_plan" ] && [ -n "$n_start" ] && [ "$n_plan" -lt "$n_start" ]; } && ok "--now --hold-notice: the notice is planned before the unit starts" || not_ok "--now --hold-notice order" "$L"
+run --now v1.2.0
+equals "a plain --now drops a request the unit left, and its notice" no "$(has_file "$HELD")"
+contains "a request the unit left is dropped: its notice is withdrawn" "ARGS=withdraw 42" "$(logtext)"
+
+reset
+run --now v1.2.0
+equals "--now without --hold-notice plans no notice" "" "$(grep 'ARGS=plan' "$LOG")"
+equals "--now without --hold-notice writes no hold" no "$(has_file "$HELD")"
+
+for st in 1 3 4; do
+  reset
+  FAKE_STATUS="$st"
+  run --now --hold-notice v1.2.0
+  equals "--now --hold-notice, exit $st: the exit code is unchanged" "$st" "$RC"
+  equals "--now --hold-notice, exit $st: the request is dropped" no "$(has_file "$HELD")"
+  contains "--now --hold-notice, exit $st: the notice is withdrawn" "ARGS=withdraw 42" "$(logtext)"
+done
+
+reset
+FAKE_NOTICE_FAIL=1
+run --now --hold-notice v1.2.0
+equals "--now --hold-notice: a notice that cannot be planned refuses" 1 "$RC"
+lacks "--now --hold-notice: nothing started when the notice fails" "systemctl start" "$(logtext)"
+equals "--now --hold-notice: no request left when the notice fails" no "$(has_file "$HELD")"
+
+reset
+FAKE_CHECK_RC=1
+run --now --hold-notice v1.2.0
+equals "--now --hold-notice: a refused check plans no notice" "" "$(grep 'ARGS=plan' "$LOG")"
+
+reset
+release_state_write "$HELD" TAG=v1.1.0 NOTICE_ID=5 BY=ops SINCE=1 UNTIL_EPOCH=2 NOTIFIED=0
+run --now --hold-notice v1.2.0
+equals "--now --hold-notice while one is held: refused" 1 "$RC"
+contains "held: the message names --end-notice" "--end-notice" "$OUT"
+lacks "held: nothing started" "systemctl start" "$(logtext)"
+run --at "2027-03-22 23:00" --hold-notice v1.2.0
+equals "--at --hold-notice while one is held: refused" 1 "$RC"
+run --now v1.2.0
+equals "a plain --now is not blocked by a held announcement" 0 "$RC"
+equals "a plain --now leaves the held announcement alone" 1 "$(hget SINCE)"
+
+reset
+run --at "2027-03-22 23:00" --hold-notice v1.2.0
+equals "--at --hold-notice: exit 0" 0 "$RC"
+equals "--at --hold-notice: request tag" v1.2.0 "$(hget TAG)"
+equals "--at --hold-notice: request carries the notice of the schedule" 42 "$(hget NOTICE_ID)"
+equals "--at --hold-notice: no SINCE yet" "" "$(hget SINCE)"
+contains "--at --hold-notice: says it stays up" "--end-notice" "$OUT"
+contains "--at --hold-notice: the summary names the hold" "until --end-notice" "$OUT"
+: >"$LOG"
+run --cancel
+equals "--cancel drops the request" no "$(has_file "$HELD")"
+contains "--cancel withdraws the notice of the schedule" "ARGS=withdraw 42" "$(logtext)"
+
+reset
+run --at "2027-03-22 23:00" v1.2.0
+equals "--at without --hold-notice writes no request" no "$(has_file "$HELD")"
+
+reset
+FAKE_TIMER_FAIL=1
+run --at "2027-03-22 23:00" --hold-notice v1.2.0
+equals "--at --hold-notice, timer failure: exit 1" 1 "$RC"
+equals "--at --hold-notice, timer failure: no request left" no "$(has_file "$HELD")"
+
+reset
+release_state_write "$STATE/scheduled" TAG=v1.2.0 AT_EPOCH=1 AT_PARIS="2027-03-22 23:00" WINDOW_END_EPOCH="$((NOW_SPRING - 60))" NOTICE_ID=7 BY=ops CREATED_AT=1 OUTCOME= REASON=
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=7 BY=ops
+run --fire
+equals "--fire past its window drops the request" no "$(has_file "$HELD")"
+reset
+release_state_write "$STATE/scheduled" TAG=v1.2.0 AT_EPOCH=1 AT_PARIS="2027-03-22 23:00" WINDOW_END_EPOCH=9999999999 NOTICE_ID=7 BY=ops CREATED_AT=1 OUTCOME= REASON=
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=7 BY=ops
+FAKE_ACTIVE=manuspectrum-update@v1.2.0.service
+run --fire
+equals "--fire busy drops the request" no "$(has_file "$HELD")"
+reset
+release_state_write "$STATE/scheduled" TAG=v1.2.0 AT_EPOCH=1 AT_PARIS="2027-03-22 23:00" WINDOW_END_EPOCH=9999999999 NOTICE_ID=7 BY=ops CREATED_AT=1 OUTCOME= REASON=
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=7 BY=ops
+run --fire
+equals "--fire that starts the unit keeps the request for the engine" yes "$(has_file "$HELD")"
+
+# --end-notice
+reset
+run --end-notice
+equals "--end-notice with nothing held exits 0" 0 "$RC"
+contains "--end-notice with nothing held says so" "No announcement is held" "$OUT"
+lacks "--end-notice with nothing held calls nothing" "site-notice" "$(logtext)"
+reset
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops SINCE=1 UNTIL_EPOCH=2 NOTIFIED=0
+run --end-notice
+equals "--end-notice exits 0" 0 "$RC"
+contains "--end-notice ends the announcement now" "ARGS=end 42 --at now" "$(logtext)"
+equals "--end-notice removes the record" no "$(has_file "$HELD")"
+contains "--end-notice mails" "announcement of v1.2.0 ended by root" "$(cat "$MAILS")"
+reset
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops SINCE=1 UNTIL_EPOCH=2 NOTIFIED=0
+FAKE_END_FAIL=1
+run --end-notice
+equals "--end-notice: a failing notice command refuses" 1 "$RC"
+equals "--end-notice: the hold is kept when the notice could not be ended" yes "$(has_file "$HELD")"
+reset
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops SINCE=1 UNTIL_EPOCH=2 NOTIFIED=0
+FAKE_ACTIVE=manuspectrum-update@v1.2.0.service
+run --end-notice
+equals "--end-notice refused while an update runs" 1 "$RC"
+equals "--end-notice while an update runs keeps the record" yes "$(has_file "$HELD")"
+reset
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops SINCE=1 UNTIL_EPOCH=2 NOTIFIED=0
+OUT="$(printf 'yes\n' | bash "$(mkfront "$NOW_SPRING" 1)" --end-notice 2>&1)"; RC=$?
+equals "--end-notice without a terminal refused" 1 "$RC"
+reset
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops
+release_state_write "$STATE/scheduled" TAG=v1.2.0 AT_EPOCH=9999999999 AT_PARIS="2027-03-22 23:00" WINDOW_END_EPOCH=9999999999 NOTICE_ID=42 BY=ops CREATED_AT=1 OUTCOME= REASON=
+run --end-notice
+equals "--end-notice on a request waiting for a schedule is refused" 1 "$RC"
+equals "--end-notice on a request waiting for a schedule keeps it" yes "$(has_file "$HELD")"
+reset
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops
+run --end-notice
+equals "--end-notice: a request the unit left is dropped" 0 "$RC"
+equals "--end-notice: a request the unit left is dropped, record gone" no "$(has_file "$HELD")"
+contains "--end-notice: a request the unit left is dropped, its notice withdrawn" "ARGS=withdraw 42" "$(logtext)"
+
+# --now: every non-success result drops the request
+reset
+FAKE_GONE=1; FAKE_UNIT_FAIL=1
+run --now --hold-notice v1.2.0
+equals "--now --hold-notice, unit never started (ExecMainCode 0): the request is dropped" no "$(has_file "$HELD")"
+contains "--now --hold-notice, unit never started: the notice is withdrawn" "ARGS=withdraw 42" "$(logtext)"
+reset
+FAKE_CODE=2; FAKE_STATUS=9
+run --now --hold-notice v1.2.0
+equals "--now --hold-notice, unit killed: exit 5" 5 "$RC"
+equals "--now --hold-notice, unit killed: the request is dropped" no "$(has_file "$HELD")"
+contains "--now --hold-notice, unit killed: the notice is withdrawn" "ARGS=withdraw 42" "$(logtext)"
+
+# Ctrl-C between the notice and the unit start
+reset
+FAKE_START_SLEEP=30
+( printf 'yes\n' | bash "$(mkfront)" --now --hold-notice v1.2.0 >"$TMP/int2.out" 2>&1; echo $? >"$TMP/int2.rc" ) &
+bg=$!
+for _ in $(seq 50); do grep -q 'systemctl start manuspectrum-update@' "$LOG" && break; sleep 0.1; done
+pkill -HUP -f "$TMP/front" 2>/dev/null
+wait "$bg"
+equals "interrupt after the unit started keeps the update running and the request" yes "$(has_file "$HELD")"
+sleep 0.3
+reset
+mv "$BIN/make" "$BIN/make.orig"
+cat >"$BIN/make" <<'SH'
+#!/bin/bash
+echo "make $*" >>"$FAKE_LOG"
+case "$*" in
+  *"ARGS=plan"*) echo "planned notice id=42"; touch "$FAKE_LOG.planned"; sleep 30 ;;
+esac
+exit 0
+SH
+chmod +x "$BIN/make"
+rm -f "$LOG.planned"
+( printf 'yes\n' | bash "$(mkfront)" --now --hold-notice v1.2.0 >"$TMP/int3.out" 2>&1; echo $? >"$TMP/int3.rc" ) &
+bg=$!
+for _ in $(seq 50); do [ -e "$LOG.planned" ] && break; sleep 0.1; done
+pkill -TERM -f "$TMP/front" 2>/dev/null
+pkill -xf "sleep 30" 2>/dev/null
+wait "$bg"
+equals "Ctrl-C while the notice is planned exits 130" 130 "$(cat "$TMP/int3.rc")"
+contains "Ctrl-C while the notice is planned: the notice it saved is withdrawn" "ARGS=withdraw 42" "$(logtext)"
+lacks "Ctrl-C before the unit starts: nothing started" "systemctl start" "$(logtext)"
+equals "Ctrl-C before the unit starts: no request left" no "$(has_file "$HELD")"
+mv "$BIN/make.orig" "$BIN/make"
+
+# --end-notice under the lock, and an announcement deleted in the admin
+reset
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops SINCE=1 UNTIL_EPOCH=2 NOTIFIED=0
+: >"$STATE/lock"
+( exec 7>"$STATE/lock"; flock 7; exec sleep 20 ) &
+holder=$!
+sleep 0.3
+run --end-notice
+equals "--end-notice while the state lock is held: refused" 1 "$RC"
+contains "--end-notice busy says retry" "retry" "$OUT"
+equals "--end-notice busy keeps the record" yes "$(has_file "$HELD")"
+lacks "--end-notice busy calls no notice command" "ARGS=end" "$(logtext)"
+kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+pkill -xf "sleep 20" 2>/dev/null
+reset
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops SINCE=1 UNTIL_EPOCH=2 NOTIFIED=0
+FAKE_END_ABSENT=1
+run --end-notice
+equals "--end-notice on a deleted announcement: exit 0" 0 "$RC"
+contains "--end-notice on a deleted announcement says so" "no longer exists" "$OUT"
+equals "--end-notice on a deleted announcement removes the record" no "$(has_file "$HELD")"
+
+# --status
+reset
+run --status
+contains "--status: no held notice" "held notice: none" "$OUT"
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops
+run --status
+contains "--status: a requested hold" "held notice: requested for v1.2.0 (announcement id 42)" "$OUT"
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops SINCE="$NOW_SPRING" UNTIL_EPOCH=2 NOTIFIED=0
+run --status
+contains "--status: a held notice, tag, id and Paris time" "held notice: v1.2.0, announcement id 42 held since 2027-03-20 13:00 Paris; announcement ended at" "$OUT"
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops SINCE="$NOW_SPRING" UNTIL_EPOCH="$((NOW_SPRING + 3600))" NOTIFIED=0
+run --status
+contains "--status: announcement still running" "announcement until 2027-03-20 14:00 Paris" "$OUT"
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops SINCE="$NOW_SPRING" UNTIL_EPOCH=0 NOTIFIED=0
+run --status
+contains "--status: extension pending" "extension pending" "$OUT"
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops SINCE="$NOW_SPRING" UNTIL_EPOCH=2 NOTIFIED=0
+contains "--status: reminder not sent" "reminder: not sent yet" "$OUT"
+contains "--status: how to end it" "sudo manuspectrum-update --end-notice" "$OUT"
+release_state_write "$HELD" TAG=v1.2.0 NOTICE_ID=42 BY=ops SINCE="$NOW_SPRING" UNTIL_EPOCH=2 NOTIFIED=1
+run --status
+contains "--status: reminder sent" "reminder: sent" "$OUT"
 
 echo "# $N tests"
 exit "$FAILED"
