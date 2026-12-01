@@ -20,7 +20,7 @@
     margin-top: 6px;
 }
 .manifest-loading-text {
-    color: #888;
+    color: #737373;
     font-size: 0.9rem;
 }
 .manifest-preview {
@@ -114,6 +114,50 @@
 }
 .manifest-create-input {
     max-width: 600px;
+}
+.manifest-create-group {
+    margin-top: 10px;
+}
+.manifest-create-textarea {
+    resize: vertical;
+}
+.manifest-required {
+    color: #dc3545;
+}
+.manifest-dropzone {
+    padding: 0;
+}
+.manifest-hidden-previews {
+    display: none;
+}
+.manifest-queue {
+    margin-top: 15px;
+    clear: both;
+}
+.manifest-queue-list {
+    margin: 6px 0 0;
+}
+.manifest-queue-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+}
+.manifest-queue-name {
+    flex: 1;
+    min-width: 0;
+    word-break: break-all;
+}
+.manifest-create-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 15px;
+    clear: both;
+}
+.manifest-create-hint {
+    color: #737373;
+    font-size: 0.9rem;
 }
 .manifest-upload-loading {
     display: flex;

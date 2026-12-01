@@ -19,7 +19,7 @@
 
         <div class="col-xs-12">
             <select class="form-control input-lg widget-input"
-                    data-bind="select2Query: { select2Config: manifestSelectConfig }, disable: disabled">
+                    data-bind="select2Query: { select2Config: manifestSelectConfig }, disable: disabled, attr: { id: 'manifest-select-' + uniqueId }">
                 <option></option>
             </select>
             <small class="help-block">
@@ -123,22 +123,25 @@
 
     <div class="manifest-create-form">
         <div class="form-group">
-            <label class="control-label">{% trans "Manifest title" %}</label>
+            <label class="control-label" data-bind="attr: { for: 'manifest-title-' + uniqueId }">
+                {% trans "Manifest title" %} <span class="manifest-required" aria-hidden="true">*</span>
+            </label>
             <input class="form-control input-lg manifest-create-input"
                    type="text"
-                   data-bind="textInput: newManifestTitle"
+                   aria-required="true"
+                   data-bind="textInput: newManifestTitle, attr: { id: 'manifest-title-' + uniqueId }"
                    placeholder="{% trans 'Manifest title' %}">
         </div>
 
-        <div class="form-group" style="margin-top: 10px;">
-            <label class="control-label">{% trans "Description" %}</label>
-            <textarea class="form-control input-lg manifest-create-input"
-                      data-bind="textInput: newManifestDescription"
+        <div class="form-group manifest-create-group">
+            <label class="control-label" data-bind="attr: { for: 'manifest-description-' + uniqueId }">{% trans "Description" %}</label>
+            <textarea class="form-control input-lg manifest-create-input manifest-create-textarea"
+                      data-bind="textInput: newManifestDescription, attr: { id: 'manifest-description-' + uniqueId }"
                       placeholder="{% trans 'Manifest description' %}"
-                      rows="3" style="resize: vertical;"></textarea>
+                      rows="3"></textarea>
         </div>
 
-        <div class="col-xs-12 dropzone" data-bind="dropzone: dropzoneOptions" style="padding: 0;">
+        <div class="col-xs-12 dropzone manifest-dropzone" data-bind="dropzone: dropzoneOptions">
             <div class="file-select-window">
                 <div class="bord-top pad-ver file-select">
                     <div class="p-5">
@@ -161,11 +164,39 @@
                     </span>
                 </div>
             </div>
-            <div data-bind="attr: { id: 'hidden-dz-manifest-previews-' + uniqueId }" style="display:none;"></div>
+            <div class="manifest-hidden-previews" data-bind="attr: { id: 'hidden-dz-manifest-previews-' + uniqueId }"></div>
+        </div>
+
+        <!-- ko if: queuedFiles().length -->
+        <div class="manifest-queue">
+            <div class="control-label">{% trans "Images to add" %}</div>
+            <ul class="list-unstyled manifest-queue-list" data-bind="foreach: queuedFiles">
+                <li class="manifest-queue-item">
+                    <i class="fa fa-file-image-o" aria-hidden="true"></i>
+                    <span class="manifest-queue-name" data-bind="text: name"></span>
+                    <button type="button" class="btn btn-xs btn-default"
+                            data-bind="click: $parent.removeFile, disable: $parent.isUploading">
+                        <i class="fa fa-times" aria-hidden="true"></i>
+                        <span class="sr-only">{% trans "Remove this image" %}</span>
+                    </button>
+                </li>
+            </ul>
+        </div>
+        <!-- /ko -->
+
+        <div class="manifest-create-actions">
+            <button type="button" class="btn btn-lg btn-primary"
+                    data-bind="click: createManifest, disable: !canCreate()">
+                <i class="fa fa-spinner fa-spin" aria-hidden="true" data-bind="visible: isUploading"></i>
+                <span>{% trans "Create the manifest" %}</span>
+            </button>
+            <!-- ko ifnot: canCreate() || isUploading() -->
+            <span class="manifest-create-hint">{% trans "A title and at least one image are required." %}</span>
+            <!-- /ko -->
         </div>
 
         <!-- ko if: isUploading() -->
-        <div class="manifest-upload-loading">
+        <div class="manifest-upload-loading" role="status">
             <div class="manifest-upload-spinner">
                 <div class="manifest-upload-spinner-outer"></div>
                 <div class="manifest-upload-spinner-inner"></div>
@@ -176,7 +207,7 @@
         <!-- /ko -->
 
         <!-- ko if: uploadError() -->
-        <div class="alert alert-danger manifest-alert">
+        <div class="alert alert-danger manifest-alert" role="alert">
             <i class="fa fa-exclamation-triangle"></i>
             <span data-bind="text: uploadError"></span>
         </div>
