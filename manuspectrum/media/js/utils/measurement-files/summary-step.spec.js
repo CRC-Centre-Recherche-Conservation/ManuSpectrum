@@ -7,7 +7,7 @@ vi.mock("arches", () => mocked);
 
 import {
     afterSentence,
-    copyList,
+    listText,
     ctaLinks,
     deleteNotice,
     heroTitle,
@@ -119,23 +119,14 @@ describe("rows", () => {
     });
 });
 
-describe("copyList", () => {
-    const rows = [
-        { name: "a.asd", relative_dir: "" },
-        { name: "b.asd", relative_dir: "f1" },
-    ];
-
-    it("writes one path per line to the clipboard", async () => {
-        const writeText = vi.fn().mockResolvedValue();
-        const result = await copyList(rows, { writeText });
-        expect(result).toBe("copied");
-        expect(writeText).toHaveBeenCalledWith("a.asd\nf1/b.asd");
-    });
-
-    it("falls back to selecting the text when the clipboard refuses or is absent", async () => {
-        const refuse = vi.fn().mockRejectedValue(new Error("denied"));
-        expect(await copyList(rows, { writeText: refuse })).toBe("fallback");
-        expect(await copyList(rows, undefined)).toBe("fallback");
+describe("listText", () => {
+    it("is one path per line", () => {
+        const rows = [
+            { name: "a.asd", relative_dir: "" },
+            { name: "b.asd", relative_dir: "f1" },
+        ];
+        expect(listText(rows)).toBe("a.asd\nf1/b.asd");
+        expect(listText([])).toBe("");
     });
 });
 

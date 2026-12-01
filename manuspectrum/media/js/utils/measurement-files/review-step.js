@@ -464,23 +464,6 @@ export const codesView = (answer) => {
 export const codeChoices = (choices) =>
     Object.fromEntries(Object.entries(choices).filter(([, family]) => family));
 
-/** `fn` run `ms` after the last call; `.cancel()` drops a pending call. */
-export const createDebounce = (fn, ms) => {
-    let timer = null;
-    const call = (...args) => {
-        if (timer !== null) clearTimeout(timer);
-        timer = setTimeout(() => {
-            timer = null;
-            fn(...args);
-        }, ms);
-    };
-    call.cancel = () => {
-        if (timer !== null) clearTimeout(timer);
-        timer = null;
-    };
-    return call;
-};
-
 const CHIP_LABELS = {
     all: ["mfChipAll", "All"],
     decide: ["mfChipDecide", "To decide"],

@@ -17,7 +17,12 @@ vi.mock("arches", () => ({
     default: {
         activeLanguage: "en",
         translations: {},
-        urls: { transaction_reverse: (id) => "/tx/" + id },
+        urls: {
+            transaction_reverse: (id) => "/tx/" + id,
+            measurement_runs: "/api/measurement-files/runs",
+            measurement_codes: "/api/measurement-files/codes",
+            measurement_documents: "/api/measurement-files/documents",
+        },
     },
 }));
 vi.mock(

@@ -5,6 +5,7 @@ import {
     canExecute,
     elapsed,
     nextHint,
+    pct,
     phase,
     prepareProgress,
     resetLeavesChanges,
@@ -291,5 +292,13 @@ describe("prepareProgress", () => {
             percent: 0,
             lastRead: "",
         });
+    });
+});
+
+describe("pct", () => {
+    it("is a two-decimal percentage, 0% for an empty total", () => {
+        expect(pct(1, 3)).toBe("33.33%");
+        expect(pct(5, 5)).toBe("100.00%");
+        expect(pct(0, 0)).toBe("0.00%");
     });
 });

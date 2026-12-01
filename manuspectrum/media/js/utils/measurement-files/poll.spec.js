@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createPoller } from "./poll";
+import { createPoller, createRunPoller } from "./poll";
 
 const fail = (reason) =>
     Object.assign(new Error(reason), { reason, status: 0 });
@@ -176,5 +176,59 @@ describe("createPoller", () => {
         release({});
         await vi.advanceTimersByTimeAsync(10000);
         expect(onUpdate).not.toHaveBeenCalled();
+    });
+});
+
+describe("createRunPoller", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("ticks a fresh run and stops on gone", async () => {
+        const run = vi
+            .fn()
+            .mockResolvedValueOnce({ state: "preparing" })
+            .mockRejectedValueOnce(fail("gone"));
+        const seen = [];
+        const gone = vi.fn();
+        const onError = vi.fn();
+        const poller = createRunPoller({
+            store: { run },
+            onUpdate: (r) => seen.push(r.state),
+            onGone: gone,
+            onError,
+            isDone: () => false,
+            doc: fakeDoc(),
+        });
+        poller.start();
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(run).toHaveBeenCalledWith({ fresh: true });
+        expect(seen).toEqual(["preparing"]);
+        expect(gone).toHaveBeenCalledTimes(1);
+        expect(onError).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(run).toHaveBeenCalledTimes(2);
+    });
+
+    it("sends any other failure to onError and keeps polling", async () => {
+        const run = vi
+            .fn()
+            .mockRejectedValueOnce(fail("network"))
+            .mockResolvedValue({ state: "done" });
+        const onError = vi.fn();
+        const poller = createRunPoller({
+            store: { run },
+            onUpdate() {},
+            onGone() {},
+            onError,
+            isDone: (r) => r.state === "done",
+            doc: fakeDoc(),
+        });
+        poller.start();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(onError).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(run).toHaveBeenCalledTimes(2);
+        poller.stop();
     });
 });

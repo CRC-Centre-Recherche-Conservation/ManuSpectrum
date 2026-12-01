@@ -92,21 +92,7 @@ export const notWrittenRows = (rows) => {
 export const namesLine = (names, shown = 4) =>
     names.slice(0, shown).join(", ") + (names.length > shown ? "…" : "");
 
-/**
- * Copies the file names, one path per line, to the clipboard. Resolves to
- * `copied`, or `fallback` when there is no clipboard or it refuses: the
- * caller then selects the text for the visitor to copy.
- */
-export const copyList = async (rows, clipboard) => {
-    try {
-        await clipboard.writeText(rows.map(pathOf).join("\n"));
-        return "copied";
-    } catch {
-        return "fallback";
-    }
-};
-
-/** The paths as the list shows them (what a fallback selects). */
+/** The paths as the list shows them, one per line (what the copy button writes). */
 export const listText = (rows) => rows.map(pathOf).join("\n");
 
 /**

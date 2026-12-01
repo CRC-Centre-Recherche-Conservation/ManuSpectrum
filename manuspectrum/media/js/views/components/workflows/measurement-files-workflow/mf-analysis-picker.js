@@ -6,6 +6,7 @@
  * `onPick(analysisId | null)` resolving to `{ok, text}`, `onClose`.
  */
 import ko from "knockout";
+import _ from "underscore";
 import { t } from "utils/i18n";
 import { createLatest } from "utils/measurement-files/document-step";
 import {
@@ -15,7 +16,6 @@ import {
 } from "utils/measurement-files/messages";
 import {
     analysisTags,
-    createDebounce,
     pickerChips,
     pickerParams,
 } from "utils/measurement-files/review-step";
@@ -94,7 +94,7 @@ const viewModel = function (params) {
         }
     };
 
-    const reload = createDebounce(load, SEARCH_DELAY);
+    const reload = _.debounce(load, SEARCH_DELAY);
     this.q.subscribe(reload);
 
     this.toggleChip = (chip) => {

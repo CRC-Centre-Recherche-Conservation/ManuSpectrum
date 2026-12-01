@@ -1,4 +1,5 @@
-const BASE = "/api/measurement-files";
+import arches from "arches";
+import Cookies from "js-cookie";
 
 export class ApiError extends Error {
     constructor(status, reason, message = "") {
@@ -9,9 +10,21 @@ export class ApiError extends Error {
     }
 }
 
-export const readCsrfCookie = () => {
-    const match = /(?:^|;\s*)csrftoken=([^;]*)/.exec(document.cookie || "");
-    return match ? decodeURIComponent(match[1]) : "";
+/**
+ * The three route bases `templates/arches_urls.htm` publishes. A missing entry
+ * is a template fault and throws, rather than calling a guessed path.
+ */
+export const measurementUrls = (source = arches.urls) => {
+    const pick = (key) => {
+        const url = source && source[`measurement_${key}`];
+        if (!url) throw new Error(`arches.urls.measurement_${key} is missing`);
+        return url;
+    };
+    return {
+        runs: pick("runs"),
+        codes: pick("codes"),
+        documents: pick("documents"),
+    };
 };
 
 const query = (params = {}) => {
@@ -50,7 +63,7 @@ const failure = (status, text) => {
 };
 
 /**
- * Client of `/api/measurement-files/`. Every method resolves to the parsed
+ * Client of the measurement-files API (bases from `arches.urls`). Every method resolves to the parsed
  * body (200 and 202 alike: `state` tells them apart) or throws `ApiError`
  * whose `reason` is the server's `error` code and `message` its text in the
  * run's language (empty when absent), else `gone` (404), `forbidden`
@@ -59,7 +72,8 @@ const failure = (status, text) => {
  */
 export const createApi = ({
     fetchImpl = (...args) => window.fetch(...args),
-    csrfToken = readCsrfCookie,
+    csrfToken = () => Cookies.get("csrftoken") || "",
+    urls = measurementUrls(),
     transactionReverseUrl,
 }) => {
     const call = async (url, { method = "GET", json, form } = {}) => {
@@ -91,7 +105,7 @@ export const createApi = ({
         return parsed.body;
     };
 
-    const run = (runId, suffix = "") => `${BASE}/runs/${runId}${suffix}`;
+    const run = (runId, suffix = "") => `${urls.runs}/${runId}${suffix}`;
     const get = (url) => call(url);
     const post = (url, json = {}) => call(url, { method: "POST", json });
 
@@ -108,7 +122,7 @@ export const createApi = ({
 
     return {
         createRun: ({ workflowId, documentId, projectId, language }) =>
-            post(`${BASE}/runs`, {
+            post(urls.runs, {
                 workflow_id: workflowId,
                 document_id: documentId,
                 project_id: projectId,
@@ -173,16 +187,16 @@ export const createApi = ({
         stop: (runId) => post(run(runId, "/stop")),
         undo: (runId) => post(run(runId, "/undo")),
 
-        codes: () => get(`${BASE}/codes`),
-        saveCode: (code, family) => post(`${BASE}/codes`, { code, family }),
+        codes: () => get(urls.codes),
+        saveCode: (code, family) => post(urls.codes, { code, family }),
         deleteCode: (code) =>
-            call(`${BASE}/codes?code=${encodeURIComponent(code)}`, {
+            call(`${urls.codes}?code=${encodeURIComponent(code)}`, {
                 method: "DELETE",
             }),
         documents: ({ project, q } = {}) =>
-            get(`${BASE}/documents${query({ project, q })}`),
+            get(`${urls.documents}${query({ project, q })}`),
         documentStatus: (documentId, { project } = {}) =>
-            get(`${BASE}/documents/${documentId}/status${query({ project })}`),
+            get(`${urls.documents}/${documentId}/status${query({ project })}`),
 
         forgetWorkflow: (workflowId) => post(transactionReverseUrl(workflowId)),
     };

@@ -19,6 +19,9 @@ vi.mock("arches", () => ({
         translations: {},
         urls: {
             transaction_reverse: (id) => "/tx/" + id,
+            measurement_runs: "/api/measurement-files/runs",
+            measurement_codes: "/api/measurement-files/codes",
+            measurement_documents: "/api/measurement-files/documents",
             resource_report: "/en/report/",
             analysis_explorer: "/en/discover",
             plugin: (name) => "/en/plugins/" + name,
@@ -29,6 +32,25 @@ vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-summary-step.htm",
     async () => ({ default: await tpl }),
 );
+
+// Stand-in for Arches' `bindings/clipboard` (8.2.0a27, same contract): the
+// webpack alias is stubbed empty under Vitest.
+vi.mock("bindings/clipboard", async () => {
+    const ko = (await import("knockout")).default;
+    ko.bindingHandlers.clipboard = {
+        init: (element, accessor) => {
+            const data = accessor();
+            if (data.tooltip)
+                element.setAttribute("data-tooltip", data.beforeCopiedText);
+            element.addEventListener("click", () => {
+                if (data.tooltip)
+                    element.setAttribute("data-tooltip", data.afterCopiedText);
+                navigator.clipboard.writeText(ko.unwrap(data.value));
+            });
+        },
+    };
+    return { default: ko.bindingHandlers.clipboard };
+});
 
 import ko from "knockout";
 import { createApi } from "utils/measurement-files/api";
@@ -170,16 +192,23 @@ describe("summary step", () => {
         expect(pill.classList.contains("mf-pill-warn")).toBe(false);
     });
 
-    it("copies the files without analysis, selecting them when the clipboard is absent", async () => {
+    it("copy writes the list and announces it", async () => {
+        const writeText = vi.fn().mockResolvedValue();
+        Object.defineProperty(window.navigator, "clipboard", {
+            value: { writeText },
+            configurable: true,
+        });
         const mounted = await mount();
         el = mounted.el;
         const button = [...el.querySelectorAll(".mf-sum-copy button")][0];
+        expect(button.getAttribute("data-tooltip")).toBe("Copy the list");
         button.click();
         await settle();
-        expect(el.querySelector(".mf-sum-copy").textContent).toContain(
-            "The list is selected",
-        );
-        expect(window.getSelection().toString()).toContain("f1/lost.asd");
+        expect(writeText).toHaveBeenCalledWith("f1/lost.asd");
+        expect(button.getAttribute("data-tooltip")).toBe("List copied.");
+        const status = el.querySelector(".mf-sum-copy [role=status]");
+        expect(status.textContent).toBe("List copied.");
+        expect(el.querySelector("[data-mf-copy]")).toBeNull();
     });
 
     it("points back to the run while it is still writing, and shows a deleted batch", async () => {

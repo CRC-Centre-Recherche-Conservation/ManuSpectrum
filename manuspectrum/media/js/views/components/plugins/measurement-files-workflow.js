@@ -6,7 +6,6 @@ import measurementFilesWorkflowTemplate from "templates/views/components/plugins
 import { createAlertOf, showUndoReport } from "utils/measurement-files/alerts";
 import { createApi } from "utils/measurement-files/api";
 import { deleteBatch } from "utils/measurement-files/delete-batch";
-import { batchCreated } from "utils/measurement-files/document-step";
 import { runStores } from "utils/measurement-files/run-store";
 import { goToStep } from "utils/measurement-files/steps";
 import { t } from "utils/i18n";
@@ -143,7 +142,8 @@ const viewModel = function (params) {
         const outcome = await deleteBatch({
             api,
             runId: this.id(),
-            created: () => batchCreated(this.steps()),
+            created: () =>
+                Boolean(this.getDataFromComponentPath(DOCUMENT_STEP)?.run_id),
             confirm: (text) => alertOf("ep-alert-red", text, true),
             onWait: (text) => params.loading(text),
             onReport: (lines) => {

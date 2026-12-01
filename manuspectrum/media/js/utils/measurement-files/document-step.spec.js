@@ -7,7 +7,6 @@ vi.mock("arches", () => mocked);
 
 import { ApiError } from "./api";
 import {
-    batchCreated,
     createLatest,
     DOCUMENT_QUERY_DELAY_MS,
     documentFromSearch,
@@ -432,24 +431,5 @@ describe("createLatest", () => {
         const second = next();
         expect(first()).toBe(false);
         expect(second()).toBe(true);
-    });
-});
-
-describe("batchCreated", () => {
-    const step = (saved) => ({
-        workflowComponentAbstractLookup: () => ({
-            document: { savedData: () => saved },
-        }),
-    });
-
-    it("is true once the first step saved a value with a run", () => {
-        expect(batchCreated([step({ run_id: "r1" }), step(null)])).toBe(true);
-    });
-
-    it("is false before the first save, without steps, or without a run", () => {
-        expect(batchCreated([step(null)])).toBe(false);
-        expect(batchCreated([step({})])).toBe(false);
-        expect(batchCreated([])).toBe(false);
-        expect(batchCreated(undefined)).toBe(false);
     });
 });

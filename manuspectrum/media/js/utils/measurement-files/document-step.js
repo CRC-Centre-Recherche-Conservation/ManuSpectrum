@@ -2,7 +2,7 @@ import arches from "arches";
 
 import { t, tv } from "../i18n";
 import { errorText, plural } from "./messages";
-import { phase } from "./run-state";
+import { pct, phase } from "./run-state";
 
 /** Delay before a typed query reaches the server (#428). */
 export const DOCUMENT_QUERY_DELAY_MS = 300;
@@ -167,8 +167,6 @@ export const labelIn = (map, language) => {
     return (Array.isArray(first) ? first[0] : first) || "";
 };
 
-const pct = (n, total) => `${(total ? (n * 100) / total : 0).toFixed(2)}%`;
-
 const analyses = (n) => plural(n, "mfAnalyses", "{n} analysis", "{n} analyses");
 
 /**
@@ -241,21 +239,4 @@ export const createLatest = () => {
         const mine = current;
         return () => mine === current;
     };
-};
-
-/**
- * Whether the workflow saved its first step, which is what creates the batch:
- * the first step's component holds a saved value naming a `run_id`. *steps* is
- * the workflow's `steps()`; each step's `workflowComponentAbstractLookup()`
- * maps instance names to the persistent components.
- */
-export const batchCreated = (steps) => {
-    const first = steps && steps[0];
-    if (!first) return false;
-    return Object.values(first.workflowComponentAbstractLookup()).some(
-        (component) => {
-            const saved = component.savedData();
-            return Boolean(saved && saved.run_id);
-        },
-    );
 };

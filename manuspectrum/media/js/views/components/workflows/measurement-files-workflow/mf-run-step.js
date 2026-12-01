@@ -12,7 +12,7 @@ import ko from "knockout";
 import arches from "arches";
 import { createApi } from "utils/measurement-files/api";
 import { errorText, recapLines } from "utils/measurement-files/messages";
-import { createPoller } from "utils/measurement-files/poll";
+import { createRunPoller } from "utils/measurement-files/poll";
 import { countByFormat } from "utils/measurement-files/recognised";
 import { conflictHint } from "utils/measurement-files/review-step";
 import { stepNameOf } from "utils/measurement-files/steps";
@@ -45,6 +45,7 @@ import {
     stepComplete,
     writeProgress,
 } from "utils/measurement-files/run-state";
+import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-run-step.htm";
 
 const viewModel = function (params) {
@@ -59,10 +60,10 @@ const viewModel = function (params) {
 
     this.complete = form?.complete || ko.observable(false);
     this.ready = ko.observable(false);
-    const actionError = ko.observable(null);
-    const pollError = ko.observable(null);
-    // A failed poll shows until the next poll succeeds; an action's error until the next action.
-    this.error = ko.pureComputed(() => actionError() || pollError());
+    const errors = createStepErrors();
+    const actionError = errors.action;
+    const pollError = errors.poll;
+    this.error = errors.error;
     this.backStep = ko.observable(null);
     this.busy = ko.observable(false);
     this.phase = ko.observable("review");
@@ -152,13 +153,13 @@ const viewModel = function (params) {
     };
 
     const fail = (error) => {
-        if (error && error.reason === "gone") {
-            if (form) self.complete(false);
-            self.phase("gone");
-            setError(errorText("gone"));
-        } else {
-            setError(errorText(error));
-        }
+        self.backStep(null);
+        errors.fail(error, {
+            onGone: () => {
+                if (form) self.complete(false);
+                self.phase("gone");
+            },
+        });
     };
 
     const loadFormats = async () => {
@@ -174,16 +175,14 @@ const viewModel = function (params) {
         persistValue(form, runValue(runId, startedAt));
     };
 
-    const poller = createPoller({
-        tick: () => store.run({ fresh: true }),
+    const poller = createRunPoller({
+        store,
         onUpdate: (run) => {
             pollError(null);
             applyRun(run);
         },
-        onError: (error) => {
-            if (error && error.reason === "gone") fail(error);
-            else pollError(errorText(error));
-        },
+        onGone: fail,
+        onError: (error) => pollError(errorText(error)),
         isDone: (run) => !isBusy(phaseOf(run)),
     });
 

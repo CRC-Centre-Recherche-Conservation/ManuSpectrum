@@ -14,7 +14,6 @@ import {
     codeChoices,
     codesView,
     conflictHint,
-    createDebounce,
     extOf,
     foldAll,
     groupCounts,
@@ -570,25 +569,6 @@ describe("dictionary", () => {
     it("sends only the codes a family was chosen for", () => {
         expect(codeChoices({ F2: "fors", X: "" })).toEqual({ F2: "fors" });
         expect(codeChoices({})).toEqual({});
-    });
-});
-
-describe("createDebounce", () => {
-    it("runs the last call after the delay and can be cancelled", () => {
-        vi.useFakeTimers();
-        const seen = [];
-        const d = createDebounce((v) => seen.push(v), 300);
-        d("a");
-        d("b");
-        vi.advanceTimersByTime(299);
-        expect(seen).toEqual([]);
-        vi.advanceTimersByTime(1);
-        expect(seen).toEqual(["b"]);
-        d("c");
-        d.cancel();
-        vi.advanceTimersByTime(1000);
-        expect(seen).toEqual(["b"]);
-        vi.useRealTimers();
     });
 });
 

@@ -44,14 +44,14 @@
             <h3 class="bbma-summary-section-title">{% trans "Files without analysis" %}</h3>
             <span class="bbma-summary-section-count" data-bind="text: noAnalysis().length"></span>
         </header>
-        <ul class="mf-sum-list" data-mf-copy>
+        <ul class="mf-sum-list">
             <!-- ko foreach: noAnalysisNames -->
             <li><span class="mf-mono" data-bind="text: $data"></span></li>
             <!-- /ko -->
         </ul>
         <p class="mf-hint" data-bind="text: noAnalysisHint"></p>
         <div class="mf-sum-copy">
-            <button type="button" class="btn btn-default btn-sm" data-bind="click: copy"><i class="fa fa-copy" aria-hidden="true"></i> {% trans "Copy the list" %}</button>
+            <button type="button" class="btn btn-default btn-sm" data-bind="clipboard: { value: listText, tooltip: true, beforeCopiedText: copyLabel, afterCopiedText: copiedLabel }, click: announceCopied"><i class="fa fa-copy" aria-hidden="true"></i> {% trans "Copy the list" %}</button>
             <span class="mf-hint" role="status" data-bind="text: copyMessage"></span>
             <span class="mf-hint">{% trans "These files stay in the deposit for 30 days." %}</span>
         </div>

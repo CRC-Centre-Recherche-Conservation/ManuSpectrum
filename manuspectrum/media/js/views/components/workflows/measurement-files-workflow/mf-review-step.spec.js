@@ -37,16 +37,27 @@ const tpl = vi.hoisted(async () => {
         "mf-file-preview": read("mf-file-preview"),
     };
 });
+const rowViews = vi.hoisted(() => vi.fn());
 const hooked = vi.hoisted(() => ({
     plots: [],
     invalidated: [],
     importer: null,
 }));
+vi.mock("utils/measurement-files/review-table", async (importActual) => {
+    const actual = await importActual();
+    rowViews.mockImplementation(actual.rowView);
+    return { ...actual, rowView: rowViews };
+});
 vi.mock("arches", () => ({
     default: {
         activeLanguage: "en",
         translations: {},
-        urls: { transaction_reverse: (id) => "/tx/" + id },
+        urls: {
+            transaction_reverse: (id) => "/tx/" + id,
+            measurement_runs: "/api/measurement-files/runs",
+            measurement_codes: "/api/measurement-files/codes",
+            measurement_documents: "/api/measurement-files/documents",
+        },
     },
 }));
 
@@ -525,6 +536,43 @@ describe("review step across the rebuild Arches does on save", () => {
         await mounted.form.reset();
         await settle();
         expect(calls.filter((c) => /decisions\/undo$/.test(c))).toHaveLength(1);
+    });
+});
+
+describe("review step: per-row work", () => {
+    beforeEach(() => {
+        document.body.innerHTML = "";
+        rowViews.mockClear();
+    });
+
+    it("a row's view is computed once per load", async () => {
+        const { el } = await mount();
+        expect(el.querySelectorAll("tr.mf-row").length).toBe(4);
+        expect(rowViews.mock.calls.length).toBe(4);
+    });
+
+    it("the search is debounced and cancelled on dispose", async () => {
+        const { el } = await mount();
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const search = el.querySelector(".mf-searchbox input");
+        const type = (value) => {
+            search.value = value;
+            search.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        const asked = (q) => calls.filter((c) => c.includes(`q=${q}`)).length;
+        type("a");
+        type("ab");
+        await wait(100);
+        expect(asked("ab")).toBe(0);
+        await wait(300);
+        await settle();
+        expect(asked("a")).toBe(asked("ab"));
+        expect(asked("ab")).toBe(1);
+        type("abc");
+        ko.cleanNode(el);
+        el.remove();
+        await wait(400);
+        expect(asked("abc")).toBe(0);
     });
 });
 

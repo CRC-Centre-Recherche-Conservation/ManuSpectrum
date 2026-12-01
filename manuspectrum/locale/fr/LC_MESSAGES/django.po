@@ -10009,10 +10009,6 @@ msgid "List copied."
 msgstr "Liste copiée."
 
 #: templates/javascript.htm
-msgid "The list is selected: copy it with Ctrl+C."
-msgstr "La liste est sélectionnée : copiez-la avec Ctrl+C."
-
-#: templates/javascript.htm
 msgid "Measurement files of another document"
 msgstr "Fichiers de mesure d'un autre document"
 
@@ -10120,6 +10116,7 @@ msgstr "Par format : ce qui sera écrit"
 msgid "Files without analysis"
 msgstr "Fichiers sans analyse"
 
+#: templates/javascript.htm
 #: templates/views/components/workflows/measurement-files-workflow/
 msgid "Copy the list"
 msgstr "Copier la liste"

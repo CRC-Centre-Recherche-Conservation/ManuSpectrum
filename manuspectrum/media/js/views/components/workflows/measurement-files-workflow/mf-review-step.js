@@ -9,6 +9,7 @@
  * per-analysis view are bound here.
  */
 import ko from "knockout";
+import _ from "underscore";
 import arches from "arches";
 import { t, tv } from "utils/i18n";
 import {
@@ -41,7 +42,7 @@ import {
     notInReviewText,
     plural,
 } from "utils/measurement-files/messages";
-import { createPoller } from "utils/measurement-files/poll";
+import { createRunPoller } from "utils/measurement-files/poll";
 import {
     CHIPS,
     bulkState,
@@ -60,7 +61,6 @@ import {
     codeChoices,
     codesView,
     conflictHint,
-    createDebounce,
     foldAll,
     groupCounts,
     groupSelection,
@@ -114,6 +114,7 @@ import "views/components/workflows/measurement-files-workflow/mf-display-create"
 import "views/components/workflows/measurement-files-workflow/mf-display-menu";
 import "views/components/workflows/measurement-files-workflow/mf-file-preview";
 import "views/components/workflows/measurement-files-workflow/mf-state-binding";
+import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm";
 
 const SEARCH_DELAY = 300;
@@ -141,10 +142,10 @@ const viewModel = function (params) {
 
     this.complete = form?.complete || ko.observable(false);
     this.ready = ko.observable(false);
-    const actionError = ko.observable(null);
-    const pollError = ko.observable(null);
-    // A failed poll shows until the next one succeeds; an action's error until the next action.
-    this.error = ko.pureComputed(() => actionError() || pollError());
+    const errors = createStepErrors();
+    const actionError = errors.action;
+    const pollError = errors.poll;
+    this.error = errors.error;
     this.notice = ko.observable(null);
     this.backStep = ko.observable(null);
     this.busy = ko.observable(false);
@@ -348,7 +349,16 @@ const viewModel = function (params) {
         () => self.ready() && !self.analysisRows().length,
     );
 
-    this.view = (row) => rowView(row, self.phase());
+    // One view per table row per load or phase change, not one per binding.
+    const tableViews = ko.pureComputed(
+        () =>
+            new Map(
+                self
+                    .tableRows()
+                    .map((row) => [row, rowView(row, self.phase())]),
+            ),
+    );
+    this.view = (row) => tableViews().get(row) || rowView(row, self.phase());
     this.cell = (row) => displayCell(row);
     this.canChoose = (row) =>
         self.displayAvailable() &&
@@ -426,13 +436,13 @@ const viewModel = function (params) {
     };
 
     const fail = (error) => {
-        if (error && error.reason === "gone") {
-            if (form) self.complete(false);
-            self.phase("gone");
-            setError(errorText("gone"));
-        } else {
-            setError(errorText(error));
-        }
+        self.backStep(null);
+        errors.fail(error, {
+            onGone: () => {
+                if (form) self.complete(false);
+                self.phase("gone");
+            },
+        });
     };
 
     const loadTable = async () => {
@@ -849,7 +859,7 @@ const viewModel = function (params) {
         reloadTable();
     };
 
-    const applySearch = createDebounce((value) => {
+    const applySearch = _.debounce((value) => {
         self.query(value);
         reloadTable();
     }, SEARCH_DELAY);
@@ -985,17 +995,15 @@ const viewModel = function (params) {
         };
     }
 
-    const poller = createPoller({
-        tick: () => store.run({ fresh: true }),
+    const poller = createRunPoller({
+        store,
         onUpdate: (run) => {
             pollError(null);
             applyRun(run);
             if (!self.reading()) reload();
         },
-        onError: (error) => {
-            if (error && error.reason === "gone") fail(error);
-            else pollError(errorText(error));
-        },
+        onGone: fail,
+        onError: (error) => pollError(errorText(error)),
         isDone: (run) => phaseOf(run) !== "preparing",
     });
 

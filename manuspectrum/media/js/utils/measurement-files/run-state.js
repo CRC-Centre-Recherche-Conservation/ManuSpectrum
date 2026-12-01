@@ -64,7 +64,9 @@ export const prepareProgress = (counts, recent) => {
     };
 };
 
-const pct = (n, total) => `${(total ? (n * 100) / total : 0).toFixed(2)}%`;
+/** `n` of `total` as a CSS percentage with two decimals; 0% for an empty total. */
+export const pct = (n, total) =>
+    `${(total ? (n * 100) / total : 0).toFixed(2)}%`;
 
 /**
  * The segments of the status bar from `summary.review`: counts, their sum
