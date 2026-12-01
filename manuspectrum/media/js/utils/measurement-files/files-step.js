@@ -3,13 +3,83 @@ import { errorText, plural } from "./messages";
 
 /**
  * The two sources of step 2: `a` (upload) and `b` (files already stored).
- * Toggling one flips it, but at least one stays on and `b` stays off while
- * nothing is stored (`bAllowed: false`).
+ * Toggling one flips it, but at least one stays on.
  */
-export const toggleSource = (current, which, { bAllowed = true } = {}) => {
-    if (which === "b" && !bAllowed) return { a: current.a, b: false };
+export const toggleSource = (current, which) => {
     const next = { ...current, [which]: !current[which] };
     return next.a || next.b ? next : current;
+};
+
+/**
+ * What step 2 shows: `launched` once the read started, `closed` past it,
+ * `sending` while a send runs, `received` once files wait, else `empty`.
+ */
+export const stepState = ({ phase, sending, received }) => {
+    if (phase !== "collecting") {
+        return ["preparing", "review"].includes(phase) ? "launched" : "closed";
+    }
+    if (sending) return "sending";
+    return received > 0 ? "received" : "empty";
+};
+
+const extensionOf = (name) => {
+    const match = /\.[^./]+$/.exec(name || "");
+    return match ? match[0].toLowerCase() : "";
+};
+
+const sharedPrefix = (paths) => {
+    const lists = paths.map((p) => p.split("/"));
+    const limit = Math.min(...lists.map((l) => l.length - 1));
+    let n = 0;
+    while (n < limit && lists.every((l) => l[n] === lists[0][n])) {
+        n += 1;
+    }
+    return n;
+};
+
+/**
+ * The received files by folder: `[{key, label, count, ids, exts}]`. A folder
+ * is a `relative_dir` shown without the segments every folder shares (the last
+ * one always stays); files with no folder are grouped by extension (`.spx`).
+ * Folders first, each side sorted by label.
+ */
+export const foldersOf = (uploads) => {
+    const byDir = new Map();
+    const byExt = new Map();
+    for (const item of uploads) {
+        const bucket = item.relative_dir ? byDir : byExt;
+        const key = item.relative_dir || extensionOf(item.name);
+        if (!bucket.has(key)) bucket.set(key, []);
+        bucket.get(key).push(item);
+    }
+    const strip = byDir.size ? sharedPrefix([...byDir.keys()]) : 0;
+    const make = (key, label, items) => ({
+        key,
+        label,
+        count: items.length,
+        ids: items.map((i) => i.id),
+        exts: [...new Set(items.map((i) => extensionOf(i.name)))]
+            .filter(Boolean)
+            .sort(),
+    });
+    const order = (a, b) => a.label.localeCompare(b.label);
+    return [
+        ...[...byDir]
+            .map(([key, items]) =>
+                make(key, key.split("/").slice(strip).join("/"), items),
+            )
+            .sort(order),
+        ...[...byExt]
+            .map(([key, items]) => make(`ext:${key}`, key || "?", items))
+            .sort(order),
+    ];
+};
+
+/** How much of a folder is ticked: `none`, `some` or `all` (the `mfState` binding's input). */
+export const folderState = (folder, selected) => {
+    const ticked = folder.ids.filter((id) => selected.has(id)).length;
+    if (!ticked) return "none";
+    return ticked === folder.ids.length ? "all" : "some";
 };
 
 const FIRST_REASON = "type_not_allowed";
@@ -43,15 +113,65 @@ export const refusalGroups = (rows, { shown = 5 } = {}) => {
         }));
 };
 
-/** « N / M fichiers envoyés · K paquets » from the progress of `sendChunks`. */
-export const uploadLine = ({ sentFiles, totalFiles, chunks }) =>
-    `${plural(
+/**
+ * The refusals as one summary: `{total, parts: [{reason, label, count, names}]}`,
+ * one part per reason in `refusalGroups` order, worded by the server's label.
+ */
+export const refusalSummary = (rows) => ({
+    total: rows.length,
+    parts: refusalGroups(rows).map((g) => ({
+        reason: g.reason,
+        label: g.text,
+        count: g.count,
+        names: g.names,
+    })),
+});
+
+/** « Envoi : N / M fichiers · paquet k / m » from the progress of `sendChunks`. */
+export const sendLine = ({ sentFiles, totalFiles, chunksDone, chunks }) =>
+    plural(
         totalFiles,
-        "mfUploadFiles",
-        "{sent} / {n} file sent",
-        "{sent} / {n} files sent",
-        { sent: sentFiles },
-    )} · ${plural(chunks, "mfUploadPackages", "{n} package", "{n} packages")}`;
+        "mfSendLine",
+        "Sending: {sent} / {n} file · package {k} / {m}",
+        "Sending: {sent} / {n} files · package {k} / {m}",
+        { sent: sentFiles, k: Math.min(chunksDone + 1, chunks), m: chunks },
+    );
+
+/** « ZIP · N fichiers extraits ». */
+export const zipLine = (n) =>
+    plural(
+        n,
+        "mfZipExtracted",
+        "ZIP · {n} file extracted",
+        "ZIP · {n} files extracted",
+    );
+
+/**
+ * What a screen reader hears of a send: its progress at the start, each 25 %
+ * and the end; the same text in between, so the live region stays silent.
+ */
+export const sendAnnouncement = (progress) => {
+    if (!progress || !progress.totalFiles) return "";
+    const percent = Math.floor(
+        (progress.sentFiles * 100) / progress.totalFiles,
+    );
+    return tv("mfSendAnnounce", "Sending: {pct} percent", {
+        pct: percent >= 100 ? 100 : Math.floor(percent / 25) * 25,
+    });
+};
+
+/** Refused rows added to the ones already known, one per (name, reason). */
+export const mergeRefusals = (known, added) => {
+    const seen = new Set(known.map((r) => `${r.reason}\u0000${r.name}`));
+    const merged = [...known];
+    for (const row of added) {
+        const key = `${row.reason}\u0000${row.name}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(row);
+    }
+    return merged;
+};
 
 /**
  * Groups of « Fichiers déjà en base » from `GET runs/<id>/stored`: the server's label,
@@ -138,3 +258,16 @@ export const storedTotals = (groups) => ({
  */
 export const readable = ({ phase, received, selected, sending, busy }) =>
     phase === "collecting" && !sending && !busy && received + selected > 0;
+
+/** « Jusqu'à N fichiers, M Mo par fichier… » from the run's limits; empty without them. */
+export const limitsLine = (limits) =>
+    limits && limits.run_files
+        ? tv(
+              "mfLimitsLine",
+              "Up to {files} files, {size} MB per file; subfolders are kept.",
+              {
+                  files: limits.run_files,
+                  size: Math.round(limits.file_bytes / (1024 * 1024)),
+              },
+          )
+        : "";

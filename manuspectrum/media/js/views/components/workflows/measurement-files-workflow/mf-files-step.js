@@ -1,8 +1,8 @@
 /**
  * Measurement files workflow, step 2 (Files).
  *
- * Drop zone and pickers (A), stored raw files to convert (B) and upload
- * progress. The Arches footer « Save and Continue » starts the read: while
+ * Drop zone and pickers (A), the received files by folder with their refusals,
+ * stored raw files to convert (B) and the send progress. The Arches footer « Save and Continue » starts the read: while
  * files wait the step is dirty, and `form.save` posts `prepare`. Output: the
  * history value `{run_id, files}`, saved when the read starts. The read itself
  * and « What was recognised » are shown by step 3. Decisions live in
@@ -15,19 +15,25 @@ import { createApi } from "utils/measurement-files/api";
 import {
     createUnloadGuard,
     filesValue,
+    folderState,
+    foldersOf,
     isReadOnly,
+    limitsLine,
+    mergeRefusals,
     readCount,
     readable,
-    refusalGroups,
+    refusalSummary,
+    sendAnnouncement,
+    sendLine,
     sourcesFor,
+    stepState,
     storedGroups,
     storedTotals,
     toggleSource,
-    uploadLine,
     uploadPercent,
+    zipLine,
 } from "utils/measurement-files/files-step";
 import { errorText, plural } from "utils/measurement-files/messages";
-import { pathOf } from "utils/measurement-files/paths";
 import {
     phase as phaseOf,
     stepComplete,
@@ -38,12 +44,14 @@ import { phaseNote } from "utils/measurement-files/review-step";
 import {
     entriesFromDrop,
     entriesFromInput,
+    isZip,
     planChunks,
     sendChunks,
 } from "utils/measurement-files/upload";
+import "views/components/workflows/measurement-files-workflow/mf-state-binding";
 import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm";
 
-const UPLOADS_SHOWN = 100;
+const UNSENT_SHOWN = 5;
 
 const viewModel = function (params) {
     const self = this;
@@ -64,7 +72,7 @@ const viewModel = function (params) {
     if (form && !form.msSaving) actionError(null);
     this.error = actionError;
     this.phase = ko.observable("collecting");
-    this.sources = ko.observable({ a: true, b: true });
+    this.sources = ko.observable({ a: true, b: false });
     this.dragging = ko.observable(false);
     this.sending = ko.observable(false);
     this.busy = ko.observable(false);
@@ -74,6 +82,12 @@ const viewModel = function (params) {
     this.unsent = heldOn(form, "msUnsent", () => ko.observable(null));
     this.uploads = ko.observableArray([]);
     this.groups = ko.observableArray([]);
+    this.selected = ko.observable(new Set());
+    this.openFolders = ko.observable(new Set());
+    this.refusalsOpen = ko.observable(false);
+    this.zipText = ko.observable("");
+    this.limitsText = ko.observable("");
+    this.refusalNamesId = `mf-refusal-names-${runId}`;
     this.fromAnalysis = t("mfFromAnalysis", "From the analysis");
     this.folderInputId = `mf-folder-input-${runId}`;
     this.zipInputId = `mf-zip-input-${runId}`;
@@ -105,41 +119,76 @@ const viewModel = function (params) {
                 busy: self.busy(),
             }),
     );
-    this.refusalView = ko.pureComputed(() => refusalGroups(self.refusals()));
-    this.uploadsShown = ko.pureComputed(() =>
-        self.uploads().slice(0, UPLOADS_SHOWN),
+    this.state = ko.pureComputed(() =>
+        stepState({
+            phase: self.phase(),
+            sending: self.sending(),
+            received: self.uploads().length,
+        }),
     );
-    this.uploadsMore = ko.pureComputed(() =>
-        Math.max(self.uploads().length - UPLOADS_SHOWN, 0),
-    );
-    this.uploadsMoreText = ko.pureComputed(() =>
-        tv("mfAndMore", "and {n} more", { n: self.uploadsMore() }),
-    );
-
-    this.storedSummary = ko.pureComputed(() => {
-        const n = totals().count;
-        return n
-            ? plural(
-                  n,
-                  "mfStoredRaw",
-                  "{n} raw file without a CSV",
-                  "{n} raw files without a CSV",
-              )
-            : t("mfNoStoredRaw", "No raw file without a CSV");
+    this.showRail = ko.pureComputed(() => self.sending() || self.canRead());
+    this.refusalView = ko.pureComputed(() => refusalSummary(self.refusals()));
+    this.folders = ko.pureComputed(() => foldersOf(self.uploads()));
+    this.selectedCount = ko.pureComputed(() => self.selected().size);
+    this.railText = ko.pureComputed(() => {
+        const folders = self.folders().length;
+        const refused = self.refusalView().total;
+        return [
+            plural(
+                self.count(),
+                "mfToRead",
+                "{n} file to read",
+                "{n} files to read",
+            ),
+            folders &&
+                plural(folders, "mfFolders", "{n} folder", "{n} folders"),
+            refused &&
+                plural(refused, "mfNotTaken", "{n} not taken", "{n} not taken"),
+        ]
+            .filter(Boolean)
+            .join(" · ");
     });
-    this.receivedText = ko.pureComputed(() =>
+    this.refusedHead = ko.pureComputed(() =>
         plural(
-            self.uploads().length,
-            "mfReceived",
-            "{n} file received",
-            "{n} files received",
+            self.refusalView().total,
+            "mfRefusedHead",
+            "{n} file not taken:",
+            "{n} files not taken:",
         ),
     );
-    this.selectedText = ko.pureComputed(() =>
-        tv("mfSelectedCount", "{n} / {total} selected", {
-            n: totals().selected,
-            total: totals().count,
-        }),
+    this.checkedText = ko.pureComputed(() =>
+        plural(
+            self.selectedCount(),
+            "mfChecked",
+            "{n} file checked",
+            "{n} files checked",
+        ),
+    );
+    this.announcement = ko.pureComputed(() =>
+        sendAnnouncement(self.progress()),
+    );
+    this.sendText = ko.pureComputed(() =>
+        self.progress() ? sendLine(self.progress()) : "",
+    );
+    this.unsentNames = ko.pureComputed(() => {
+        const names = self.unsent() ? self.unsent().names : [];
+        const rest = names.length - UNSENT_SHOWN;
+        return (
+            names.slice(0, UNSENT_SHOWN).join(", ") +
+            (rest > 0 ? ` ${tv("mfAndMore", "and {n} more", { n: rest })}` : "")
+        );
+    });
+    const byId = ko.pureComputed(
+        () => new Map(self.uploads().map((item) => [item.id, item])),
+    );
+
+    this.storedSummary = ko.pureComputed(() =>
+        plural(
+            totals().count,
+            "mfStoredRaw",
+            "{n} raw file without a CSV",
+            "{n} raw files without a CSV",
+        ),
     );
     this.skippedText = ko.pureComputed(() => {
         const n = totals().skipped;
@@ -152,17 +201,15 @@ const viewModel = function (params) {
               )
             : "";
     });
-    this.uploadText = ko.pureComputed(() =>
-        self.progress() ? uploadLine(self.progress()) : "",
-    );
     this.uploadPercent = ko.pureComputed(() => uploadPercent(self.progress()));
+    this.uploadNow = ko.pureComputed(() =>
+        parseInt(uploadPercent(self.progress()), 10),
+    );
     this.unsentText = ko.pureComputed(() => {
         const u = self.unsent();
         return u ? u.text : "";
     });
 
-    this.removeLabel = (item) =>
-        tv("mfRemoveFile", "Remove {name}", { name: item.name });
     this.groupLabel = (group) =>
         plural(
             group.count,
@@ -173,14 +220,61 @@ const viewModel = function (params) {
                 label: group.label,
             },
         );
-    this.uploadName = pathOf;
-    this.moreText = (n) => tv("mfAndMore", "and {n} more", { n });
     this.countText = (n) => plural(n, "mfFileCount", "{n} file", "{n} files");
+    this.partText = (part) => `${part.label} (${part.count})`;
+    this.folderLabel = (folder) =>
+        plural(
+            folder.count,
+            "mfStoredGroupLabel",
+            "{label}, {n} file",
+            "{label}, {n} files",
+            { label: folder.label },
+        );
+    this.folderDetail = (folder) =>
+        [folder.exts.join(" "), self.countText(folder.count)]
+            .filter(Boolean)
+            .join(" · ");
+    this.listId = (folder) =>
+        `mf-files-in-${runId}-${folder.key.replace(/[^a-z0-9]+/gi, "-")}`;
+    this.stateOf = (folder) => folderState(folder, self.selected());
+    this.fileState = (item) => (self.selected().has(item.id) ? "all" : "none");
+    this.isOpen = (folder) => self.openFolders().has(folder.key);
+    this.itemsOf = (folder) =>
+        folder.ids.map((id) => byId().get(id)).filter(Boolean);
+
+    const withToggled = (set, values, on) => {
+        const next = new Set(set);
+        for (const value of values) {
+            if (on) next.add(value);
+            else next.delete(value);
+        }
+        return next;
+    };
+    this.toggleOpen = (folder) =>
+        self.openFolders(
+            withToggled(self.openFolders(), [folder.key], !self.isOpen(folder)),
+        );
+    this.toggleFolder = (folder) =>
+        self.selected(
+            withToggled(
+                self.selected(),
+                folder.ids,
+                folderState(folder, self.selected()) !== "all",
+            ),
+        );
+    this.toggleFile = (item) =>
+        self.selected(
+            withToggled(
+                self.selected(),
+                [item.id],
+                !self.selected().has(item.id),
+            ),
+        );
+    this.clearSelection = () => self.selected(new Set());
+    this.toggleRefusalNames = () => self.refusalsOpen(!self.refusalsOpen());
 
     this.toggle = (which) => {
-        self.sources(
-            toggleSource(self.sources(), which, { bAllowed: self.hasStored() }),
-        );
+        self.sources(toggleSource(self.sources(), which));
     };
 
     const updateComplete = () => {
@@ -207,6 +301,10 @@ const viewModel = function (params) {
             async () => (await api.listFiles(runId)).items || [],
         );
         self.uploads(items);
+        const kept = new Set(items.map((item) => item.id));
+        const ticked = [...self.selected()].filter((id) => kept.has(id));
+        if (ticked.length !== self.selected().size)
+            self.selected(new Set(ticked));
     };
 
     const refreshUploads = () => {
@@ -269,7 +367,7 @@ const viewModel = function (params) {
             return;
         }
         actionError(null);
-        self.refusals([]);
+        self.zipText("");
         self.unsent(null);
         self.progress({
             sentFiles: 0,
@@ -282,6 +380,7 @@ const viewModel = function (params) {
         try {
             const plan = planChunks(entries, limits);
             const refused = [...plan.refused];
+            let extracted = 0;
             const chunks = plan.chunks;
             self.progress({
                 sentFiles: 0,
@@ -295,6 +394,9 @@ const viewModel = function (params) {
                     shouldStop: () => disposed,
                 });
                 refused.push(...result.rejected);
+                if (entries.length === 1 && isZip(entries[0])) {
+                    extracted = result.accepted.length;
+                }
                 if (result.stopped) {
                     self.unsent({
                         text: errorText(result.stoppedError || result.stopped),
@@ -305,11 +407,13 @@ const viewModel = function (params) {
                     }
                 }
             }
-            self.refusals(refused);
+            self.refusals(mergeRefusals(self.refusals(), refused));
+            if (extracted) self.zipText(zipLine(extracted));
             await refreshUploads();
         } catch (error) {
             fail(error);
         } finally {
+            self.progress(null);
             self.sending(false);
             guard.set(false);
         }
@@ -349,12 +453,16 @@ const viewModel = function (params) {
         await self.send(entries);
     };
 
-    this.removeUpload = async (item) => {
-        if (self.locked()) return;
+    this.removeSelected = async () => {
+        if (self.locked() || !self.selected().size) return;
+        const gone = new Set(self.selected());
         self.busy(true);
         try {
-            await api.removeItems(runId, { itemIds: [item.id] });
-            await refreshUploads();
+            await api.removeItems(runId, { itemIds: [...gone] });
+            const rest = self.uploads().filter((item) => !gone.has(item.id));
+            store.put(KEYS.uploads, rest);
+            self.uploads(rest);
+            self.selected(new Set());
         } catch (error) {
             fail(error);
             if (error && error.reason === "run_not_collecting")
@@ -372,7 +480,9 @@ const viewModel = function (params) {
         try {
             if (wanted) {
                 const answer = await api.selectStored(runId, group.fileIds);
-                self.refusals(answer.rejected || []);
+                self.refusals(
+                    mergeRefusals(self.refusals(), answer.rejected || []),
+                );
             } else {
                 await api.removeItems(runId, { fileIds: group.fileIds });
             }
@@ -396,8 +506,10 @@ const viewModel = function (params) {
             store.seed(answer);
             return answer.limits;
         });
-        if (known) limits = known;
-        else store.drop(KEYS.limits);
+        if (known) {
+            limits = known;
+            self.limitsText(limitsLine(known));
+        } else store.drop(KEYS.limits);
         const run = await store.run({ fresh });
         setPhase(phaseOf(run));
     };

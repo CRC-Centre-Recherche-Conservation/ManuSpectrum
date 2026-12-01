@@ -63,6 +63,12 @@
 
         <p>
             {% blocktrans trimmed %}
+                Files are sent in packages; their sha256 fingerprint is computed on receipt.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
                 « Delete » removes only what the batch added. An addition that
                 someone changed since is kept and reported, including a CSV whose
                 display was recomputed because the technique of its analysis

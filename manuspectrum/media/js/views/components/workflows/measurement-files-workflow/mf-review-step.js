@@ -112,20 +112,13 @@ import "views/components/workflows/measurement-files-workflow/mf-codes-dialog";
 import "views/components/workflows/measurement-files-workflow/mf-display-create";
 import "views/components/workflows/measurement-files-workflow/mf-display-menu";
 import "views/components/workflows/measurement-files-workflow/mf-file-preview";
+import "views/components/workflows/measurement-files-workflow/mf-state-binding";
 import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm";
 
 const SEARCH_DELAY = 300;
 const TOAST_MS = 7000;
 const CAUSE_LIMIT = 5;
 const TABLE_PHASES = ["review", "writing", "written", "undoing", "undone"];
-
-ko.bindingHandlers.mfState = {
-    update: (element, valueAccessor) => {
-        const state = ko.unwrap(valueAccessor());
-        element.checked = state === "all";
-        element.indeterminate = state === "some";
-    },
-};
 
 const viewModel = function (params) {
     const self = this;

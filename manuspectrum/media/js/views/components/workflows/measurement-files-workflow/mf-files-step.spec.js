@@ -42,16 +42,21 @@ let calls;
 let limitsFail;
 let files;
 let prepareAnswer;
+let stored;
+let accepted;
+let bodies;
 
 const answer = (url, init) => {
     const method = (init && init.method) || "GET";
     calls.push(method + " " + url);
     if (method === "POST" && /\/prepare$/.test(url)) return prepareAnswer();
-    if (method === "POST" && /\/files/.test(url)) {
-        return { accepted: [{ id: "i1", name: "a.asd" }], rejected: [] };
+    if (method === "POST" && /\/remove$/.test(url)) {
+        bodies.push(JSON.parse(init.body));
+        return { removed: bodies[bodies.length - 1].item_ids.length };
     }
+    if (method === "POST" && /\/files/.test(url)) return accepted();
     if (/\/files$/.test(url)) return { items: files };
-    if (/\/stored$/.test(url)) return { formats: [] };
+    if (/\/stored$/.test(url)) return stored;
     if (/\/items\?/.test(url)) return { items: [], pages: 1 };
     if (/\/runs\/r1/.test(url)) {
         return { ...run, limits: limitsFail ? undefined : LIMITS };
@@ -65,6 +70,7 @@ const settle = async () => {
 
 const mount = async (runStore = null) => {
     calls = [];
+    bodies = [];
     window.fetch = vi.fn(async (url, init) => {
         const body = answer(url, init);
         const status = (body && body.__status) || 200;
@@ -119,6 +125,11 @@ describe("files step", () => {
         run = { state: "collecting", counts: { total: 0 }, recent: [] };
         limitsFail = false;
         files = [];
+        stored = { formats: [] };
+        accepted = () => ({
+            accepted: [{ id: "i1", name: "a.asd" }],
+            rejected: [],
+        });
         prepareAnswer = () => {
             run = { ...run, state: "preparing" };
             return { state: "preparing" };
@@ -378,5 +389,236 @@ describe("files step", () => {
         const unsent = mounted.form.msUnsent();
         expect(unsent.text).toContain("Leaving this step stopped the upload");
         expect(unsent.names).toEqual(["b.zip"]);
+    });
+
+    const batch = (perFolder, folders) =>
+        folders.flatMap((dir, d) =>
+            Array.from({ length: perFolder }, (_, i) => ({
+                id: `f${d}-${i}`,
+                name: `m${i}.spx`,
+                relative_dir: dir,
+            })),
+        );
+    const FIVE = ["lot/XRF", "lot/FORS", "lot/Raman", "lot/FTIR", "lot/other"];
+    const bodyControls = (el) => ({
+        buttons: el.querySelectorAll(".mf-col button:not(.hidden)").length,
+        checkboxes: el.querySelectorAll(
+            ".mf-col input[type=checkbox]:not([hidden])",
+        ).length,
+    });
+
+    it("without stored raw files no source card shows and the grey line does", async () => {
+        ({ el } = await mount());
+        expect(el.querySelector(".mf-opt")).toBeNull();
+        const line = el.querySelector(".mf-no-stored");
+        expect(line.textContent).toContain(
+            "No raw file without a CSV on this document",
+        );
+        expect(line.classList.contains("help-block")).toBe(true);
+    });
+
+    it("with stored raw files card A is on and B off", async () => {
+        stored = {
+            formats: [
+                {
+                    format: "asd",
+                    label: "ASD",
+                    files: [
+                        {
+                            editable: true,
+                            selected: false,
+                            analysis_id: "a1",
+                            name: "x.asd",
+                            file_id: "d1",
+                        },
+                    ],
+                },
+            ],
+        };
+        const mounted = await mount();
+        el = mounted.el;
+        const cards = [...el.querySelectorAll(".mf-opt")];
+        expect(cards).toHaveLength(2);
+        expect(cards.map((c) => c.getAttribute("aria-pressed"))).toEqual([
+            "true",
+            "false",
+        ]);
+        expect(el.querySelector(".mf-no-stored")).toBeNull();
+        expect(el.querySelector(".mf-tech-table")).toBeNull();
+        expect(el.querySelector(".mf-drop")).not.toBeNull();
+    });
+
+    it("an empty step shows two body buttons and no checkbox", async () => {
+        ({ el } = await mount());
+        expect(el.querySelector(".mf-drop-large")).not.toBeNull();
+        expect(el.querySelector(".mf-limits").textContent).toBe("");
+        expect(bodyControls(el)).toEqual({ buttons: 2, checkboxes: 0 });
+        expect(el.querySelector(".btn-primary").textContent.trim()).toContain(
+            "Choose a folder",
+        );
+    });
+
+    it("150 received files in 5 folders render one row per folder until one opens", async () => {
+        files = batch(30, FIVE);
+        const mounted = await mount();
+        el = mounted.el;
+        mounted.vm.refusals([
+            { name: "a.pdf", reason: "type_not_allowed", label: "Type." },
+        ]);
+        expect(el.querySelectorAll(".mf-grp")).toHaveLength(5);
+        expect(el.querySelectorAll(".mf-file-row")).toHaveLength(0);
+        expect(bodyControls(el)).toEqual({
+            buttons: 2 + 1 + 5,
+            checkboxes: 5,
+        });
+        const rail = el.querySelector(".mf-intake");
+        expect(rail.getAttribute("role")).toBe("status");
+        expect(rail.textContent).toContain("150 files to read");
+        expect(rail.textContent).toContain("5 folders");
+        expect(rail.textContent).toContain("1 not taken");
+        expect(el.querySelector(".mf-read-help").textContent).toContain(
+            "Save and Continue",
+        );
+        const toggle = el.querySelector(".mf-grp-toggle");
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
+        toggle.click();
+        expect(toggle.getAttribute("aria-expanded")).toBe("true");
+        expect(el.querySelectorAll(".mf-file-row")).toHaveLength(30);
+        expect(
+            document.getElementById(toggle.getAttribute("aria-controls")),
+        ).not.toBeNull();
+    });
+
+    it("sending shows the progress line, no body button and no file list", async () => {
+        files = batch(2, FIVE);
+        const mounted = await mount();
+        el = mounted.el;
+        mounted.vm.progress({
+            sentFiles: 64,
+            totalFiles: 150,
+            chunksDone: 1,
+            chunks: 3,
+        });
+        mounted.vm.sending(true);
+        const rail = el.querySelector(".mf-intake");
+        expect(rail.textContent).toContain(
+            "Sending: 64 / 150 files · package 2 / 3",
+        );
+        expect(rail.textContent).toContain("Stay on this step");
+        expect(
+            el.querySelector(".progress-bar").getAttribute("aria-valuenow"),
+        ).toBe("42");
+        expect(bodyControls(el)).toEqual({ buttons: 0, checkboxes: 0 });
+        expect(el.querySelector(".mf-grp")).toBeNull();
+    });
+
+    it("ticking a folder then « Remove from the batch » removes its items in one request", async () => {
+        files = batch(3, ["lot/XRF", "lot/FORS"]);
+        const mounted = await mount();
+        el = mounted.el;
+        const box = el.querySelector(".mf-grp input[type=checkbox]");
+        box.checked = true;
+        box.dispatchEvent(new Event("change"));
+        expect(el.querySelector(".mf-selection-bar").textContent).toContain(
+            "3 files checked",
+        );
+        expect(bodyControls(el).buttons).toBe(2 + 2 + 2);
+        el.querySelector(".mf-remove-selected").click();
+        await settle();
+        const removals = calls.filter(
+            (c) => c === "POST /api/measurement-files/runs/r1/remove",
+        );
+        expect(removals).toHaveLength(1);
+        expect(bodies).toHaveLength(1);
+        expect(bodies[0].item_ids).toHaveLength(3);
+        expect(bodies[0].item_ids.every((id) => id.startsWith("f1-"))).toBe(
+            true,
+        );
+        expect(mounted.vm.uploads()).toHaveLength(3);
+        expect(mounted.vm.selected().size).toBe(0);
+        expect(el.querySelectorAll(".mf-grp")).toHaveLength(1);
+    });
+
+    it("« Untick all » clears the selection without a request", async () => {
+        files = batch(2, ["lot/XRF"]);
+        const mounted = await mount();
+        el = mounted.el;
+        mounted.vm.toggleFolder(mounted.vm.folders()[0]);
+        expect(mounted.vm.selected().size).toBe(2);
+        el.querySelector(".mf-clear-selected").click();
+        expect(mounted.vm.selected().size).toBe(0);
+        expect(bodies).toEqual([]);
+    });
+
+    it("a finished send clears the progress", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        await mounted.vm.send([
+            { file: { name: "a.asd", size: 3 }, relativeDir: "" },
+        ]);
+        expect(mounted.vm.progress()).toBeNull();
+    });
+
+    it("a ZIP shows the extracted count", async () => {
+        accepted = () => ({
+            accepted: [{ id: "i1" }, { id: "i2" }, { id: "i3" }],
+            rejected: [],
+        });
+        const mounted = await mount();
+        el = mounted.el;
+        await mounted.vm.send([
+            { file: { name: "lot.zip", size: 3 }, relativeDir: "" },
+        ]);
+        expect(el.querySelector(".mf-zip").textContent).toContain(
+            "ZIP · 3 files extracted",
+        );
+        await mounted.vm.send([
+            { file: { name: "a.asd", size: 3 }, relativeDir: "" },
+        ]);
+        expect(mounted.vm.zipText()).toBe("");
+    });
+
+    it("refusals add up over the sends and are summarised by reason", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        const rejects = (rows) => () => ({ accepted: [], rejected: rows });
+        accepted = rejects([
+            {
+                name: "a.pdf",
+                reason: "type_not_allowed",
+                label: "Type refused.",
+            },
+        ]);
+        await mounted.vm.send([
+            { file: { name: "a.pdf", size: 3 }, relativeDir: "" },
+        ]);
+        accepted = rejects([
+            {
+                name: "a.pdf",
+                reason: "type_not_allowed",
+                label: "Type refused.",
+            },
+            {
+                name: "b.xlsx",
+                reason: "type_not_allowed",
+                label: "Type refused.",
+            },
+            { name: "c.asd", reason: "duplicate", label: "Already here." },
+        ]);
+        await mounted.vm.send([
+            { file: { name: "b.xlsx", size: 3 }, relativeDir: "" },
+        ]);
+        const well = el.querySelector(".mf-refusals");
+        expect(well.classList.contains("well")).toBe(true);
+        expect(well.textContent).toContain("3 files not taken:");
+        expect(well.textContent).toContain("Type refused. (2)");
+        expect(well.textContent).toContain("Already here. (1)");
+        const names = el.querySelector(".mf-refusal-names");
+        expect(names.classList.contains("hidden")).toBe(true);
+        const more = el.querySelector(".mf-refusals button");
+        more.click();
+        expect(more.getAttribute("aria-expanded")).toBe("true");
+        expect(names.classList.contains("hidden")).toBe(false);
+        expect(names.textContent).toContain("b.xlsx");
     });
 });

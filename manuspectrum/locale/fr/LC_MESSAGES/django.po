@@ -9156,18 +9156,6 @@ msgid "{n} raw files without a CSV"
 msgstr "{n} fichiers bruts sans CSV"
 
 #: templates/javascript.htm
-msgid "No raw file without a CSV"
-msgstr "Aucun fichier brut sans CSV"
-
-#: templates/javascript.htm
-msgid "{n} file received"
-msgstr "{n} fichier reçu"
-
-#: templates/javascript.htm
-msgid "{n} files received"
-msgstr "{n} fichiers reçus"
-
-#: templates/javascript.htm
 msgid "{n} / {total} selected"
 msgstr "{n} / {total} cochés"
 
@@ -9192,10 +9180,6 @@ msgid "Last read: {name}"
 msgstr "Dernier lu : {name}"
 
 #: templates/javascript.htm
-msgid "Remove {name}"
-msgstr "Retirer {name}"
-
-#: templates/javascript.htm
 msgid "{label}, {n} file"
 msgstr "{label}, {n} fichier"
 
@@ -9210,22 +9194,6 @@ msgstr "{n} fichier"
 #: templates/javascript.htm
 msgid "{n} files"
 msgstr "{n} fichiers"
-
-#: templates/javascript.htm
-msgid "{sent} / {n} file sent"
-msgstr "{sent} / {n} fichier envoyé"
-
-#: templates/javascript.htm
-msgid "{sent} / {n} files sent"
-msgstr "{sent} / {n} fichiers envoyés"
-
-#: templates/javascript.htm
-msgid "{n} package"
-msgstr "{n} paquet"
-
-#: templates/javascript.htm
-msgid "{n} packages"
-msgstr "{n} paquets"
 
 #: templates/javascript.htm
 msgid "Files are still being sent. Leave anyway?"
@@ -9272,20 +9240,8 @@ msgid "« Save and Continue » reads the files on the server and opens « Review
 msgstr "« Sauvegarder et continuer » lit les fichiers sur le serveur et ouvre « Vérifier »."
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
-msgid "Deposit"
-msgstr "Dépôt"
-
-#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
-msgid "Drag a folder or a ZIP here"
-msgstr "Glissez un dossier ou un ZIP ici"
-
-#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
 msgid "Choose a folder"
 msgstr "Choisir un dossier"
-
-#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
-msgid "Choose a ZIP"
-msgstr "Choisir un ZIP"
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
 msgid "Files are sent in packages; their sha256 fingerprint is computed on receipt."
@@ -9300,20 +9256,12 @@ msgid "These files were not sent:"
 msgstr "Ces fichiers n'ont pas été envoyés :"
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
-msgid "Files not taken"
-msgstr "Fichiers non retenus"
-
-#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
 msgid "Files received"
 msgstr "Fichiers reçus"
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
 msgid "What was recognised"
 msgstr "Ce qui a été reconnu"
-
-#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
-msgid "by the content of the files"
-msgstr "par le contenu des fichiers"
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
 msgid "Recognised by"
@@ -9326,10 +9274,6 @@ msgstr "pas de lecteur"
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
 msgid "CSV and unconverted files dropped with the raw files"
 msgstr "CSV et fichiers non convertis déposés avec les bruts"
-
-#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
-msgid "a raw file = a CSV"
-msgstr "un brut = un CSV"
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
 msgid "What will be done"
@@ -10225,3 +10169,122 @@ msgstr "Sans CSV"
 #: templates/views/components/workflows/measurement-files-workflow/
 msgid "Without a file"
 msgstr "Sans fichier"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Add files: drop them here, or"
+msgstr "Ajouter des fichiers : glissez-les ici, ou"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "choose a folder"
+msgstr "choisissez un dossier"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "a ZIP file"
+msgstr "un fichier ZIP"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "or"
+msgstr "ou"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Drop a folder or a ZIP file here"
+msgstr "Glissez ici un dossier ou un fichier ZIP"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Remove from the batch"
+msgstr "Retirer du lot"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "See the names"
+msgstr "Voir les noms"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Hide the names"
+msgstr "Masquer les noms"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Stay on this step until sending ends."
+msgstr "Restez sur cette étape jusqu'à la fin de l'envoi."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "Untick all"
+msgstr "Tout décocher"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "No raw file without a CSV on this document"
+msgstr "Aucun fichier brut sans CSV sur ce document"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "Sending: {pct} percent"
+msgstr "Envoi : {pct} pour cent"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "Sending: {sent} / {n} file · package {k} / {m}"
+msgstr "Envoi : {sent} / {n} fichier · paquet {k} / {m}"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "Sending: {sent} / {n} files · package {k} / {m}"
+msgstr "Envoi : {sent} / {n} fichiers · paquet {k} / {m}"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "Up to {files} files, {size} MB per file; subfolders are kept."
+msgstr "Jusqu'à {files} fichiers, {size} Mo par fichier ; les sous-dossiers sont gardés."
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "ZIP · {n} file extracted"
+msgstr "ZIP · {n} fichier extrait"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "ZIP · {n} files extracted"
+msgstr "ZIP · {n} fichiers extraits"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} file checked"
+msgstr "{n} fichier coché"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} files checked"
+msgstr "{n} fichiers cochés"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} file not taken:"
+msgstr "{n} fichier non pris :"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} files not taken:"
+msgstr "{n} fichiers non pris :"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} file to read"
+msgstr "{n} fichier à lire"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} files to read"
+msgstr "{n} fichiers à lire"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} folder"
+msgstr "{n} dossier"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} folders"
+msgstr "{n} dossiers"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} not taken"
+msgstr "{n} non pris"
