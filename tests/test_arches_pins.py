@@ -1103,3 +1103,44 @@ class ControlledListUriContractTests(unittest.TestCase):
             "The controlled list manager's routes changed: re-check the "
             "redirects of manuspectrum/views/concept_uris.py.",
         )
+
+
+class CoreReportTemplateTests(unittest.TestCase):
+    TEMPLATES = Path(arches.__file__).parent / "app/templates"
+
+    def test_core_report_template_keeps_the_title_block(self):
+        source = (self.TEMPLATES / "views/resource/report.htm").read_text()
+        self.assertIn(
+            "{% block title %}",
+            source,
+            "Arches' report template changed: re-check "
+            "manuspectrum/templates/views/resource/report.htm against it.",
+        )
+
+    def test_core_report_chain_keeps_the_css_block_inside_the_head(self):
+        root = (self.TEMPLATES / "base-root.htm").read_text()
+        head = root[root.index("<head>") : root.index("</head>")]
+        recheck = "re-check templates/views/resource/report.htm at an Arches upgrade"
+        self.assertIn("{% block css %}", head, recheck)
+        self.assertIn("{% block title %}", head, recheck)
+        for name in ("base.htm", "base-manager.htm"):
+            source = (self.TEMPLATES / name).read_text()
+            self.assertNotIn("<head>", source, f"{name}: {recheck}")
+        self.assertIn(
+            "{% block css %}", (self.TEMPLATES / "base.htm").read_text(), recheck
+        )
+        self.assertIn(
+            '{% extends "base-manager.htm" %}',
+            (self.TEMPLATES / "views/resource/report.htm").read_text(),
+            recheck,
+        )
+
+    def test_core_report_view_checks_the_read_permission(self):
+        source = (Path(arches.__file__).parent / "app/views/resource.py").read_text()
+        self.assertRegex(
+            source,
+            r'@method_decorator\(can_read_resource_instance, name="dispatch"\)\s+'
+            r"class ResourceReportView\(",
+            "ResourceReportView lost can_read_resource_instance: the share card "
+            "(templatetags/share_card.py) relies on it to render only for readers.",
+        )

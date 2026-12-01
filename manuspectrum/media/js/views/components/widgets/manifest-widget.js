@@ -7,6 +7,16 @@ import 'bindings/dropzone';
 import WidgetViewModel from 'viewmodels/widget';
 import arches from 'arches';
 import { iiifManifestUrl } from 'utils/manifest-link';
+import {
+    listParams,
+    listResults,
+    createdOption,
+    queueFiles,
+    isAcceptedFile,
+    acceptedFilesOption,
+    canCreate,
+    buildCreateForm
+} from 'utils/manifest-create';
 import manifestWidgetTemplate from 'templates/views/components/widgets/manifest-widget.htm';
 
 const viewModel = function(params) {
@@ -35,6 +45,15 @@ const viewModel = function(params) {
     self.newManifestDescription = ko.observable('');
     self.isUploading = ko.observable(false);
     self.uploadError = ko.observable('');
+    self.queuedFiles = ko.observableArray([]);
+    self.formatRefused = ko.observable(false);
+    self.canCreate = ko.pureComputed(function() {
+        return canCreate({
+            title: self.newManifestTitle(),
+            files: self.queuedFiles(),
+            busy: self.isUploading()
+        });
+    });
 
     self.transactionId = uuid.generate();
     self.uniqueId = uuid.generate();
@@ -49,7 +68,7 @@ const viewModel = function(params) {
         clickBubble: true,
         disabled: self.disabled,
         multiple: false,
-        placeholder: 'Search for a manifest or enter a URL...',
+        placeholder: arches.translations.manifestSelectPlaceholder,
         allowClear: true,
         minimumResultsForSearch: 0,
         minimumInputLength: 0,
@@ -61,21 +80,8 @@ const viewModel = function(params) {
             url: arches.urls.iiifmanifest,
             dataType: 'json',
             delay: 250,
-            data: function(params) {
-                return { query: params.term, start: 0, limit: 20 };
-            },
-            processResults: function(data) {
-                return {
-                    results: (data.results || []).map(function(manifest) {
-                        const url = manifest.url;
-                        return {
-                            id: url,
-                            text: manifest.label || url,
-                            manifest: { ...manifest, url: url }
-                        };
-                    })
-                };
-            },
+            data: listParams,
+            processResults: listResults,
             cache: false
         },
 
@@ -84,7 +90,7 @@ const viewModel = function(params) {
             if (item.newTag) {
                 return $('<div>').append(
                     $('<i>').addClass('fa fa-plus').css('margin-right', '5px')
-                ).append(item.text);
+                ).append($('<span>').text(item.text));
             }
             if (!item.manifest) return item.text;
 
@@ -115,17 +121,23 @@ const viewModel = function(params) {
             const term = params.term.trim();
             if (term === '') return null;
             if (term.startsWith('http://') || term.startsWith('https://')) {
-                return { id: term, text: 'Use URL: ' + term, newTag: true };
+                return { id: term, text: arches.translations.manifestUseUrl + ' ' + term, newTag: true };
             }
             return null;
         },
 
         language: {
             noResults: function() {
-                return 'No manifests found. Enter a full URL starting with http:// or https://';
+                return arches.translations.manifestNoResults;
             },
             searching: function() {
-                return 'Searching...';
+                return arches.translations.manifestSearching;
+            },
+            loadingMore: function() {
+                return arches.translations.manifestLoadingMore;
+            },
+            errorLoading: function() {
+                return arches.translations.manifestErrorLoading;
             }
         }
     };
@@ -299,33 +311,57 @@ const viewModel = function(params) {
     };
 
     self.openCreatePanel = function() {
+        self.uploadError('');
+        self.formatRefused(false);
         self.showCreatePanel(true);
     };
 
     self.closeCreatePanel = function() {
+        if (self.isUploading()) return;
         self.showCreatePanel(false);
+        self.formatRefused(false);
         self.newManifestTitle('');
         self.newManifestDescription('');
         self.uploadError('');
         self.isUploading(false);
+        self.queuedFiles([]);
         if (self.dropzone) {
             self.dropzone.removeAllFiles(true);
         }
     };
 
-    self.formData = new window.FormData();
+    self.addFile = function(file) {
+        if (self.isUploading()) return;
+        if (isAcceptedFile(file)) {
+            self.queuedFiles(queueFiles(self.queuedFiles(), [file]));
+            self.uploadError('');
+        } else {
+            self.formatRefused(true);
+        }
+    };
 
-    self.createManifest = function(fileList) {
-        self.formData.delete("files");
-        self.formData = new window.FormData();
+    self.onTitleKeydown = function(data, event) {
+        // Knockout hands a jQuery event, which does not copy `isComposing`.
+        const native = event.originalEvent || event;
+        if (event.key !== 'Enter' || native.isComposing || event.keyCode === 229) return true;
+        event.preventDefault();
+        self.createManifest();
+        return false;
+    };
 
-        Array.from(fileList).forEach(function(file) {
-            self.formData.append("files", file, file.name);
+    self.removeFile = function(file) {
+        self.queuedFiles.remove(file);
+    };
+
+    self.createManifest = function() {
+        const formData = buildCreateForm({
+            title: self.newManifestTitle(),
+            description: self.newManifestDescription(),
+            files: self.queuedFiles(),
+            transactionId: self.transactionId,
+            busy: self.isUploading()
         });
-        self.formData.append("manifest_title", self.newManifestTitle() || 'Untitled manifest');
-        self.formData.append("manifest_description", self.newManifestDescription() || '');
-        self.formData.append("operation", "create");
-        self.formData.append("transaction_id", self.transactionId);
+        if (!formData) return;
 
         self.isUploading(true);
         self.uploadError('');
@@ -333,19 +369,32 @@ const viewModel = function(params) {
         $.ajax({
             type: "POST",
             url: arches.urls.manifest_manager,
-            data: self.formData,
+            data: formData,
             cache: false,
             processData: false,
             contentType: false,
             success: function(response) {
+                if (!response || !response.url) {
+                    self.isUploading(false);
+                    self.uploadError(arches.translations.manifestCreateError);
+                    return;
+                }
+                const title = self.newManifestTitle().trim();
                 self.isUploading(false);
                 self.closeCreatePanel();
 
-                // manifest_manager already created the DB record.
-                // Set display state directly, bypassing select2 subscription.
+                // manifest_manager already created the DB record: the select
+                // gets its option and its selection here, the form value and
+                // the preview below.
+                const option = createdOption(response, title);
+                const $select = $('#manifest-select-' + self.uniqueId);
+                if ($select.find('option').filter(function() { return this.value === option.id; }).length === 0) {
+                    $select.append(new Option(option.text, option.id, true, true));
+                }
                 self._lastManifestValue = response.url;
+                self.manifest(response.url);
                 self.manifestUrl(response.url);
-                self.manifestLabel(response.label || self.newManifestTitle() || 'IIIF Manifest');
+                self.manifestLabel(response.label || title || 'IIIF Manifest');
                 self.manifestDescription(response.description || '');
                 self.value(response.url);
 
@@ -358,9 +407,6 @@ const viewModel = function(params) {
                     (response.responseJSON && response.responseJSON.message) ||
                     arches.translations.manifestCreateError
                 );
-                if (self.dropzone) {
-                    self.dropzone.removeAllFiles(true);
-                }
             }
         });
     };
@@ -370,13 +416,14 @@ const viewModel = function(params) {
         dictDefaultMessage: '',
         autoProcessQueue: false,
         uploadMultiple: true,
-        acceptedFiles: ["image/jpeg", "image/png", "image/tiff"].join(','),
+        acceptedFiles: acceptedFilesOption,
+        createImageThumbnails: false,
         autoQueue: false,
         clickable: ".fileinput-create-button." + self.uniqueidClass(),
         previewsContainer: '#hidden-dz-manifest-previews-' + self.uniqueId,
         init: function() {
             self.dropzone = this;
-            this.on("addedfiles", self.createManifest);
+            this.on("addedfile", self.addFile);
             this.on("error", function(file, error) {
                 file.error = error;
             });
