@@ -534,8 +534,9 @@ export function extent(values: readonly number[]): Extent | null {
 
 /**
  * The treatments offered for spectra of these presets (`utils/xy-views.js`):
- * the views every preset offers, base first. `mixed` is set when the spectra
- * come from more than one preset, a spectrum without preset counting as one.
+ * the views every preset offers, base first. `mixed` is set when the presets
+ * do not all offer the same views, a spectrum without preset offering the base
+ * alone.
  */
 export function sharedViews(presetKeys: readonly (string | null)[]): {
     views: XyView[];
@@ -550,7 +551,11 @@ export function sharedViews(presetKeys: readonly (string | null)[]): {
                 palette.some((other) => other.key === view.key),
             ),
         ),
-        mixed: distinct.length > 1,
+        mixed: palettes.some(
+            (palette) =>
+                palette.length !== first.length ||
+                palette.some((view, i) => view.key !== first[i].key),
+        ),
     };
 }
 

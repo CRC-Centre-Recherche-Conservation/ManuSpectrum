@@ -393,6 +393,12 @@ describe("workshop", () => {
         expect(sharedViews(["fors", "fors"]).mixed).toBe(false);
     });
 
+    it("is not mixed when the presets offer the same treatments", () => {
+        const shared = sharedViews(["fors", "fors_reflectance"]);
+        expect(shared.mixed).toBe(false);
+        expect(shared.views.map((view) => view.key)).toEqual(keys(["fors"]));
+    });
+
     it("offers only the treatments shared by mixed presets", () => {
         expect(sharedViews(["ftir_reflection", "fors"])).toMatchObject({
             mixed: true,

@@ -15,7 +15,7 @@ import {
     expectsMissingReference,
     seriesRoles,
 } from 'utils/xy-transforms';
-import { BASE_VIEW, findView, viewsFor } from 'utils/xy-views';
+import { BASE_VIEW, findView, sameReading, viewsFor } from 'utils/xy-views';
 import { canUseLogScale } from 'utils/xy-scale';
 import dispose from 'utils/dispose';
 import { getRendererConfig, parseOverrides } from 'utils/renderer-cache';
@@ -96,8 +96,10 @@ const getOrCreateRegistry = (nodeId) => {
             // Descending X axis, as FTIR, NMR and XPS are conventionally plotted.
             chartXReversed: ko.observable(false),
             // The chart has one set of axes, so the first configuration to
-            // arrive sets them. `mixed` records that a later one disagreed.
+            // arrive sets them. `mixed` records that a later one read
+            // differently; `governing` is the configuration that set them.
             configId: null,
+            governing: null,
             mixed: ko.observable(false)
         };
     }
@@ -364,9 +366,9 @@ const FileWidgetXYViewModel = function (params) {
                     ko.unwrap(file.name) ||
                     'File ' + (currentCount + index + 1),
                 parsed: ko.observable(null),
-                // What the parse found: whether the file lacks the reference
-                // column its configuration divides by (null until parsed) and
-                // the caption of the chain that then runs.
+                // What the parse found (null until parsed): whether the file
+                // lacks the reference column its configuration divides by, and
+                // the caption of the chain that ran on it.
                 lacksReference: null,
                 appliedCaption: null,
                 colorIndex: currentCount + index,
@@ -423,21 +425,33 @@ const FileWidgetXYViewModel = function (params) {
         self._loadEntryData(all.slice(all.length - xyFiles.length));
     };
 
-    // The warning and the caption follow every parsed file of the chart: the
-    // warning stands while any lacks the reference column, and the caption
-    // states the applied chain only when all of them do.
+    // The warning stands while any parsed file lacks the reference column its
+    // configuration names. The caption is the chain that ran on the parsed
+    // files when they all ran the same one, else one statement per file.
     this._refreshReferenceState = () => {
         if (!registry) return;
         const parsedEntries = registry
             .entries()
             .filter((e) => e.lacksReference !== null);
-        const lacking = parsedEntries.filter((e) => e.lacksReference);
-        registry.referenceMissing(lacking.length > 0);
+        registry.referenceMissing(parsedEntries.some((e) => e.lacksReference));
         if (registry.configCaption === undefined) return;
+        if (parsedEntries.length === 0) {
+            registry.processing(registry.configCaption);
+            return;
+        }
+        const captions = parsedEntries.map((e) => e.appliedCaption);
         registry.processing(
-            lacking.length > 0 && lacking.length === parsedEntries.length
-                ? lacking[lacking.length - 1].appliedCaption
-                : registry.configCaption
+            captions.every((c) => c === captions[0])
+                ? captions[0]
+                : parsedEntries
+                      .map(
+                          (e) =>
+                              e.fileName +
+                              ': ' +
+                              (e.appliedCaption ||
+                                  arches.translations.xyProcessingNone)
+                      )
+                      .join('; ')
         );
     };
 
@@ -463,7 +477,8 @@ const FileWidgetXYViewModel = function (params) {
 
                         if (
                             registry.configId &&
-                            registry.configId !== config.configid
+                            registry.configId !== config.configid &&
+                            !sameReading(registry.governing, config.config)
                         ) {
                             // Two quantities cannot share one Y axis. Rather
                             // than let the first file's label describe the
@@ -480,6 +495,7 @@ const FileWidgetXYViewModel = function (params) {
                             // identity is which one governs the chart, not
                             // whether it happens to bring labels.
                             registry.configId = config.configid;
+                            registry.governing = config.config;
                             const d = config.config && config.config.display;
                             if (d) {
                                 if (d.chartTitle)
@@ -562,11 +578,9 @@ const FileWidgetXYViewModel = function (params) {
                             effectiveConfig,
                             seriesCount
                         );
-                        r.entry.appliedCaption = r.entry.lacksReference
-                            ? describeChain(
-                                  appliedConfig(effectiveConfig, seriesCount),
-                                  stepLabels(), windowWord())
-                            : null;
+                        r.entry.appliedCaption = describeChain(
+                            appliedConfig(effectiveConfig, seriesCount),
+                            stepLabels(), windowWord());
 
                         const parsed = applyTransforms(rawParsed, effectiveConfig);
 
@@ -606,6 +620,7 @@ const FileWidgetXYViewModel = function (params) {
 
             if (registry.entries().length === 0) {
                 registry.configId = null;
+                registry.governing = null;
                 registry.mixed(false);
                 delete nodeChartRegistries[nodeId];
             }

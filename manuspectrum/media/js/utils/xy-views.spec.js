@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { BASE_VIEW, VIEWS_BY_PRESET, findView, viewsFor } from './xy-views';
+import {
+    BASE_VIEW,
+    VIEWS_BY_PRESET,
+    findView,
+    sameReading,
+    viewsFor,
+} from './xy-views';
 import { applyTransforms, deriveAxisLabel } from './xy-transforms';
 
 describe('view palettes', () => {
@@ -78,5 +84,47 @@ describe('a view composes after the configuration', () => {
         expect(deriveAxisLabel('Counts', { transforms: lens.transforms })).toBe(
             'Counts [normalised to max]'
         );
+    });
+});
+
+describe('sameReading', () => {
+    const reading = (presetKey, over = {}) => ({
+        presetKey,
+        display: {
+            xAxisLabel: 'Wavelength (nm)',
+            yAxisLabel: 'Reflectance (0-1)',
+            xReversed: false,
+            ...over,
+        },
+    });
+
+    it('holds for the two FORS configurations', () => {
+        expect(sameReading(reading('fors'), reading('fors_reflectance'))).toBe(true);
+    });
+
+    it('holds for one configuration against itself', () => {
+        expect(sameReading(reading('fors'), reading('fors'))).toBe(true);
+    });
+
+    it('fails when the views differ', () => {
+        expect(sameReading(reading('fors'), reading('colorimetry'))).toBe(false);
+    });
+
+    it('fails when the x direction differs', () => {
+        expect(
+            sameReading(reading('fors'), reading('fors_reflectance', { xReversed: true }))
+        ).toBe(false);
+    });
+
+    it('fails when the y title differs', () => {
+        expect(
+            sameReading(reading('fors'), reading('fors', { yAxisLabel: 'Counts' }))
+        ).toBe(false);
+    });
+
+    it('fails when the x title differs', () => {
+        expect(
+            sameReading(reading('fors'), reading('fors', { xAxisLabel: 'Energy (eV)' }))
+        ).toBe(false);
     });
 });

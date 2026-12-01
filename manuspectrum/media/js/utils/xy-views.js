@@ -109,9 +109,35 @@ export const viewsFor = (config) => {
     return [view(BASE_VIEW, []), ...palette];
 };
 
+/**
+ * Whether two stored configurations read the same on the chart: same axis
+ * titles, same x direction and same offered views, in order. Who computed the
+ * values is not part of it.
+ */
+export const sameReading = (configA, configB) => {
+    const a = configA?.display || {};
+    const b = configB?.display || {};
+    const keys = (config) => viewsFor(config).map((v) => v.key);
+    const viewsA = keys(configA);
+    const viewsB = keys(configB);
+    return (
+        a.xAxisLabel === b.xAxisLabel &&
+        a.yAxisLabel === b.yAxisLabel &&
+        !!a.xReversed === !!b.xReversed &&
+        viewsA.length === viewsB.length &&
+        viewsA.every((key, i) => key === viewsB[i])
+    );
+};
+
 /** Look a view up by key, falling back to the base rather than throwing. */
 export const findView = (config, key) =>
     viewsFor(config).find((candidate) => candidate.key === key) ||
     view(BASE_VIEW, []);
 
-export default { VIEWS_BY_PRESET, viewsFor, findView, BASE_VIEW };
+export default {
+    VIEWS_BY_PRESET,
+    viewsFor,
+    findView,
+    sameReading,
+    BASE_VIEW,
+};

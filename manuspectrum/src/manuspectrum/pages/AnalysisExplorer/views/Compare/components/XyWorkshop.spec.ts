@@ -656,6 +656,14 @@ describe("XyWorkshop", () => {
         );
     });
 
+    it("shows no different-configurations note for presets that offer the same treatments", async () => {
+        const view = await mountWorkshop([
+            curve(0, 1, { presetKey: "fors" }),
+            curve(1, 2, { presetKey: "fors_reflectance" }),
+        ]);
+        expect(view.find(".mixed").exists()).toBe(false);
+    });
+
     it("states how the values were obtained when every drawn file agrees", async () => {
         answer(1, jsonResponse({ ...SERIES, processing: "computed" }));
         const view = await mountWorkshop([curve(0, 1)]);
