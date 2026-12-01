@@ -27,6 +27,7 @@ class ShareCardCase(ExplorerCase):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
+        # The fixture's geojson nodes have an empty config; core's report context reads it.
         Node.objects.filter(datatype="geojson-feature-collection").update(
             config={"layerActivated": False}
         )
@@ -111,7 +112,7 @@ class ReportCardTests(ShareCardCase):
         self.describe(doc, en={"name": "Secret codex", "description": "Secret text"})
         self.embargo(doc)
         response = self.client.get(f"/en/report/{doc.pk}")
-        self.assertNotEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 403)
         self.assertNotIn("Secret", response.content.decode())
 
     def test_without_a_thumbnail_source_the_site_image_is_a_large_card(self):
@@ -139,22 +140,90 @@ class ReportCardTests(ShareCardCase):
         html = self.report(place)
         self.assertTrue(meta(html, "og:image").endswith("og-image.png"))
 
-    def test_rendering_does_not_call_the_network_fetch(self):
+    def test_rendering_never_reaches_the_network_side_of_the_fetcher(self):
         from unittest import mock
 
         doc = self.documents["open"]
         self.tile(doc, "facsimiles", MANIFEST)
+        module = "manuspectrum.utils.search_thumbnail_fetchers"
         with (
             mock.patch(
-                "manuspectrum.utils.search_thumbnail_fetchers.DocumentThumbnailFetcher.get_thumbnail",
-                side_effect=AssertionError("network"),
+                f"{module}._manifest_payload", side_effect=AssertionError("network")
             ),
             mock.patch(
-                "manuspectrum.utils.search_thumbnail_fetchers._manifest_payload",
+                f"{module}._cached_image", side_effect=AssertionError("network")
+            ),
+            mock.patch(
+                f"{module}.safe_fetch",
                 side_effect=AssertionError("network"),
+                create=True,
             ),
         ):
-            self.report(doc)
+            html = self.report(doc)
+        self.assertEqual(
+            meta(html, "og:image"), f"http://testserver/en/thumbnail/{doc.pk}"
+        )
+
+    def test_a_fetcher_that_only_implements_get_thumbnail_gives_the_thumbnail(self):
+        from unittest import mock
+
+        from arches.app.utils.search_thumbnail_fetcher import SearchThumbnailFetcher
+        from arches.app.utils.search_thumbnail_fetcher_factory import (
+            SearchThumbnailFetcherFactory,
+        )
+
+        class Only(SearchThumbnailFetcher):
+            def get_thumbnail(self, retrieve=False):
+                return True
+
+        place = self.places["paris"]
+        registry = {str(place.graph_id): Only}
+        with mock.patch.dict(SearchThumbnailFetcherFactory.registry, registry):
+            html = self.report(place)
+        self.assertEqual(
+            meta(html, "og:image"), f"http://testserver/en/thumbnail/{place.pk}"
+        )
+        self.assertEqual(meta(html, "twitter:card"), "summary")
+
+    def test_a_recent_thumbnail_miss_gives_the_site_image(self):
+        from manuspectrum.utils.search_thumbnail_fetchers import _remember_miss
+
+        doc = self.documents["open"]
+        self.tile(doc, "facsimiles", MANIFEST)
+        _remember_miss(doc)
+        html = self.report(doc)
+        self.assertTrue(meta(html, "og:image").endswith("og-image.png"))
+        self.assertEqual(meta(html, "twitter:card"), "summary_large_image")
+
+    def test_a_draft_is_named_like_any_resource(self):
+        doc = self.documents["open"]
+        self.make_draft(doc)
+        self.describe(doc, en={"name": "Draft codex", "description": "d"})
+        self.assertEqual(meta(self.report(doc), "og:title"), "Draft codex")
+
+    def test_paragraphs_of_a_description_are_separated(self):
+        doc = self.documents["open"]
+        self.describe(
+            doc,
+            en={
+                "name": "N",
+                "description": "<p><strong>Recueil de médecine</strong></p>"
+                "<p>Support : Parchemin</p>",
+            },
+        )
+        self.assertEqual(
+            meta(self.report(doc), "og:description"),
+            "Recueil de médecine Support : Parchemin",
+        )
+
+    def test_a_placeholder_inside_markup_is_no_text(self):
+        doc = self.documents["open"]
+        self.describe(
+            doc, en={"name": "<b>Undefined</b>", "description": "<p>Undefined</p>"}
+        )
+        html = self.report(doc)
+        self.assertEqual(meta(html, "og:description"), "document")
+        self.assertNotEqual(meta(html, "og:description"), "Undefined")
 
 
 class TagTests(ShareCardCase):
@@ -225,6 +294,21 @@ class DataLabCardTests(ShareCardCase):
             self.assertEqual(
                 meta(html, "og:url"), "http://testserver/en/discover", query
             )
+
+    def test_the_first_doc_value_counts_and_the_value_is_normalised(self):
+        first, second = self.documents["open"], self.documents["embargoed"]
+        html = self.page(f"?doc={first.pk}&doc={second.pk}")
+        self.assertEqual(meta(html, "og:title"), "Ms 59 · Data Lab — ManuSpectrum")
+        self.assertEqual(
+            meta(html, "og:url"), f"http://testserver/en/discover?doc={first.pk}"
+        )
+        html = self.page(f"?doc=%20{str(first.pk).upper()}%20")
+        self.assertEqual(meta(html, "og:title"), "Ms 59 · Data Lab — ManuSpectrum")
+        html = self.page(f"?doc=nope&doc={first.pk}")
+        self.assertEqual(
+            meta(html, "og:title"),
+            "Data Lab · Analyses, spectra and images — ManuSpectrum",
+        )
 
     def test_the_generic_page_is_unchanged(self):
         html = self.page("")

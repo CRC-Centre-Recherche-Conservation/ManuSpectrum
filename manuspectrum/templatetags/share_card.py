@@ -1,4 +1,3 @@
-import html
 import re
 import uuid
 
@@ -6,8 +5,6 @@ from django import template
 from django.conf import settings
 from django.urls import reverse
 from django.utils import translation
-from django.utils.html import strip_tags
-from django.utils.text import Truncator
 from django.utils.translation import gettext, override
 
 from arches.app.models.models import ResourceInstance
@@ -16,6 +13,7 @@ from arches.app.utils.search_thumbnail_fetcher_factory import (
 )
 
 from manuspectrum.utils import search_thumbnail_fetchers  # noqa: F401  (registers)
+from manuspectrum.views.explorer.service import plain_text
 from manuspectrum.views.explorer.values import label
 
 register = template.Library()
@@ -32,28 +30,25 @@ def _placeholders():
     return found
 
 
-def _texts(descriptors, key, skip=()):
-    return {
-        lang: entry.get(key)
-        for lang, entry in (descriptors or {}).items()
-        if isinstance(entry, dict)
-        and isinstance(entry.get(key), str)
-        and entry[key].strip() not in skip
-    }
-
-
-def _plain(text):
-    return re.sub(r"\s+", " ", html.unescape(strip_tags(text or ""))).strip()
-
-
-def _collapsed(text):
-    return re.sub(r"\s+", " ", text or "").strip()
-
-
 def _picked(descriptors, key, skip=(), markup=False):
-    """The *key* descriptor in the active language; HTML is stripped only when *markup* (the description)."""
-    clean = _plain if markup else _collapsed
-    texts = {lang: clean(text) for lang, text in _texts(descriptors, key, skip).items()}
+    """The *key* descriptor in the active language, cleaned, else "".
+
+    A description is reduced to plain text of at most ``DESCRIPTION_CHARS``
+    characters (``plain_text``); a name only has its whitespace collapsed.
+    A text equal to a placeholder in *skip* after cleaning counts as missing.
+    """
+    texts = {}
+    for lang, entry in (descriptors or {}).items():
+        text = entry.get(key) if isinstance(entry, dict) else None
+        if not isinstance(text, str):
+            continue
+        text = (
+            plain_text(text, length=DESCRIPTION_CHARS)
+            if markup
+            else re.sub(r"\s+", " ", text).strip()
+        )
+        if text and text not in skip:
+            texts[lang] = text
     found = label(texts, translation.get_language() or settings.LANGUAGE_CODE)
     return found["value"] if found else ""
 
@@ -61,17 +56,12 @@ def _picked(descriptors, key, skip=(), markup=False):
 def _thumbnail_path(resource):
     """Path of the resource's thumbnail, "" when its model has no fetcher or the resource no source.
 
-    Reads the database only: the fetcher's ``_has_source`` never goes to the
-    network, and the image itself is fetched by the reader of the card.
+    Asks the fetcher's public ``get_thumbnail(retrieve=False)``: it answers
+    from the database and the miss memory, never from the network, and logs its
+    own errors. The image itself is fetched by the reader of the card.
     """
     fetcher = SearchThumbnailFetcherFactory.registry.get(str(resource.graph_id))
-    if fetcher is None:
-        return ""
-    try:
-        has_source = fetcher(resource)._has_source()
-    except Exception:
-        return ""
-    if not has_source:
+    if fetcher is None or fetcher(resource).get_thumbnail(retrieve=False) is None:
         return ""
     return reverse("thumbnail", kwargs={"resource_id": resource.pk})
 
@@ -86,9 +76,11 @@ def resource_share_card(context):
 
     Renders only inside ``ResourceReportView``, which Arches decorates with
     ``can_read_resource_instance``: a reader refused never reaches it. The
-    values are those ``ResourceDescriptors`` gives the page's own header for the
-    same reader (the stored ``resource_instances.descriptors``, which Arches
-    does not filter by nodegroup), so the card shows nothing the page does not.
+    report shows ``displayname`` from the report API
+    (``resource-report-abstract.js``, ``resource.displayname()``), that is the
+    stored ``resource_instances.descriptors``, which Arches does not filter by
+    nodegroup (core search shows them the same way): the card shows nothing the
+    page does not. A Draft resource is named like any other (D50).
     An unknown or malformed id gives an empty card. The card is built once per
     request.
     """
@@ -121,8 +113,6 @@ def _card(resourceid):
         "title": name or model,
         "name": name,
         "model": model,
-        "description": (
-            Truncator(description).chars(DESCRIPTION_CHARS) if description else model
-        ),
+        "description": description or model,
         "thumbnail": _thumbnail_path(resource),
     }
