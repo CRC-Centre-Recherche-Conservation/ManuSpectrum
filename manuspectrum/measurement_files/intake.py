@@ -28,6 +28,7 @@ from django.utils import timezone
 
 from arches.app.models.models import CardXNodeXWidget, File
 
+from manuspectrum.constants.analysis_batches import RUN_KIND
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
 from manuspectrum.measurement_files import catalogue, staging
 from manuspectrum.measurement_files.converters.registry import HEAD_SIZE
@@ -573,13 +574,19 @@ def remove_items(run, item_ids=(), file_ids=()) -> int:
 def start_preparation(run):
     """Move a collecting run to ``preparing`` and enqueue its task after commit.
 
+    A run of kind ``analyses`` may also come back from ``review``, to prepare
+    the files added since.
+
     Returns ``"started"``, ``"already"`` (already preparing) or ``"refused"``
     (another state). The conditional update waits for the inserts in flight
     (they hold the run's row lock).
     """
     with transaction.atomic():
         changed = transition(
-            run.pk, "collecting", "preparing", heartbeat_at=timezone.now()
+            run.pk,
+            ("collecting", "review") if run.kind == RUN_KIND else "collecting",
+            "preparing",
+            heartbeat_at=timezone.now(),
         )
         if changed:
             transaction.on_commit(

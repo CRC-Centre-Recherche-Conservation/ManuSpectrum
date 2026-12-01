@@ -296,3 +296,29 @@ class MergeTests(SimpleTestCase):
         self.assertIs(cell["conflict"], False)
         self.assertEqual(len(cell["claims"]), 2)
         self.assertEqual(decide, [])
+
+
+class CellOfTests(SimpleTestCase):
+    def test_a_cell_of_claims_is_the_cell_merge_gives(self):
+        claims = [claim("note", "a", "table"), claim("note", "b", "typed")]
+        rows, _ = merge.merge([partial(claims=claims)], {})
+        self.assertEqual(merge.cell_of("note", claims, {}), rows[0].cells["note"])
+
+    def test_a_date_without_a_resolved_claim_takes_the_campaign(self):
+        cell = merge.cell_of("date", [], {"date_start": "2026-02-10"})
+        self.assertEqual(
+            (cell["value"], cell["degree"], cell["source"]),
+            ("2026-02-10", "assumed", "campaign"),
+        )
+
+    def test_words_keep_every_distinct_value(self):
+        claims = [claim("word", "red", "table"), claim("word", "Red", "annotations")]
+        self.assertEqual(merge.cell_of("word", claims, {})["value"], ["red"])
+
+
+class GroupedTests(SimpleTestCase):
+    def test_partials_are_grouped_under_the_keys_merge_gives(self):
+        a, b = partial(), partial(claims=[claim("note", "n", "table")])
+        found = merge.grouped([a, b, partial(number="4")])
+        self.assertEqual(list(found), ["xrf:3@12v", "xrf:4@12v"])
+        self.assertEqual(found["xrf:3@12v"], [a, b])

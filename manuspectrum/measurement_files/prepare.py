@@ -8,7 +8,10 @@ The Analyses of the Document are read once, when the first chunk runs, into
 (the writer re-checks rights later). When no item is left, ``finish_run``
 pairs the CSV files the lab dropped next to the raws (decision 21), computes
 the causes that need the whole run (``already_provided``, ``same_target``),
-settles every decision and moves the run to ``review``.
+settles every decision and moves the run to ``review``. A run of kind
+``analyses`` also builds its rows (``analysis_batches.rows``) before moving, and
+matches its files against ``existing.candidates`` instead of the document's
+Analyses.
 
 An item is ``ready`` only with a proposed Analysis, no cause and something to
 write; otherwise it is ``pending`` (a cause or a missing choice) or ``aside``
@@ -34,6 +37,7 @@ from django.utils import timezone
 
 from arches.app.models.models import File
 
+from manuspectrum.constants.analysis_batches import RUN_KIND
 from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.measurement_files import catalogue, matching, staging
 from manuspectrum.measurement_files.converters import (
@@ -163,9 +167,14 @@ def load_snapshot(run):
         if undone:
             return [], ""
         try:
-            cards = catalogue.document_analyses(
-                run.document_id, run.user, run.project_id
-            )
+            if run.kind == RUN_KIND:
+                from manuspectrum.analysis_batches.sources import existing
+
+                cards = existing.candidates(run, run.user)
+            else:
+                cards = catalogue.document_analyses(
+                    run.document_id, run.user, run.project_id
+                )
             shelfmark = document_shelfmark(run.document_id, run.user, run.language)
         except PermissionDenied:
             return [], ""
@@ -569,5 +578,9 @@ def finish_run(run, cards=None):
                 item.cause = "unreadable_raw"
             settle(item)
             item.save()
+        if run.kind == RUN_KIND:
+            from manuspectrum.analysis_batches import rows
+
+            rows.build_rows(run)
         intake.transition(run.pk, "preparing", "review")
     run.refresh_from_db()

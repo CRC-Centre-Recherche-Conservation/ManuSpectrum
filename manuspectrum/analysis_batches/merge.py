@@ -188,26 +188,36 @@ def _campaign_claim(campaign):
     )
 
 
+def cell_of(field, claims, campaign, priority=None):
+    """The cell of *field* from its *claims*, as ``merge`` computes it.
+
+    A date field none of whose claims resolves takes the campaign dates as a
+    claim of source ``campaign``.
+    """
+    claims = list(claims)
+    if field == "date":
+        if not any(_resolved_date(c, campaign) for c in claims):
+            extra = _campaign_claim(campaign)
+            if extra:
+                claims.append(extra)
+        return _date_cell(claims, campaign, priority)
+    if field in MULTI_VALUED:
+        return _word_cell(claims, priority)
+    return _plain_cell(field, claims, priority)
+
+
 def _cells(partials, campaign, priority):
     by_field = defaultdict(list)
     for p in partials:
         for c in p.claims:
             by_field[c.field].append(c)
-    if not any(_resolved_date(c, campaign) for c in by_field.get("date", ())):
-        extra = _campaign_claim(campaign)
-        if extra:
-            by_field["date"].append(extra)
+    if "date" not in by_field and _campaign_claim(campaign):
+        by_field["date"] = []
     cells = {}
     for field in [f for f in FIELDS if f in by_field] + [
         f for f in by_field if f not in FIELDS
     ]:
-        claims = by_field[field]
-        if field == "date":
-            cells[field] = _date_cell(claims, campaign, priority)
-        elif field in MULTI_VALUED:
-            cells[field] = _word_cell(claims, priority)
-        else:
-            cells[field] = _plain_cell(field, claims, priority)
+        cells[field] = cell_of(field, by_field[field], campaign, priority)
     return cells
 
 
@@ -267,6 +277,11 @@ def _natural(text):
 
 def _sort_key(folio, family, number):
     return (folio is None, _natural(folio), family or "", _natural(number))
+
+
+def grouped(partials: Sequence[Partial]) -> dict:
+    """``{row key: [partials]}`` as ``merge`` groups them."""
+    return _group(partials)[0]
 
 
 def merge(
