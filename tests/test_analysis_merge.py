@@ -1,0 +1,298 @@
+from django.test import SimpleTestCase
+
+from manuspectrum.analysis_batches import merge
+from manuspectrum.analysis_batches.sources.base import Claim, Partial
+
+
+def claim(field, value, source, rule="", raw=None):
+    return Claim(field, value, str(value) if raw is None else raw, source, "loc", rule)
+
+
+def partial(family="xrf", number="3", folio="12v", claims=(), **kw):
+    return Partial(
+        code=kw.pop("code", None),
+        family=family,
+        number=number,
+        folio=folio,
+        claims=tuple(claims),
+        **kw,
+    )
+
+
+def full(**kw):
+    return [
+        claim("code", "X3", "name"),
+        claim("technique", "xrf", "name"),
+        claim("date", "2026-02-12", "header"),
+    ]
+
+
+class MergeTests(SimpleTestCase):
+    def merged(self, partials, campaign=None, **kw):
+        return merge.merge(partials, campaign or {}, **kw)
+
+    def test_a_file_a_table_line_and_an_export_line_make_one_row(self):
+        rows, decide = self.merged(
+            [
+                partial(claims=full(), item_ids=("i1",)),
+                partial(claims=[claim("note", "n", "table")]),
+                partial(claims=[claim("position", {"x": 1}, "annotations")]),
+            ]
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].key, "xrf:3@12v")
+        self.assertEqual(rows[0].item_ids, ("i1",))
+        self.assertEqual(rows[0].cells["position"]["source"], "annotations")
+        self.assertEqual(decide, [])
+
+    def test_the_same_code_on_two_pages_stays_two_rows(self):
+        rows, _ = self.merged([partial(folio="1v"), partial(folio="2r")])
+        self.assertEqual([r.key for r in rows], ["xrf:3@1v", "xrf:3@2r"])
+
+    def test_a_claim_without_page_joins_the_only_row_with_its_code(self):
+        rows, decide = self.merged(
+            [
+                partial(claims=full()),
+                partial(folio=None, claims=[claim("note", "n", "table")]),
+            ]
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].cells["note"]["value"], "n")
+        self.assertEqual(decide, [])
+
+    def test_a_claim_without_page_and_two_candidate_rows_is_to_decide(self):
+        rows, decide = self.merged(
+            [partial(folio="1v"), partial(folio="2r"), partial(folio=None)]
+        )
+        self.assertEqual(len(rows), 3)
+        pairs = [d for d in decide if d.kind == "ambiguous_pair"]
+        self.assertEqual(len(pairs), 1)
+        self.assertEqual(set(pairs[0].rows), {"xrf:3@1v", "xrf:3@2r", "xrf:3@?"})
+
+    def test_the_header_date_wins_over_the_table_month_without_conflict(self):
+        rows, decide = self.merged(
+            [
+                partial(
+                    claims=[
+                        claim(
+                            "date",
+                            {"start": "2026-02-01", "end": "2026-02-28"},
+                            "table",
+                        ),
+                        claim("date", "2026-02-12", "header"),
+                    ]
+                )
+            ]
+        )
+        cell = rows[0].cells["date"]
+        self.assertEqual(cell["value"], "2026-02-12")
+        self.assertIs(cell["conflict"], False)
+        self.assertEqual(len(cell["claims"]), 2)
+        self.assertEqual(decide, [])
+
+    def test_a_file_dated_in_march_against_a_february_table_is_a_conflict(self):
+        month = {"start": "2026-02-01", "end": "2026-02-28"}
+        rows, decide = self.merged(
+            [
+                partial(
+                    number=n,
+                    claims=[
+                        claim("date", "2026-03-05", "header"),
+                        claim("date", month, "table"),
+                    ],
+                )
+                for n in ("1", "2")
+            ]
+        )
+        for row in rows:
+            self.assertEqual(row.cells["date"]["value"], "2026-03-05")
+            self.assertIs(row.cells["date"]["conflict"], True)
+        conflicts = [d for d in decide if d.kind == "conflict"]
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual(conflicts[0].key, "date")
+        self.assertEqual(conflicts[0].rows, ("xrf:1@12v", "xrf:2@12v"))
+
+    def test_an_existing_value_wins_and_a_different_source_value_is_a_conflict(self):
+        rows, _ = self.merged(
+            [
+                partial(
+                    analysis_id="a1",
+                    claims=[
+                        claim("sample", "Blue", "existing"),
+                        claim("sample", "Red", "table"),
+                    ],
+                )
+            ]
+        )
+        self.assertEqual(rows[0].origin, "existing")
+        self.assertEqual(rows[0].analysis_id, "a1")
+        self.assertEqual(rows[0].cells["sample"]["value"], "Blue")
+        self.assertIs(rows[0].cells["sample"]["conflict"], True)
+
+    def test_a_missing_date_takes_the_campaign_date_as_assumed(self):
+        rows, _ = self.merged([partial()], {"date_start": "2026-02-12"})
+        cell = rows[0].cells["date"]
+        self.assertEqual(cell["value"], "2026-02-12")
+        self.assertEqual(cell["degree"], "assumed")
+        self.assertEqual(cell["source"], "campaign")
+        self.assertEqual(cell["claims"][0]["locator"], "campaign")
+
+    def test_a_campaign_with_two_dates_gives_a_range(self):
+        rows, _ = self.merged(
+            [partial()], {"date_start": "2026-02-11", "date_end": "2026-02-12"}
+        )
+        self.assertEqual(
+            rows[0].cells["date"]["value"],
+            {"start": "2026-02-11", "end": "2026-02-12"},
+        )
+
+    def test_degrees(self):
+        self.assertEqual(merge.degree_of(claim("code", "a", "typed")), "typed")
+        self.assertEqual(merge.degree_of(claim("code", "a", "name")), "read")
+        self.assertEqual(merge.degree_of(claim("code", "a", "name", "rule")), "deduced")
+        self.assertEqual(merge.degree_of(claim("date", "a", "campaign")), "assumed")
+
+    def test_a_row_without_technique_is_not_ready(self):
+        rows, _ = self.merged(
+            [
+                partial(
+                    claims=[
+                        claim("code", "X", "name"),
+                        claim("date", "2026-02-12", "header"),
+                    ]
+                )
+            ]
+        )
+        self.assertFalse(merge.is_ready(rows[0].cells))
+        self.assertTrue(merge.is_ready(rows[0].cells, existing=True))
+        rows, _ = self.merged([partial(claims=full())])
+        self.assertTrue(merge.is_ready(rows[0].cells))
+
+    def test_an_existing_row_with_a_conflict_is_not_ready(self):
+        rows, _ = self.merged(
+            [
+                partial(
+                    claims=[
+                        claim("sample", "Blue", "existing"),
+                        claim("sample", "Red", "table"),
+                    ]
+                )
+            ]
+        )
+        self.assertFalse(merge.is_ready(rows[0].cells, existing=True))
+
+    def test_rows_are_in_page_order(self):
+        rows, _ = self.merged([partial(folio=f) for f in ("31v", "12r", "2r", "1v")])
+        self.assertEqual(
+            [r.key.split("@")[1] for r in rows], ["1v", "2r", "12r", "31v"]
+        )
+
+    def test_an_ambiguous_instrument_date_is_resolved_by_the_campaign_interval(self):
+        cands = {"candidates": ["2026-02-12", "2026-12-02"]}
+        rows, decide = self.merged(
+            [partial(claims=[claim("date", cands, "header", "unknown")])],
+            {"date_start": "2026-02-11", "date_end": "2026-02-12"},
+        )
+        cell = rows[0].cells["date"]
+        self.assertEqual(cell["value"], "2026-02-12")
+        self.assertEqual(cell["degree"], "deduced")
+        self.assertIs(cell["conflict"], False)
+        self.assertEqual(decide, [])
+
+    def test_an_ambiguous_instrument_date_without_campaign_stays_unresolved(self):
+        cands = {"candidates": ["2026-02-12", "2026-12-02"]}
+        rows, _ = self.merged(
+            [
+                partial(
+                    claims=[
+                        claim("code", "X", "name"),
+                        claim("technique", "xrf", "name"),
+                        claim("date", cands, "header", "unknown"),
+                    ]
+                )
+            ]
+        )
+        cell = rows[0].cells["date"]
+        self.assertIsNone(cell["value"])
+        self.assertEqual(len(cell["claims"]), 1)
+        self.assertFalse(merge.is_ready(rows[0].cells))
+
+    def test_an_unresolved_date_lets_the_next_source_win(self):
+        cands = {"candidates": ["2026-02-12", "2026-12-02"]}
+        rows, _ = self.merged(
+            [
+                partial(
+                    claims=[
+                        claim("date", cands, "header", "unknown"),
+                        claim("date", "2026-02-20", "table"),
+                    ]
+                )
+            ]
+        )
+        cell = rows[0].cells["date"]
+        self.assertEqual(cell["value"], "2026-02-20")
+        self.assertIs(cell["conflict"], False)
+
+    def test_words_from_several_sources_are_all_kept(self):
+        rows, decide = self.merged(
+            [
+                partial(
+                    claims=[
+                        claim("word", "Blue", "table"),
+                        claim("word", "blue", "annotations"),
+                        claim("word", "Gold", "annotations"),
+                    ]
+                )
+            ]
+        )
+        cell = rows[0].cells["word"]
+        self.assertEqual(cell["value"], ["Blue", "Gold"])
+        self.assertIs(cell["conflict"], False)
+        self.assertEqual(decide, [])
+
+    def test_a_partial_without_number_never_joins_another(self):
+        rows, _ = self.merged(
+            [
+                partial(claims=full()),
+                partial(number=None, item_ids=("i9",)),
+                partial(family=None, number=None, folio=None),
+            ]
+        )
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(len({r.key for r in rows}), 3)
+        self.assertIn("?:i9@?", [r.key for r in rows])
+
+    def test_an_ambiguous_instrument_date_falls_back_to_the_campaign_range(self):
+        cands = {"candidates": ["2026-02-12", "2026-12-02"]}
+        rows, decide = self.merged(
+            [partial(claims=[claim("date", cands, "header", "unknown")])],
+            {"date_start": "2026-01-01", "date_end": "2026-12-31"},
+        )
+        cell = rows[0].cells["date"]
+        self.assertEqual(cell["value"], {"start": "2026-01-01", "end": "2026-12-31"})
+        self.assertEqual(cell["source"], "campaign")
+        self.assertEqual(cell["degree"], "assumed")
+        self.assertIs(cell["conflict"], False)
+        self.assertEqual(cell["claims"][0]["value"], cands)
+        self.assertEqual(len(cell["claims"]), 2)
+        self.assertEqual(decide, [])
+
+    def test_two_ways_of_naming_an_instrument_are_not_a_conflict(self):
+        rows, decide = self.merged(
+            [
+                partial(
+                    claims=[
+                        claim("instrument", {"name": "Elio", "serial": None}, "table"),
+                        claim(
+                            "instrument", {"name": "ELIO", "serial": "SN123"}, "header"
+                        ),
+                    ]
+                )
+            ]
+        )
+        cell = rows[0].cells["instrument"]
+        self.assertEqual(cell["value"], {"name": "Elio", "serial": None})
+        self.assertEqual(cell["source"], "table")
+        self.assertIs(cell["conflict"], False)
+        self.assertEqual(len(cell["claims"]), 2)
+        self.assertEqual(decide, [])

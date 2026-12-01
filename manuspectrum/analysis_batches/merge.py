@@ -1,0 +1,346 @@
+"""Merge the partial records of every source into rows, keeping every claim."""
+
+import re
+from collections import defaultdict
+from dataclasses import dataclass
+from typing import Mapping, Sequence
+
+from manuspectrum.analysis_batches.sources.base import Claim, Partial, row_key
+from manuspectrum.constants.analysis_batches import (
+    DEFAULT_PRIORITY,
+    FIELD_PRIORITY,
+    FIELDS,
+    REQUIRED_FIELDS,
+)
+from manuspectrum.measurement_files.catalogue import fold
+
+MULTI_VALUED = ("word",)
+NEVER_CONFLICTING = ("position", "instrument")
+CAMPAIGN_SOURCE = "campaign"
+CAMPAIGN_LOCATOR = "campaign"
+
+
+@dataclass(frozen=True)
+class RowDraft:
+    key: str
+    kind: str
+    origin: str
+    analysis_id: str | None
+    cells: dict
+    item_ids: tuple
+
+
+@dataclass(frozen=True)
+class ToDecide:
+    kind: str
+    key: str
+    rows: tuple
+    detail: dict
+
+
+def degree_of(claim):
+    """``typed``, ``assumed`` (campaign), ``deduced`` (a rule) or ``read``."""
+    if claim.source == "typed":
+        return "typed"
+    if claim.source == CAMPAIGN_SOURCE:
+        return "assumed"
+    if claim.rule:
+        return "deduced"
+    return "read"
+
+
+def _present(value):
+    return value is not None and value != "" and value != [] and value != {}
+
+
+def _span(value):
+    """``(start, end)`` ISO days of a day or a range, else ``None``."""
+    if isinstance(value, str) and value:
+        return value, value
+    if isinstance(value, Mapping) and "start" in value:
+        start = value.get("start")
+        end = value.get("end") or start
+        if start:
+            return start, end
+    return None
+
+
+def _campaign_span(campaign):
+    start = (campaign or {}).get("date_start")
+    if not start:
+        return None
+    return start, (campaign.get("date_end") or start)
+
+
+def _resolved_date(claim, campaign):
+    """``((start, end), deduced)`` of a date claim, or ``None`` when unresolved.
+
+    A ``candidates`` value counts as a day when exactly one candidate falls
+    inside the campaign interval.
+    """
+    value = claim.value
+    if isinstance(value, Mapping) and "candidates" in value:
+        interval = _campaign_span(campaign)
+        if interval is None:
+            return None
+        inside = [
+            c for c in value["candidates"] if c and interval[0] <= c <= interval[1]
+        ]
+        return ((inside[0], inside[0]), True) if len(inside) == 1 else None
+    span = _span(value)
+    return (span, False) if span else None
+
+
+def _normal(value):
+    if isinstance(value, bool):
+        return ("bool", value)
+    if isinstance(value, (int, float)):
+        return ("num", float(value))
+    if isinstance(value, str):
+        return ("text", fold(value.strip()))
+    if isinstance(value, Mapping):
+        return ("map", tuple(sorted((str(k), _normal(v)) for k, v in value.items())))
+    if isinstance(value, (list, tuple)):
+        return ("list", tuple(_normal(v) for v in value))
+    return ("other", repr(value))
+
+
+def _claim_dict(claim):
+    return {
+        "value": claim.value,
+        "raw": claim.raw,
+        "source": claim.source,
+        "locator": claim.locator,
+        "rule": claim.rule,
+    }
+
+
+def _ordered(claims, field, priority):
+    order = (priority or {}).get(field) or FIELD_PRIORITY.get(field, DEFAULT_PRIORITY)
+    rank = {source: i for i, source in enumerate(order)}
+    last = len(rank)
+    return sorted(claims, key=lambda c: rank.get(c.source, last))
+
+
+def _cell(winner_claim, value, degree, conflict, claims):
+    return {
+        "value": value,
+        "degree": degree,
+        "source": winner_claim.source if winner_claim else None,
+        "conflict": conflict,
+        "claims": [_claim_dict(c) for c in claims],
+    }
+
+
+def _date_cell(claims, campaign, priority):
+    ordered = _ordered(claims, "date", priority)
+    resolved = [(c, _resolved_date(c, campaign)) for c in ordered]
+    usable = [(c, r) for c, r in resolved if r is not None]
+    if not usable:
+        return _cell(None, None, None, False, ordered)
+    winner, (span, deduced) = usable[0]
+    value = span[0] if deduced else winner.value
+    conflict = any(
+        other[0] > span[1] or other[1] < span[0] for _, (other, _d) in usable[1:]
+    )
+    degree = "deduced" if deduced else degree_of(winner)
+    return _cell(winner, value, degree, conflict, ordered)
+
+
+def _word_cell(claims, priority):
+    ordered = _ordered(claims, "word", priority)
+    seen, values = set(), []
+    for c in ordered:
+        if _present(c.value) and _normal(c.value) not in seen:
+            seen.add(_normal(c.value))
+            values.append(c.value)
+    first = next((c for c in ordered if _present(c.value)), None)
+    if first is None:
+        return _cell(None, None, None, False, ordered)
+    return _cell(first, values, degree_of(first), False, ordered)
+
+
+def _plain_cell(field, claims, priority):
+    ordered = _ordered(claims, field, priority)
+    valued = [c for c in ordered if _present(c.value)]
+    if not valued:
+        return _cell(None, None, None, False, ordered)
+    winner = valued[0]
+    conflict = field not in NEVER_CONFLICTING and any(
+        _normal(c.value) != _normal(winner.value) for c in valued[1:]
+    )
+    return _cell(winner, winner.value, degree_of(winner), conflict, ordered)
+
+
+def _campaign_claim(campaign):
+    interval = _campaign_span(campaign)
+    if interval is None:
+        return None
+    start, end = interval
+    if start == end:
+        return Claim("date", start, start, CAMPAIGN_SOURCE, CAMPAIGN_LOCATOR)
+    return Claim(
+        "date",
+        {"start": start, "end": end},
+        f"{start} - {end}",
+        CAMPAIGN_SOURCE,
+        CAMPAIGN_LOCATOR,
+    )
+
+
+def _cells(partials, campaign, priority):
+    by_field = defaultdict(list)
+    for p in partials:
+        for c in p.claims:
+            by_field[c.field].append(c)
+    if not any(_resolved_date(c, campaign) for c in by_field.get("date", ())):
+        extra = _campaign_claim(campaign)
+        if extra:
+            by_field["date"].append(extra)
+    cells = {}
+    for field in [f for f in FIELDS if f in by_field] + [
+        f for f in by_field if f not in FIELDS
+    ]:
+        claims = by_field[field]
+        if field == "date":
+            cells[field] = _date_cell(claims, campaign, priority)
+        elif field in MULTI_VALUED:
+            cells[field] = _word_cell(claims, priority)
+        else:
+            cells[field] = _plain_cell(field, claims, priority)
+    return cells
+
+
+def is_ready(cells, existing=False):
+    """No cell in conflict and, for a new row, every required field valued."""
+    if any(cell.get("conflict") for cell in cells.values()):
+        return False
+    if existing:
+        return True
+    return all(_present((cells.get(f) or {}).get("value")) for f in REQUIRED_FIELDS)
+
+
+def _group(partials):
+    """``(groups, ambiguous)``: ``{key: [partials]}`` in first-seen order."""
+    groups = {}
+    ambiguous = []
+    running = 0
+    folioless = []
+    for p in partials:
+        if not p.family or not p.number:
+            key = f"?:{p.item_ids[0]}@?" if p.item_ids else None
+            if key is None or key in groups:
+                running += 1
+                key = f"?:{running}@{p.folio or '?'}"
+                while key in groups:
+                    running += 1
+                    key = f"?:{running}@{p.folio or '?'}"
+            groups[key] = [p]
+        elif p.folio:
+            groups.setdefault(row_key(p.family, p.number, p.folio), []).append(p)
+        else:
+            folioless.append(p)
+    for p in folioless:
+        prefix = f"{p.family}:{p.number}@"
+        found = [k for k in groups if k.startswith(prefix) and k != prefix + "?"]
+        if len(found) == 1:
+            groups[found[0]].append(p)
+            continue
+        own = row_key(p.family, p.number, None)
+        groups.setdefault(own, []).append(p)
+        if len(found) > 1:
+            names = tuple(found + [own])
+            if names not in [a[0] for a in ambiguous]:
+                ambiguous.append((names, own))
+    return groups, [a[0] for a in ambiguous]
+
+
+_FOLIO_SORT = re.compile(r"^(\d+)(.*)$")
+
+
+def _natural(text):
+    found = _FOLIO_SORT.match(text or "")
+    if found:
+        return (0, int(found.group(1)), found.group(2), "")
+    return (1, 0, "", text or "")
+
+
+def _sort_key(folio, family, number):
+    return (folio is None, _natural(folio), family or "", _natural(number))
+
+
+def merge(
+    partials: Sequence[Partial],
+    campaign: Mapping,
+    priority: Mapping[str, Sequence[str]] | None = None,
+):
+    """``(rows, to_decide)`` from the partials of every source.
+
+    Partials with the same key are one row. A partial with family and number
+    but no folio joins the only row having them; with several it stays its own
+    row and an ``ambiguous_pair`` names the candidates. A partial lacking
+    family or number is always its own row. A row none of whose date claims
+    resolves (none, or only unsettled candidates) takes the campaign dates as
+    a claim of source ``campaign``; the unsettled claims stay listed. The winning claim of a
+    field is the first with a value in the field's priority; ``word`` keeps
+    every distinct value; a date claim of candidates counts only when the
+    campaign interval holds exactly one of them.
+    """
+    campaign = campaign or {}
+    groups, ambiguous = _group(partials)
+    to_decide = []
+    for names in ambiguous:
+        to_decide.append(
+            ToDecide(
+                "ambiguous_pair",
+                " | ".join(names),
+                names,
+                {"candidates": list(names[:-1])},
+            )
+        )
+    sortable = []
+    for key, members in groups.items():
+        ids = {m.analysis_id for m in members if m.analysis_id}
+        analysis_id = next((m.analysis_id for m in members if m.analysis_id), None)
+        if len(ids) > 1:
+            to_decide.append(
+                ToDecide("ambiguous_pair", key, (key,), {"analyses": sorted(ids)})
+            )
+        item_ids = tuple(dict.fromkeys(i for m in members for i in m.item_ids))
+        cells = _cells(members, campaign, priority)
+        folio = next((m.folio for m in members if m.folio), None)
+        if folio is None:
+            folio = (cells.get("folio") or {}).get("value")
+        draft = RowDraft(
+            key=key,
+            kind="imaging" if any(m.kind == "imaging" for m in members) else "point",
+            origin="existing" if analysis_id else "sources",
+            analysis_id=analysis_id,
+            cells=cells,
+            item_ids=item_ids,
+        )
+        head = members[0]
+        sortable.append((_sort_key(folio, head.family, head.number), draft))
+    sortable.sort(key=lambda pair: pair[0])
+    rows = [d for _, d in sortable]
+    for field in FIELDS:
+        involved = [r for r in rows if (r.cells.get(field) or {}).get("conflict")]
+        if not involved:
+            continue
+        pairs = []
+        for r in involved:
+            cell = r.cells[field]
+            for c in cell["claims"]:
+                if c["source"] != cell["source"] and _present(c["value"]):
+                    pair = [cell["value"], c["value"]]
+                    if pair not in pairs:
+                        pairs.append(pair)
+        to_decide.append(
+            ToDecide(
+                "conflict",
+                field,
+                tuple(r.key for r in involved),
+                {"values": pairs},
+            )
+        )
+    return rows, to_decide
