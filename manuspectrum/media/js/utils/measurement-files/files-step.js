@@ -16,7 +16,7 @@ export const toggleSource = (current, which, { bAllowed = true } = {}) => {
 const FIRST_REASON = "type_not_allowed";
 
 /**
- * Refused and rejected files, `[{name, reason}]`, as `[{reason, text, count,
+ * Refused and rejected files, `[{name, reason, label}]`, as `[{reason, text, count,
  * names, shown, more}]`: one group per reason, `type_not_allowed` first (a
  * campaign folder holds `.pdf`, `.xlsx`, `.docx`), then the largest, ties in
  * order of first appearance. `shown` keeps the first names.
@@ -27,7 +27,7 @@ export const refusalGroups = (rows, { shown = 5 } = {}) => {
         if (!groups.has(row.reason)) {
             groups.set(row.reason, {
                 reason: row.reason,
-                text: errorText(row.reason),
+                text: errorText(row),
                 names: [],
             });
         }

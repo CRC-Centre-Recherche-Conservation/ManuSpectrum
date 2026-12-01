@@ -1,6 +1,6 @@
 import { t, tv } from "../i18n";
 import { CAUSE_UI, causeButtons } from "./causes";
-import { errorText, plural } from "./messages";
+import { errorText, notInReviewText, plural } from "./messages";
 import { chipQuery, tokenView } from "./review-table";
 import { FAMILY_LABELS } from "./recognised";
 import {
@@ -130,7 +130,7 @@ export const saveOutcome = ({ phase, readyToWrite, review }) => {
             ),
         };
     }
-    return { complete: false, error: errorText("run_not_in_review") };
+    return { complete: false, error: notInReviewText() };
 };
 
 /**
@@ -173,11 +173,12 @@ const STEP_NAMES = {
 };
 
 /**
- * The server's reason for a refused request and, for the batch-state ones,
+ * The text of a refused request (`error`: an `ApiError`) and, for the batch-state ones,
  * the step to go back to (`step`: `files`, `review`, `run`).
  */
-export const conflictHint = (reason, phase) => {
-    const text = errorText(reason);
+export const conflictHint = (error, phase) => {
+    const reason = error && error.reason;
+    const text = errorText(error);
     const pick = STEP_FOR[reason];
     if (!pick) return { text, step: null };
     const step = pick(phase);

@@ -595,7 +595,10 @@ describe("review step smoke", () => {
                     ok: false,
                     status: 422,
                     text: async () =>
-                        JSON.stringify({ error: "nothing_changed" }),
+                        JSON.stringify({
+                            error: "nothing_changed",
+                            message: "Nothing changed.",
+                        }),
                 };
             }
             return working(url, init);

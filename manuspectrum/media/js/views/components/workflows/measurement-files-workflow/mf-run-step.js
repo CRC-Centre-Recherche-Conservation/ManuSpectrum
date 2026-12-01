@@ -197,7 +197,7 @@ const viewModel = function (params) {
         } catch {
             /* the refusal below is shown whatever the re-read says */
         }
-        const hint = conflictHint(error && error.reason, self.phase());
+        const hint = conflictHint(error, self.phase());
         setError(hint.text, hint.step);
         if (self.phase() === "writing") poller.start();
     };

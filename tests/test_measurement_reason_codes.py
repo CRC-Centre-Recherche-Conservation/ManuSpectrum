@@ -1,8 +1,8 @@
-"""Guard: every code the measurement-files server can send has a client text.
+"""Guard: every code the measurement-files server can send has a wording.
 
-The literals are read from the server sources; the keys of the JS table
-``REASON_CODES`` are read from ``messages.js`` itself, never from the table
-at run time, so a code added on one side only fails here.
+The literals are read from the server sources and checked against
+``REFUSAL_LABELS``; the codes the page words itself (``CLIENT_CODES``) are read
+from ``messages.js``, never from the table at run time.
 """
 
 import re
@@ -10,6 +10,9 @@ from pathlib import Path
 
 from django.conf import settings
 from django.test import SimpleTestCase
+import polib
+
+from manuspectrum.constants.measurement_files import REFUSAL_LABELS
 
 APP = Path(settings.APP_ROOT)
 MESSAGES = APP / "media" / "js" / "utils" / "measurement-files" / "messages.js"
@@ -55,21 +58,35 @@ def server_codes():
     return found
 
 
-def js_keys():
+def client_codes():
     source = MESSAGES.read_text(encoding="utf-8")
-    block = re.search(r"export const REASON_CODES = \{\n(.*?)\n\};", source, re.DOTALL)
+    block = re.search(r"export const CLIENT_CODES = \{\n(.*?)\n\};", source, re.DOTALL)
     return set(re.findall(r"^    ([a-z][a-z0-9_]*): \[", block.group(1), re.MULTILINE))
 
 
 class ReasonCodeTests(SimpleTestCase):
-    def test_every_server_code_has_a_text_in_the_client(self):
-        keys = js_keys()
-        missing = {c: f for c, f in server_codes().items() if c not in keys}
-        self.assertEqual(missing, {}, "server codes missing from REASON_CODES")
+    def test_every_server_code_has_a_label(self):
+        missing = {c: f for c, f in server_codes().items() if c not in REFUSAL_LABELS}
+        self.assertEqual(missing, {}, "server codes missing from REFUSAL_LABELS")
 
-    def test_the_client_table_has_the_client_own_reasons(self):
-        self.assertLessEqual(
-            {"network", "forbidden", "gone", "bad_response"}, js_keys()
+    def test_every_label_is_translated_into_french(self):
+        catalogue = polib.pofile(
+            str(APP / "locale" / "fr" / "LC_MESSAGES" / "django.po")
+        )
+        entries = {e.msgid: e for e in catalogue}
+        bad = [
+            code
+            for code, msgid in REFUSAL_LABELS.items()
+            if msgid not in entries
+            or not entries[msgid].msgstr
+            or "fuzzy" in entries[msgid].flags
+        ]
+        self.assertEqual(bad, [])
+
+    def test_the_client_keeps_only_its_own_codes(self):
+        self.assertEqual(
+            client_codes(),
+            {"network", "forbidden", "gone", "bad_response", "step_left"},
         )
 
     def test_the_extraction_finds_what_it_should(self):
@@ -87,4 +104,4 @@ class ReasonCodeTests(SimpleTestCase):
             "writing",
         ):
             self.assertIn(code, found)
-        self.assertGreater(len(js_keys()), 50)
+        self.assertGreater(len(REFUSAL_LABELS), 50)

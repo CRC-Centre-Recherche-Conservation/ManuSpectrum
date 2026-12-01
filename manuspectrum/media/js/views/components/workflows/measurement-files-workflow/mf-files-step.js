@@ -317,7 +317,7 @@ const viewModel = function (params) {
                 refused.push(...result.rejected);
                 if (result.stopped) {
                     self.unsent({
-                        text: errorText(result.stopped),
+                        text: errorText(result.stoppedError || result.stopped),
                         names: result.unsent,
                     });
                     if (result.stopped === "run_not_collecting") {

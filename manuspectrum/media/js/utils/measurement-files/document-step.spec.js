@@ -118,7 +118,13 @@ describe("saveDocument", () => {
     it("answers with the text of a server refusal and never rejects", async () => {
         const createRun = vi
             .fn()
-            .mockRejectedValue(new ApiError(422, "no_editable_analysis"));
+            .mockRejectedValue(
+                new ApiError(
+                    422,
+                    "no_editable_analysis",
+                    "No analysis of this document can be edited.",
+                ),
+            );
         const result = await saveDocument({
             api: { createRun },
             workflowId: "w",

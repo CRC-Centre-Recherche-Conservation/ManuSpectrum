@@ -56,12 +56,13 @@ describe("toggleSource", () => {
 
 describe("refusalGroups", () => {
     it("groups by reason, type_not_allowed first, then the largest", () => {
+        const kind = "This file type is not accepted.";
         const groups = refusalGroups([
-            { name: "a.csv", reason: "duplicate" },
-            { name: "b.pdf", reason: "type_not_allowed" },
-            { name: "c.csv", reason: "duplicate" },
-            { name: "d.xlsx", reason: "type_not_allowed" },
-            { name: "e.bin", reason: "too_large" },
+            { name: "a.csv", reason: "duplicate", label: "Already here." },
+            { name: "b.pdf", reason: "type_not_allowed", label: kind },
+            { name: "c.csv", reason: "duplicate", label: "Already here." },
+            { name: "d.xlsx", reason: "type_not_allowed", label: kind },
+            { name: "e.bin", reason: "too_large", label: "Too large." },
         ]);
         expect(groups.map((g) => g.reason)).toEqual([
             "type_not_allowed",
@@ -73,6 +74,13 @@ describe("refusalGroups", () => {
             names: ["b.pdf", "d.xlsx"],
             count: 2,
         });
+    });
+
+    it("takes the server label as the text of a group", () => {
+        const [group] = refusalGroups([
+            { name: "a.pdf", reason: "type_not_allowed", label: "Refusé." },
+        ]);
+        expect(group.text).toBe("Refusé.");
     });
 
     it("lists the first names only and counts the rest", () => {

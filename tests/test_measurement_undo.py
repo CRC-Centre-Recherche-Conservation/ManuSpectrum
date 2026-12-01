@@ -616,7 +616,8 @@ class UndoRouteTests(UndoCase):
         item = self.make_item(self.target)
         response = self.post()
         self.assertEqual(
-            (response.status_code, response.json()), (409, {"error": "preparing"})
+            (response.status_code, response.json()),
+            (409, {"error": "preparing", "message": mock.ANY}),
         )
         self.assertTrue(MeasurementItem.objects.filter(pk=item.pk).exists())
         self.send.assert_not_called()
@@ -657,7 +658,8 @@ class RaceTests(UndoCase):
         self.client.force_login(self.editor)
         response = self.client.post(f"/api/measurement-files/runs/{self.run.id}/undo")
         self.assertEqual(
-            (response.status_code, response.json()), (409, {"error": "writing"})
+            (response.status_code, response.json()),
+            (409, {"error": "writing", "message": mock.ANY}),
         )
         self.run.refresh_from_db()
         self.assertEqual(self.run.state, "writing")

@@ -276,19 +276,33 @@ describe("runReset", () => {
 
 describe("conflictHint", () => {
     it("adds the step to go back to for the batch-state refusals", () => {
-        expect(conflictHint("items_pending", "review")).toEqual({
-            text: "Some files are still to decide at the Review step. Go back to the « Review » step.",
+        const refused = (reason, message = "Refused.") =>
+            new ApiError(409, reason, message);
+        expect(
+            conflictHint(
+                refused("items_pending", "Some files are still to decide"),
+                "review",
+            ),
+        ).toEqual({
+            text: "Some files are still to decide. Go back to the « Review » step.",
             step: "review",
         });
-        expect(conflictHint("run_not_in_review", "preparing").step).toBe(
-            "files",
+        expect(
+            conflictHint(refused("run_not_in_review"), "preparing").step,
+        ).toBe("files");
+        expect(conflictHint(refused("run_not_in_review"), "writing").step).toBe(
+            "run",
         );
-        expect(conflictHint("run_not_in_review", "writing").step).toBe("run");
-        expect(conflictHint("written", "written").step).toBe("run");
+        expect(conflictHint(refused("written"), "written").step).toBe("run");
     });
 
     it("leaves any other reason alone", () => {
-        expect(conflictHint("unknown_analysis", "review")).toEqual({
+        const error = new ApiError(
+            422,
+            "unknown_analysis",
+            "Unknown analysis.",
+        );
+        expect(conflictHint(error, "review")).toEqual({
             text: "Unknown analysis.",
             step: null,
         });

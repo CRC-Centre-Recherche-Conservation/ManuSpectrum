@@ -8,7 +8,11 @@
 import ko from "knockout";
 import { t } from "utils/i18n";
 import { createLatest } from "utils/measurement-files/document-step";
-import { errorText, plural } from "utils/measurement-files/messages";
+import {
+    errorText,
+    notEditableText,
+    plural,
+} from "utils/measurement-files/messages";
 import {
     analysisTags,
     createDebounce,
@@ -65,7 +69,7 @@ const viewModel = function (params) {
         ]
             .filter(Boolean)
             .join(" · ");
-    this.refusal = errorText("not_editable");
+    this.refusal = notEditableText();
     this.chipOn = (key) => Boolean(self.chipsOn()[key]);
     this.canAttach = ko.pureComputed(
         () => Boolean(self.selected()) && !self.saving(),

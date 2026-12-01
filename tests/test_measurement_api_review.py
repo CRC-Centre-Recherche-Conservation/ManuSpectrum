@@ -6,11 +6,13 @@ from unittest import mock
 from django.contrib.auth.models import Group, User
 from django.urls import reverse
 from django.utils import translation
+from django.utils.translation import gettext
 
 from manuspectrum.constants.measurement_files import (
     CAUSES,
     ERROR_LABELS,
     REASON_LABELS,
+    REFUSAL_LABELS,
 )
 from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.measurement_files import (
@@ -276,7 +278,23 @@ class ActionTests(ReviewCase):
         response = self.act("set_aside", [item, ok])
         body = response.json()
         self.assertEqual(body["changed"], 1)
-        self.assertEqual(body["skipped"], [{"id": str(item.id), "reason": "settled"}])
+        self.assertEqual(
+            [(s["id"], s["reason"]) for s in body["skipped"]],
+            [(str(item.id), "settled")],
+        )
+
+    def test_skipped_items_carry_their_label(self):
+        self.stored_file(self.targets["xrf9"], "old.mca", base.ELIO)
+        item = self.upload("X9_f1r.mca", base.ELIO)
+        ok = self.upload("X7_f1r.mca", elio_mca(counts(4)))
+        self.reviewed()
+        self.run.language = "fr"
+        self.run.save(update_fields=["language"])
+        body = self.act("set_aside", [item, ok]).json()
+        with translation.override("fr"):
+            expected = gettext(REFUSAL_LABELS["settled"])
+        self.assertNotEqual(expected, REFUSAL_LABELS["settled"])
+        self.assertEqual([s["label"] for s in body["skipped"]], [expected])
 
     def test_a_pair_follows_the_item_acted_on(self):
         raw = self.upload("X7_f1r.mca", elio_mca([1]))
@@ -799,7 +817,8 @@ class WrittenItemTests(ReviewCase):
         MeasurementItem.objects.filter(pk=item.pk).update(state="written")
         response = self.act("set_aside", [item, other])
         self.assertEqual(
-            (response.status_code, response.json()), (409, {"error": "written"})
+            (response.status_code, response.json()),
+            (409, {"error": "written", "message": mock.ANY}),
         )
         self.assertEqual(self.item(other).decision, "pending")
         self.assertEqual(MeasurementDecision.objects.count(), 0)
@@ -824,7 +843,8 @@ class WrittenItemTests(ReviewCase):
         MeasurementItem.objects.filter(pk=item.pk).update(state="written")
         response = self.undo()
         self.assertEqual(
-            (response.status_code, response.json()), (409, {"error": "written"})
+            (response.status_code, response.json()),
+            (409, {"error": "written", "message": mock.ANY}),
         )
         self.assertEqual(self.item(item).decision, "aside")
         self.assertEqual(MeasurementDecision.objects.count(), 1)
@@ -843,7 +863,7 @@ class MalformedInputTests(ReviewCase):
                 )
                 self.assertEqual(
                     (response.status_code, response.json()),
-                    (400, {"error": "bad_request"}),
+                    (400, {"error": "bad_request", "message": mock.ANY}),
                 )
 
     def test_a_concurrent_first_write_of_a_code_updates_instead_of_failing(self):

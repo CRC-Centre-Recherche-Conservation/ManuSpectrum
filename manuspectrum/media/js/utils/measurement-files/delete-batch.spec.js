@@ -9,6 +9,7 @@ import { ApiError } from "./api";
 import { createAlertOf } from "./alerts";
 import { deleteBatch } from "./delete-batch";
 import {
+    busyText,
     deleteWarning,
     errorText,
     goneText,
@@ -176,16 +177,18 @@ describe("deleteBatch", () => {
         async (state) => {
             const t = setup({ runs: [RUN(state)] });
             const out = await t.start();
-            expect(out).toEqual({ leave: false, message: errorText(state) });
+            expect(out).toEqual({ leave: false, message: busyText(state) });
             expect(t.confirm).not.toHaveBeenCalled();
             expect(t.api.undo).not.toHaveBeenCalled();
         },
     );
 
     it("shows the server's 409 when the run turns writing after the read", async () => {
-        const t = setup({ undo: new ApiError(409, "writing") });
+        const t = setup({
+            undo: new ApiError(409, "writing", "Busy writing."),
+        });
         const out = await t.start();
-        expect(out).toEqual({ leave: false, message: errorText("writing") });
+        expect(out).toEqual({ leave: false, message: "Busy writing." });
         expect(t.api.forgetWorkflow).not.toHaveBeenCalled();
     });
 

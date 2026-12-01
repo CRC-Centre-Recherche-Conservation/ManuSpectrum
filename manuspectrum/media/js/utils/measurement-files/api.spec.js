@@ -269,6 +269,19 @@ describe("errors", () => {
         expect(error.reason).toBe("run_not_collecting");
     });
 
+    it("a failure keeps the server message", async () => {
+        const { api } = make(
+            json({ error: "run_not_collecting", message: "Fermé." }, 409),
+        );
+        const error = await failure(api.prepare("r"));
+        expect(error.reason).toBe("run_not_collecting");
+        expect(error.message).toBe("Fermé.");
+        const bare = await failure(
+            make(json({ error: "gone_x" }, 409)).api.prepare("r"),
+        );
+        expect(bare.message).toBe("");
+    });
+
     it("keeps request_too_large apart from too_large", async () => {
         const { api } = make(json({ error: "request_too_large" }, 413));
         const error = await failure(api.uploadFiles("r", []));

@@ -19,13 +19,15 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.db.models import Sum
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.translation import gettext
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
 from arches.app.models import models
 from arches.app.utils.permission_backend import assign_perm
 
+from manuspectrum.constants.measurement_files import REFUSAL_LABELS
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
 from manuspectrum.measurement_files import intake, prepare, staging
 from manuspectrum.permissions import memo
@@ -40,6 +42,10 @@ def zip_bytes(members):
         for name, data in members:
             archive.writestr(name, data)
     return buffer.getvalue()
+
+
+def bare(rows):
+    return [{k: v for k, v in row.items() if k != "label"} for row in rows]
 
 
 class IntakeCase(CatalogueCase):
@@ -360,7 +366,9 @@ class RunDocumentTests(IntakeCase):
         )
         response = self.post(self.payload(run, project_id=str(self.p2.pk)))
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json(), {"error": "run_document_mismatch"})
+        self.assertEqual(
+            response.json(), {"error": "run_document_mismatch", "message": mock.ANY}
+        )
         run.refresh_from_db()
         self.assertEqual(run.project_id, self.p1.pk)
 
@@ -499,7 +507,7 @@ class UploadTests(IntakeCase):
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(len(body["accepted"]), 2)
-        self.assertEqual(body["rejected"], [])
+        self.assertEqual(bare(body["rejected"]), [])
         item = MeasurementItem.objects.get(run=run, source_name="b.0")
         self.assertEqual(item.sha256, hashlib.sha256(b"beta").hexdigest())
         self.assertEqual(item.relative_dir, "sub/dir")
@@ -519,7 +527,9 @@ class UploadTests(IntakeCase):
         )
         body = response.json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["ok.mca"])
-        self.assertEqual(body["rejected"], [{"name": "big.mca", "reason": "too_large"}])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "big.mca", "reason": "too_large"}]
+        )
         self.assertEqual(MeasurementItem.objects.filter(run=run).count(), 1)
 
     def test_a_duplicate_is_rejected_and_not_stored_twice(self):
@@ -533,7 +543,7 @@ class UploadTests(IntakeCase):
             ],
         ).json()
         self.assertEqual(
-            body["rejected"], [{"name": "copy.mca", "reason": "duplicate"}]
+            bare(body["rejected"]), [{"name": "copy.mca", "reason": "duplicate"}]
         )
         self.assertEqual(MeasurementItem.objects.filter(run=run).count(), 2)
 
@@ -561,7 +571,7 @@ class UploadTests(IntakeCase):
             ["", "__MACOSX/sub"],
         ).json()
         self.assertEqual(
-            sorted(r["reason"] for r in body["rejected"]), ["not_measure"] * 2
+            sorted(r["reason"] for r in bare(body["rejected"])), ["not_measure"] * 2
         )
         self.assertEqual(body["accepted"], [])
 
@@ -595,7 +605,9 @@ class UploadTests(IntakeCase):
                 run,
                 [SimpleUploadedFile("a.mca", b"1"), SimpleUploadedFile("b.mca", b"2")],
             ).json()
-        self.assertEqual(body["rejected"], [{"name": "b.mca", "reason": "run_full"}])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "b.mca", "reason": "run_full"}]
+        )
 
     def test_upload_is_for_the_owner_of_a_collecting_run(self):
         other = User.objects.create_user("other_ed2", password="pw")
@@ -716,7 +728,7 @@ class TypeWhitelistTests(IntakeCase):
             ],
         ).json()
         self.assertEqual(
-            sorted((r["name"], r["reason"]) for r in body["rejected"]),
+            sorted((r["name"], r["reason"]) for r in bare(body["rejected"])),
             [
                 ("noextension", "type_not_allowed"),
                 ("x.html", "type_not_allowed"),
@@ -737,7 +749,8 @@ class TypeWhitelistTests(IntakeCase):
             ["X.CSV", "X.SPA", "sample.12"],
         )
         self.assertEqual(
-            sorted(r["name"] for r in body["rejected"]), ["x.12a", "x.HTML", "x.svg"]
+            sorted(r["name"] for r in bare(body["rejected"])),
+            ["x.12a", "x.HTML", "x.svg"],
         )
 
     def test_the_whitelist_is_the_site_setting(self):
@@ -748,7 +761,7 @@ class TypeWhitelistTests(IntakeCase):
                 [SimpleUploadedFile("a.mca", b"1"), SimpleUploadedFile("b.csv", b"2")],
             ).json()
         self.assertEqual(
-            body["rejected"], [{"name": "b.csv", "reason": "type_not_allowed"}]
+            bare(body["rejected"]), [{"name": "b.csv", "reason": "type_not_allowed"}]
         )
 
     def test_a_zip_member_is_judged_like_an_upload_and_the_zip_itself_is_not(self):
@@ -758,7 +771,7 @@ class TypeWhitelistTests(IntakeCase):
             body = self.upload(run, [SimpleUploadedFile("p.zip", archive)]).json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["ok.mca"])
         self.assertEqual(
-            sorted((r["name"], r["reason"]) for r in body["rejected"]),
+            sorted((r["name"], r["reason"]) for r in bare(body["rejected"])),
             [("bad.html", "type_not_allowed"), ("x.exe", "type_not_allowed")],
         )
 
@@ -782,7 +795,9 @@ class ZipUnreadableMemberTests(IntakeCase):
         self.assertEqual(response.status_code, 200, response.content)
         body = response.json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["b.mca"])
-        self.assertEqual(body["rejected"], [{"name": "a.mca", "reason": "unreadable"}])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "a.mca", "reason": "unreadable"}]
+        )
         self.assertEqual(MeasurementItem.objects.filter(run=run).count(), 1)
 
     def test_every_decoder_failure_is_an_unreadable_member(self):
@@ -805,7 +820,7 @@ class ZipUnreadableMemberTests(IntakeCase):
                     ).json()
                 self.assertEqual([i["name"] for i in body["accepted"]], ["b.mca"])
                 self.assertEqual(
-                    body["rejected"], [{"name": "a.mca", "reason": "unreadable"}]
+                    bare(body["rejected"]), [{"name": "a.mca", "reason": "unreadable"}]
                 )
 
     def test_a_disk_failure_while_staging_a_member_still_surfaces(self):
@@ -842,7 +857,41 @@ class CollectingTests(IntakeCase):
         run = self.make_run(state="preparing")
         response = self.upload(run, [SimpleUploadedFile("late.mca", b"late")])
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json(), {"error": "run_not_collecting"})
+        self.assertEqual(
+            response.json(), {"error": "run_not_collecting", "message": mock.ANY}
+        )
+
+    def test_an_error_carries_its_message_in_the_run_language(self):
+        run = self.make_run(state="review", language="fr")
+        response = self.upload(run, [SimpleUploadedFile("late.mca", b"late")])
+        body = response.json()
+        self.assertEqual(body["error"], "run_not_collecting")
+        with translation.override("fr"):
+            expected = gettext(REFUSAL_LABELS["run_not_collecting"])
+        self.assertNotEqual(expected, REFUSAL_LABELS["run_not_collecting"])
+        self.assertEqual(body["message"], expected)
+
+    def test_an_error_without_a_run_follows_the_request_language(self):
+        response = self.client.get(
+            reverse("api-measurement-documents"),
+            {"project": "nope"},
+            HTTP_ACCEPT_LANGUAGE="fr",
+        )
+        with translation.override("fr"):
+            expected = gettext(REFUSAL_LABELS["bad_request"])
+        self.assertEqual(response.json()["message"], expected)
+
+    def test_rejections_carry_their_label(self):
+        run = self.make_run(language="fr")
+        response = self.upload(
+            run,
+            [SimpleUploadedFile("a.mca", b"a"), SimpleUploadedFile("a.mca", b"a")],
+        )
+        rejected = response.json()["rejected"]
+        self.assertEqual([r["reason"] for r in rejected], ["duplicate"])
+        with translation.override("fr"):
+            expected = gettext(REFUSAL_LABELS["duplicate"])
+        self.assertEqual(rejected[0]["label"], expected)
 
     def test_the_caps_are_decided_under_the_run_lock_not_on_a_stale_count(self):
         run = self.make_run()
@@ -903,7 +952,7 @@ class UploadPacketTests(IntakeCase):
         ).json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["first.mca"])
         self.assertEqual(
-            body["rejected"], [{"name": "second.mca", "reason": "duplicate"}]
+            bare(body["rejected"]), [{"name": "second.mca", "reason": "duplicate"}]
         )
         self.assertEqual(len(os.listdir(staging.run_dir(run.id))), 1)
 
@@ -925,7 +974,9 @@ class UploadPacketTests(IntakeCase):
                 [SimpleUploadedFile(f"{n}.mca", f"b{n}".encode()) for n in "abc"],
             ).json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["a.mca", "b.mca"])
-        self.assertEqual(body["rejected"], [{"name": "c.mca", "reason": "run_full"}])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "c.mca", "reason": "run_full"}]
+        )
         self.assertEqual(len(os.listdir(staging.run_dir(run.id))), 2)
 
     def test_a_zip_is_inserted_in_batches_of_the_request_bound(self):
@@ -952,7 +1003,7 @@ class UploadPacketTests(IntakeCase):
         ).json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["a.mca", "c.mca"])
         self.assertEqual(
-            body["rejected"],
+            bare(body["rejected"]),
             [
                 {"name": "bad.exe", "reason": "type_not_allowed"},
                 {"name": "d.mca", "reason": "duplicate"},
@@ -1019,7 +1070,7 @@ class ZipTests(IntakeCase):
         )
         body = self.upload(run, [SimpleUploadedFile("pack.zip", archive)]).json()
         self.assertEqual(len(body["accepted"]), 3, body)
-        self.assertEqual([r["reason"] for r in body["rejected"]], ["not_measure"])
+        self.assertEqual([r["reason"] for r in bare(body["rejected"])], ["not_measure"])
         dirs = {
             i.source_name: i.relative_dir
             for i in MeasurementItem.objects.filter(run=run)
@@ -1078,7 +1129,9 @@ class ZipTests(IntakeCase):
         )
         body = self.upload(run, [SimpleUploadedFile("p.zip", archive)]).json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["ok.mca"])
-        self.assertEqual(body["rejected"], [{"name": "big.mca", "reason": "too_large"}])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "big.mca", "reason": "too_large"}]
+        )
 
     def test_a_lying_central_directory_is_caught_while_streaming(self):
         run = self.make_run()
@@ -1090,7 +1143,8 @@ class ZipTests(IntakeCase):
         self.assertFalse(MeasurementItem.objects.filter(run=run).exists())
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            response.json()["rejected"], [{"name": "a.mca", "reason": "unreadable"}]
+            bare(response.json()["rejected"]),
+            [{"name": "a.mca", "reason": "unreadable"}],
         )
 
     def test_one_member_packed_far_beyond_the_ratio_refuses_the_zip_even_when_the_total_is_fine(
@@ -1112,7 +1166,7 @@ class ZipTests(IntakeCase):
         body = self.upload(run, [SimpleUploadedFile("p.zip", bytes(archive))]).json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["open.mca"])
         self.assertEqual(
-            body["rejected"], [{"name": "locked.mca", "reason": "encrypted"}]
+            bare(body["rejected"]), [{"name": "locked.mca", "reason": "encrypted"}]
         )
 
     def test_members_past_the_file_cap_of_the_run_are_rejected_as_run_full(self):
@@ -1123,8 +1177,8 @@ class ZipTests(IntakeCase):
             archive = zip_bytes([("a.mca", b"1"), ("b.mca", b"2"), ("c.mca", b"3")])
             body = self.upload(run, [SimpleUploadedFile("p.zip", archive)]).json()
         self.assertEqual(len(body["accepted"]), 2)
-        self.assertEqual({r["reason"] for r in body["rejected"]}, {"run_full"})
-        self.assertEqual(len(body["rejected"]), 1)
+        self.assertEqual({r["reason"] for r in bare(body["rejected"])}, {"run_full"})
+        self.assertEqual(len(bare(body["rejected"])), 1)
 
     def test_a_member_stream_refuses_to_outgrow_its_declared_size_or_budget(self):
         over = intake._Member(io.BytesIO(b"x" * 20), 10, {"left": 1000})
@@ -1149,7 +1203,9 @@ class ZipTests(IntakeCase):
                 SimpleUploadedFile("b.mca", b"2"),
             ],
         ).json()
-        self.assertEqual(body["rejected"], [{"name": "p.zip", "reason": "zip_alone"}])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "p.zip", "reason": "zip_alone"}]
+        )
         self.assertEqual(len(body["accepted"]), 1)
 
 
@@ -1193,7 +1249,7 @@ class StoredTests(IntakeCase):
             json.dumps({"file_ids": [file_id]}),
             content_type="application/json",
         ).json()
-        self.assertEqual(again["rejected"][0]["reason"], "duplicate")
+        self.assertEqual(bare(again["rejected"])[0]["reason"], "duplicate")
 
     def test_refuses_a_file_of_another_document_or_with_a_twin(self):
         elsewhere = self.new_resource("analysis", "Elsewhere")
@@ -1206,7 +1262,9 @@ class StoredTests(IntakeCase):
             content_type="application/json",
         ).json()
         self.assertEqual(body["accepted"], [])
-        self.assertEqual({r["reason"] for r in body["rejected"]}, {"not_in_document"})
+        self.assertEqual(
+            {r["reason"] for r in bare(body["rejected"])}, {"not_in_document"}
+        )
         self.assertFalse(MeasurementItem.objects.filter(run=run).exists())
 
     def select(self, run, file_id):
@@ -1623,7 +1681,7 @@ class RunRemoveTests(IntakeCase):
         response = self.remove(run, {"item_ids": [str(uuid.uuid4())]})
         self.assertEqual(
             (response.status_code, response.json()),
-            (409, {"error": "run_not_collecting"}),
+            (409, {"error": "run_not_collecting", "message": mock.ANY}),
         )
 
     def test_a_missing_list_or_a_malformed_uuid_is_a_400(self):
@@ -1633,7 +1691,7 @@ class RunRemoveTests(IntakeCase):
                 response = self.remove(run, body)
                 self.assertEqual(
                     (response.status_code, response.json()),
-                    (400, {"error": "bad_request"}),
+                    (400, {"error": "bad_request", "message": mock.ANY}),
                 )
         bad = self.client.post(
             self.url("remove", run), "[1]", content_type="application/json"

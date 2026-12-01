@@ -15,142 +15,18 @@ export const plural = (n, key, one, other, vars = {}) => {
 };
 
 /**
- * Every code the workflow can show for a refused upload, a skipped item or a
- * failed request: server codes, then the client's own (`network`, `forbidden`,
- * `gone`, `bad_response`). Keys are the server's literals;
- * `tests/test_measurement_reason_codes.py` reads this block and checks the
- * server's literals against it.
+ * The codes the page words itself, because no server answer carries them: a
+ * request that never got one (`network`, `bad_response`), a session or batch
+ * that is gone (`forbidden`, `gone`) and an upload cut by leaving the step
+ * (`step_left`). Every other refusal comes with its text (`message` of an
+ * error, `label` of a rejected or skipped row);
+ * `tests/test_measurement_reason_codes.py` checks this block.
  */
-export const REASON_CODES = {
-    not_measure: ["mfReasonNotMeasure", "Not a measurement file."],
-    too_large: ["mfReasonTooLarge", "The file is too large."],
-    run_full: ["mfReasonRunFull", "The batch is full."],
-    duplicate: ["mfReasonDuplicate", "Already in this batch."],
-    zip_alone: ["mfReasonZipAlone", "A ZIP archive must be sent on its own."],
-    not_in_document: [
-        "mfReasonNotInDocument",
-        "Not attached to this document.",
-    ],
-    not_editable: ["mfReasonNotEditable", "You cannot edit this analysis."],
-    missing: ["mfReasonMissing", "The file is missing on the server."],
-    type_not_allowed: [
-        "mfReasonTypeNotAllowed",
-        "This file type is not accepted.",
-    ],
-    encrypted: ["mfReasonEncrypted", "The archive entry is encrypted."],
-    unreadable: ["mfReasonUnreadable", "The file cannot be read."],
-    not_prepared: ["mfReasonNotPrepared", "Not prepared yet."],
-    settled: ["mfReasonSettled", "Nothing left to decide for it."],
-    unchanged: ["mfReasonUnchanged", "Already as asked."],
-    paired: ["mfReasonPaired", "Follows its partner file."],
-    no_csv: ["mfReasonNoCsv", "No CSV to write."],
-    raw_only_kept: ["mfReasonRawOnlyKept", "Already kept as a raw file only."],
-    fixed_analysis: [
-        "mfReasonFixedAnalysis",
-        "Its analysis cannot be changed.",
-    ],
-    no_analysis: ["mfReasonNoAnalysis", "No analysis chosen."],
-    bad_request: ["mfReasonBadRequest", "The request is not valid."],
-    bad_action: ["mfReasonBadAction", "Unknown action."],
-    unknown_item: ["mfReasonUnknownItem", "Unknown file."],
-    not_validatable: ["mfReasonNotValidatable", "Nothing to validate."],
-    not_already_provided: [
-        "mfReasonNotAlreadyProvided",
-        "Not an already provided file.",
-    ],
-    not_replicas: ["mfReasonNotReplicas", "Not a set of replicas."],
-    run_document_mismatch: [
-        "mfReasonRunDocumentMismatch",
-        "This batch belongs to another document.",
-    ],
-    no_editable_analysis: [
-        "mfReasonNoEditableAnalysis",
-        "No analysis of this document can be edited.",
-    ],
-    document_unavailable: [
-        "mfReasonDocumentUnavailable",
-        "The document is unavailable.",
-    ],
-    run_not_collecting: [
-        "mfReasonRunNotCollecting",
-        "Files can no longer be added to this batch.",
-    ],
-    no_files: ["mfReasonNoFiles", "No file was sent."],
-    items_pending: [
-        "mfReasonItemsPending",
-        "Some files are still to decide at the Review step",
-    ],
-    nothing_to_write: ["mfReasonNothingToWrite", "Nothing to write."],
-    run_not_in_review: [
-        "mfReasonRunNotInReview",
-        "The batch is not at the Review step.",
-    ],
-    run_not_retryable: [
-        "mfReasonRunNotRetryable",
-        "This batch cannot be retried.",
-    ],
-    nothing_to_retry: ["mfReasonNothingToRetry", "Nothing to retry."],
-    run_not_writing: [
-        "mfReasonRunNotWriting",
-        "The batch is not being written.",
-    ],
-    writing: [
-        "mfReasonWriting",
-        "The batch is being written: wait for the end or stop it first.",
-    ],
-    preparing: [
-        "mfReasonPreparing",
-        "The batch is being prepared: wait for the end or stop it first.",
-    ],
-    nothing_to_undo: ["mfReasonNothingToUndo", "Nothing to undo."],
-    written: [
-        "mfReasonWritten",
-        "The batch is already written: decisions can no longer change.",
-    ],
-    nothing_changed: ["mfReasonNothingChanged", "Nothing changed."],
-    bad_code: ["mfReasonBadCode", "This code is not valid."],
-    bad_family: ["mfReasonBadFamily", "This family is not valid."],
-    unknown_display: ["mfReasonUnknownDisplay", "Unknown display."],
-    unknown_analysis: ["mfReasonUnknownAnalysis", "Unknown analysis."],
-    too_many_codes: ["mfReasonTooManyCodes", "Too many codes at once."],
-    request_too_large: ["mfReasonRequestTooLarge", "The request is too large."],
-    too_many_files: ["mfReasonTooManyFiles", "Too many files in one request."],
+export const CLIENT_CODES = {
     step_left: [
         "mfReasonStepLeft",
         "Leaving this step stopped the upload: the files below were not sent.",
     ],
-    paths_mismatch: [
-        "mfReasonPathsMismatch",
-        "The file paths do not match the files.",
-    ],
-    zip_size_mismatch: [
-        "mfReasonZipSizeMismatch",
-        "The ZIP archive does not match its declared size.",
-    ],
-    zip_too_many_entries: [
-        "mfReasonZipTooManyEntries",
-        "The ZIP archive holds too many files.",
-    ],
-    zip_too_large_uncompressed: [
-        "mfReasonZipTooLargeUncompressed",
-        "The ZIP archive is too large once unpacked.",
-    ],
-    zip_ratio: ["mfReasonZipRatio", "The ZIP archive expands too much."],
-    zip_bad_zip: ["mfReasonZipBadZip", "The ZIP archive cannot be read."],
-    bytes_missing: [
-        "mfReasonBytesMissing",
-        "The staged file is missing on the server.",
-    ],
-    analysis_missing: [
-        "mfReasonAnalysisMissing",
-        "The analysis no longer exists.",
-    ],
-    pair_incomplete: [
-        "mfReasonPairIncomplete",
-        "The raw file and its CSV are not both ready.",
-    ],
-    write_failed: ["mfReasonWriteFailed", "The write failed."],
-    write_timeout: ["mfReasonWriteTimeout", "The write took too long."],
     network: ["mfReasonNetwork", "The server could not be reached."],
     forbidden: [
         "mfReasonForbidden",
@@ -163,14 +39,23 @@ export const REASON_CODES = {
     ],
 };
 
-/** The text of a server code or of an `ApiError` (its `reason`); an unknown code is named in the fallback. */
-export const errorText = (errorOrCode) => {
-    const code =
-        errorOrCode && typeof errorOrCode === "object"
-            ? errorOrCode.reason
-            : errorOrCode;
-    const entry = Object.prototype.hasOwnProperty.call(REASON_CODES, code)
-        ? REASON_CODES[code]
+/**
+ * The text of a refusal: the server's `message` (an `ApiError`), else the
+ * `label` of a rejected or skipped row, else the page's own text for a client
+ * code (a bare code is accepted), else a fallback naming the code.
+ */
+export const errorText = (errorOrRow) => {
+    const source =
+        errorOrRow && typeof errorOrRow === "object"
+            ? errorOrRow
+            : { reason: errorOrRow };
+    const wordedByServer =
+        !(source instanceof Error) || source.name === "ApiError";
+    if (wordedByServer && source.message) return source.message;
+    if (source.label) return source.label;
+    const code = source.reason;
+    const entry = Object.prototype.hasOwnProperty.call(CLIENT_CODES, code)
+        ? CLIENT_CODES[code]
         : null;
     return entry
         ? t(entry[0], entry[1])
@@ -178,6 +63,25 @@ export const errorText = (errorOrCode) => {
               code: code ?? "",
           });
 };
+
+/** Texts of refusals the page raises itself, with no server answer to carry them. */
+export const notInReviewText = () =>
+    t("mfReasonRunNotInReview", "The batch is not at the Review step.");
+
+export const notEditableText = () =>
+    t("mfReasonNotEditable", "You cannot edit this analysis.");
+
+/** The batch is busy: `phase` is `writing` or `preparing`. */
+export const busyText = (phase) =>
+    phase === "writing"
+        ? t(
+              "mfReasonWriting",
+              "The batch is being written: wait for the end or stop it first.",
+          )
+        : t(
+              "mfReasonPreparing",
+              "The batch is being prepared: wait for the end or stop it first.",
+          );
 
 const writtenCount = (written) =>
     ((written && written.raw_files) || 0) +
@@ -375,11 +279,13 @@ export const actionToast = (action, answer) => {
           );
     const counts = new Map();
     for (const skip of (answer && answer.skipped) || []) {
-        counts.set(skip.reason, (counts.get(skip.reason) || 0) + 1);
+        const kept = counts.get(skip.reason);
+        if (kept) kept.n += 1;
+        else counts.set(skip.reason, { skip, n: 1 });
     }
     if (counts.size) {
-        const list = [...counts]
-            .map(([reason, n]) => `${errorText(reason)} (${n})`)
+        const list = [...counts.values()]
+            .map(({ skip, n }) => `${errorText(skip)} (${n})`)
             .join(" ");
         text += `. ${tv("mfToastSkipped", "Left as they were: {list}", { list })}`;
     }

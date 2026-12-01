@@ -1338,7 +1338,10 @@ class WriteRouteTests(WriterCase):
         self.send.assert_called_once_with(intake.WRITE_TASK, self.run.id)
 
     def test_write_is_refused_with_a_pending_item_or_nothing_to_write(self):
-        self.assertEqual(self.post("write").json(), {"error": "nothing_to_write"})
+        self.assertEqual(
+            self.post("write").json(),
+            {"error": "nothing_to_write", "message": mock.ANY},
+        )
         item = self.make_item(self.target)
         MeasurementItem.objects.filter(pk=item.pk).update(decision="pending")
         response = self.post("write")
@@ -1346,7 +1349,10 @@ class WriteRouteTests(WriterCase):
             (response.status_code, response.json()["error"]), (409, "items_pending")
         )
         MeasurementRun.objects.filter(pk=self.run.pk).update(state="collecting")
-        self.assertEqual(self.post("write").json(), {"error": "run_not_in_review"})
+        self.assertEqual(
+            self.post("write").json(),
+            {"error": "run_not_in_review", "message": mock.ANY},
+        )
         self.send.assert_not_called()
 
     def test_write_while_writing_is_a_no_op(self):
@@ -1395,7 +1401,8 @@ class WriteRouteTests(WriterCase):
         MeasurementItem.objects.filter(pk=pending.pk).update(decision="pending")
         response = self.post("retry")
         self.assertEqual(
-            (response.status_code, response.json()), (409, {"error": "items_pending"})
+            (response.status_code, response.json()),
+            (409, {"error": "items_pending", "message": mock.ANY}),
         )
         self.assertEqual(
             (self.fresh(failed).state, self.fresh(failed).error),
@@ -1453,7 +1460,10 @@ class WriteRouteTests(WriterCase):
         self.assertGreaterEqual(self.run.heartbeat_at, before)
 
     def test_retry_with_nothing_failed_is_refused(self):
-        self.assertEqual(self.post("retry").json(), {"error": "nothing_to_retry"})
+        self.assertEqual(
+            self.post("retry").json(),
+            {"error": "nothing_to_retry", "message": mock.ANY},
+        )
 
     def test_stop_flags_a_writing_run_only(self):
         self.assertEqual(self.post("stop").status_code, 409)

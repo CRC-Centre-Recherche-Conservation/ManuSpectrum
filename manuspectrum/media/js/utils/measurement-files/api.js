@@ -1,8 +1,8 @@
 const BASE = "/api/measurement-files";
 
 export class ApiError extends Error {
-    constructor(status, reason) {
-        super(reason);
+    constructor(status, reason, message = "") {
+        super(message);
         this.name = "ApiError";
         this.status = status;
         this.reason = reason;
@@ -36,7 +36,14 @@ const parse = (text) => {
 const failure = (status, text) => {
     const parsed = parse(text);
     const code = parsed && parsed.body && parsed.body.error;
-    if (typeof code === "string" && code) return new ApiError(status, code);
+    if (typeof code === "string" && code) {
+        const message = parsed.body.message;
+        return new ApiError(
+            status,
+            code,
+            typeof message === "string" ? message : "",
+        );
+    }
     if (status === 404) return new ApiError(status, "gone");
     if (status === 403) return new ApiError(status, "forbidden");
     return new ApiError(status, `http_${status}`);
@@ -45,7 +52,8 @@ const failure = (status, text) => {
 /**
  * Client of `/api/measurement-files/`. Every method resolves to the parsed
  * body (200 and 202 alike: `state` tells them apart) or throws `ApiError`
- * whose `reason` is the server's `error` code, else `gone` (404), `forbidden`
+ * whose `reason` is the server's `error` code and `message` its text in the
+ * run's language (empty when absent), else `gone` (404), `forbidden`
  * (403), `network` (fetch rejected), `bad_response` (2xx that is not JSON) or
  * `http_<status>`. No rule lives here beyond the wire format.
  */

@@ -6,11 +6,14 @@ const mocked = vi.hoisted(() => ({
 vi.mock("arches", () => mocked);
 
 import {
-    REASON_CODES,
+    CLIENT_CODES,
     actionToast,
+    busyText,
     deleteWarning,
     errorText,
     goneText,
+    notEditableText,
+    notInReviewText,
     notWrittenGroups,
     plural,
     recapLines,
@@ -40,33 +43,53 @@ describe("plural", () => {
 });
 
 describe("errorText", () => {
-    it("has a text of its own for every code", () => {
-        const fallback = errorText("zz_unknown_code");
-        for (const code of Object.keys(REASON_CODES)) {
+    it("prefers the server message", () => {
+        expect(errorText({ reason: "network", message: "Du serveur." })).toBe(
+            "Du serveur.",
+        );
+    });
+
+    it("reads a row label", () => {
+        expect(
+            errorText({ name: "a", reason: "duplicate", label: "Déjà là" }),
+        ).toBe("Déjà là");
+    });
+
+    it("words a client code, from the error or bare", () => {
+        for (const code of Object.keys(CLIENT_CODES)) {
             const text = errorText(code);
-            expect(text, code).not.toBe(fallback);
             expect(text, code).not.toContain("{code}");
             expect(text.length, code).toBeGreaterThan(3);
+            expect(errorText({ reason: code, message: "" }), code).toBe(text);
         }
-    });
-
-    it("names an unknown code", () => {
-        expect(errorText("zz")).toContain("zz");
-    });
-
-    it("reads the reason of an error", () => {
-        expect(errorText({ reason: "network" })).toBe(errorText("network"));
-        expect(errorText(new Error("x"))).toBe(errorText(""));
-    });
-
-    it("words items_pending as the Review step wants", () => {
-        expect(errorText("items_pending")).toBe(
-            "Some files are still to decide at the Review step",
+        expect(errorText({ reason: "network" })).toBe(
+            "The server could not be reached.",
         );
+    });
+
+    it("names an unknown code without message", () => {
+        expect(errorText("zz")).toContain("zz");
+        expect(errorText({ reason: "items_pending" })).toContain(
+            "items_pending",
+        );
+        expect(errorText(undefined)).toContain("()");
+    });
+
+    it("does not show the message of a script error", () => {
+        expect(errorText(new Error("x"))).toBe(errorText(""));
     });
 
     it("does not read a code from the prototype", () => {
         expect(errorText("constructor")).toContain("constructor");
+    });
+});
+
+describe("texts the page raises itself", () => {
+    it("words the review, the editing and the busy batch", () => {
+        expect(notInReviewText()).toBe("The batch is not at the Review step.");
+        expect(notEditableText()).toBe("You cannot edit this analysis.");
+        expect(busyText("writing")).toContain("being written");
+        expect(busyText("preparing")).toContain("being prepared");
     });
 });
 
@@ -151,14 +174,14 @@ describe("actionToast", () => {
         const text = actionToast("validate", {
             changed: 3,
             skipped: [
-                { id: "1", reason: "settled" },
-                { id: "2", reason: "settled" },
-                { id: "3", reason: "paired" },
+                { id: "1", reason: "settled", label: "Settled." },
+                { id: "2", reason: "settled", label: "Settled." },
+                { id: "3", reason: "paired", label: "Paired." },
             ],
         });
         expect(text).toContain("3 files updated");
-        expect(text).toContain(`${errorText("settled")} (2)`);
-        expect(text).toContain(`${errorText("paired")} (1)`);
+        expect(text).toContain("Settled. (2)");
+        expect(text).toContain("Paired. (1)");
     });
 
     it("has no skipped part without skips, and counts codes for validate_codes", () => {

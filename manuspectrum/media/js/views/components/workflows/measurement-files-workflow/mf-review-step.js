@@ -39,6 +39,7 @@ import { prepareProgress } from "utils/measurement-files/files-step";
 import {
     actionToast,
     errorText,
+    notInReviewText,
     plural,
 } from "utils/measurement-files/messages";
 import { createPoller } from "utils/measurement-files/poll";
@@ -194,7 +195,13 @@ const viewModel = function (params) {
     this.closedNote = ko.pureComputed(() => phaseNote(self.phase()));
     this.notReadyNote = ko.pureComputed(() =>
         self.phase() === "collecting"
-            ? conflictHint("run_not_in_review", "collecting").text
+            ? conflictHint(
+                  {
+                      reason: "run_not_in_review",
+                      message: notInReviewText(),
+                  },
+                  "collecting",
+              ).text
             : "",
     );
     this.dirty = ko.pureComputed(() => reviewDirty(self.saved(), self.last()));
@@ -548,7 +555,7 @@ const viewModel = function (params) {
         } catch {
             /* the refusal below is shown whatever the re-read says */
         }
-        const refined = conflictHint(error && error.reason, self.phase());
+        const refined = conflictHint(error, self.phase());
         setError(refined.text, refined.step);
         await reload();
         return refined.text;

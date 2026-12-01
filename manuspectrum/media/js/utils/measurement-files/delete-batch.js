@@ -1,5 +1,6 @@
 import {
     deleteWarning,
+    busyText,
     errorText,
     goneText,
     noBatchText,
@@ -82,7 +83,7 @@ const sequence = async ({
 
     const current = phase(run);
     if (current === "writing" || current === "preparing") {
-        return { leave: false, message: errorText(current) };
+        return { leave: false, message: busyText(current) };
     }
     if (!(await confirm(deleteWarning(run)))) return { leave: false };
 
