@@ -3,7 +3,8 @@
 {% load render_bundle from webpack_loader %}
 {% block page_title %}{% trans "Data Lab" %} · {% trans "Analyses, spectra and images" %} — ManuSpectrum{% endblock %}
 {% block page_description %}{% trans "Browse the physicochemical analyses of written heritage by technique, material, project or year, compare spectra and images, and open each document where it was analysed." %}{% endblock %}
-{% block og_title %}{% trans "Data Lab" %} · {% trans "Analyses, spectra and images" %} — ManuSpectrum{% endblock %}
+{% block og_title %}{% if document_card %}{{ document_card.name }} · {% trans "Data Lab" %} — ManuSpectrum{% else %}{% trans "Data Lab" %} · {% trans "Analyses, spectra and images" %} — ManuSpectrum{% endif %}{% endblock %}
+{% block og_url %}{{ request.path }}{% if document_card %}?doc={{ document_card.id }}{% endif %}{% endblock %}
 {% block og_description %}{% trans "Browse the physicochemical analyses of written heritage by technique, material, project or year, compare spectra and images, and open each document where it was analysed." %}{% endblock %}
 {% block structured_data %}
 <script type="application/ld+json">

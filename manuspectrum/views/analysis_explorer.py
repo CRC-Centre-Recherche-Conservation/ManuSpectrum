@@ -2,11 +2,13 @@ import re
 from urllib.parse import urlsplit
 
 from django.conf import settings
+from django.utils import translation
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.generic import TemplateView
 
-from manuspectrum.views.explorer.service import FACET_KEYS, parse_filters
+from manuspectrum.utils.public_visibility import anonymous_user, visible_set
+from manuspectrum.views.explorer.service import FACET_KEYS, names, parse_filters
 
 APP_VIEWS = ("map", "compare")
 
@@ -21,9 +23,14 @@ DOCUMENT_ID = re.compile(
 class AnalysisExplorerPageView(TemplateView):
     """Public shell of the Analysis Explorer (``/{lang}/discover``).
 
-    Renders no resource data: the Vue application reads everything from the
-    permission-checked explorer API. The page is sent ``private, no-store``
-    (``never_cache``), because the header reads the user. A URL carrying a
+    The Vue application reads everything from the permission-checked explorer
+    API. The only resource data the server renders is the name of the document
+    a ``?doc=`` address opens, for the link preview (``document_card``): the
+    document must be in ``visible_set(anonymous_user())``, the Explorer's own
+    rule whoever asks, and is named as ``names`` names it for the visitor. An
+    unknown, malformed or hidden document leaves the generic card. The page is
+    sent ``private, no-store`` (``never_cache``), because the header reads the
+    user. A URL carrying a
     query is marked noindex; the canonical never carries one.
     ``explorer_mirador_url`` is the ``EXPLORER_MIRADOR_URL`` viewer, only
     when it is an absolute http(s) address. ``initial_screen`` is
@@ -37,7 +44,25 @@ class AnalysisExplorerPageView(TemplateView):
         context["robots_noindex"] = bool(self.request.GET)
         context["explorer_mirador_url"] = _web_address(settings.EXPLORER_MIRADOR_URL)
         context["initial_screen"] = initial_screen(self.request.GET)
+        context["document_card"] = (
+            _document_card(self.request.GET["doc"].strip().lower())
+            if context["initial_screen"] == "document"
+            else None
+        )
         return context
+
+
+def _document_card(document_id):
+    """``{"id", "name"}`` of the visible document *document_id*, else None.
+
+    Visibility is decided before the name is read.
+    """
+    if document_id not in visible_set(anonymous_user()).documents:
+        return None
+    named = names([document_id], translation.get_language(), anonymous_user())
+    if document_id not in named:
+        return None
+    return {"id": document_id, "name": named[document_id]["value"]}
 
 
 def initial_screen(query):
