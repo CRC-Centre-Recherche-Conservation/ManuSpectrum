@@ -101,9 +101,10 @@ import {
 import { pathOf } from "utils/measurement-files/paths";
 import {
     createSerial,
-    heldOn,
     persistValue,
+    whileSaving,
 } from "utils/measurement-files/step-state";
+import { savedAlert, saveFailedAlert } from "utils/measurement-files/alerts";
 import { KEYS, storeFor } from "utils/measurement-files/run-store";
 import { getRendererConfig, invalidate } from "utils/renderer-cache";
 import { XY_RENDERER_ID } from "views/components/plugins/importer-configuration";
@@ -140,18 +141,12 @@ const viewModel = function (params) {
 
     this.complete = form?.complete || ko.observable(false);
     this.ready = ko.observable(false);
-    // Kept on the form: Arches rebuilds this component while `form.save` runs.
-    const actionError = heldOn(form, "msError", () => ko.observable(null));
+    const actionError = ko.observable(null);
     const pollError = ko.observable(null);
     // A failed poll shows until the next one succeeds; an action's error until the next action.
     this.error = ko.pureComputed(() => actionError() || pollError());
-    this.notice = heldOn(form, "msNotice", () => ko.observable(null));
+    this.notice = ko.observable(null);
     this.backStep = ko.observable(null);
-    // What a save left is shown by the instance live when it ends; a later visit starts clean.
-    if (form && !form.msSaving) {
-        actionError(null);
-        self.notice(null);
-    }
     this.busy = ko.observable(false);
     this.phase = ko.observable("review");
     this.review = ko.observable({});
@@ -678,12 +673,11 @@ const viewModel = function (params) {
         }
     };
 
-    const openPicker = (targets, onPick, event) => {
+    const openPicker = (targets, onPick) => {
         self.picker({
             api,
             runId,
             targets,
-            opener: event && event.currentTarget,
             onPick,
             onClose: () => self.picker(null),
         });
@@ -696,11 +690,11 @@ const viewModel = function (params) {
             { analysis_id: analysisId },
         );
 
-    this.pickRow = (row, event) => openPicker([row], assignTo([row]), event);
+    this.pickRow = (row) => openPicker([row], assignTo([row]));
 
-    this.bulkAssign = (data, event) => {
+    this.bulkAssign = () => {
         const rows = unlockedRows(self.selectedRows(), self.view);
-        openPicker(rows, assignTo(rows), event);
+        openPicker(rows, assignTo(rows));
     };
     const bulkAct = async (action) => {
         const ids = unlockedRows(self.selectedRows(), self.view).map(
@@ -740,13 +734,11 @@ const viewModel = function (params) {
         await perform("apply_display", idsOf(rows), applyParams(id));
     };
 
-    const openCreate = (rows, name, opener) => {
+    const openCreate = (rows, name) => {
         self.menu(null);
         self.createPanel({
-            alert: params.pageVm && params.pageVm.alert,
             initialName: name,
             count: rows.length,
-            opener,
             onSaved: (saved) => applySaved(rows, saved),
             onClose: () => self.createPanel(null),
         });
@@ -764,7 +756,7 @@ const viewModel = function (params) {
             trigger,
             onApply: (choice) =>
                 perform("apply_display", idsOf(targets), applyParams(choice)),
-            onCreate: (name) => openCreate(targets, name, trigger),
+            onCreate: (name) => openCreate(targets, name),
             onClose: () => self.menu(null),
         });
     };
@@ -793,13 +785,11 @@ const viewModel = function (params) {
         configs: self.configs(),
         canChange: self.canChoose(row),
         onChoose: (event) => self.chooseDisplay([row], event),
-        onCreate: (event) =>
-            openCreate([row], "", event && event.currentTarget),
+        onCreate: () => openCreate([row], ""),
     });
 
-    this.pickIncoming = async (file, event) => {
+    this.pickIncoming = async (file) => {
         if (self.closed()) return;
-        const opener = event && event.currentTarget;
         let row = self.tableRows().find((item) => item.id === file.id);
         if (!row) {
             const rows = await withBusy(() =>
@@ -808,7 +798,7 @@ const viewModel = function (params) {
             row = rows && rows.find((item) => item.id === file.id);
         }
         if (!row || self.view(row).locked) return;
-        openPicker([row], assignTo([row]), { currentTarget: opener });
+        openPicker([row], assignTo([row]));
     };
     this.clearSelection = () => self.selected(new Set());
 
@@ -819,7 +809,7 @@ const viewModel = function (params) {
             if (!rows) return;
             const targets = rows.filter((row) => row.cause === view.cause);
             if (button.kind === "analysis") {
-                openPicker(targets, assignTo(targets), event);
+                openPicker(targets, assignTo(targets));
             } else {
                 self.chooseDisplay(targets, event);
             }
@@ -898,14 +888,10 @@ const viewModel = function (params) {
             ),
         );
 
-    this.openDictionary = (data, event) => {
-        self.dictionaryParams.opener = event && event.currentTarget;
-        self.dictionary(true);
-    };
+    this.openDictionary = () => self.dictionary(true);
     this.dictionaryParams = {
         api,
         store,
-        opener: null,
         readOnly: self.closed,
         onClose: () => self.dictionary(false),
         onChanged: () => loadCodes().catch(fail),
@@ -932,7 +918,7 @@ const viewModel = function (params) {
                 ]);
             } catch (error) {
                 const text = errorText(error);
-                setError(text);
+                saveFailedAlert(params, text);
                 form.error(text);
                 return;
             }
@@ -951,22 +937,15 @@ const viewModel = function (params) {
                 return;
             }
             if (outcome.notice) {
-                self.notice(outcome.notice);
+                savedAlert(params, outcome.notice);
                 form.error(outcome.notice);
                 return;
             }
-            setError(outcome.error);
+            saveFailedAlert(params, outcome.error);
             form.error(outcome.error);
         };
 
-        form.save = async () => {
-            form.msSaving = true;
-            try {
-                await saveNow();
-            } finally {
-                form.msSaving = false;
-            }
-        };
+        form.save = () => whileSaving(form, saveNow);
 
         form.reset = () => serial.run(resetNow);
         const resetNow = async () => {

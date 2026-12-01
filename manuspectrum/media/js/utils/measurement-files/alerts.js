@@ -1,4 +1,5 @@
 import { alertHtml } from "utils/alert-text";
+import { t } from "utils/i18n";
 
 /**
  * The `alertOf(type, text, cancel)` of a plugin: shows an `AlertViewModel`
@@ -29,65 +30,40 @@ export const createAlertOf =
             show(alert);
         });
 
-const FOCUSABLE = "button, [href], input, select, textarea";
+/**
+ * The undo report as a blue alert, one line per `\n`, scrolling when long
+ * (`.mf-alert-report`). Resolves when it is closed.
+ */
+export const showUndoReport = (alertOf, lines) =>
+    alertOf("ep-alert-blue mf-alert-report", lines.join("\n"), false);
 
 /**
- * The undo report in a panel of its own: one `<li>` per line, written with
- * `textContent` (file and analysis names are other people's text), scrollable.
- * Resolves true when the user closes it (button, Escape, click outside); focus
- * goes back to where it was.
+ * Shows a save outcome in the page's alert, which a step rebuilt by Arches
+ * during the save does not lose. `params` is a step component's params
+ * (`pageVm`, `form`); nothing is shown without them (a step rendered alone).
+ * `text` is plain text, escaped here.
  */
-export const showReport = ({ doc = document, title, lines, closeLabel }) =>
-    new Promise((resolve) => {
-        const opener = doc.activeElement;
-        const back = doc.createElement("div");
-        back.className = "mf-report-back";
-        const panel = doc.createElement("div");
-        panel.className = "mf-report";
-        panel.setAttribute("role", "dialog");
-        panel.setAttribute("aria-modal", "true");
-        panel.setAttribute("aria-labelledby", "mf-report-title");
-        panel.tabIndex = -1;
-        const heading = doc.createElement("h4");
-        heading.id = "mf-report-title";
-        heading.className = "mf-report-title";
-        heading.textContent = title;
-        const list = doc.createElement("ul");
-        list.className = "mf-report-lines";
-        lines.forEach((line) => {
-            const item = doc.createElement("li");
-            item.textContent = line;
-            list.appendChild(item);
-        });
-        const button = doc.createElement("button");
-        button.type = "button";
-        button.className = "btn btn-sm btn-primary";
-        button.textContent = closeLabel;
-        panel.append(heading, list, button);
-        back.appendChild(panel);
+export const showPageAlert = (params, type, title, text) => {
+    const pageVm = params && params.pageVm;
+    const form = params && params.form;
+    if (!pageVm || !pageVm.alert || !form || !form.AlertViewModel) return;
+    pageVm.alert(new form.AlertViewModel(type, title, alertHtml(text)));
+};
 
-        const finish = () => {
-            doc.removeEventListener("keydown", onKey, true);
-            back.remove();
-            if (opener && opener.focus) opener.focus();
-            resolve(true);
-        };
-        const onKey = (event) => {
-            if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                finish();
-            } else if (event.key === "Tab") {
-                event.preventDefault();
-                const items = [...panel.querySelectorAll(FOCUSABLE)];
-                items[0].focus();
-            }
-        };
-        button.addEventListener("click", finish);
-        back.addEventListener("click", (event) => {
-            if (event.target === back) finish();
-        });
-        doc.addEventListener("keydown", onKey, true);
-        doc.body.appendChild(back);
-        button.focus();
-    });
+/** A save that did not complete: red alert titled « The step was not saved ». */
+export const saveFailedAlert = (params, text) =>
+    showPageAlert(
+        params,
+        "ep-alert-red",
+        t("mfSaveFailedTitle", "The step was not saved"),
+        text,
+    );
+
+/** A save that kept the step incomplete: blue alert titled « Step saved ». */
+export const savedAlert = (params, text) =>
+    showPageAlert(
+        params,
+        "ep-alert-blue",
+        t("mfSavedTitle", "Step saved"),
+        text,
+    );

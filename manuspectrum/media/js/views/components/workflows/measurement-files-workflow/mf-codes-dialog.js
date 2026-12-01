@@ -1,15 +1,14 @@
 /**
  * Measurement files workflow: the file-name code dictionary of the Review
  * step. Params: `api`, `store` (the run store: the dictionary is read once
- * and again after a change), `readOnly` (observable), `opener` (the element focus
- * returns to), `onClose`, `onChanged`.
+ * and again after a change), `readOnly` (observable), `onClose`, `onChanged`.
  */
 import ko from "knockout";
 import { tv } from "utils/i18n";
 import { errorText } from "utils/measurement-files/messages";
 import { KEYS } from "utils/measurement-files/run-store";
 import { codesView } from "utils/measurement-files/review-step";
-import "views/components/workflows/measurement-files-workflow/mf-dialog-binding";
+import "views/components/workflows/measurement-files-workflow/mf-modal-binding";
 import mfDialogTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-codes-dialog.htm";
 
 const viewModel = function (params) {
@@ -62,17 +61,8 @@ const viewModel = function (params) {
     };
 
     this.close = () => params.onClose();
-    this.backdrop = (data, event) => {
-        if (event.target === event.currentTarget) params.onClose();
-        return true;
-    };
 
     load();
-
-    this.dispose = () => {
-        const opener = params.opener;
-        if (opener && opener.isConnected) opener.focus();
-    };
 };
 
 ko.components.register("mf-codes-dialog", {

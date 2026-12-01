@@ -5,7 +5,7 @@
         <div class="mf-dmenu-head" data-bind="text: heading"></div>
         <div class="mf-dm-search">
             <i class="fa fa-search" aria-hidden="true"></i>
-            <input type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="{% trans 'Search a display' %}" placeholder="{% trans 'Search a display (name, technique, unit)' %}" data-bind="textInput: q, event: { keydown: keydown }, attr: { 'aria-controls': listId, 'aria-activedescendant': activeId }, mfAutofocus: true" />
+            <input type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="{% trans 'Search a display' %}" placeholder="{% trans 'Search a display (name, technique, unit)' %}" data-bind="textInput: q, event: { keydown: keydown }, attr: { 'aria-controls': listId, 'aria-activedescendant': activeId }, hasFocus: true" />
         </div>
         <div class="mf-dm-list" role="listbox" aria-label="{% trans 'Displays' %}" data-bind="attr: { id: listId }">
             <!-- ko foreach: lines -->

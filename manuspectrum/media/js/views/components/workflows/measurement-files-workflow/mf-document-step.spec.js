@@ -38,6 +38,7 @@ vi.mock("viewmodels/resource-instance-select", () => ({
 import ko from "knockout";
 import { createApi } from "utils/measurement-files/api";
 import { runStores } from "utils/measurement-files/run-store";
+import { beginSave } from "utils/measurement-files/step-state";
 import "views/components/workflows/measurement-files-workflow/mf-document-step";
 
 const settle = async () => {
@@ -50,6 +51,12 @@ const DRAFT = {
     document_name: "Doc",
     project_id: null,
 };
+
+class FakeAlert {
+    constructor(type, title, text) {
+        Object.assign(this, { type, title, text });
+    }
+}
 
 const mount = async (seed = (form) => form, runStore = null) => {
     if (!runStore) {
@@ -66,16 +73,18 @@ const mount = async (seed = (form) => form, runStore = null) => {
         savedData: ko.observable(null),
         error: ko.observable(null),
         dirty: ko.observable(false),
+        AlertViewModel: FakeAlert,
     });
+    const pageVm = { alert: vi.fn() };
     const show = ko.observable(true);
     const el = document.createElement("div");
     // Arches' `workflow-step.htm` removes the component while the step saves.
     el.innerHTML =
-        '<!-- ko if: show --><mf-document-step params="form: form, runStore: runStore"></mf-document-step><!-- /ko -->';
+        '<!-- ko if: show --><mf-document-step params="form: form, pageVm: pageVm, runStore: runStore"></mf-document-step><!-- /ko -->';
     document.body.appendChild(el);
-    ko.applyBindings({ form, show, runStore }, el);
+    ko.applyBindings({ form, show, runStore, pageVm }, el);
     await settle();
-    return { el, form, show };
+    return { el, form, show, pageVm };
 };
 
 describe("document step across the rebuild Arches does on save", () => {
@@ -83,36 +92,35 @@ describe("document step across the rebuild Arches does on save", () => {
         document.body.innerHTML = "";
     });
 
-    it("shows the refusal of a save in the instance that is live when it ends", async () => {
-        const { el, form, show } = await mount();
-        const first = ko.dataFor(el.querySelector(".mf-document"));
+    it("a failed save shows the page alert, sets form.error and leaves the step incomplete", async () => {
+        const { form, show, pageVm } = await mount();
         show(false);
         const saving = form.save();
         show(true);
         await saving;
         await settle();
-        expect(ko.dataFor(el.querySelector(".mf-document"))).not.toBe(first);
-        expect(el.querySelector(".mf-alert").textContent).toContain(
-            "Choose a document.",
-        );
+        expect(pageVm.alert).toHaveBeenCalledOnce();
+        const alert = pageVm.alert.mock.calls[0][0];
+        expect(alert.type).toBe("ep-alert-red");
+        expect(alert.title).toBe("The step was not saved");
+        expect(alert.text).toContain("Choose a document.");
+        expect(form.error()).toContain("Choose a document.");
         expect(form.complete()).toBe(false);
     });
 
-    it("starts a later visit clean", async () => {
-        const { el, form, show } = await mount();
-        show(false);
-        const saving = form.save();
-        show(true);
-        await saving;
-        await settle();
-        expect(el.querySelector(".mf-alert").textContent).toContain(
-            "Choose a document.",
-        );
-        show(false);
-        await settle();
-        show(true);
+    it("shows a failed save only in the page alert, not in the step", async () => {
+        const { el, form } = await mount();
+        await form.save();
         await settle();
         expect(el.querySelector(".mf-alert").textContent.trim()).toBe("");
+    });
+
+    it("does not touch Arches' form object with save flags", async () => {
+        const { form } = await mount();
+        await form.save();
+        expect(Object.keys(form).filter((key) => key.startsWith("ms"))).toEqual(
+            [],
+        );
     });
 });
 
@@ -128,7 +136,7 @@ describe("document step reads the run lock only for a saved run", () => {
         await mount((form) => {
             form.value(DRAFT);
             form.savedData(null);
-            form.msSaving = true;
+            beginSave(form);
             return form;
         });
         expect(runReads()).toHaveLength(0);
@@ -155,7 +163,7 @@ describe("document step reads the run lock only for a saved run", () => {
         await mount((form) => {
             form.value(DRAFT);
             form.savedData(DRAFT);
-            form.msSaving = true;
+            beginSave(form);
             return form;
         });
         expect(runReads()).toHaveLength(0);

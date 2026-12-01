@@ -68,6 +68,12 @@ const settle = async () => {
     for (let i = 0; i < 30; i += 1) await new Promise((r) => setTimeout(r, 0));
 };
 
+class FakeAlert {
+    constructor(type, title, text) {
+        Object.assign(this, { type, title, text });
+    }
+}
+
 const mount = async (runStore = null) => {
     calls = [];
     bodies = [];
@@ -88,17 +94,24 @@ const mount = async (runStore = null) => {
         savedData: ko.observable(null),
         dirty: ko.observable(false),
         setToWorkflowHistory: vi.fn(),
+        AlertViewModel: FakeAlert,
     };
+    const pageVm = { alert: vi.fn() };
     form.savedData.subscribe((value) =>
         form.setToWorkflowHistory("value", value),
     );
     const el = document.createElement("div");
     el.innerHTML =
-        '<mf-files-step params="form: form, runStore: runStore"></mf-files-step>';
+        '<mf-files-step params="form: form, pageVm: pageVm, runStore: runStore"></mf-files-step>';
     document.body.appendChild(el);
-    ko.applyBindings({ form, runStore }, el);
+    ko.applyBindings({ form, runStore, pageVm }, el);
     await settle();
-    return { el, form, vm: ko.dataFor(el.querySelector(".mf-step")) };
+    return {
+        el,
+        form,
+        pageVm,
+        vm: ko.dataFor(el.querySelector(".mf-step")),
+    };
 };
 
 const dropEvent = (files) => {
@@ -303,7 +316,21 @@ describe("files step", () => {
         expect(mounted.form.complete()).toBe(false);
         expect(mounted.form.savedData()).toBeNull();
         expect(mounted.form.error()).toContain("Nothing to read.");
-        expect(mounted.vm.error()).toContain("Nothing to read.");
+        const alert = mounted.pageVm.alert.mock.calls[0][0];
+        expect(alert.type).toBe("ep-alert-red");
+        expect(alert.title).toBe("The step was not saved");
+        expect(alert.text).toContain("Nothing to read.");
+        expect(mounted.vm.error()).toBeNull();
+    });
+
+    it("keeps no save flag on Arches' form object", async () => {
+        files = [{ id: "i1", name: "a.asd" }];
+        const mounted = await mount();
+        el = mounted.el;
+        await mounted.form.save();
+        expect(
+            Object.keys(mounted.form).filter((key) => key.startsWith("ms")),
+        ).toEqual(["msUnsent"]);
     });
 
     it("a refusal on a run that is not reading is not taken for a start", async () => {

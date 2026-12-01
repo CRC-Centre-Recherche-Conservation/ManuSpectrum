@@ -1,17 +1,16 @@
 {% load i18n %}
 
-<div class="mf-modal-back" data-bind="click: backdrop, mfDialog: close">
-    <div class="mf-modal" role="dialog" aria-modal="true" tabindex="-1" data-bind="attr: { 'aria-labelledby': titleId }">
-        <header class="mf-modal-head">
-            <h3 data-bind="attr: { id: titleId }">
-                <span data-bind="text: title"></span>
-                <small class="mf-mono" data-bind="visible: fileName, text: fileName"></small>
-            </h3>
-            <button type="button" class="mf-modal-close" aria-label="{% trans 'Close' %}" data-bind="click: close"><i class="fa fa-times" aria-hidden="true"></i></button>
-        </header>
-
+<dialog class="mf-modal" data-bind="mfModal: close, attr: { 'aria-labelledby': titleId }">
+    <div class="modal-header">
+        <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: close"><span aria-hidden="true">&times;</span></button>
+        <h4 class="modal-title" data-bind="attr: { id: titleId }">
+            <span data-bind="text: title"></span>
+            <small class="mf-mono" data-bind="visible: fileName, text: fileName"></small>
+        </h4>
+    </div>
+    <div class="modal-body">
         <div class="mf-pk-tools">
-            <input type="search" class="form-control input-sm" placeholder="{% trans 'Analysis, folio, technique…' %}" aria-label="{% trans 'Search an analysis' %}" data-bind="textInput: q" />
+            <input type="search" class="form-control input-sm" autofocus placeholder="{% trans 'Analysis, folio, technique…' %}" aria-label="{% trans 'Search an analysis' %}" data-bind="textInput: q" />
             <div class="mf-pk-filters" data-bind="visible: chipList.length">
                 <!-- ko foreach: chipList -->
                 <button type="button" class="mf-chip" data-bind="css: { 'mf-chip-on': $parent.chipOn($data.key) }, attr: { 'aria-pressed': $parent.chipOn($data.key) ? 'true' : 'false' }, text: text, click: $parent.toggleChip"></button>
@@ -41,12 +40,12 @@
         </div>
 
         <p class="mf-note mf-pk-note" role="alert" data-bind="visible: error, text: error"></p>
-
-        <footer class="mf-modal-foot">
-            <button type="button" class="btn btn-default btn-sm" data-bind="enable: !saving(), click: attachNone">{% trans "Attach to no analysis" %}</button>
-            <span class="mf-grow"></span>
-            <button type="button" class="btn btn-default btn-sm" data-bind="click: close">{% trans "Cancel" %}</button>
-            <button type="button" class="btn btn-primary btn-sm" data-bind="enable: canAttach, click: attach">{% trans "Attach" %}</button>
-        </footer>
     </div>
-</div>
+
+    <div class="modal-footer mf-modal-foot">
+        <button type="button" class="btn btn-default btn-sm" data-bind="enable: !saving(), click: attachNone">{% trans "Attach to no analysis" %}</button>
+        <span class="mf-grow"></span>
+        <button type="button" class="btn btn-default btn-sm" data-bind="click: close">{% trans "Cancel" %}</button>
+        <button type="button" class="btn btn-primary btn-sm" data-bind="enable: canAttach, click: attach">{% trans "Attach" %}</button>
+    </div>
+</dialog>

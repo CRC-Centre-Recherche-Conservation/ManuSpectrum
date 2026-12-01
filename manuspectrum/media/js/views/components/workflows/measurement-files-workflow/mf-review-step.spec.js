@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from "vitest";
 
 /**
  * Binds the real Review step, picker and dictionary templates (Django tags
@@ -344,6 +352,25 @@ const answer = (url, init) => {
     throw new Error("unexpected " + url);
 };
 
+// jsdom has the element without `showModal` and `close`.
+beforeAll(() => {
+    const proto = window.HTMLDialogElement.prototype;
+    proto.showModal = vi.fn(function () {
+        this.open = true;
+    });
+    proto.close = vi.fn(function () {
+        this.open = false;
+    });
+});
+
+class FakeAlert {
+    constructor(type, title, text, cancel, ok) {
+        Object.assign(this, { type, title, text, cancel, ok });
+        this.active = true;
+        this.close = vi.fn();
+    }
+}
+
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
     for (let i = 0; i < 40; i += 1) await tick();
@@ -375,7 +402,9 @@ const mount = async ({
         error: ko.observable(null),
         dirty: ko.observable(false),
         setToWorkflowHistory: vi.fn(),
+        AlertViewModel: FakeAlert,
     };
+    const pageVm = { alert: vi.fn() };
     // The abstract posts the history from this subscription: once per saved value.
     form.savedData.subscribe((value) =>
         form.setToWorkflowHistory("value", value),
@@ -384,12 +413,12 @@ const mount = async ({
     const show = ko.observable(true);
     // Arches' `workflow-step.htm` removes the component while the step saves.
     el.innerHTML = rebuildable
-        ? '<!-- ko if: show --><mf-review-step params="form: form, runStore: runStore"></mf-review-step><!-- /ko -->'
-        : '<mf-review-step params="form: form, runStore: runStore"></mf-review-step>';
+        ? '<!-- ko if: show --><mf-review-step params="form: form, pageVm: pageVm, runStore: runStore"></mf-review-step><!-- /ko -->'
+        : '<mf-review-step params="form: form, pageVm: pageVm, runStore: runStore"></mf-review-step>';
     document.body.appendChild(el);
-    ko.applyBindings({ form, show, runStore }, el);
+    ko.applyBindings({ form, show, runStore, pageVm }, el);
     await settle();
-    return { el, form, show };
+    return { el, form, show, pageVm };
 };
 
 describe("review step across the rebuild Arches does on save", () => {
@@ -406,17 +435,22 @@ describe("review step across the rebuild Arches does on save", () => {
         await settle();
     };
 
-    it("shows the save notice in the instance that is live when the save ends", async () => {
+    it("shows the save notice as a blue page alert that outlives the rebuild", async () => {
         const mounted = await mount({ rebuildable: true });
         const first = live(mounted.el);
         await saveWithRebuild(mounted);
         expect(live(mounted.el)).not.toBe(first);
-        expect(mounted.el.textContent).toContain(
+        expect(mounted.pageVm.alert).toHaveBeenCalledOnce();
+        const alert = mounted.pageVm.alert.mock.calls[0][0];
+        expect(alert.type).toBe("ep-alert-blue");
+        expect(alert.title).toBe("Step saved");
+        expect(alert.text).toBe(
             "Saved. 3 files left to decide before the next step.",
         );
+        expect(mounted.el.textContent).not.toContain("Saved. 3 files left");
     });
 
-    it("shows the refusal of a save in the live instance", async () => {
+    it("a failed save shows the page alert and sets form.error", async () => {
         const mounted = await mount({ rebuildable: true });
         const working = window.fetch;
         let refused = false;
@@ -432,21 +466,23 @@ describe("review step across the rebuild Arches does on save", () => {
             return working(url, init);
         });
         await saveWithRebuild(mounted);
-        expect(
-            mounted.el.querySelector(".mf-alert").textContent.trim(),
-        ).not.toBe("");
+        const alert = mounted.pageVm.alert.mock.calls[0][0];
+        expect(alert.type).toBe("ep-alert-red");
+        expect(alert.title).toBe("The step was not saved");
+        expect(alert.text).not.toBe("");
+        expect(mounted.form.error()).toBeTruthy();
         expect(mounted.form.complete()).toBe(false);
+        expect(mounted.el.querySelector(".mf-alert").textContent.trim()).toBe(
+            "",
+        );
     });
 
-    it("starts a later visit clean: the notice belongs to the save that made it", async () => {
+    it("does not touch Arches' form object with save flags", async () => {
         const mounted = await mount({ rebuildable: true });
         await saveWithRebuild(mounted);
-        expect(mounted.el.textContent).toContain("Saved. 3 files left");
-        mounted.show(false);
-        await settle();
-        mounted.show(true);
-        await settle();
-        expect(mounted.el.textContent).not.toContain("Saved. 3 files left");
+        expect(
+            Object.keys(mounted.form).filter((key) => key.startsWith("ms")),
+        ).toEqual([]);
     });
 
     it("runs a decision asked during « Cancel » after it, never beside it", async () => {
@@ -667,23 +703,53 @@ describe("review step smoke", () => {
         expect(calls.some((c) => /\/items\?/.test(c))).toBe(true);
     });
 
-    it("opens the picker from a row, closes it on Escape and returns focus", async () => {
+    it("opens the picker from a row as a modal dialog, closes it on Escape and returns focus", async () => {
         const { el } = await mount();
         const trigger = el.querySelector(".mf-ana-btn");
         trigger.focus();
         trigger.click();
         await settle();
-        const dialog = el.querySelector(".mf-modal");
+        const dialog = el.querySelector("dialog.mf-modal");
         expect(dialog).not.toBeNull();
+        expect(dialog.open).toBe(true);
         expect(dialog.textContent).toContain("proposed");
         expect(dialog.textContent).toContain("2 others outside the filters");
-        expect(document.activeElement).toBe(dialog);
-        el.querySelector(".mf-modal-back").dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-        );
+        trigger.blur();
+        dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
         await settle();
         expect(el.querySelector(".mf-modal")).toBeNull();
         expect(document.activeElement).toBe(trigger);
+    });
+
+    it("the picker and the dictionary open as modal dialogs named by their title", async () => {
+        const { el } = await mount();
+        const showModal = window.HTMLDialogElement.prototype.showModal;
+        showModal.mockClear();
+        el.querySelector(".mf-ana-btn").click();
+        await settle();
+        const picker = el.querySelector("dialog.mf-modal");
+        expect(showModal).toHaveBeenCalledOnce();
+        expect(
+            document.getElementById(picker.getAttribute("aria-labelledby"))
+                .textContent,
+        ).toContain("Choose an analysis");
+        expect(picker.querySelector("[autofocus]")).not.toBeNull();
+        picker.click();
+        await settle();
+        expect(el.querySelector(".mf-modal")).toBeNull();
+
+        el.querySelector(".mf-dict-link").click();
+        await settle();
+        const dictionary = el.querySelector("dialog.mf-modal");
+        expect(showModal).toHaveBeenCalledTimes(2);
+        expect(dictionary.open).toBe(true);
+        expect(
+            document.getElementById(dictionary.getAttribute("aria-labelledby"))
+                .textContent,
+        ).toBe("Your dictionary");
+        dictionary.querySelector(".modal-footer button").click();
+        await settle();
+        expect(el.querySelector(".mf-modal")).toBeNull();
     });
 
     it("opens the dictionary with the one-letter rule", async () => {
@@ -896,7 +962,7 @@ describe("review step: displays, preview and the per-analysis view", () => {
         press(input, "Enter");
         await settle();
         expect(el.querySelector(".mf-dmenu")).toBeNull();
-        expect(el.querySelector(".mf-side-panel")).not.toBeNull();
+        expect(el.querySelector(".mf-modal-side")).not.toBeNull();
         expect(hooked.importer.startNew).toBe(true);
         expect(hooked.importer.initialName).toBe("zzz");
         hooked.importer.showingList(false);
@@ -910,7 +976,7 @@ describe("review step: displays, preview and the per-analysis view", () => {
         });
         hooked.importer.showingList(true);
         await settle();
-        expect(el.querySelector(".mf-side-panel")).toBeNull();
+        expect(el.querySelector(".mf-modal-side")).toBeNull();
     });
 
     it("applies nothing when the importer reports a delete, and closes the panel on cancel", async () => {
@@ -918,16 +984,46 @@ describe("review step: displays, preview and the per-analysis view", () => {
         await openMenu(el, 0);
         el.querySelectorAll(".mf-dm-foot button")[1].click();
         await settle();
-        expect(el.querySelector(".mf-side-panel")).not.toBeNull();
+        expect(el.querySelector(".mf-modal-side")).not.toBeNull();
         hooked.importer.showingList(false);
         const before = decisions().length;
         hooked.importer.onConfigSaved();
         await settle();
         expect(decisions().length).toBe(before);
-        expect(el.querySelector(".mf-side-panel")).not.toBeNull();
+        expect(el.querySelector(".mf-modal-side")).not.toBeNull();
         hooked.importer.showingList(true);
         await settle();
-        expect(el.querySelector(".mf-side-panel")).toBeNull();
+        expect(el.querySelector(".mf-modal-side")).toBeNull();
+    });
+
+    it("hosts the importer's alerts inside the panel, since a modal makes the page's inert", async () => {
+        const { el, pageVm } = await mount();
+        await openMenu(el, 0);
+        el.querySelectorAll(".mf-dm-foot button")[1].click();
+        await settle();
+        const dialog = el.querySelector("dialog.mf-modal-side");
+        expect(dialog.open).toBe(true);
+        expect(dialog.querySelector(".mf-dialog-alert")).toBeNull();
+        const confirmed = vi.fn();
+        hooked.importer.alert(
+            new FakeAlert(
+                "ep-alert-red",
+                "Delete?",
+                "<b>x</b>",
+                vi.fn(),
+                confirmed,
+            ),
+        );
+        await settle();
+        const alert = dialog.querySelector(".mf-dialog-alert");
+        expect(alert.className).toContain("ep-alert-red");
+        expect(alert.textContent).toContain("Delete?");
+        expect(alert.querySelector("b")).not.toBeNull();
+        [...alert.querySelectorAll("button")]
+            .find((b) => b.textContent.trim() === "Confirm")
+            .click();
+        expect(confirmed).toHaveBeenCalledOnce();
+        expect(pageVm.alert).not.toHaveBeenCalled();
     });
 
     it("opens the menu from the bulk bar for the selected rows", async () => {

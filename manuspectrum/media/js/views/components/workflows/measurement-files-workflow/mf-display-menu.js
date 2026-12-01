@@ -26,15 +26,6 @@ import {
 import "views/components/workflows/measurement-files-workflow/mf-dialog-binding";
 import mfMenuTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-display-menu.htm";
 
-ko.bindingHandlers.mfAutofocus = {
-    init: (element) => {
-        const timer = setTimeout(() => element.focus(), 0);
-        ko.utils.domNodeDisposal.addDisposeCallback(element, () =>
-            clearTimeout(timer),
-        );
-    },
-};
-
 const viewModel = function (params) {
     const self = this;
     const inputs = menuInputs({

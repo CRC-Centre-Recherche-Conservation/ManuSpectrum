@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { createAlertOf, showReport } from "./alerts";
+import { describe, expect, it, vi } from "vitest";
+import {
+    createAlertOf,
+    savedAlert,
+    saveFailedAlert,
+    showUndoReport,
+} from "./alerts";
 
 // The shape of Arches' `viewmodels/alert` (8.2): `ok` and `cancel` call
 // `close` first, then their callback; the × calls `close` alone.
@@ -83,66 +88,80 @@ describe("createAlertOf", () => {
     });
 });
 
-describe("showReport", () => {
-    it("writes names as text, never as markup, and closes on the button", async () => {
-        document.body.innerHTML = '<button id="opener">x</button>';
-        const opener = document.getElementById("opener");
-        opener.focus();
-        const closed = showReport({
-            title: "Report",
-            lines: [`1 kept: ${HOSTILE}`, "second"],
-            closeLabel: "Close",
+describe("showUndoReport", () => {
+    const setup = () => {
+        const shown = [];
+        const alertOf = createAlertOf({
+            AlertViewModel: FakeAlert,
+            show: (alert) => shown.push(alert),
+            title: "Delete",
         });
-        const panel = document.querySelector(".mf-report");
-        expect(panel.querySelector("img")).toBeNull();
-        expect(
-            [...panel.querySelectorAll("li")].map((l) => l.textContent),
-        ).toEqual([`1 kept: ${HOSTILE}`, "second"]);
-        expect(panel.querySelector("h4").textContent).toBe("Report");
-        expect(document.activeElement.textContent).toBe("Close");
-        panel.querySelector("button").click();
-        expect(await closed).toBe(true);
-        expect(document.querySelector(".mf-report")).toBeNull();
-        expect(document.activeElement).toBe(opener);
+        return { shown, alertOf };
+    };
+
+    it("is a blue alert with one line per report line, names escaped", () => {
+        const { shown, alertOf } = setup();
+        showUndoReport(alertOf, [`1 kept: ${HOSTILE}`, "second"]);
+        expect(shown[0].type).toBe("ep-alert-blue mf-alert-report");
+        expect(shown[0].title).toBe("Delete");
+        expect(shown[0].text).toBe(
+            "1 kept: &lt;img src=x onerror=&quot;alert(1)&quot;&gt;<br>second",
+        );
+        expect(shown[0].text).not.toContain("<img");
+        expect(shown[0].cancel).toBe(false);
     });
 
-    it("closes on Escape and on a click outside, and keeps Tab inside", async () => {
-        document.body.innerHTML = "";
-        const first = showReport({ title: "t", lines: ["a"], closeLabel: "c" });
-        const tab = new KeyboardEvent("keydown", {
-            key: "Tab",
-            bubbles: true,
-            cancelable: true,
-        });
-        document.dispatchEvent(tab);
-        expect(tab.defaultPrevented).toBe(true);
-        expect(document.activeElement.textContent).toBe("c");
-        document.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-        );
-        expect(await first).toBe(true);
-        const second = showReport({
-            title: "t",
-            lines: ["a"],
-            closeLabel: "c",
-        });
-        document.querySelector(".mf-report").click();
-        expect(document.querySelector(".mf-report")).not.toBeNull();
-        document.querySelector(".mf-report-back").click();
-        expect(await second).toBe(true);
-        document.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-        );
+    it("resolves when the alert is closed, by its button or its ×", async () => {
+        const { shown, alertOf } = setup();
+        const byButton = showUndoReport(alertOf, ["a"]);
+        shown[0].ok();
+        expect(await byButton).toBe(true);
+        const byCross = showUndoReport(alertOf, ["a"]);
+        shown[1].close();
+        expect(await byCross).toBe(true);
+    });
+});
+
+describe("page alerts for a save", () => {
+    const params = () => {
+        const pageVm = { alert: vi.fn() };
+        const form = { AlertViewModel: FakeAlert };
+        return { pageVm, form };
+    };
+
+    it("a failed save is a red alert titled « The step was not saved », text escaped", () => {
+        const p = params();
+        saveFailedAlert(p, `bad ${HOSTILE}\nsecond`);
+        const alert = p.pageVm.alert.mock.calls[0][0];
+        expect(alert.type).toBe("ep-alert-red");
+        expect(alert.title).toBe("The step was not saved");
+        expect(alert.text).toContain("&lt;img");
+        expect(alert.text).toContain("<br>second");
     });
 
-    it("ignores other keys", async () => {
-        document.body.innerHTML = "";
-        const done = showReport({ title: "t", lines: [], closeLabel: "c" });
-        document.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "a", bubbles: true }),
-        );
-        expect(document.querySelector(".mf-report")).not.toBeNull();
-        document.querySelector("button").click();
-        await done;
+    it("a saved step with work left is a blue alert titled « Step saved »", () => {
+        const p = params();
+        savedAlert(p, "3 left");
+        const alert = p.pageVm.alert.mock.calls[0][0];
+        expect(alert.type).toBe("ep-alert-blue");
+        expect(alert.title).toBe("Step saved");
+        expect(alert.text).toBe("3 left");
+    });
+
+    it.each([
+        ["no params", () => undefined],
+        ["no page", () => ({ form: { AlertViewModel: FakeAlert } })],
+        [
+            "a page without alert",
+            () => ({ pageVm: {}, form: { AlertViewModel: FakeAlert } }),
+        ],
+    ])("shows nothing, and does not throw, with %s", (name, make) => {
+        expect(() => saveFailedAlert(make(), "x")).not.toThrow();
+    });
+
+    it("shows nothing without the form's AlertViewModel", () => {
+        const p = { pageVm: { alert: vi.fn() }, form: {} };
+        saveFailedAlert(p, "x");
+        expect(p.pageVm.alert).not.toHaveBeenCalled();
     });
 });

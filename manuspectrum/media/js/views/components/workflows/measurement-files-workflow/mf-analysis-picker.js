@@ -2,7 +2,7 @@
  * Measurement files workflow: the analysis picker of the Review step.
  *
  * Params: `api`, `runId`, `targets` (the rows to attach; the chips and the
- * proposal tags need exactly one), `opener` (the element focus returns to),
+ * proposal tags need exactly one),
  * `onPick(analysisId | null)` resolving to `{ok, text}`, `onClose`.
  */
 import ko from "knockout";
@@ -19,7 +19,7 @@ import {
     pickerChips,
     pickerParams,
 } from "utils/measurement-files/review-step";
-import "views/components/workflows/measurement-files-workflow/mf-dialog-binding";
+import "views/components/workflows/measurement-files-workflow/mf-modal-binding";
 import mfPickerTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-analysis-picker.htm";
 
 const SEARCH_DELAY = 300;
@@ -131,18 +131,10 @@ const viewModel = function (params) {
     };
     this.attachNone = () => send(null);
     this.close = () => params.onClose();
-    this.backdrop = (data, event) => {
-        if (event.target === event.currentTarget) params.onClose();
-        return true;
-    };
 
     load();
 
-    this.dispose = () => {
-        reload.cancel();
-        const opener = params.opener;
-        if (opener && opener.isConnected) opener.focus();
-    };
+    this.dispose = () => reload.cancel();
 };
 
 ko.components.register("mf-analysis-picker", {

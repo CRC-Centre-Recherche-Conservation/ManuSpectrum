@@ -3,7 +3,7 @@ import arches from "arches";
 import Workflow from "viewmodels/workflow";
 import AlertViewModel from "viewmodels/alert";
 import measurementFilesWorkflowTemplate from "templates/views/components/plugins/measurement-files-workflow.htm";
-import { createAlertOf, showReport } from "utils/measurement-files/alerts";
+import { createAlertOf, showUndoReport } from "utils/measurement-files/alerts";
 import { createApi } from "utils/measurement-files/api";
 import { deleteBatch } from "utils/measurement-files/delete-batch";
 import { batchCreated } from "utils/measurement-files/document-step";
@@ -148,11 +148,7 @@ const viewModel = function (params) {
             onWait: (text) => params.loading(text),
             onReport: (lines) => {
                 params.loading(false);
-                return showReport({
-                    title: arches.translations.deleteWorkflowTitle,
-                    lines,
-                    closeLabel: t("summaryClose", "Close"),
-                });
+                return showUndoReport(alertOf, lines);
             },
         });
         if (outcome.leave) {

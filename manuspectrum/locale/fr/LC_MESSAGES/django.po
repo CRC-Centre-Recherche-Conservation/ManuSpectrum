@@ -9518,6 +9518,14 @@ msgstr ""
 "Enregistré. Il reste {n} fichiers à décider avant de passer à l'étape "
 "suivante."
 
+#: templates/javascript.htm
+msgid "Step saved"
+msgstr "Étape sauvegardée"
+
+#: templates/javascript.htm
+msgid "The step was not saved"
+msgstr "L'étape n'a pas été sauvegardée"
+
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
 msgid "Select {name}"
 msgstr "Sélectionner {name}"

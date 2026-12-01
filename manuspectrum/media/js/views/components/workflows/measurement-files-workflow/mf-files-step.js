@@ -33,13 +33,18 @@ import {
     uploadPercent,
     zipLine,
 } from "utils/measurement-files/files-step";
+import { saveFailedAlert } from "utils/measurement-files/alerts";
 import { errorText, plural } from "utils/measurement-files/messages";
 import {
     phase as phaseOf,
     stepComplete,
 } from "utils/measurement-files/run-state";
 import { KEYS, storeFor } from "utils/measurement-files/run-store";
-import { heldOn, persistValue } from "utils/measurement-files/step-state";
+import {
+    heldOn,
+    persistValue,
+    whileSaving,
+} from "utils/measurement-files/step-state";
 import { phaseNote } from "utils/measurement-files/review-step";
 import {
     entriesFromDrop,
@@ -67,9 +72,7 @@ const viewModel = function (params) {
 
     this.complete = form?.complete || ko.observable(false);
     this.ready = ko.observable(false);
-    // Kept on the form: Arches rebuilds this component while `form.save` runs.
-    const actionError = heldOn(form, "msError", () => ko.observable(null));
-    if (form && !form.msSaving) actionError(null);
+    const actionError = ko.observable(null);
     this.error = actionError;
     this.phase = ko.observable("collecting");
     this.sources = ko.observable({ a: true, b: false });
@@ -286,14 +289,15 @@ const viewModel = function (params) {
         updateComplete();
     };
 
-    const fail = (error) => {
+    const failText = (error) => {
         if (error && error.reason === "gone") {
             self.complete(false);
-            actionError(errorText("gone"));
-        } else {
-            actionError(errorText(error));
+            return errorText("gone");
         }
+        return errorText(error);
     };
+
+    const fail = (error) => actionError(failText(error));
 
     const loadUploads = async () => {
         const items = await store.memo(
@@ -353,8 +357,9 @@ const viewModel = function (params) {
                 form.complete(true);
             }
         } catch (error) {
-            fail(error);
-            if (form) form.error(actionError());
+            const text = failText(error);
+            saveFailedAlert(params, text);
+            if (form) form.error(text);
         } finally {
             self.busy(false);
         }
@@ -515,14 +520,7 @@ const viewModel = function (params) {
     };
 
     if (form) {
-        form.save = async () => {
-            form.msSaving = true;
-            try {
-                await startRead();
-            } finally {
-                form.msSaving = false;
-            }
-        };
+        form.save = () => whileSaving(form, startRead);
     }
     const dirtyLink = form
         ? ko.computed(() => {
