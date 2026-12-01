@@ -550,41 +550,69 @@ describe("processingStatement", () => {
     it("states computed when every file with a known processing is computed", () => {
         expect(
             processingStatement([file("a", "computed"), file("b", "computed")]),
-        ).toEqual({ kind: "computed", mismatches: [] });
+        ).toEqual({
+            kind: "computed",
+            computed: ["a", "b"],
+            supplied: [],
+            mismatches: [],
+        });
     });
 
     it("states supplied when every file is supplied", () => {
         expect(
             processingStatement([file("a", "supplied"), file("b", "supplied")]),
-        ).toEqual({ kind: "supplied", mismatches: [] });
+        ).toEqual({
+            kind: "supplied",
+            computed: [],
+            supplied: ["a", "b"],
+            mismatches: [],
+        });
     });
 
-    it("states nothing when computed and supplied files are mixed", () => {
+    it("names the files of each kind when computed and supplied files are mixed", () => {
         expect(
-            processingStatement([file("a", "computed"), file("b", "supplied")]),
-        ).toEqual({ kind: null, mismatches: [] });
+            processingStatement([
+                file("a", "computed"),
+                file("b", "supplied"),
+                file("c", "computed"),
+            ]),
+        ).toEqual({
+            kind: null,
+            computed: ["a", "c"],
+            supplied: ["b"],
+            mismatches: [],
+        });
     });
 
-    it("lists a mismatch file and counts it as supplied", () => {
+    it("lists a mismatch file as a mismatch only, counted as supplied for the kind", () => {
         expect(
             processingStatement([file("a", "supplied"), file("b", "mismatch")]),
-        ).toEqual({ kind: "supplied", mismatches: ["b"] });
+        ).toEqual({
+            kind: "supplied",
+            computed: [],
+            supplied: ["a"],
+            mismatches: ["b"],
+        });
         expect(
-            processingStatement([file("a", "computed"), file("b", "mismatch")]),
-        ).toEqual({ kind: null, mismatches: ["b"] });
+            processingStatement([
+                file("a", "computed"),
+                file("b", "mismatch"),
+                file("c", "supplied"),
+            ]),
+        ).toEqual({
+            kind: null,
+            computed: ["a"],
+            supplied: ["c"],
+            mismatches: ["b"],
+        });
     });
 
     it("ignores files without the key and states nothing for none", () => {
         expect(processingStatement([file("a"), file("b", "computed")])).toEqual(
-            { kind: "computed", mismatches: [] },
+            { kind: "computed", computed: ["b"], supplied: [], mismatches: [] },
         );
-        expect(processingStatement([file("a")])).toEqual({
-            kind: null,
-            mismatches: [],
-        });
-        expect(processingStatement([])).toEqual({
-            kind: null,
-            mismatches: [],
-        });
+        const none = { kind: null, computed: [], supplied: [], mismatches: [] };
+        expect(processingStatement([file("a")])).toEqual(none);
+        expect(processingStatement([])).toEqual(none);
     });
 });

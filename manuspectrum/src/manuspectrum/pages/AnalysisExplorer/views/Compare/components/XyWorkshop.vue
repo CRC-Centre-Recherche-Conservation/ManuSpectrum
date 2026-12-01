@@ -735,17 +735,24 @@ const processing = computed(() =>
         })),
     ),
 );
-const processingLine = computed(() => {
-    if (processing.value.kind === "computed") {
-        return $gettext(
-            "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
-        );
+const COMPUTED_STATEMENT = () =>
+    $gettext(
+        "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
+    );
+const SUPPLIED_STATEMENT = () =>
+    $gettext("Values as supplied in the file, no calculation by ManuSpectrum");
+const processingLines = computed(() => {
+    const { kind, computed: computedNames, supplied } = processing.value;
+    if (kind === "computed") return [COMPUTED_STATEMENT()];
+    if (kind === "supplied") return [SUPPLIED_STATEMENT()];
+    const lines: string[] = [];
+    if (computedNames.length > 0) {
+        lines.push(`${computedNames.join(", ")} — ${COMPUTED_STATEMENT()}`);
     }
-    return processing.value.kind === "supplied"
-        ? $gettext(
-              "Values as supplied in the file, no calculation by ManuSpectrum",
-          )
-        : "";
+    if (supplied.length > 0) {
+        lines.push(`${supplied.join(", ")} — ${SUPPLIED_STATEMENT()}`);
+    }
+    return lines;
 });
 const mismatchLines = computed(() =>
     processing.value.mismatches.map((name) =>
@@ -2009,7 +2016,7 @@ function downloadCsv(): void {
         titles.value.x || "X",
         titles.value.y || "Y",
         csvNote.value,
-        [processingLine.value, ...mismatchLines.value].filter(Boolean),
+        [...processingLines.value, ...mismatchLines.value],
     );
     const url = URL.createObjectURL(
         new Blob([text], { type: "text/csv;charset=utf-8" }),
@@ -2200,6 +2207,20 @@ function chooseView(event: Event): void {
                     )
                 }}</span>
             </p>
+            <p
+                v-for="(line, index) in processingLines"
+                :key="`processing-${index}`"
+                class="note processing"
+            >
+                <span>{{ line }}</span>
+            </p>
+            <p
+                v-for="(line, index) in mismatchLines"
+                :key="`mismatch-${index}`"
+                class="note mismatch"
+            >
+                <span>{{ line }}</span>
+            </p>
             <XyCurveList
                 v-if="layout === 'table'"
                 :rows="rows"
@@ -2318,22 +2339,10 @@ function chooseView(event: Event): void {
                 }}</span>
             </p>
         </template>
-        <p
-            v-if="processingLine"
-            class="note processing"
-        >
-            <span>{{ processingLine }}</span>
-        </p>
         <ul
-            v-if="notes.length > 0 || mismatchLines.length > 0"
+            v-if="notes.length > 0"
             class="notes"
         >
-            <li
-                v-for="(line, index) in mismatchLines"
-                :key="index"
-            >
-                <span>{{ line }}</span>
-            </li>
             <li
                 v-for="(note, index) in notes"
                 :key="index"

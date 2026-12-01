@@ -726,6 +726,10 @@ export function workshopCsv(
 export interface ProcessingStatement {
     /** `null` when the files disagree or none states its processing. */
     kind: "computed" | "supplied" | null;
+    /** The names of the files ManuSpectrum computed, in drawing order. */
+    computed: string[];
+    /** The names of the files whose values are as supplied, a mismatch file left out. */
+    supplied: string[];
     /** The names of the files whose configuration expects a missing reference column. */
     mismatches: string[];
 }
@@ -733,20 +737,29 @@ export interface ProcessingStatement {
 /**
  * The statement of an XY window from its drawn files: one kind when every
  * file with a known `processing` agrees (a `mismatch` file counts as
- * `supplied` and is listed), none when they differ. A file without the key
+ * `supplied` for that test), none when they differ, with the names of each
+ * kind so a mixed window can say which file is which. A file without the key
  * is not counted.
  */
 export function processingStatement(
     files: readonly { name: string; processing?: SeriesProcessing }[],
 ): ProcessingStatement {
     const kinds = new Set<"computed" | "supplied">();
+    const computed: string[] = [];
+    const supplied: string[] = [];
     const mismatches: string[] = [];
     for (const { name, processing } of files) {
-        if (processing === "mismatch") mismatches.push(name);
-        if (processing) {
-            kinds.add(processing === "computed" ? "computed" : "supplied");
-        }
+        if (!processing) continue;
+        kinds.add(processing === "computed" ? "computed" : "supplied");
+        if (processing === "computed") computed.push(name);
+        else if (processing === "mismatch") mismatches.push(name);
+        else supplied.push(name);
     }
     const [only] = kinds;
-    return { kind: kinds.size === 1 ? only : null, mismatches };
+    return {
+        kind: kinds.size === 1 ? only : null,
+        computed,
+        supplied,
+        mismatches,
+    };
 }

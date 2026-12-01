@@ -670,7 +670,7 @@ describe("XyWorkshop", () => {
         expect(view.find(".processing").text()).toBe(
             "Values as supplied in the file, no calculation by ManuSpectrum",
         );
-        expect(view.find(".notes").text()).toBe(
+        expect(view.find(".mismatch").text()).toBe(
             "A1 · S1.csv: values as supplied in the file. The configuration expects a white reference column this file does not hold.",
         );
     });
@@ -691,14 +691,43 @@ describe("XyWorkshop", () => {
         expect(view.find(".processing").text()).toBe(
             "Values as supplied in the file, no calculation by ManuSpectrum",
         );
-        expect(
-            view
-                .findAll(".notes li")
-                .filter((li) => li.text().includes("white reference")),
-        ).toHaveLength(1);
-        expect(view.find(".notes").text()).toContain(
+        expect(view.findAll(".mismatch")).toHaveLength(1);
+        expect(view.find(".mismatch").text()).toContain(
             "A2 · S2.csv: values as supplied",
         );
+    });
+
+    it("names the files of each kind when a window mixes computed and supplied curves", async () => {
+        answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
+        answer(2, jsonResponse({ ...SERIES, processing: "computed" }));
+        answer(3, jsonResponse({ ...SERIES, processing: "mismatch" }));
+        const view = await mountWorkshop([
+            curve(0, 1),
+            curve(1, 2),
+            curve(2, 3),
+        ]);
+        expect(view.findAll(".processing").map((line) => line.text())).toEqual([
+            "A2 · S2.csv — Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
+            "A1 · S1.csv — Values as supplied in the file, no calculation by ManuSpectrum",
+        ]);
+        expect(view.findAll(".mismatch")).toHaveLength(1);
+    });
+
+    it("puts the statement and the warning above the plot, with no notes list", async () => {
+        answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
+        answer(2, jsonResponse({ ...SERIES, processing: "mismatch" }));
+        const view = await mountWorkshop([curve(0, 1), curve(1, 2)]);
+        const plot = view.find(".plot-area").element;
+        for (const line of [
+            view.find(".processing").element,
+            view.find(".mismatch").element,
+        ]) {
+            expect(
+                line.compareDocumentPosition(plot) &
+                    Node.DOCUMENT_POSITION_FOLLOWING,
+            ).toBeTruthy();
+        }
+        expect(view.find("ul.notes").exists()).toBe(false);
     });
 
     it("states nothing for a file whose answer carries no processing", async () => {
