@@ -1018,7 +1018,25 @@ class RunTests(WriterCase):
                     measurement_write_task(str(self.run.id))
         send.assert_called_once_with(intake.WRITE_TASK, self.run.id, countdown=5)
 
-    def test_an_exception_with_nothing_left_to_write_sends_nothing(self):
+    def test_a_soft_time_limit_in_the_last_index_pass_sends_the_chain_again(self):
+        self.make_item(self.target)
+        with mock.patch.object(intake, "send") as send:
+            with mock.patch.object(
+                writer, "index_touched", side_effect=SoftTimeLimitExceeded()
+            ):
+                with self.assertRaises(SoftTimeLimitExceeded):
+                    measurement_write_task(str(self.run.id))
+        send.assert_called_once_with(intake.WRITE_TASK, self.run.id, countdown=5)
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "writing")
+        with mock.patch.object(intake, "send") as send:
+            measurement_write_task(str(self.run.id))
+        send.assert_not_called()
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "written")
+
+    def test_an_exception_after_the_run_left_the_phase_sends_nothing(self):
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="written")
         with mock.patch.object(intake, "send") as send:
             with mock.patch.object(writer, "write_run", side_effect=RuntimeError):
                 with self.assertRaises(RuntimeError):

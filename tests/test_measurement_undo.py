@@ -555,6 +555,26 @@ class RunTests(UndoCase):
                     measurement_undo_task(str(self.run.id))
         send.assert_called_once_with(intake.UNDO_TASK, self.run.id, countdown=5)
 
+    def test_a_soft_time_limit_in_the_last_index_pass_sends_the_chain_again(self):
+        from celery.exceptions import SoftTimeLimitExceeded
+
+        self.make_item(self.target)
+        self.written()
+        with mock.patch.object(intake, "send") as send:
+            with mock.patch.object(
+                undo, "index_touched", side_effect=SoftTimeLimitExceeded()
+            ):
+                with self.assertRaises(SoftTimeLimitExceeded):
+                    measurement_undo_task(str(self.run.id))
+        send.assert_called_once_with(intake.UNDO_TASK, self.run.id, countdown=5)
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "undoing")
+        with mock.patch.object(intake, "send") as send:
+            measurement_undo_task(str(self.run.id))
+        send.assert_not_called()
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "undone")
+
     def test_a_stalled_undoing_run_is_resumed_once(self):
         self.make_item(self.target)
         self.written()

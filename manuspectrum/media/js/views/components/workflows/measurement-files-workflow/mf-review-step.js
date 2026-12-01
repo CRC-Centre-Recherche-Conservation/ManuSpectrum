@@ -808,7 +808,8 @@ const viewModel = function (params) {
         onCreate: () => openCreate([row], ""),
     });
 
-    this.pickIncoming = async (file) => {
+    this.pickIncoming = async (file, event) => {
+        const opener = event && event.currentTarget;
         if (self.closed()) return;
         let row = self.tableRows().find((item) => item.id === file.id);
         if (!row) {
@@ -818,7 +819,7 @@ const viewModel = function (params) {
             row = rows && rows.find((item) => item.id === file.id);
         }
         if (!row || self.view(row).locked) return;
-        openPicker([row], assignTo([row]));
+        openPicker([row], assignTo([row]), opener);
     };
     this.clearSelection = () => self.selected(new Set());
 

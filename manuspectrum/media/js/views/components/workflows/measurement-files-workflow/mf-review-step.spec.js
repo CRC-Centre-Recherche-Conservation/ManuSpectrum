@@ -382,7 +382,10 @@ class FakeAlert {
     }
 }
 
-const tick = () => new Promise((r) => setTimeout(r, 0));
+const tick = () =>
+    vi.isFakeTimers()
+        ? vi.advanceTimersByTimeAsync(0)
+        : new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
     for (let i = 0; i < 40; i += 1) await tick();
 };
@@ -1230,6 +1233,25 @@ describe("review step: displays, preview and the per-analysis view", () => {
         await settle();
         expect(el.querySelector(".mf-modal")).not.toBeNull();
     });
+    it("the picker of an incoming file gives the focus back to the chip that opened it", async () => {
+        const { el } = await mount();
+        [...el.querySelectorAll(".mf-segctl button")]
+            .find((b) => b.textContent.includes("By analysis"))
+            .click();
+        await settle();
+        const chip = el.querySelector("button.mf-fchip");
+        chip.focus();
+        const elsewhere = document.createElement("input");
+        document.body.appendChild(elsewhere);
+        chip.click();
+        elsewhere.focus();
+        await settle();
+        const dialog = el.querySelector("dialog.mf-modal");
+        expect(dialog).not.toBeNull();
+        dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+        await settle();
+        expect(document.activeElement).toBe(chip);
+    });
 });
 
 describe("review step shares the run store", () => {
@@ -1366,18 +1388,23 @@ describe("review step shows the read and what was recognised", () => {
     });
 
     it("a run still collecting right after the footer save is polled until it is read", async () => {
-        runAnswer = { state: "collecting", counts: {}, summary: {} };
-        const { el } = await mount();
-        const note = () => el.querySelectorAll(".mf-note")[2];
-        expect(note().style.display).not.toBe("none");
-        expect(note().textContent.trim()).not.toBe("");
-        expect(el.querySelector(".mf-recognised")).toBeNull();
-        runAnswer = null;
-        await new Promise((r) => setTimeout(r, 2200));
-        await settle();
-        expect(note().style.display).toBe("none");
-        expect(el.querySelector(".mf-recognised")).not.toBeNull();
-    }, 10000);
+        vi.useFakeTimers();
+        try {
+            runAnswer = { state: "collecting", counts: {}, summary: {} };
+            const { el } = await mount();
+            const note = () => el.querySelectorAll(".mf-note")[2];
+            expect(note().style.display).not.toBe("none");
+            expect(note().textContent.trim()).not.toBe("");
+            expect(el.querySelector(".mf-recognised")).toBeNull();
+            runAnswer = null;
+            await vi.advanceTimersByTimeAsync(2200);
+            await settle();
+            expect(note().style.display).toBe("none");
+            expect(el.querySelector(".mf-recognised")).not.toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 
     it("the recognised section opens on a first visit and is folded once a decision exists", async () => {
         const first = await mount();

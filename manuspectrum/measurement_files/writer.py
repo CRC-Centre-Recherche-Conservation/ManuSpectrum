@@ -26,7 +26,10 @@ runs adding the same file to the same Analysis add it once. Each item runs in
 its own savepoint: a failure deletes the ``File`` rows it created (Arches'
 ``post_delete`` removes the bytes), rolls back its tiles and leaves the item
 ``failed`` with a short ``error`` code, and the other items go on. Each
-Analysis that received a tile is indexed once, on commit.
+chunk indexes the Analyses that received a tile in one bulk pass at its end
+(``index_touched``), before the run is ended. A hard kill (``time_limit``, the
+OOM killer) in the middle of a chunk can leave that chunk's committed Analyses
+unindexed until the next index of those resources.
 
 ``item.written`` records what an item added, for the undo:
 ``{"tiles": [{"id", "role"}], "files": [id], "parent_tile": {"id", "created"},

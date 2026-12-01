@@ -587,7 +587,7 @@ def work_remains(run):
     )
 
 
-def _awaits_end_step(run):
+def awaits_end_step(run):
     """Whether the run has nothing left for a worker but has not taken its end step.
 
     An ``undoing`` run holding failed undos waits for a retry, not for a worker.
@@ -614,7 +614,7 @@ def resume_if_stalled(run):
     alive = run.heartbeat_at or run.updated_at
     if alive and alive >= timezone.now() - STALL:
         return False
-    if not work_remains(run) and not _awaits_end_step(run):
+    if not work_remains(run) and not awaits_end_step(run):
         return False
     if not cache.add(f"ms-measurement-resume-{run.id}", 1, RESUME_THROTTLE):
         return False

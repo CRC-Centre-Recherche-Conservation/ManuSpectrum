@@ -27,12 +27,15 @@ const RESET_ON_NEW_STATE = ["uploads", "stored", "status:", "review:"];
  * the last run read less than `RUN_FRESH_MS` ago unless `fresh`, and shares
  * the newest call between concurrent readers; `fresh` always starts its own
  * (a call already in flight may have been sent before the change the caller
- * just made). Every answer carries the sequence number of its request, and
- * one older than the last answer applied is dropped for the newer cached
- * run. A run whose `state` differs from the
- * previous one drops the keys the state changes (uploads, stored files,
- * statuses, the review). `seed(run)` records a run read elsewhere;
- * `forgetRun()` makes the next `run()` ask again.
+ * just made). A read is numbered when its request is sent. An answer older
+ * than the last one applied, or landing while a newer request is in flight,
+ * is not cached (its caller still receives the newest cached run when one is
+ * newer). A run whose `state` differs from the previous one drops the keys
+ * the state changes (uploads, stored files, statuses, the review).
+ * `reserve()` numbers a read made elsewhere before it is sent and
+ * `seed(run, seq)` records its answer under that number (without `seq`, the
+ * run is numbered now). `forgetRun()` empties the cache and cuts every
+ * request sent so far: the next `run()` starts a new one.
  *
  * Holds no Knockout and no step logic: one store per run id, created by the
  * workflow plugin.
@@ -55,6 +58,7 @@ export const createRunStore = ({ api, runId, now = () => Date.now() }) => {
 
     const apply = (run, seq) => {
         if (seq < appliedSeq) return cached || run;
+        if (seq < counter) return run;
         appliedSeq = seq;
         if (run && run.state !== lastState) {
             if (lastState !== undefined) drop(...RESET_ON_NEW_STATE);
@@ -65,7 +69,9 @@ export const createRunStore = ({ api, runId, now = () => Date.now() }) => {
         return run;
     };
 
-    const seed = (run) => apply(run, ++counter);
+    const reserve = () => ++counter;
+
+    const seed = (run, seq = ++counter) => apply(run, seq);
 
     const run = ({ fresh = false } = {}) => {
         if (!fresh && cached && now() - cachedAt < RUN_FRESH_MS) {
@@ -103,9 +109,11 @@ export const createRunStore = ({ api, runId, now = () => Date.now() }) => {
 
     const forgetRun = () => {
         cached = null;
+        inFlight = null;
+        appliedSeq = ++counter;
     };
 
-    return { api, runId, run, memo, put, drop, seed, forgetRun };
+    return { api, runId, run, memo, put, drop, reserve, seed, forgetRun };
 };
 
 /**

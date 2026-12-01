@@ -507,8 +507,9 @@ const viewModel = function (params) {
 
     const reload = async ({ fresh = false } = {}) => {
         const known = await store.memo(KEYS.limits, async () => {
+            const seq = store.reserve();
             const answer = await api.run(runId, { with: ["limits"] });
-            store.seed(answer);
+            store.seed(answer, seq);
             return answer.limits;
         });
         if (known) {

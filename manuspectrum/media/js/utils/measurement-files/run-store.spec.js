@@ -138,6 +138,69 @@ describe("run store", () => {
         expect((await store.run()).state).toBe("preparing");
     });
 
+    it("a seeded answer is numbered by the request it answers, not by its arrival", async () => {
+        const { api, store } = make();
+        const seq = store.reserve();
+        const resolvers = [];
+        api.run.mockImplementation(
+            () => new Promise((resolve) => resolvers.push(resolve)),
+        );
+        const fresh = store.run({ fresh: true });
+        resolvers[0]({ state: "preparing" });
+        await fresh;
+        store.seed({ state: "collecting" }, seq);
+        expect((await store.run()).state).toBe("preparing");
+    });
+
+    it("forgetRun makes the next run start a new request, never joining one sent before", async () => {
+        const { api, store } = make();
+        const resolvers = [];
+        api.run.mockImplementation(
+            () => new Promise((resolve) => resolvers.push(resolve)),
+        );
+        const old = store.run();
+        store.forgetRun();
+        const next = store.run();
+        expect(api.run).toHaveBeenCalledTimes(2);
+        expect(next).not.toBe(old);
+        resolvers[1]({ state: "preparing" });
+        expect((await next).state).toBe("preparing");
+        resolvers[0]({ state: "collecting" });
+        await old;
+        expect((await store.run()).state).toBe("preparing");
+    });
+
+    it("an answer landing after a forget is not cached", async () => {
+        const { api, store } = make();
+        let resolve;
+        api.run.mockImplementation(
+            () => new Promise((done) => (resolve = done)),
+        );
+        const old = store.run();
+        store.forgetRun();
+        resolve({ state: "collecting" });
+        await old;
+        api.run.mockResolvedValue({ state: "preparing" });
+        expect((await store.run()).state).toBe("preparing");
+    });
+
+    it("an older answer landing while a newer request is in flight is not cached", async () => {
+        const { api, store } = make();
+        const resolvers = [];
+        api.run.mockImplementation(
+            () => new Promise((resolve) => resolvers.push(resolve)),
+        );
+        const old = store.run({ fresh: true });
+        const newer = store.run({ fresh: true });
+        resolvers[0]({ state: "collecting" });
+        await old;
+        const reader = store.run();
+        expect(api.run).toHaveBeenCalledTimes(2);
+        expect(reader).toBe(newer);
+        resolvers[1]({ state: "preparing" });
+        expect((await reader).state).toBe("preparing");
+    });
+
     it("a failed run read is not cached", async () => {
         const { api, store } = make();
         api.run.mockRejectedValueOnce(new Error("down"));

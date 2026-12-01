@@ -299,7 +299,10 @@ def _finish(run):
 def undo_run(run, *, chunk=None):
     """Undo one chunk of *run* synchronously; returns whether work remains.
 
-    ``intake.WAIT`` (truthy) when work remains but the chunk moved no item;
+    ``intake.WAIT`` (truthy) when work remains but the chunk moved no item; this
+    happens only when ``undo_analysis`` leaves every root of the chunk ``written``
+    (a ``POST undo`` retry putting failed items back during the chunk can also
+    raise the count, which adds one pause);
     ``False`` when the run is not ``undoing``, once nothing is left to undo, or
     when only failed items are left. An Analysis that fails goes to ``failed``
     with ``error="undo_failed"`` and keeps what it holds; the run is
@@ -322,7 +325,12 @@ _FINISH = object()
 
 
 def _undo_chunk(run, chunk):
-    """Undo the chunk, index its Analyses, then end the phase when nothing is left."""
+    """Undo the chunk, index its Analyses, then end the phase when nothing is left.
+
+    The index pass is one bulk pass at the end of the chunk. A hard kill in the
+    middle of a chunk can leave its committed Analyses unindexed until the next
+    index of those resources.
+    """
     touched = set()
     try:
         more = _undo_items(run, chunk, touched)

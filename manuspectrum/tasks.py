@@ -209,10 +209,11 @@ def _measurement_chunk(run_id, task, step):
     A chunk that moved items and left some re-sends *task* at once: the queue is
     FIFO, so the tasks of other runs interleave. A chunk that moved none while
     items remain (only fresh claims of another worker, or of a lost one, are
-    left: ``intake.WAIT``) re-sends it ``RETRY_COUNTDOWN`` seconds later. A soft time limit and any
-    exception re-send it ``RETRY_COUNTDOWN`` seconds later when the phase still
-    has work (the exception is raised again). A task whose worker is lost is
-    redelivered (``acks_late``, ``reject_on_worker_lost``).
+    left: ``intake.WAIT``) re-sends it ``RETRY_COUNTDOWN`` seconds later. A soft
+    time limit and any exception re-send it ``RETRY_COUNTDOWN`` seconds later
+    when the phase still has work or its end step is still to run (the
+    exception is raised again). A task whose worker is lost is redelivered
+    (``acks_late``, ``reject_on_worker_lost``).
     """
     from django.core.exceptions import ValidationError
 
@@ -227,7 +228,9 @@ def _measurement_chunk(run_id, task, step):
         more = step(run)
     except Exception:
         run.refresh_from_db()
-        if intake.work_remains(run):
+        if intake.work_remains(run) or (
+            run.state in intake.PHASES and intake.awaits_end_step(run)
+        ):
             intake.send(task, run.id, countdown=intake.RETRY_COUNTDOWN)
         raise
     if more == intake.WAIT:
