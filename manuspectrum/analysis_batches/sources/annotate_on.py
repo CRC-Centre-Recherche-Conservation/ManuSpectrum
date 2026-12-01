@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass
 
 from manuspectrum.analysis_batches.sources.base import Claim, Partial, folio_key
+from manuspectrum.constants.analysis_batches import TABLE_MAX_ROWS
 from manuspectrum.measurement_files import matching
 
 SOURCE = "annotations"
@@ -139,6 +140,12 @@ def _record(row, shelfmark, codes, locator):
     code = row.get("Name")
     reading = matching.read_name(code, "", shelfmark, codes)
     folio = folio_key(row.get("Identifier"))
+    folio_raw = row.get("Identifier")
+    if not folio:
+        folio = folio_key(reading.folio)
+        folio_raw = next(
+            (t.piece for t in reading.tokens if t.meaning == "folio"), folio or ""
+        )
     position, note = _position(row)
     claims = []
 
@@ -148,7 +155,7 @@ def _record(row, shelfmark, codes, locator):
     if code:
         claim("code", code, code)
     if folio:
-        claim("folio", folio, row.get("Identifier"))
+        claim("folio", folio, folio_raw)
     family = reading.family
     if kind != "sample" and kind != "component":
         if family:
@@ -189,6 +196,7 @@ def _partial(record, kind):
         folio=record["folio"],
         kind=kind,
         claims=tuple(record["claims"]),
+        anchors=tuple(record["anchors"]),
     )
 
 
@@ -198,7 +206,10 @@ def read_export(data, name, shelfmark, codes):
     Zones of genre component are not partials: they come back as
     ``component_zones``. A sample zone ticks ``sample`` on the nearest measure
     of its page within 2 % of the image width, else is a partial of its own.
-    ``ValueError("not_an_export")`` when the file has no ``Name`` column.
+    ``ValueError("not_an_export")`` when the file has no ``Name`` column,
+    ``ValueError("table_too_long")`` past ``TABLE_MAX_ROWS`` data lines. A
+    partial is anchored by its line (``line:<n>``, the file's own numbering);
+    a sample that ticks a measure adds its line to that measure's anchors.
     """
     rows = list(csv.reader(io.StringIO(_decode(data)), delimiter=";"))
     if not rows or "Name" not in [h.strip() for h in rows[0]]:
@@ -207,11 +218,16 @@ def read_export(data, name, shelfmark, codes):
     for i, header in enumerate(rows[0]):
         columns.setdefault(header.strip(), []).append(i)
     measures, samples, zones, unknown = [], [], [], []
+    kept = 0
     for number, cells in enumerate(rows[1:], start=2):
         if not any(c.strip() for c in cells):
             continue
+        kept += 1
+        if kept > TABLE_MAX_ROWS:
+            raise ValueError("table_too_long")
         row = _Row(columns, cells)
         record = _record(row, shelfmark, codes, f"{name} line {number}")
+        record["anchors"] = [f"line:{number}"]
         if record["unknown"] and record["unknown"] not in unknown:
             unknown.append(record["unknown"])
         if record["kind"] == "component":
@@ -235,6 +251,7 @@ def read_export(data, name, shelfmark, codes):
         )
         if target is not None:
             target["claims"].append(tick)
+            target["anchors"].extend(sample["anchors"])
         else:
             sample["claims"].append(tick)
             lone.append(sample)

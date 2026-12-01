@@ -67,6 +67,7 @@ def partials(cards, shelfmark, codes):
                 folio=folio,
                 claims=tuple(claims),
                 analysis_id=card.id,
+                anchors=(f"analysis:{card.id}",),
             )
         )
     return result

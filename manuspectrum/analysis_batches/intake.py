@@ -8,6 +8,8 @@ inserts it; an image, a table or an annotation export goes in ``prepared``,
 document is never staged: its name is kept in ``run.options["set_aside"]``.
 """
 
+from functools import partial
+
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Count
@@ -21,14 +23,15 @@ SET_ASIDE_MAX = 200
 COUNTED_NATURES = ("measure", "image", "table", "annotations")
 
 
-def admit(name, relative_dir, head, size):
+def admit(name, relative_dir, head, size, *, measure_limit=None):
     """The nature of a deposited file and its byte limit, or a ``Rejection``.
 
     ``ignored`` is ``not_measure`` and a ``document`` is ``document_set_aside``;
     an image is held to ``ANALYSIS_IMAGE_MAX_BYTES`` (``image_too_large``), a
     table or an annotation export to ``TABLE_MAX_BYTES`` (``table_too_large``);
-    a measurement keeps the measurement rule (``type_not_allowed``,
-    ``max_file_bytes()``).
+    a measurement keeps the measurement rule (``type_not_allowed``, limit
+    *measure_limit*, else ``max_file_bytes()``; a caller that admits several
+    files reads that limit once and passes it).
     """
     nature = nature_of(name, relative_dir, head)
     if nature == "ignored":
@@ -38,7 +41,9 @@ def admit(name, relative_dir, head, size):
     if nature == "measure":
         if not intake.type_allowed(name):
             return intake.Rejection(name, "type_not_allowed")
-        return nature, intake.max_file_bytes()
+        return nature, (
+            intake.max_file_bytes() if measure_limit is None else measure_limit
+        )
     if nature == "image":
         limit, refusal = settings.ANALYSIS_IMAGE_MAX_BYTES, "image_too_large"
     else:
@@ -92,7 +97,12 @@ def accept(run, name, relative_dir, stream, *, declared_size=None):
     if declared_size is None:
         declared_size = _size_of(stream)
     staged = intake.stage_upload(
-        run, name, relative_dir, stream, declared_size=declared_size, admit=admit
+        run,
+        name,
+        relative_dir,
+        stream,
+        declared_size=declared_size,
+        admit=partial(admit, measure_limit=intake.max_file_bytes()),
     )
     if isinstance(staged, intake.Rejection):
         _set_aside(run, [staged])
@@ -106,7 +116,10 @@ def expand(run, stream):
     Raises ``intake.ZipRefused`` as ``intake.expand_zip`` does.
     """
     _check_kind(run)
-    results = intake.expand_zip(run, stream, admit=admit)
+    limit = intake.max_file_bytes()
+    results = intake.expand_zip(
+        run, stream, limit=limit, admit=partial(admit, measure_limit=limit)
+    )
     rejected = [r for r in results if isinstance(r, intake.Rejection)]
     _set_aside(run, rejected)
     return [r for r in results if isinstance(r, MeasurementItem)], rejected

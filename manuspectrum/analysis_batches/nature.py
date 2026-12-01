@@ -5,6 +5,7 @@ from manuspectrum.constants.analysis_batches import (
     IMAGE_SUFFIXES,
 )
 from manuspectrum.measurement_files import intake
+from manuspectrum.measurement_files.converters import registry
 
 ANNOTATE_ON_MARKERS = ("All_points_x_y", "Coordinates")
 TEXT_SUFFIXES = (".csv", ".txt", ".tsv")
@@ -18,7 +19,9 @@ def nature_of(name: str, relative_dir: str, head: bytes) -> str:
     Rules, first match wins: a file that is no measurement by name or folder is
     ``ignored``; a document or image suffix, then ``.xlsx``, decide by suffix
     (case-insensitive); a text file whose first line holds every Annotate-On
-    marker is ``annotations``; a text file whose first line has at least three
+    marker is ``annotations``; a text file whose head a measurement reader
+    recognises (``converters.registry.detect``, so numeric columns after a
+    textual header block) is a ``measure``; a text file whose first line has at least three
     cells, none a number, and whose second line has a cell that is neither empty
     nor a number is a ``table``. Anything else is a ``measure``: the converters
     and the measurement pipeline decide down to unsupported or unreadable.
@@ -36,6 +39,8 @@ def nature_of(name: str, relative_dir: str, head: bytes) -> str:
         lines = head.decode("utf-8-sig", errors="replace").splitlines()
         if lines and all(marker in lines[0] for marker in ANNOTATE_ON_MARKERS):
             return "annotations"
+        if registry.detect(head):
+            return "measure"
         if _is_lab_table(lines):
             return "table"
     return "measure"

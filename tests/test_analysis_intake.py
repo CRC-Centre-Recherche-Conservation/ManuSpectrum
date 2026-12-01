@@ -74,6 +74,21 @@ class AnalysisIntakeTests(IntakeCase):
             {"measure": 2, "image": 14, "table": 1, "annotations": 0, "set_aside": 1},
         )
 
+    def test_the_measurement_limit_is_read_once_per_call(self):
+        run = self.analyses_run()
+        members = [(f"S1_f1v_X{n:02d}.mca", b"m%d" % n) for n in range(20)]
+        with mock.patch.object(
+            intake, "max_file_bytes", wraps=intake.max_file_bytes
+        ) as limit:
+            items, _ = analysis_intake.expand(run, io.BytesIO(zip_bytes(members)))
+        self.assertEqual(len(items), 20)
+        self.assertEqual(limit.call_count, 1)
+        with mock.patch.object(
+            intake, "max_file_bytes", wraps=intake.max_file_bytes
+        ) as limit:
+            self.deposit(run, "S1_f1v_X30.mca", b"one")
+        self.assertEqual(limit.call_count, 1)
+
     def test_set_aside_names_are_capped(self):
         run = self.analyses_run()
         for number in range(analysis_intake.SET_ASIDE_MAX + 3):

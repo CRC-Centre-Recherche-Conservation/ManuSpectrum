@@ -94,6 +94,11 @@ class RunTests(ApiCase):
         self.assertEqual(again.status_code, 200)
         self.assertEqual(MeasurementRun.objects.filter(kind="analyses").count(), 1)
 
+    def test_creating_a_run_answers_private_no_store(self):
+        response, _ = self.create()
+        self.assertIn("private", response.headers["Cache-Control"])
+        self.assertIn("no-store", response.headers["Cache-Control"])
+
     def test_an_unreadable_document_is_not_available(self):
         response, _ = self.create(document_id=str(uuid.uuid4()))
         self.assertEqual(response.status_code, 404)
@@ -170,6 +175,41 @@ class OptionsTests(ApiCase):
         self.assertEqual(self.patch(run, {"operators": ["x"]}).status_code, 400)
         self.assertEqual(self.patch(run, {"place": 3}).status_code, 400)
 
+    def test_a_day_is_stored_as_its_iso_form_and_only_that_form_is_read(self):
+        run = self.make_batch()
+        self.assertEqual(self.patch(run, {"date_start": "2026-W07-4"}).status_code, 400)
+        self.assertEqual(self.patch(run, {"date_start": "20260210"}).status_code, 400)
+        self.assertEqual(
+            self.patch(run, {"date_start": "２０２６-02-10"}).status_code, 400
+        )
+        self.assertEqual(self.patch(run, {"date_start": "2026-02-10"}).status_code, 200)
+        run.refresh_from_db()
+        self.assertEqual(run.options["date_start"], "2026-02-10")
+
+    def test_a_body_nested_beyond_the_parser_is_a_bad_request(self):
+        run = self.make_batch()
+        response = self.client.patch(
+            self.name("options", run),
+            "[" * 100000,
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "bad_request")
+
+    def test_busy_is_worded(self):
+        run = self.make_batch(state="preparing")
+        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
+        response = self.patch(run, {"embargo": True})
+        self.assertEqual(
+            response.json()["message"],
+            "La campagne est en cours de traitement : réessayez dans un instant.",
+        )
+        MeasurementRun.objects.filter(pk=run.pk).update(language="en")
+        self.assertEqual(
+            self.patch(run, {"embargo": True}).json()["message"],
+            "The campaign is being processed: try again in a moment.",
+        )
+
     def test_an_end_before_the_start_is_refused(self):
         run = self.make_batch(date_start="2026-02-10")
         response = self.patch(run, {"date_end": "2026-02-01"})
@@ -224,12 +264,24 @@ class FilesTests(ApiCase):
             {(a["name"], a["nature"]) for a in body["accepted"]},
             {("S1_f12v_X03.mca", "measure"), ("S1_f12v_map2-Fe.png", "image")},
         )
+        (refusal,) = body["rejected"]
         self.assertEqual(
-            body["rejected"], [{"name": "rapport.pdf", "reason": "document_set_aside"}]
+            (refusal["name"], refusal["reason"]), ("rapport.pdf", "document_set_aside")
         )
+        self.assertTrue(refusal["label"])
         self.assertEqual(body["counts"]["measure"], 1)
         self.assertEqual(body["counts"]["set_aside"], 1)
         self.assertTrue(all("id" in a for a in body["accepted"]))
+
+    def test_a_set_aside_document_is_worded(self):
+        run = self.make_batch()
+        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
+        body = self.post_files(run, SimpleUploadedFile("rapport.pdf", b"%PDF")).json()
+        self.assertEqual(
+            body["rejected"][0]["label"],
+            "Ce document a été écarté : le workflow lit des fichiers de mesure, "
+            "des tableaux et des images, pas des rapports.",
+        )
 
     def test_a_zip_is_expanded(self):
         run = self.make_batch()
@@ -306,6 +358,24 @@ class RowsTests(ApiCase):
         self.assertEqual(set(first["files"][0]), {"id", "name", "nature", "outcome"})
         for cell in first["cells"].values():
             self.assertEqual(set(cell), {"value", "degree", "source", "conflict"})
+
+    def test_a_row_carries_its_key(self):
+        run = self.reviewed()
+        row = AnalysisRow.objects.filter(run=run).first()
+        body = self.client.get(self.name("rows", run)).json()
+        self.assertIn(row.key, [r["key"] for r in body["rows"]])
+
+    def test_row_writes_are_private_no_store(self):
+        run = self.reviewed()
+        created = self.send("post", self.name("rows", run), {"kind": "point"})
+        row = AnalysisRow.objects.get(pk=created.json()["row"]["id"])
+        patched = self.send(
+            "patch", self.row_url(run, row), {"field": "note", "value": "x"}
+        )
+        deleted = self.client.delete(self.row_url(run, row))
+        for response in (created, patched, deleted):
+            self.assertIn("private", response.headers["Cache-Control"])
+            self.assertIn("no-store", response.headers["Cache-Control"])
 
     def test_one_row_comes_with_every_claim_on_request(self):
         run = self.reviewed()
@@ -474,16 +544,37 @@ class DecisionTests(ApiCase):
         run.refresh_from_db()
         self.assertEqual(run.options["excluded_words"], ["bleu"])
 
-    def test_a_kept_source_goes_first_for_that_field(self):
+    def test_a_kept_source_is_remembered_for_that_field(self):
         run = self.tabled()
         response = self.decide(run, "conflict", "date", "keep", "table")
         self.assertEqual(response.status_code, 200)
         order = settings_store.load(self.editor, "priority")["date"]
-        self.assertEqual(order[0], "table")
+        self.assertEqual(order[2], "table")
         self.assertEqual(sorted(order), sorted(set(order)))
         self.assertIn("campaign", order)
         self.assertEqual(
             self.decide(run, "conflict", "date", "keep", "nowhere").status_code, 400
+        )
+
+    def test_a_kept_source_goes_after_existing_and_typed(self):
+        run = self.tabled()
+        self.decide(run, "conflict", "date", "keep", "table")
+        self.assertEqual(
+            settings_store.load(self.editor, "priority")["date"],
+            ["existing", "typed", "table", "header", "name", "campaign"],
+        )
+        self.decide(run, "conflict", "code", "keep", "name")
+        order = settings_store.load(self.editor, "priority")["code"]
+        self.assertEqual(order[:3], ["existing", "typed", "name"])
+        self.assertEqual(sorted(order), sorted(set(order)))
+
+    def test_a_decision_key_over_200_characters_is_refused(self):
+        run = self.tabled()
+        response = self.decide(run, "unknown_word", "x" * 201, "exclude")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "bad_request")
+        self.assertEqual(
+            self.decide(run, "unknown_word", "x" * 200, "exclude").status_code, 200
         )
 
     def test_a_pair_decision_is_kept_in_the_options(self):
@@ -579,6 +670,7 @@ class GuardTests(ApiCase):
             swapped = url.replace(str(run.id), str(files.id))
             response = self.send(method, swapped, {})
             self.assertEqual((swapped, response.status_code), (swapped, 404))
+            self.assertEqual(response.content, b"")
         self.assertTrue(row)
 
     def test_a_reader_without_the_editor_group_is_refused(self):
@@ -602,6 +694,8 @@ class GuardTests(ApiCase):
             ("patch", self.name("options", run)),
             ("post", self.name("decisions", run)),
             ("post", self.name("files", run)),
+            ("post", self.name("prepare", run)),
+            ("post", self.name("rows", run)),
         ]
         for method, url in urls:
             response = self.send(method, url, {})

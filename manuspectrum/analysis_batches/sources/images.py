@@ -17,22 +17,46 @@ def _key(name):
     return _LAST_SEGMENT.sub("", stem) or stem
 
 
+def _segment(name):
+    """The last ``-`` or ``_`` segment of the file stem."""
+    stem = splitext(name)[0]
+    found = _LAST_SEGMENT.search(stem)
+    return found.group(0)[1:] if found else stem
+
+
+def _distinguishes(segment, shelfmark, codes):
+    """Whether *segment* tells acquisitions of one scan apart (a band, an element).
+
+    A purely numeric segment, or one read as a measurement code (a family or
+    a number), numbers separate measurements instead.
+    """
+    if not segment or segment.isdigit():
+        return False
+    reading = matching.read_name(segment, "", shelfmark, codes)
+    return reading.family is None and reading.number is None
+
+
 def partials(items, shelfmark, codes):
     """``(partials, ungrouped_ids)`` of the items of nature ``image``.
 
     Images sharing a folder and an acquisition key, three or more, are one
     ``imaging`` partial whose ``code`` is the key and whose ``item_ids`` are in
     file-name order; the others are returned as ids, in file-name order. The
-    technique is claimed only when the key holds a known code.
+    technique is claimed only when the key holds a known code. A group forms
+    only when the last segment of the file names is neither numeric nor read as
+    a measurement code (``IMG_0001.jpg``, ``S1_f1v_X01.jpg`` stay apart).
     """
     ordered = sorted(
         (i for i in items if i.nature == "image"),
         key=lambda i: (i.relative_dir, i.source_name, str(i.id)),
     )
     groups = defaultdict(list)
-    for item in ordered:
-        groups[(item.relative_dir, _key(item.source_name))].append(item)
     grouped, ungrouped = [], []
+    for item in ordered:
+        if _distinguishes(_segment(item.source_name), shelfmark, codes):
+            groups[(item.relative_dir, _key(item.source_name))].append(item)
+        else:
+            ungrouped.append(item)
     for (folder, key), members in groups.items():
         if len(members) < MIN_MAPS:
             ungrouped.extend(members)
@@ -58,6 +82,7 @@ def partials(items, shelfmark, codes):
                 kind="imaging",
                 claims=tuple(claims),
                 item_ids=tuple(str(m.id) for m in members),
+                anchors=tuple(f"item:{m.id}" for m in members),
             )
         )
     ungrouped.sort(key=lambda i: (i.relative_dir, i.source_name, str(i.id)))

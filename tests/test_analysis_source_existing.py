@@ -111,6 +111,10 @@ class PartialsTests(ExplorerCase):
         technique = next(c for c in partial.claims if c.field == "technique")
         self.assertEqual(technique.raw, "X-ray fluorescence")
 
+    def test_a_card_is_anchored_by_its_analysis(self):
+        (partial,) = existing.partials([card()], "", CODES)
+        self.assertEqual(partial.anchors, ("analysis:a1",))
+
     def test_several_numbers_leave_the_number_empty(self):
         (partial,) = existing.partials(
             [card(folio_sources=("X3 f. 12v", "X4"))], "", CODES

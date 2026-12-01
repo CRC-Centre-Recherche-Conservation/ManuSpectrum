@@ -9,30 +9,35 @@ Nothing here writes an Arches resource.
 """
 
 import datetime
+import re
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import HttpResponse, HttpResponseNotFound
+from django.utils import translation
+from django.utils.translation import gettext
 
 from manuspectrum.analysis_batches import intake as batch_intake
 from manuspectrum.analysis_batches import rows, settings_store
 from manuspectrum.analysis_batches.sources.table import IGNORED
 from manuspectrum.constants.analysis_batches import (
     DEFAULT_PRIORITY,
+    ERROR_LABELS,
     FIELD_PRIORITY,
     FIELDS,
+    REFUSAL_LABELS,
     RUN_KIND,
     SETTING_KINDS,
     SOURCES,
 )
 from manuspectrum.measurement_files import catalogue, decisions, intake
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
+from manuspectrum.views import measurement_files as measurement_views
 from manuspectrum.views.measurement_files import (
     RunBase,
-    _body,
-    _error,
     _json,
+    _refusal_label,
     _uuid,
 )
 
@@ -47,11 +52,47 @@ OPTION_KEYS = (
 )
 SHOWN_OPTIONS = OPTION_KEYS + ("naming_rule_confirmed", "excluded_words", "pairs")
 REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
+DECISION_KEY_MAX = 200
+_ISO_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def _label(reason):
+    """The sentence of *reason* in the active language: the analyses tables, then the measurement ones."""
+    for table in (ERROR_LABELS, REFUSAL_LABELS):
+        if reason in table:
+            return gettext(table[reason])
+    return _refusal_label(reason)
+
+
+def _error(reason, status, language=None):
+    """``{"error": code, "message": text}``; the text is in *language* (a run's), else the request's."""
+    if language is None:
+        message = _label(reason)
+    else:
+        with translation.override(language):
+            message = _label(reason)
+    return _json({"error": reason, "message": message}, status)
+
+
+def _rejections(rejected, language):
+    with translation.override(language):
+        return [
+            {"name": r.name, "reason": r.reason, "label": _label(r.reason)}
+            for r in rejected
+        ]
+
+
+def _body(request):
+    """The JSON object of the request, or ``None`` (unreadable, too deeply nested, not an object)."""
+    try:
+        return measurement_views._body(request)
+    except RecursionError:
+        return None
 
 
 def _day(value):
     """The ISO day *value* is, or ``None`` when it is no ``YYYY-MM-DD`` string."""
-    if not isinstance(value, str) or len(value) != 10:
+    if not isinstance(value, str) or not _ISO_DAY.fullmatch(value):
         return None
     try:
         return datetime.date.fromisoformat(value).isoformat()
@@ -69,9 +110,10 @@ def clean_options(data):
     cleaned = {}
     for key, value in data.items():
         if key in ("date_start", "date_end"):
-            if value is not None and _day(value) is None:
+            day = None if value is None else _day(value)
+            if value is not None and day is None:
                 return None
-            cleaned[key] = value
+            cleaned[key] = day
         elif key == "operators":
             ids = (
                 [_uuid(v) if isinstance(v, str) else None for v in value]
@@ -127,6 +169,7 @@ def _row(row, items, claims=False):
     return {
         "id": str(row.id),
         "position": row.position,
+        "key": row.key,
         "kind": row.kind,
         "origin": row.origin,
         "state": row.state,
@@ -349,7 +392,7 @@ class BatchFilesView(BatchBase):
                     {"id": str(i.id), "name": i.source_name, "nature": i.nature}
                     for i in accepted
                 ],
-                "rejected": [{"name": r.name, "reason": r.reason} for r in rejected],
+                "rejected": _rejections(rejected, run.language),
                 "counts": batch_intake.counts(run),
             }
         )
@@ -467,8 +510,12 @@ class BatchToDecideView(BatchBase):
 
 
 def _priority_after(field, source):
-    order = FIELD_PRIORITY.get(field, DEFAULT_PRIORITY)
-    return [source, *(s for s in order if s != source)]
+    """The remembered order for *field* with *source* right after ``existing`` and ``typed``."""
+    order = list(FIELD_PRIORITY.get(field, DEFAULT_PRIORITY))
+    fixed = [s for s in ("existing", "typed") if s in order]
+    if source in fixed:
+        return order
+    return [*fixed, source, *(s for s in order if s not in fixed and s != source)]
 
 
 def _add_word(options, word):
@@ -505,7 +552,8 @@ class BatchDecisionsView(BatchBase):
 
     ``naming_rule``/``confirm``; ``unknown_column``/``map`` (a field) or
     ``ignore``; ``unknown_word``/``map`` (a family) or ``exclude``;
-    ``conflict``/``keep`` (a source, put first for that field);
+    ``conflict``/``keep`` (a source, put right after ``existing`` and ``typed``
+    for that field);
     ``ambiguous_pair``/``join`` or ``separate`` (recorded in
     ``options["pairs"]``, not applied to the merge). ``map``, ``ignore`` and
     ``keep`` are remembered in the person's settings. A run in ``review``
@@ -523,8 +571,10 @@ class BatchDecisionsView(BatchBase):
             (data or {}).get("action"),
         )
         value = (data or {}).get("value")
-        if not all(isinstance(v, str) and v for v in (kind, key, action)) or (
-            value is not None and not isinstance(value, str)
+        if (
+            not all(isinstance(v, str) and v for v in (kind, key, action))
+            or len(key) > DECISION_KEY_MAX
+            or (value is not None and not isinstance(value, str))
         ):
             return _error("bad_request", 400, run.language)
         run.refresh_from_db(fields=["state"])

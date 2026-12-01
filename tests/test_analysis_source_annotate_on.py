@@ -4,6 +4,7 @@ import io
 from django.test import SimpleTestCase
 
 from manuspectrum.analysis_batches.sources import annotate_on
+from manuspectrum.constants.analysis_batches import TABLE_MAX_ROWS
 from manuspectrum.constants.measurement_files import COMMON_CODES
 
 HEADERS = (
@@ -190,6 +191,30 @@ class ReadExportTests(SimpleTestCase):
         self.assertTrue(claims(lone, "sample")[0].value)
         self.assertEqual(claims(lone, "technique"), [])
         self.assertNotIn("P_1", by_code)
+
+    def test_a_zone_is_anchored_by_its_line_and_a_sample_adds_its_own(self):
+        export = read(
+            [
+                line(Name="XRF_01", X="100", Y="100"),
+                line(Name="XRF_02", X="400", Y="400"),
+                line(Name="P_1", Character="P", X="405", Y="396"),
+                line(Name="P_2", Character="P", X="700", Y="900"),
+            ]
+        )
+        by_code = {p.code: p for p in export.partials}
+        self.assertEqual(by_code["XRF_01"].anchors, ("line:2",))
+        self.assertEqual(by_code["XRF_02"].anchors, ("line:3", "line:4"))
+        self.assertEqual(by_code["P_2"].anchors, ("line:5",))
+
+    def test_the_page_falls_back_to_the_folio_read_in_the_name(self):
+        (partial,) = read([line(Name="XRF_03_f12v", Identifier="")]).partials
+        self.assertEqual(partial.folio, "12v")
+        self.assertEqual(claims(partial, "folio")[0].value, "12v")
+
+    def test_more_than_the_row_limit_is_refused(self):
+        lines = [line(Name=f"XRF_{n}") for n in range(TABLE_MAX_ROWS + 1)]
+        with self.assertRaisesMessage(ValueError, "table_too_long"):
+            read(lines)
 
     def test_unreadable_dimensions_give_no_position(self):
         (partial,) = read([line(Dimensions="n/a")]).partials

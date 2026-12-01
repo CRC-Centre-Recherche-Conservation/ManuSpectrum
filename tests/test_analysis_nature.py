@@ -33,6 +33,16 @@ class NatureOfTests(SimpleTestCase):
         head = b"nm\tsample\treference\n350\t0.12\t0.98\n"
         self.assertEqual(nature_of("S1_f1v_F07.txt", "", head), "measure")
 
+    def test_a_text_spectrum_with_a_textual_header_block_is_a_measure(self):
+        head = b"".join(
+            [
+                b"sample;S1;f12v\n",
+                b"operator;ana;lab\n",
+                *[b"%d;%d;%d\n" % (350 + n, n, n + 1) for n in range(8)],
+            ]
+        )
+        self.assertEqual(nature_of("S1_f12v_F07.csv", "", head), "measure")
+
     def test_a_macos_resource_fork_is_ignored(self):
         self.assertEqual(nature_of("._S1.mca", "", b""), "ignored")
 

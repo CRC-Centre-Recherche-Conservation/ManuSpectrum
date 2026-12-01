@@ -1,4 +1,7 @@
 import datetime
+import re
+import time
+import zipfile
 from io import BytesIO
 
 from django.contrib.auth.models import User
@@ -8,7 +11,11 @@ from openpyxl import Workbook
 from manuspectrum.analysis_batches import settings_store
 from manuspectrum.analysis_batches.sources import table
 from manuspectrum.analysis_batches.sources.base import Claim
-from manuspectrum.constants.analysis_batches import TABLE_MAX_ROWS
+from manuspectrum.constants.analysis_batches import (
+    TABLE_MAX_COLUMNS,
+    TABLE_MAX_ROWS,
+    TABLE_SCAN_ROWS,
+)
 
 CODES = {"X": "xrf"}
 SHELFMARK = "AB12"
@@ -85,6 +92,122 @@ class ReadTableTests(SimpleTestCase):
                 SHELFMARK,
                 CODES,
             )
+
+
+def million_row_sheet():
+    book = Workbook()
+    book.active.append(["Code", "Zone"])
+    book.active.append(["X03", "rouge"])
+    out = BytesIO()
+    book.save(out)
+    source = zipfile.ZipFile(BytesIO(out.getvalue()))
+    rewritten = BytesIO()
+    with zipfile.ZipFile(rewritten, "w") as target:
+        for info in source.infolist():
+            data = source.read(info.filename)
+            if info.filename == "xl/worksheets/sheet1.xml":
+                text = data.decode()
+                text = re.sub(
+                    r'<dimension ref="[^"]*"/>',
+                    '<dimension ref="A1:XFD1048576"/>',
+                    text,
+                )
+                text = text.replace(
+                    "</sheetData>",
+                    '<row r="1048576"><c r="A1048576" t="inlineStr"><is><t>far</t></is>'
+                    "</c></row></sheetData>",
+                )
+                data = text.encode()
+            target.writestr(info, data)
+    return rewritten.getvalue()
+
+
+class LimitsTests(SimpleTestCase):
+    def test_a_sheet_declaring_a_million_rows_is_refused_fast(self):
+        data = million_row_sheet()
+        started = time.monotonic()
+        with self.assertRaisesMessage(ValueError, "table_too_long"):
+            table.read_table(data, "huge.xlsx")
+        self.assertLess(time.monotonic() - started, 1.0)
+
+    def test_a_header_wider_than_the_limit_is_refused(self):
+        wide = tuple(f"c{i}" for i in range(TABLE_MAX_COLUMNS + 1))
+        with self.assertRaisesMessage(ValueError, "table_too_wide"):
+            table.read_table(xlsx([], headers=wide), "w.xlsx")
+        with self.assertRaisesMessage(ValueError, "table_too_wide"):
+            table.read_table(csv_bytes([], headers=wide), "w.csv")
+
+    def test_a_text_table_with_too_many_lines_is_refused(self):
+        lines = "\n".join(["Code;Zone"] + [""] * (TABLE_SCAN_ROWS + 5) + ["X03;a"])
+        with self.assertRaisesMessage(ValueError, "table_too_long"):
+            table.read_table(lines.encode(), "long.csv")
+
+    def test_more_data_rows_than_the_limit_are_refused_in_a_sheet(self):
+        big = [("X03", "1", "", "")] * (TABLE_MAX_ROWS + 1)
+        with self.assertRaisesMessage(ValueError, "table_too_long"):
+            table.read_table(xlsx(big), "b.xlsx")
+
+
+class HeaderLineTests(SimpleTestCase):
+    def sheet(self, cells):
+        book = Workbook()
+        sheet = book.active
+        for (row, col), value in cells.items():
+            sheet.cell(row=row, column=col, value=value)
+        out = BytesIO()
+        book.save(out)
+        return out.getvalue()
+
+    def test_a_title_row_above_the_header_is_skipped(self):
+        data = self.sheet(
+            {
+                (1, 1): "Campagne mars 2026",
+                (3, 1): "Code",
+                (3, 2): "Zone",
+                (4, 1): "X03",
+                (4, 2): "rouge",
+            }
+        )
+        t = table.read_table(data, "points.xlsx")
+        self.assertEqual(t.headers[:2], ("Code", "Zone"))
+        self.assertEqual(t.header_line, 3)
+        self.assertEqual(t.rows[0][:2], ("X03", "rouge"))
+
+    def test_a_remembered_header_finds_the_header_line(self):
+        data = self.sheet(
+            {
+                (1, 1): "Intro",
+                (2, 1): "Opérateur",
+                (2, 2): "Valeur",
+                (3, 1): "Ana",
+                (3, 2): "1",
+            }
+        )
+        t = table.read_table(
+            data, "p.xlsx", known={"operateur": "note", "valeur": "point"}
+        )
+        self.assertEqual(t.header_line, 2)
+
+    def test_without_two_known_headers_the_first_line_is_the_header(self):
+        t = table.read_table(csv_bytes(ROWS, headers=("a", "b", "c", "d")), "p.csv")
+        self.assertEqual((t.header_line, t.headers[0]), (1, "a"))
+
+    def test_blank_lines_do_not_shift_locators(self):
+        data = self.sheet(
+            {(1, 1): "Code", (1, 2): "Zone", (4, 1): "X03", (4, 2): "rouge"}
+        )
+        t = table.read_table(data, "points.xlsx")
+        self.assertEqual(t.lines, (4,))
+        mapping = table.map_columns(t.headers, {})
+        (partial,) = table.partials(t, mapping, SHELFMARK, CODES)[0]
+        locators = {c.locator for c in partial.claims}
+        self.assertEqual(locators, {"points.xlsx!A4", "points.xlsx!B4"})
+        self.assertEqual(partial.anchors, ("line:4",))
+
+    def test_text_tables_keep_their_line_numbers_too(self):
+        data = b"Titre\n\nCode;Zone\nX03;rouge\n"
+        t = table.read_table(data, "p.csv")
+        self.assertEqual((t.header_line, t.lines), (3, (4,)))
 
 
 class MapColumnsTests(TestCase):

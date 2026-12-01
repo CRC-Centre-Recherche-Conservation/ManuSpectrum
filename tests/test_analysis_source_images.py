@@ -66,6 +66,23 @@ class ImagesSourceTests(TestCase):
             [c.value for c in partial.claims if c.field == "code"], ["S1_f1v_map2"]
         )
 
+    def test_a_group_anchors_every_image_in_order(self):
+        items = [self.image(f"S1_f1v_map2-{e}.png") for e in ("As", "Ca", "Cu")]
+        (partial,) = images.partials(items, "", CODES)[0]
+        self.assertEqual(partial.anchors, tuple(f"item:{i}" for i in partial.item_ids))
+
+    def test_numbered_camera_files_are_not_grouped(self):
+        items = [self.image(f"IMG_{n:04d}.jpg") for n in range(1, 5)]
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(partials, [])
+        self.assertEqual(len(left), 4)
+
+    def test_numbered_measurement_images_are_not_grouped(self):
+        items = [self.image(f"S1_f1v_X0{n}.jpg") for n in range(1, 4)]
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(partials, [])
+        self.assertEqual(len(left), 3)
+
     def test_two_photos_are_left_ungrouped(self):
         items = [self.image("S1_f1v_photo-a.jpg"), self.image("S1_f1v_photo-b.jpg")]
         partials, left = images.partials(items, "", CODES)

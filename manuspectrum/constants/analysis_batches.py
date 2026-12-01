@@ -47,6 +47,8 @@ IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff")
 DOCUMENT_SUFFIXES = (".pdf", ".ppt", ".pptx", ".doc", ".docx", ".odt", ".odp")
 TABLE_MAX_BYTES = 20 * 1024 * 1024
 TABLE_MAX_ROWS = 5000
+TABLE_MAX_COLUMNS = 200
+TABLE_SCAN_ROWS = 20000
 
 TO_DECIDE_LABELS = {
     "naming_rule": gettext_noop("How your files are named"),

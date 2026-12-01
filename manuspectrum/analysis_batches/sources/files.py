@@ -160,6 +160,7 @@ def partials(items, shelfmark, codes):
             claims=tuple(g["claims"]),
             item_ids=tuple(g["ids"]),
             analysis_id=g["analysis"],
+            anchors=tuple(f"item:{i}" for i in g["ids"]),
         )
         for g in groups.values()
     ]

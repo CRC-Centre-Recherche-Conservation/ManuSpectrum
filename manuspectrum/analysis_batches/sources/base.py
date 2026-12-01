@@ -24,7 +24,9 @@ class Partial:
     """What one source knows of one measurement, before sources are merged.
 
     ``family``, ``number`` and ``folio`` are as ``measurement_files.matching``
-    normalises them; ``code`` is as the lab writes it.
+    normalises them; ``code`` is as the lab writes it. ``anchors`` name what the
+    partial was read from (``item:<id>``, ``analysis:<id>``, ``line:<n>``):
+    they depend only on the source, so they are the same at every rebuild.
     """
 
     code: str | None
@@ -35,6 +37,7 @@ class Partial:
     claims: tuple[Claim, ...] = ()
     item_ids: tuple[str, ...] = ()
     analysis_id: str | None = None
+    anchors: tuple[str, ...] = ()
 
 
 def row_key(family, number, folio):

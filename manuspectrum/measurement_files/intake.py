@@ -6,7 +6,9 @@ existing tile. Uploaded bytes go to the run's staging directory
 over ``max_file_bytes()`` is refused without being stored. A ZIP is checked
 from its central directory (entries, total size, ratio) before anything is
 extracted, then again while each member streams; it is never kept, and the
-folders of its members become ``relative_dir``.
+folders of its members become ``relative_dir``. A run of kind ``analyses``
+(``analysis_batches.intake``) uses the same functions and also takes files in
+``review``.
 """
 
 import hashlib

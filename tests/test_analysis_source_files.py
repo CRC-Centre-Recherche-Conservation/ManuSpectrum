@@ -69,6 +69,13 @@ class FilesSourceTests(TestCase):
         self.assertEqual(partial.code, "X03")
         self.assertEqual(set(partial.item_ids), {str(a.id), str(b.id)})
 
+    def test_a_partial_anchors_every_file_in_item_order(self):
+        a = self.item("S1_f12v_X03.mca")
+        b = self.item("S1_f12v_X03b.mca")
+        (partial,) = self.partials(a, b)
+        self.assertEqual(partial.anchors, tuple(f"item:{i}" for i in partial.item_ids))
+        self.assertEqual(set(partial.anchors), {f"item:{a.id}", f"item:{b.id}"})
+
     def date_claim(self, text):
         facts = [{"key": "acquired_at", "value": text, "unit": None}]
         (partial,) = self.partials(self.item("S1_f12v_X03.mca", facts=facts))

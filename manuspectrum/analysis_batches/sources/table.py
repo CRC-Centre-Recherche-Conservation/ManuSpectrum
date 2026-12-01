@@ -8,7 +8,12 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from manuspectrum.analysis_batches.sources.base import Claim, Partial, folio_key
-from manuspectrum.constants.analysis_batches import FIELDS, TABLE_MAX_ROWS
+from manuspectrum.constants.analysis_batches import (
+    FIELDS,
+    TABLE_MAX_COLUMNS,
+    TABLE_MAX_ROWS,
+    TABLE_SCAN_ROWS,
+)
 from manuspectrum.measurement_files import matching
 from manuspectrum.measurement_files.catalogue import fold
 
@@ -32,15 +37,25 @@ IGNORED = "ignore"
 SAMPLE_TRUE = ("oui", "yes", "x", "1", "true")
 SAMPLE_FALSE = ("", "non", "no", "0")
 DELIMITERS = (";", "\t", ",")
+HEADER_SEARCH_LINES = 50
+DELIMITER_PROBE_LINES = 20
 _FULL_DATE = re.compile(r"(\d{1,4})[/.\-](\d{1,2})[/.\-](\d{1,4})$")
 _MONTH = re.compile(r"(\d{1,2})[/.\-](\d{4})$")
 
 
 @dataclass(frozen=True)
 class Table:
+    """Header, data rows and where they sit in the sheet.
+
+    ``lines[i]`` is the 1-based sheet line of ``rows[i]`` (empty lines count);
+    ``header_line`` is the sheet line of ``headers``.
+    """
+
     headers: tuple[str, ...]
     rows: tuple[tuple[str, ...], ...]
     name: str
+    lines: tuple[int, ...] = ()
+    header_line: int = 1
 
 
 def _text(cell):
@@ -61,14 +76,40 @@ def _check_length(count):
 
 
 def _grid_xlsx(data):
+    """``(line, cells)`` of the first worksheet, at most ``TABLE_SCAN_ROWS`` lines.
+
+    Never pads to the dimension the sheet declares. Raises
+    ``ValueError("table_too_long")`` when the scan stops short of it.
+    """
     from openpyxl import load_workbook
 
     book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     try:
-        for values in book.worksheets[0].iter_rows(values_only=True):
-            yield tuple(_text(c) for c in values)
+        sheet = book.worksheets[0]
+        scanned = 0
+        for scanned, values in enumerate(
+            sheet.iter_rows(
+                max_row=TABLE_SCAN_ROWS,
+                max_col=TABLE_MAX_COLUMNS + 1,
+                values_only=True,
+            ),
+            start=1,
+        ):
+            yield scanned, tuple(_text(c) for c in values)
+        declared = sheet.max_row
+        if scanned >= TABLE_SCAN_ROWS and (declared is None or declared > scanned):
+            raise ValueError("table_too_long")
     finally:
         book.close()
+
+
+def _delimiter(content):
+    probe = [ln for ln in content.splitlines()[:200] if ln.strip()]
+    probe = probe[:DELIMITER_PROBE_LINES]
+    return max(
+        DELIMITERS,
+        key=lambda d: (sum(ln.count(d) for ln in probe), -DELIMITERS.index(d)),
+    )
 
 
 def _grid_text(data):
@@ -76,34 +117,63 @@ def _grid_text(data):
         content = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         content = data.decode("cp1252", errors="replace")
-    first = next((ln for ln in content.splitlines() if ln.strip()), "")
-    delimiter = max(DELIMITERS, key=lambda d: (first.count(d), -DELIMITERS.index(d)))
-    for values in csv.reader(io.StringIO(content), delimiter=delimiter):
-        yield tuple(c.strip() for c in values)
+    reader = csv.reader(io.StringIO(content), delimiter=_delimiter(content))
+    for line, values in enumerate(reader, start=1):
+        if line > TABLE_SCAN_ROWS:
+            raise ValueError("table_too_long")
+        yield line, tuple(c.strip() for c in values[: TABLE_MAX_COLUMNS + 1])
 
 
-def read_table(data, name):
+def _trimmed(values):
+    cells = list(values)
+    while cells and not cells[-1]:
+        cells.pop()
+    return tuple(cells)
+
+
+def _recognised(headers, known):
+    mapped = map_columns(headers, known).values()
+    return sum(1 for f in mapped if f in FIELDS or f == IGNORED)
+
+
+def read_table(data, name, known=None):
     """First worksheet (values, not formulas) or delimited text as a ``Table``.
 
-    The first non-empty line is the header; fully empty lines are skipped.
+    The header is the first non-empty line, among the first
+    ``HEADER_SEARCH_LINES``, with at least two cells that ``map_columns``
+    places (built-in or in *known*); without one, the first non-empty line.
+    Lines above it are ignored and fully empty lines skipped, but every row
+    keeps its sheet line. Past ``TABLE_SCAN_ROWS`` lines or ``TABLE_MAX_ROWS``
+    data rows the table is ``table_too_long``; a header wider than
+    ``TABLE_MAX_COLUMNS`` is ``table_too_wide``.
     """
     xlsx = name.lower().endswith((".xlsx", ".xlsm")) or data[:2] == b"PK"
     grid = _grid_xlsx(data) if xlsx else _grid_text(data)
-    headers, rows = None, []
-    for values in grid:
-        if not any(values):
-            continue
-        if headers is None:
-            headers = values
-            continue
-        rows.append(values)
-        _check_length(len(rows))
-    headers = headers or ()
+    found = [(line, values) for line, values in grid if any(values)]
+    known = known or {}
+    at = next(
+        (
+            i
+            for i, (_, values) in enumerate(found[:HEADER_SEARCH_LINES])
+            if _recognised(_trimmed(values), known) >= 2
+        ),
+        0,
+    )
+    if not found:
+        return Table(headers=(), rows=(), name=name, lines=(), header_line=1)
+    header_line, header = found[at]
+    headers = _trimmed(header)
+    if len(headers) > TABLE_MAX_COLUMNS:
+        raise ValueError("table_too_wide")
+    rows = found[at + 1 :]
+    _check_length(len(rows))
     width = len(headers)
     return Table(
         headers=headers,
-        rows=tuple((r + ("",) * width)[:width] for r in rows),
+        rows=tuple((values + ("",) * width)[:width] for _, values in rows),
         name=name,
+        lines=tuple(line for line, _ in rows),
+        header_line=header_line,
     )
 
 
@@ -181,14 +251,15 @@ def partials(table, mapping, shelfmark, codes):
     The code cell gives family, number and a folio; a mapped ``folio`` cell
     that names a page wins over the folio read in the code. A row with no code
     and no other value is skipped. An ignored header is neither a field nor
-    unknown.
+    unknown. Locators and the ``line:<n>`` anchor use the sheet line of the row.
     """
     _check_length(len(table.rows))
     mapped = [mapping.get(h) for h in table.headers]
     fields = [f if f in FIELDS else None for f in mapped]
     unknown = [h for h, f in zip(table.headers, mapped) if f is None and h.strip()]
     found = []
-    for number, row in enumerate(table.rows, start=2):
+    lines = table.lines or tuple(range(2, len(table.rows) + 2))
+    for number, row in zip(lines, table.rows):
         cells = [(i, f, c) for i, (f, c) in enumerate(zip(fields, row)) if f]
         if not any(c for _, _, c in cells):
             continue
@@ -213,6 +284,7 @@ def partials(table, mapping, shelfmark, codes):
                 number=num,
                 folio=column or folio,
                 claims=tuple(claims),
+                anchors=(f"line:{number}",),
             )
         )
     return found, unknown
