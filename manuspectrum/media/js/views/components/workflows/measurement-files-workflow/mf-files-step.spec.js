@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const tpl = vi.hoisted(async () => {
+// A function, called by the template mocks: an import at hoist time would resolve the setup
+// file's queued mocks concurrently with this file's, and setup's `arches` could win.
+const tpl = vi.hoisted(() => async () => {
     const fs = await import("fs");
     return fs
         .readFileSync(
@@ -28,7 +30,7 @@ vi.mock("arches", () => ({
 }));
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm",
-    async () => ({ default: await tpl }),
+    async () => ({ default: await tpl() }),
 );
 
 import ko from "knockout";

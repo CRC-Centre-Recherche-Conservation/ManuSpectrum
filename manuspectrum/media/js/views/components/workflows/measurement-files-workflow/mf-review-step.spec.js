@@ -14,7 +14,9 @@ import {
  * `fetch`: what the step shows and sends, not the pure rules (those have
  * their specs in `utils/measurement-files/`).
  */
-const tpl = vi.hoisted(async () => {
+// A function, called by the template mocks: an import at hoist time would resolve the setup
+// file's queued mocks concurrently with this file's, and setup's `arches` could win.
+const tpl = vi.hoisted(() => async () => {
     const fs = await import("fs");
     const read = (name) =>
         fs
@@ -63,28 +65,28 @@ vi.mock("arches", () => ({
 
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm",
-    async () => ({ default: (await tpl)["mf-review-step"] }),
+    async () => ({ default: (await tpl())["mf-review-step"] }),
 );
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-analysis-picker.htm",
-    async () => ({ default: (await tpl)["mf-analysis-picker"] }),
+    async () => ({ default: (await tpl())["mf-analysis-picker"] }),
 );
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-codes-dialog.htm",
-    async () => ({ default: (await tpl)["mf-codes-dialog"] }),
+    async () => ({ default: (await tpl())["mf-codes-dialog"] }),
 );
 
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-display-menu.htm",
-    async () => ({ default: (await tpl)["mf-display-menu"] }),
+    async () => ({ default: (await tpl())["mf-display-menu"] }),
 );
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-display-create.htm",
-    async () => ({ default: (await tpl)["mf-display-create"] }),
+    async () => ({ default: (await tpl())["mf-display-create"] }),
 );
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-file-preview.htm",
-    async () => ({ default: (await tpl)["mf-file-preview"] }),
+    async () => ({ default: (await tpl())["mf-file-preview"] }),
 );
 vi.mock("utils/renderer-cache", () => ({
     getRendererConfig: async () => ({ configs: CONFIGS }),
