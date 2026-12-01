@@ -28,6 +28,9 @@ while the delete was committing can put the entry back, for at most
 ``SUMMARY_CACHE_TTL``; during that time the guard still runs, but Arches
 permits reading a resource that no longer exists.
 
+Both payloads carry ``processing`` (``xy_transforms.processing``): what the
+configuration did to the file, judged on the file's first data row.
+
 ``?n=full`` is the workshop's series (spec D61, D63): every point
 ``read_series`` reads, read on every request and never memoised, guarded for
 the anonymous visitor whoever asks, as the whole Explorer is (D59). A file over
@@ -72,7 +75,13 @@ from manuspectrum.models import RendererConfig
 from manuspectrum.observability import metrics
 from manuspectrum.utils.cache import etag_already_held, get_or_build
 from manuspectrum.utils.public_visibility import anonymous_user
-from manuspectrum.utils.spectrum_preview import build_preview, is_readable, read_series
+from manuspectrum.utils.spectrum_preview import (
+    build_preview,
+    file_shape,
+    is_readable,
+    read_series,
+)
+from manuspectrum.utils.xy_transforms import processing
 from manuspectrum.views.explorer.guard import ui_only
 
 logger = logging.getLogger(__name__)
@@ -199,6 +208,12 @@ class FileMissing(Exception):
     """The file row names a path with nothing stored at it."""
 
 
+def _processing(path, config):
+    """What the configuration did to the file at *path* (``xy_transforms.processing``)."""
+    width, _ = file_shape(path, config)
+    return processing(config, width)
+
+
 def _series(path, n, config, name=None):
     """The series of a supported, small enough file; ``{}`` when there is none.
 
@@ -216,7 +231,10 @@ def _series(path, n, config, name=None):
     try:
         if os.path.getsize(path) > settings.SPECTRUM_PREVIEW_MAX_BYTES:
             return {}
-        return build_preview(path, n, config) or {}
+        series = build_preview(path, n, config)
+        if series is None:
+            return {}
+        return {**series, "processing": _processing(path, config)}
     except FileNotFoundError:
         raise FileMissing() from None
     except OSError:
@@ -235,6 +253,7 @@ def _full_series(path, config, name=None):
         if os.path.getsize(path) > settings.SPECTRUM_PREVIEW_MAX_BYTES:
             return None
         series = read_series(path, config)
+        applied = _processing(path, config) if series else None
     except FileNotFoundError:
         raise FileMissing() from None
     except OSError:
@@ -247,6 +266,7 @@ def _full_series(path, config, name=None):
         "n_source": len(series["x"]),
         "decimated": False,
         "x_reversed": series["x_reversed"],
+        "processing": applied,
     }
 
 

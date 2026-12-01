@@ -30,15 +30,19 @@ from manuspectrum.utils.public_visibility import VisibleSet
 from manuspectrum.utils.spectrum_preview import (
     build_preview,
     decimate,
+    file_shape,
     is_supported,
     parse_rows,
     read_series,
 )
 from manuspectrum.utils.xy_transforms import (
+    PROCESSING_STATEMENTS,
     SUPPORTED_MULTI_Y,
     SUPPORTED_ROLES,
     apply_config,
     multi_y_handling,
+    processing,
+    processing_statement,
     reference_normalize,
     resolve_columns,
 )
@@ -193,6 +197,100 @@ class ResolveColumnsTests(SimpleTestCase):
             multi_y_handling({"multiYHandling": "reference-normalize"}),
             "reference-normalize",
         )
+
+
+class ResolveColumnsWidthTests(SimpleTestCase):
+    def test_a_reference_or_dark_column_past_the_width_is_none(self):
+        config = {
+            "display": {
+                "columnAssignments": [
+                    {"role": "reference", "columnIndex": 2},
+                    {"role": "dark", "columnIndex": 3},
+                ]
+            }
+        }
+
+        self.assertEqual(
+            resolve_columns(config, 3),
+            {"x": 0, "y": 1, "reference": 2, "dark": None},
+        )
+        self.assertEqual(
+            resolve_columns(config, 2),
+            {"x": 0, "y": 1, "reference": None, "dark": None},
+        )
+
+    def test_without_a_width_the_columns_are_unchanged(self):
+        self.assertEqual(resolve_columns(FORS_CONFIG)["reference"], 2)
+        self.assertEqual(resolve_columns(FORS_CONFIG, None)["reference"], 2)
+
+
+class ProcessingTests(SimpleTestCase):
+    def test_a_normalisation_with_its_reference_column_is_computed(self):
+        self.assertEqual(processing(FORS_CONFIG, 3), "computed")
+
+    def test_a_normalisation_without_its_reference_column_is_a_mismatch(self):
+        self.assertEqual(processing(FORS_CONFIG, 2), "mismatch")
+
+    def test_anything_else_is_supplied(self):
+        self.assertEqual(processing({}, 2), "supplied")
+        self.assertEqual(processing(None, 5), "supplied")
+        self.assertEqual(
+            processing(dict(FORS_CONFIG, multiYHandling="separate"), 3), "supplied"
+        )
+        self.assertEqual(processing(XY_PRESETS["fors"]["config"], 3), "computed")
+
+    def test_without_a_data_row_the_configuration_alone_answers(self):
+        self.assertEqual(processing(FORS_CONFIG, None), "computed")
+        self.assertEqual(processing({}, None), "supplied")
+        self.assertEqual(
+            processing({"multiYHandling": "reference-normalize"}, None), "supplied"
+        )
+
+    def test_each_key_has_a_statement(self):
+        statements = {processing_statement(key) for key in PROCESSING_STATEMENTS}
+
+        self.assertEqual(len(statements), 3)
+        self.assertEqual(
+            processing_statement("supplied"),
+            "Values as supplied in the file, no calculation by ManuSpectrum",
+        )
+
+
+class FileShapeTests(SimpleTestCase):
+    def shape(self, text, config=None):
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as handle:
+            handle.write(text)
+        self.addCleanup(os.unlink, handle.name)
+        return file_shape(handle.name, config)
+
+    def test_a_two_column_file_is_two_wide_and_drawable(self):
+        self.assertEqual(self.shape("350,1\n351,2\n"), (2, True))
+
+    def test_a_header_is_not_the_first_data_row(self):
+        self.assertEqual(
+            self.shape("wavelength,tgt,ref\n350,1,5\n351,2,5\n", FORS_CONFIG),
+            (3, True),
+        )
+
+    def test_an_empty_file_has_no_width_and_draws_nothing(self):
+        self.assertEqual(self.shape(""), (None, False))
+
+    def test_a_file_of_one_point_is_not_drawable(self):
+        self.assertEqual(self.shape("350,1\n"), (2, False))
+
+    def test_reading_stops_at_the_second_point(self):
+        parsed = []
+
+        def counted(lines):
+            for row in parse_rows(lines):
+                parsed.append(row)
+                yield row
+
+        text = "".join(f"{i},{i}\n" for i in range(5000))
+        with mock.patch("manuspectrum.utils.spectrum_preview.parse_rows", counted):
+            self.assertEqual(self.shape(text), (2, True))
+
+        self.assertLess(len(parsed), 10)
 
 
 class ApplyConfigTests(SimpleTestCase):
@@ -596,6 +694,25 @@ class SpectrumPreviewViewTests(SimpleTestCase):
         self.assertEqual(payload["y"], [0.1, 0.1, 0.05])
         self.assertFalse(payload["x_reversed"])
 
+    def test_the_payload_says_what_was_applied(self):
+        three = self.written(".csv", text=FORS_CSV)
+        two = self.written(".csv", text="350,0.1\n351,0.2\n")
+
+        computed = json.loads(
+            self.get(three, config_id="a", config=FORS_CONFIG).content
+        )
+        mismatch = json.loads(self.get(two, config_id="b", config=FORS_CONFIG).content)
+        supplied = json.loads(self.get(two, config_id="c").content)
+
+        self.assertEqual(
+            (
+                computed["processing"],
+                mismatch["processing"],
+                supplied["processing"],
+            ),
+            ("computed", "mismatch", "supplied"),
+        )
+
     def test_two_configurations_of_one_file_are_two_memo_entries(self):
         path = self.written(".csv", text=FORS_CSV)
 
@@ -682,7 +799,8 @@ class FullSeriesViewTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         payload = json.loads(response.content)
         self.assertEqual(
-            list(payload), ["x", "y", "n_source", "decimated", "x_reversed"]
+            list(payload),
+            ["x", "y", "n_source", "decimated", "x_reversed", "processing"],
         )
         self.assertEqual(len(payload["x"]), 5000)
         self.assertEqual(payload["y"][:3], [0.5, 1.5, 2.5])
@@ -704,6 +822,22 @@ class FullSeriesViewTests(SimpleTestCase):
         self.assertEqual(payload["y"], [0.1, 0.1, 0.05])
         self.assertEqual(payload["n_source"], 3)
         self.assertTrue(payload["x_reversed"])
+
+    def test_the_full_payload_says_what_was_applied(self):
+        three = json.loads(
+            self.get(self.written(text=FORS_CSV), config=FORS_CONFIG).content
+        )
+        two = json.loads(
+            self.get(
+                self.written(text="350,0.1\n351,0.2\n"), config=FORS_CONFIG
+            ).content
+        )
+        plain = json.loads(self.get(self.written(text="350,0.1\n351,0.2\n")).content)
+
+        self.assertEqual(
+            (three["processing"], two["processing"], plain["processing"]),
+            ("computed", "mismatch", "supplied"),
+        )
 
     def test_the_full_series_is_read_on_every_request(self):
         path = self.written()

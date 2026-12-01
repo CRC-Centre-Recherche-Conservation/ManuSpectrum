@@ -7,9 +7,13 @@ reversed), ``corrections`` (none: the curve is already corrected) and
 ``derivedFrom``, the raw file it comes from (with the ``service`` protecting it),
 and ``conformsTo``, the documentation of the version it follows. The raw file of a
 text format carries the reading ``read_series`` applies to it: the columns
-``apply_config`` reads (``x``, ``yLeft``, ``reference``, ``dark``), and under
-``reference-normalize`` that correction. Nothing else is published: every key
-is one the Python reader honours.
+``apply_config`` reads (``x``, ``yLeft``, ``reference``, ``dark``) among those
+the file holds, and, when the file holds the reference column a
+``reference-normalize`` configuration names, that correction. Nothing else is
+published: every key is one the Python reader honours. A file that lacks the
+reference column its configuration names (``processing`` is ``mismatch``) is
+read as it stands, and its y axis title, which names a quantity nobody
+computed, is not published.
 
 Axes: the axis titles and the x direction of the configuration the file is
 shown with, as stored (``display`` of its ``renderer_config`` row), under
@@ -32,7 +36,7 @@ from manuspectrum.iiif import language as lang
 from manuspectrum.utils.spectrum_preview import is_supported, series_points
 from manuspectrum.utils.xy_transforms import (
     EPSILON,
-    multi_y_handling,
+    processing,
     resolve_columns,
 )
 
@@ -92,9 +96,21 @@ def _title(text, fallback, prefix):
     return text
 
 
-def csv_header(config):
-    """``(x title, y title)`` of the clean CSV: English, no comma, never read as a number, y never taken for x."""
+def width_of(file):
+    """The column count of the first data row of *file*, None when its shape is not known."""
+    shape = getattr(file, "shape", None)
+    return shape[0] if shape else None
+
+
+def csv_header(config, width=None):
+    """``(x title, y title)`` of the clean CSV: English, no comma, never read as a number, y never taken for x.
+
+    The y title is the fallback ``y`` when the file lacks the reference column
+    its configuration names (``processing`` is ``mismatch`` for its *width*).
+    """
     x_axis, y_axis = axes(config)
+    if processing(config, width) == "mismatch":
+        y_axis = ""
     x = _title(x_axis, "x", "X")
     y = _title(y_axis, "y", "Y")
     if _X_PATTERN.match(y):
@@ -102,9 +118,9 @@ def csv_header(config):
     return x, y
 
 
-def raw_reading(config):
-    """The reading ``read_series`` applies to a raw text file under *config*."""
-    columns = resolve_columns(config)
+def raw_reading(config, width=None):
+    """The reading ``read_series`` applies to a raw text file *width* columns wide under *config*."""
+    columns = resolve_columns(config, width)
     roles = [("x", "x"), ("y", "yLeft"), ("reference", "reference"), ("dark", "dark")]
     listed = sorted(
         (columns[key], role) for key, role in roles if columns[key] is not None
@@ -114,10 +130,7 @@ def raw_reading(config):
         "conformsTo": ids.xy_doc(),
         "columns": [{"index": index, "role": role} for index, role in listed],
     }
-    normalize = (
-        multi_y_handling(config) == "reference-normalize"
-        and columns["reference"] is not None
-    )
+    normalize = processing(config, width) == "computed"
     if normalize:
         reading["multiY"] = "reference-normalize"
     reading["corrections"] = [dict(REFERENCE_NORMALIZE)] if normalize else []
@@ -134,13 +147,15 @@ def derived_from(file, config):
         "service": services.dataset_services(file.id),
     }
     if is_supported(file.name):
-        derived["xyReading"] = raw_reading(config)
+        derived["xyReading"] = raw_reading(config, width_of(file))
     return derived
 
 
 def xy_reading(file, config):
     """The ``xyReading`` of the clean CSV of *file* read under *config*."""
     x_axis, y_axis = axes(config)
+    if processing(config, width_of(file)) == "mismatch":
+        y_axis = ""
     reversed_x = bool(_stored_display(config).get("xReversed"))
     return {
         "type": "XYReading",
@@ -164,7 +179,7 @@ def csv_lines(file, config):
     first = next(points, None)
     if first is None:
         return None
-    header = ",".join(csv_header(config)) + "\r\n"
+    header = ",".join(csv_header(config, width_of(file))) + "\r\n"
 
     def lines():
         try:

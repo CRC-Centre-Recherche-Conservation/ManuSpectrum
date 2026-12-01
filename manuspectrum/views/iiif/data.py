@@ -15,8 +15,9 @@ headers.
 
 ``raw`` streams the file as an attachment with its true media type and a name
 stripped of path separators and control characters. ``series.csv`` is a 404
-when the file has no clean CSV (``clean_series_available``) or holds fewer
-than two points.
+when the file has no clean CSV to serve (``data.series_available``: a
+readable text format within the size ceiling, a licence allowing derivatives,
+at least two points under its configuration).
 """
 
 import hashlib
@@ -146,14 +147,16 @@ class SeriesDataView(DataView):
     """The clean CSV of a file (``xy_reading.csv_lines``)."""
 
     def prepare(self, record):
-        if not data.clean_series_available(record):
+        config = renderer_config(record.config_id)
+        shaped = data.with_shape(record, config)
+        if not data.series_available(shaped):
             return None
-        return record.config_id, renderer_config(record.config_id)
+        return shaped, config
 
     def version(self, prepared):
-        config_id, config = prepared
+        shaped, config = prepared
         return (
-            config_id or "",
+            shaped.config_id or "",
             hashlib.sha1(
                 orjson.dumps(config, option=orjson.OPT_SORT_KEYS),
                 usedforsecurity=False,
@@ -162,8 +165,8 @@ class SeriesDataView(DataView):
         )
 
     def respond(self, record, prepared):
-        _, config = prepared
-        lines = xy_reading.csv_lines(record, config)
+        shaped, config = prepared
+        lines = xy_reading.csv_lines(shaped, config)
         if lines is None:
             return None
         return StreamingHttpResponse(lines, content_type=CSV_MEDIA_TYPE)

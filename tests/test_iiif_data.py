@@ -289,7 +289,7 @@ class SeriesTests(DataCase):
         self.assertEqual(
             self.body(response).decode().splitlines(),
             [
-                "Wavelength (nm),Reflectance (0-1)",
+                "Wavelength (nm),y",
                 "350.0,0.1",
                 "351.0,0.25",
                 "352.0,0.5",
@@ -351,6 +351,14 @@ class SeriesTests(DataCase):
         file_id = self.fors_file()
 
         self.assertEqual(self.series(file_id).status_code, 404)
+
+    def test_a_file_without_a_data_row_has_no_clean_csv(self):
+        file_id = self.stored_file(
+            self.analyses["open"], "h.csv", b"wavelength,y\n", config=self.fors
+        )
+
+        self.assertEqual(self.series(file_id).status_code, 404)
+        self.assertEqual(self.raw(file_id).status_code, 200)
 
     def test_a_file_with_fewer_than_two_points_has_no_clean_csv(self):
         file_id = self.stored_file(self.analyses["open"], "one.csv", b"1,2\n")

@@ -349,6 +349,38 @@ class SeriesCsvTests(CorpusCase):
         (line,) = [c for c in comments if "Big.csv" in c]
         self.assertIn(f"{settings.PUBLIC_SERVER_ADDRESS}files/{file_id}", line)
 
+    def test_each_curve_states_what_was_applied(self):
+        self.spectrum(name="A.csv", rows=[(350.0, 8.0, 80.0), (351.0, 9.0, 90.0)])
+        self.spectrum(name="B.csv", rows=[(350.0, 0.1), (351.0, 0.2)])
+
+        comments, _ = self.split(self.text(self.selection("on_document")))
+
+        (computed,) = [c for c in comments if "A.csv" in c]
+        (supplied,) = [c for c in comments if "B.csv" in c]
+        self.assertIn(
+            "; processing Computed by ManuSpectrum: (target \u2212 dark) \u00f7 "
+            "(white reference \u2212 dark)",
+            computed,
+        )
+        self.assertIn(
+            "; processing Values as supplied in the file, no calculation by "
+            "ManuSpectrum",
+            supplied,
+        )
+
+    def test_a_file_without_points_is_named_not_in_the_csv(self):
+        file_id = self.spectrum(name="Empty.csv", rows=[(400.0, 1.5)])
+        self.spectrum(name="Good.csv")
+
+        comments, rows = self.split(self.text(self.selection("on_document")))
+
+        (line,) = [c for c in comments if "Empty.csv" in c]
+        self.assertIn("not in the CSV", line)
+        self.assertIn(f"{settings.PUBLIC_SERVER_ADDRESS}files/{file_id}", line)
+        self.assertEqual({r[0] for r in rows[1:]}, {"c1"})
+        (good,) = [c for c in comments if "Good.csv" in c]
+        self.assertTrue(good.startswith("# c1:"))
+
     def test_drafts_mark_the_header(self):
         self.spectrum(key="draft")
 
