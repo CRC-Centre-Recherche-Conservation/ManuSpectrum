@@ -1060,3 +1060,46 @@ class CoreWidgetTemplateTests(unittest.TestCase):
             "manuspectrum/templates/views/components/widgets/text.htm and rich-text.htm "
             "(they read languages, currentLanguage and displayValue).",
         )
+
+
+class ControlledListUriContractTests(unittest.TestCase):
+    """What the public concept URIs (`views/concept_uris.py`) rely on."""
+
+    MANAGER = (
+        Path(arches.__file__).parent
+        / "extensions/controlled_lists/src/arches_controlled_lists/routes.ts"
+    )
+
+    def test_a_local_item_uri_is_the_public_server_address_and_the_item_path(self):
+        from arches.extensions.controlled_lists.models import ListItem
+        from django.test import override_settings
+
+        identifier = "0f3a9c2d-0000-4000-8000-0000000000c7"
+        with override_settings(
+            PUBLIC_SERVER_ADDRESS="https://pins.example/", FORCE_SCRIPT_NAME=None
+        ):
+            uri = ListItem(id=identifier).generate_uri()
+
+        self.assertEqual(
+            uri,
+            f"https://pins.example/plugins/controlled-list-manager/item/{identifier}",
+            "ListItem.generate_uri changed: re-check the routes of "
+            "manuspectrum/views/concept_uris.py and iiif.facts.BACK_OFFICE_ITEM.",
+        )
+
+    def test_the_manager_still_routes_an_item_and_a_list_by_id(self):
+        source = self.MANAGER.read_text()
+        missing = [
+            route
+            for route in (
+                'arches.urls.plugin("controlled-list-manager/item/:id")',
+                'arches.urls.plugin("controlled-list-manager/list/:id")',
+            )
+            if route not in source
+        ]
+        self.assertEqual(
+            missing,
+            [],
+            "The controlled list manager's routes changed: re-check the "
+            "redirects of manuspectrum/views/concept_uris.py.",
+        )
