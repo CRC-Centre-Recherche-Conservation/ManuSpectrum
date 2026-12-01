@@ -656,6 +656,30 @@ describe("XyWorkshop", () => {
         );
     });
 
+    it("states how the values were obtained when every drawn file agrees", async () => {
+        answer(1, jsonResponse({ ...SERIES, processing: "computed" }));
+        const view = await mountWorkshop([curve(0, 1)]);
+        expect(view.find(".processing").text()).toBe(
+            "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
+        );
+    });
+
+    it("warns for a file whose white reference column is missing", async () => {
+        answer(1, jsonResponse({ ...SERIES, processing: "mismatch" }));
+        const view = await mountWorkshop([curve(0, 1)]);
+        expect(view.find(".processing").text()).toBe(
+            "Values as supplied in the file, no calculation by ManuSpectrum",
+        );
+        expect(view.find(".notes").text()).toBe(
+            "A1 · S1.csv: values as supplied in the file. The configuration expects a white reference column this file does not hold.",
+        );
+    });
+
+    it("states nothing for a file whose answer carries no processing", async () => {
+        const view = await mountWorkshop([curve(0, 1)]);
+        expect(view.find(".processing").exists()).toBe(false);
+    });
+
     it("offers no treatment menu for a preset without views", async () => {
         const view = await mountWorkshop([curve(0, 1, { presetKey: null })]);
         expect(view.find("select").exists()).toBe(false);

@@ -23,6 +23,7 @@ import {
     offsetLifts,
     openingLayout,
     outOfRange,
+    processingStatement,
     panelGrid,
     panelSpacing,
     ranksInSlot,
@@ -504,6 +505,21 @@ describe("workshop", () => {
                 .split("\r\n")[0],
         ).toBe("'=A1 · x,'=A1 · y");
     });
+    it("adds further comment lines after the first one, neutralised like it", () => {
+        const csv = workshopCsv(
+            [{ label: "A", x: [1], y: [2] }],
+            "x",
+            "y",
+            "First",
+            ["Second", "=Third"],
+        );
+        expect(csv.slice(1).split("\r\n").slice(0, 4)).toEqual([
+            "# First",
+            "# Second",
+            "# '=Third",
+            "A · x,A · y",
+        ]);
+    });
     it("lays an energy range as a relayout of the first X axis, which the small-multiples axes follow, and counts it as a zoom", () => {
         const [full, wide, ...windows] = RANGE_PRESETS;
         expect(RANGE_PRESETS.map((preset) => preset.key)).toEqual([
@@ -522,5 +538,53 @@ describe("workshop", () => {
             "xaxis.autorange": "reversed",
         });
         expect(zoomedAfter(rangeUpdate(full), true)).toBe(false);
+    });
+});
+
+describe("processingStatement", () => {
+    const file = (name: string, processing?: string) => ({
+        name,
+        processing: processing as "computed" | undefined,
+    });
+
+    it("states computed when every file with a known processing is computed", () => {
+        expect(
+            processingStatement([file("a", "computed"), file("b", "computed")]),
+        ).toEqual({ kind: "computed", mismatches: [] });
+    });
+
+    it("states supplied when every file is supplied", () => {
+        expect(
+            processingStatement([file("a", "supplied"), file("b", "supplied")]),
+        ).toEqual({ kind: "supplied", mismatches: [] });
+    });
+
+    it("states nothing when computed and supplied files are mixed", () => {
+        expect(
+            processingStatement([file("a", "computed"), file("b", "supplied")]),
+        ).toEqual({ kind: null, mismatches: [] });
+    });
+
+    it("lists a mismatch file and counts it as supplied", () => {
+        expect(
+            processingStatement([file("a", "supplied"), file("b", "mismatch")]),
+        ).toEqual({ kind: "supplied", mismatches: ["b"] });
+        expect(
+            processingStatement([file("a", "computed"), file("b", "mismatch")]),
+        ).toEqual({ kind: null, mismatches: ["b"] });
+    });
+
+    it("ignores files without the key and states nothing for none", () => {
+        expect(processingStatement([file("a"), file("b", "computed")])).toEqual(
+            { kind: "computed", mismatches: [] },
+        );
+        expect(processingStatement([file("a")])).toEqual({
+            kind: null,
+            mismatches: [],
+        });
+        expect(processingStatement([])).toEqual({
+            kind: null,
+            mismatches: [],
+        });
     });
 });

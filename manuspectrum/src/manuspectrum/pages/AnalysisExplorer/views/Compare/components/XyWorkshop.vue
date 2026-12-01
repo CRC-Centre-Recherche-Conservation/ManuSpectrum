@@ -73,6 +73,7 @@ import {
     treat,
     undoZoom,
     visibleCurveCount,
+    processingStatement,
     workshopCsv,
     zoomedAfter,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/workshop.ts";
@@ -724,6 +725,37 @@ const emptyFilesSummary = computed(() =>
             emptyFiles.value.length,
         ),
         { n: emptyFiles.value.length },
+    ),
+);
+const processing = computed(() =>
+    processingStatement(
+        drawn.value.map((curve) => ({
+            name: curve.label,
+            processing: loadedCurves.value[curve.order]?.series.processing,
+        })),
+    ),
+);
+const processingLine = computed(() => {
+    if (processing.value.kind === "computed") {
+        return $gettext(
+            "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
+        );
+    }
+    return processing.value.kind === "supplied"
+        ? $gettext(
+              "Values as supplied in the file, no calculation by ManuSpectrum",
+          )
+        : "";
+});
+const mismatchLines = computed(() =>
+    processing.value.mismatches.map((name) =>
+        interpolate(
+            $gettext(
+                "%{name}: values as supplied in the file. The configuration expects a white reference column this file does not hold.",
+            ),
+            { name },
+            true,
+        ),
     ),
 );
 const notes = computed(() => {
@@ -1977,6 +2009,7 @@ function downloadCsv(): void {
         titles.value.x || "X",
         titles.value.y || "Y",
         csvNote.value,
+        [processingLine.value, ...mismatchLines.value].filter(Boolean),
     );
     const url = URL.createObjectURL(
         new Blob([text], { type: "text/csv;charset=utf-8" }),
@@ -2285,10 +2318,22 @@ function chooseView(event: Event): void {
                 }}</span>
             </p>
         </template>
+        <p
+            v-if="processingLine"
+            class="note processing"
+        >
+            <span>{{ processingLine }}</span>
+        </p>
         <ul
-            v-if="notes.length > 0"
+            v-if="notes.length > 0 || mismatchLines.length > 0"
             class="notes"
         >
+            <li
+                v-for="line in mismatchLines"
+                :key="line"
+            >
+                <span>{{ line }}</span>
+            </li>
             <li
                 v-for="(note, index) in notes"
                 :key="index"
