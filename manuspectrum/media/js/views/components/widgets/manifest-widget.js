@@ -7,7 +7,16 @@ import 'bindings/dropzone';
 import WidgetViewModel from 'viewmodels/widget';
 import arches from 'arches';
 import { iiifManifestUrl } from 'utils/manifest-link';
-import { listParams, listResults, createdOption, queueFiles, canCreate, buildCreateForm } from 'utils/manifest-create';
+import {
+    listParams,
+    listResults,
+    createdOption,
+    queueFiles,
+    isAcceptedFile,
+    acceptedFilesOption,
+    canCreate,
+    buildCreateForm
+} from 'utils/manifest-create';
 import manifestWidgetTemplate from 'templates/views/components/widgets/manifest-widget.htm';
 
 const viewModel = function(params) {
@@ -37,6 +46,7 @@ const viewModel = function(params) {
     self.isUploading = ko.observable(false);
     self.uploadError = ko.observable('');
     self.queuedFiles = ko.observableArray([]);
+    self.formatRefused = ko.observable(false);
     self.canCreate = ko.pureComputed(function() {
         return canCreate({
             title: self.newManifestTitle(),
@@ -58,7 +68,7 @@ const viewModel = function(params) {
         clickBubble: true,
         disabled: self.disabled,
         multiple: false,
-        placeholder: 'Search for a manifest or enter a URL...',
+        placeholder: arches.translations.manifestSelectPlaceholder,
         allowClear: true,
         minimumResultsForSearch: 0,
         minimumInputLength: 0,
@@ -118,10 +128,13 @@ const viewModel = function(params) {
 
         language: {
             noResults: function() {
-                return 'No manifests found. Enter a full URL starting with http:// or https://';
+                return arches.translations.manifestNoResults;
             },
             searching: function() {
-                return 'Searching...';
+                return arches.translations.manifestSearching;
+            },
+            loadingMore: function() {
+                return arches.translations.manifestLoadingMore;
             }
         }
     };
@@ -295,11 +308,15 @@ const viewModel = function(params) {
     };
 
     self.openCreatePanel = function() {
+        self.uploadError('');
+        self.formatRefused(false);
         self.showCreatePanel(true);
     };
 
     self.closeCreatePanel = function() {
+        if (self.isUploading()) return;
         self.showCreatePanel(false);
+        self.formatRefused(false);
         self.newManifestTitle('');
         self.newManifestDescription('');
         self.uploadError('');
@@ -310,9 +327,21 @@ const viewModel = function(params) {
         }
     };
 
-    self.addFiles = function(fileList) {
-        self.queuedFiles(queueFiles(self.queuedFiles(), fileList));
-        self.uploadError('');
+    self.addFile = function(file) {
+        if (self.isUploading()) return;
+        if (isAcceptedFile(file)) {
+            self.queuedFiles(queueFiles(self.queuedFiles(), [file]));
+            self.uploadError('');
+        } else {
+            self.formatRefused(true);
+        }
+    };
+
+    self.onTitleKeydown = function(data, event) {
+        if (event.key !== 'Enter' || event.isComposing) return true;
+        event.preventDefault();
+        self.createManifest();
+        return false;
     };
 
     self.removeFile = function(file) {
@@ -340,7 +369,13 @@ const viewModel = function(params) {
             processData: false,
             contentType: false,
             success: function(response) {
+                if (!response || !response.url) {
+                    self.isUploading(false);
+                    self.uploadError(arches.translations.manifestCreateError);
+                    return;
+                }
                 const title = self.newManifestTitle().trim();
+                self.isUploading(false);
                 self.closeCreatePanel();
 
                 // manifest_manager already created the DB record: the select
@@ -376,13 +411,14 @@ const viewModel = function(params) {
         dictDefaultMessage: '',
         autoProcessQueue: false,
         uploadMultiple: true,
-        acceptedFiles: ["image/jpeg", "image/png", "image/tiff"].join(','),
+        acceptedFiles: acceptedFilesOption,
+        createImageThumbnails: false,
         autoQueue: false,
         clickable: ".fileinput-create-button." + self.uniqueidClass(),
         previewsContainer: '#hidden-dz-manifest-previews-' + self.uniqueId,
         init: function() {
             self.dropzone = this;
-            this.on("addedfiles", self.addFiles);
+            this.on("addedfile", self.addFile);
             this.on("error", function(file, error) {
                 file.error = error;
             });

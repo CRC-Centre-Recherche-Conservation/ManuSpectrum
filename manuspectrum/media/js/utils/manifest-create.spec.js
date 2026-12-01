@@ -6,6 +6,9 @@ import {
     listResults,
     createdOption,
     queueFiles,
+    isAcceptedFile,
+    acceptedFilesOption,
+    ACCEPTED_EXTENSIONS,
     canCreate,
     buildCreateForm,
 } from './manifest-create.js';
@@ -125,5 +128,21 @@ describe('buildCreateForm', () => {
         expect(buildCreateForm(base).get('manifest_title')).not.toBe(
             'Untitled manifest',
         );
+    });
+});
+
+describe('accepted extensions', () => {
+    it('follow the server list, case-insensitively, whatever the MIME type', () => {
+        ['a.jpg', 'a.JPEG', 'a.tif', 'a.TIFF', 'a.png'].forEach((name) =>
+            expect(isAcceptedFile({ name })).toBe(true),
+        );
+        ['a.pdf', 'a.gif', 'png'].forEach((name) =>
+            expect(isAcceptedFile({ name, type: 'image/png' })).toBe(false),
+        );
+        expect(isAcceptedFile(undefined)).toBe(false);
+    });
+
+    it('build Dropzone acceptedFiles', () => {
+        expect(acceptedFilesOption.split(',')).toEqual(ACCEPTED_EXTENSIONS);
     });
 });

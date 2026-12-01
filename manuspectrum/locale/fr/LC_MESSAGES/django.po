@@ -8031,3 +8031,19 @@ msgstr "Créer le manifeste"
 #: templates/views/components/widgets/manifest-widget.htm
 msgid "A title and at least one image are required."
 msgstr "Un titre et au moins une image sont obligatoires."
+
+#: templates/javascript.htm
+msgid "Search for a manifest or enter a URL..."
+msgstr "Rechercher un manifeste ou saisir une URL..."
+
+#: templates/javascript.htm
+msgid "No manifests found. Enter a full URL starting with http:// or https://"
+msgstr "Aucun manifeste trouvé. Saisissez une URL complète commençant par http:// ou https://"
+
+#: templates/javascript.htm
+msgid "Loading more results..."
+msgstr "Chargement de résultats supplémentaires..."
+
+#: templates/javascript.htm
+msgid "Only JPEG, PNG and TIFF images can be added."
+msgstr "Seules les images JPEG, PNG et TIFF peuvent être ajoutées."

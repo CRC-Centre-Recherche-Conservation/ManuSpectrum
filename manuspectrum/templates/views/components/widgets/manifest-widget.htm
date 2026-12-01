@@ -93,7 +93,7 @@
             <div class="manifest-info">
                 <div class="manifest-info-header">
                     <h4 class="manifest-info-title" data-bind="text: manifestLabel"></h4>
-                    <button class="btn btn-xs manifest-remove-btn" data-bind="click: clearManifest" title="{% trans 'Remove manifest' %}">
+                    <button type="button" class="btn btn-xs manifest-remove-btn" data-bind="click: clearManifest" title="{% trans 'Remove manifest' %}">
                         <i class="ion ion-close"></i>
                     </button>
                 </div>
@@ -115,7 +115,8 @@
     <div class="create-instance-header">
         <span>{% trans "Create a manifest" %}</span>
         <div class="close-new-step" data-bind="click: closeCreatePanel">
-            <button class="btn btn-labeled btn-lg fa fa-arrow-right btn-primary">
+            <button type="button" class="btn btn-labeled btn-lg fa fa-arrow-right btn-primary"
+                    data-bind="disable: isUploading">
                 <span>{% trans "Return" %}</span>
             </button>
         </div>
@@ -124,24 +125,24 @@
     <div class="manifest-create-form">
         <div class="form-group">
             <label class="control-label" data-bind="attr: { for: 'manifest-title-' + uniqueId }">
-                {% trans "Manifest title" %} <span class="manifest-required" aria-hidden="true">*</span>
+                {% trans "Manifest title" %} <i class="ion-asterisk widget-label-required" aria-hidden="true"></i>
             </label>
             <input class="form-control input-lg manifest-create-input"
                    type="text"
                    aria-required="true"
-                   data-bind="textInput: newManifestTitle, attr: { id: 'manifest-title-' + uniqueId }"
+                   data-bind="textInput: newManifestTitle, attr: { id: 'manifest-title-' + uniqueId }, disable: isUploading, event: { keydown: onTitleKeydown }"
                    placeholder="{% trans 'Manifest title' %}">
         </div>
 
         <div class="form-group manifest-create-group">
             <label class="control-label" data-bind="attr: { for: 'manifest-description-' + uniqueId }">{% trans "Description" %}</label>
             <textarea class="form-control input-lg manifest-create-input manifest-create-textarea"
-                      data-bind="textInput: newManifestDescription, attr: { id: 'manifest-description-' + uniqueId }"
+                      data-bind="textInput: newManifestDescription, attr: { id: 'manifest-description-' + uniqueId }, disable: isUploading"
                       placeholder="{% trans 'Manifest description' %}"
                       rows="3"></textarea>
         </div>
 
-        <div class="col-xs-12 dropzone manifest-dropzone" data-bind="dropzone: dropzoneOptions">
+        <div class="col-xs-12 dropzone manifest-dropzone" data-bind="dropzone: dropzoneOptions, css: { 'manifest-dropzone--busy': isUploading }">
             <div class="file-select-window">
                 <div class="bord-top pad-ver file-select">
                     <div class="p-5">
@@ -153,7 +154,7 @@
                         </div>
                     </div>
                     <button type="button" class="btn btn-lg btn-file-select fileinput-create-button dz-clickable"
-                            data-bind="css: uniqueidClass">
+                            data-bind="css: uniqueidClass, disable: isUploading">
                         <i class="fa fa-file-image-o"></i>
                         <span>{% trans "Select images" %}</span>
                     </button>
@@ -167,32 +168,35 @@
             <div class="manifest-hidden-previews" data-bind="attr: { id: 'hidden-dz-manifest-previews-' + uniqueId }"></div>
         </div>
 
+        <div class="alert alert-warning manifest-alert" role="alert" data-bind="visible: formatRefused">
+            {% trans "Only JPEG, PNG and TIFF images can be added." %}
+        </div>
+
         <!-- ko if: queuedFiles().length -->
         <div class="manifest-queue">
-            <div class="control-label">{% trans "Images to add" %}</div>
-            <ul class="list-unstyled manifest-queue-list" data-bind="foreach: queuedFiles">
-                <li class="manifest-queue-item">
+            <div class="control-label" data-bind="attr: { id: 'manifest-queue-label-' + uniqueId }">{% trans "Images to add" %}</div>
+            <ul class="list-unstyled manifest-queue-list"
+                data-bind="foreach: queuedFiles, attr: { 'aria-labelledby': 'manifest-queue-label-' + uniqueId }">
+                <li class="d-flex align-items-center gap-8">
                     <i class="fa fa-file-image-o" aria-hidden="true"></i>
-                    <span class="manifest-queue-name" data-bind="text: name"></span>
+                    <span class="flex-1 min-w-0 manifest-queue-name" data-bind="text: name"></span>
                     <button type="button" class="btn btn-xs btn-default"
                             data-bind="click: $parent.removeFile, disable: $parent.isUploading">
                         <i class="fa fa-times" aria-hidden="true"></i>
-                        <span class="sr-only">{% trans "Remove this image" %}</span>
+                        <span class="sr-only">{% trans "Remove this image" %} <span data-bind="text: name"></span></span>
                     </button>
                 </li>
             </ul>
         </div>
         <!-- /ko -->
 
-        <div class="manifest-create-actions">
+        <div class="manifest-create-actions d-flex align-items-center gap-8">
             <button type="button" class="btn btn-lg btn-primary"
-                    data-bind="click: createManifest, disable: !canCreate()">
+                    data-bind="click: createManifest, disable: !canCreate(), attr: { 'aria-describedby': 'manifest-create-hint-' + uniqueId }">
                 <i class="fa fa-spinner fa-spin" aria-hidden="true" data-bind="visible: isUploading"></i>
                 <span>{% trans "Create the manifest" %}</span>
             </button>
-            <!-- ko ifnot: canCreate() || isUploading() -->
-            <span class="manifest-create-hint">{% trans "A title and at least one image are required." %}</span>
-            <!-- /ko -->
+            <span class="help-block text-sm" data-bind="attr: { id: 'manifest-create-hint-' + uniqueId }, visible: !canCreate() && !isUploading()">{% trans "A title and at least one image are required." %}</span>
         </div>
 
         <!-- ko if: isUploading() -->
