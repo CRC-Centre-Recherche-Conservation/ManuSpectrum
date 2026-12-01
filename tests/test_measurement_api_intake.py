@@ -120,6 +120,12 @@ class RunCreationTests(IntakeCase):
         self.assertEqual(again.status_code, 200)
         self.assertEqual(MeasurementRun.objects.count(), 1)
 
+    def test_a_repeated_workflow_id_of_another_kind_is_not_found(self):
+        run = self.make_run(kind="analyses")
+        response, _ = self.create_run(workflow_id=str(run.pk))
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.content, b"")
+
     def test_another_users_workflow_id_is_a_bodyless_404(self):
         other = User.objects.create_user("other_ed", password="pw")
         other.groups.add(Group.objects.get(name="Resource Editor"))
@@ -204,6 +210,12 @@ class RunViewTests(IntakeCase):
             size=1,
             **extra,
         )
+
+    def test_a_run_of_another_kind_is_not_found(self):
+        run = self.make_run(kind="analyses")
+        response = self.client.get(self.url("run", run))
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.content, b"")
 
     def test_the_run_names_its_stop_and_its_end(self):
         run = self.make_run(state="writing", stop_requested=True)

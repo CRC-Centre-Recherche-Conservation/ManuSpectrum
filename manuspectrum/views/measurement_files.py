@@ -268,7 +268,9 @@ class RunBase(View):
             return super().dispatch(request, *args, **kwargs)
 
     def own_run(self, request, run_id):
-        run = MeasurementRun.objects.filter(pk=run_id, user=request.user).first()
+        run = MeasurementRun.objects.filter(
+            pk=run_id, user=request.user, kind="files"
+        ).first()
         return run
 
 
@@ -293,7 +295,7 @@ class RunCreateView(RunBase):
             return _error("bad_request", 400)
         existing = MeasurementRun.objects.filter(pk=workflow_id).first()
         if existing is not None:
-            if existing.user_id != request.user.pk:
+            if existing.user_id != request.user.pk or existing.kind != "files":
                 return HttpResponseNotFound()
             return self._existing(request, existing, document_id, project_id)
         try:
@@ -311,7 +313,7 @@ class RunCreateView(RunBase):
                 "language": language,
             },
         )
-        if run.user_id != request.user.pk:
+        if run.user_id != request.user.pk or run.kind != "files":
             return HttpResponseNotFound()
         return _json({"run": _run(run)}, 201 if created else 200)
 

@@ -19,6 +19,7 @@ from manuspectrum.constants.measurement_files import (
     ITEM_ORIGINS,
     ITEM_OUTCOMES,
     ITEM_STATES,
+    RUN_KINDS,
     RUN_STATES,
 )
 
@@ -518,7 +519,11 @@ def _choices(values):
 
 
 class MeasurementRun(models.Model):
-    """One batch of measurement files added to a Document (the workflow id)."""
+    """One batch of a Document (the workflow id): measurement files or new analyses.
+
+    ``kind`` names the workflow; ``options`` holds the settings of a kind that
+    needs them (empty for ``files``).
+    """
 
     id = models.UUIDField(primary_key=True)
     user = models.ForeignKey(
@@ -529,6 +534,8 @@ class MeasurementRun(models.Model):
     document_id = models.UUIDField()
     project_id = models.UUIDField(null=True, blank=True)
     language = models.CharField(max_length=8)
+    kind = models.CharField(max_length=16, choices=_choices(RUN_KINDS), default="files")
+    options = models.JSONField(default=dict, blank=True)
     transaction_id = models.UUIDField(default=uuid.uuid4, unique=True)
     undo_transaction_id = models.UUIDField(null=True, blank=True, unique=True)
     state = models.CharField(
