@@ -320,6 +320,63 @@ describe('xy-reader chart display state', () => {
     });
 });
 
+describe('xy-reader caption of the parsed file', () => {
+    const FORS_ID = 'c0000000-0000-4000-8000-0000000000f1';
+    const forsConfig = {
+        configid: FORS_ID,
+        name: 'FORS',
+        config: {
+            multiYHandling: 'reference-normalize',
+            display: {
+                chartTitle: 'FORS',
+                xAxisLabel: 'Wavelength (nm)',
+                yAxisLabel: 'Reflectance',
+                columnAssignments: [
+                    { columnIndex: 1, role: 'yLeft' },
+                    { columnIndex: 2, role: 'reference' },
+                ],
+            },
+        },
+    };
+    let chartVm;
+
+    beforeEach(async () => {
+        stored.configs = [...structuredClone(BASE_CONFIGS), forsConfig];
+        const fixture = buildFileViewer(FORS_ID);
+        chartVm = new XyReaderViewModel({
+            fileViewer: fixture.fileViewer,
+            card: fixture.fileViewer.card,
+            selected: ko.observable(true),
+            state: {},
+            displayContent: fixture.fileViewer.displayContent,
+            context: 'render',
+        });
+        await flush();
+    });
+
+    const parseFile = (text) =>
+        chartVm.parse(text, { value: [], count: [], multiSeries: null });
+
+    it('states the configuration alone before a file is parsed', () => {
+        expect(chartVm.processing()).toBe('reference-normalize');
+        expect(chartVm.referenceMissing()).toBe(false);
+    });
+
+    it('reads none applied and warns for a file without the reference column', () => {
+        parseFile('350,10\n351,20\n352,30');
+
+        expect(chartVm.processing()).toBeNull();
+        expect(chartVm.referenceMissing()).toBe(true);
+    });
+
+    it('keeps the normalisation and no warning when the reference column is there', () => {
+        parseFile('350,10,100\n351,20,100\n352,30,100');
+
+        expect(chartVm.processing()).toBe('reference-normalize');
+        expect(chartVm.referenceMissing()).toBe(false);
+    });
+});
+
 describe('xy-reader parsing overrides', () => {
     let fixture;
     let vm;

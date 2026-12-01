@@ -43,6 +43,9 @@
             <!-- ko if: processing --><span data-bind="text: processing"></span><!-- /ko -->
             <!-- ko ifnot: processing --><span class="xy-processing-none">{% trans "none applied" %}</span><!-- /ko -->
         </p>
+        <!-- ko if: referenceMissing -->
+        <p class="text-warning xy-reference-missing">{% trans "Values as supplied in the file. The configuration expects a white reference column this file does not hold." %}</p>
+        <!-- /ko -->
         <!--/ko-->
     </div>
     <!--/ko-->

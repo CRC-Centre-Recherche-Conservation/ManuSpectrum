@@ -6,11 +6,13 @@ import XyParser from 'utils/xy-parser';
 import {
     TRANSFORM_ANNOTATION_KEYS,
     TRANSFORM_TRANSLATION_KEYS,
+    appliedConfig,
     applyTransforms,
     deriveAxisLabel,
     deriveXAxisLabel,
     describeChain,
     expandStoredConfig,
+    expectsMissingReference,
     seriesRoles,
 } from 'utils/xy-transforms';
 import { BASE_VIEW, findView, viewsFor } from 'utils/xy-views';
@@ -77,6 +79,9 @@ const getOrCreateRegistry = (nodeId) => {
             // What the configuration applied, stated under the chart. Null
             // renders as "none" rather than as nothing at all.
             processing: ko.observable(null),
+            // A parsed file lacks the reference column its configuration
+            // divides by.
+            referenceMissing: ko.observable(false),
             // The reader's lens. Always opens on the base quantity: a
             // remembered default would read as "the official view".
             selectedView: ko.observable(BASE_VIEW),
@@ -150,6 +155,9 @@ const FileWidgetXYViewModel = function (params) {
         ? registry.chartXReversed
         : ko.observable(false);
     this.processing = registry ? registry.processing : ko.observable(null);
+    this.referenceMissing = registry
+        ? registry.referenceMissing
+        : ko.observable(false);
     this.selectedView = registry
         ? registry.selectedView
         : ko.observable(BASE_VIEW);
@@ -503,6 +511,11 @@ const FileWidgetXYViewModel = function (params) {
                 );
             })
             .then((results) => {
+                // The caption states one chain for the chart: it is restated
+                // only when no parsed file holds the reference column.
+                let parsedFiles = 0;
+                let withoutReference = 0;
+                let appliedNote = null;
                 results.forEach((r) => {
                     if (!r) return;
                     try {
@@ -521,10 +534,19 @@ const FileWidgetXYViewModel = function (params) {
                             return;
                         }
 
-                        const parsed = applyTransforms(
-                            XyParser.parse(r.text, effectiveConfig),
-                            effectiveConfig
-                        );
+                        const rawParsed = XyParser.parse(r.text, effectiveConfig);
+                        const seriesCount = Array.isArray(rawParsed?.ys)
+                            ? rawParsed.ys.length
+                            : 1;
+                        parsedFiles += 1;
+                        if (expectsMissingReference(effectiveConfig, seriesCount)) {
+                            withoutReference += 1;
+                            appliedNote = describeChain(
+                                appliedConfig(effectiveConfig, seriesCount),
+                                stepLabels(), windowWord());
+                        }
+
+                        const parsed = applyTransforms(rawParsed, effectiveConfig);
 
                         r.entry.parsed(parsed);
                     } catch (e) {
@@ -533,6 +555,12 @@ const FileWidgetXYViewModel = function (params) {
                     }
                     r.entry.loading(false);
                 });
+                if (registry) {
+                    registry.referenceMissing(withoutReference > 0);
+                    if (withoutReference > 0 && withoutReference === parsedFiles) {
+                        registry.processing(appliedNote);
+                    }
+                }
             })
             .catch((err) => {
                 console.error('XY chart init failed:', err);

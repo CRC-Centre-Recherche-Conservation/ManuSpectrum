@@ -18,6 +18,7 @@ import ko from 'knockout';
 
 const FORS_ID = 'c0000000-0000-4000-8000-000000000001';
 const XRF_ID = 'c0000000-0000-4000-8000-000000000002';
+const FORS_RN_ID = 'c0000000-0000-4000-8000-0000000000f1';
 const NODE_ID = 'c0000000-0000-4000-8000-000000000003';
 
 vi.mock('arches', () => ({
@@ -60,6 +61,20 @@ vi.mock('utils/renderer-cache', () => ({
                 config: {
                     presetKey: 'fors',
                     display: { yAxisLabel: 'Reflectance (0-1)' },
+                },
+            },
+            {
+                configid: FORS_RN_ID,
+                config: {
+                    presetKey: 'fors',
+                    multiYHandling: 'reference-normalize',
+                    display: {
+                        yAxisLabel: 'Reflectance (0-1)',
+                        columnAssignments: [
+                            { columnIndex: 1, role: 'yLeft' },
+                            { columnIndex: 2, role: 'reference' },
+                        ],
+                    },
                 },
             },
             {
@@ -149,5 +164,16 @@ describe('the Lin / Log buttons of the report templates', () => {
         expect(html).toContain("'aria-pressed': yLog() ? 'false' : 'true'");
         expect(html).toContain("'aria-pressed': yLog() ? 'true' : 'false'");
         expect(html).not.toMatch(/'aria-pressed': !?yLog\(\)\s*[,}]/);
+    });
+});
+
+describe('the caption of a file the reference normalisation cannot run on', () => {
+    it('reads none applied and warns for a two-column file', async () => {
+        const vm = new FileWidgetXY({ node: { nodeid: NODE_ID + Math.random() } });
+        await vm._loadEntryData([entryFor(FORS_RN_ID, vm)]);
+        await flush();
+
+        expect(vm.processingNote()).toBeNull();
+        expect(vm.referenceMissing()).toBe(true);
     });
 });
