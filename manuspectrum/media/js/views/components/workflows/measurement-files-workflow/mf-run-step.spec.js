@@ -146,6 +146,11 @@ describe("run step", () => {
         expect(text).toContain("Nothing else changes");
         expect(text).toContain("1 with a display you chose");
         expect(text).toContain("ASD (FieldSpec)");
+        expect(el.querySelectorAll(".bbma-summary-metric").length).toBe(5);
+        expect(
+            el.querySelectorAll(".bbma-summary-metric--primary").length,
+        ).toBe(2);
+        expect(el.querySelector(".mf-metric--warn")).toBeNull();
         const button = el.querySelector(".mf-rail .btn-primary");
         expect(button.disabled).toBe(false);
         button.click();
@@ -169,7 +174,7 @@ describe("run step", () => {
         expect(el.querySelector(".mf-rail").textContent).toContain(
             "5 tiles to write on 2 analyses",
         );
-        expect(el.querySelector(".mf-head")).toBeNull();
+        expect(el.querySelector(".mf-head-title")).toBeNull();
     });
 
     it("shows a failed poll until the next one succeeds", async () => {

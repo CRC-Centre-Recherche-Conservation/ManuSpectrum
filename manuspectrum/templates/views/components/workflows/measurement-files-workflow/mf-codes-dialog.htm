@@ -7,10 +7,10 @@
     </div>
 
     <div class="modal-body mf-codes-body">
-        <p class="mf-hint">{% trans "A code in a file name tells which technique the file belongs to. A code of one letter counts only when followed by a number (F2, not a bare F)." %}</p>
+        <p class="help-block">{% trans "A code in a file name tells which technique the file belongs to. A code of one letter counts only when followed by a number (F2, not a bare F)." %}</p>
         <p class="mf-note" role="alert" data-bind="visible: error, text: error"></p>
 
-        <table class="mf-codes-table">
+        <table class="table table-condensed mf-codes-table">
             <thead>
                 <tr>
                     <th scope="col">{% trans "Name code" %}</th>
@@ -25,11 +25,11 @@
                     <td class="mf-mono" data-bind="text: code"></td>
                     <td data-bind="text: familyLabel"></td>
                     <td data-bind="text: added"></td>
-                    <td><button type="button" class="mf-linkbtn" data-bind="enable: !$parent.locked(), click: $parent.remove, attr: { 'aria-label': $parent.deleteLabel($data) }">{% trans "Delete" %}</button></td>
+                    <td><button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="enable: !$parent.locked(), click: $parent.remove, attr: { 'aria-label': $parent.deleteLabel($data) }">{% trans "Delete" %}</button></td>
                 </tr>
                 <!-- /ko -->
                 <!-- ko foreach: view().common -->
-                <tr class="mf-codes-common">
+                <tr class="text-muted">
                     <td class="mf-mono" data-bind="text: code"></td>
                     <td data-bind="text: familyLabel"></td>
                     <td>{% trans "common to all" %}</td>
@@ -38,7 +38,7 @@
                 <!-- /ko -->
             </tbody>
         </table>
-        <p class="mf-pk-empty" data-bind="visible: !loading() && !view().user.length">{% trans "You have not saved any code yet." %}</p>
+        <p class="mf-pk-empty text-center text-muted" data-bind="visible: !loading() && !view().user.length">{% trans "You have not saved any code yet." %}</p>
     </div>
 
     <div class="modal-footer mf-modal-foot">

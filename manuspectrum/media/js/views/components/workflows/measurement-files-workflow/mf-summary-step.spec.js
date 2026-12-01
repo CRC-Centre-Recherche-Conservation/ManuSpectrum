@@ -150,6 +150,13 @@ describe("summary step", () => {
         expect(mounted.form.complete()).toBe(true);
         expect(text).toContain("Batch finished: Codex 1");
         expect(text).toContain("With warnings");
+        expect(
+            el.querySelectorAll(".bbma-summary-metric--primary").length,
+        ).toBe(2);
+        expect(el.querySelectorAll(".mf-metric--warn").length).toBe(1);
+        expect(el.querySelectorAll(".bbma-summary-metric--alert").length).toBe(
+            1,
+        );
         expect(text).toContain("removes only the 5 tiles");
         expect(text).toContain(
             "The document now has 5 complete analyses out of 9 (instead of 2).",
@@ -157,7 +164,7 @@ describe("summary step", () => {
         expect(text).toContain("f1/lost.asd");
         expect(text).toContain("Near name");
         expect(text).toContain("Unreadable");
-        const hrefs = [...el.querySelectorAll(".mf-cta")].map((a) =>
+        const hrefs = [...el.querySelectorAll(".bbma-summary-cta")].map((a) =>
             a.getAttribute("href"),
         );
         expect(hrefs).toEqual([
@@ -190,6 +197,7 @@ describe("summary step", () => {
         expect(pill.textContent).toContain("2 files not written");
         expect(pill.classList.contains("mf-pill-neutral")).toBe(true);
         expect(pill.classList.contains("mf-pill-warn")).toBe(false);
+        expect(el.querySelector(".mf-metric--warn")).toBeNull();
     });
 
     it("copy writes the list and announces it", async () => {
@@ -216,7 +224,7 @@ describe("summary step", () => {
         const mounted = await mount();
         el = mounted.el;
         expect(el.textContent).toContain("still being written");
-        expect(el.querySelector(".mf-ctas")).toBeNull();
+        expect(el.querySelector(".bbma-summary-footer")).toBeNull();
         [...el.querySelectorAll(".mf-note button")][0].click();
         expect(mounted.goToStep).toHaveBeenCalledWith("mf-run");
         ko.removeNode(el);

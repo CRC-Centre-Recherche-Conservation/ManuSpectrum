@@ -11,32 +11,32 @@
     <div class="modal-body">
         <div class="mf-pk-tools">
             <input type="search" class="form-control input-sm" autofocus placeholder="{% trans 'Analysis, folio, technique…' %}" aria-label="{% trans 'Search an analysis' %}" data-bind="textInput: q" />
-            <div class="mf-pk-filters" data-bind="visible: chipList.length">
+            <div class="d-flex flex-wrap align-items-center gap-6 text-muted text-sm" data-bind="visible: chipList.length">
                 <!-- ko foreach: chipList -->
                 <button type="button" class="mf-chip" data-bind="css: { 'mf-chip-on': $parent.chipOn($data.key) }, attr: { 'aria-pressed': $parent.chipOn($data.key) ? 'true' : 'false' }, text: text, click: $parent.toggleChip"></button>
                 <!-- /ko -->
                 <!-- ko if: hidden() > 0 -->
-                <span class="mf-pk-hidden">
+                <span class="text-muted">
                     <span data-bind="text: hiddenText"></span> ·
-                    <button type="button" class="mf-linkbtn" data-bind="click: showAll">{% trans "Show all" %}</button>
+                    <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: showAll">{% trans "Show all" %}</button>
                 </span>
                 <!-- /ko -->
             </div>
         </div>
 
-        <div class="mf-pk-list" aria-live="polite" data-bind="attr: { 'aria-busy': loading() ? 'true' : 'false' }">
+        <div class="mf-pk-list list-group" aria-live="polite" data-bind="attr: { 'aria-busy': loading() ? 'true' : 'false' }">
             <!-- ko foreach: list -->
-            <button type="button" class="mf-pk-item" data-bind="css: { 'mf-pk-on': $parent.selected() === id }, attr: { 'aria-pressed': $parent.selected() === id ? 'true' : 'false', title: editable ? null : $parent.refusal }, disable: !editable, click: $parent.choose">
+            <button type="button" class="list-group-item mf-pk-item" data-bind="css: { 'mf-pk-on': $parent.selected() === id }, attr: { 'aria-pressed': $parent.selected() === id ? 'true' : 'false', title: editable ? null : $parent.refusal }, disable: !editable, click: $parent.choose">
                 <span class="mf-pk-text">
                     <strong data-bind="text: name"></strong>
-                    <small data-bind="text: $parent.subline($data)"></small>
+                    <small class="d-block text-muted text-xs" data-bind="text: $parent.subline($data)"></small>
                 </span>
-                <span class="mf-pk-tags" data-bind="foreach: $parent.tagsOf($data)">
+                <span class="d-flex flex-wrap justify-content-end gap-4" data-bind="foreach: $parent.tagsOf($data)">
                     <span class="mf-pk-tag" data-bind="css: 'mf-pk-tag-' + kind, text: text"></span>
                 </span>
             </button>
             <!-- /ko -->
-            <p class="mf-pk-empty" data-bind="visible: !loading() && !list().length">{% trans "No analysis matches." %}</p>
+            <p class="mf-pk-empty text-center text-muted" data-bind="visible: !loading() && !list().length">{% trans "No analysis matches." %}</p>
         </div>
 
         <p class="mf-note mf-pk-note" role="alert" data-bind="visible: error, text: error"></p>
@@ -44,7 +44,7 @@
 
     <div class="modal-footer mf-modal-foot">
         <button type="button" class="btn btn-default btn-sm" data-bind="enable: !saving(), click: attachNone">{% trans "Attach to no analysis" %}</button>
-        <span class="mf-grow"></span>
+        <span class="flex-1"></span>
         <button type="button" class="btn btn-default btn-sm" data-bind="click: close">{% trans "Cancel" %}</button>
         <button type="button" class="btn btn-primary btn-sm" data-bind="enable: canAttach, click: attach">{% trans "Attach" %}</button>
     </div>

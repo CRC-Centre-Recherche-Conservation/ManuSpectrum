@@ -26,15 +26,15 @@
                 <!-- /ko -->
 
                 <!-- ko if: shown -->
-                <div class="mf-rail">
+                <div class="mf-rail d-flex flex-wrap align-items-center gap-16">
                     <span class="mf-big"><b data-bind="text: readyLine"></b></span>
-                    <div class="mf-segbar" aria-hidden="true">
-                        <i class="mf-seg-ready" data-bind="style: { width: bar().widths.ready }"></i>
-                        <i class="mf-seg-decide" data-bind="style: { width: bar().widths.toDecide }"></i>
-                        <i class="mf-seg-none" data-bind="style: { width: bar().widths.noAnalysis }"></i>
-                        <i class="mf-seg-aside" data-bind="style: { width: bar().widths.aside }"></i>
+                    <div class="progress mf-segbar" aria-hidden="true">
+                        <div class="progress-bar progress-bar-success" data-bind="style: { width: bar().widths.ready }"></div>
+                        <div class="progress-bar progress-bar-warning" data-bind="style: { width: bar().widths.toDecide }"></div>
+                        <div class="progress-bar progress-bar-danger" data-bind="style: { width: bar().widths.noAnalysis }"></div>
+                        <div class="progress-bar mf-bar-none" data-bind="style: { width: bar().widths.aside }"></div>
                     </div>
-                    <span class="mf-after" data-bind="visible: afterLine, text: afterLine"></span>
+                    <span class="text-muted text-sm" data-bind="visible: afterLine, text: afterLine"></span>
                     <span class="mf-next" role="status" data-bind="visible: hint().text, css: { 'mf-next-ok': hint().ok, 'mf-next-warn': !hint().ok }, text: hint().text"></span>
                 </div>
                 <!-- /ko -->
@@ -48,9 +48,9 @@
                     <div data-bind="attr: { id: recognisedId }">
                         <!-- ko if: recognisedOpen -->
                         <!-- ko with: recognised -->
-                        <div class="mf-scroll-x">
-                            <table class="mf-tech-table">
-                                <thead><tr><th>{% trans "Format" %}</th><th>{% trans "Recognised by" %}</th><th>{% trans "Technique" %}</th><th class="mf-num">{% trans "Files" %}</th></tr></thead>
+                        <div class="table-responsive">
+                            <table class="table table-condensed mf-tech-table">
+                                <thead><tr><th>{% trans "Format" %}</th><th>{% trans "Recognised by" %}</th><th>{% trans "Technique" %}</th><th class="text-right">{% trans "Files" %}</th></tr></thead>
                                 <tbody>
                                     <!-- ko foreach: rows -->
                                     <tr>
@@ -60,15 +60,15 @@
                                             <span class="mf-tag" data-bind="visible: !reader">{% trans "no reader" %}</span>
                                         </td>
                                         <td data-bind="text: technique || $component.fromAnalysis"></td>
-                                        <td class="mf-num" data-bind="text: count"></td>
+                                        <td class="text-right" data-bind="text: count"></td>
                                     </tr>
                                     <!-- /ko -->
                                     <!-- ko if: notMeasure -->
-                                    <tr class="mf-row-muted">
+                                    <tr class="text-muted">
                                         <td>{% trans "Not a measurement" %}</td>
                                         <td>—</td>
                                         <td>—</td>
-                                        <td class="mf-num" data-bind="text: notMeasure"></td>
+                                        <td class="text-right" data-bind="text: notMeasure"></td>
                                     </tr>
                                     <!-- /ko -->
                                 </tbody>
@@ -77,18 +77,18 @@
                         <!-- /ko -->
                         <!-- ko if: lab().length -->
                         <h5 class="mf-subhead">{% trans "CSV and unconverted files dropped with the raw files" %}</h5>
-                        <div class="mf-scroll-x">
-                            <table class="mf-tech-table">
+                        <div class="table-responsive">
+                            <table class="table table-condensed mf-tech-table">
                                 <thead><tr><th>{% trans "Files" %}</th><th>{% trans "What will be done" %}</th></tr></thead>
                                 <tbody data-bind="foreach: lab">
                                     <tr>
                                         <td><!-- ko foreach: names --><span class="mf-tag mf-mono" data-bind="text: $data"></span> <!-- /ko --></td>
-                                        <td><span data-bind="css: 'mf-lab-' + kind, text: text"></span></td>
+                                        <td><span data-bind="css: { 'text-warning': kind === 'aside' || kind === 'refused', 'text-success': kind === 'ok' || kind === 'pair' }, text: text"></span></td>
                                     </tr>
                                 </tbody>
                             </table>
                         </div>
-                        <p class="mf-hint">{% trans "A CSV you made yourself is written as it is when it follows the format the viewer reads (described in the help). Next to a raw file we can convert, our conversion is written." %}</p>
+                        <p class="help-block">{% trans "A CSV you made yourself is written as it is when it follows the format the viewer reads (described in the help). Next to a raw file we can convert, our conversion is written." %}</p>
                         <!-- /ko -->
                         <!-- /ko -->
                     </div>
@@ -99,31 +99,31 @@
             <!-- ko if: shown && !closed() -->
             <div class="mf-causes" data-bind="css: { 'is-done': !hasCauses(), 'is-open': causesOpen }">
                 <!-- ko if: hasCauses -->
-                <div class="mf-causes-head">
+                <div class="mf-causes-head d-flex flex-wrap align-items-center gap-8">
                     <strong>{% trans "Causes to settle" %}</strong>
                     <span class="mf-count" data-bind="text: pendingCauses"></span>
-                    <button type="button" class="mf-linkbtn mf-causes-toggle" data-bind="click: toggleCauses, attr: { 'aria-expanded': causesOpen() ? 'true' : 'false', 'aria-controls': causesId }">
+                    <button type="button" class="mf-linkbtn btn btn-link btn-xs mf-causes-toggle" data-bind="click: toggleCauses, attr: { 'aria-expanded': causesOpen() ? 'true' : 'false', 'aria-controls': causesId }">
                         <span data-bind="visible: !causesOpen()">{% trans "Show" %}</span><span data-bind="visible: causesOpen">{% trans "Hide" %}</span>
                     </button>
                 </div>
                 <!-- /ko -->
                 <!-- ko ifnot: hasCauses -->
-                <div class="mf-causes-doneline" role="status">
+                <div class="mf-causes-doneline d-flex flex-wrap align-items-center gap-8" role="status">
                     <i class="fa fa-check" aria-hidden="true"></i> {% trans "Every cause is settled." %}
                 </div>
                 <!-- /ko -->
 
                 <div class="mf-causes-list" data-bind="attr: { id: causesId }">
                     <!-- ko foreach: causeLines().shown -->
-                    <div class="mf-crow" data-bind="css: { 'mf-crow-open': $component.isOpen(cause) }">
-                        <div class="mf-crow-head">
+                    <div class="mf-crow">
+                        <div class="mf-crow-head d-flex flex-wrap align-items-center gap-8">
                             <button type="button" class="mf-crow-toggle" data-bind="click: $component.toggleCause, attr: { 'aria-expanded': $component.isOpen(cause) ? 'true' : 'false', 'aria-label': title }"><i class="fa fa-chevron-down" aria-hidden="true"></i></button>
                             <div class="mf-crow-title">
                                 <span class="mf-cause-type" data-bind="text: type"></span>
                                 <span data-bind="text: title"></span>
                                 <span class="mf-count" data-bind="text: count"></span>
                             </div>
-                            <div class="mf-crow-acts">
+                            <div class="mf-crow-acts d-inline-flex flex-wrap align-items-center gap-6">
                                 <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.seeCause, text: see"></button>
                                 <!-- ko foreach: buttons -->
                                 <button type="button" class="btn btn-sm" data-bind="css: style === 'mint' ? 'btn-success' : 'btn-default', text: $component.buttonLabel($data), enable: !$component.busy() && ($data.kind !== 'display' || $component.displayAvailable()) && ($data.kind !== 'codes' || $component.canValidateCodes()), click: function(data, event) { return $component.onCauseButton($parent, $data, event); }"></button>
@@ -133,30 +133,30 @@
                         <!-- ko if: $component.isOpen(cause) -->
                         <div class="mf-crow-detail">
                             <!-- ko if: cause === 'unknown_codes' -->
-                            <div class="mf-crow-line">
+                            <div class="d-flex flex-wrap align-items-center gap-8">
                                 <!-- ko foreach: $component.unknownOf(cause) -->
-                                <span class="mf-code-map">
+                                <span class="d-inline-flex align-items-center gap-4 text-nowrap">
                                     <span class="mf-tag mf-mono" data-bind="text: code"></span>
-                                    <select class="mf-code-select" data-bind="options: $component.codes().families, optionsText: 'label', optionsValue: 'value', optionsCaption: $component.familyCaption, value: $component.choiceFor(code), enable: !$component.busy(), attr: { 'aria-label': code }"></select>
+                                    <select class="form-control input-sm mf-code-select" data-bind="options: $component.codes().families, optionsText: 'label', optionsValue: 'value', optionsCaption: $component.familyCaption, value: $component.choiceFor(code), enable: !$component.busy(), attr: { 'aria-label': code }"></select>
                                 </span>
                                 <!-- /ko -->
                             </div>
                             <!-- /ko -->
                             <!-- ko if: cause === 'same_target' -->
                             <!-- ko foreach: $component.sameGroupsOf(cause) -->
-                            <div class="mf-same-group">
+                            <div class="d-flex flex-column gap-4">
                                 <strong data-bind="text: $component.analysisTitle(analysis)"></strong>
                                 <!-- ko foreach: rows -->
-                                <div class="mf-same-file">
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-6">
                                     <span class="mf-tag mf-mono" data-bind="text: name"></span>
-                                    <button type="button" class="mf-linkbtn" data-bind="enable: !$component.busy(), click: function(data, event) { $component.pickRow($data, event); }">{% trans "Change the analysis…" %}</button>
+                                    <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="enable: !$component.busy(), click: function(data, event) { $component.pickRow($data, event); }">{% trans "Change the analysis…" %}</button>
                                 </div>
                                 <!-- /ko -->
                             </div>
                             <!-- /ko -->
                             <!-- /ko -->
                             <!-- ko if: cause !== 'unknown_codes' && cause !== 'same_target' -->
-                            <div class="mf-crow-line">
+                            <div class="d-flex flex-wrap align-items-center gap-8">
                                 <!-- ko foreach: ($component.detailRows()[cause] || []).slice(0, 8) -->
                                 <span class="mf-tag mf-mono" data-bind="text: name"></span>
                                 <!-- /ko -->
@@ -172,20 +172,20 @@
                     <!-- /ko -->
 
                     <!-- ko if: causeLines().settled.length -->
-                    <div class="mf-settled">
+                    <div class="mf-settled d-flex flex-wrap align-items-center gap-8 text-success text-sm">
                         <i class="fa fa-check" aria-hidden="true"></i>
                         <span data-bind="text: settledText"></span>
-                        <button type="button" class="mf-linkbtn" data-bind="click: function() { showSettled(!showSettled()); }, attr: { 'aria-expanded': showSettled() ? 'true' : 'false' }">{% trans "Look again" %}</button>
+                        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: function() { showSettled(!showSettled()); }, attr: { 'aria-expanded': showSettled() ? 'true' : 'false' }">{% trans "Look again" %}</button>
                     </div>
                     <!-- ko if: showSettled -->
                     <!-- ko foreach: causeLines().settled -->
                     <div class="mf-crow">
-                        <div class="mf-crow-head">
+                        <div class="mf-crow-head d-flex flex-wrap align-items-center gap-8">
                             <div class="mf-crow-title">
                                 <span class="mf-cause-type" data-bind="text: type"></span>
                                 <span data-bind="text: title"></span>
                             </div>
-                            <div class="mf-crow-acts">
+                            <div class="mf-crow-acts d-inline-flex flex-wrap align-items-center gap-6">
                                 <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.seeCause, text: see"></button>
                             </div>
                         </div>
@@ -195,12 +195,12 @@
                     <!-- /ko -->
                 </div>
 
-                <div class="mf-causes-foot">
-                    <button type="button" class="mf-linkbtn mf-dict-link" data-bind="click: openDictionary"><i class="fa fa-book" aria-hidden="true"></i> <span data-bind="text: dictionaryText"></span></button>
-                    <button type="button" class="mf-linkbtn" data-bind="visible: hasCauses, enable: !busy(), click: setAsideAll, text: setAsideAllText"></button>
-                    <span class="mf-last-action" data-bind="visible: lastText">
-                        <span class="mf-last-msg" data-bind="text: lastText"></span>
-                        <button type="button" class="mf-linkbtn" data-bind="enable: !busy(), click: undoLast">{% trans "Cancel" %}</button>
+                <div class="mf-causes-foot d-flex flex-wrap align-items-center gap-8">
+                    <button type="button" class="mf-linkbtn btn btn-link btn-xs mf-dict-link" data-bind="click: openDictionary"><i class="fa fa-book" aria-hidden="true"></i> <span data-bind="text: dictionaryText"></span></button>
+                    <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="visible: hasCauses, enable: !busy(), click: setAsideAll, text: setAsideAllText"></button>
+                    <span class="mf-last-action d-flex align-items-center gap-8 text-muted min-w-0" data-bind="visible: lastText">
+                        <span class="text-ellipsis min-w-0" data-bind="text: lastText"></span>
+                        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="enable: !busy(), click: undoLast">{% trans "Cancel" %}</button>
                     </span>
                 </div>
             </div>
@@ -209,18 +209,18 @@
             <!-- ko if: shown -->
             <div class="mf-main">
                 <div class="mf-tools">
-                    <div class="mf-tools-row">
-                        <div class="mf-searchbox">
-                            <i class="fa fa-search" aria-hidden="true"></i>
+                    <div class="d-flex flex-wrap align-items-center gap-10">
+                        <div class="mf-searchbox has-feedback">
                             <input type="search" class="form-control input-sm" placeholder="{% trans 'File, analysis, folio, colour…' %}" aria-label="{% trans 'Search the files' %}" data-bind="textInput: search" />
+                            <i class="fa fa-search form-control-feedback" aria-hidden="true"></i>
                         </div>
                         <div class="mf-segctl" role="group" aria-label="{% trans 'View' %}">
                             <button type="button" data-bind="attr: { 'aria-pressed': mode() === 'file' ? 'true' : 'false' }, click: function() { setMode('file'); }">{% trans "By file" %}</button>
                             <button type="button" data-bind="attr: { 'aria-pressed': mode() === 'analysis' ? 'true' : 'false' }, click: function() { setMode('analysis'); }">{% trans "By analysis" %}</button>
                         </div>
-                        <label class="mf-ctl-inline" data-bind="visible: mode() === 'file'">
+                        <label class="mf-ctl-inline d-inline-flex align-items-center gap-6 text-sm" data-bind="visible: mode() === 'file'">
                             <span>{% trans "Group by" %}</span>
-                            <select data-bind="value: group">
+                            <select class="form-control input-sm" data-bind="value: group">
                                 <option value="">{% trans "No grouping" %}</option>
                                 <option value="folio">{% trans "By folio" %}</option>
                                 <option value="technique">{% trans "By technique" %}</option>
@@ -230,9 +230,9 @@
                         <button type="button" class="btn btn-default btn-sm" data-bind="visible: mode() === 'file' && group(), click: foldEverything">{% trans "Fold or unfold all" %}</button>
                     </div>
 
-                    <div class="mf-tools-row mf-tools-row2" data-bind="visible: mode() === 'file'">
+                    <div class="mf-tools-row2 d-flex flex-wrap align-items-center gap-10" data-bind="visible: mode() === 'file'">
                         <!-- ko ifnot: bulk().count -->
-                        <div class="mf-chips" role="group" aria-label="{% trans 'Show' %}">
+                        <div class="d-flex flex-wrap gap-6" role="group" aria-label="{% trans 'Show' %}">
                             <!-- ko foreach: chips -->
                             <button type="button" class="mf-chip" data-bind="css: { 'mf-chip-on': $component.chip() === key }, attr: { 'aria-pressed': $component.chip() === key ? 'true' : 'false' }, click: function() { $component.setChip(key); }">
                                 <span data-bind="text: label"></span> <b data-bind="text: count"></b>
@@ -247,7 +247,7 @@
                         </div>
                         <!-- /ko -->
                         <!-- ko if: bulk().count -->
-                        <div class="mf-bulk" role="group" aria-label="{% trans 'Selected files' %}">
+                        <div class="mf-bulk d-flex flex-wrap align-items-center gap-8" role="group" aria-label="{% trans 'Selected files' %}">
                             <strong data-bind="text: bulkText"></strong>
                             <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().assign, enable: !busy(), click: bulkAssign">{% trans "Change the analysis…" %}</button>
                             <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().display, enable: !busy() && displayAvailable(), click: bulkDisplay">{% trans "Apply a display…" %}</button>
@@ -261,7 +261,7 @@
                 </div>
 
                 <div class="mf-table" data-bind="visible: mode() === 'file'">
-                    <table class="mf-review-table">
+                    <table class="table table-condensed mf-review-table">
                         <colgroup>
                             <col class="c-sel" /><col class="c-file" /><col class="c-ana" /><col class="c-tech mf-col-tech" /><col class="c-disp" /><col class="c-how mf-col-how" /><col class="c-st" /><col class="c-eye" />
                         </colgroup>
@@ -283,13 +283,13 @@
                             <tr class="mf-grp">
                                 <td><input type="checkbox" data-bind="mfState: $component.groupState($data), event: { change: function(d, e) { $component.toggleGroupRows($data, e.target.checked); } }, enable: !$component.closed(), attr: { 'aria-label': $component.selectLabel({ name: $component.titleOf($data) }) }" /></td>
                                 <td colspan="7">
-                                    <button type="button" class="mf-grp-btn" data-bind="click: $component.toggleGroupFold, attr: { 'aria-expanded': folded ? 'false' : 'true', 'aria-label': $component.foldLabel($data) }">
+                                    <button type="button" class="mf-grp-btn d-flex flex-wrap align-items-center gap-10" data-bind="click: $component.toggleGroupFold, attr: { 'aria-expanded': folded ? 'false' : 'true', 'aria-label': $component.foldLabel($data) }">
                                         <i class="fa fa-chevron-down mf-chev" aria-hidden="true"></i>
                                         <strong data-bind="text: $component.titleOf($data)"></strong>
-                                        <span class="mf-mini" aria-hidden="true">
-                                            <i class="mf-seg-ready" data-bind="style: { width: $component.countsOf($data).widths.ready }"></i>
-                                            <i class="mf-seg-decide" data-bind="style: { width: $component.countsOf($data).widths.pending }"></i>
-                                            <i class="mf-seg-aside" data-bind="style: { width: $component.countsOf($data).widths.aside }"></i>
+                                        <span class="progress mf-mini" aria-hidden="true">
+                                            <span class="progress-bar progress-bar-success" data-bind="style: { width: $component.countsOf($data).widths.ready }"></span>
+                                            <span class="progress-bar progress-bar-warning" data-bind="style: { width: $component.countsOf($data).widths.pending }"></span>
+                                            <span class="progress-bar mf-bar-none" data-bind="style: { width: $component.countsOf($data).widths.aside }"></span>
                                         </span>
                                         <span class="mf-count" data-bind="text: $component.countsOf($data).text"></span>
                                     </button>
@@ -300,27 +300,27 @@
                             <tr class="mf-row" data-bind="css: { 'mf-row-sel': $component.rowState($data) === 'all' }">
                                 <td><input type="checkbox" data-bind="mfState: $component.rowState($data), event: { change: function(d, e) { $component.toggleRow($data, e.target.checked); } }, enable: !$component.view($data).locked, attr: { 'aria-label': $component.selectLabel($data) }" /></td>
                                 <td>
-                                    <div class="mf-one">
-                                        <span class="mf-fname" data-bind="text: name, attr: { title: $component.rowName($data) }"></span>
+                                    <div class="mf-one d-flex align-items-center gap-6 min-w-0">
+                                        <span class="text-ellipsis min-w-0" data-bind="text: name, attr: { title: $component.rowName($data) }"></span>
                                         <span class="mf-tag" data-bind="text: format"></span>
                                         <span class="mf-tag" data-bind="visible: origin === 'stored'">{% trans "stored" %}</span>
                                     </div>
                                 </td>
                                 <td>
                                     <!-- ko if: $component.view($data).fixedAnalysis -->
-                                    <div class="mf-ana-fixed">
+                                    <div class="mf-ana-fixed d-flex align-items-center gap-6 text-muted">
                                         <i class="fa fa-lock" aria-hidden="true"></i>
-                                        <span class="mf-ana-l" data-bind="text: $component.analysisLabel($data)"></span>
+                                        <span class="mf-ana-l text-ellipsis min-w-0 text-bold" data-bind="text: $component.analysisLabel($data)"></span>
                                     </div>
                                     <!-- /ko -->
                                     <!-- ko ifnot: $component.view($data).fixedAnalysis -->
                                     <!-- ko if: $component.view($data).locked -->
-                                    <span class="mf-ana-l" data-bind="text: $component.analysisLabel($data)"></span>
+                                    <span class="mf-ana-l text-ellipsis min-w-0 text-bold" data-bind="text: $component.analysisLabel($data)"></span>
                                     <!-- /ko -->
                                     <!-- ko ifnot: $component.view($data).locked -->
                                     <button type="button" class="mf-ana-btn" data-bind="css: { 'mf-ana-empty': !analysis }, enable: !$component.busy(), click: function(d, e) { $component.pickRow($data, e); }">
-                                        <span class="mf-ana-l" data-bind="visible: analysis, text: $component.analysisLabel($data)"></span>
-                                        <span class="mf-ana-l" data-bind="visible: !analysis">{% trans "Choose an analysis…" %}</span>
+                                        <span class="mf-ana-l text-ellipsis min-w-0 text-bold" data-bind="visible: analysis, text: $component.analysisLabel($data)"></span>
+                                        <span class="mf-ana-l text-ellipsis min-w-0 text-bold" data-bind="visible: !analysis">{% trans "Choose an analysis…" %}</span>
                                         <i class="fa fa-pencil" aria-hidden="true"></i>
                                     </button>
                                     <!-- /ko -->
@@ -332,7 +332,7 @@
                                     <!-- ko let: { cell: $component.cell($data) } -->
                                     <!-- ko if: $component.canChoose($data) -->
                                     <button type="button" class="mf-disp-btn" aria-haspopup="dialog" data-bind="css: { 'mf-disp-none': cell.kind === 'none' }, attr: { title: cell.title }, enable: !$component.busy(), click: $component.chooseRowDisplay">
-                                        <span class="mf-disp-l" data-bind="text: cell.text"></span>
+                                        <span class="text-ellipsis min-w-0" data-bind="text: cell.text"></span>
                                         <span class="mf-disp-auto" data-bind="visible: cell.badge && cell.kind === 'auto', text: cell.badge"></span>
                                         <span class="mf-disp-why" data-bind="visible: cell.badge && cell.kind === 'reason', text: cell.badge"></span>
                                         <i class="fa fa-chevron-down mf-disp-pen" aria-hidden="true"></i>
@@ -350,12 +350,12 @@
                                     </span>
                                 </td>
                                 <td>
-                                    <div class="mf-st" data-bind="attr: { title: $component.view($data).why || null }">
+                                    <div class="mf-st d-flex align-items-center gap-6 min-w-0" data-bind="attr: { title: $component.view($data).why || null }">
                                         <span class="mf-badge" data-bind="css: 'mf-b-' + $component.view($data).status, text: $component.statusLabel($component.view($data).status)"></span>
                                         <span class="sr-only" data-bind="text: $component.view($data).why"></span>
                                     </div>
                                 </td>
-                                <td class="mf-cell-eye"><button type="button" class="mf-eye" aria-label="{% trans 'Preview this file' %}" data-bind="visible: $component.previewAvailable() && $component.canPreview($data), attr: { 'aria-expanded': $component.openPreview() === id ? 'true' : 'false' }, click: $component.togglePreview"><i class="fa fa-eye" aria-hidden="true"></i></button></td>
+                                <td class="mf-cell-eye"><button type="button" class="mf-eye btn btn-link btn-xs text-muted" aria-label="{% trans 'Preview this file' %}" data-bind="visible: $component.previewAvailable() && $component.canPreview($data), attr: { 'aria-expanded': $component.openPreview() === id ? 'true' : 'false' }, click: $component.togglePreview"><i class="fa fa-eye" aria-hidden="true"></i></button></td>
                             </tr>
                             <!-- ko if: $component.openPreview() === id -->
                             <tr class="mf-detail">
@@ -372,17 +372,17 @@
                 </div>
 
                 <div class="mf-by-analysis" data-bind="visible: mode() === 'analysis'">
-                    <div class="mf-tools-row mf-alist-tools">
-                        <div class="mf-chips" role="group" aria-label="{% trans 'Show' %}">
+                    <div class="mf-alist-tools d-flex flex-wrap align-items-center gap-10">
+                        <div class="d-flex flex-wrap gap-6" role="group" aria-label="{% trans 'Show' %}">
                             <!-- ko foreach: analysisFilters -->
                             <button type="button" class="mf-chip" data-bind="css: { 'mf-chip-on': $component.analysisFilter() === key }, attr: { 'aria-pressed': $component.analysisFilter() === key ? 'true' : 'false' }, click: function() { $component.analysisFilter(key); }">
                                 <span data-bind="text: label"></span> <b data-bind="text: count"></b>
                             </button>
                             <!-- /ko -->
                         </div>
-                        <span class="mf-alist-count" role="status" data-bind="text: analysesShown"></span>
+                        <span class="mf-alist-count text-muted text-sm" role="status" data-bind="text: analysesShown"></span>
                     </div>
-                    <table class="mf-alist">
+                    <table class="table table-condensed mf-alist">
                         <thead>
                             <tr>
                                 <th scope="col">{% trans "Analysis" %}</th>
@@ -395,14 +395,14 @@
                             <tr data-bind="css: { 'mf-alist-dim': dimmed }">
                                 <td>
                                     <strong data-bind="text: name"></strong>
-                                    <div class="mf-alist-sub" data-bind="visible: sub, text: sub"></div>
-                                    <div class="mf-alist-note" data-bind="visible: note, text: note"></div>
+                                    <div class="text-muted text-xs" data-bind="visible: sub, text: sub"></div>
+                                    <div class="text-warning text-xs" data-bind="visible: note, text: note"></div>
                                 </td>
                                 <td>
                                     <!-- ko foreach: base -->
                                     <span class="mf-fchip mf-fchip-base" data-bind="text: $data"></span>
                                     <!-- /ko -->
-                                    <span class="mf-alist-sub" data-bind="visible: !base.length">—</span>
+                                    <span class="text-muted text-xs" data-bind="visible: !base.length">—</span>
                                 </td>
                                 <td>
                                     <!-- ko foreach: incoming -->
@@ -413,7 +413,7 @@
                                     <button type="button" class="mf-fchip" title="{% trans 'Change the analysis of this file' %}" data-bind="css: 'mf-fchip-' + kind, text: name, enable: !$component.busy(), click: $component.pickIncoming"></button>
                                     <!-- /ko -->
                                     <!-- /ko -->
-                                    <span class="mf-alist-sub" data-bind="visible: !incoming.length">{% trans "nothing" %}</span>
+                                    <span class="text-muted text-xs" data-bind="visible: !incoming.length">{% trans "nothing" %}</span>
                                 </td>
                                 <td><span class="mf-after-b" data-bind="css: 'mf-after-' + after.kind, text: after.text"></span></td>
                             </tr>

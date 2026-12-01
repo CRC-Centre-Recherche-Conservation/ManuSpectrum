@@ -50,7 +50,7 @@
                 <div class="mf-drop mf-drop-large" data-bind="css: { 'mf-drop-over': dragging }, event: { dragover: onDragOver, dragleave: onDragLeave, drop: onDrop }">
                     <i class="fa fa-cloud-upload mf-drop-icon" aria-hidden="true"></i>
                     <div>{% trans "Drop a folder or a ZIP file here" %}</div>
-                    <div class="mf-drop-acts">
+                    <div class="d-flex flex-wrap align-items-center justify-content-center gap-8">
                         <button type="button" class="btn btn-sm" data-bind="css: canRead() ? 'btn-default' : 'btn-primary', enable: !locked(), click: pickFolder">{% trans "Choose a folder" %}</button>
                         <span class="text-muted">{% trans "or" %}</span>
                         <button type="button" class="btn btn-link btn-sm" data-bind="enable: !locked(), click: pickZip">{% trans "a ZIP file" %}</button>
@@ -115,13 +115,13 @@
 
                 <!-- ko if: state() === 'received' -->
                 <!-- ko ifnot: selectedCount -->
-                <div class="mf-section-head">
+                <div class="mf-section-head d-flex flex-wrap align-items-center gap-10">
                     <i class="fa fa-folder-open-o" aria-hidden="true"></i>
                     <h4>{% trans "Files received" %}</h4>
                 </div>
                 <!-- /ko -->
                 <!-- ko if: selectedCount -->
-                <div class="mf-section-head mf-selection-bar">
+                <div class="mf-section-head mf-selection-bar d-flex flex-wrap align-items-center gap-10">
                     <span class="mf-bar-count" data-bind="text: checkedText"></span>
                     <button type="button" class="btn btn-default btn-sm mf-remove-selected" data-bind="enable: !locked(), click: removeSelected">{% trans "Remove from the batch" %}</button>
                     <button type="button" class="btn btn-link btn-sm mf-clear-selected" data-bind="click: clearSelection">{% trans "Untick all" %}</button>
@@ -129,7 +129,7 @@
                 <!-- /ko -->
                 <ul class="mf-groups" aria-label="{% trans 'Files received' %}" data-bind="foreach: folders">
                     <li class="mf-grp">
-                        <div class="mf-grp-row">
+                        <div class="mf-grp-row d-flex align-items-center gap-8">
                             <input type="checkbox" data-bind="mfState: $component.stateOf($data), attr: { 'aria-label': $component.folderLabel($data) }, enable: !$component.locked(), event: { change: $component.toggleFolder }" />
                             <button type="button" class="mf-grp-toggle" data-bind="click: $component.toggleOpen, attr: { 'aria-expanded': $component.isOpen($data) ? 'true' : 'false', 'aria-controls': $component.listId($data) }">
                                 <i class="fa" aria-hidden="true" data-bind="css: $component.isOpen($data) ? 'fa-caret-down' : 'fa-caret-right'"></i>
@@ -155,27 +155,27 @@
 
             <!-- ko if: b -->
             <div class="mf-block">
-                <div class="mf-section-head">
+                <div class="mf-section-head d-flex flex-wrap align-items-center gap-10">
                     <i class="fa fa-refresh" aria-hidden="true"></i>
                     <h4>{% trans "Files already stored, without a CSV" %}</h4>
                     <span class="mf-count" data-bind="text: selectedText"></span>
                 </div>
-                <div class="mf-scroll-x">
-                    <table class="mf-tech-table">
-                        <thead><tr><th></th><th>{% trans "Format" %}</th><th class="mf-num">{% trans "Files" %}</th><th class="mf-num">{% trans "Analyses" %}</th><th>{% trans "Example" %}</th></tr></thead>
+                <div class="table-responsive">
+                    <table class="table table-condensed mf-tech-table">
+                        <thead><tr><th></th><th>{% trans "Format" %}</th><th class="text-right">{% trans "Files" %}</th><th class="text-right">{% trans "Analyses" %}</th><th>{% trans "Example" %}</th></tr></thead>
                         <tbody data-bind="foreach: groups">
                             <tr>
                                 <td><input type="checkbox" data-bind="attr: { checked: checked, 'aria-label': $parent.groupLabel($data) }, enable: !$parent.locked(), event: { change: $parent.toggleGroup }" /></td>
                                 <td data-bind="text: label"></td>
-                                <td class="mf-num" data-bind="text: count"></td>
-                                <td class="mf-num" data-bind="text: analyses"></td>
+                                <td class="text-right" data-bind="text: count"></td>
+                                <td class="text-right" data-bind="text: analyses"></td>
                                 <td class="mf-mono" data-bind="text: example"></td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
-                <p class="mf-hint" data-bind="visible: skippedText, text: skippedText"></p>
-                <p class="mf-hint">{% trans "A group is selected as a whole; a file can be set aside afterwards at the « Review » step." %}</p>
+                <p class="help-block" data-bind="visible: skippedText, text: skippedText"></p>
+                <p class="help-block">{% trans "A group is selected as a whole; a file can be set aside afterwards at the « Review » step." %}</p>
             </div>
             <!-- /ko -->
         </div>
