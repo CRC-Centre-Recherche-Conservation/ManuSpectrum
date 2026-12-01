@@ -7882,3 +7882,11 @@ msgstr "Loading more results..."
 #: templates/javascript.htm
 msgid "Only JPEG, PNG and TIFF images can be added."
 msgstr "Only JPEG, PNG and TIFF images can be added."
+
+#: templates/javascript.htm
+msgid "The manifests could not be loaded."
+msgstr "The manifests could not be loaded."
+
+#: templates/javascript.htm
+msgid "Use this URL:"
+msgstr "Use this URL:"

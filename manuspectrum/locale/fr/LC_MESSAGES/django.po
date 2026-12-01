@@ -8047,3 +8047,11 @@ msgstr "Chargement de résultats supplémentaires..."
 #: templates/javascript.htm
 msgid "Only JPEG, PNG and TIFF images can be added."
 msgstr "Seules les images JPEG, PNG et TIFF peuvent être ajoutées."
+
+#: templates/javascript.htm
+msgid "The manifests could not be loaded."
+msgstr "Les manifestes n'ont pas pu être chargés."
+
+#: templates/javascript.htm
+msgid "Use this URL:"
+msgstr "Utiliser cette URL :"

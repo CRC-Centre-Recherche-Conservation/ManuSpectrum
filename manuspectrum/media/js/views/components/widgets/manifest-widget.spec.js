@@ -17,7 +17,12 @@ vi.mock('arches', () => ({
             iiifmanifest: '/iiifmanifest',
             manifest_manager: '/manifest_manager',
         },
-        translations: { manifestCreateError: 'create failed' },
+        translations: {
+            manifestCreateError: 'create failed',
+            manifestUseUrl: 'Use this URL:',
+            manifestLoadingMore: 'more…',
+            manifestErrorLoading: 'load failed',
+        },
     },
 }));
 vi.mock('uuid', () => ({ default: { generate: () => 'uid' } }));
@@ -146,5 +151,44 @@ describe('manifest widget create panel', () => {
         expect(
             widget.onTitleKeydown(null, { key: 'a', preventDefault: vi.fn() }),
         ).toBe(true);
+    });
+
+    it('lets Enter through while an input method composes the title', () => {
+        const composing = {
+            key: 'Enter',
+            keyCode: 229,
+            originalEvent: { isComposing: true },
+            preventDefault: vi.fn(),
+        };
+        expect(widget.onTitleKeydown(null, composing)).toBe(true);
+        expect(composing.preventDefault).not.toHaveBeenCalled();
+        expect(ajax).not.toHaveBeenCalled();
+    });
+
+    it('queues through Dropzone\'s per-file event', () => {
+        const on = vi.fn();
+        widget.dropzoneOptions.init.call({ on, element: document.createElement('div') });
+        expect(on).toHaveBeenCalledWith('addedfile', widget.addFile);
+        expect(on).not.toHaveBeenCalledWith('addedfiles', expect.anything());
+    });
+});
+
+describe('manifest widget list', () => {
+    it('words its select2 messages and typed URLs from the translations', () => {
+        const { language, createTag } = widget.manifestSelectConfig;
+        expect(language.loadingMore()).toBe('more…');
+        expect(language.errorLoading()).toBe('load failed');
+        expect(createTag({ term: ' https://x.org/m.json ' }).text).toBe(
+            'Use this URL: https://x.org/m.json',
+        );
+    });
+
+    it('shows a typed URL as text, never as markup', () => {
+        const typed = 'https://x.org/<img src=x>';
+        const rendered = widget.manifestSelectConfig.templateResult(
+            widget.manifestSelectConfig.createTag({ term: typed }),
+        );
+        expect(rendered.find('img')).toHaveLength(0);
+        expect(rendered.text()).toContain(typed);
     });
 });

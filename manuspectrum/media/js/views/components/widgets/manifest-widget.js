@@ -90,7 +90,7 @@ const viewModel = function(params) {
             if (item.newTag) {
                 return $('<div>').append(
                     $('<i>').addClass('fa fa-plus').css('margin-right', '5px')
-                ).append(item.text);
+                ).append($('<span>').text(item.text));
             }
             if (!item.manifest) return item.text;
 
@@ -121,7 +121,7 @@ const viewModel = function(params) {
             const term = params.term.trim();
             if (term === '') return null;
             if (term.startsWith('http://') || term.startsWith('https://')) {
-                return { id: term, text: 'Use URL: ' + term, newTag: true };
+                return { id: term, text: arches.translations.manifestUseUrl + ' ' + term, newTag: true };
             }
             return null;
         },
@@ -135,6 +135,9 @@ const viewModel = function(params) {
             },
             loadingMore: function() {
                 return arches.translations.manifestLoadingMore;
+            },
+            errorLoading: function() {
+                return arches.translations.manifestErrorLoading;
             }
         }
     };
@@ -338,7 +341,9 @@ const viewModel = function(params) {
     };
 
     self.onTitleKeydown = function(data, event) {
-        if (event.key !== 'Enter' || event.isComposing) return true;
+        // Knockout hands a jQuery event, which does not copy `isComposing`.
+        const native = event.originalEvent || event;
+        if (event.key !== 'Enter' || native.isComposing || event.keyCode === 229) return true;
         event.preventDefault();
         self.createManifest();
         return false;
