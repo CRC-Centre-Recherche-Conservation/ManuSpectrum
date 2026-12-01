@@ -1,0 +1,94 @@
+import io
+from unittest import mock
+
+from django.test import override_settings
+
+from manuspectrum.analysis_batches import intake as analysis_intake
+from manuspectrum.measurement_files import intake, staging
+from tests.test_measurement_api_intake import IntakeCase, zip_bytes
+
+
+class AnalysisIntakeTests(IntakeCase):
+    def analyses_run(self):
+        return self.make_run(kind="analyses")
+
+    def deposit(self, run, name, data, relative_dir=""):
+        return analysis_intake.accept(run, name, relative_dir, io.BytesIO(data))
+
+    def test_a_measure_is_staged_like_a_measurement_file(self):
+        run = self.analyses_run()
+        item = self.deposit(run, "S1_f12v_X03.mca", b"alpha")
+        self.assertEqual((item.nature, item.state), ("measure", "queued"))
+        self.assertEqual(item.decision, "pending")
+
+    def test_an_image_is_staged_aside_with_its_nature(self):
+        run = self.analyses_run()
+        item = self.deposit(run, "S1_f12v_map2-Fe.png", b"\x89PNG-fe")
+        self.assertEqual(item.nature, "image")
+        self.assertEqual(
+            (item.state, item.outcome, item.decision),
+            ("prepared", "not_measure", "aside"),
+        )
+        self.assertTrue(staging.run_dir(run.pk).joinpath(item.staged_name).exists())
+
+    def test_a_document_is_set_aside_and_not_stored(self):
+        run = self.analyses_run()
+        result = self.deposit(run, "rapport.pdf", b"%PDF-1.4")
+        self.assertEqual(result, intake.Rejection("rapport.pdf", "document_set_aside"))
+        self.assertEqual(run.items.count(), 0)
+        self.assertEqual(list(staging.run_dir(run.pk).iterdir()), [])
+        self.assertEqual(analysis_intake.counts(run)["set_aside"], 1)
+
+    def test_an_image_over_the_limit_is_refused(self):
+        run = self.analyses_run()
+        with override_settings(ANALYSIS_IMAGE_MAX_BYTES=10):
+            result = self.deposit(run, "big.png", b"x" * 11)
+            small = self.deposit(run, "small.png", b"x" * 10)
+        self.assertEqual(result, intake.Rejection("big.png", "image_too_large"))
+        self.assertEqual(small.nature, "image")
+
+    def test_a_table_over_the_limit_is_refused(self):
+        run = self.analyses_run()
+        with mock.patch.object(analysis_intake, "TABLE_MAX_BYTES", 5):
+            result = self.deposit(run, "points.xlsx", b"x" * 6)
+        self.assertEqual(result, intake.Rejection("points.xlsx", "table_too_large"))
+
+    def test_a_mixed_zip_counts_every_member_once(self):
+        run = self.analyses_run()
+        members = [
+            ("S1_f1v_X01.mca", b"one"),
+            ("S1_f1v_X02.mca", b"two"),
+            *[(f"cartes/S1_f1v_map2-{i}.png", b"png%d" % i) for i in range(14)],
+            ("points.xlsx", b"PK-table"),
+            ("rapport.pdf", b"%PDF"),
+            ("__MACOSX/._S1_f1v_X01.mca", b"junk"),
+        ]
+        items, rejected = analysis_intake.expand(run, io.BytesIO(zip_bytes(members)))
+        self.assertEqual(len(items), 17)
+        self.assertEqual(run.items.count(), 17)
+        self.assertEqual(
+            sorted(r.reason for r in rejected), ["document_set_aside", "not_measure"]
+        )
+        self.assertEqual(
+            analysis_intake.counts(run),
+            {"measure": 2, "image": 14, "table": 1, "annotations": 0, "set_aside": 1},
+        )
+
+    def test_set_aside_names_are_capped(self):
+        run = self.analyses_run()
+        for number in range(analysis_intake.SET_ASIDE_MAX + 3):
+            self.deposit(run, f"d{number}.pdf", b"%PDF")
+        run.refresh_from_db()
+        self.assertEqual(len(run.options["set_aside"]), analysis_intake.SET_ASIDE_MAX)
+
+    def test_a_run_of_kind_files_refuses_this_intake(self):
+        run = self.make_run()
+        with self.assertRaisesMessage(ValueError, "wrong_kind"):
+            self.deposit(run, "a.mca", b"alpha")
+        with self.assertRaisesMessage(ValueError, "wrong_kind"):
+            analysis_intake.expand(run, io.BytesIO(zip_bytes([("a.mca", b"x")])))
+
+    def test_the_measurement_rule_is_unchanged_without_admit(self):
+        run = self.make_run()
+        result = intake.accept_upload(run, "doc.xyz", "", io.BytesIO(b"x"))
+        self.assertEqual(result.reason, "type_not_allowed")

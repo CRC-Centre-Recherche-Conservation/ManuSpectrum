@@ -1055,6 +1055,8 @@ MEASUREMENT_MAX_ZIP_BYTES = 100 * 1024 * 1024
 MEASUREMENT_MAX_RUN_FILES = 500
 MEASUREMENT_MAX_RUN_BYTES = 500 * 1024 * 1024
 MEASUREMENT_STAGING_DAYS = 30
+# Per-image limit of a file deposited into an analyses batch.
+ANALYSIS_IMAGE_MAX_BYTES = 100 * 1024 * 1024
 # Point budgets a spectrum preview may be asked for (?n=); the first is the
 # default. 4096 keeps a FORS spectrum (~2151 points) undecimated. ?n=full
 # serves every point of a file up to SPECTRUM_PREVIEW_MAX_BYTES (the workshop).

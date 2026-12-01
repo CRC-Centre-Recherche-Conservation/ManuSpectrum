@@ -30,6 +30,7 @@ from arches.app.models.models import CardXNodeXWidget, File
 
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
 from manuspectrum.measurement_files import catalogue, staging
+from manuspectrum.measurement_files.converters.registry import HEAD_SIZE
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.utils.spectrum_preview import is_opus_numbered
 
@@ -170,7 +171,9 @@ def _insert(run, item):
     return None
 
 
-def stage_upload(run, name, relative_dir, stream, *, limit, declared_size=None):
+def stage_upload(
+    run, name, relative_dir, stream, *, limit=None, declared_size=None, admit=None
+):
     """Stage one uploaded file of *run*; returns an unsaved item or a ``Rejection``.
 
     Reasons: ``not_measure``, ``type_not_allowed`` (extension outside
@@ -182,18 +185,40 @@ def stage_upload(run, name, relative_dir, stream, *, limit, declared_size=None):
     A process killed before ``insert_staged`` leaves a file in the run's
     directory, which the purge removes with the run's staging. One file is
     held in memory at a time.
+
+    *admit*, when given, replaces the measurement rule (``not_measure``,
+    ``type_not_allowed`` and *limit*): ``admit(name, relative_dir, head, size)``
+    gets the first ``HEAD_SIZE`` bytes (read once, kept as the file's first
+    bytes) and the declared size, and returns ``(nature, byte limit)`` or a
+    ``Rejection``. A nature other than ``measure`` makes an item that is
+    ``prepared``, ``not_measure`` and ``aside``: the measurement pipeline never
+    claims it.
     """
     relative_dir = clean_relative_dir(relative_dir)
     name = staging.safe_name(name)
-    if _not_measure(name, relative_dir):
-        return Rejection(name, "not_measure")
-    if not type_allowed(name):
-        return Rejection(name, "type_not_allowed")
-    if declared_size is not None and declared_size > limit:
-        return Rejection(name, "too_large")
     digest = hashlib.sha256()
     chunks = []
     size = 0
+    nature = "measure"
+    if admit is None:
+        if _not_measure(name, relative_dir):
+            return Rejection(name, "not_measure")
+        if not type_allowed(name):
+            return Rejection(name, "type_not_allowed")
+    else:
+        head = stream.read(HEAD_SIZE)
+        verdict = admit(name, relative_dir, head, declared_size)
+        if isinstance(verdict, Rejection):
+            return verdict
+        nature, limit = verdict
+        size = len(head)
+        if head:
+            digest.update(head)
+            chunks.append(head)
+    if declared_size is not None and declared_size > limit:
+        return Rejection(name, "too_large")
+    if size > limit:
+        return Rejection(name, "too_large")
     while True:
         chunk = stream.read(CHUNK)
         if not chunk:
@@ -212,6 +237,9 @@ def stage_upload(run, name, relative_dir, stream, *, limit, declared_size=None):
         size=size,
         touched_at=timezone.now(),
     )
+    if nature != "measure":
+        item.nature = nature
+        item.state, item.outcome, item.decision = "prepared", "not_measure", "aside"
     suffix = _suffix(name)
     item.staged_name = f"{item.id}-{suffix}"
     staging.store(run.id, item.id, b"".join(chunks), suffix)
@@ -333,7 +361,7 @@ def check_zip(archive):
     return entries
 
 
-def expand_zip(run, stream, *, limit=None):
+def expand_zip(run, stream, *, limit=None, admit=None):
     """Accept the members of a ZIP uploaded as one part; returns items and rejections.
 
     Raises ``ZipRefused`` when the archive is unreadable or exceeds an entry,
@@ -344,7 +372,8 @@ def expand_zip(run, stream, *, limit=None):
     inserted in batches of at most ``MEASUREMENT_MAX_REQUEST_FILES`` items or
     ``MEASUREMENT_MAX_REQUEST_BYTES`` bytes; a member past the run's file cap
     is refused as ``run_full`` before it is read. The staged bytes of a batch
-    not yet inserted are removed when the expansion stops on an error.
+    not yet inserted are removed when the expansion stops on an error. *admit*
+    is handed to ``stage_upload`` for every member.
     """
     try:
         archive = zipfile.ZipFile(stream)
@@ -384,6 +413,7 @@ def expand_zip(run, stream, *, limit=None):
                             _Member(handle, info.file_size, budget),
                             limit=limit,
                             declared_size=info.file_size,
+                            admit=admit,
                         )
                 except (
                     zipfile.BadZipFile,
