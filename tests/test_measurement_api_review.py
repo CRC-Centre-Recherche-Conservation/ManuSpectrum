@@ -862,6 +862,41 @@ class WrittenItemTests(ReviewCase):
         self.assertEqual(MeasurementDecision.objects.count(), 1)
 
 
+class ApplyActionArgumentTests(ReviewCase):
+    def refused(self, action, item_ids, **kw):
+        with self.assertRaises(decisions.ActionError) as caught:
+            decisions.apply_action(self.run.pk, action, item_ids, {}, **kw)
+        return caught.exception.reason
+
+    def test_a_cause_with_item_ids_is_a_bad_request(self):
+        self.assertEqual(
+            self.refused("set_aside", [str(uuid.uuid4())], cause="already_provided"),
+            "bad_request",
+        )
+
+    def test_all_pending_with_item_ids_is_a_bad_request(self):
+        self.assertEqual(
+            self.refused("set_aside", [str(uuid.uuid4())], all_pending=True),
+            "bad_request",
+        )
+
+    def test_validate_codes_with_a_selection_is_a_bad_request(self):
+        self.assertEqual(
+            self.refused("validate_codes", [str(uuid.uuid4())]), "bad_request"
+        )
+
+    def test_all_pending_must_be_the_boolean_true(self):
+        self.reviewed()
+        response = self.client.post(
+            self.url("decisions"),
+            json.dumps({"action": "set_aside", "all_pending": "yes"}),
+            content_type="application/json",
+        )
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (400, "bad_request")
+        )
+
+
 class MalformedInputTests(ReviewCase):
     def test_item_ids_that_are_not_uuids_are_a_400(self):
         self.upload("X7_f1r.mca", ELIO)
