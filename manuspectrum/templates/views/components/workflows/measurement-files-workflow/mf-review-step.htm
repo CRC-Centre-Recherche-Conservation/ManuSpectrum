@@ -13,9 +13,15 @@
                 <div class="mf-note" role="status" data-bind="visible: notReadyNote, text: notReadyNote"></div>
 
                 <!-- ko if: reading -->
-                <div class="mf-prepare" role="status">
-                    <div class="mf-upload-line"><span data-bind="text: preparedText"></span></div>
-                    <div class="mf-progress"><i data-bind="style: { width: preparedPercent() }"></i></div>
+                <div class="mf-reading" role="status">
+                    <div class="d-flex flex-wrap justify-content-between gap-10">
+                        <strong data-bind="text: readLine"></strong>
+                        <span class="help-block mf-last-read" data-bind="visible: lastReadText, text: lastReadText"></span>
+                    </div>
+                    <div class="progress">
+                        <div class="progress-bar progress-bar-striped active" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-bind="attr: { 'aria-valuenow': readPercent() }, style: { width: readWidth() }"></div>
+                    </div>
+                    <p class="help-block">{% trans "Reading goes on on the server if you leave the page." %}</p>
                 </div>
                 <!-- /ko -->
 
@@ -31,6 +37,62 @@
                     <span class="mf-after" data-bind="visible: afterLine, text: afterLine"></span>
                     <span class="mf-next" role="status" data-bind="visible: hint().text, css: { 'mf-next-ok': hint().ok, 'mf-next-warn': !hint().ok }, text: hint().text"></span>
                 </div>
+                <!-- /ko -->
+
+                <!-- ko if: shown -->
+                <section class="mf-recognised">
+                    <button type="button" class="mf-fold" data-bind="click: toggleRecognised, attr: { 'aria-expanded': recognisedOpen() ? 'true' : 'false', 'aria-controls': recognisedId }">
+                        <i class="fa" data-bind="css: recognisedOpen() ? 'fa-chevron-down' : 'fa-chevron-right'" aria-hidden="true"></i>
+                        {% trans "What was recognised" %}
+                    </button>
+                    <div data-bind="attr: { id: recognisedId }">
+                        <!-- ko if: recognisedOpen -->
+                        <!-- ko with: recognised -->
+                        <div class="mf-scroll-x">
+                            <table class="mf-tech-table">
+                                <thead><tr><th>{% trans "Format" %}</th><th>{% trans "Recognised by" %}</th><th>{% trans "Technique" %}</th><th class="mf-num">{% trans "Files" %}</th></tr></thead>
+                                <tbody>
+                                    <!-- ko foreach: rows -->
+                                    <tr>
+                                        <td data-bind="text: label"></td>
+                                        <td>
+                                            <span class="mf-tag" data-bind="visible: clue, text: clue"></span>
+                                            <span class="mf-tag" data-bind="visible: !reader">{% trans "no reader" %}</span>
+                                        </td>
+                                        <td data-bind="text: technique || $component.fromAnalysis"></td>
+                                        <td class="mf-num" data-bind="text: count"></td>
+                                    </tr>
+                                    <!-- /ko -->
+                                    <!-- ko if: notMeasure -->
+                                    <tr class="mf-row-muted">
+                                        <td>{% trans "Not a measurement" %}</td>
+                                        <td>—</td>
+                                        <td>—</td>
+                                        <td class="mf-num" data-bind="text: notMeasure"></td>
+                                    </tr>
+                                    <!-- /ko -->
+                                </tbody>
+                            </table>
+                        </div>
+                        <!-- /ko -->
+                        <!-- ko if: lab().length -->
+                        <h5 class="mf-subhead">{% trans "CSV and unconverted files dropped with the raw files" %}</h5>
+                        <div class="mf-scroll-x">
+                            <table class="mf-tech-table">
+                                <thead><tr><th>{% trans "Files" %}</th><th>{% trans "What will be done" %}</th></tr></thead>
+                                <tbody data-bind="foreach: lab">
+                                    <tr>
+                                        <td><!-- ko foreach: names --><span class="mf-tag mf-mono" data-bind="text: $data"></span> <!-- /ko --></td>
+                                        <td><span data-bind="css: 'mf-lab-' + kind, text: text"></span></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="mf-hint">{% trans "A CSV you made yourself is written as it is when it follows the format the viewer reads (described in the help). Next to a raw file we can convert, our conversion is written." %}</p>
+                        <!-- /ko -->
+                        <!-- /ko -->
+                    </div>
+                </section>
                 <!-- /ko -->
             </div>
 

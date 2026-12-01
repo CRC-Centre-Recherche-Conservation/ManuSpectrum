@@ -8,11 +8,8 @@ vi.mock("arches", () => mocked);
 import {
     createUnloadGuard,
     filesValue,
-    labView,
-    recognisedTable,
     isReadOnly,
-    prepareProgress,
-    isRead,
+    readable,
     readCount,
     refusalGroups,
     storedGroups,
@@ -262,30 +259,6 @@ describe("readCount", () => {
     });
 });
 
-describe("prepareProgress", () => {
-    it("counts prepared and failed against the total, with the recent names", () => {
-        const progress = prepareProgress(
-            { total: 10, prepared: 3, failed: 1, queued: 5, claimed: 1 },
-            [{ name: "a" }, { name: "b" }],
-        );
-        expect(progress).toEqual({
-            done: 4,
-            total: 10,
-            percent: 40,
-            names: ["a", "b"],
-        });
-    });
-
-    it("is zero without a count", () => {
-        expect(prepareProgress({}, undefined)).toEqual({
-            done: 0,
-            total: 0,
-            percent: 0,
-            names: [],
-        });
-    });
-});
-
 describe("isReadOnly and filesValue", () => {
     it("is read-only from review onwards", () => {
         for (const p of ["review", "writing", "written", "undoing", "undone"]) {
@@ -329,84 +302,6 @@ describe("createUnloadGuard", () => {
         guard.set(true);
         guard.dispose();
         expect(win.listeners.size).toBe(0);
-    });
-});
-
-describe("recognisedTable", () => {
-    const row = (extra) => ({
-        id: "x",
-        name: "n",
-        format: null,
-        content_family: null,
-        outcome: "csv",
-        ...extra,
-    });
-
-    it("names each format, its clue, its technique and its count", () => {
-        const table = recognisedTable([
-            row({ format: "asd", content_family: "fors" }),
-            row({ format: "asd", content_family: "fors" }),
-            row({ format: "csv" }),
-            row({ format: "renishaw_wdf", content_family: "raman" }),
-            row({ outcome: "not_measure" }),
-        ]);
-        expect(table.notMeasure).toBe(1);
-        expect(table.rows[0]).toEqual({
-            format: "asd",
-            label: "ASD (FieldSpec)",
-            clue: "Binary signature",
-            reader: true,
-            technique: "FORS",
-            count: 2,
-        });
-        const csv = table.rows.find((r) => r.format === "csv");
-        expect(csv.technique).toBeNull();
-        const wdf = table.rows.find((r) => r.format === "renishaw_wdf");
-        expect(wdf.reader).toBe(false);
-        expect(wdf.technique).toBe("Raman");
-    });
-
-    it("keeps an unknown format as the server wrote it", () => {
-        const [unknown] = recognisedTable([row({ format: "zzz" })]).rows;
-        expect(unknown).toMatchObject({ label: "zzz", clue: "", reader: true });
-    });
-
-    it("reads the catalogue for the clue and the technique", () => {
-        mocked.default.translations = {
-            mfClueBinary: "Signature binaire",
-            mfFamilyFors: "FORS (fr)",
-        };
-        const [asd] = recognisedTable([
-            row({ format: "asd", content_family: "fors" }),
-        ]).rows;
-        expect(asd.clue).toBe("Signature binaire");
-        expect(asd.technique).toBe("FORS (fr)");
-    });
-});
-
-describe("labView", () => {
-    it("words each kind of row", () => {
-        const view = labView([
-            { names: ["a.csv"], kind: "aside", reason: "" },
-            { names: ["b.csv"], kind: "ok", reason: "" },
-            { names: ["c.csv"], kind: "refused", reason: "Rows differ." },
-            { names: ["d.wdf", "d.csv"], kind: "pair", reason: "" },
-        ]);
-        expect(view.map((r) => r.kind)).toEqual([
-            "aside",
-            "ok",
-            "refused",
-            "pair",
-        ]);
-        expect(view[0].text).toBe(
-            "Set aside: a raw file gets one CSV, our conversion is written.",
-        );
-        expect(view[1].text).toBe("CSV checked, written as it is.");
-        expect(view[2].text).toBe("Refused: Rows differ.");
-        expect(view[3].text).toBe(
-            "Written together, without conversion (no reader for this format).",
-        );
-        expect(view[3].names).toEqual(["d.wdf", "d.csv"]);
     });
 });
 
@@ -454,19 +349,23 @@ describe("storedTotals", () => {
     });
 });
 
-describe("isRead", () => {
-    it("is true in review, writing and written, false before and after", () => {
-        for (const phase of ["review", "writing", "written"]) {
-            expect(isRead(phase)).toBe(true);
-        }
-        for (const phase of [
-            "collecting",
-            "preparing",
-            "undoing",
-            "undone",
-            "gone",
-        ]) {
-            expect(isRead(phase)).toBe(false);
+describe("readable", () => {
+    const base = {
+        phase: "collecting",
+        received: 2,
+        selected: 0,
+        sending: false,
+        busy: false,
+    };
+
+    it("needs a collecting run, files and no send", () => {
+        expect(readable(base)).toBe(true);
+        expect(readable({ ...base, received: 0, selected: 3 })).toBe(true);
+        expect(readable({ ...base, received: 0 })).toBe(false);
+        expect(readable({ ...base, sending: true })).toBe(false);
+        expect(readable({ ...base, busy: true })).toBe(false);
+        for (const phase of ["preparing", "review", "writing", "gone"]) {
+            expect(readable({ ...base, phase })).toBe(false);
         }
     });
 });

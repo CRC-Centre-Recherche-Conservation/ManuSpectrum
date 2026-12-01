@@ -40,14 +40,17 @@ const LIMITS = {
 let run;
 let calls;
 let limitsFail;
+let files;
+let prepareAnswer;
 
 const answer = (url, init) => {
     const method = (init && init.method) || "GET";
     calls.push(method + " " + url);
+    if (method === "POST" && /\/prepare$/.test(url)) return prepareAnswer();
     if (method === "POST" && /\/files/.test(url)) {
         return { accepted: [{ id: "i1", name: "a.asd" }], rejected: [] };
     }
-    if (/\/files$/.test(url)) return { items: [] };
+    if (/\/files$/.test(url)) return { items: files };
     if (/\/stored$/.test(url)) return { formats: [] };
     if (/\/items\?/.test(url)) return { items: [], pages: 1 };
     if (/\/runs\/r1/.test(url)) {
@@ -62,13 +65,18 @@ const settle = async () => {
 
 const mount = async (runStore = null) => {
     calls = [];
-    window.fetch = vi.fn(async (url, init) => ({
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify(answer(url, init)),
-    }));
+    window.fetch = vi.fn(async (url, init) => {
+        const body = answer(url, init);
+        const status = (body && body.__status) || 200;
+        return {
+            ok: status < 400,
+            status,
+            text: async () => JSON.stringify(body),
+        };
+    });
     const form = {
         workflowId: "r1",
+        error: ko.observable(null),
         complete: ko.observable(false),
         value: ko.observable(null),
         savedData: ko.observable(null),
@@ -110,6 +118,11 @@ describe("files step", () => {
         document.body.innerHTML = "";
         run = { state: "collecting", counts: { total: 0 }, recent: [] };
         limitsFail = false;
+        files = [];
+        prepareAnswer = () => {
+            run = { ...run, state: "preparing" };
+            return { state: "preparing" };
+        };
     });
     afterEach(() => {
         if (el) ko.removeNode(el);
@@ -126,7 +139,7 @@ describe("files step", () => {
         expect(calls).toEqual([]);
     });
 
-    it("entering a step whose run is in review reads the run, the files, the stored files and the items once each", async () => {
+    it("entering a step whose run is in review reads the run, the files and the stored files once each", async () => {
         run = {
             state: "review",
             counts: { total: 2, prepared: 2 },
@@ -139,7 +152,6 @@ describe("files step", () => {
                 `GET ${base}?with=limits`,
                 `GET ${base}/files`,
                 `GET ${base}/stored`,
-                `GET ${base}/items?page=1`,
             ].sort(),
         );
     });
@@ -190,7 +202,7 @@ describe("files step", () => {
         expect(mounted.form.savedData()).toBeNull();
     });
 
-    it("marks itself complete and saves once for a run in review", async () => {
+    it("marks itself complete, without saving, for a run read elsewhere", async () => {
         run = {
             state: "review",
             counts: { total: 2, prepared: 2 },
@@ -199,7 +211,154 @@ describe("files step", () => {
         const mounted = await mount();
         el = mounted.el;
         expect(mounted.form.complete()).toBe(true);
-        expect(mounted.form.setToWorkflowHistory).toHaveBeenCalledTimes(1);
+        expect(mounted.form.dirty()).toBe(false);
+        expect(mounted.form.setToWorkflowHistory).not.toHaveBeenCalled();
+    });
+
+    it("received files make the step dirty and a send makes it clean", async () => {
+        files = [
+            { id: "i1", name: "a.asd" },
+            { id: "i2", name: "b.asd" },
+        ];
+        const mounted = await mount();
+        el = mounted.el;
+        expect(mounted.form.dirty()).toBe(true);
+        mounted.vm.sending(true);
+        expect(mounted.form.dirty()).toBe(false);
+        mounted.vm.sending(false);
+        expect(mounted.form.dirty()).toBe(true);
+    });
+
+    it("an empty run is not dirty", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        expect(mounted.form.dirty()).toBe(false);
+    });
+
+    it("save starts the read and completes the step", async () => {
+        files = [
+            { id: "i1", name: "a.asd" },
+            { id: "i2", name: "b.asd" },
+        ];
+        const mounted = await mount();
+        el = mounted.el;
+        await mounted.form.save();
+        expect(
+            calls.filter(
+                (c) => c === "POST /api/measurement-files/runs/r1/prepare",
+            ),
+        ).toHaveLength(1);
+        expect(mounted.form.complete()).toBe(true);
+        expect(mounted.form.savedData()).toEqual({ run_id: "r1", files: 2 });
+        expect(mounted.form.dirty()).toBe(false);
+        expect(mounted.form.error()).toBeNull();
+    });
+
+    it("save on a run already reading completes without an error", async () => {
+        files = [{ id: "i1", name: "a.asd" }];
+        const mounted = await mount();
+        el = mounted.el;
+        prepareAnswer = () => {
+            run = { ...run, state: "review" };
+            return { __status: 409, error: "run_not_collecting" };
+        };
+        await mounted.form.save();
+        expect(mounted.form.complete()).toBe(true);
+        expect(mounted.form.error()).toBeNull();
+        expect(mounted.vm.error()).toBeNull();
+    });
+
+    it("a second save on a run that answers already completes too", async () => {
+        files = [{ id: "i1", name: "a.asd" }];
+        const mounted = await mount();
+        el = mounted.el;
+        await mounted.form.save();
+        mounted.form.complete(false);
+        prepareAnswer = () => ({ state: "preparing" });
+        await mounted.form.save();
+        expect(mounted.form.complete()).toBe(true);
+    });
+
+    it("a refused save leaves the step incomplete with its reason", async () => {
+        files = [{ id: "i1", name: "a.asd" }];
+        const mounted = await mount();
+        el = mounted.el;
+        prepareAnswer = () => ({
+            __status: 409,
+            error: "no_files",
+            message: "Nothing to read.",
+        });
+        await mounted.form.save();
+        expect(mounted.form.complete()).toBe(false);
+        expect(mounted.form.savedData()).toBeNull();
+        expect(mounted.form.error()).toContain("Nothing to read.");
+        expect(mounted.vm.error()).toContain("Nothing to read.");
+    });
+
+    it("a refusal on a run that is not reading is not taken for a start", async () => {
+        files = [{ id: "i1", name: "a.asd" }];
+        const mounted = await mount();
+        el = mounted.el;
+        prepareAnswer = () => ({ __status: 409, error: "run_not_collecting" });
+        await mounted.form.save();
+        expect(mounted.form.complete()).toBe(false);
+        expect(mounted.form.error()).toBeTruthy();
+    });
+
+    it("a run already reading shows the launched line and no drop zone", async () => {
+        run = { state: "preparing", counts: { total: 2 }, recent: [] };
+        const mounted = await mount();
+        el = mounted.el;
+        expect(el.querySelector(".mf-launched").textContent).toContain(
+            "Reading started",
+        );
+        expect(
+            el.querySelector(".mf-launched").classList.contains("hidden"),
+        ).toBe(false);
+        expect(el.querySelector(".mf-drop")).toBeNull();
+        expect(mounted.form.dirty()).toBe(false);
+    });
+
+    it("a run past the review shows the closed note instead", async () => {
+        run = { state: "written", counts: { total: 2 }, recent: [] };
+        const mounted = await mount();
+        el = mounted.el;
+        expect(el.querySelector(".mf-closed").textContent).toContain(
+            "can no longer be changed",
+        );
+    });
+
+    it("shows the help line while files wait, and only then", async () => {
+        files = [{ id: "i1", name: "a.asd" }];
+        const mounted = await mount();
+        el = mounted.el;
+        const help = el.querySelector(".mf-read-help");
+        expect(help.style.display).not.toBe("none");
+        expect(help.textContent).toContain("Save and Continue");
+        mounted.vm.sending(true);
+        expect(help.style.display).toBe("none");
+    });
+
+    it("has no read button and no recognised table", async () => {
+        files = [{ id: "i1", name: "a.asd" }];
+        const mounted = await mount();
+        el = mounted.el;
+        expect(el.querySelector(".mf-read-bar")).toBeNull();
+        expect(el.querySelector(".mf-tech-table")).toBeNull();
+    });
+
+    it("after save the store holds the reading run", async () => {
+        files = [{ id: "i1", name: "a.asd" }];
+        const runStore = runStores(
+            createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
+        );
+        const mounted = await mount(runStore);
+        el = mounted.el;
+        await mounted.form.save();
+        calls = [];
+        const held = await runStore("r1").run();
+        expect(held.state).toBe("preparing");
+        expect(calls).toEqual([]);
     });
 
     it("stops sending when its step is left", async () => {

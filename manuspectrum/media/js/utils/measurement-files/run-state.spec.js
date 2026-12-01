@@ -6,6 +6,7 @@ import {
     elapsed,
     nextHint,
     phase,
+    prepareProgress,
     resetLeavesChanges,
     resetPlan,
     reviewBar,
@@ -60,10 +61,10 @@ describe("stepComplete", () => {
         expect(at("run", "review", { readyToWrite: true })).toBe(false);
     });
 
-    it("files and document", () => {
+    it("files is complete once the read started", () => {
         expect(at("files", "collecting")).toBe(false);
-        expect(at("files", "preparing")).toBe(false);
-        for (const p of ["review", "writing", "written"]) {
+        expect(at("files", "undoing")).toBe(false);
+        for (const p of ["preparing", "review", "writing", "written"]) {
             expect(at("files", p)).toBe(true);
         }
         expect(at("document", "collecting")).toBe(true);
@@ -270,5 +271,25 @@ describe("toDecideCount", () => {
     it("reads a missing count as zero", () => {
         expect(toDecideCount({})).toBe(0);
         expect(toDecideCount(undefined)).toBe(0);
+    });
+});
+
+describe("prepareProgress", () => {
+    it("counts prepared and failed against the total, with the last file read", () => {
+        expect(
+            prepareProgress(
+                { total: 10, prepared: 3, failed: 1, queued: 5, claimed: 1 },
+                [{ name: "a" }, { name: "b" }],
+            ),
+        ).toEqual({ done: 4, total: 10, percent: 40, lastRead: "a" });
+    });
+
+    it("is zero without a count and has no last file without a recent row", () => {
+        expect(prepareProgress({}, undefined)).toEqual({
+            done: 0,
+            total: 0,
+            percent: 0,
+            lastRead: "",
+        });
     });
 });

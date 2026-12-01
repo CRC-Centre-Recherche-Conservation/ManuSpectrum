@@ -9180,20 +9180,16 @@ msgid "{n} files you cannot edit are left out."
 msgstr "{n} fichiers que vous ne pouvez pas modifier sont laissés de côté."
 
 #: templates/javascript.htm
-msgid "Read {n} file"
-msgstr "Lire {n} fichier"
+msgid "Reading: {done} / {n} file"
+msgstr "Lecture : {done} / {n} fichier"
 
 #: templates/javascript.htm
-msgid "Read {n} files"
-msgstr "Lire les {n} fichiers"
+msgid "Reading: {done} / {n} files"
+msgstr "Lecture : {done} / {n} fichiers"
 
 #: templates/javascript.htm
-msgid "{done} / {n} file read"
-msgstr "{done} / {n} fichier lu"
-
-#: templates/javascript.htm
-msgid "{done} / {n} files read"
-msgstr "{done} / {n} fichiers lus"
+msgid "Last read: {name}"
+msgstr "Dernier lu : {name}"
 
 #: templates/javascript.htm
 msgid "Remove {name}"
@@ -9268,8 +9264,12 @@ msgid "Convert the files already stored"
 msgstr "Convertir les fichiers déjà en base"
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
-msgid "The files have been read. To add more, start another batch after this one; to leave some out, set them aside at the « Review » step."
-msgstr "Les fichiers ont été lus. Pour en ajouter, lancez un autre lot après celui-ci ; pour en écarter, mettez-les de côté à l'étape « Vérifier »."
+msgid "Reading started — see « Review »"
+msgstr "Lecture lancée — voir « Vérifier »"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
+msgid "« Save and Continue » reads the files on the server and opens « Review »."
+msgstr "« Sauvegarder et continuer » lit les fichiers sur le serveur et ouvre « Vérifier »."
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
 msgid "Deposit"
@@ -9612,6 +9612,10 @@ msgstr "reçoit déjà {n} fichiers de ce lot"
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
 msgid "Last action cancelled"
 msgstr "Dernière action annulée"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Reading goes on on the server if you leave the page."
+msgstr "La lecture continue sur le serveur si vous quittez la page."
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
 msgid ""

@@ -90,6 +90,7 @@ const viewModel = function (params) {
             {
                 workflowstepclass:
                     "workflow-component-based-step mf-step-wrapper",
+                hiddenWorkflowButtons: ["undo"],
             },
         ),
         step(

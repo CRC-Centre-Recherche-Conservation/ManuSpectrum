@@ -1,3 +1,5 @@
+import { t, tv } from "../i18n";
+
 const CLUE_BINARY = ["mfClueBinary", "Binary signature"];
 const CLUE_XML = ["mfClueXml", "XML structure"];
 const CLUE_TEXT = ["mfClueTextHeader", "Text header"];
@@ -137,3 +139,51 @@ export const countByFormat = (rows) => {
     }
     return [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
 };
+
+/**
+ * « Ce qui a été reconnu »: one row per format of `GET items` (label, how it
+ * is recognised, `reader` false when no converter exists, the technique of
+ * its most frequent family or `null`, count) and the files that are not
+ * measurements. A format the table does not know keeps the server's name.
+ */
+export const recognisedTable = (items) => {
+    const { formats, notMeasure } = recognisedRows(items);
+    return {
+        notMeasure,
+        rows: formats.map(({ format, family, count }) => {
+            const known = FORMAT_INFO[format];
+            const label = FAMILY_LABELS[family];
+            return {
+                format,
+                label: known ? known.label[1] : format,
+                clue: known ? t(known.clue[0], known.clue[1]) : "",
+                reader: known ? known.reader : true,
+                technique: label ? t(label[0], label[1]) : null,
+                count,
+            };
+        }),
+    };
+};
+
+const labText = (row) => {
+    if (row.kind === "aside") {
+        return t(
+            "mfLabAside",
+            "Set aside: a raw file gets one CSV, our conversion is written.",
+        );
+    }
+    if (row.kind === "refused") {
+        return tv("mfLabRefused", "Refused: {reason}", { reason: row.reason });
+    }
+    if (row.kind === "pair") {
+        return t(
+            "mfLabPair",
+            "Written together, without conversion (no reader for this format).",
+        );
+    }
+    return t("mfLabOk", "CSV checked, written as it is.");
+};
+
+/** The rows of `labRows` with the sentence of what will be done. */
+export const labView = (rows) =>
+    rows.map((row) => ({ ...row, text: labText(row) }));

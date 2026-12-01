@@ -1,6 +1,5 @@
-import { t, tv } from "../i18n";
+import { tv } from "../i18n";
 import { errorText, plural } from "./messages";
-import { FAMILY_LABELS, FORMAT_INFO, recognisedRows } from "./recognised";
 
 /**
  * The two sources of step 2: `a` (upload) and `b` (files already stored).
@@ -86,22 +85,6 @@ export const storedGroups = (answer) => {
 export const readCount = (uploads, groups) =>
     uploads + groups.reduce((n, g) => n + g.selected, 0);
 
-/**
- * Progress of the preparation from `counts` and `recent` of `GET runs/<id>`:
- * files prepared or failed against the total, and the names touched last.
- */
-export const prepareProgress = (counts, recent) => {
-    const total = (counts && counts.total) || 0;
-    const done =
-        ((counts && counts.prepared) || 0) + ((counts && counts.failed) || 0);
-    return {
-        done,
-        total,
-        percent: total ? Math.min(100, Math.floor((done * 100) / total)) : 0,
-        names: (recent || []).map((row) => row.name),
-    };
-};
-
 /** Files can be added or removed only while the run is `collecting`. */
 export const isReadOnly = (phase) => phase !== "collecting";
 
@@ -130,54 +113,6 @@ export const createUnloadGuard = (win = window) => {
     return { set, dispose: () => set(false) };
 };
 
-/**
- * « Ce qui a été reconnu »: one row per format of `GET items` (label, how it
- * is recognised, `reader` false when no converter exists, the technique of
- * its most frequent family or `null`, count) and the files that are not
- * measurements. A format the table does not know keeps the server's name.
- */
-export const recognisedTable = (items) => {
-    const { formats, notMeasure } = recognisedRows(items);
-    return {
-        notMeasure,
-        rows: formats.map(({ format, family, count }) => {
-            const info = FORMAT_INFO[format];
-            const label = FAMILY_LABELS[family];
-            return {
-                format,
-                label: info ? info.label[1] : format,
-                clue: info ? t(info.clue[0], info.clue[1]) : "",
-                reader: info ? info.reader : true,
-                technique: label ? t(label[0], label[1]) : null,
-                count,
-            };
-        }),
-    };
-};
-
-const labText = (row) => {
-    if (row.kind === "aside") {
-        return t(
-            "mfLabAside",
-            "Set aside: a raw file gets one CSV, our conversion is written.",
-        );
-    }
-    if (row.kind === "refused") {
-        return tv("mfLabRefused", "Refused: {reason}", { reason: row.reason });
-    }
-    if (row.kind === "pair") {
-        return t(
-            "mfLabPair",
-            "Written together, without conversion (no reader for this format).",
-        );
-    }
-    return t("mfLabOk", "CSV checked, written as it is.");
-};
-
-/** The rows of `labRows` with the sentence of what will be done. */
-export const labView = (rows) =>
-    rows.map((row) => ({ ...row, text: labText(row) }));
-
 /** The width of the upload bar, as a CSS percentage of the files sent. */
 export const uploadPercent = (progress) =>
     `${progress && progress.totalFiles ? Math.floor((progress.sentFiles * 100) / progress.totalFiles) : 0}%`;
@@ -196,7 +131,10 @@ export const storedTotals = (groups) => ({
     skipped: groups.reduce((sum, g) => sum + g.skipped, 0),
 });
 
-const READ_PHASES = ["review", "writing", "written"];
-
-/** The files were read and their table exists: the run is in review or beyond it (not undone). */
-export const isRead = (phase) => READ_PHASES.includes(phase);
+/**
+ * Whether « Sauvegarder et continuer » has something to do on step 2: the run
+ * still collects, files wait (received or stored and selected) and nothing is
+ * being sent or changed.
+ */
+export const readable = ({ phase, received, selected, sending, busy }) =>
+    phase === "collecting" && !sending && !busy && received + selected > 0;

@@ -163,6 +163,7 @@ const ROWS = [
 let calls;
 let bodies;
 let last;
+let runAnswer = null;
 let journal = 0;
 const PREVIEW = {
     csv: "wavelength (nm),reflectance\n400,0.1\n410,0.2\n420,0.3\n",
@@ -324,15 +325,22 @@ const answer = (url, init) => {
             common: [{ code: "XRF", family: "xrf" }],
         };
     if (/\/runs\/r1$/.test(url))
-        return {
-            state: "review",
-            counts: { total: 4, prepared: 4 },
-            summary: {
-                review: { ready: 1, to_decide: 2, no_analysis: 1, aside: 0 },
-            },
-            ready_to_write: false,
-            recent: [],
-        };
+        return (
+            runAnswer || {
+                state: "review",
+                counts: { total: 4, prepared: 4 },
+                summary: {
+                    review: {
+                        ready: 1,
+                        to_decide: 2,
+                        no_analysis: 1,
+                        aside: 0,
+                    },
+                },
+                ready_to_write: false,
+                recent: [],
+            }
+        );
     throw new Error("unexpected " + url);
 };
 
@@ -341,14 +349,19 @@ const settle = async () => {
     for (let i = 0; i < 40; i += 1) await tick();
 };
 
-const mount = async ({ rebuildable = false, runStore = null } = {}) => {
+const mount = async ({
+    rebuildable = false,
+    runStore = null,
+    lastAction = null,
+    saved = null,
+} = {}) => {
     journal = 0;
     calls = [];
     bodies = [];
     hooked.plots.length = 0;
     hooked.invalidated.length = 0;
     hooked.importer = null;
-    last = null;
+    last = lastAction;
     window.fetch = vi.fn(async (url, init) => ({
         ok: true,
         status: 200,
@@ -358,7 +371,7 @@ const mount = async ({ rebuildable = false, runStore = null } = {}) => {
         workflowId: "r1",
         complete: ko.observable(true),
         value: ko.observable(null),
-        savedData: ko.observable(null),
+        savedData: ko.observable(saved),
         error: ko.observable(null),
         dirty: ko.observable(false),
         setToWorkflowHistory: vi.fn(),
@@ -1097,5 +1110,104 @@ describe("review step shares the run store", () => {
         await settle();
         expect(calls.some((c) => c.startsWith("DELETE "))).toBe(true);
         expect(codeCalls()).toHaveLength(2);
+    });
+});
+
+describe("review step shows the read and what was recognised", () => {
+    beforeEach(() => {
+        document.body.innerHTML = "";
+        runAnswer = null;
+    });
+    afterEach(() => {
+        runAnswer = null;
+    });
+
+    const toggle = (el) => el.querySelector(".mf-recognised .mf-fold");
+    const itemCalls = () => calls.filter((c) => /\/items\?page=1$/.test(c));
+
+    it("while the run is read the step shows the progress and the last file read", async () => {
+        runAnswer = {
+            state: "preparing",
+            counts: { total: 10, prepared: 3, failed: 1 },
+            recent: [{ name: "x.asd" }],
+            summary: {},
+            ready_to_write: false,
+        };
+        const { el } = await mount();
+        expect(el.querySelector(".mf-reading strong").textContent).toBe(
+            "Reading: 4 / 10 files",
+        );
+        const bar = el.querySelector('.mf-reading [role="progressbar"]');
+        expect(bar.getAttribute("aria-valuenow")).toBe("40");
+        expect(bar.style.width).toBe("40%");
+        expect(el.querySelector(".mf-last-read").textContent).toBe(
+            "Last read: x.asd",
+        );
+        expect(el.querySelector(".mf-reading").textContent).toContain(
+            "Reading goes on on the server if you leave the page.",
+        );
+        expect(el.textContent).not.toContain("is not ready");
+        expect(el.querySelector(".mf-recognised")).toBeNull();
+    });
+
+    it("the recognised section opens on a first visit and is folded once a decision exists", async () => {
+        const first = await mount();
+        expect(toggle(first.el).getAttribute("aria-expanded")).toBe("true");
+        expect(
+            first.el.querySelector(
+                `#${toggle(first.el).getAttribute("aria-controls")}`,
+            ),
+        ).not.toBeNull();
+        expect(
+            first.el.querySelectorAll(".mf-recognised .mf-tech-table"),
+        ).toHaveLength(1);
+        expect(first.el.querySelector(".mf-recognised").textContent).toContain(
+            "ASD (FieldSpec)",
+        );
+        ko.removeNode(first.el);
+        const decided = await mount({
+            lastAction: {
+                id: 3,
+                action: "set_aside",
+                items: 1,
+                codes: 0,
+                journal: 1,
+                created_at: "",
+            },
+        });
+        expect(toggle(decided.el).getAttribute("aria-expanded")).toBe("false");
+        expect(
+            decided.el.querySelector(".mf-recognised .mf-tech-table"),
+        ).toBeNull();
+        expect(itemCalls()).toHaveLength(1);
+        toggle(decided.el).click();
+        await settle();
+        expect(itemCalls()).toHaveLength(1);
+        expect(toggle(decided.el).getAttribute("aria-expanded")).toBe("true");
+        expect(
+            decided.el.querySelector(".mf-recognised .mf-tech-table"),
+        ).not.toBeNull();
+        ko.removeNode(decided.el);
+        const savedOne = await mount({ saved: { run_id: "r1", journal: 0 } });
+        expect(toggle(savedOne.el).getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("the recognised table is built once per run", async () => {
+        const runStore = runStores(
+            createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
+        );
+        const first = await mount({ runStore });
+        expect(itemCalls()).toHaveLength(1);
+        ko.removeNode(first.el);
+        const el = document.createElement("div");
+        el.innerHTML =
+            '<mf-review-step params="form: form, runStore: runStore"></mf-review-step>';
+        document.body.appendChild(el);
+        ko.applyBindings({ form: first.form, runStore }, el);
+        await settle();
+        expect(itemCalls()).toHaveLength(1);
+        expect(
+            el.querySelector(".mf-recognised .mf-tech-table"),
+        ).not.toBeNull();
     });
 });

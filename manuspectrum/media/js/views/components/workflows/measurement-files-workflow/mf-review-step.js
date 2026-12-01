@@ -35,7 +35,6 @@ import {
     savedConfigId,
 } from "utils/measurement-files/display-step";
 import { createLatest } from "utils/measurement-files/document-step";
-import { prepareProgress } from "utils/measurement-files/files-step";
 import {
     actionToast,
     errorText,
@@ -87,8 +86,14 @@ import {
     visibleGroups,
 } from "utils/measurement-files/review-step";
 import {
+    labRows,
+    labView,
+    recognisedTable,
+} from "utils/measurement-files/recognised";
+import {
     nextHint,
     phase as phaseOf,
+    prepareProgress,
     reviewBar,
     reviewDirty,
     stepComplete,
@@ -137,6 +142,7 @@ const viewModel = function (params) {
     const previewCache = new Map();
     let toastTimer = null;
     let autoOpened = false;
+    let recognisedDecided = false;
 
     this.complete = form?.complete || ko.observable(false);
     this.ready = ko.observable(false);
@@ -265,23 +271,33 @@ const viewModel = function (params) {
         setAsideAllLabel(self.review()),
     );
     this.lastText = ko.pureComputed(() => lastActionText(self.last()));
-    this.preparedText = ko.pureComputed(() => {
+    this.readLine = ko.pureComputed(() => {
         const p = self.prepared();
         return p
             ? plural(
                   p.total,
-                  "mfPrepared",
-                  "{done} / {n} file read",
-                  "{done} / {n} files read",
-                  {
-                      done: p.done,
-                  },
+                  "mfReadProgress",
+                  "Reading: {done} / {n} file",
+                  "Reading: {done} / {n} files",
+                  { done: p.done },
               )
             : "";
     });
-    this.preparedPercent = ko.pureComputed(
-        () => `${self.prepared() ? self.prepared().percent : 0}%`,
+    this.readPercent = ko.pureComputed(() =>
+        self.prepared() ? self.prepared().percent : 0,
     );
+    this.readWidth = ko.pureComputed(() => `${self.readPercent()}%`);
+    this.lastReadText = ko.pureComputed(() => {
+        const p = self.prepared();
+        return p && p.lastRead
+            ? tv("mfLastRead", "Last read: {name}", { name: p.lastRead })
+            : "";
+    });
+    this.fromAnalysis = t("mfFromAnalysis", "From the analysis");
+    this.recognised = ko.observable(null);
+    this.lab = ko.observableArray([]);
+    this.recognisedOpen = ko.observable(false);
+    this.recognisedId = `mf-recognised-${runId}`;
 
     this.groups = ko.pureComputed(() =>
         groupRows(self.tableRows(), self.group()),
@@ -495,7 +511,36 @@ const viewModel = function (params) {
         self.collapsed(initialCollapsed(self.groups()));
         syncValue();
         updateComplete();
+        decideRecognised();
     };
+
+    /** Reads the unfiltered table the step already asks for: no extra request on a first visit. */
+    const loadRecognised = async () => {
+        const query = itemsQuery({ chip: "all", cause: "", q: "", group: "" });
+        const answer = await store.memo(KEYS.table(JSON.stringify(query)), () =>
+            api.reviewItems(runId, query),
+        );
+        if (disposed) return;
+        self.recognised(recognisedTable(answer.items));
+        self.lab(labView(labRows(answer.items)));
+    };
+
+    const showRecognised = (open) => {
+        self.recognisedOpen(open);
+        if (open && !self.recognised()) {
+            loadRecognised().catch((error) => setError(errorText(error)));
+        }
+    };
+
+    /** Open on a first visit (nothing saved, no decision yet), folded afterwards. */
+    const decideRecognised = () => {
+        if (recognisedDecided || !self.shown()) return;
+        recognisedDecided = true;
+        const saved = Boolean(form && form.savedData && form.savedData());
+        showRecognised(!saved && !self.last());
+    };
+
+    this.toggleRecognised = () => showRecognised(!self.recognisedOpen());
 
     const loadAnalyses = async () => {
         analysesStale = false;

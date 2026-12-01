@@ -587,6 +587,38 @@ $mf-bg: #f4f6f8;
     }
 }
 
+.mf-reading {
+    margin-bottom: 12px;
+
+    .progress {
+        margin-bottom: 4px;
+    }
+}
+
+.mf-recognised {
+    margin: 12px 0;
+}
+
+.mf-fold {
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    color: #144a85;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.mf-subhead {
+    margin: 12px 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.mf-row-muted {
+    color: #5f6b78;
+}
+
 .mf-grow {
     flex: 1;
 }
