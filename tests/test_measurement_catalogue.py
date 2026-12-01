@@ -30,6 +30,7 @@ EXTRA_NODES = [
     ("analysis", "label_of_annotation_location", "string", "an_location"),
     ("analysis", "filename", "non-localized-string", "an_data"),
     ("project", "studied_object", "resource-instance-list", "proj_studied"),
+    ("analysis", "value_of_identifier", "string", "an_identifier"),
 ]
 
 
@@ -123,6 +124,14 @@ class CatalogueCase(ExplorerCase):
             label_of_annotation_location="Zone 7",
         )
         cls.tile(cls.a_link, "filename", "a-point-01", slug="analysis")
+        for order, identifier in enumerate(("ID-1", "ID-2")):
+            tile = cls.tile(
+                cls.a_link,
+                "value_of_identifier",
+                cls.string_value(identifier),
+                slug="analysis",
+            )
+            TileModel.objects.filter(pk=tile.pk).update(sortorder=order)
         cls.parent_tile = TileModel.objects.get(
             resourceinstance=cls.a_link, nodegroup=cls.data_group
         )
@@ -216,6 +225,10 @@ class DocumentAnalysesTests(CatalogueCase):
             ("A link", "f. 1r", "Upper margin", "Zone 7", "a-point-01"),
         )
         self.assertEqual(self.cards()["C raw"].folio_sources, ("C raw",))
+
+    def test_a_card_lists_the_identifiers_of_its_analysis(self):
+        self.assertEqual(self.cards()["A link"].identifiers, ("ID-1", "ID-2"))
+        self.assertEqual(self.cards()["B name"].identifiers, ())
 
     def test_parent_tile(self):
         self.assertEqual(

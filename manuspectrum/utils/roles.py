@@ -64,6 +64,7 @@ ROLES = {
     "an_location_note": ("analysis", "note_about_location"),
     "an_location_label": ("analysis", "label_of_annotation_location"),
     "an_filename": ("analysis", "filename"),
+    "an_identifier": ("analysis", "value_of_identifier"),
     "layer_canvas": ("analysis", "imaging_layer_canvas"),
     "layer_label": ("analysis", "imaging_layer_label"),
     "layer_content": ("analysis", "imaging_layer_content"),

@@ -133,6 +133,7 @@ def _cards_from_json(rows):
                 "technique_ids": tuple(row["technique_ids"]),
                 "folio_sources": tuple(row["folio_sources"]),
                 "projects": tuple(row["projects"]),
+                "identifiers": tuple(row.get("identifiers", ())),
                 "files": tuple(catalogue.StoredFile(**f) for f in row["files"]),
             }
         )

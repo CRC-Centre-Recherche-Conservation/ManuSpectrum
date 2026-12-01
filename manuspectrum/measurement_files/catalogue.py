@@ -57,6 +57,7 @@ class AnalysisCard:
     parent_tile_id: str | None
     projects: tuple[str, ...]
     editable: bool
+    identifiers: tuple[str, ...] = ()
 
 
 def stored_sha256(file_id):
@@ -227,7 +228,8 @@ def document_analyses(document_id, user, project_id=None):
 
     Raises ``PermissionDenied`` when the Document is missing or unreadable.
     With *project_id*, only the Analyses that Project holds. ``editable`` is
-    ``user_can_edit_resource``: a Retired Analysis is not.
+    ``user_can_edit_resource``: a Retired Analysis is not. ``identifiers`` are
+    the values of its identifier tiles the reader may read, in tile order.
     """
     document = _readable_document(document_id, user)
     readable = readable_nodegroup_ids(user)
@@ -263,6 +265,7 @@ def document_analyses(document_id, user, project_id=None):
         key: role_node(*ROLES[key])
         for key in ("an_location_note", "an_location_label", "an_filename")
     }
+    identifier_node = role_node(*ROLES["an_identifier"])
     parent_group = (
         NodeGroup.objects.filter(pk=files_node.nodegroup_id)
         .values_list("parentnodegroup_id", flat=True)
@@ -272,7 +275,7 @@ def document_analyses(document_id, user, project_id=None):
     )
     wanted = {
         str(n.nodegroup_id)
-        for n in (files_node, technique_node, *text_nodes.values())
+        for n in (files_node, technique_node, identifier_node, *text_nodes.values())
         if n is not None and n.nodegroup_id in readable
     }
     if parent_group and str(parent_group) in readable:
@@ -323,6 +326,13 @@ def document_analyses(document_id, user, project_id=None):
                 parent_tile_id=str(parent_tiles[0].tileid) if parent_tiles else None,
                 projects=tuple(dict.fromkeys(projects[analysis])),
                 editable=bool(user_can_edit_resource(user, resource=rows[analysis])),
+                identifiers=tuple(
+                    text
+                    for text in (
+                        _plain(lang.string_map(v)) for v in values(identifier_node)
+                    )
+                    if text
+                ),
             )
         )
     return sorted(cards, key=lambda card: (card.name.casefold(), card.id))
