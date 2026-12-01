@@ -125,6 +125,10 @@ host uses `rc`, production uses `prod`.
 - **The update** is started by an operator, now or at a scheduled time, with
   `sudo manuspectrum-update`. It installs the armed release only, after a
   backup, and rolls back on its own when the application does not become ready.
+  A release with post-update data steps is installed with `--hold-notice`: the
+  maintenance announcement then stays up after a successful install until
+  `sudo manuspectrum-update --end-notice` (one reminder mail after 4 hours); the
+  update never runs the data steps. The release notes of such a version say so.
 - A host holds no registry credential: the package is public and pulled
   anonymously (`SECRETS.md`).
 

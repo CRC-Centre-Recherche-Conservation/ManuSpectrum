@@ -696,15 +696,20 @@ ssh <account>@<host> sudo manuspectrum-update --status
 
 prints the running release and its commit, the previous one, the armed release
 (with its security and Ansible flags and whether the mail went out), how long
-releases have been pending and their deadline, the schedule (if any, with its
+releases have been pending and their deadline, the held announcement (the
+`held notice:` line: `none`, requested for a tag, or held since a time with the
+time the announcement ends and whether the reminder went out), the schedule (if any, with its
 outcome), an update in flight, the number of rollbacks, and a `ROLLBACK FAILED`
 block when the last rollback did not work. It changes nothing.
 
 ### Install now
 
 ```bash
-ssh -t <account>@<host> sudo manuspectrum-update --now vX.Y.Z
+ssh -t <account>@<host> sudo manuspectrum-update --now [--hold-notice] vX.Y.Z
 ```
+
+`--hold-notice` is for a release whose notes list data steps to run after the
+install (« Keep the announcement up for the data steps »).
 
 `-t` is required: the command needs a terminal. The tag must be the armed
 release. It refuses at once when no release is armed, when the tag is not the
@@ -744,7 +749,10 @@ What the update does, in order:
    the playbook; a value set after the update started does not apply to it.
 5. **Success:** the release becomes the running one (the former one becomes the
    previous one), the armed and pending records are cleared, and a mail
-   `<tag> installed on <host>` is sent.
+   `<tag> installed on <host>` is sent. The data steps of the release notes are
+   never run by the update: it has no rollback once the migrations have run.
+   Run them yourself, with the announcement held if the site is not in its
+   final state until they end.
 6. **Failure:** the previous commit and image are put back, the stack is started
    and `/readyz` awaited again (automatic rollback, below).
 
@@ -769,7 +777,7 @@ rollback failed) arrive either way.
 ### Schedule an update
 
 ```bash
-ssh -t <account>@<host> sudo manuspectrum-update --at "YYYY-MM-DD HH:MM" [--window 30m] [--no-notice] vX.Y.Z
+ssh -t <account>@<host> sudo manuspectrum-update --at "YYYY-MM-DD HH:MM" [--window 30m] [--no-notice] [--hold-notice] vX.Y.Z
 ```
 
 The time is Paris time. After the same checks as `--now` and a `yes`, the
@@ -807,6 +815,48 @@ nothing is scheduled. During the switch the application is down: nginx then
 answers with the site's error page, which carries the announcement box. When the
 update ends (installed or rolled back) the announcement ends at once; a refused
 slot withdraws it; after a failed rollback it is extended by 24 hours.
+`--hold-notice` changes only the case of a successful install (below).
+
+**Keep the announcement up for the data steps.** A release can need commands
+after the install while the site is not yet in its final state (1.1.0: `es
+reindex_database --recalculate-descriptors`, which empties the database search
+while it runs). Install it with `--hold-notice`, on `--now` or `--at`
+(`--hold-notice` and `--no-notice` exclude each other):
+
+- on success the announcement is not ended: it is extended once, to 24 hours
+  after the install (`--status` shows when it ends). The watch only retries that
+  extension if it failed; it never renews it, so an announcement left alone ends
+  on its own and the record stays until `--end-notice`. The data steps are never
+  run by the update. If they need longer, extend it by hand from the checkout:
+  `make -C deploy site-notice ARGS="end <id> --at +24h"`;
+- with `--now`, the command plans an announcement from the moment you confirm
+  for 4 hours (the same text as a scheduled one; the install extends it); with
+  `--at`, it is the one planned for the slot;
+- a rollback, a failed rollback, a refusal, a missed slot, `--cancel` or an
+  update that is interrupted after the switch began keep what they do today:
+  the announcement ends, is extended 24 hours or is withdrawn, and nothing is
+  held. A `--now` whose unit never started, was killed before the switch, or
+  whose command was interrupted before the unit started also withdraws its
+  announcement and holds nothing;
+- `sudo manuspectrum-update --status` shows `held notice:` with the tag, the
+  announcement id and since when;
+- once the steps are done and checked, `sudo manuspectrum-update --end-notice`
+  (terminal, no confirmation) ends the announcement at once, removes the record
+  and mails `announcement of <tag> ended by <account>`. It runs under the update
+  lock, so it answers « retry » while the watch or an update holds it, and it is
+  refused while an update is running. An announcement deleted in the admin
+  counts as ended: the record is removed and the command says so. With nothing
+  held it says so. It does not look at the Ansible marker, and neither does the
+  watch step;
+- held for 4 hours (an internal default of the watch, like the publish grace),
+  the watch mails `announcement of <tag> still held on <host>` once, with when
+  the announcement ends, how to end it and how to extend it. It never ends the
+  announcement itself and sends nothing when it lapses;
+- one announcement is held at a time: `--hold-notice` is refused while one is
+  held. A plain update is not blocked by a held announcement.
+
+The state is `STATE_DIR/held-notice` (`TAG`, `NOTICE_ID`, `BY`; `SINCE`,
+`UNTIL_EPOCH` and `NOTIFIED` once installed).
 
 **Cancel.** `sudo manuspectrum-update --cancel` removes the timer slot and the
 announcement and mails `schedule of <tag> cancelled`. It does not stop a running
@@ -895,6 +945,10 @@ in-flight record, so no other update starts until it is marked as resolved.
 3. Run `sudo manuspectrum-update --resolved` (terminal, asks for `yes`): it removes
    the record, sets `ROLLBACK_FAILED` to 0, rewrites the metrics and mails who did
    it. It is refused while an update unit is active or an Ansible run holds its marker.
+4. After a `--hold-notice` update that failed this way (or was killed after the
+   switch), the announcement was extended by 24 hours and nothing is held: the mail
+   names its id. Once the site is repaired, end it with
+   `make -C deploy site-notice ARGS="end <id>"`.
 
 Without it, `ROLLBACK_FAILED` returns to 0 only at the next successful update,
 which cannot start while the record exists.

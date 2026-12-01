@@ -105,6 +105,7 @@ SH
 cat >"$FAKE/bin/sendmail" <<'SH'
 #!/bin/bash
 [ ! -e "$FAKE_DIR/mail_fail" ] || { cat >/dev/null; exit 1; }
+[ ! -e "$FAKE_DIR/rm_held" ] || rm -f "$FAKE_STATE/held-notice"
 n=$(ls "$FAKE_MAIL" | wc -l)
 cat >"$FAKE_MAIL/$((n + 1)).eml"
 SH
@@ -165,7 +166,7 @@ watch() { # watch: runs the watch from an unrelated directory; sets RC, OUT
   OUT="$(cd "$TMP" && env -i PATH="$FAKE/bin:$PATH" HOME="$TMP" \
     APP_DIR="$W/app" STATE_DIR="$W/state" ENV_FILE="$ENVF" MANAGED_SOURCES="$W/managed" RELEASE_LIB_DIR="$FAKE/lib" \
     RELEASE_SENDMAIL="$FAKE/bin/sendmail" \
-    FAKE_LOG="$LOG" FAKE_DIR="$W/f" FAKE_MAIL="$W/mail" FAKE_D2="$D2" ANSIBLE_MARKER="$W/ansible-running" \
+    FAKE_LOG="$LOG" FAKE_DIR="$W/f" FAKE_MAIL="$W/mail" FAKE_STATE="$W/state" FAKE_D2="$D2" ANSIBLE_MARKER="$W/ansible-running" \
     bash "$WATCH" 2>&1)"
   RC=$?
 }
@@ -530,6 +531,81 @@ setup rc v1.0.0 v1.0.0 v1.1.0
 arm v1.1.0 "$C11" "$D2" 1; sched v1.1.0 -1000; history_line $((NOW - 20000)) v1.1.0; history_line $((NOW - 900)) v1.0.5
 watch
 equals "history lines before CREATED_AT or for another tag do not count" missed "$(sget scheduled OUTCOME)"
+
+# --- held announcement
+holdw() { # holdw SINCE_AGO UNTIL_AHEAD [NOTIFIED]: a held announcement (seconds before / after now)
+  state_w held-notice TAG=v1.1.0 NOTICE_ID=9 BY=op "SINCE=$((NOW - $1))" "UNTIL_EPOCH=$(($(date +%s) + $2))" "NOTIFIED=${3:-0}"
+}
+setup rc v1.1.0 v1.1.0
+holdw 3600 80000
+watch
+equals "held under the limit: exit 0" 0 "$RC"
+equals "held under the limit: no mail" 0 "$(nmails)"
+has 'ARGS=end 9' && not_ok "held with time left: the notice is not touched" "$(cat "$LOG")" || ok "held with time left: the notice is not touched"
+setup rc v1.1.0 v1.1.0
+holdw 3600 10000
+watch
+has 'ARGS=end 9' && not_ok "held, extension done: the watch never renews" "$(cat "$LOG")" || ok "held, extension done: the watch never renews"
+setup rc v1.1.0 v1.1.0
+state_w held-notice TAG=v1.1.0 NOTICE_ID=9 BY=op "SINCE=$((NOW - 3600))" UNTIL_EPOCH=0 NOTIFIED=0
+watch
+has 'ARGS=end 9 --at \+24h$' && ok "UNTIL_EPOCH=0: the extension is retried" || not_ok "extension retry" "$(cat "$LOG")"
+{ [ "$(sget held-notice UNTIL_EPOCH)" -gt $(($(date +%s) + 86000)) ]; } && ok "extension retry: UNTIL_EPOCH recorded" || not_ok "extension retry: UNTIL_EPOCH" "$(cat "$W/state/held-notice")"
+setup rc v1.1.0 v1.1.0
+state_w held-notice TAG=v1.1.0 NOTICE_ID=9 BY=op "SINCE=$((NOW - 3600))" UNTIL_EPOCH=0 NOTIFIED=0; touch "$W/f/notice_fail"
+watch
+{ [ "$(sget held-notice UNTIL_EPOCH)" = 0 ] && [ "$RC" = 0 ]; } && ok "extension retry failing: UNTIL_EPOCH stays 0" || not_ok "extension retry failing" "$RC"
+setup rc v1.1.0 v1.1.0
+state_w held-notice TAG=v1.1.0 NOTICE_ID=9 BY=op "SINCE=$((NOW - 90000))" UNTIL_EPOCH=0 NOTIFIED=1
+watch
+{ ! has 'ARGS=end 9' && [ "$(sget held-notice UNTIL_EPOCH)" = 0 ]; } && ok "a failed extension is not retried past 24 h: a lapsed announcement is not brought back" || not_ok "no retry past 24 h" "$(cat "$LOG")"
+grep -q 'not retried' <<<"$OUT" && ok "no retry past 24 h: logged" || not_ok "no retry past 24 h: logged" "$OUT"
+setup rc v1.1.0 v1.1.0
+holdw 3600 3600
+h0="$(cat "$W/state/held-notice")"
+watch
+{ ! has 'site-notice' && [ "$(cat "$W/state/held-notice")" = "$h0" ]; } && ok "a held notice near its end is left alone: no renewal, no mail" || not_ok "held near end untouched" "$(cat "$LOG")"
+setup rc v1.1.0 v1.1.0
+holdw 3600 -3600
+watch
+{ ! has 'site-notice' && [ "$(nmails)" = 0 ] && [ -e "$W/state/held-notice" ]; } && ok "a lapsed announcement: no renewal, no mail, the record stays" || not_ok "lapsed" "$(cat "$LOG")"
+setup rc v1.1.0 v1.1.0
+holdw 15000 80000
+watch
+equals "held past 4 h: one reminder" "[ManuSpectrum][Release] announcement of v1.1.0 still held on manuspectrum.test" "$(subjects | sed 's/^Subject: //')"
+grep -q 'make -C deploy site-notice ARGS="end 9 --at +24h"' <<<"$(mails)" && ok "held reminder: gives the real extension command" || not_ok "held reminder extension command" "$(mails)"
+grep -q 'ends on its own at' <<<"$(mails)" && ok "held reminder: says when the announcement ends" || not_ok "held reminder end time" "$(mails)"
+grep -q 'sudo manuspectrum-update --end-notice' <<<"$(mails)" && ok "held reminder: names the command to end it" || not_ok "held reminder body" "$(mails)"
+grep -q '^X-ManuSpectrum-Category: Release$' <<<"$(mails)" && ok "held reminder: Release category" || not_ok "held reminder category"
+equals "held reminder: NOTIFIED is recorded" 1 "$(sget held-notice NOTIFIED)"
+watch
+equals "held reminder: not sent twice" 1 "$(nmails)"
+setup rc v1.1.0 v1.1.0
+holdw 14000 80000
+watch
+equals "held just under 4 h: no reminder" 0 "$(nmails)"
+setup rc v1.1.0 v1.1.0
+holdw 15000 80000; touch "$W/f/mail_fail"
+watch
+{ [ "$RC" = 1 ] && [ "$(sget held-notice NOTIFIED)" = 0 ]; } && ok "held reminder: a failed send is not recorded and fails the watch" || not_ok "held reminder failed send" "$RC $(cat "$W/state/held-notice")"
+rm "$W/f/mail_fail"; watch
+{ [ "$RC" = 0 ] && [ "$(nmails)" = 1 ]; } && ok "held reminder: retried on the next run" || not_ok "held reminder retry" "$RC $(nmails)"
+setup rc v1.1.0 v1.1.0
+holdw 15000 80000; touch "$W/f/rm_held"
+watch
+check "a record removed during the run is never recreated" test ! -e "$W/state/held-notice"
+setup rc v1.1.0 v1.1.0
+state_w held-notice TAG=v1.1.0 NOTICE_ID=9 BY=op
+watch
+{ [ "$RC" = 0 ] && [ "$(nmails)" = 0 ] && ! has 'ARGS=end 9'; } && ok "a hold request with no SINCE yet is left alone" || not_ok "hold request untouched" "$RC $(cat "$LOG")"
+setup rc v1.1.0 v1.1.0
+holdw 15000 80000; touch "$W/ansible-running"
+watch
+equals "held reminder is sent while Ansible runs" 1 "$(nmails)"
+setup rc v1.0.0 v1.0.0 v1.1.0
+arm v1.1.0 "$C11" "$D2" 1; sched v1.1.0 -1000; state_w held-notice TAG=v1.1.0 NOTICE_ID=7 BY=op
+watch
+{ [ "$(sget scheduled OUTCOME)" = missed ] && [ ! -e "$W/state/held-notice" ]; } && ok "missed schedule: the hold requested for it is dropped" || not_ok "missed drops the hold" "$(ls "$W/state")"
 
 echo "1..$N"
 [ "$FAILED" -eq 0 ] || { echo "# FAILED"; exit 1; }

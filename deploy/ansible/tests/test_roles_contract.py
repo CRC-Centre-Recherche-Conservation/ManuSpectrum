@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,8 @@ from roles import (
     module_of,
     role_tasks,
 )
+
+JOURNALD_TEMPLATE = ROLES_DIR / "host" / "templates" / "journald.conf.j2"
 
 READ_ONLY_MODULES = {
     "assert",
@@ -276,6 +279,9 @@ class TsmPlayCase(unittest.TestCase):
         self.logrotate = self.tmp / "logrotate.conf"
         self.data = self.tmp / "data"
         self.nginx = self.data / "nginx-logs"
+        self.journald = self.tmp / "journald-manuspectrum.conf"
+        (self.tmp / "templates").mkdir()
+        shutil.copy(JOURNALD_TEMPLATE, self.tmp / "templates")
 
     def both(self):
         return [self.LOG, f"Successful incremental backup of '{self.data}'"]
@@ -325,6 +331,7 @@ class TsmPlayCase(unittest.TestCase):
             "host_logrotate_conf": str(self.logrotate),
             "env_nginx_log_host_dir": str(self.nginx),
             "data_mount": {"path": str(self.data)},
+            "host_journald_dropin": str(self.journald),
         }
 
     def ansible(self, args):
@@ -421,6 +428,31 @@ class TsmBranchRunTests(TsmPlayCase):
         )
         self.assertEqual(fact, "False bool")
         self.assertIn("retention tasks were skipped", output)
+
+    def test_a_held_run_after_the_switch_says_the_retention_stays(self):
+        self.tsm_host()
+        self.journald.write_text(
+            JOURNALD_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        code, output, fact = self.run_play()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(fact, "False bool")
+        self.assertIn("The log retention was left as it is", output)
+        self.assertNotIn("retention tasks were skipped", output)
+
+    def test_a_held_run_over_the_1_0_4_journald_drop_in_says_the_tasks_were_skipped(
+        self,
+    ):
+        self.tsm_host()
+        self.journald.write_text(
+            "# Managed by deploy/ansible (host role).\n[Journal]\nStorage=persistent\n"
+            "SystemMaxUse=12G\nMaxRetentionSec=1year\nMaxFileSec=1day\nSystemMaxFiles=2000\n",
+            encoding="utf-8",
+        )
+        code, output, _ = self.run_play()
+        self.assertEqual(code, 0, output)
+        self.assertIn("retention tasks were skipped", output)
+        self.assertNotIn("left as it is", output)
 
     def test_a_report_more_than_an_hour_newer_releases_the_retention(self):
         before = self.settled()
