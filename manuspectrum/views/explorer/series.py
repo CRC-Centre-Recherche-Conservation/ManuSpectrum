@@ -102,11 +102,11 @@ def _curve_line(number, name, entry, entries, config, config_id, width):
     x_label, y_label = axes(config)
     if x_label:
         parts.append(_("x axis %(label)s") % {"label": x_label})
-    if y_label:
+    applied = processing(config, width)
+    if y_label and applied != "mismatch":
         parts.append(_("y axis %(label)s") % {"label": y_label})
     parts.append(
-        _("processing %(statement)s")
-        % {"statement": processing_statement(processing(config, width))}
+        _("processing %(statement)s") % {"statement": processing_statement(applied)}
     )
     parts.append(_("raw file %(url)s") % {"url": _file_url(entry, entries)})
     return "; ".join(parts)
@@ -121,7 +121,8 @@ def _plan(scope):
     fewer than two points (``file_shape``) gets a comment line naming its file
     and is never read whole. Each curve's line names its axes when its
     configuration states them and what the configuration did to its values
-    (``processing``).
+    (``processing``); the y title is left out when the file lacks the
+    reference column its configuration expects (``mismatch``).
     """
     values = Values(list(scope.analyses), ["files", "micro", "imaging"], scope.reader)
     configs = renderer_configs(values, scope.analyses)

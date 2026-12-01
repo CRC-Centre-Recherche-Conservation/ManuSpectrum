@@ -12,7 +12,8 @@ A file has a clean CSV when ``read_series`` reads its format
 (``is_readable``: a text format of ``XY_TEXT_FILE_FORMATS``; an instrument
 format is served as its raw file only), it is no larger than ``SPECTRUM_PREVIEW_MAX_BYTES`` and its licence
 allows derivatives; it has a series (``series_available``) when it also holds
-at least two points under its configuration (``stored_shape``). The clean CSV is never decimated, whatever its size:
+at least two points under its configuration (``stored_shape``, a bounded read of any
+size of file). The clean CSV is never decimated, whatever its size:
 mirador-xyviewer refuses a body over 5 MB, so such a file plots in the
 Explorer and not there.
 """
@@ -187,19 +188,14 @@ def clean_series_available(file):
     )
 
 
-def stored_shape(name, path, size, config):
+def stored_shape(name, path, config):
     """``(width, drawable)`` of a stored text measurement file under *config*, else None.
 
-    None for a file that is not a readable text format, is over
-    ``SPECTRUM_PREVIEW_MAX_BYTES`` or cannot be opened: such a file is never
-    read here.
+    None for a file that is not a readable text format, has no stored path or
+    cannot be opened. The read is bounded (``file_shape``), whatever the size
+    of the file: the size ceiling belongs to ``clean_series_available``.
     """
-    if (
-        not path
-        or size is None
-        or size > settings.SPECTRUM_PREVIEW_MAX_BYTES
-        or not is_readable(name)
-    ):
+    if not path or not is_readable(name):
         return None
     try:
         return file_shape(path, config)
@@ -209,9 +205,7 @@ def stored_shape(name, path, size, config):
 
 def with_shape(record, config):
     """*record* with the shape of its stored file read under *config*."""
-    return replace(
-        record, shape=stored_shape(record.name, record.path, record.size, config)
-    )
+    return replace(record, shape=stored_shape(record.name, record.path, config))
 
 
 def series_available(file):

@@ -12,7 +12,7 @@ from collections import namedtuple
 from pathlib import Path
 from unittest import mock
 
-from django.test import Client, SimpleTestCase
+from django.test import Client, SimpleTestCase, override_settings
 from jsonschema import Draft7Validator
 
 from manuspectrum.constants.xy_presets import XY_PRESETS
@@ -420,6 +420,24 @@ class BodyTests(IIIFCase):
         )
         self.assertNotIn("multiY", reading)
         self.assertEqual(reading["corrections"], [])
+
+    def test_an_oversized_two_column_file_under_fors_lists_the_columns_it_holds(self):
+        file_id = self.stored_file(
+            self.analyses["open"],
+            "Big.csv",
+            b"350,0.1\n351,0.2\n352,0.3\n",
+            config=self.fors,
+        )
+
+        with override_settings(SPECTRUM_PREVIEW_MAX_BYTES=5):
+            body = self.body(file_id)
+
+        self.assertEqual(body["id"], ids.data_raw(file_id))
+        self.assertEqual(
+            body["xyReading"]["columns"],
+            [{"index": 0, "role": "x"}, {"index": 1, "role": "yLeft"}],
+        )
+        self.assertNotIn("multiY", body["xyReading"])
 
     def test_a_file_without_a_data_row_is_the_raw_body(self):
         file_id = self.stored_file(

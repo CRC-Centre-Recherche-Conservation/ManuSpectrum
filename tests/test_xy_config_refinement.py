@@ -4,6 +4,7 @@ import io
 import os
 import shutil
 import tempfile
+import uuid
 from unittest import mock
 
 from django.core.cache import cache
@@ -21,10 +22,12 @@ from manuspectrum.constants.xy_presets import (
     DATA_FILE_NODEGROUP_ID,
     XY_PRESETS,
 )
+from manuspectrum.models import RendererConfig
 from manuspectrum.functions.xy_technique_config import XYTechniqueConfig
 from manuspectrum.utils import xy_config_refinement
 from manuspectrum.utils.xy_config_refinement import (
     MAX_DATA_ROWS,
+    mismatched_entries,
     refine_entries,
 )
 from manuspectrum.views.spectrum_preview import file_record_key
@@ -40,6 +43,7 @@ PERCENTAGES = "".join(f"{350 + i};{10 + i * 10}\n" for i in range(8))
 COUNTS = "".join(f"{350 + i};{1000 + i * 500}\n" for i in range(8))
 THREE_COLUMNS = "".join(f"{350 + i};{0.2};{0.4}\n" for i in range(8))
 ONE_ROW = "350;0.1\n"
+TILE_ID = "00000000-0000-4000-8000-000000000001"
 
 
 def entry(file_id, **extra):
@@ -68,13 +72,13 @@ class StoredFiles:
         self.paths[file_id] = path
         return file_id
 
-    def lookup(self, entries):
+    def lookup(self, entries, tile_id):
         return dict(self.paths)
 
 
 class RefinementRuleTests(StoredFiles, TestCase):
     def refine(self, entries):
-        return refine_entries(entries, paths=self.lookup)
+        return refine_entries(entries, TILE_ID, paths=self.lookup)
 
     def test_a_two_column_file_in_range_takes_the_twin(self):
         file_id = self.stored("a", TWO_COLUMNS)
@@ -102,7 +106,7 @@ class RefinementRuleTests(StoredFiles, TestCase):
         manual = entry(file_id, **{CONFIG_SOURCE_KEY: CONFIG_SOURCE_MANUAL})
 
         with mock.patch.object(xy_config_refinement, "_head_rows") as read:
-            refined, switched = refine_entries([manual], paths=self.lookup)
+            refined, switched = refine_entries([manual], TILE_ID, paths=self.lookup)
 
         read.assert_not_called()
         self.assertEqual(refined, [manual])
@@ -113,7 +117,7 @@ class RefinementRuleTests(StoredFiles, TestCase):
         bare = {"file_id": file_id, "name": "s.csv", "rendererConfig": FORS_CONFIG}
 
         with mock.patch.object(xy_config_refinement, "_head_rows") as read:
-            refined, _ = refine_entries([bare], paths=self.lookup)
+            refined, _ = refine_entries([bare], TILE_ID, paths=self.lookup)
 
         read.assert_not_called()
         self.assertEqual(refined, [bare])
@@ -123,7 +127,7 @@ class RefinementRuleTests(StoredFiles, TestCase):
         raman = entry(file_id, rendererConfig=RAMAN_CONFIG)
 
         with mock.patch.object(xy_config_refinement, "_head_rows") as read:
-            refined, _ = refine_entries([raman], paths=self.lookup)
+            refined, _ = refine_entries([raman], TILE_ID, paths=self.lookup)
 
         read.assert_not_called()
         self.assertEqual(refined, [raman])
@@ -186,7 +190,7 @@ class RefinementRuleTests(StoredFiles, TestCase):
 
         with self.assertLogs(xy_config_refinement.logger, "WARNING") as logged:
             refined, switched = refine_entries(
-                [missing], paths=lambda entries: {"gone": os_path}
+                [missing], TILE_ID, paths=lambda entries, tile_id: {"gone": os_path}
             )
 
         self.assertEqual(refined, [missing])
@@ -206,7 +210,7 @@ class RefinementRuleTests(StoredFiles, TestCase):
         binary = entry(file_id, name="spectrum.asd")
 
         with mock.patch.object(xy_config_refinement, "_head_rows") as read:
-            refined, _ = refine_entries([binary], paths=self.lookup)
+            refined, _ = refine_entries([binary], TILE_ID, paths=self.lookup)
 
         read.assert_not_called()
         self.assertEqual(refined, [binary])
@@ -216,7 +220,9 @@ class RefinementRuleTests(StoredFiles, TestCase):
 
         with override_settings(SPECTRUM_PREVIEW_MAX_BYTES=5):
             with mock.patch.object(xy_config_refinement, "_head_rows") as read:
-                refined, _ = refine_entries([entry(file_id)], paths=self.lookup)
+                refined, _ = refine_entries(
+                    [entry(file_id)], TILE_ID, paths=self.lookup
+                )
 
         read.assert_not_called()
         self.assertEqual(refined[0]["rendererConfig"], FORS_CONFIG)
@@ -250,6 +256,56 @@ class StoredTileFiles(StoredFiles, XYTriggerTestCase):
             )
         self.addCleanup(lambda: File.objects.filter(pk=row.pk).delete())
         return str(row.pk)
+
+
+class TileOwnershipTests(StoredTileFiles):
+    def two_tiles(self):
+        """``(tile of the entries, file id of ANOTHER tile's two-column file)``."""
+        own = self.write_files(self.analysis(FORS), {"name": "own.csv"})
+        other = self.write_files(self.analysis(FORS), {"name": "other.csv"})
+        return own, self.upload(other, "other.csv", TWO_COLUMNS)
+
+    def test_a_file_of_another_tile_is_neither_located_nor_opened(self):
+        own, foreign = self.two_tiles()
+        entries = [entry(foreign)]
+
+        with override_settings(MEDIA_ROOT=self.directory):
+            with mock.patch.object(xy_config_refinement, "_head_rows") as read:
+                refined, switched = refine_entries(entries, own.pk)
+
+        read.assert_not_called()
+        self.assertEqual(refined, entries)
+        self.assertEqual(switched, [])
+
+    def test_the_file_of_the_tile_itself_is_located(self):
+        own = self.write_files(self.analysis(FORS), {"name": "own.csv"})
+        file_id = self.upload(own, "own.csv", TWO_COLUMNS)
+
+        with override_settings(MEDIA_ROOT=self.directory):
+            (refined,), switched = refine_entries([entry(file_id)], own.pk)
+
+        self.assertEqual(refined["rendererConfig"], TWIN_CONFIG)
+        self.assertEqual(switched, [file_id])
+
+
+class MismatchReadTests(StoredFiles, TestCase):
+    def test_an_entry_under_a_plain_configuration_is_never_opened(self):
+        plain = str(uuid.uuid4())
+        RendererConfig.objects.create(
+            configid=plain,
+            rendererid=uuid.uuid4(),
+            name="Plain",
+            config={"presetKey": "plain"},
+        )
+        file_id = self.stored("a", TWO_COLUMNS)
+
+        with mock.patch.object(xy_config_refinement, "_head_rows") as read:
+            found = mismatched_entries(
+                [entry(file_id, rendererConfig=plain)], TILE_ID, paths=self.lookup
+            )
+
+        read.assert_not_called()
+        self.assertEqual(found, [])
 
 
 class PostSaveRefinementTests(StoredTileFiles):

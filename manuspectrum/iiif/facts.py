@@ -1039,7 +1039,7 @@ def _build(
                     size=size,
                     config=config,
                     shape=(
-                        stored_shape(name, path, size, config)
+                        stored_shape(name, path, config)
                         if kind == "measurement"
                         else None
                     ),

@@ -117,7 +117,7 @@ class Command(BaseCommand):
             entries = (tile.data or {}).get(DATA_FILE_NODE_ID)
             if not isinstance(entries, list):
                 continue
-            refined, switched = refine_entries(entries)
+            refined, switched = refine_entries(entries, tile.pk)
             if switched:
                 TileModel.objects.filter(pk=tile.pk).update(
                     data={**tile.data, DATA_FILE_NODE_ID: refined}
@@ -125,7 +125,7 @@ class Command(BaseCommand):
                 switched_count += len(switched)
                 keys = [file_record_key(file_id) for file_id in switched]
                 transaction.on_commit(lambda keys=keys: cache.delete_many(keys))
-            for entry, name in mismatched_entries(refined, configs=configs):
+            for entry, name in mismatched_entries(refined, tile.pk, configs=configs):
                 mismatches.append(
                     (
                         str(tile.resourceinstance_id),

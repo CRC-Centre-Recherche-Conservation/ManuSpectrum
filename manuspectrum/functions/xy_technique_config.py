@@ -95,7 +95,7 @@ class XYTechniqueConfig(BaseFunction):
         entries = tile.data.get(DATA_FILE_NODE_ID)
         if not isinstance(entries, list):
             return
-        refined, switched = refine_entries(entries)
+        refined, switched = refine_entries(entries, tile.pk)
         if not switched:
             return
         data = {**tile.data, DATA_FILE_NODE_ID: refined}

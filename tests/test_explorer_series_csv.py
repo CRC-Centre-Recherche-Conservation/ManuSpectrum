@@ -205,6 +205,29 @@ class SeriesCsvTests(CorpusCase):
         self.assertIn("y axis Reflectance (%)", curve)
         self.assertNotIn("Wavelength (nm)", curve)
 
+    def test_a_mismatch_curve_names_no_y_axis(self):
+        stored = {
+            **FORS,
+            "display": {
+                **FORS["display"],
+                "xAxisLabel": "Wavelength (nm)",
+                "yAxisLabel": "Reflectance (0-1)",
+            },
+        }
+        RendererConfig.objects.filter(configid=self.config).update(config=stored)
+        self.spectrum(
+            name="Two.csv",
+            rows=[(350.0, 0.1), (351.0, 0.2)],
+            config=self.config,
+        )
+
+        comments, _ = self.split(self.text(self.selection("on_document")))
+
+        (curve,) = [c for c in comments if c.startswith("# c1:")]
+        self.assertIn("processing", curve)
+        self.assertIn("x axis Wavelength (nm)", curve)
+        self.assertNotIn("y axis", curve)
+
     def set_attribution(self, file_id, text):
         node = str(self.nodes[("analysis", "measurement_point_data")].nodeid)
         for tile in TileModel.objects.filter(

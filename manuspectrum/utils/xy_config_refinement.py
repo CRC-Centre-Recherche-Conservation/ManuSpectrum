@@ -53,8 +53,12 @@ _TWIN_CONFIG_ID = {
 }
 
 
-def stored_paths(entries):
-    """``{file id: stored path}`` of the files the *entries* name, in one query."""
+def stored_paths(entries, tile_id):
+    """``{file id: stored path}`` of the files the *entries* name, in one query.
+
+    Only the files whose ``File`` row hangs from the tile *tile_id*: an entry
+    naming the file of another tile is not located.
+    """
     ids = {}
     for item in entries:
         file_id = _canonical(item.get("file_id")) if isinstance(item, dict) else None
@@ -62,20 +66,22 @@ def stored_paths(entries):
             ids[file_id] = None
     if not ids:
         return {}
-    rows = File.objects.filter(pk__in=list(ids)).defer("thumbnail_data")
+    rows = File.objects.filter(pk__in=list(ids), tile_id=tile_id).defer(
+        "thumbnail_data"
+    )
     return {str(row.pk): row.path.path for row in rows.iterator() if row.path.name}
 
 
-def refine_entries(entries, paths=stored_paths):
-    """``(entries, switched)``: the entries refined, and the file ids that switched.
+def refine_entries(entries, tile_id, paths=stored_paths):
+    """``(entries, switched)``: the entries of tile *tile_id* refined, and the file ids that switched.
 
-    *paths* maps the entries to ``{file id: stored path}``. The entries given
+    *paths* maps the entries and the tile to ``{file id: stored path}``. The entries given
     are not modified; a switched entry is a copy.
     """
     candidates = [item for item in entries if _is_candidate(item)]
     if not candidates:
         return entries, []
-    located = paths(candidates)
+    located = paths(candidates, tile_id)
     candidate_ids = {id(item) for item in candidates}
     configs = {}
     refined, switched = [], []
@@ -89,14 +95,15 @@ def refine_entries(entries, paths=stored_paths):
     return refined, switched
 
 
-def mismatched_entries(entries, paths=stored_paths, configs=None):
-    """The entries, ``auto`` or ``manual``, whose configuration names a reference column their file lacks.
+def mismatched_entries(entries, tile_id, paths=stored_paths, configs=None):
+    """The entries of tile *tile_id*, ``auto`` or ``manual``, whose configuration names a reference column their file lacks.
 
     Each is ``(entry, configuration name)``. Only files that can be read are
-    judged.
+    judged, and only under a configuration that names a reference column
+    (``processing`` is never ``supplied`` for it): any other is not opened.
     """
     configs = {} if configs is None else configs
-    located = paths(entries)
+    located = paths(entries, tile_id)
     found = []
     for item in entries:
         if not isinstance(item, dict) or not item.get("rendererConfig"):
@@ -105,6 +112,8 @@ def mismatched_entries(entries, paths=stored_paths, configs=None):
         if stored is None or not _readable(item, located):
             continue
         name, config = stored
+        if processing(config, None) == "supplied":
+            continue
         if processing(config, _head(item, located, config)[0]) == "mismatch":
             found.append((item, name))
     return found

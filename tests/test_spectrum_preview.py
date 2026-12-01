@@ -11,6 +11,7 @@ Usage:
     python manage.py test tests.test_spectrum_preview --settings="tests.test_settings"
 """
 
+import contextlib
 import json
 import math
 import os
@@ -32,6 +33,7 @@ from manuspectrum.utils.spectrum_preview import (
     decimate,
     file_shape,
     is_supported,
+    open_text,
     parse_rows,
     read_series,
 )
@@ -291,6 +293,51 @@ class FileShapeTests(SimpleTestCase):
             self.assertEqual(self.shape(text), (2, True))
 
         self.assertLess(len(parsed), 10)
+
+
+class FileShapeBoundTests(SimpleTestCase):
+    def shape(self, text, config=None):
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as handle:
+            handle.write(text)
+        self.addCleanup(os.unlink, handle.name)
+        return file_shape(handle.name, config)
+
+    def test_a_file_whose_data_starts_after_the_bound_is_not_drawable(self):
+        text = "# note\n" * 5 + "350,1\n351,2\n"
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_LINES", 5):
+            self.assertEqual(self.shape(text), (None, False))
+
+    def test_a_file_with_data_inside_the_bound_is_unchanged(self):
+        text = "# note\n" * 2 + "350,1\n351,2\n"
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_LINES", 5):
+            self.assertEqual(self.shape(text), (2, True))
+
+    def test_the_bound_counts_raw_lines_not_parsed_rows(self):
+        lines = []
+
+        class Handle:
+            def __init__(self, inner):
+                self.inner = inner
+
+            def __iter__(self):
+                for line in self.inner:
+                    lines.append(line)
+                    yield line
+
+        real = open_text
+
+        @contextlib.contextmanager
+        def counting(path):
+            with real(path) as handle:
+                yield Handle(handle)
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.open_text", counting):
+            with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_LINES", 50):
+                self.assertEqual(self.shape("\n" * 1000), (None, False))
+
+        self.assertLessEqual(len(lines), 51)
 
 
 class ApplyConfigTests(SimpleTestCase):
