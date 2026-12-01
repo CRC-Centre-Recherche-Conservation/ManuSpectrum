@@ -395,8 +395,16 @@ mf-review-step,
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 4px 8px;
+    gap: 2px 6px;
     padding: 6px 12px;
+    font-size: 13px;
+
+    .btn-link {
+        padding: 0 2px;
+        border: 0;
+        font-size: inherit;
+        line-height: inherit;
+    }
 }
 
 .mf-drop-idle {
@@ -405,7 +413,7 @@ mf-review-step,
     border-color: $mf-hair;
 }
 
-.mf-refusal-part::before {
+.mf-refusal-part + .mf-refusal-part::before {
     content: " · ";
 }
 
@@ -413,6 +421,10 @@ mf-review-step,
     margin-top: 6px;
     font-size: 12px;
     overflow-wrap: anywhere;
+
+    strong {
+        margin-right: 6px;
+    }
 }
 
 // Received files by folder; only an opened folder lists its files.
@@ -774,7 +786,8 @@ select.mf-code-select {
 }
 
 // Table: the second and last scroller, so the header sticks. It is the size
-// container of the column priorities below.
+// container of the column priorities below: its inline size is the room the
+// table has, whatever the table's own width.
 .mf-table {
     container: mf-table / inline-size;
     flex: 1 1 auto;
@@ -814,7 +827,7 @@ select.mf-code-select {
 
 .mf-review-table.table {
     table-layout: fixed;
-    min-width: 760px;
+    min-width: 560px;
     font-size: 12.5px;
 
     th {
@@ -831,28 +844,24 @@ select.mf-code-select {
         width: 34px;
     }
 
+    // Percentages leave room for the three fixed columns (select, technique,
+    // eye): they sum to less than 100% in every layout below.
     .c-file {
-        width: 22%;
+        width: 20%;
     }
 
-    .c-ana {
-        width: 18%;
+    .c-ana,
+    .c-disp,
+    .c-how {
+        width: 16%;
     }
 
     .c-tech {
-        width: 8%;
-    }
-
-    .c-disp {
-        width: 17%;
-    }
-
-    .c-how {
-        width: 18%;
+        width: 100px;
     }
 
     .c-st {
-        width: 11%;
+        width: 10%;
     }
 
     .c-eye {
@@ -862,6 +871,7 @@ select.mf-code-select {
     tr.mf-row td {
         height: 36px;
         overflow: hidden;
+        text-overflow: ellipsis;
         white-space: nowrap;
     }
 
@@ -870,17 +880,42 @@ select.mf-code-select {
     }
 }
 
-// Column priorities: « Name read as » goes first, then « Technique ». Each
-// column is hidden on its `col`, `th` and `td` so the fixed layout keeps its
-// widths; the remaining columns share the room.
+// Column priorities: « Name read as » goes first (under 1000 px of container),
+// then « Technique » (under 860 px). The classes avoid `col-`: Arches' reset
+// forces `table-cell` on `th[class*="col-"]`. Each column is hidden on its
+// `col`, `th` and `td` so the fixed layout keeps its widths; the remaining
+// columns share the room.
 @container mf-table (max-width: 999px) {
-    .mf-col-how {
+    .mf-hide-how {
         display: none;
     }
 
     .mf-review-table.table {
         .c-file {
-            width: 27%;
+            width: 25%;
+        }
+
+        .c-ana,
+        .c-disp {
+            width: 20%;
+        }
+
+        .c-st {
+            width: 13%;
+        }
+    }
+}
+
+@container mf-table (max-width: 859px) {
+    .mf-hide-tech {
+        display: none;
+    }
+
+    .mf-review-table.table {
+        min-width: 0;
+
+        .c-file {
+            width: 26%;
         }
 
         .c-ana,
@@ -888,29 +923,8 @@ select.mf-code-select {
             width: 22%;
         }
 
-        .c-tech {
-            width: 9%;
-        }
-
         .c-st {
-            width: 14%;
-        }
-    }
-}
-
-@container mf-table (max-width: 859px) {
-    .mf-col-tech {
-        display: none;
-    }
-
-    .mf-review-table.table {
-        .c-file {
-            width: 30%;
-        }
-
-        .c-ana,
-        .c-disp {
-            width: 25%;
+            width: 18%;
         }
     }
 }
@@ -1158,12 +1172,42 @@ select.mf-code-select {
         background: rgba(26, 42, 58, 0.45);
     }
 
+    // Arches makes `.modal-header` a flex row, so Bootstrap's float on
+    // `.close` has no effect and its clearfix pseudo-elements become flex
+    // items: the title grows, the close button goes last.
     .modal-header {
+        display: flex;
         flex: none;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 0 12px;
         padding: 14px 16px 10px;
     }
 
+    .modal-header::before,
+    .modal-header::after {
+        display: none;
+    }
+
+    .modal-header .close {
+        order: 2;
+        margin: -2px 0 0 auto;
+        color: $mf-ink;
+        font-size: 24px;
+        line-height: 1;
+        opacity: 0.7;
+        text-shadow: none;
+
+        &:hover,
+        &:focus {
+            opacity: 1;
+        }
+    }
+
     .modal-title {
+        flex: 1 1 0;
+        min-width: 0;
+        margin: 0;
         font-size: 16px;
         font-weight: 600;
 
@@ -1178,6 +1222,8 @@ select.mf-code-select {
 
     .modal-header > small {
         display: block;
+        flex: 0 0 100%;
+        order: 3;
         margin-top: 2px;
         color: $mf-muted;
         font-size: 12px;
@@ -1821,8 +1867,33 @@ button.mf-fchip {
 .mf-run-formats {
     font-size: 12.5px;
 
-    summary {
+    > summary {
+        display: inline-block;
+        padding: 4px 0;
+        color: $mf-accent-ink;
+        font-size: 13px;
+        font-weight: 600;
         cursor: pointer;
+        list-style: none;
+
+        &::-webkit-details-marker {
+            display: none;
+        }
+
+        &:hover {
+            text-decoration: underline;
+        }
+    }
+
+    .mf-caret {
+        display: inline-block;
+        margin-right: 4px;
+        font-size: 11px;
+        transition: transform 0.15s;
+    }
+
+    &[open] .mf-caret {
+        transform: rotate(90deg);
     }
 
     ul {

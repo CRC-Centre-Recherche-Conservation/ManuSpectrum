@@ -618,7 +618,8 @@ describe("review step smoke", () => {
             ["tech", "Technique"],
             ["how", "Name read as"],
         ]) {
-            const cls = `mf-col-${name}`;
+            const cls = `mf-hide-${name}`;
+            expect(cls).not.toContain("col-");
             expect(el.querySelector(`col.c-${name}.${cls}`)).not.toBeNull();
             const th = el.querySelector(`th.${cls}`);
             expect(th.textContent).toBe(head);
@@ -627,6 +628,16 @@ describe("review step smoke", () => {
                 rows.length,
             );
         }
+    });
+
+    it("the technique cell carries its label as a title", async () => {
+        const { el } = await mount();
+        const cells = [...el.querySelectorAll("tr.mf-row td.mf-hide-tech")];
+        expect(cells.length).toBeGreaterThan(0);
+        for (const td of cells) {
+            expect(td.getAttribute("title")).toBe(td.textContent || null);
+        }
+        expect(cells.some((td) => td.textContent)).toBe(true);
     });
 
     it("the causes toggle flips aria-expanded and is-open", async () => {
@@ -1378,6 +1389,41 @@ describe("review step shows the read and what was recognised", () => {
         ko.removeNode(decided.el);
         const savedOne = await mount({ saved: { run_id: "r1", journal: 0 } });
         expect(toggle(savedOne.el).getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("the recognised section starts folded in the single-scroll layout on a first visit", async () => {
+        const size = (width, height) => {
+            const frame = (self) => self.classList.contains("mf-review-frame");
+            Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+                configurable: true,
+                get() {
+                    return frame(this) ? width : 0;
+                },
+            });
+            Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+                configurable: true,
+                get() {
+                    return frame(this) ? height : 0;
+                },
+            });
+        };
+        try {
+            size(609, 560);
+            const narrow = await mount();
+            expect(toggle(narrow.el).getAttribute("aria-expanded")).toBe(
+                "false",
+            );
+            expect(
+                narrow.el.querySelector(".mf-recognised .mf-tech-table"),
+            ).toBeNull();
+            ko.removeNode(narrow.el);
+            size(1230, 700);
+            const wide = await mount();
+            expect(toggle(wide.el).getAttribute("aria-expanded")).toBe("true");
+        } finally {
+            delete HTMLElement.prototype.clientWidth;
+            delete HTMLElement.prototype.clientHeight;
+        }
     });
 
     it("the recognised table is built once per run", async () => {

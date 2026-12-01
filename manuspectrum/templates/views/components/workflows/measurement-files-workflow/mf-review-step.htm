@@ -1,7 +1,7 @@
 {% load i18n %}
 
 <div class="mf-review-root">
-    <div class="mf-review-frame">
+    <div class="mf-review-frame" data-bind="attr: { id: frameId }">
         <div class="mf-review" data-bind="css: { 'has-causes': hasCauses() && !closed() }">
 
             <div class="mf-status">
@@ -263,16 +263,16 @@
                 <div class="mf-table" data-bind="visible: mode() === 'file'">
                     <table class="table table-condensed mf-review-table">
                         <colgroup>
-                            <col class="c-sel" /><col class="c-file" /><col class="c-ana" /><col class="c-tech mf-col-tech" /><col class="c-disp" /><col class="c-how mf-col-how" /><col class="c-st" /><col class="c-eye" />
+                            <col class="c-sel" /><col class="c-file" /><col class="c-ana" /><col class="c-tech mf-hide-tech" /><col class="c-disp" /><col class="c-how mf-hide-how" /><col class="c-st" /><col class="c-eye" />
                         </colgroup>
                         <thead>
                             <tr>
                                 <th scope="col"><input type="checkbox" aria-label="{% trans 'Select all the files shown' %}" data-bind="mfState: allSelected, event: { change: toggleAllRows }, enable: !closed()" /></th>
                                 <th scope="col">{% trans "File" %}</th>
                                 <th scope="col">{% trans "Analysis" %}</th>
-                                <th scope="col" class="mf-col-tech">{% trans "Technique" %}</th>
+                                <th scope="col" class="mf-hide-tech">{% trans "Technique" %}</th>
                                 <th scope="col">{% trans "Display" %}</th>
-                                <th scope="col" class="mf-col-how">{% trans "Name read as" %}</th>
+                                <th scope="col" class="mf-hide-how">{% trans "Name read as" %}</th>
                                 <th scope="col">{% trans "State" %}</th>
                                 <th scope="col"><span class="sr-only">{% trans "Preview" %}</span></th>
                             </tr>
@@ -327,7 +327,7 @@
                                     <!-- /ko -->
                                     <span class="mf-ana-warn" data-bind="visible: $component.view($data).sameFormat"><i class="fa fa-exclamation-triangle" aria-hidden="true"></i> <span data-bind="text: $component.sameFormatText(name)"></span></span>
                                 </td>
-                                <td class="mf-col-tech" data-bind="text: technique ? technique.label : ''"></td>
+                                <td class="mf-hide-tech" data-bind="text: technique ? technique.label : '', attr: { title: technique ? technique.label : null }"></td>
                                 <td class="mf-cell-display">
                                     <!-- ko let: { cell: $component.cell($data) } -->
                                     <!-- ko if: $component.canChoose($data) -->
@@ -344,7 +344,7 @@
                                     <!-- /ko -->
                                     <!-- /ko -->
                                 </td>
-                                <td class="mf-col-how">
+                                <td class="mf-hide-how">
                                     <span class="mf-how" data-bind="foreach: tokens">
                                         <span class="mf-p" data-bind="text: piece, css: { 'mf-p-unknown': meaning === 'unknown_code', 'mf-p-ignored': meaning === 'sequence' }, attr: { title: $component.tokenTitle($data) }"></span>
                                     </span>

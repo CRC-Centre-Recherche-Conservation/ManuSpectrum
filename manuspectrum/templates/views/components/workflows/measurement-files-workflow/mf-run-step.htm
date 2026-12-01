@@ -103,7 +103,7 @@
 
     <!-- ko if: formatLines().length -->
     <details class="mf-run-formats">
-        <summary class="btn btn-link btn-xs">{% trans "By format: what will be written" %}</summary>
+        <summary><i class="fa fa-chevron-right mf-caret" aria-hidden="true"></i>{% trans "By format: what will be written" %}</summary>
         <ul>
             <!-- ko foreach: formatLines -->
             <li><span data-bind="text: label"></span> <span class="mf-count" data-bind="text: count"></span></li>

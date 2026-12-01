@@ -99,6 +99,7 @@ import {
     stepComplete,
 } from "utils/measurement-files/run-state";
 import { pathOf } from "utils/measurement-files/paths";
+import { frameIsSingleScroll } from "utils/measurement-files/review-layout";
 import {
     createSerial,
     persistValue,
@@ -291,6 +292,7 @@ const viewModel = function (params) {
     this.lab = ko.observableArray([]);
     this.recognisedOpen = ko.observable(false);
     this.recognisedId = `mf-recognised-${runId}`;
+    this.frameId = `mf-review-frame-${runId}`;
 
     this.groups = ko.pureComputed(() =>
         groupRows(self.tableRows(), self.group()),
@@ -534,12 +536,18 @@ const viewModel = function (params) {
         }
     };
 
-    /** Open on a first visit (nothing saved, no decision yet), folded afterwards. */
+    /**
+     * Open on a first visit (nothing saved, no decision yet), folded
+     * afterwards and in the single-scroll layout, where it would push the
+     * table off the first screen.
+     */
     const decideRecognised = () => {
         if (recognisedDecided || !self.shown()) return;
         recognisedDecided = true;
         const saved = Boolean(form && form.savedData && form.savedData());
-        showRecognised(!saved && !self.last());
+        showRecognised(
+            !saved && !self.last() && !frameIsSingleScroll(self.frameId),
+        );
     };
 
     this.toggleRecognised = () => showRecognised(!self.recognisedOpen());
