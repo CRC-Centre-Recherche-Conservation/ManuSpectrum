@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ko from 'knockout';
+import $ from 'jquery';
 
 const FORS_ID = 'c0000000-0000-4000-8000-000000000001';
 const XRF_ID = 'c0000000-0000-4000-8000-000000000002';
@@ -170,10 +171,63 @@ describe('the Lin / Log buttons of the report templates', () => {
 describe('the caption of a file the reference normalisation cannot run on', () => {
     it('reads none applied and warns for a two-column file', async () => {
         const vm = new FileWidgetXY({ node: { nodeid: NODE_ID + Math.random() } });
-        await vm._loadEntryData([entryFor(FORS_RN_ID, vm)]);
+        const entry = entryFor(FORS_RN_ID, vm);
+        vm.xyFileEntries.push(entry);
+        await vm._loadEntryData([entry]);
         await flush();
 
         expect(vm.processingNote()).toBeNull();
         expect(vm.referenceMissing()).toBe(true);
+    });
+});
+
+describe('the reference warning of a chart fed by several tiles', () => {
+    const TWO = '350,10\n351,20\n352,30';
+    const THREE = '350,10,100\n351,20,100\n352,30,100';
+
+    const tile = async (nodeId, text) => {
+        const vm = new FileWidgetXY({ node: { nodeid: nodeId } });
+        const entry = entryFor(FORS_RN_ID, vm);
+        vm.xyFileEntries.push(entry);
+        $.ajax.mockImplementationOnce(async () => text);
+        await vm._loadEntryData([entry]);
+        await flush();
+        return vm;
+    };
+
+    it.each([
+        ['a two-column tile then a three-column one', [TWO, THREE]],
+        ['a three-column tile then a two-column one', [THREE, TWO]],
+    ])('keeps warning and the configuration caption after %s', async (_name, texts) => {
+        const nodeId = NODE_ID + Math.random();
+        const first = await tile(nodeId, texts[0]);
+        const second = await tile(nodeId, texts[1]);
+
+        expect(second.referenceMissing()).toBe(true);
+        expect(first.processingNote()).not.toBeNull();
+        expect(first.processingNote()).toBe('reference-normalize');
+    });
+
+    it('clears the warning when the mismatching tile is removed', async () => {
+        const nodeId = NODE_ID + Math.random();
+        const kept = await tile(nodeId, THREE);
+        const dropped = await tile(nodeId, TWO);
+        expect(kept.referenceMissing()).toBe(true);
+
+        dropped.dispose();
+
+        expect(kept.referenceMissing()).toBe(false);
+        expect(kept.processingNote()).not.toBeNull();
+    });
+
+    it('restates the caption again when the only holder of the reference is removed', async () => {
+        const nodeId = NODE_ID + Math.random();
+        const holder = await tile(nodeId, THREE);
+        const lacking = await tile(nodeId, TWO);
+
+        holder.dispose();
+
+        expect(lacking.referenceMissing()).toBe(true);
+        expect(lacking.processingNote()).toBeNull();
     });
 });

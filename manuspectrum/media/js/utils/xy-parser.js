@@ -68,7 +68,9 @@ const validateContent = (text, options) => {
     if (probeData.length < 2) {
         return { valid: false, error: 'Insufficient data: need at least 2 rows' };
     }
-    const maxCols = Math.max(...probeData.map(row => row.length));
+    const maxCols = Math.max(...probeData.map(row =>
+        options?.xColumnMode === 'generate' ? row.length : trimTrailingCells(row).length
+    ));
     const minCols = options?.xColumnMode === 'generate' ? 1 : 2;
     if (maxCols < minCols) {
         return { valid: false, error: 'Insufficient data: file has ' + maxCols + ' column(s), need at least ' + minCols };
@@ -128,6 +130,17 @@ const validateContent = (text, options) => {
         valid: true,
         detectedDelimiter: probeResult.meta?.delimiter
     };
+};
+
+/**
+ * Drops the trailing cells of a row that are empty or whitespace only, so a
+ * line ending in a delimiter ("350;0.1;") has the width of its fields, as the
+ * server reader counts it.
+ */
+const trimTrailingCells = (row) => {
+    let end = row.length;
+    while (end > 0 && (row[end - 1] == null || String(row[end - 1]).trim() === '')) end--;
+    return end === row.length ? row : row.slice(0, end);
 };
 
 /**
@@ -300,6 +313,9 @@ const parse = (text, config) => {
     // Standard mode: one column is X, the rest are Y
     // xColumnIndex allows choosing which file column is X (default: 0)
     const xCol = parseInt(config?.xColumnIndex ?? 0, 10);
+
+    dataRows = dataRows.map(trimTrailingCells);
+    if (Array.isArray(headerLine)) headerLine = trimTrailingCells(headerLine);
 
     // Filter rows that have no numeric X cell
     dataRows = dataRows.filter(row => row.length > xCol && !isNaN(parseFloat(row[xCol])));

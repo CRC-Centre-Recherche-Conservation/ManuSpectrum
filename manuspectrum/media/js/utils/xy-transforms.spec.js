@@ -635,6 +635,14 @@ describe('the chain that ran for a parsed file', () => {
         expect(expectsMissingReference(expanded, 1)).toBe(true);
     });
 
+    it('expects no reference from a configuration that assigns none, yet still drops the step', () => {
+        const unassigned = expandStoredConfig({
+            multiYHandling: 'reference-normalize',
+        });
+        expect(expectsMissingReference(unassigned, 2)).toBe(false);
+        expect(appliedConfig(unassigned, 2).transforms).toEqual([]);
+    });
+
     it('leaves a separate configuration alone', () => {
         const separate = expandStoredConfig({ multiYHandling: 'separate' });
         expect(appliedConfig(separate, 1)).toBe(separate);

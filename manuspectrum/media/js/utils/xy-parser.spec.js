@@ -32,3 +32,26 @@ describe('the generated abscissa', () => {
         expect(parsed.x).toHaveLength(y.length);
     });
 });
+
+describe('a trailing delimiter', () => {
+    const text = ['350;0.1;', '351;0.12;', '352;0.15;'].join('\n');
+
+    it('adds no column to a data row', () => {
+        const parsed = XyParser.parse(text, { headerFixedLines: 0 });
+
+        expect(parsed.x).toEqual([350, 351, 352]);
+        expect(parsed.y).toEqual([0.1, 0.12, 0.15]);
+    });
+
+    it('keeps the names of the series aligned with the trimmed header', () => {
+        const parsed = XyParser.parse(
+            ['nm;a;b;', '350;1;2;', '351;3;4;'].join('\n'),
+        );
+
+        expect(parsed.seriesNames).toEqual(['a', 'b']);
+        expect(parsed.ys).toEqual([
+            [1, 3],
+            [2, 4],
+        ]);
+    });
+});

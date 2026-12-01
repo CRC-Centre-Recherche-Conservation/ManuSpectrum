@@ -558,22 +558,29 @@ export const describeChain = (config, labels, windowWord) => {
 const hasReferenceStep = (config) =>
     chainSteps(config).some((step) => stepType(step) === TRANSFORM_REFERENCE_NORMALIZE);
 
-/**
- * True when the configuration normalises by a reference column that a parsed
- * file of `seriesCount` series does not hold.
- */
-export const expectsMissingReference = (config, seriesCount) =>
+/** True when the chain would run its reference step on no reference series. */
+const lacksReferenceSeries = (config, seriesCount) =>
     hasReferenceStep(config) &&
     !resolveRoles(config, seriesCount).includes(ROLE_REFERENCE);
 
 /**
+ * True when the configuration names a reference column and a parsed file of
+ * `seriesCount` series does not hold it. A configuration that assigns no
+ * reference column expects none.
+ */
+export const expectsMissingReference = (config, seriesCount) =>
+    lacksReferenceSeries(config, seriesCount) &&
+    Array.isArray(config?.display?.columnAssignments) &&
+    config.display.columnAssignments.some((a) => a?.role === ROLE_REFERENCE);
+
+/**
  * The configuration restricted to the chain that runs on a parsed file of
  * `seriesCount` series: `referenceNormalize` returns the series untouched
- * without a reference role, so that step is left out. Any other configuration
- * is returned as is.
+ * without a reference role, so that step is left out whether or not the
+ * configuration expected a reference. Any other configuration is returned as is.
  */
 export const appliedConfig = (config, seriesCount) => {
-    if (!expectsMissingReference(config, seriesCount)) return config;
+    if (!lacksReferenceSeries(config, seriesCount)) return config;
     return {
         ...config,
         transforms: chainSteps(config).filter(

@@ -82,6 +82,9 @@ const getOrCreateRegistry = (nodeId) => {
             // A parsed file lacks the reference column its configuration
             // divides by.
             referenceMissing: ko.observable(false),
+            // The caption of the configuration as stored, undefined until one
+            // has been read.
+            configCaption: undefined,
             // The reader's lens. Always opens on the base quantity: a
             // remembered default would read as "the official view".
             selectedView: ko.observable(BASE_VIEW),
@@ -361,6 +364,11 @@ const FileWidgetXYViewModel = function (params) {
                     ko.unwrap(file.name) ||
                     'File ' + (currentCount + index + 1),
                 parsed: ko.observable(null),
+                // What the parse found: whether the file lacks the reference
+                // column its configuration divides by (null until parsed) and
+                // the caption of the chain that then runs.
+                lacksReference: null,
+                appliedCaption: null,
                 colorIndex: currentCount + index,
                 selected: ko.observable(true),
                 loading: ko.observable(true),
@@ -413,6 +421,24 @@ const FileWidgetXYViewModel = function (params) {
         // Only load the entries this widget just added
         const all = registry.entries();
         self._loadEntryData(all.slice(all.length - xyFiles.length));
+    };
+
+    // The warning and the caption follow every parsed file of the chart: the
+    // warning stands while any lacks the reference column, and the caption
+    // states the applied chain only when all of them do.
+    this._refreshReferenceState = () => {
+        if (!registry) return;
+        const parsedEntries = registry
+            .entries()
+            .filter((e) => e.lacksReference !== null);
+        const lacking = parsedEntries.filter((e) => e.lacksReference);
+        registry.referenceMissing(lacking.length > 0);
+        if (registry.configCaption === undefined) return;
+        registry.processing(
+            lacking.length > 0 && lacking.length === parsedEntries.length
+                ? lacking[lacking.length - 1].appliedCaption
+                : registry.configCaption
+        );
     };
 
     // Fetch renderer config, download files, parse XY data
@@ -482,11 +508,10 @@ const FileWidgetXYViewModel = function (params) {
                                             annotationLabels()
                                         )
                                     );
-                                registry.processing(
-                                    describeChain(
-                                        expandStoredConfig(config.config),
-                                        stepLabels(), windowWord())
-                                );
+                                registry.configCaption = describeChain(
+                                    expandStoredConfig(config.config),
+                                    stepLabels(), windowWord());
+                                registry.processing(registry.configCaption);
                                 registry.baseYAxisLabel(d.yAxisLabel || '');
                                 registry.storedConfig(config.config);
                                 if (d.yAxisRightLabel)
@@ -511,11 +536,6 @@ const FileWidgetXYViewModel = function (params) {
                 );
             })
             .then((results) => {
-                // The caption states one chain for the chart: it is restated
-                // only when no parsed file holds the reference column.
-                let parsedFiles = 0;
-                let withoutReference = 0;
-                let appliedNote = null;
                 results.forEach((r) => {
                     if (!r) return;
                     try {
@@ -538,13 +558,15 @@ const FileWidgetXYViewModel = function (params) {
                         const seriesCount = Array.isArray(rawParsed?.ys)
                             ? rawParsed.ys.length
                             : 1;
-                        parsedFiles += 1;
-                        if (expectsMissingReference(effectiveConfig, seriesCount)) {
-                            withoutReference += 1;
-                            appliedNote = describeChain(
-                                appliedConfig(effectiveConfig, seriesCount),
-                                stepLabels(), windowWord());
-                        }
+                        r.entry.lacksReference = expectsMissingReference(
+                            effectiveConfig,
+                            seriesCount
+                        );
+                        r.entry.appliedCaption = r.entry.lacksReference
+                            ? describeChain(
+                                  appliedConfig(effectiveConfig, seriesCount),
+                                  stepLabels(), windowWord())
+                            : null;
 
                         const parsed = applyTransforms(rawParsed, effectiveConfig);
 
@@ -555,12 +577,7 @@ const FileWidgetXYViewModel = function (params) {
                     }
                     r.entry.loading(false);
                 });
-                if (registry) {
-                    registry.referenceMissing(withoutReference > 0);
-                    if (withoutReference > 0 && withoutReference === parsedFiles) {
-                        registry.processing(appliedNote);
-                    }
-                }
+                self._refreshReferenceState();
             })
             .catch((err) => {
                 console.error('XY chart init failed:', err);
@@ -584,6 +601,8 @@ const FileWidgetXYViewModel = function (params) {
                 $(document).off('click.xyDropdown', self._closeDropdown);
                 registry.hostWidget = null;
             }
+
+            self._refreshReferenceState();
 
             if (registry.entries().length === 0) {
                 registry.configId = null;

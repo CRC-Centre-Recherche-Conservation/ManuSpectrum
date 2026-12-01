@@ -729,9 +729,9 @@ const emptyFilesSummary = computed(() =>
 );
 const processing = computed(() =>
     processingStatement(
-        drawn.value.map((curve) => ({
-            name: curve.label,
-            processing: loadedCurves.value[curve.order]?.series.processing,
+        loadedCurves.value.map(({ line, series }) => ({
+            name: `${slotLabel(line.slot)} · ${line.file.name}`,
+            processing: series.processing,
         })),
     ),
 );
@@ -2329,8 +2329,8 @@ function chooseView(event: Event): void {
             class="notes"
         >
             <li
-                v-for="line in mismatchLines"
-                :key="line"
+                v-for="(line, index) in mismatchLines"
+                :key="index"
             >
                 <span>{{ line }}</span>
             </li>

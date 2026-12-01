@@ -675,6 +675,32 @@ describe("XyWorkshop", () => {
         );
     });
 
+    it("reads each curve's own processing when a file before it has nothing to draw", async () => {
+        answer(1, {
+            ok: true,
+            status: 204,
+            json: async () => ({}),
+        } as Response);
+        answer(2, jsonResponse({ ...SERIES, processing: "mismatch" }));
+        answer(3, jsonResponse({ ...SERIES, processing: "supplied" }));
+        const view = await mountWorkshop([
+            curve(0, 1),
+            curve(1, 2),
+            curve(2, 3),
+        ]);
+        expect(view.find(".processing").text()).toBe(
+            "Values as supplied in the file, no calculation by ManuSpectrum",
+        );
+        expect(
+            view
+                .findAll(".notes li")
+                .filter((li) => li.text().includes("white reference")),
+        ).toHaveLength(1);
+        expect(view.find(".notes").text()).toContain(
+            "A2 · S2.csv: values as supplied",
+        );
+    });
+
     it("states nothing for a file whose answer carries no processing", async () => {
         const view = await mountWorkshop([curve(0, 1)]);
         expect(view.find(".processing").exists()).toBe(false);
