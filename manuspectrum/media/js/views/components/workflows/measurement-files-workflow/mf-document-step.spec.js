@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const tpl = vi.hoisted(async () => {
+// A function, called by the template mocks: an import at hoist time would resolve the setup
+// file's queued mocks concurrently with this file's, and setup's `arches` could win.
+const tpl = vi.hoisted(() => async () => {
     const fs = await import("fs");
     return fs
         .readFileSync(
@@ -27,7 +29,7 @@ vi.mock("arches", () => ({
 }));
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-document-step.htm",
-    async () => ({ default: await tpl }),
+    async () => ({ default: await tpl() }),
 );
 vi.mock("bindings/select2-query", () => ({ default: {} }));
 vi.mock("utils/resource", () => ({
@@ -94,7 +96,7 @@ const mount = async (seed = (form) => form, runStore = null) => {
 
 describe("document step across the rebuild Arches does on save", () => {
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
     });
 
     it("a failed save shows the page alert, sets form.error and leaves the step incomplete", async () => {
@@ -131,7 +133,7 @@ describe("document step across the rebuild Arches does on save", () => {
 
 describe("document step reads the run lock only for a saved run", () => {
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
     });
 
     const runReads = () =>
@@ -177,7 +179,7 @@ describe("document step reads the run lock only for a saved run", () => {
 
 describe("document step shares the run store", () => {
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
     });
 
     it("two mounts with the same document ask its status once", async () => {
@@ -194,7 +196,7 @@ describe("document step shares the run store", () => {
             return form;
         };
         await mount(seed, runStore);
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         await mount(seed, runStore);
         const status = window.fetch.mock.calls.filter(([url]) =>
             /\/documents\/d1\/status/.test(url),
@@ -205,7 +207,7 @@ describe("document step shares the run store", () => {
 
 describe("document step on a run gone from the server", () => {
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
     });
 
     it("a run gone on the server says how to erase it", async () => {

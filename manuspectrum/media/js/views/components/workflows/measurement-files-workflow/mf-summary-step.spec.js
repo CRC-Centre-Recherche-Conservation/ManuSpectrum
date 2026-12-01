@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const tpl = vi.hoisted(async () => {
+// A function, called by the template mocks: an import at hoist time would resolve the setup
+// file's queued mocks concurrently with this file's, and setup's `arches` could win.
+const tpl = vi.hoisted(() => async () => {
     const fs = await import("fs");
     return fs
         .readFileSync(
@@ -30,7 +32,7 @@ vi.mock("arches", () => ({
 }));
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-summary-step.htm",
-    async () => ({ default: await tpl }),
+    async () => ({ default: await tpl() }),
 );
 
 // Stand-in for Arches' `bindings/clipboard` (8.2.0a27, same contract): the
@@ -136,7 +138,7 @@ const mount = async (runStore = null) => {
 describe("summary step", () => {
     let el;
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         run = JSON.parse(JSON.stringify(RUN));
     });
     afterEach(() => {
@@ -237,7 +239,7 @@ describe("summary step", () => {
 
 describe("summary step shares the run store", () => {
     it("a second visit asks nothing the store holds", async () => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         run = RUN;
         const runStore = runStores(
             createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
