@@ -10294,3 +10294,151 @@ msgstr "{n} dossiers"
 #, python-brace-format
 msgid "{n} not taken"
 msgstr "{n} non pris"
+
+#: constants/analysis_batches.py
+msgid "How your files are named"
+msgstr "Comment vos fichiers sont nommés"
+
+#: constants/analysis_batches.py
+msgid "A column the workflow does not know"
+msgstr "Une colonne que le workflow ne reconnaît pas"
+
+#: constants/analysis_batches.py
+msgid "A word that is in none of our lists"
+msgstr "Un mot absent de toutes nos listes"
+
+#: constants/analysis_batches.py
+msgid "Two sources disagree"
+msgstr "Deux sources se contredisent"
+
+#: constants/analysis_batches.py
+msgid "Several measurements could be the same"
+msgstr "Plusieurs mesures pourraient être les mêmes"
+
+#: constants/analysis_batches.py
+msgid "This document was set aside: the workflow reads measurement files, tables and images, not reports."
+msgstr "Ce document a été écarté : le workflow lit des fichiers de mesure, des tableaux et des images, pas des rapports."
+
+#: constants/analysis_batches.py
+msgid "This image is too large to be deposited."
+msgstr "Cette image est trop volumineuse pour être déposée."
+
+#: constants/analysis_batches.py
+msgid "This table is too large to be read."
+msgstr "Ce tableau est trop volumineux pour être lu."
+
+#: constants/analysis_batches.py
+msgid "The campaign is being processed: try again in a moment."
+msgstr "La campagne est en cours de traitement : réessayez dans un instant."
+
+#: constants/analysis_batches.py
+msgid "Only a row you typed can be deleted."
+msgstr "Seule une ligne que vous avez saisie peut être supprimée."
+
+#: constants/analysis_batches.py
+msgid "This field does not exist."
+msgstr "Ce champ n'existe pas."
+
+#: constants/analysis_batches.py
+msgid "This kind of row does not exist."
+msgstr "Ce type de ligne n'existe pas."
+
+#: constants/analysis_batches.py
+msgid "This batch is not an analysis campaign."
+msgstr "Ce lot n'est pas une campagne d'analyses."
+
+#: constants/analysis_batches.py
+msgid "This table could not be read."
+msgstr "Ce tableau n'a pas pu être lu."
+
+#: constants/analysis_batches.py
+msgid "measurement"
+msgstr "mesure"
+
+#: constants/analysis_batches.py
+msgid "table"
+msgstr "tableau"
+
+#: constants/analysis_batches.py
+msgid "annotations"
+msgstr "annotations"
+
+#: constants/analysis_batches.py
+msgid "image"
+msgstr "image"
+
+#: constants/analysis_batches.py
+msgid "document"
+msgstr "document"
+
+#: constants/analysis_batches.py
+msgid "ignored"
+msgstr "ignoré"
+
+#: constants/analysis_batches.py
+msgid "spot"
+msgstr "ponctuelle"
+
+#: constants/analysis_batches.py
+msgid "imaging"
+msgstr "imagerie"
+
+#: constants/analysis_batches.py
+msgid "typed"
+msgstr "saisi"
+
+#: constants/analysis_batches.py
+msgid "read"
+msgstr "lu"
+
+#: constants/analysis_batches.py
+msgid "deduced"
+msgstr "déduit"
+
+#: constants/analysis_batches.py
+msgid "assumed"
+msgstr "supposé"
+
+#: constants/analysis_batches.py
+msgid "existing analysis"
+msgstr "analyse existante"
+
+#: constants/analysis_batches.py
+msgid "file header"
+msgstr "en-tête du fichier"
+
+#: constants/analysis_batches.py
+msgid "file name"
+msgstr "nom du fichier"
+
+#: constants/analysis_batches.py
+msgid "images"
+msgstr "images"
+
+#: constants/analysis_batches.py
+msgid "campaign"
+msgstr "campagne"
+
+#: constants/analysis_batches.py
+msgid "Code"
+msgstr "Code"
+
+#: constants/analysis_batches.py
+msgid "Folio"
+msgstr "Folio"
+
+#: constants/analysis_batches.py
+msgid "Spot"
+msgstr "Point"
+
+#: constants/analysis_batches.py
+msgid "Position"
+msgstr "Position"
+
+#: constants/analysis_batches.py
+msgid "Zone"
+msgstr "Zone"
+
+#: constants/analysis_batches.py
+msgid "Sample taken"
+msgstr "Prélèvement"

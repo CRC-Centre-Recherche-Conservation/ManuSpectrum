@@ -1,5 +1,7 @@
 """Closed vocabularies of the analysis-campaign batch workflow."""
 
+from django.utils.translation import gettext_noop
+
 RUN_KIND = "analyses"
 NATURES = ("measure", "table", "annotations", "image", "document", "ignored")
 ROW_KINDS = ("point", "imaging")
@@ -45,3 +47,76 @@ IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff")
 DOCUMENT_SUFFIXES = (".pdf", ".ppt", ".pptx", ".doc", ".docx", ".odt", ".odp")
 TABLE_MAX_BYTES = 20 * 1024 * 1024
 TABLE_MAX_ROWS = 5000
+
+TO_DECIDE_LABELS = {
+    "naming_rule": gettext_noop("How your files are named"),
+    "unknown_column": gettext_noop("A column the workflow does not know"),
+    "unknown_word": gettext_noop("A word that is in none of our lists"),
+    "conflict": gettext_noop("Two sources disagree"),
+    "ambiguous_pair": gettext_noop("Several measurements could be the same"),
+}
+"""English wording of each ``TO_DECIDE`` kind (msgids, French in the catalogue)."""
+
+REFUSAL_LABELS = {
+    "document_set_aside": gettext_noop(
+        "This document was set aside: the workflow reads measurement files, "
+        "tables and images, not reports."
+    ),
+    "image_too_large": gettext_noop("This image is too large to be deposited."),
+    "table_too_large": gettext_noop("This table is too large to be read."),
+}
+"""Wording of the refusals the analyses intake adds to the measurement ones."""
+
+ERROR_LABELS = {
+    "busy": gettext_noop("The campaign is being processed: try again in a moment."),
+    "not_typed": gettext_noop("Only a row you typed can be deleted."),
+    "unknown_field": gettext_noop("This field does not exist."),
+    "unknown_kind": gettext_noop("This kind of row does not exist."),
+    "wrong_kind": gettext_noop("This batch is not an analysis campaign."),
+    "unreadable_table": gettext_noop("This table could not be read."),
+}
+"""Wording of the error reasons the analyses API answers beyond the measurement
+tables (``constants.measurement_files``)."""
+
+NATURE_LABELS = {
+    "measure": gettext_noop("measurement"),
+    "table": gettext_noop("table"),
+    "annotations": gettext_noop("annotations"),
+    "image": gettext_noop("image"),
+    "document": gettext_noop("document"),
+    "ignored": gettext_noop("ignored"),
+}
+ROW_KIND_LABELS = {
+    "point": gettext_noop("spot"),
+    "imaging": gettext_noop("imaging"),
+}
+DEGREE_LABELS = {
+    "typed": gettext_noop("typed"),
+    "read": gettext_noop("read"),
+    "deduced": gettext_noop("deduced"),
+    "assumed": gettext_noop("assumed"),
+}
+SOURCE_LABELS = {
+    "existing": gettext_noop("existing analysis"),
+    "typed": gettext_noop("typed"),
+    "table": gettext_noop("table"),
+    "header": gettext_noop("file header"),
+    "name": gettext_noop("file name"),
+    "annotations": gettext_noop("annotations"),
+    "images": gettext_noop("images"),
+    "campaign": gettext_noop("campaign"),
+}
+FIELD_LABELS = {
+    "code": gettext_noop("Code"),
+    "technique": gettext_noop("Technique"),
+    "folio": gettext_noop("Folio"),
+    "date": gettext_noop("Date"),
+    "word": gettext_noop("Zone"),
+    "sample": gettext_noop("Sample taken"),
+    "point": gettext_noop("Spot"),
+    "note": gettext_noop("Note"),
+    "position": gettext_noop("Position"),
+    "instrument": gettext_noop("Instrument"),
+}
+"""English short nouns for the table's columns and badges (msgids, French in
+the catalogue)."""

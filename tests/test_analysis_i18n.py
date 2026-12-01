@@ -1,0 +1,122 @@
+"""Guard for the wording of the analysis-campaign vocabularies.
+
+Every closed vocabulary has a label table keyed by exactly its values, every
+reason code the analyses server emits is labelled in an analyses or a
+measurement table, and every label has a French translation of its own.
+"""
+
+import re
+from pathlib import Path
+
+from django.conf import settings
+from django.test import SimpleTestCase
+from django.utils import translation
+from django.utils.translation import gettext
+
+from manuspectrum.constants import analysis_batches as vocab
+from manuspectrum.constants import measurement_files as measurement
+
+APP = Path(settings.APP_ROOT)
+SERVER = [APP / "views" / "analysis_batches.py"] + sorted(
+    (APP / "analysis_batches").glob("*.py")
+)
+CODE = r"""["']([a-z][a-z0-9_]*)["']"""
+PATTERNS = (
+    re.compile(r"""\b_error\(\s*""" + CODE),
+    re.compile(r"""\bRejection\([^\n]*,\s*""" + CODE + r"""\s*\)"""),
+    re.compile(r"""\brefusal\b[^\n=]*=[^\n]*,\s*""" + CODE),
+    re.compile(r"""\bValueError\(\s*""" + CODE),
+    re.compile(r"""^UNREADABLE\s*=\s*""" + CODE, re.MULTILINE),
+)
+ANALYSES_TABLES = (
+    vocab.REFUSAL_LABELS,
+    vocab.ERROR_LABELS,
+)
+MEASUREMENT_TABLES = (
+    measurement.REFUSAL_LABELS,
+    measurement.ERROR_LABELS,
+)
+
+
+SAME_IN_FRENCH = {
+    "image",
+    "images",
+    "document",
+    "annotations",
+    "Code",
+    "Folio",
+    "Position",
+    "Technique",
+    "Date",
+    "Instrument",
+    "Zone",
+}
+
+
+def emitted_codes():
+    found = {}
+    for path in SERVER:
+        text = path.read_text(encoding="utf-8")
+        for pattern in PATTERNS:
+            for code in pattern.findall(text):
+                found.setdefault(code, path.name)
+    return found
+
+
+def all_tables():
+    return (
+        vocab.TO_DECIDE_LABELS,
+        vocab.REFUSAL_LABELS,
+        vocab.ERROR_LABELS,
+        vocab.NATURE_LABELS,
+        vocab.ROW_KIND_LABELS,
+        vocab.DEGREE_LABELS,
+        vocab.SOURCE_LABELS,
+        vocab.FIELD_LABELS,
+    )
+
+
+class AnalysisLabelTests(SimpleTestCase):
+    def test_every_to_decide_kind_has_a_label(self):
+        self.assertEqual(set(vocab.TO_DECIDE_LABELS), set(vocab.TO_DECIDE))
+
+    def test_every_nature_kind_degree_source_and_field_has_a_label(self):
+        for table, values in (
+            (vocab.NATURE_LABELS, vocab.NATURES),
+            (vocab.ROW_KIND_LABELS, vocab.ROW_KINDS),
+            (vocab.DEGREE_LABELS, vocab.DEGREES),
+            (vocab.SOURCE_LABELS, vocab.SOURCES),
+            (vocab.FIELD_LABELS, vocab.FIELDS),
+        ):
+            self.assertEqual(set(table), set(values))
+
+    def test_every_refusal_the_analyses_intake_adds_has_a_label(self):
+        self.assertEqual(
+            set(vocab.REFUSAL_LABELS),
+            {"document_set_aside", "image_too_large", "table_too_large"},
+        )
+
+    def test_every_reason_the_analyses_code_emits_has_a_label(self):
+        found = emitted_codes()
+        for code in (
+            "document_set_aside",
+            "image_too_large",
+            "table_too_large",
+            "unreadable_table",
+        ):
+            self.assertIn(code, found)
+        labelled = {
+            code for table in ANALYSES_TABLES + MEASUREMENT_TABLES for code in table
+        }
+        missing = {c: f for c, f in found.items() if c not in labelled}
+        self.assertEqual(missing, {}, "codes without a label")
+
+    def test_every_label_has_a_french_translation(self):
+        with translation.override("fr"):
+            same = [
+                msgid
+                for table in all_tables()
+                for msgid in table.values()
+                if gettext(msgid) == msgid and msgid not in SAME_IN_FRENCH
+            ]
+        self.assertEqual(same, [])
