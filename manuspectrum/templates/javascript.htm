@@ -95,6 +95,7 @@
     xy-view-normalize-area='{% trans "Normalised to total (TIC)" as xyViewNormalizeArea %} "{{ xyViewNormalizeArea|escapejs }}"'
     xy-view-derivative1='{% trans "First derivative" as xyViewDerivative1 %} "{{ xyViewDerivative1|escapejs }}"'
     xy-view-derivative2='{% trans "Second derivative" as xyViewDerivative2 %} "{{ xyViewDerivative2|escapejs }}"'
+    xy-processing-none='{% trans "none applied" as xyProcessingNone %} "{{ xyProcessingNone|escapejs }}"'
     xy-step-reference-normalize='{% trans "Divided by the white reference" as xyStepReferenceNormalize %} "{{ xyStepReferenceNormalize|escapejs }}"'
     xy-step-smooth='{% trans "Smoothed" as xyStepSmooth %} "{{ xyStepSmooth|escapejs }}"'
     xy-step-derivative='{% trans "Derivative" as xyStepDerivative %} "{{ xyStepDerivative|escapejs }}"'
@@ -123,7 +124,7 @@
     xy-transform-analyst-warning='{% trans "This transformation needs parameters you choose. It is never applied automatically." as xyTransformAnalystWarning %} "{{ xyTransformAnalystWarning|escapejs }}"'
     xy-role-reference='{% trans "White reference" as xyRoleReference %} "{{ xyRoleReference|escapejs }}"'
     xy-role-dark='{% trans "Dark current" as xyRoleDark %} "{{ xyRoleDark|escapejs }}"'
-    xy-config-auto='{% trans "Configuration deduced from the analysis technique" as xyConfigAuto %} "{{ xyConfigAuto|escapejs }}"'
+    xy-config-auto='{% trans "Deduced from the analysis technique and the file's columns. Change it here if it is wrong." as xyConfigAuto %} "{{ xyConfigAuto|escapejs }}"'
 
     {% comment %} Summary popup — the strings the viewmodel and the popup binders build. {% endcomment %}
     summary-error='{% trans "The summary could not be loaded." as summaryError %} "{{ summaryError|escapejs }}"'

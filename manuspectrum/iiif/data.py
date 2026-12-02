@@ -11,8 +11,9 @@ when the file exists and the reader may not read it.
 A file has a clean CSV when ``read_series`` reads its format
 (``is_readable``: a text format of ``XY_TEXT_FILE_FORMATS``; an instrument
 format is served as its raw file only), it is no larger than ``SPECTRUM_PREVIEW_MAX_BYTES`` and its licence
-allows derivatives; the route answers 404 besides when the file holds fewer
-than two points. The clean CSV is never decimated, whatever its size:
+allows derivatives; it has a series (``series_available``) when it also holds
+at least two points under its configuration (``stored_shape``, which reads the first
+``SHAPE_MAX_CHARS`` characters of the file). The clean CSV is never decimated, whatever its size:
 mirador-xyviewer refuses a body over 5 MB, so such a file plots in the
 Explorer and not there.
 """
@@ -20,7 +21,7 @@ Explorer and not there.
 import mimetypes
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from django.conf import settings
 
@@ -32,7 +33,7 @@ from manuspectrum.observability import metrics
 from manuspectrum.utils.public_visibility import visible_set
 from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
-from manuspectrum.utils.spectrum_preview import is_readable
+from manuspectrum.utils.spectrum_preview import file_shape, is_readable
 from manuspectrum.views.summary_service import readable_nodegroups
 
 _MEDIA_TYPE = re.compile(r"^[a-z]+/[a-z0-9.+-]+$")
@@ -70,7 +71,9 @@ class FileRecord:
 
     ``name`` is the name its tile's file-list entry gives it, else the stored
     file's base name; ``entry`` is that entry (licence, attribution,
-    renderer configuration), ``{}`` when the tile lists it nowhere.
+    renderer configuration), ``{}`` when the tile lists it nowhere. ``shape``
+    is ``(width, drawable)`` of the stored file (``stored_shape``), None until
+    ``with_shape`` reads it.
     """
 
     id: str
@@ -81,6 +84,7 @@ class FileRecord:
     nodegroup_id: str
     config_id: str | None
     entry: dict = field(default_factory=dict)
+    shape: tuple | None = None
 
     @property
     def media_type(self):
@@ -182,3 +186,28 @@ def clean_series_available(file):
         and file.size <= settings.SPECTRUM_PREVIEW_MAX_BYTES
         and not no_derivatives(file.entry)
     )
+
+
+def stored_shape(name, path, config):
+    """``(width, drawable)`` of a stored text measurement file under *config*, else None.
+
+    None for a file that is not a readable text format, has no stored path or
+    cannot be opened. The read is bounded in characters (``file_shape``), whatever
+    the size of the file: the size ceiling belongs to ``clean_series_available``.
+    """
+    if not path or not is_readable(name):
+        return None
+    try:
+        return file_shape(path, config)
+    except OSError:
+        return None
+
+
+def with_shape(record, config):
+    """*record* with the shape of its stored file read under *config*."""
+    return replace(record, shape=stored_shape(record.name, record.path, config))
+
+
+def series_available(file):
+    """Whether *file* (a ``FileRecord`` or ``facts.FileFact`` carrying its shape) has a clean CSV to serve."""
+    return clean_series_available(file) and bool(file.shape and file.shape[1])

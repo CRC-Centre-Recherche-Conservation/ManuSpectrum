@@ -2,6 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
+import {
+    TRANSFORM_ANNOTATION_KEYS,
+    TRANSFORM_TRANSLATION_KEYS,
+} from "utils/xy-transforms";
+
 const here = path.dirname(new URL(import.meta.url).pathname);
 const templates = path.join(here, "../../../../templates");
 const read = (...parts) => fs.readFileSync(path.join(...parts), "utf-8");
@@ -58,5 +63,40 @@ describe("public page base", () => {
         for (const page of ["team", "analysis-explorer"]) {
             expect(read(here, `${page}.js`)).not.toMatch(/utils\/i18n|arches\.translations/);
         }
+    });
+});
+
+const XY_SOURCES = ["viewmodels/file-widget-xy.js", "views/components/cards/file-renderers/xy-reader.js"];
+
+// Keys the XY code reads: `arches.translations.<name>` literals, the name
+// literals of its local label tables, and the exported step/annotation tables.
+const xyKeysRead = () => [
+    ...new Set([
+        ...XY_SOURCES.flatMap((file) => {
+            const source = read(here, "../..", file);
+            return [
+                ...[...source.matchAll(/arches\.translations\.([A-Za-z0-9]+)/g)].map(([, key]) => key),
+                ...[...source.matchAll(/'(xy[A-Z][A-Za-z0-9]*)'/g)].map(([, key]) => key),
+            ];
+        }),
+        ...Object.values(TRANSFORM_TRANSLATION_KEYS),
+        ...Object.values(TRANSFORM_ANNOTATION_KEYS),
+    ]),
+];
+
+describe("XY translation keys", () => {
+    it("are all declared in templates/javascript.htm", () => {
+        const keys = xyKeysRead();
+        const defined = definedIn("javascript.htm");
+
+        expect(keys.length).toBeGreaterThan(10);
+        expect(keys.filter((key) => !defined.has(key))).toEqual([]);
+    });
+
+    it("the check names an undeclared key", () => {
+        const defined = definedIn("javascript.htm");
+        expect([...xyKeysRead(), "xyNotDeclaredAnywhere"].filter((key) => !defined.has(key))).toEqual([
+            "xyNotDeclaredAnywhere",
+        ]);
     });
 });

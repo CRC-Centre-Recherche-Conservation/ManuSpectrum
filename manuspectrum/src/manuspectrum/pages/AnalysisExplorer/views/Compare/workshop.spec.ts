@@ -23,6 +23,7 @@ import {
     offsetLifts,
     openingLayout,
     outOfRange,
+    processingStatement,
     panelGrid,
     panelSpacing,
     ranksInSlot,
@@ -392,6 +393,12 @@ describe("workshop", () => {
         expect(sharedViews(["fors", "fors"]).mixed).toBe(false);
     });
 
+    it("is not mixed when the presets offer the same treatments", () => {
+        const shared = sharedViews(["fors", "fors_reflectance"]);
+        expect(shared.mixed).toBe(false);
+        expect(shared.views.map((view) => view.key)).toEqual(keys(["fors"]));
+    });
+
     it("offers only the treatments shared by mixed presets", () => {
         expect(sharedViews(["ftir_reflection", "fors"])).toMatchObject({
             mixed: true,
@@ -504,6 +511,21 @@ describe("workshop", () => {
                 .split("\r\n")[0],
         ).toBe("'=A1 · x,'=A1 · y");
     });
+    it("adds further comment lines after the first one, neutralised like it", () => {
+        const csv = workshopCsv(
+            [{ label: "A", x: [1], y: [2] }],
+            "x",
+            "y",
+            "First",
+            ["Second", "=Third"],
+        );
+        expect(csv.slice(1).split("\r\n").slice(0, 4)).toEqual([
+            "# First",
+            "# Second",
+            "# '=Third",
+            "A · x,A · y",
+        ]);
+    });
     it("lays an energy range as a relayout of the first X axis, which the small-multiples axes follow, and counts it as a zoom", () => {
         const [full, wide, ...windows] = RANGE_PRESETS;
         expect(RANGE_PRESETS.map((preset) => preset.key)).toEqual([
@@ -522,5 +544,81 @@ describe("workshop", () => {
             "xaxis.autorange": "reversed",
         });
         expect(zoomedAfter(rangeUpdate(full), true)).toBe(false);
+    });
+});
+
+describe("processingStatement", () => {
+    const file = (name: string, processing?: string) => ({
+        name,
+        processing: processing as "computed" | undefined,
+    });
+
+    it("states computed when every file with a known processing is computed", () => {
+        expect(
+            processingStatement([file("a", "computed"), file("b", "computed")]),
+        ).toEqual({
+            kind: "computed",
+            computed: ["a", "b"],
+            supplied: [],
+            mismatches: [],
+        });
+    });
+
+    it("states supplied when every file is supplied", () => {
+        expect(
+            processingStatement([file("a", "supplied"), file("b", "supplied")]),
+        ).toEqual({
+            kind: "supplied",
+            computed: [],
+            supplied: ["a", "b"],
+            mismatches: [],
+        });
+    });
+
+    it("names the files of each kind when computed and supplied files are mixed", () => {
+        expect(
+            processingStatement([
+                file("a", "computed"),
+                file("b", "supplied"),
+                file("c", "computed"),
+            ]),
+        ).toEqual({
+            kind: null,
+            computed: ["a", "c"],
+            supplied: ["b"],
+            mismatches: [],
+        });
+    });
+
+    it("lists a mismatch file as a mismatch only, counted as supplied for the kind", () => {
+        expect(
+            processingStatement([file("a", "supplied"), file("b", "mismatch")]),
+        ).toEqual({
+            kind: "supplied",
+            computed: [],
+            supplied: ["a"],
+            mismatches: ["b"],
+        });
+        expect(
+            processingStatement([
+                file("a", "computed"),
+                file("b", "mismatch"),
+                file("c", "supplied"),
+            ]),
+        ).toEqual({
+            kind: null,
+            computed: ["a"],
+            supplied: ["c"],
+            mismatches: ["b"],
+        });
+    });
+
+    it("ignores files without the key and states nothing for none", () => {
+        expect(processingStatement([file("a"), file("b", "computed")])).toEqual(
+            { kind: "computed", computed: ["b"], supplied: [], mismatches: [] },
+        );
+        const none = { kind: null, computed: [], supplied: [], mismatches: [] };
+        expect(processingStatement([file("a")])).toEqual(none);
+        expect(processingStatement([])).toEqual(none);
     });
 });

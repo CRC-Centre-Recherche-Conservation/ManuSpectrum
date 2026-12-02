@@ -73,6 +73,7 @@ import {
     treat,
     undoZoom,
     visibleCurveCount,
+    processingStatement,
     workshopCsv,
     zoomedAfter,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/workshop.ts";
@@ -724,6 +725,44 @@ const emptyFilesSummary = computed(() =>
             emptyFiles.value.length,
         ),
         { n: emptyFiles.value.length },
+    ),
+);
+const processing = computed(() =>
+    processingStatement(
+        loadedCurves.value.map(({ line, series }) => ({
+            name: `${slotLabel(line.slot)} · ${line.file.name}`,
+            processing: series.processing,
+        })),
+    ),
+);
+const COMPUTED_STATEMENT = () =>
+    $gettext(
+        "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
+    );
+const SUPPLIED_STATEMENT = () =>
+    $gettext("Values as supplied in the file, no calculation by ManuSpectrum");
+const processingLines = computed(() => {
+    const { kind, computed: computedNames, supplied } = processing.value;
+    if (kind === "computed") return [COMPUTED_STATEMENT()];
+    if (kind === "supplied") return [SUPPLIED_STATEMENT()];
+    const lines: string[] = [];
+    if (computedNames.length > 0) {
+        lines.push(`${computedNames.join(", ")} — ${COMPUTED_STATEMENT()}`);
+    }
+    if (supplied.length > 0) {
+        lines.push(`${supplied.join(", ")} — ${SUPPLIED_STATEMENT()}`);
+    }
+    return lines;
+});
+const mismatchLines = computed(() =>
+    processing.value.mismatches.map((name) =>
+        interpolate(
+            $gettext(
+                "%{name}: values as supplied in the file. The configuration expects a white reference column this file does not hold.",
+            ),
+            { name },
+            true,
+        ),
     ),
 );
 const notes = computed(() => {
@@ -1977,6 +2016,7 @@ function downloadCsv(): void {
         titles.value.x || "X",
         titles.value.y || "Y",
         csvNote.value,
+        [...processingLines.value, ...mismatchLines.value],
     );
     const url = URL.createObjectURL(
         new Blob([text], { type: "text/csv;charset=utf-8" }),
@@ -2166,6 +2206,20 @@ function chooseView(event: Event): void {
                         "These spectra come from different configurations: only the treatments they share are offered.",
                     )
                 }}</span>
+            </p>
+            <p
+                v-for="(line, index) in processingLines"
+                :key="`processing-${index}`"
+                class="note processing"
+            >
+                <span>{{ line }}</span>
+            </p>
+            <p
+                v-for="(line, index) in mismatchLines"
+                :key="`mismatch-${index}`"
+                class="note mismatch"
+            >
+                <span>{{ line }}</span>
             </p>
             <XyCurveList
                 v-if="layout === 'table'"

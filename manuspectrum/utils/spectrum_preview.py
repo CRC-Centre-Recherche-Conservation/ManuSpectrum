@@ -31,7 +31,7 @@ from contextlib import contextmanager
 
 from django.conf import settings
 
-from manuspectrum.utils.xy_transforms import apply_config
+from manuspectrum.utils.xy_transforms import apply_config, is_data_row, resolve_columns
 
 # The separators a canonical export has been seen to use, alone or repeated:
 # comma first, then semicolon, tab and space, which cost nothing to accept.
@@ -179,16 +179,54 @@ def _regroup(spans, budget):
     return groups
 
 
+def open_text(path):
+    """A stored text file; decoding errors are replaced rather than raised.
+
+    A text export with one stray byte still has a spectrum in it: the
+    offending row reads as NaN and is dropped on its own.
+    """
+    return open(path, encoding="utf-8", errors="replace")
+
+
 @contextmanager
 def _points(path, config):
     """The configured points of one file, streamed from a single open.
 
-    Decoding errors are replaced rather than raised: a text export with one
-    stray byte still has a spectrum in it, and the offending row reads as NaN
-    and is dropped on its own. The caller checks the format (``is_readable``).
+    The caller checks the format (``is_readable``).
     """
-    with open(path, encoding="utf-8", errors="replace") as handle:
+    with open_text(path) as handle:
         yield apply_config(parse_rows(handle), config)
+
+
+SHAPE_MAX_CHARS = 262144
+"""Characters ``file_shape`` reads at most, whatever the line structure."""
+
+
+def file_shape(path, config=None):
+    """``(width, drawable)`` of a stored file read under *config*.
+
+    ``width`` is the column count of the first data row (None without one),
+    ``drawable`` whether the file holds at least two points. Only the first
+    ``SHAPE_MAX_CHARS`` characters are read, and a last line the bound cut is
+    dropped: a file whose first two points lie beyond them is not drawable.
+    The caller checks the format.
+    """
+    x_index = resolve_columns(config)["x"]
+    widths = []
+
+    def rows(lines):
+        for row in parse_rows(lines):
+            if not widths and is_data_row(row, x_index):
+                widths.append(len(row))
+            yield row
+
+    with open_text(path) as handle:
+        text = handle.read(SHAPE_MAX_CHARS)
+    lines = text.splitlines()
+    if len(text) >= SHAPE_MAX_CHARS and lines and not text.endswith(("\n", "\r")):
+        lines.pop()
+    points = list(itertools.islice(apply_config(rows(iter(lines)), config), 2))
+    return (widths[0] if widths else None, len(points) == 2)
 
 
 def series_points(path, config=None):

@@ -8,10 +8,11 @@ import json
 import shutil
 import tempfile
 import uuid
+from collections import namedtuple
 from pathlib import Path
 from unittest import mock
 
-from django.test import Client, SimpleTestCase
+from django.test import Client, SimpleTestCase, override_settings
 from jsonschema import Draft7Validator
 
 from manuspectrum.constants.xy_presets import XY_PRESETS
@@ -35,6 +36,9 @@ def raw_file(name="S.csv"):
         media_type="text/csv",
         path=str(FIXTURES / name),
     )
+
+
+ShapedFile = namedtuple("ShapedFile", "id name media_type path shape")
 
 
 def validator():
@@ -174,6 +178,41 @@ class ReadingTests(SimpleTestCase):
         reading["columns"][0]["role"] = "z"
 
         self.assertTrue(list(validator().iter_errors(reading)))
+
+
+class WidthTests(SimpleTestCase):
+    def test_the_raw_reading_lists_only_the_columns_the_file_holds(self):
+        reading = xy_reading.raw_reading(FORS, 2)
+
+        self.assertEqual(
+            reading["columns"],
+            [{"index": 0, "role": "x"}, {"index": 1, "role": "yLeft"}],
+        )
+        self.assertNotIn("multiY", reading)
+        self.assertEqual(reading["corrections"], [])
+
+    def test_the_raw_reading_of_a_file_holding_the_reference_is_the_correction(self):
+        reading = xy_reading.raw_reading(FORS, 3)
+
+        self.assertEqual(reading["multiY"], "reference-normalize")
+        self.assertEqual(len(reading["corrections"]), 1)
+        self.assertEqual(xy_reading.raw_reading(FORS), reading)
+
+    def test_a_mismatch_publishes_no_y_title_and_the_fallback_header(self):
+        shaped = ShapedFile(
+            "f", "S.csv", "text/csv", str(FIXTURES / "S.csv"), (2, True)
+        )
+
+        reading = xy_reading.xy_reading(shaped, FORS)
+
+        self.assertEqual(reading["y"], [{"axis": "left"}])
+        self.assertEqual(xy_reading.csv_header(FORS, 2), ("Wavelength (nm)", "y"))
+        self.assertEqual(
+            xy_reading.csv_header(FORS, 3), ("Wavelength (nm)", "Reflectance (0-1)")
+        )
+        self.assertEqual(
+            xy_reading.csv_header(FORS), ("Wavelength (nm)", "Reflectance (0-1)")
+        )
 
 
 class CleanCsvTests(SimpleTestCase):
@@ -329,6 +368,85 @@ class BodyTests(IIIFCase):
         self.assertEqual(body["id"], ids.data_raw(file_id))
         self.assertEqual(body["format"], "application/octet-stream")
         self.assertNotIn("xyReading", body)
+
+    def test_a_two_column_file_under_fors_reads_without_reference_or_correction(self):
+        file_id = self.stored_file(
+            self.analyses["open"],
+            "R.csv",
+            b"350,0.1\n351,0.2\n",
+            config=self.fors,
+        )
+
+        body = self.body(file_id)
+
+        self.assertEqual(body["id"], ids.data_series(file_id))
+        reading = body["xyReading"]
+        self.assertEqual(reading["y"], [{"axis": "left"}])
+        raw = reading["derivedFrom"]["xyReading"]
+        self.assertEqual(
+            raw["columns"], [{"index": 0, "role": "x"}, {"index": 1, "role": "yLeft"}]
+        )
+        self.assertNotIn("multiY", raw)
+        self.assertEqual(raw["corrections"], [])
+
+    def test_a_three_column_file_under_fors_keeps_its_label_and_correction(self):
+        file_id = self.stored_file(
+            self.analyses["open"], "S.csv", b"350,1,10\n351,2,10\n", config=self.fors
+        )
+
+        reading = self.body(file_id)["xyReading"]
+
+        self.assertEqual(
+            reading["y"], [{"axis": "left", "label": {"none": ["Reflectance (0-1)"]}}]
+        )
+        self.assertEqual(
+            reading["derivedFrom"]["xyReading"]["multiY"], "reference-normalize"
+        )
+
+    def test_the_raw_reading_of_a_two_column_nd_file_lists_the_columns_it_holds(self):
+        file_id = self.stored_file(
+            self.analyses["open"],
+            "R.csv",
+            b"350,0.1\n351,0.2\n",
+            config=self.fors,
+            licence=ND,
+        )
+
+        reading = self.body(file_id)["xyReading"]
+
+        self.assertEqual(
+            reading["columns"],
+            [{"index": 0, "role": "x"}, {"index": 1, "role": "yLeft"}],
+        )
+        self.assertNotIn("multiY", reading)
+        self.assertEqual(reading["corrections"], [])
+
+    def test_an_oversized_two_column_file_under_fors_lists_the_columns_it_holds(self):
+        file_id = self.stored_file(
+            self.analyses["open"],
+            "Big.csv",
+            b"350,0.1\n351,0.2\n352,0.3\n",
+            config=self.fors,
+        )
+
+        with override_settings(SPECTRUM_PREVIEW_MAX_BYTES=5):
+            body = self.body(file_id)
+
+        self.assertEqual(body["id"], ids.data_raw(file_id))
+        self.assertEqual(
+            body["xyReading"]["columns"],
+            [{"index": 0, "role": "x"}, {"index": 1, "role": "yLeft"}],
+        )
+        self.assertNotIn("multiY", body["xyReading"])
+
+    def test_a_file_without_a_data_row_is_the_raw_body(self):
+        file_id = self.stored_file(
+            self.analyses["open"], "H.csv", b"wavelength,y\n", config=self.fors
+        )
+
+        body = self.body(file_id)
+
+        self.assertEqual(body["id"], ids.data_raw(file_id))
 
     def test_v2_carries_the_reading_and_our_context(self):
         self.stored_file(

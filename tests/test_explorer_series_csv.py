@@ -205,6 +205,29 @@ class SeriesCsvTests(CorpusCase):
         self.assertIn("y axis Reflectance (%)", curve)
         self.assertNotIn("Wavelength (nm)", curve)
 
+    def test_a_mismatch_curve_names_no_y_axis(self):
+        stored = {
+            **FORS,
+            "display": {
+                **FORS["display"],
+                "xAxisLabel": "Wavelength (nm)",
+                "yAxisLabel": "Reflectance (0-1)",
+            },
+        }
+        RendererConfig.objects.filter(configid=self.config).update(config=stored)
+        self.spectrum(
+            name="Two.csv",
+            rows=[(350.0, 0.1), (351.0, 0.2)],
+            config=self.config,
+        )
+
+        comments, _ = self.split(self.text(self.selection("on_document")))
+
+        (curve,) = [c for c in comments if c.startswith("# c1:")]
+        self.assertIn("processing", curve)
+        self.assertIn("x axis Wavelength (nm)", curve)
+        self.assertNotIn("y axis", curve)
+
     def set_attribution(self, file_id, text):
         node = str(self.nodes[("analysis", "measurement_point_data")].nodeid)
         for tile in TileModel.objects.filter(
@@ -348,6 +371,53 @@ class SeriesCsvTests(CorpusCase):
         self.assertEqual(len(rows), 1)
         (line,) = [c for c in comments if "Big.csv" in c]
         self.assertIn(f"{settings.PUBLIC_SERVER_ADDRESS}files/{file_id}", line)
+
+    def test_each_curve_states_what_was_applied(self):
+        self.spectrum(name="A.csv", rows=[(350.0, 8.0, 80.0), (351.0, 9.0, 90.0)])
+        self.spectrum(name="B.csv", rows=[(350.0, 0.1), (351.0, 0.2)])
+
+        comments, _ = self.split(self.text(self.selection("on_document")))
+
+        (computed,) = [c for c in comments if "A.csv" in c]
+        (supplied,) = [c for c in comments if "B.csv" in c]
+        self.assertIn(
+            "; processing Computed by ManuSpectrum: (target \u2212 dark) \u00f7 "
+            "(white reference \u2212 dark)",
+            computed,
+        )
+        self.assertIn(
+            "; processing Values as supplied in the file, no calculation by "
+            "ManuSpectrum",
+            supplied,
+        )
+
+    def test_a_file_that_cannot_be_opened_is_named_not_in_the_csv(self):
+        broken = self.spectrum(name="Broken.csv")
+        self.spectrum(name="Good.csv")
+        path = File.objects.get(pk=broken).path.path
+        os.remove(path)
+        os.mkdir(path)
+        self.addCleanup(os.rmdir, path)
+
+        comments, rows = self.split(self.text(self.selection("on_document")))
+
+        (line,) = [c for c in comments if "Broken.csv" in c]
+        self.assertIn("not in the CSV", line)
+        self.assertIn(f"{settings.PUBLIC_SERVER_ADDRESS}files/{broken}", line)
+        self.assertEqual({r[0] for r in rows[1:]}, {"c1"})
+
+    def test_a_file_without_points_is_named_not_in_the_csv(self):
+        file_id = self.spectrum(name="Empty.csv", rows=[(400.0, 1.5)])
+        self.spectrum(name="Good.csv")
+
+        comments, rows = self.split(self.text(self.selection("on_document")))
+
+        (line,) = [c for c in comments if "Empty.csv" in c]
+        self.assertIn("not in the CSV", line)
+        self.assertIn(f"{settings.PUBLIC_SERVER_ADDRESS}files/{file_id}", line)
+        self.assertEqual({r[0] for r in rows[1:]}, {"c1"})
+        (good,) = [c for c in comments if "Good.csv" in c]
+        self.assertTrue(good.startswith("# c1:"))
 
     def test_drafts_mark_the_header(self):
         self.spectrum(key="draft")

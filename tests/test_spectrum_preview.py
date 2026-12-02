@@ -11,9 +11,11 @@ Usage:
     python manage.py test tests.test_spectrum_preview --settings="tests.test_settings"
 """
 
+import contextlib
 import json
 import math
 import os
+import shutil
 import tempfile
 import uuid
 from unittest import mock
@@ -30,15 +32,20 @@ from manuspectrum.utils.public_visibility import VisibleSet
 from manuspectrum.utils.spectrum_preview import (
     build_preview,
     decimate,
+    file_shape,
     is_supported,
+    open_text,
     parse_rows,
     read_series,
 )
 from manuspectrum.utils.xy_transforms import (
+    PROCESSING_STATEMENTS,
     SUPPORTED_MULTI_Y,
     SUPPORTED_ROLES,
     apply_config,
     multi_y_handling,
+    processing,
+    processing_statement,
     reference_normalize,
     resolve_columns,
 )
@@ -195,6 +202,162 @@ class ResolveColumnsTests(SimpleTestCase):
         )
 
 
+class ResolveColumnsWidthTests(SimpleTestCase):
+    def test_a_reference_or_dark_column_past_the_width_is_none(self):
+        config = {
+            "display": {
+                "columnAssignments": [
+                    {"role": "reference", "columnIndex": 2},
+                    {"role": "dark", "columnIndex": 3},
+                ]
+            }
+        }
+
+        self.assertEqual(
+            resolve_columns(config, 3),
+            {"x": 0, "y": 1, "reference": 2, "dark": None},
+        )
+        self.assertEqual(
+            resolve_columns(config, 2),
+            {"x": 0, "y": 1, "reference": None, "dark": None},
+        )
+
+    def test_without_a_width_the_columns_are_unchanged(self):
+        self.assertEqual(resolve_columns(FORS_CONFIG)["reference"], 2)
+        self.assertEqual(resolve_columns(FORS_CONFIG, None)["reference"], 2)
+
+
+class ProcessingTests(SimpleTestCase):
+    def test_a_normalisation_with_its_reference_column_is_computed(self):
+        self.assertEqual(processing(FORS_CONFIG, 3), "computed")
+
+    def test_a_normalisation_without_its_reference_column_is_a_mismatch(self):
+        self.assertEqual(processing(FORS_CONFIG, 2), "mismatch")
+
+    def test_anything_else_is_supplied(self):
+        self.assertEqual(processing({}, 2), "supplied")
+        self.assertEqual(processing(None, 5), "supplied")
+        self.assertEqual(
+            processing(dict(FORS_CONFIG, multiYHandling="separate"), 3), "supplied"
+        )
+        self.assertEqual(processing(XY_PRESETS["fors"]["config"], 3), "computed")
+
+    def test_without_a_data_row_the_configuration_alone_answers(self):
+        self.assertEqual(processing(FORS_CONFIG, None), "computed")
+        self.assertEqual(processing({}, None), "supplied")
+        self.assertEqual(
+            processing({"multiYHandling": "reference-normalize"}, None), "supplied"
+        )
+
+    def test_each_key_has_a_statement(self):
+        statements = {processing_statement(key) for key in PROCESSING_STATEMENTS}
+
+        self.assertEqual(len(statements), 3)
+        self.assertEqual(
+            processing_statement("supplied"),
+            "Values as supplied in the file, no calculation by ManuSpectrum",
+        )
+
+
+class FileShapeTests(SimpleTestCase):
+    def shape(self, text, config=None):
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as handle:
+            handle.write(text)
+        self.addCleanup(os.unlink, handle.name)
+        return file_shape(handle.name, config)
+
+    def test_a_two_column_file_is_two_wide_and_drawable(self):
+        self.assertEqual(self.shape("350,1\n351,2\n"), (2, True))
+
+    def test_a_header_is_not_the_first_data_row(self):
+        self.assertEqual(
+            self.shape("wavelength,tgt,ref\n350,1,5\n351,2,5\n", FORS_CONFIG),
+            (3, True),
+        )
+
+    def test_an_empty_file_has_no_width_and_draws_nothing(self):
+        self.assertEqual(self.shape(""), (None, False))
+
+    def test_a_file_of_one_point_is_not_drawable(self):
+        self.assertEqual(self.shape("350,1\n"), (2, False))
+
+    def test_reading_stops_at_the_second_point(self):
+        parsed = []
+
+        def counted(lines):
+            for row in parse_rows(lines):
+                parsed.append(row)
+                yield row
+
+        text = "".join(f"{i},{i}\n" for i in range(5000))
+        with mock.patch("manuspectrum.utils.spectrum_preview.parse_rows", counted):
+            self.assertEqual(self.shape(text), (2, True))
+
+        self.assertLess(len(parsed), 10)
+
+
+class FileShapeBoundTests(SimpleTestCase):
+    def shape(self, text, config=None):
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as handle:
+            handle.write(text)
+        self.addCleanup(os.unlink, handle.name)
+        return file_shape(handle.name, config)
+
+    def test_a_file_whose_data_starts_after_the_bound_is_not_drawable(self):
+        text = "# note\n" * 5 + "350,1\n351,2\n"
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 35):
+            self.assertEqual(self.shape(text), (None, False))
+
+    def test_a_file_with_data_inside_the_bound_is_unchanged(self):
+        text = "# note\n" * 2 + "350,1\n351,2\n"
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 35):
+            self.assertEqual(self.shape(text), (2, True))
+
+    def test_a_file_larger_than_the_bound_whose_data_start_inside_it_is_judged_on_them(
+        self,
+    ):
+        text = "# note\n" + "350,1,5\n351,2,6\n" + "352,3,7\n" * 1000
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 100):
+            self.assertEqual(self.shape(text), (3, True))
+
+    def test_a_row_cut_by_the_bound_is_not_judged(self):
+        text = "350,1\n351,2"
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 9):
+            self.assertEqual(self.shape(text), (2, False))
+
+    def test_one_very_long_line_is_not_read_past_the_bound(self):
+        read = []
+
+        class Handle:
+            def __init__(self, inner):
+                self.inner = inner
+
+            def read(self, size=-1):
+                read.append(size)
+                return self.inner.read(size)
+
+            def __iter__(self):
+                raise AssertionError("the file is read by size, not by line")
+
+        real = open_text
+
+        @contextlib.contextmanager
+        def counting(path):
+            with real(path) as handle:
+                yield Handle(handle)
+
+        text = "350," + "1" * 5000 + "\n351,2\n"
+        with mock.patch("manuspectrum.utils.spectrum_preview.open_text", counting):
+            with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 100):
+                self.assertEqual(self.shape(text), (None, False))
+
+        self.assertEqual(read, [100])
+
+
 class ApplyConfigTests(SimpleTestCase):
     """The corrective transform the XY reader applies before drawing."""
 
@@ -253,9 +416,37 @@ class ApplyConfigTests(SimpleTestCase):
         self.assertEqual(self.points(rows, config), [(350.0, 8.0)])
 
     def test_a_row_too_short_for_its_columns_is_left_out(self):
-        rows = [[350.0, 8.0], [351.0, 9.0, 90.0]]
+        rows = [[351.0, 9.0, 90.0], [350.0, 8.0]]
 
         self.assertEqual(self.points(rows, FORS_CONFIG), [(351.0, 0.1)])
+
+    def test_a_two_column_file_is_drawn_as_it_stands_under_a_reference_configuration(
+        self,
+    ):
+        rows = [[350.0, 0.15], [351.0, 0.16]]
+
+        self.assertEqual(self.points(rows, FORS_CONFIG), [(350.0, 0.15), (351.0, 0.16)])
+
+    def test_a_text_header_row_is_not_the_first_data_row(self):
+        rows = list(parse_rows(["wavelength;tgt;ref", "350;0.15", "351;0.16"]))
+
+        self.assertEqual(self.points(rows, FORS_CONFIG), [(350.0, 0.15), (351.0, 0.16)])
+
+    def test_a_dark_column_the_file_does_not_hold_is_zero(self):
+        config = {
+            "multiYHandling": "reference-normalize",
+            "display": {
+                "columnAssignments": [
+                    {"role": "x", "columnIndex": 0},
+                    {"role": "yLeft", "columnIndex": 1},
+                    {"role": "reference", "columnIndex": 2},
+                    {"role": "dark", "columnIndex": 3},
+                ]
+            },
+        }
+        rows = [[350.0, 8.0, 80.0], [351.0, 9.0, 90.0]]
+
+        self.assertEqual(self.points(rows, config), [(350.0, 0.1), (351.0, 0.1)])
 
     def test_non_numeric_rows_are_left_out(self):
         rows = list(parse_rows(["wavelength,tgt,ref", "350.0,8.0,80.0"]))
@@ -429,6 +620,14 @@ class SpectrumPreviewViewTests(SimpleTestCase):
         ):
             return self.view(self.request(**headers), file_id=FILE_ID)
 
+    def test_a_file_whose_data_start_past_the_shape_bound_draws_nothing(self):
+        path = self.written(".csv", "# note\n" * 5 + "400.0,1.0\n401.0,2.0\n")
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 35):
+            response = self.get(path)
+
+        self.assertEqual((response.status_code, response.content), (204, b""))
+
     def test_the_route_is_language_neutral(self):
         self.assertEqual(
             reverse("api-spectrum-preview", args=[FILE_ID]),
@@ -553,6 +752,25 @@ class SpectrumPreviewViewTests(SimpleTestCase):
         self.assertIn(str(FILE_ID), logs.output[0])
         self.assertNotIn("/nowhere", logs.output[0])
 
+    def test_a_file_that_cannot_be_opened_has_no_preview_and_is_not_memoised(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "unreadable.csv")
+        os.mkdir(path)
+
+        response = self.get(path)
+
+        self.assertEqual((response.status_code, response.content), (204, b""))
+        self.assertIsNone(cache.get(f"spectrum-preview:{FILE_ID}:200:None"))
+
+    def test_a_file_removed_after_the_size_check_is_a_bodyless_410(self):
+        with mock.patch(
+            "manuspectrum.views.spectrum_preview.os.path.getsize", return_value=10
+        ):
+            response = self.get("/nowhere/at/all.csv")
+
+        self.assertEqual((response.status_code, response.content), (410, b""))
+
     def test_a_refused_missing_file_is_still_a_404(self):
         response = self.get("/nowhere/at/all.csv", readable=False)
 
@@ -567,6 +785,25 @@ class SpectrumPreviewViewTests(SimpleTestCase):
         self.assertEqual(payload["x"], [350.0, 351.0, 353.0])
         self.assertEqual(payload["y"], [0.1, 0.1, 0.05])
         self.assertFalse(payload["x_reversed"])
+
+    def test_the_payload_says_what_was_applied(self):
+        three = self.written(".csv", text=FORS_CSV)
+        two = self.written(".csv", text="350,0.1\n351,0.2\n")
+
+        computed = json.loads(
+            self.get(three, config_id="a", config=FORS_CONFIG).content
+        )
+        mismatch = json.loads(self.get(two, config_id="b", config=FORS_CONFIG).content)
+        supplied = json.loads(self.get(two, config_id="c").content)
+
+        self.assertEqual(
+            (
+                computed["processing"],
+                mismatch["processing"],
+                supplied["processing"],
+            ),
+            ("computed", "mismatch", "supplied"),
+        )
 
     def test_two_configurations_of_one_file_are_two_memo_entries(self):
         path = self.written(".csv", text=FORS_CSV)
@@ -654,7 +891,8 @@ class FullSeriesViewTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         payload = json.loads(response.content)
         self.assertEqual(
-            list(payload), ["x", "y", "n_source", "decimated", "x_reversed"]
+            list(payload),
+            ["x", "y", "n_source", "decimated", "x_reversed", "processing"],
         )
         self.assertEqual(len(payload["x"]), 5000)
         self.assertEqual(payload["y"][:3], [0.5, 1.5, 2.5])
@@ -676,6 +914,22 @@ class FullSeriesViewTests(SimpleTestCase):
         self.assertEqual(payload["y"], [0.1, 0.1, 0.05])
         self.assertEqual(payload["n_source"], 3)
         self.assertTrue(payload["x_reversed"])
+
+    def test_the_full_payload_says_what_was_applied(self):
+        three = json.loads(
+            self.get(self.written(text=FORS_CSV), config=FORS_CONFIG).content
+        )
+        two = json.loads(
+            self.get(
+                self.written(text="350,0.1\n351,0.2\n"), config=FORS_CONFIG
+            ).content
+        )
+        plain = json.loads(self.get(self.written(text="350,0.1\n351,0.2\n")).content)
+
+        self.assertEqual(
+            (three["processing"], two["processing"], plain["processing"]),
+            ("computed", "mismatch", "supplied"),
+        )
 
     def test_the_full_series_is_read_on_every_request(self):
         path = self.written()
@@ -749,6 +1003,14 @@ class FullSeriesViewTests(SimpleTestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.get(path).status_code, 204)
 
+    def test_a_file_whose_data_start_past_the_shape_bound_draws_nothing(self):
+        path = self.written(text="# note\n" * 5 + "400.0,1.0\n401.0,2.0\n")
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 35):
+            response = self.get(path)
+
+        self.assertEqual((response.status_code, response.content), (204, b""))
+
     def test_a_full_series_missing_from_storage_is_a_bodyless_410(self):
         cache.delete(f"spectrum-preview-missing:{FILE_ID}")
         with mock.patch("manuspectrum.views.spectrum_preview.read_series") as read:
@@ -757,6 +1019,25 @@ class FullSeriesViewTests(SimpleTestCase):
         self.assertEqual((response.status_code, response.content), (410, b""))
         self.assertEqual(response["Cache-Control"], "private, no-store")
         read.assert_not_called()
+
+    def test_a_full_series_of_a_file_that_cannot_be_opened_is_a_204(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "unreadable.csv")
+        os.mkdir(path)
+
+        response = self.get(path)
+
+        self.assertEqual((response.status_code, response.content), (204, b""))
+
+    def test_a_full_series_removed_after_the_size_check_is_a_bodyless_410(self):
+        cache.delete(f"spectrum-preview-missing:{FILE_ID}")
+        with mock.patch(
+            "manuspectrum.views.spectrum_preview.os.path.getsize", return_value=10
+        ):
+            response = self.get("/nowhere/at/all.csv")
+
+        self.assertEqual((response.status_code, response.content), (410, b""))
 
     def test_a_full_series_revalidates_with_its_etag(self):
         path = self.written()
@@ -1112,8 +1393,8 @@ class ConfigurationParityTests(SimpleTestCase):
 
     def test_the_cases_cover_every_configuration_in_use(self):
         self.assertEqual(
-            sorted(case["configId"][-4:] for case in self.cases()),
-            ["6a01", "6a03", "6a04", "6a06", "6a0c"],
+            sorted({case["configId"][-4:] for case in self.cases()}),
+            ["5b40", "6a01", "6a03", "6a04", "6a06", "6a0c"],
         )
 
     def test_each_case_holds_the_configuration_its_preset_seeds(self):
@@ -1137,6 +1418,10 @@ class ConfigurationParityTests(SimpleTestCase):
         by_file = {case["file"]: case["expected"] for case in self.cases()}
 
         self.assertEqual(by_file["fors.csv"]["y"][0], 214 / 414)
+        self.assertEqual(
+            by_file["fors_two_columns.csv"]["y"],
+            [0.1, 0.12, 0.15, 0.19, 0.24, 0.3, 0.37, 0.45],
+        )
         self.assertEqual(by_file["xrf.csv"]["y"][:2], [52.0, 68.0])
         self.assertTrue(by_file["ftir_reflection.csv"]["x_reversed"])
         self.assertEqual(by_file["ftir_reflection.csv"]["x"][0], 4000.0)
