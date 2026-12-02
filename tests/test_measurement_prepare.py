@@ -5,10 +5,14 @@ from datetime import timedelta
 from unittest import mock
 
 from celery.exceptions import SoftTimeLimitExceeded
-from django.core.cache import cache
+from django.contrib.auth.models import User
+from django.core.cache import cache, caches
 from django.core.exceptions import PermissionDenied
 from django.test import override_settings
 from django.utils import timezone
+
+from arches.app.models.models import NodeGroup, ResourceInstance
+from arches.app.utils.permission_backend import assign_perm, remove_perm
 
 from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS, XY_PRESETS
 from manuspectrum.measurement_files import (
@@ -17,10 +21,12 @@ from manuspectrum.measurement_files import (
     matching,
     prepare,
     staging,
+    writer,
 )
 from manuspectrum.models import MeasurementItem, MeasurementNameCode, MeasurementRun
 from manuspectrum.tasks import measurement_prepare_task
 from tests import test_measurement_catalogue as base
+from tests.explorer_fixtures import DRAFT
 from tests.measurement_fixtures import FIXTURES, elio_mca
 from tests.test_measurement_mzxml import (
     document as mzxml_document,
@@ -238,6 +244,29 @@ class ConversionTests(PrepareCase):
         self.assertEqual(item.outcome, "csv")
         self.assertEqual(item.proposed_analysis_id, analysis.pk)
         self.assertEqual((item.decision, item.cause), ("ready", ""))
+
+    def test_a_stored_raw_of_a_hidden_analysis_is_not_read_and_is_missing(self):
+        analysis = self.targets["xrf11"]
+        file_id = self.stored_file(analysis, "stored.mca", ELIO)
+        item = MeasurementItem.objects.create(
+            run=self.run,
+            origin="stored",
+            source_name="stored.mca",
+            sha256="d" * 64,
+            size=len(ELIO),
+            source_file_id=file_id,
+            source_analysis_id=analysis.pk,
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, analysis)
+        with mock.patch.object(prepare, "_load_bytes") as read:
+            self.prepare_all()
+        read.assert_not_called()
+        item = self.item(item)
+        self.assertEqual((item.state, item.error), ("failed", "missing"))
+        self.assertNotIn(item.error, writer.WRITE_ERRORS)
+        self.assertEqual(item.source_name, "stored.mca")
+        self.assertEqual(self.run.state, "review")
 
     def test_a_stored_raw_of_another_family_is_format_vs_technique(self):
         analysis = self.targets["f2"]
@@ -839,3 +868,231 @@ class SnapshotTests(PrepareCase):
         self.assertFalse((staging.run_dir(self.run.id) / "catalogue.json").exists())
         cards, _ = prepare.load_snapshot(self.run)
         self.assertTrue(cards)
+
+
+class HiddenTargetTests(PrepareCase):
+    def hide(self, resource):
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, resource)
+
+    def restrict(self, alias):
+        group = NodeGroup.objects.get(pk=self.nodes[("analysis", alias)].nodegroup_id)
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("write_nodegroup", self.editor, group)
+        caches["user_permission"].clear()
+        self.run.refresh_from_db()
+        return group
+
+    def release(self, group):
+        with self.captureOnCommitCallbacks(execute=True):
+            remove_perm("write_nodegroup", self.editor, group)
+        caches["user_permission"].clear()
+        self.run.refresh_from_db()
+
+    def stored_item(self, key, name, data=ELIO):
+        return self.stored_item_of(self.targets[key], name, data)
+
+    def stored_item_of(self, analysis, name, data=ELIO):
+        file_id = self.stored_file(analysis, name, data)
+        return MeasurementItem.objects.create(
+            run=self.run,
+            origin="stored",
+            source_name=name,
+            sha256="d" * 64,
+            size=len(data),
+            source_file_id=file_id,
+            source_analysis_id=analysis.pk,
+        )
+
+    def card_of(self, key):
+        return next(
+            c for c in prepare.load_snapshot(self.run)[0] if c.id == self.target(key)
+        )
+
+    def test_the_hidden_set_is_read_before_the_items_are_claimed(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        with mock.patch.object(prepare, "load_snapshot", return_value=([], "")):
+            with mock.patch.object(
+                prepare, "hidden_resource_ids", side_effect=RuntimeError("boom")
+            ):
+                with self.assertRaises(RuntimeError):
+                    prepare.prepare_run(self.run)
+        item = self.item(item)
+        self.assertEqual((item.state, item.attempts), ("queued", 0))
+
+    def test_an_upload_whose_target_is_hidden_between_two_chunks_is_not_ready(self):
+        self.upload("X7_f1r.mca", ELIO)
+        self.upload("X8_f1r.mca", elio_mca(counts(2)))
+        self.assertTrue(prepare.prepare_run(self.run, chunk=1))
+        first = self.run.items.get(state="prepared")
+        self.assertEqual(first.decision, "ready")
+        self.hide(ResourceInstance.objects.get(pk=first.proposed_analysis_id))
+        self.prepare_all()
+        first = self.item(first)
+        self.assertEqual((first.decision, first.cause), ("pending", "no_analysis"))
+        self.assertIsNone(first.proposed_analysis_id)
+
+    def test_a_stored_item_whose_target_is_hidden_between_two_chunks_is_aside(self):
+        self.stored_item("xrf11", "a.mca")
+        self.stored_item("xrf10", "b.mca")
+        self.assertTrue(prepare.prepare_run(self.run, chunk=1))
+        first = self.run.items.get(state="prepared")
+        self.assertEqual(first.decision, "ready")
+        self.hide(ResourceInstance.objects.get(pk=first.proposed_analysis_id))
+        self.prepare_all()
+        self.assertEqual(self.item(first).decision, "aside")
+
+    def test_the_catalogue_follows_a_file_list_nodegroup_restriction(self):
+        self.stored_file(self.targets["xrf9"], "old.mca", ELIO)
+        self.assertEqual([f.name for f in self.card_of("xrf9").files], ["old.mca"])
+        group = self.restrict("measurement_point_data")
+        card = self.card_of("xrf9")
+        self.assertEqual((card.files, card.parent_tile_id), ((), None))
+        self.assertEqual(card.technique_preset, "xrf")
+        self.release(group)
+        self.assertEqual([f.name for f in self.card_of("xrf9").files], ["old.mca"])
+
+    def test_the_catalogue_follows_a_technique_nodegroup_restriction(self):
+        self.assertEqual(self.card_of("xrf9").technique_preset, "xrf")
+        group = self.restrict("analysis_technique_used")
+        card = self.card_of("xrf9")
+        self.assertEqual(
+            (card.technique_ids, card.technique_label, card.technique_preset),
+            ((), {}, None),
+        )
+        self.release(group)
+        self.assertEqual(self.card_of("xrf9").technique_preset, "xrf")
+
+    def test_the_catalogue_drops_the_location_texts_when_their_group_is_closed(self):
+        self.tile_values(
+            self.targets["xrf9"], "analysis", note_about_location="Upper margin"
+        )
+        prepare.load_snapshot(self.run)
+        path = staging.run_dir(self.run.id) / "catalogue.json"
+        path.unlink()
+        self.assertIn("Upper margin", self.card_of("xrf9").folio_sources)
+        group = self.restrict("note_about_location")
+        self.assertEqual(self.card_of("xrf9").folio_sources, ())
+        self.release(group)
+        self.assertIn("Upper margin", self.card_of("xrf9").folio_sources)
+
+    def test_a_restriction_never_rewrites_the_stored_snapshot(self):
+        self.stored_file(self.targets["xrf9"], "old.mca", ELIO)
+        prepare.load_snapshot(self.run)
+        path = staging.run_dir(self.run.id) / "catalogue.json"
+        before = (path.stat().st_mtime_ns, path.read_bytes())
+        group = self.restrict("measurement_point_data")
+        self.assertEqual(self.card_of("xrf9").files, ())
+        self.assertEqual((path.stat().st_mtime_ns, path.read_bytes()), before)
+        self.release(group)
+        self.assertEqual((path.stat().st_mtime_ns, path.read_bytes()), before)
+
+    def test_an_undone_run_blanks_the_closed_fields_too(self):
+        self.stored_file(self.targets["xrf9"], "old.mca", ELIO)
+        prepare.load_snapshot(self.run)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="undone")
+        self.run.refresh_from_db()
+        self.restrict("measurement_point_data")
+        card = self.card_of("xrf9")
+        self.assertEqual(card.files, ())
+        self.assertEqual(card.technique_preset, "xrf")
+
+    def test_the_snapshot_costs_no_query_on_a_warm_cache(self):
+        prepare.load_snapshot(self.run)
+        prepare.load_snapshot(self.run)
+        with self.assertNumQueries(0):
+            prepare.load_snapshot(self.run)
+
+    def test_a_stored_item_without_a_card_is_set_aside_not_proposed(self):
+        item = self.stored_item("xrf11", "lone.mca")
+        MeasurementRun.objects.filter(pk=self.run.pk).update(project_id=self.p1.pk)
+        self.run.refresh_from_db()
+        (staging.run_dir(self.run.id) / "catalogue.json").unlink(missing_ok=True)
+        cards = prepare.load_snapshot(self.run)[0]
+        self.assertNotIn(self.target("xrf11"), {c.id for c in cards})
+        self.prepare_all()
+        item = self.item(item)
+        self.assertEqual(item.state, "prepared")
+        self.assertEqual((item.decision, item.cause), ("aside", "no_analysis"))
+        self.assertIsNone(item.proposed_analysis_id)
+
+    def test_an_uploaded_csv_paired_with_a_stored_raw_keeps_its_own_proposal(self):
+        raw = self.stored_item("xrf11", "X8_f1r.0", WDF)
+        csv = self.upload("X8_f1r.csv", (CONTRACT / "xrf.csv").read_bytes())
+        self.assertTrue(prepare.prepare_run(self.run, chunk=1))
+        self.assertEqual(self.item(raw).state, "prepared")
+        self.hide(self.targets["xrf11"])
+        self.prepare_all()
+        csv = self.item(csv)
+        self.assertEqual(str(csv.proposed_analysis_id), self.target("xrf8"))
+        self.assertNotEqual(csv.cause, "no_analysis")
+
+    def test_without_a_files_role_uploads_still_prepare(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        with mock.patch.object(prepare, "role_node", return_value=None):
+            self.prepare_all()
+        self.assertEqual(self.item(item).state, "prepared")
+
+    def test_without_a_files_role_a_stored_item_is_refused(self):
+        item = self.stored_item("xrf11", "stored.mca")
+        with mock.patch.object(prepare, "role_node", return_value=None):
+            self.prepare_all()
+        self.assertEqual(self.item(item).error, "missing")
+
+    def test_the_visible_set_is_read_once_for_three_stored_items(self):
+        for key, name in (("xrf11", "a.mca"), ("xrf10", "b.mca"), ("xrf9", "c.mca")):
+            self.stored_item(key, name)
+        with mock.patch.object(
+            prepare, "visible_set", wraps=prepare.visible_set
+        ) as spy:
+            self.prepare_all()
+        self.assertEqual(spy.call_count, 1)
+
+    def test_the_visible_set_is_not_read_for_uploads_only(self):
+        self.upload("X7_f1r.mca", ELIO)
+        with mock.patch.object(prepare, "visible_set") as spy:
+            self.prepare_all()
+        spy.assert_not_called()
+
+    def test_a_stored_file_of_a_hidden_document_is_not_read(self):
+        item = self.stored_item("xrf11", "stored.mca")
+        self.hide(self.document)
+        with mock.patch.object(prepare, "_load_bytes") as read:
+            self.prepare_all()
+        read.assert_not_called()
+        item = self.item(item)
+        self.assertEqual((item.state, item.error), ("failed", "missing"))
+
+    def test_a_stored_file_under_a_hidden_project_is_not_read(self):
+        item = self.stored_item("xrf11", "stored.mca")
+        self.tile(self.targets["xrf11"], "analysis_by_project", self.refs(self.p1))
+        self.hide(self.p1)
+        with mock.patch.object(prepare, "_load_bytes") as read:
+            self.prepare_all()
+        read.assert_not_called()
+        self.assertEqual(
+            (self.item(item).state, self.item(item).error), ("failed", "missing")
+        )
+
+    def test_a_stored_file_of_a_hidden_file_list_nodegroup_is_not_read(self):
+        item = self.stored_item("xrf11", "stored.mca")
+        self.restrict("measurement_point_data")
+        with mock.patch.object(prepare, "_load_bytes") as read:
+            self.prepare_all()
+        read.assert_not_called()
+        self.assertEqual(
+            (self.item(item).state, self.item(item).error), ("failed", "missing")
+        )
+
+    def test_an_ordinary_stored_file_is_read_for_every_kind_of_owner(self):
+        draft = self.new_resource("analysis", "Draft one", state=DRAFT)
+        self.tile(draft, "component_observed", self.refs(self.comp1))
+        for owner in (
+            self.editor,
+            User.objects.create_superuser("boss", "b@manuspectrum.test", "pw"),
+        ):
+            MeasurementRun.objects.filter(pk=self.run.pk).update(user=owner)
+            self.run.refresh_from_db()
+            guard = prepare.stored_guard(self.run)
+            self.assertTrue(guard(self.targets["xrf11"].pk))
+            self.assertTrue(guard(draft.pk))

@@ -269,6 +269,8 @@ class RunBase(View):
 
     def own_run(self, request, run_id):
         run = MeasurementRun.objects.filter(pk=run_id, user=request.user).first()
+        if run is not None:
+            run.user = request.user
         return run
 
 
@@ -812,13 +814,11 @@ def _review_item(item, cards, names):
         "error": item.error,
         "error_label": _error_label(item),
         "content_family": matching.family_of(item.content_preset),
-        "analysis": (
-            {"id": str(target), "label": card.name if card else None}
-            if target
-            else None
-        ),
+        "analysis": {"id": str(target), "label": card.name} if card else None,
         "proposed_analysis_id": (
-            str(item.proposed_analysis_id) if item.proposed_analysis_id else None
+            str(item.proposed_analysis_id)
+            if item.proposed_analysis_id and str(item.proposed_analysis_id) in cards
+            else None
         ),
         "technique": (
             {
@@ -1213,7 +1213,9 @@ class RunPreviewView(RunBase):
 
     The CSV rides inside a JSON body so one request carries everything the
     preview shows. It is the converted CSV, or the lab's own for a lone CSV.
-    ``private, no-store``.
+    ``private, no-store``. A bodyless 404 for an item stored in an Analysis the
+    user can no longer read (``prepare.stored_guard``): its CSV and description
+    are that file's content.
     """
 
     def get(self, request, run_id, item_id):
@@ -1221,7 +1223,10 @@ class RunPreviewView(RunBase):
         if run is None:
             return HttpResponseNotFound()
         item = run.items.filter(pk=item_id).first()
-        if item is None:
+        if item is None or (
+            item.origin == "stored"
+            and not prepare.stored_guard(run)(item.source_analysis_id)
+        ):
             return HttpResponseNotFound()
         csv_text = description = None
         for name in (f"{item.id}-{prepare.CONVERTED_SUFFIX}",) + (

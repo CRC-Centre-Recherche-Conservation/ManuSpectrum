@@ -749,6 +749,93 @@ class NodegroupPermissionTests(WriterCase):
         self.assertEqual(spy.call_count, 1)
 
 
+class UserRightsTests(WriterCase):
+    def leave_group(self, user=None):
+        user = user or self.editor
+        user.groups.remove(Group.objects.get(name="Resource Editor"))
+        caches["user_permission"].clear()
+
+    def assert_refused(self, item):
+        item = self.fresh(item)
+        self.assertEqual((item.state, item.error), ("failed", "not_editable"))
+
+    def test_a_group_left_between_two_chunks_refuses_the_second_one(self):
+        other = self.new_analysis("Other")
+        first = self.make_item(self.target, "A.mca")
+        second = self.make_item(other, "B.mca")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertTrue(writer.write_run(self.run, chunk=1))
+        self.assertEqual(self.fresh(first).state, "written")
+        self.leave_group()
+        with self.captureOnCommitCallbacks(execute=True):
+            writer.write_run(self.run, chunk=1)
+        self.assert_refused(second)
+        self.assertEqual(self.tiles(other), [])
+        self.assertEqual(File.objects.count(), 2)
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "written")
+
+    def test_a_disabled_account_refuses_the_items(self):
+        item = self.make_item(self.target)
+        User.objects.filter(pk=self.editor.pk).update(is_active=False)
+        self.write()
+        self.assert_refused(item)
+        self.assertEqual(self.tiles(self.target), [])
+        self.assertEqual(self.uploaded_names(), [])
+        self.assertEqual(self.run.state, "written")
+
+    def test_a_superuser_outside_the_group_may_work_as_in_the_views(self):
+        boss = User.objects.create_superuser("boss", "boss@manuspectrum.test", "pw")
+        MeasurementRun.objects.filter(pk=self.run.pk).update(user=boss)
+        item = self.make_item(self.target)
+        self.write()
+        self.assertEqual(self.fresh(item).state, "written")
+
+    def test_a_hidden_document_refuses_the_items(self):
+        item = self.make_item(self.target)
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm(
+                "no_access_to_resourceinstance", self.editor, self.documents["open"]
+            )
+        self.write()
+        self.assert_refused(item)
+        self.assertEqual(self.tiles(self.target), [])
+
+    def test_an_analysis_hidden_between_two_chunks_is_refused(self):
+        other = self.new_analysis("Other")
+        first = self.make_item(self.target, "A.mca")
+        second = self.make_item(other, "B.mca")
+        with self.captureOnCommitCallbacks(execute=True):
+            writer.write_run(self.run, chunk=1)
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, other)
+        with self.captureOnCommitCallbacks(execute=True):
+            writer.write_run(self.run, chunk=1)
+        self.assertEqual(
+            {self.fresh(first).state, self.fresh(second).state}, {"written", "failed"}
+        )
+
+    def test_the_hidden_set_is_read_once_per_chunk(self):
+        other = self.new_analysis("Other")
+        self.make_item(self.target, "A.mca")
+        self.make_item(other, "B.mca")
+        with mock.patch.object(
+            writer, "hidden_resource_ids", wraps=writer.hidden_resource_ids
+        ) as spy:
+            self.write()
+        self.assertEqual(spy.call_count, 1)
+
+    def test_the_groups_are_read_once_per_chunk_for_several_analyses(self):
+        other = self.new_analysis("Other")
+        self.make_item(self.target, "A.mca")
+        self.make_item(other, "B.mca")
+        with mock.patch.object(
+            writer, "permission_group_required", wraps=writer.permission_group_required
+        ) as spy:
+            self.write()
+        self.assertEqual(spy.call_count, 1)
+
+
 class FileTypeTests(WriterCase):
     def test_a_raw_whose_extension_left_the_whitelist_is_refused(self):
         item = self.make_item(self.target)
