@@ -241,7 +241,9 @@ const viewModel = function (params) {
         };
     });
     this.hasCauses = ko.pureComputed(() => self.causeLines().shown.length > 0);
-    this.nothingLeft = ko.pureComputed(() => !toDecideCount(self.review()));
+    this.nothingLeft = ko.pureComputed(
+        () => self.bar().total > 0 && !toDecideCount(self.review()),
+    );
     this.pendingCauses = ko.pureComputed(
         () => self.causes().filter((c) => c.pending > 0).length,
     );
@@ -663,6 +665,14 @@ const viewModel = function (params) {
     const perform = (action, ids, actionParams = {}, scope = {}) =>
         serial.run(() => performNow(action, ids, actionParams, scope));
 
+    // « Cancel » goes with the line it sits on: the search takes the focus it leaves.
+    const keepFocus = () => {
+        if (document.activeElement !== document.body) return;
+        document
+            .getElementById(self.frameId)
+            ?.querySelector(".mf-searchbox input")
+            ?.focus();
+    };
     this.undoLast = () =>
         serial.run(async () => {
             if (self.closed() || !self.last()) return;
@@ -677,6 +687,7 @@ const viewModel = function (params) {
             } finally {
                 self.busy(false);
             }
+            keepFocus();
         });
 
     this.dismissToast = () => {

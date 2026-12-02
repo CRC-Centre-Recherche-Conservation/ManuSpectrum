@@ -919,21 +919,32 @@ class RunItemsView(RunBase):
 
 
 def _causes(run):
-    """Every cause a prepared item of *run* carries: ``{cause, label, actions, pending, settled}``, most pending first."""
+    """Every cause a prepared item of *run* carries: ``{cause, label, actions, pending, settled}``, most pending first.
+
+    ``validate`` is offered only when a pending item of the cause has an
+    Analysis to validate.
+    """
     counts = {}
-    for cause, decision in (
+    with_target = set()
+    for cause, decision, chosen, proposed in (
         run.items.filter(state="prepared")
         .exclude(cause="")
-        .values_list("cause", "decision")
+        .values_list("cause", "decision", "chosen_analysis_id", "proposed_analysis_id")
     ):
         entry = counts.setdefault(cause, [0, 0])
         entry[decision == "pending"] += 1
+        if decision == "pending" and (chosen or proposed):
+            with_target.add(cause)
     with translation.override(run.language):
         rows = [
             {
                 "cause": cause,
                 "label": gettext(CAUSES[cause]) if cause in CAUSES else cause,
-                "actions": list(decisions.CAUSE_ACTIONS.get(cause, ())),
+                "actions": [
+                    action
+                    for action in decisions.CAUSE_ACTIONS.get(cause, ())
+                    if action != "validate" or cause in with_target
+                ],
                 "pending": pending,
                 "settled": settled,
             }

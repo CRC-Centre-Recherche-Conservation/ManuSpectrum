@@ -35,6 +35,7 @@
                         <div class="progress-bar mf-bar-none" data-bind="style: { width: bar().widths.aside }"></div>
                     </div>
                     <span class="text-muted text-sm" data-bind="visible: afterLine, text: afterLine"></span>
+                    <span class="sr-only" role="status"><!-- ko if: nothingLeft() && !closed() -->{% trans "Nothing left to decide." %}<!-- /ko --></span>
                     <span class="mf-next" role="status" data-bind="visible: hint().text, css: { 'mf-next-ok': hint().ok, 'mf-next-warn': !hint().ok }, text: hint().text"></span>
                 </div>
                 <!-- /ko -->
@@ -227,23 +228,12 @@
                                 <span class="text-ellipsis min-w-0" data-bind="text: lastText"></span>
                                 <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="enable: !busy(), click: undoLast">{% trans "Cancel" %}</button>
                             </span>
-                            <span class="mf-done-line" data-bind="visible: nothingLeft"><i class="fa fa-check" aria-hidden="true"></i> {% trans "Nothing left to decide." %}</span>
+                            <span class="mf-done-line" aria-hidden="true" data-bind="visible: nothingLeft"><i class="fa fa-check" aria-hidden="true"></i> {% trans "Nothing left to decide." %}</span>
                             <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="visible: causeLines().settled.length, click: function() { showSettled(!showSettled()); }, attr: { 'aria-expanded': showSettled() ? 'true' : 'false' }">{% trans "Look again" %}</button>
                             <button type="button" class="mf-linkbtn btn btn-link btn-xs mf-dict-link" data-bind="click: openDictionary"><i class="fa fa-book" aria-hidden="true"></i> <span data-bind="text: dictionaryText"></span></button>
                         </div>
                         <!-- /ko -->
                     </div>
-
-                    <!-- ko if: !hasCauses() && !closed() && showSettled() -->
-                    <div class="mf-done-list d-flex flex-wrap gap-8">
-                        <!-- ko foreach: causeLines().settled -->
-                        <span class="d-inline-flex align-items-center gap-6 text-sm">
-                            <span data-bind="text: title"></span>
-                            <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.seeCause, text: see"></button>
-                        </span>
-                        <!-- /ko -->
-                    </div>
-                    <!-- /ko -->
 
                     <div class="mf-tools-row2 d-flex flex-wrap align-items-center gap-10" data-bind="visible: mode() === 'file'">
                         <!-- ko ifnot: bulk().count -->
@@ -274,6 +264,17 @@
                         <!-- /ko -->
                     </div>
                 </div>
+
+                <!-- ko if: !hasCauses() && !closed() && showSettled() -->
+                <div class="mf-done-list d-flex flex-wrap gap-8">
+                    <!-- ko foreach: causeLines().settled -->
+                    <span class="d-inline-flex align-items-center gap-6 text-sm">
+                        <span data-bind="text: title"></span>
+                        <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.seeCause, text: see"></button>
+                    </span>
+                    <!-- /ko -->
+                </div>
+                <!-- /ko -->
 
                 <div class="mf-table" data-bind="visible: mode() === 'file'">
                     <table class="table table-condensed mf-review-table">
@@ -380,6 +381,9 @@
                                         <button type="button" class="mf-pv-close btn btn-default btn-sm" data-bind="click: $component.closePreview"><i class="fa fa-times" aria-hidden="true"></i> {% trans "Close" %}</button>
                                     </div>
                                     <!-- ko component: { name: 'mf-file-preview', params: $component.previewParams($data) } --><!-- /ko -->
+                                    <div class="mf-pv-foot">
+                                        <button type="button" class="mf-pv-close btn btn-default btn-sm" data-bind="click: $component.closePreview"><i class="fa fa-times" aria-hidden="true"></i> {% trans "Close" %}</button>
+                                    </div>
                                 </td>
                             </tr>
                             <!-- /ko -->

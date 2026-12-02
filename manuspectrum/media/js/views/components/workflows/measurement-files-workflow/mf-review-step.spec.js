@@ -689,6 +689,41 @@ describe("review step smoke", () => {
         );
     });
 
+    it("says nothing is left only once the batch is read", async () => {
+        causesAnswer = [];
+        runAnswer = {
+            state: "review",
+            counts: {},
+            summary: { review: {} },
+            ready_to_write: false,
+            recent: [],
+        };
+        const { el } = await mount();
+        expect(el.querySelector(".mf-done-line").style.display).toBe("none");
+        expect(el.querySelector(".mf-rail .sr-only").textContent).toBe("");
+    });
+
+    it("the last action is cancelled from the tools line, and the focus stays on the page", async () => {
+        causesAnswer = [];
+        const { el } = await mount({
+            lastAction: {
+                id: 1,
+                action: "validate",
+                items: 1,
+                codes: 0,
+                journal: 1,
+                created_at: "",
+            },
+        });
+        const cancel = el.querySelector(".mf-done .mf-last-action button");
+        cancel.focus();
+        causesAnswer = null;
+        cancel.click();
+        await settle();
+        expect(calls.some((c) => c.endsWith("/decisions/undo"))).toBe(true);
+        expect(document.activeElement).not.toBe(document.body);
+    });
+
     it("says nothing is left only when no file waits", async () => {
         causesAnswer = [];
         const { el } = await mount();

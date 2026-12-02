@@ -1452,6 +1452,13 @@ select.mf-code-select {
             grid-column: 2;
         }
 
+        // A settled cause has no toggle before its title.
+        .mf-crow-title:first-child,
+        .mf-crow-title:first-child + .mf-crow-acts {
+            grid-column: 1 / -1;
+            margin-left: 6px;
+        }
+
         .mf-crow-detail {
             padding-left: 34px;
         }
@@ -1506,6 +1513,17 @@ select.mf-code-select {
         flex: none;
         overflow-x: auto;
         overflow-y: hidden;
+    }
+
+    .mf-pv-foot {
+        display: block;
+    }
+}
+
+// Too short for pinned tools: they would hide the table.
+@container mf-review (max-height: 319px) {
+    .mf-tools {
+        position: static;
     }
 }
 
@@ -1676,7 +1694,8 @@ select.mf-code-select {
     background: $mf-faint-2;
 }
 
-// Under the head of the table, so that « Close » stays in view.
+// Under the head of the table, so that « Close » stays in view while the table
+// scrolls; `.mf-pv-foot` stands in for it where the whole step scrolls.
 .mf-pv-head {
     position: sticky;
     top: 34px;
@@ -1689,6 +1708,12 @@ select.mf-code-select {
 
 .mf-pv-close {
     margin-left: auto;
+}
+
+.mf-pv-foot {
+    display: none;
+    margin-top: 10px;
+    text-align: right;
 }
 
 .mf-pv-loading {
