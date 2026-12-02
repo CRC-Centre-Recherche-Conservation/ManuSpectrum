@@ -302,6 +302,60 @@ class NodegroupPermissionTests(UndoCase):
         self.assertEqual(spy.call_count, 1)
         self.assertEqual(self.run.state, "undone")
 
+    def test_the_report_names_no_analysis_hidden_since_the_snapshot(self):
+        item = self.make_item(self.target)
+        self.written()
+        self.assertTrue(undo._labels(self.run)[str(self.target.pk)])
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, self.target)
+        self.undo()
+        self.assertEqual(self.fresh(item).state, "kept")
+        kept = undo.report(self.run)["not_editable"]
+        self.assertEqual([k["label"] for k in kept], [""])
+        self.assertNotIn(str(self.target.pk), undo._labels(self.run))
+
+    def test_a_group_left_between_two_chunks_keeps_the_second_one(self):
+        other = self.new_analysis("Other")
+        first = self.make_item(self.target, "A.mca")
+        second = self.make_item(other, "B.mca")
+        self.written()
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertTrue(undo.undo_run(self.run, chunk=1))
+        self.editor.groups.remove(Group.objects.get(name="Resource Editor"))
+        caches["user_permission"].clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            undo.undo_run(self.run, chunk=1)
+        states = {self.fresh(first).state, self.fresh(second).state}
+        self.assertEqual(states, {"removed", "kept"})
+        kept = second if self.fresh(second).state == "kept" else first
+        self.assertEqual(self.fresh(kept).written["undone"]["outcome"], "not_editable")
+        self.assertEqual(len(undo.report(self.run)["not_editable"]), 1)
+
+    def test_a_disabled_account_keeps_the_items(self):
+        item = self.kept()
+        User.objects.filter(pk=self.editor.pk).update(is_active=False)
+        self.undo()
+        self.assert_kept(item)
+
+    def test_a_superuser_outside_the_group_undoes_as_in_the_views(self):
+        item = self.make_item(self.target)
+        self.written()
+        boss = User.objects.create_superuser("boss", "boss@manuspectrum.test", "pw")
+        MeasurementRun.objects.filter(pk=self.run.pk).update(user=boss)
+        self.run.refresh_from_db()
+        self.undo()
+        self.assertEqual(self.fresh(item).state, "removed")
+
+    def test_the_groups_are_read_once_per_chunk(self):
+        self.make_item(self.target, "A.mca")
+        self.make_item(self.new_analysis("Other"), "B.mca")
+        self.written()
+        with mock.patch.object(
+            writer, "permission_group_required", wraps=writer.permission_group_required
+        ) as spy:
+            self.undo()
+        self.assertEqual(spy.call_count, 1)
+
 
 class RollbackTests(UndoCase):
     def test_a_failure_after_the_tile_delete_keeps_tiles_rows_and_bytes(self):

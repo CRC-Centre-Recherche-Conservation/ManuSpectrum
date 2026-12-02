@@ -4,9 +4,13 @@ import uuid
 from unittest import mock
 
 from django.contrib.auth.models import Group, User
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import translation
 from django.utils.translation import gettext
+
+from arches.app.utils.permission_backend import assign_perm, remove_perm
 
 from manuspectrum.constants.measurement_files import (
     CAUSES,
@@ -815,6 +819,109 @@ class UndoTests(ReviewCase):
         self.act("apply_display", [item], {"none": True})
         self.undo()
         self.assertEqual(self.fields(item), original)
+
+
+class HiddenAnalysisTests(FileMakers, ReviewCase):
+    def hide(self, resource):
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, resource)
+
+    def show(self, resource):
+        with self.captureOnCommitCallbacks(execute=True):
+            remove_perm("no_access_to_resourceinstance", self.editor, resource)
+
+    def listed(self):
+        body = self.client.get(self.url("analyses")).json()
+        return {row["id"] for row in body["analyses"]}
+
+    def label_of(self, item):
+        rows = self.client.get(self.url("items")).json()["items"]
+        return next(r["analysis"] for r in rows if r["id"] == str(item.id))
+
+    def test_an_analysis_restricted_after_the_snapshot_leaves_the_batch(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        wanted = self.target("xrf7")
+        self.assertIn(wanted, self.listed())
+        self.assertEqual(self.label_of(item), {"id": wanted, "label": "X 7"})
+        before = self.client.get(self.url("analyses")).json()["totals"]["analyses"]
+        self.hide(self.targets["xrf7"])
+        self.assertNotIn(wanted, self.listed())
+        self.assertIn(self.target("xrf8"), self.listed())
+        self.assertEqual(self.label_of(item), {"id": wanted, "label": None})
+        after = self.client.get(self.url("analyses")).json()["totals"]["analyses"]
+        self.assertEqual(after, before - 1)
+
+    def test_a_lifted_restriction_shows_the_analysis_again(self):
+        self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        self.hide(self.targets["xrf7"])
+        self.assertNotIn(self.target("xrf7"), self.listed())
+        self.show(self.targets["xrf7"])
+        self.assertIn(self.target("xrf7"), self.listed())
+
+    def test_a_hidden_document_leaves_no_card(self):
+        self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        self.hide(self.document)
+        self.assertEqual(self.listed(), set())
+        self.assertEqual(prepare.load_snapshot(self.run), ([], ""))
+
+    def test_a_superuser_owner_still_sees_every_analysis(self):
+        self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        self.hide(self.targets["xrf7"])
+        User.objects.filter(pk=self.editor.pk).update(is_superuser=True)
+        self.assertIn(self.target("xrf7"), self.listed())
+
+    def test_assigning_a_hidden_analysis_is_refused_like_an_unknown_one(self):
+        item = self.upload("Zz_f1r.mca", ELIO)
+        self.reviewed()
+        self.hide(self.targets["xrf8"])
+        hidden = self.act("assign", [item], {"analysis_id": self.target("xrf8")})
+        unknown = self.act("assign", [item], {"analysis_id": str(uuid.uuid4())})
+        self.assertEqual(hidden.status_code, unknown.status_code)
+        self.assertEqual(hidden.json(), unknown.json())
+        self.assertIsNone(self.item(item).chosen_analysis_id)
+
+    def test_a_new_proposal_never_picks_a_hidden_analysis(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        self.hide(self.targets["xrf7"])
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        self.act("restore_proposal", [item])
+        self.assertNotEqual(
+            str(self.item(item).proposed_analysis_id), self.target("xrf7")
+        )
+
+    def test_the_preview_of_a_stored_file_of_a_hidden_analysis_is_a_404(self):
+        item = self.stored()
+        self.reviewed()
+        url = reverse("api-measurement-preview", args=[self.run.id, item.id])
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.hide(self.targets["xrf11"])
+        response = self.client.get(url)
+        self.assertEqual((response.status_code, response.content), (404, b""))
+        self.show(self.targets["xrf11"])
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def queries(self, name):
+        self.client.get(self.url(name))
+        with CaptureQueriesContext(connection) as captured:
+            self.assertEqual(self.client.get(self.url(name)).status_code, 200)
+        return len(captured)
+
+    def test_the_queries_do_not_grow_with_the_number_of_analyses(self):
+        self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        self.hide(self.targets["xrf8"])
+        small = {name: self.queries(name) for name in ("items", "analyses")}
+        for number in range(4):
+            analysis = self.new_resource("analysis", f"Extra {number}")
+            self.tile(analysis, "component_observed", self.refs(self.comp1))
+        staging.run_dir(self.run.id).joinpath(prepare.CATALOGUE_FILE).unlink()
+        large = {name: self.queries(name) for name in ("items", "analyses")}
+        self.assertEqual(large, small)
 
 
 class WrittenItemTests(ReviewCase):

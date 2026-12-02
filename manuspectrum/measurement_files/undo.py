@@ -50,6 +50,7 @@ from manuspectrum.measurement_files.writer import (
     _scope,
     digest,
     nodegroups_allow,
+    user_may_work,
 )
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
@@ -177,7 +178,8 @@ def undo_analysis(run, analysis_id, items, touched=None):
     """Undo the written *items* of one Analysis in one transaction; returns their ``UndoResult``.
 
     An item already undone, or no longer ``written``, is skipped. An Analysis
-    the run's user can no longer edit, or whose file-list nodegroup or
+    the run's user can no longer edit, a user who left « Resource Editor » or
+    whose account is disabled (``user_may_work``), or whose file-list nodegroup or
     ``Data resource`` parent the user may no longer delete from, keeps its items
     (``not_editable``). The Analysis is indexed once on commit when something
     was removed, or added to the *touched* set for the caller's ``index_touched``.
@@ -196,6 +198,7 @@ def undo_analysis(run, analysis_id, items, touched=None):
         )
         editable = (
             row is not None
+            and user_may_work(run)
             and user_can_edit_resource(run.user, resource=row)
             and nodegroups_allow(run, "models.delete_nodegroup", _scope(analysis_id))
         )

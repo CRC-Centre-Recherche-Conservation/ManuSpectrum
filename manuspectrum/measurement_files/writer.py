@@ -14,7 +14,9 @@ the writer itself, and the author is named on their ``tile create`` rows
 afterwards (``utils.edit_log.attribute``).
 
 An item is refused (``failed``, ``not_editable``) when the user may not write
-the file-list nodegroup or its ``Data resource`` parent (``nodegroups_allow``),
+the file-list nodegroup or its ``Data resource`` parent (``nodegroups_allow``), or
+is no longer an active member of « Resource Editor » (``user_may_work``, read again
+at each chunk),
 ``type_not_allowed`` when the extension of a file it would add is outside
 ``settings.FILE_TYPES``, and ``bytes_missing`` when a staged file is gone.
 
@@ -60,6 +62,7 @@ from arches.app.models.tile import Tile
 from arches.app.utils.index_database import index_resources_using_singleprocessing
 from arches.app.utils.permission_backend import (
     get_nodegroups_by_perm,
+    group_required as permission_group_required,
     user_can_edit_resource,
 )
 
@@ -223,6 +226,22 @@ def nodegroups_allow(run, permission, scope) -> bool:
         }
     groups = [scope.file_group, scope.parent_group]
     return all(group in memo[permission] for group in groups if group)
+
+
+def user_may_work(run) -> bool:
+    """Whether the run's user may still write or undo: an active account of the « Resource Editor » group.
+
+    The rule the views apply (``group_required("Resource Editor")``,
+    superusers included), read once per chunk and kept on the run object with
+    the nodegroup permissions.
+    """
+    memo = run.__dict__.setdefault("_ms_permitted", {})
+    if "user" not in memo:
+        memo["user"] = bool(
+            run.user.is_active
+            and permission_group_required(run.user, "Resource Editor")
+        )
+    return memo["user"]
 
 
 def _entries(scope):
@@ -622,7 +641,9 @@ def write_analysis(run, analysis_id, items, touched=None):
         )
         if row is None:
             error = "analysis_missing"
-        elif not user_can_edit_resource(run.user, resource=row):
+        elif not user_may_work(run) or not user_can_edit_resource(
+            run.user, resource=row
+        ):
             error = "not_editable"
         elif not catalogue.observes_document(
             analysis_id, run.document_id, run.project_id, _components(run)

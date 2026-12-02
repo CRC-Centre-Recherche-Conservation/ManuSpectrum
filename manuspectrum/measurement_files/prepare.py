@@ -50,6 +50,7 @@ from manuspectrum.measurement_files import intake
 from manuspectrum.measurement_files.intake import CLAIM_STALE
 from manuspectrum.models import MeasurementItem, MeasurementNameCode, MeasurementRun
 from manuspectrum.observability import metrics
+from manuspectrum.utils.public_visibility import hidden_resource_ids
 from manuspectrum.views.explorer.service import Values, shelfmark as explorer_shelfmark
 
 logger = logging.getLogger(__name__)
@@ -153,7 +154,22 @@ def load_snapshot(run):
     waits for a choice, and the writer refuses it anyway); that empty answer is
     never stored. An ``undone`` run has no staging: it reads what is left and
     never recreates the directory or the snapshot.
+
+    The cards of Analyses hidden from the user since the snapshot was taken
+    (``hidden_resource_ids``) are left out, and nothing at all when the
+    Document itself is hidden; the stored file is not rewritten, since the
+    restriction may be lifted.
     """
+    cards, shelfmark = _stored_snapshot(run)
+    hidden = hidden_resource_ids(run.user)
+    if not hidden:
+        return cards, shelfmark
+    if str(run.document_id) in hidden:
+        return [], ""
+    return [c for c in cards if str(c.id) not in hidden], shelfmark
+
+
+def _stored_snapshot(run):
     undone = run.state == "undone"
     path = _snapshot_path(run, create=not undone)
     try:
@@ -375,7 +391,9 @@ def propose_item(item, cards, codes, shelfmark, content_family, hashes, keyed=No
             item.decision = "aside"
 
 
-def prepare_item(item, cards, codes, shelfmark="", hashes=None, keyed=None):
+def prepare_item(
+    item, cards, codes, shelfmark="", hashes=None, keyed=None, hidden=frozenset()
+):
     """Convert, read and match one item, then save it as ``prepared``.
 
     Stores ``<item id>-converted.csv`` and ``<item id>-description.json`` in
@@ -383,9 +401,16 @@ def prepare_item(item, cards, codes, shelfmark="", hashes=None, keyed=None):
     against the CSV contract (decision 21 pairing comes later, in
     ``finish_run``). A stored item keeps its Analysis (``source_analysis_id``);
     an uploaded one is matched by ``matching.propose``. Bytes that cannot be
-    read leave the item ``failed`` with error ``missing``.
+    read leave the item ``failed`` with error ``missing``. A stored item whose
+    Analysis is in *hidden* (``hidden_resource_ids``) is never read: it is
+    ``failed`` with ``missing`` too.
     """
     hashes = {} if hashes is None else hashes
+    if item.origin == "stored" and str(item.source_analysis_id) in hidden:
+        item.state, item.error = "failed", "missing"
+        item.touched_at = timezone.now()
+        item.save()
+        return
     try:
         data = _load_bytes(item)
     except (OSError, ValueError):
@@ -461,9 +486,10 @@ def _prepare_chunk(run, chunk):
     keyed = matching.keyed_cards(cards, codes, shelfmark)
     items = claim(run, ("queued",), chunk or PREPARE_CHUNK)
     hashes = {}
+    hidden = hidden_resource_ids(run.user)
     for index, item in enumerate(items):
         try:
-            prepare_item(item, cards, codes, shelfmark, hashes, keyed)
+            prepare_item(item, cards, codes, shelfmark, hashes, keyed, hidden)
         except SoftTimeLimitExceeded:
             _release(items[index : index + 1], refund=False)
             _release(items[index + 1 :])

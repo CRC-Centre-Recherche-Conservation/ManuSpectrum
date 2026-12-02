@@ -10,7 +10,10 @@ from django.core.exceptions import PermissionDenied
 from django.test import override_settings
 from django.utils import timezone
 
+from arches.app.utils.permission_backend import assign_perm
+
 from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS, XY_PRESETS
+from manuspectrum.measurement_files import writer
 from manuspectrum.measurement_files import (
     catalogue,
     intake,
@@ -238,6 +241,29 @@ class ConversionTests(PrepareCase):
         self.assertEqual(item.outcome, "csv")
         self.assertEqual(item.proposed_analysis_id, analysis.pk)
         self.assertEqual((item.decision, item.cause), ("ready", ""))
+
+    def test_a_stored_raw_of_a_hidden_analysis_is_not_read_and_is_missing(self):
+        analysis = self.targets["xrf11"]
+        file_id = self.stored_file(analysis, "stored.mca", ELIO)
+        item = MeasurementItem.objects.create(
+            run=self.run,
+            origin="stored",
+            source_name="stored.mca",
+            sha256="d" * 64,
+            size=len(ELIO),
+            source_file_id=file_id,
+            source_analysis_id=analysis.pk,
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, analysis)
+        with mock.patch.object(prepare, "_load_bytes") as read:
+            self.prepare_all()
+        read.assert_not_called()
+        item = self.item(item)
+        self.assertEqual((item.state, item.error), ("failed", "missing"))
+        self.assertNotIn(item.error, writer.WRITE_ERRORS)
+        self.assertEqual(item.source_name, "stored.mca")
+        self.assertEqual(self.run.state, "review")
 
     def test_a_stored_raw_of_another_family_is_format_vs_technique(self):
         analysis = self.targets["f2"]

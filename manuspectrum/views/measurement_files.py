@@ -44,6 +44,7 @@ from manuspectrum.models import (
     MeasurementRun,
     RendererConfig,
 )
+from manuspectrum.utils.public_visibility import hidden_resource_ids
 
 RECENT_ITEMS = 20
 ITEMS_PER_PAGE = 200
@@ -1213,7 +1214,8 @@ class RunPreviewView(RunBase):
 
     The CSV rides inside a JSON body so one request carries everything the
     preview shows. It is the converted CSV, or the lab's own for a lone CSV.
-    ``private, no-store``.
+    ``private, no-store``. A bodyless 404 for an item stored in an Analysis the
+    user can no longer read: its CSV and description are that file's content.
     """
 
     def get(self, request, run_id, item_id):
@@ -1221,7 +1223,10 @@ class RunPreviewView(RunBase):
         if run is None:
             return HttpResponseNotFound()
         item = run.items.filter(pk=item_id).first()
-        if item is None:
+        if item is None or (
+            item.origin == "stored"
+            and str(item.source_analysis_id) in hidden_resource_ids(request.user)
+        ):
             return HttpResponseNotFound()
         csv_text = description = None
         for name in (f"{item.id}-{prepare.CONVERTED_SUFFIX}",) + (
