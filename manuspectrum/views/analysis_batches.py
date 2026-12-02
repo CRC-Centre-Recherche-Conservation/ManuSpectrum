@@ -20,7 +20,7 @@ from django.utils import translation
 from django.utils.translation import gettext
 
 from manuspectrum.analysis_batches import intake as batch_intake
-from manuspectrum.analysis_batches import rows, settings_store, targets
+from manuspectrum.analysis_batches import plan, rows, settings_store, targets
 from manuspectrum.analysis_batches.sources.table import IGNORED
 from manuspectrum.constants.analysis_batches import (
     DEFAULT_PRIORITY,
@@ -29,6 +29,8 @@ from manuspectrum.constants.analysis_batches import (
     FIELDS,
     MAX_EXCLUDED_WORDS,
     MAX_PAIRS,
+    PLAN_BLOCKERS,
+    PLAN_WARNINGS,
     REFUSAL_LABELS,
     RUN_KIND,
     SETTING_KINDS,
@@ -555,6 +557,65 @@ class BatchToDecideView(BatchBase):
         if run is None:
             return HttpResponseNotFound()
         return _json({"items": _to_decide(run)})
+
+
+def _unique(found):
+    return list(dict.fromkeys(found))
+
+
+def _planned_row(found):
+    return {
+        "row": found.row_id,
+        "analysis_id": found.analysis_id,
+        "action": found.action,
+        "blockers": found.blockers,
+        "differences": found.differences,
+        "warnings": found.warnings,
+        "creates": _unique(op.model for op in found.ops if op.kind == "resource"),
+        "tiles": _unique(op.role for op in found.ops if op.kind != "resource"),
+    }
+
+
+class BatchPlanView(BatchBase):
+    """``GET``: the dry run, what the campaign would create, complete, leave alone or refuse.
+
+    ``{counts, warnings, rows: [{row, analysis_id, action, blockers,
+    differences, warnings, creates, tiles}], labels: {blockers, warnings}}``;
+    the labels are the sentences of the codes the answer holds, in the run's
+    language. Only while the run is in review (409 ``busy`` otherwise).
+    Nothing is written and no image description is requested: a position whose
+    image has no kept read is counted in ``zones_unchecked``.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        if run.state != "review":
+            return self.busy(run)
+        try:
+            result = plan.plan_run(run)
+        except PermissionDenied:
+            return _error("document_unavailable", 404, run.language)
+        rows = [_planned_row(found) for found in result.rows]
+        blockers = _unique(code for r in rows for code in r["blockers"])
+        warnings = _unique(
+            [code for r in rows for code in r["warnings"]]
+            + [w["code"] for w in result.warnings]
+        )
+        with translation.override(run.language):
+            labels = {
+                "blockers": {c: gettext(PLAN_BLOCKERS[c]) for c in blockers},
+                "warnings": {c: gettext(PLAN_WARNINGS[c]) for c in warnings},
+            }
+        return _json(
+            {
+                "counts": result.counts,
+                "warnings": result.warnings,
+                "rows": rows,
+                "labels": labels,
+            }
+        )
 
 
 def _priority_after(field, source):

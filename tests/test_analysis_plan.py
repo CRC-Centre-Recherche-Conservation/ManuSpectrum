@@ -1,0 +1,1158 @@
+"""The dry run: what a campaign would create, complete, leave alone or refuse.
+
+Usage:
+    python manage.py test tests.test_analysis_plan --settings=ms82_test_settings --noinput
+"""
+
+import json
+import uuid
+from pathlib import Path
+from unittest import mock
+
+from django.contrib.auth.models import User
+from django.core.cache import caches
+from django.db import connection
+from django.test import SimpleTestCase
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
+
+from arches.app.models.models import (
+    Node,
+    NodeGroup,
+    ResourceInstance,
+    TileModel,
+)
+from arches.app.utils.permission_backend import assign_perm
+
+from manuspectrum.analysis_batches import plan
+from manuspectrum.constants.analysis_batches import (
+    IDENTIFIER_INTERNAL_ITEM,
+    NAME_TYPE_PREFERRED_ITEM,
+)
+from manuspectrum.iiif import units
+from manuspectrum.iiif.units import Frame
+from manuspectrum.models import AnalysisRow, MeasurementItem
+from manuspectrum.utils.role_links import role_node
+from manuspectrum.utils.roles import ROLES
+from tests.test_analysis_targets import XRF_ITEMS, TargetsCase
+
+SERVICE = "https://h.example/iiif/3/f12v.tif"
+MANIFEST = "https://h.example/manifest/book"
+CANVAS = {
+    "id": "https://h.example/canvas/12v",
+    "label": "f12v",
+    "image": {"service": SERVICE, "url": None, "width": 4429, "height": 6074},
+}
+FRAME = Frame(32, 4429, 6074, "read")
+NEW_ROLES = (
+    "an_name_type",
+    "an_identifier_type",
+    "an_place",
+    "sample_name",
+    "sample_name_type",
+    "sample_from",
+    "sample_project",
+    "sample_start",
+    "comp_name_type",
+)
+# (slug, alias, datatype, node whose nodegroup it shares, or None for its own)
+EXTRA_NODES = [
+    ("analysis", "type_of_name", "reference", ("analysis", "label_of_name")),
+    (
+        "analysis",
+        "type_of_identifier",
+        "reference",
+        ("analysis", "value_of_identifier"),
+    ),
+    ("analysis", "analysis_took_place_at_place", "resource-instance-list", None),
+    ("sample", "type_of_name", "reference", ("sample", "label_of_name")),
+    (
+        "sample",
+        "sampling_taking_from_object",
+        "resource-instance-list",
+        ("sample", "location_in_object_of_sampling_taking"),
+    ),
+    (
+        "sample",
+        "sample_taking_motivated_by_project",
+        "resource-instance",
+        ("sample", "location_in_object_of_sampling_taking"),
+    ),
+    ("sample", "date_start_of_of_sample_taking", "date", None),
+    ("component", "type_of_name", "reference", ("component", "label_of_name")),
+]
+
+
+def position(x=100, y=200, image=SERVICE, width=729, height=1000):
+    return {
+        "image": image,
+        "width": width,
+        "height": height,
+        "shape": "point",
+        "x": x,
+        "y": y,
+    }
+
+
+def of_model(row_plan, model, role):
+    return [op for op in row_plan.ops_for(role) if op.model == model]
+
+
+def tile_roles(row_plan):
+    return [op.role for op in row_plan.ops if op.kind == "tile"]
+
+
+def add_plan_nodes(cls):
+    """The nodes of the roles the planner writes that the Explorer fixtures lack, in the nodegroup the real model gives them."""
+    for slug, alias, datatype, shares in EXTRA_NODES:
+        group = (
+            NodeGroup.objects.get(pk=cls.nodes[shares].nodegroup_id)
+            if shares
+            else NodeGroup.objects.create(nodegroupid=uuid.uuid4(), cardinality="n")
+        )
+        cls.nodes[(slug, alias)] = Node.objects.create(
+            nodeid=uuid.uuid4(),
+            graph=cls.graphs[slug],
+            nodegroup=group,
+            name=alias,
+            alias=alias,
+            datatype=datatype,
+            istopnode=False,
+        )
+
+
+class PlanCase(TargetsCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        add_plan_nodes(cls)
+        cls.operator_person = cls.new_resource("person", "Ana Lyst")
+        cls.lyon = cls.places["lyon"]
+        cls.part = cls.new_resource("component", "Lettrine - f12v")
+        cls.tile(cls.part, "item_visual_is_part_of_document", cls.refs(cls.document))
+        cls.stored = cls.new_resource("analysis", "X05 - f12v")
+        cls.tile(cls.stored, "component_observed", cls.refs(cls.document))
+        cls.tile(cls.stored, "analysis_start_date", "2025-11-03", slug="analysis")
+        cls.spot_holder = cls.new_resource("analysis", "X06 - f12v")
+        cls.tile(cls.spot_holder, "component_observed", cls.refs(cls.document))
+        cls.tile(
+            cls.spot_holder,
+            "value_of_identifier",
+            cls.string_value("f12v-P03"),
+            slug="analysis",
+        )
+
+    def setUp(self):
+        super().setUp()
+        canvases = mock.patch.object(
+            plan.geometry, "document_canvases", return_value=(MANIFEST, [CANVAS])
+        )
+        canvases.start()
+        self.addCleanup(canvases.stop)
+        self.counter = 0
+
+    def run_of(self, **options):
+        options.setdefault("techniques", {"xrf": XRF_ITEMS[0]})
+        return self.run_with(**options)
+
+    def row(self, run, key=None, analysis_id=None, **cells):
+        self.counter += 1
+        cells.setdefault("date", "2026-02-12")
+        values = {
+            field: {
+                "value": value,
+                "degree": "typed",
+                "source": "typed",
+                "conflict": False,
+                "claims": [],
+            }
+            for field, value in cells.items()
+            if value is not None
+        }
+        return AnalysisRow.objects.create(
+            run=run,
+            position=self.counter,
+            key=key or f"row-{self.counter}",
+            origin="existing" if analysis_id else "sources",
+            analysis_id=analysis_id,
+            cells=values,
+            state="ready",
+        )
+
+    def new_row(self, run, **cells):
+        cells.setdefault("code", "X03")
+        cells.setdefault("technique", "xrf")
+        cells.setdefault("folio", "12v")
+        return self.row(run, **cells)
+
+    def plan_of(self, row, ctx=None):
+        return plan.plan_row(ctx or plan.context(row.run), row)
+
+    def plans(self, run):
+        return {p.row_id: p for p in plan.plan_run(run).rows}
+
+    def create_component(self, key="12v|lettrine"):
+        return {
+            key: {
+                "action": "create",
+                "name": {"en": "Initial", "fr": "Lettrine"},
+                "type": self.type_item,
+                "colour": self.colour_item,
+            }
+        }
+
+
+class NewRowTests(PlanCase):
+    def test_a_new_row_plans_its_four_required_tiles_first(self):
+        run = self.run_of()
+        found = self.plan_of(self.new_row(run))
+        self.assertEqual(found.action, "create")
+        self.assertEqual(
+            tile_roles(found)[:4], ["name", "technique", "observed", "date"]
+        )
+        self.assertEqual(found.ops[0].kind, "resource")
+        self.assertEqual(found.ops[0].model, "analysis")
+
+    def test_the_name_the_technique_and_the_target_are_planned_in_plain_values(self):
+        run = self.run_of()
+        found = self.plan_of(self.new_row(run))
+        self.assertEqual(
+            found.ops_for("name")[0].values,
+            {
+                "an_name": {"en": "X03 - f12v", "fr": "X03 - f12v"},
+                "an_name_type": NAME_TYPE_PREFERRED_ITEM,
+            },
+        )
+        self.assertEqual(
+            found.ops_for("technique")[0].values, {"technique": XRF_ITEMS[0]}
+        )
+        self.assertEqual(
+            found.ops_for("observed")[0].values,
+            {"target": str(self.document.pk), "zone": None},
+        )
+        self.assertIn("targets_document", found.warnings)
+
+    def test_the_statement_names_the_chosen_technique_item(self):
+        found = self.plan_of(self.new_row(self.run_of()))
+        self.assertEqual(
+            found.ops_for("statement")[0].values["statement_content"],
+            {
+                "en": "Handheld XRF: measurement spot X03, f. 12v.",
+                "fr": "Fluorescence X de poche : point de mesure X03, f. 12v.",
+            },
+        )
+
+    def test_the_code_is_an_internal_identifier_and_the_note_a_second_statement(self):
+        found = self.plan_of(self.new_row(self.run_of(), note="upper margin"))
+        self.assertEqual(
+            found.ops_for("identifier")[0].values,
+            {
+                "an_identifier": {"en": "X03", "fr": "X03"},
+                "an_identifier_type": IDENTIFIER_INTERNAL_ITEM,
+            },
+        )
+        self.assertEqual(
+            found.ops_for("note")[0].values,
+            {"statement_content": {"en": "upper margin", "fr": "upper margin"}},
+        )
+
+    def test_a_month_is_its_first_and_last_day(self):
+        run = self.run_of()
+        month = self.plan_of(
+            self.new_row(run, date={"start": "2026-02-01", "end": "2026-02-28"})
+        )
+        self.assertEqual(
+            month.ops_for("date")[0].values,
+            {"start": "2026-02-01", "end": "2026-02-28"},
+        )
+        day = self.plan_of(self.new_row(run))
+        self.assertEqual(day.ops_for("date")[0].values, {"start": "2026-02-12"})
+
+    def test_the_campaign_constants_become_optional_tiles(self):
+        run = self.run_of(
+            operators=[str(self.operator_person.pk)],
+            place=str(self.lyon.pk),
+            instruments={"xrf": str(self.instrument.pk)},
+        )
+        run.project_id = self.p1.pk
+        run.save()
+        found = self.plan_of(self.new_row(run))
+        self.assertEqual(
+            found.ops_for("operators")[0].values,
+            {"operators": [str(self.operator_person.pk)]},
+        )
+        self.assertEqual(
+            found.ops_for("place")[0].values, {"an_place": [str(self.lyon.pk)]}
+        )
+        self.assertEqual(
+            found.ops_for("instrument")[0].values,
+            {"instrument": str(self.instrument.pk)},
+        )
+        self.assertEqual(
+            found.ops_for("project")[0].values,
+            {"analysis_by_project": str(self.p1.pk)},
+        )
+
+    def test_the_tiles_of_a_row_without_a_value_are_not_planned(self):
+        found = self.plan_of(self.new_row(self.run_of()))
+        self.assertEqual(
+            sorted(tile_roles(found)),
+            sorted(
+                ["name", "technique", "observed", "date", "identifier", "statement"]
+            ),
+        )
+
+
+class ComponentTests(PlanCase):
+    def test_twelve_rows_of_one_group_create_one_component(self):
+        run = self.run_of(components=self.create_component())
+        rows = [self.new_row(run, word="lettrine") for _ in range(12)]
+        ctx = plan.context(run)
+        plans = [plan.plan_row(ctx, r) for r in rows]
+        made = [
+            op
+            for p in plans
+            for op in p.ops
+            if op.kind == "resource" and op.model == "component"
+        ]
+        self.assertEqual(len(made), 1)
+        self.assertEqual(
+            {p.ops_for("observed")[0].values["target"] for p in plans},
+            {"new:component:12v|lettrine"},
+        )
+
+    def test_a_created_component_has_its_name_type_document_and_colour(self):
+        run = self.run_of(components=self.create_component())
+        found = self.plan_of(self.new_row(run, word="lettrine"))
+        by_role = {op.role: op for op in found.ops if op.model == "component"}
+        self.assertEqual(
+            by_role["name"].values,
+            {
+                "comp_name": {"en": "Initial - f12v", "fr": "Lettrine - f12v"},
+                "comp_name_type": NAME_TYPE_PREFERRED_ITEM,
+            },
+        )
+        self.assertEqual(by_role["type"].values, {"comp_type": self.type_item})
+        self.assertEqual(
+            by_role["part_of"].values,
+            {"item_visual_is_part_of_document": str(self.document.pk)},
+        )
+        self.assertEqual(by_role["colour"].values, {"comp_colour": self.colour_item})
+        self.assertEqual(
+            {op.resource for op in by_role.values()}, {"new:component:12v|lettrine"}
+        )
+
+    def test_a_component_without_colour_has_no_colour_tile(self):
+        choice = self.create_component()
+        choice["12v|lettrine"]["colour"] = None
+        found = self.plan_of(
+            self.new_row(self.run_of(components=choice), word="lettrine")
+        )
+        self.assertNotIn("colour", [op.role for op in found.ops])
+
+    def test_the_component_comes_before_the_analysis(self):
+        run = self.run_of(components=self.create_component())
+        found = self.plan_of(self.new_row(run, word="lettrine"))
+        self.assertEqual(
+            [(op.kind, op.model) for op in found.ops if op.kind == "resource"],
+            [("resource", "component"), ("resource", "analysis")],
+        )
+
+    def test_the_name_of_an_analysis_carries_the_zone_of_a_created_component(self):
+        run = self.run_of(components=self.create_component())
+        found = self.plan_of(self.new_row(run, word="lettrine"))
+        self.assertEqual(
+            of_model(found, "analysis", "name")[0].values["an_name"],
+            {"en": "X03 - initial - f12v", "fr": "X03 - lettrine - f12v"},
+        )
+
+    def test_a_chosen_component_is_the_target_and_gives_its_zone(self):
+        run = self.run_of(
+            components={
+                "12v|lettrine": {"action": "existing", "component": str(self.part.pk)}
+            }
+        )
+        found = self.plan_of(self.new_row(run, word="lettrine"))
+        self.assertEqual(
+            found.ops_for("observed")[0].values["target"], str(self.part.pk)
+        )
+        self.assertFalse(
+            [
+                op
+                for op in found.ops
+                if op.kind == "resource" and op.model == "component"
+            ]
+        )
+        self.assertEqual(
+            of_model(found, "analysis", "name")[0].values["an_name"]["en"],
+            "X03 - lettrine - f12v",
+        )
+        self.assertNotIn("targets_document", found.warnings)
+
+    def test_the_document_can_be_chosen_for_a_word(self):
+        run = self.run_of(components={"12v|lettrine": {"action": "document"}})
+        found = self.plan_of(self.new_row(run, word="lettrine"))
+        self.assertEqual(
+            found.ops_for("observed")[0].values["target"], str(self.document.pk)
+        )
+
+    def test_a_group_without_a_choice_blocks_its_rows(self):
+        found = self.plan_of(self.new_row(self.run_of(), word="lettrine"))
+        self.assertEqual(
+            (found.action, found.blockers), ("blocked", ["component_undecided"])
+        )
+        self.assertEqual(found.ops, [])
+
+    def test_a_blocked_row_does_not_create_the_component_for_its_group(self):
+        run = self.run_of(components=self.create_component())
+        blocked = self.new_row(run, word="lettrine", technique=None)
+        later = self.new_row(run, word="lettrine")
+        ctx = plan.context(run)
+        self.assertEqual(plan.plan_row(ctx, blocked).action, "blocked")
+        made = [
+            op
+            for op in plan.plan_row(ctx, later).ops
+            if op.kind == "resource" and op.model == "component"
+        ]
+        self.assertEqual(len(made), 1)
+
+    def test_a_component_already_written_is_named_by_its_id(self):
+        run = self.run_of(components=self.create_component())
+        row = self.new_row(run, word="lettrine")
+        ctx = plan.context(run)
+        ctx.resolved["new:component:12v|lettrine"] = str(self.part.pk)
+        found = plan.plan_row(ctx, row)
+        self.assertEqual(
+            found.ops_for("observed")[0].values["target"], str(self.part.pk)
+        )
+        self.assertFalse([op for op in found.ops if op.model == "component"])
+
+
+class SampleAndSpotTests(PlanCase):
+    def test_two_sampled_rows_at_one_spot_share_one_sample(self):
+        run = self.run_of()
+        rows = [
+            self.new_row(run, code=code, point="blue 1", sample=True)
+            for code in ("X03", "X04")
+        ]
+        ctx = plan.context(run)
+        plans = [plan.plan_row(ctx, r) for r in rows]
+        samples = [
+            op
+            for p in plans
+            for op in p.ops
+            if op.kind == "resource" and op.model == "sample"
+        ]
+        self.assertEqual(len(samples), 1)
+        self.assertEqual(
+            {p.ops_for("sample_used")[0].values["sample_used"] for p in plans},
+            {samples[0].resource},
+        )
+
+    def test_the_sample_is_planned_before_the_analysis(self):
+        found = self.plan_of(self.new_row(self.run_of(), sample=True))
+        models = [op.model for op in found.ops if op.kind == "resource"]
+        self.assertEqual(models, ["sample", "analysis"])
+
+    def test_the_sample_is_taken_from_the_target_with_the_project_and_the_date(self):
+        run = self.run_of()
+        run.project_id = self.p1.pk
+        run.save()
+        found = self.plan_of(self.new_row(run, sample=True))
+        sample = {op.role: op for op in found.ops if op.model == "sample"}
+        self.assertEqual(
+            sample["name"].values,
+            {
+                "sample_name": {
+                    "en": "Sample X03 - f12v",
+                    "fr": "Prélèvement X03 - f12v",
+                },
+                "sample_name_type": NAME_TYPE_PREFERRED_ITEM,
+            },
+        )
+        self.assertEqual(
+            sample["taking"].values,
+            {
+                "sample_from": [str(self.document.pk)],
+                "sample_zone": None,
+                "sample_project": str(self.p1.pk),
+            },
+        )
+        self.assertEqual(sample["taking_date"].values, {"sample_start": "2026-02-12"})
+
+    def test_a_sample_without_a_spot_gets_its_own(self):
+        run = self.run_of()
+        ctx = plan.context(run)
+        resources = {
+            op.resource
+            for r in (self.new_row(run, sample=True), self.new_row(run, sample=True))
+            for op in plan.plan_row(ctx, r).ops
+            if op.kind == "resource" and op.model == "sample"
+        }
+        self.assertEqual(len(resources), 2)
+
+    def test_a_stored_sample_plans_only_the_link(self):
+        sample = self.new_resource("sample", "Stored sample")
+        self.tile(
+            sample,
+            "sampling_taking_from_object",
+            self.refs(self.document),
+            slug="sample",
+        )
+        found = self.plan_of(
+            self.new_row(self.run_of(), sample={"resource": str(sample.pk)})
+        )
+        self.assertEqual(
+            found.ops_for("sample_used")[0].values, {"sample_used": str(sample.pk)}
+        )
+        self.assertFalse([op for op in found.ops if op.model == "sample"])
+
+    def test_a_row_that_declines_the_sample_plans_none(self):
+        found = self.plan_of(self.new_row(self.run_of(), sample=False))
+        self.assertFalse([op for op in found.ops if op.model == "sample"])
+        self.assertFalse(found.ops_for("sample_used"))
+
+    def test_rows_sharing_a_spot_get_one_identifier(self):
+        run = self.run_of()
+        ctx = plan.context(run)
+        values = [
+            plan.plan_row(ctx, self.new_row(run, code=code, point="blue 1"))
+            .ops_for("point")[0]
+            .values
+            for code in ("X03", "X04")
+        ]
+        self.assertEqual(values[0], values[1])
+        self.assertEqual(
+            values[0],
+            {
+                "an_identifier": {"en": "f12v-P04", "fr": "f12v-P04"},
+                "an_identifier_type": IDENTIFIER_INTERNAL_ITEM,
+            },
+        )
+
+    def test_spots_are_numbered_after_those_of_the_document(self):
+        run = self.run_of()
+        ctx = plan.context(run)
+        numbers = [
+            plan.plan_row(ctx, self.new_row(run, point=point))
+            .ops_for("point")[0]
+            .values["an_identifier"]["en"]
+            for point in ("a", "b", "a")
+        ]
+        self.assertEqual(numbers, ["f12v-P04", "f12v-P05", "f12v-P04"])
+
+    def test_a_blocked_row_does_not_take_a_spot_number(self):
+        run = self.run_of()
+        ctx = plan.context(run)
+        plan.plan_row(ctx, self.new_row(run, point="a", technique=None))
+        found = plan.plan_row(ctx, self.new_row(run, point="a"))
+        self.assertEqual(
+            found.ops_for("point")[0].values["an_identifier"]["en"], "f12v-P04"
+        )
+
+    def test_a_row_without_a_page_numbers_its_spot_after_doc(self):
+        found = self.plan_of(self.new_row(self.run_of(), folio=None, point="a"))
+        self.assertEqual(
+            found.ops_for("point")[0].values["an_identifier"]["en"], "doc-P01"
+        )
+
+
+class ZoneTests(PlanCase):
+    def frames(self, **kw):
+        return {SERVICE: FRAME, **kw}
+
+    def test_a_position_inside_the_manifest_becomes_a_stamped_zone(self):
+        run = self.run_of()
+        row = self.new_row(run, position=position())
+        found = plan.plan_row(plan.context(run, frames=self.frames()), row)
+        zone = found.ops_for("observed")[0].values["zone"]
+        self.assertEqual(zone["properties"]["msFrame"], "read")
+        self.assertEqual(
+            zone["properties"]["nodeId"],
+            str(self.nodes[("analysis", "literal_location_of_analysis")].nodeid),
+        )
+        self.assertEqual(
+            (found.zone_state, found.warnings), ("placed", ["targets_document"])
+        )
+
+    def test_a_position_outside_the_manifest_warns_and_keeps_the_row(self):
+        run = self.run_of()
+        row = self.new_row(
+            run, position=position(image="https://h.example/iiif/3/other.tif")
+        )
+        found = plan.plan_row(plan.context(run, frames=self.frames()), row)
+        self.assertEqual(found.action, "create")
+        self.assertIsNone(found.ops_for("observed")[0].values["zone"])
+        self.assertIn("zone_not_in_document", found.warnings)
+
+    def test_a_position_on_another_proportion_warns_and_is_not_stretched(self):
+        run = self.run_of()
+        row = self.new_row(run, position=position(width=1000, height=1000))
+        found = plan.plan_row(plan.context(run, frames=self.frames()), row)
+        self.assertIn("zone_proportions", found.warnings)
+        self.assertIsNone(found.ops_for("observed")[0].values["zone"])
+
+    def test_an_image_the_writer_could_not_read_warns(self):
+        run = self.run_of()
+        row = self.new_row(run, position=position())
+        found = plan.plan_row(plan.context(run, frames={SERVICE: None}), row)
+        self.assertIn("zone_image_unreadable", found.warnings)
+        self.assertEqual(found.zone_state, "unplaced")
+
+    def test_an_estimated_frame_is_said(self):
+        run = self.run_of()
+        row = self.new_row(run, position=position())
+        frames = {SERVICE: Frame(32, 4429, 6074, "estimated")}
+        found = plan.plan_row(plan.context(run, frames=frames), row)
+        self.assertIn("zone_estimated", found.warnings)
+        self.assertEqual(found.zone_state, "estimated")
+
+    def test_the_dry_run_without_a_kept_read_leaves_the_zone_unchecked(self):
+        run = self.run_of()
+        row = self.new_row(run, position=position())
+        with mock.patch.object(units, "known_info", return_value=None):
+            result = plan.plan_run(run)
+        (found,) = result.rows
+        self.assertIsNone(found.ops_for("observed")[0].values["zone"])
+        self.assertEqual(found.warnings, ["targets_document"])
+        self.assertEqual(
+            (result.counts["zones"], result.counts["zones_unchecked"]), (0, 1)
+        )
+        self.assertEqual(found.row_id, str(row.pk))
+
+    def test_the_dry_run_uses_a_kept_read(self):
+        run = self.run_of()
+        self.new_row(run, position=position())
+        info = units.ImageInfo(4429, 6074, 1024)
+        with mock.patch.object(units, "known_info", return_value=info):
+            result = plan.plan_run(run)
+        zone = result.rows[0].ops_for("observed")[0].values["zone"]
+        self.assertEqual(zone["properties"]["msImageWidth"], 4429)
+        self.assertEqual(
+            (result.counts["zones"], result.counts["zones_unchecked"]), (1, 0)
+        )
+
+    def test_the_sample_zone_is_the_position_of_the_measurement_with_its_own_node(self):
+        run = self.run_of()
+        row = self.new_row(run, position=position(), sample=True)
+        found = plan.plan_row(plan.context(run, frames=self.frames()), row)
+        sample_zone = {op.role: op for op in found.ops}["taking"].values["sample_zone"]
+        zone = found.ops_for("observed")[0].values["zone"]
+        self.assertEqual(sample_zone["geometry"], zone["geometry"])
+        self.assertNotEqual(sample_zone["id"], zone["id"])
+        self.assertEqual(
+            sample_zone["properties"]["nodeId"],
+            str(self.nodes[("sample", "location_in_object_of_sampling_taking")].nodeid),
+        )
+
+    def test_close_spots_that_share_no_spot_are_listed_once(self):
+        run = self.run_of()
+        near = self.new_row(run, position=position(100, 200), point="a")
+        also = self.new_row(run, position=position(103, 201), point="b")
+        self.new_row(run, position=position(600, 900), point="c")
+        with mock.patch.object(units, "known_info", return_value=None):
+            result = plan.plan_run(run)
+        self.assertEqual(
+            result.warnings,
+            [{"code": "spots_close", "rows": [str(near.pk), str(also.pk)]}],
+        )
+
+    def test_close_measurements_of_one_spot_are_not_listed(self):
+        run = self.run_of()
+        self.new_row(run, position=position(100, 200), point="a")
+        self.new_row(run, position=position(103, 201), point="a")
+        with mock.patch.object(units, "known_info", return_value=None):
+            self.assertEqual(plan.plan_run(run).warnings, [])
+
+
+class ExistingAnalysisTests(PlanCase):
+    def existing_row(self, run, analysis=None, **cells):
+        cells.setdefault("technique", "xrf")
+        return self.row(run, analysis_id=(analysis or self.stored).pk, **cells)
+
+    def test_a_filled_field_is_a_difference_never_an_op(self):
+        run = self.run_of()
+        found = self.plan_of(self.existing_row(run, date="2026-02-12"))
+        self.assertEqual(
+            found.differences,
+            [{"field": "date", "stored": "2025-11-03", "yours": "2026-02-12"}],
+        )
+        self.assertFalse([op for op in found.ops if op.role == "date"])
+
+    def test_a_date_that_agrees_is_neither_a_difference_nor_an_op(self):
+        found = self.plan_of(self.existing_row(self.run_of(), date="2025-11-03"))
+        self.assertEqual(found.differences, [])
+        self.assertFalse([op for op in found.ops if op.role == "date"])
+
+    def test_an_empty_end_date_is_filled_when_the_table_gives_one(self):
+        found = self.plan_of(
+            self.existing_row(
+                self.run_of(), date={"start": "2025-11-03", "end": "2025-11-30"}
+            )
+        )
+        (fill,) = found.ops_for("date")
+        self.assertEqual((fill.kind, fill.values), ("fill", {"end": "2025-11-30"}))
+        self.assertTrue(fill.tile)
+
+    def test_a_missing_date_card_gets_a_tile(self):
+        analysis = self.spot_holder
+        found = self.plan_of(
+            self.existing_row(self.run_of(), analysis, date="2026-02-12")
+        )
+        (op,) = found.ops_for("date")
+        self.assertEqual((op.kind, op.values), ("tile", {"start": "2026-02-12"}))
+
+    def test_a_campaign_date_never_completes_a_stored_analysis(self):
+        run = self.run_of()
+        row = self.existing_row(run, self.spot_holder)
+        AnalysisRow.objects.filter(pk=row.pk).update(
+            cells={
+                **row.cells,
+                "date": {"value": "2026-02-12", "degree": "assumed", "conflict": False},
+            }
+        )
+        row.refresh_from_db()
+        self.assertFalse(self.plan_of(row).ops_for("date"))
+
+    def test_a_name_missing_in_one_language_is_generated_not_copied(self):
+        analysis = self.new_resource("analysis", "X08 - f12v")
+        component = self.new_resource("component", "x")
+        TileModel.objects.filter(
+            resourceinstance=component,
+            nodegroup=self.nodes[("component", "label_of_name")].nodegroup,
+        ).update(
+            data={
+                str(self.nodes[("component", "label_of_name")].nodeid): {
+                    "en": {"value": "Initial - f12v", "direction": "ltr"},
+                    "fr": {"value": "Lettrine - f12v", "direction": "ltr"},
+                }
+            }
+        )
+        self.tile(
+            component, "item_visual_is_part_of_document", self.refs(self.document)
+        )
+        self.tile(analysis, "component_observed", self.refs(component))
+        found = self.plan_of(
+            self.existing_row(
+                self.run_of(), analysis, code="X08", folio="12v", date="2025-11-03"
+            )
+        )
+        (fill,) = found.ops_for("name")
+        self.assertEqual(fill.kind, "fill")
+        self.assertEqual(fill.values, {"an_name": {"fr": "X08 - lettrine - f12v"}})
+        self.assertTrue(fill.tile)
+
+    def test_a_name_missing_in_one_language_of_a_row_without_code_is_left(self):
+        found = self.plan_of(
+            self.existing_row(self.run_of(), folio="12v", date="2025-11-03")
+        )
+        self.assertFalse(found.ops_for("name"))
+
+    def test_the_technique_of_a_stored_analysis_is_never_an_op_nor_to_decide(self):
+        run = self.run_of(techniques={})
+        found = self.plan_of(self.existing_row(run, technique="xrf"))
+        self.assertFalse(found.ops_for("technique"))
+        self.assertEqual(found.blockers, [])
+
+    def test_an_empty_zone_is_filled(self):
+        run = self.run_of()
+        row = self.existing_row(run, position=position())
+        found = plan.plan_row(plan.context(run, frames={SERVICE: FRAME}), row)
+        (fill,) = found.ops_for("observed")
+        self.assertEqual(fill.kind, "fill")
+        self.assertEqual(fill.values["zone"]["properties"]["msFrame"], "read")
+        self.assertNotIn("target", fill.values)
+
+    def zoned(self):
+        analysis = self.new_resource("analysis", "X07 - f12v")
+        self.tile(analysis, "component_observed", self.refs(self.document))
+        self.tile(
+            analysis,
+            "literal_location_of_analysis",
+            {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "id": str(uuid.uuid4()),
+                        "type": "Feature",
+                        "geometry": {
+                            "type": "Point",
+                            "coordinates": [18.985768, -37.9625],
+                        },
+                        "properties": {"canvas": SERVICE},
+                    }
+                ],
+            },
+        )
+        return analysis
+
+    def test_a_stored_zone_is_never_touched(self):
+        run = self.run_of()
+        row = self.existing_row(run, self.zoned(), position=position(300, 400))
+        found = plan.plan_row(plan.context(run, frames={SERVICE: FRAME}), row)
+        self.assertFalse(found.ops_for("observed"))
+        self.assertIn("zone_differs", found.warnings)
+
+    def test_a_stored_zone_the_table_agrees_with_is_silent(self):
+        run = self.run_of()
+        row = self.existing_row(run, self.zoned(), position=position(100, 200))
+        found = plan.plan_row(plan.context(run, frames={SERVICE: FRAME}), row)
+        self.assertFalse(found.ops_for("observed"))
+        self.assertNotIn("zone_differs", found.warnings)
+
+    def test_the_campaign_fills_what_the_stored_analysis_lacks(self):
+        run = self.run_of(operators=[str(self.operator_person.pk)])
+        run.project_id = self.p1.pk
+        run.save()
+        found = self.plan_of(self.existing_row(run, date="2025-11-03"))
+        self.assertEqual(
+            sorted(op.role for op in found.ops if op.role != "name"),
+            ["operators", "project"],
+        )
+        self.assertEqual(found.action, "complete")
+
+    def test_a_row_that_adds_nothing_is_nothing(self):
+        analysis = self.zoned()
+        TileModel.objects.filter(
+            resourceinstance=analysis,
+            nodegroup=self.nodes[("analysis", "label_of_name")].nodegroup,
+        ).update(
+            data={
+                str(self.nodes[("analysis", "label_of_name")].nodeid): {
+                    "en": {"value": "X07", "direction": "ltr"},
+                    "fr": {"value": "X07", "direction": "ltr"},
+                }
+            }
+        )
+        found = self.plan_of(self.existing_row(self.run_of(), analysis, date=None))
+        self.assertEqual((found.action, found.ops), ("nothing", []))
+
+    def test_an_analysis_of_another_project_is_blocked(self):
+        run = self.run_of()
+        run.project_id = self.p1.pk
+        run.save()
+        found = self.plan_of(self.existing_row(run, self.a_name))
+        self.assertEqual((found.action, found.blockers), ("blocked", ["other_project"]))
+
+    def test_an_analysis_with_a_project_is_blocked_in_a_run_without_one(self):
+        found = self.plan_of(self.existing_row(self.run_of(), self.a_link))
+        self.assertEqual(found.blockers, ["other_project"])
+
+    def test_an_analysis_the_user_cannot_edit_is_blocked(self):
+        run = self.run_of()
+        run.project_id = self.p2.pk
+        run.save()
+        found = self.plan_of(self.existing_row(run, self.a_retired))
+        self.assertEqual(found.blockers, ["not_editable"])
+
+    def test_an_analysis_unknown_to_the_document_is_blocked(self):
+        stranger = self.new_resource("analysis", "Elsewhere")
+        found = self.plan_of(self.existing_row(self.run_of(), stranger))
+        self.assertEqual(found.blockers, ["not_editable"])
+
+    def test_a_spot_identifier_is_added_unless_one_is_stored(self):
+        run = self.run_of()
+        added = self.plan_of(self.existing_row(run, point="a", folio="12v"))
+        self.assertEqual(
+            added.ops_for("point")[0].values["an_identifier"]["en"], "f12v-P04"
+        )
+        kept = self.plan_of(
+            self.existing_row(run, self.spot_holder, point="a", folio="12v")
+        )
+        self.assertFalse(kept.ops_for("point"))
+
+    def test_a_sample_is_planned_for_a_stored_analysis_without_one(self):
+        found = self.plan_of(self.existing_row(self.run_of(), sample=True))
+        self.assertEqual(
+            [op.model for op in found.ops if op.kind == "resource"], ["sample"]
+        )
+        self.assertTrue(found.ops_for("sample_used"))
+
+    def test_the_new_row_tiles_a_stored_analysis_never_gets(self):
+        found = self.plan_of(self.existing_row(self.run_of(), code="X05", note="x"))
+        self.assertFalse(
+            [op for op in found.ops if op.role in ("identifier", "statement", "note")]
+        )
+
+
+class SharedSpotTests(PlanCase):
+    def point_of(self, found):
+        return [op.values["an_identifier"]["en"] for op in found.ops_for("point")]
+
+    def rows(self, run, order):
+        made = {
+            "new": lambda: self.new_row(run, point="a"),
+            "holder": lambda: self.row(
+                run,
+                analysis_id=self.spot_holder.pk,
+                technique="xrf",
+                point="a",
+                folio="12v",
+            ),
+            "bare": lambda: self.row(
+                run,
+                analysis_id=self.stored.pk,
+                technique="xrf",
+                point="a",
+                folio="12v",
+            ),
+        }
+        return {name: made[name]() for name in order}
+
+    def planned(self, order):
+        run = self.run_of()
+        rows = self.rows(run, order)
+        ctx = plan.context(run)
+        return {name: plan.plan_row(ctx, row) for name, row in rows.items()}
+
+    def test_a_new_row_takes_the_identifier_a_stored_analysis_holds_whatever_the_order(
+        self,
+    ):
+        for order in (("new", "holder"), ("holder", "new")):
+            found = self.planned(order)
+            self.assertEqual(self.point_of(found["new"]), ["f12v-P03"], order)
+            self.assertEqual(self.point_of(found["holder"]), [], order)
+
+    def test_a_stored_analysis_without_one_gets_the_identifier_of_its_spot(self):
+        for order in (("bare", "holder"), ("holder", "bare")):
+            found = self.planned(order)
+            self.assertEqual(self.point_of(found["bare"]), ["f12v-P03"], order)
+
+
+class SampleCheckTests(PlanCase):
+    def sample_of(self, target):
+        sample = self.new_resource("sample", "S")
+        self.tile(
+            sample, "sampling_taking_from_object", self.refs(target), slug="sample"
+        )
+        return sample
+
+    def planned(self, sample_id):
+        run = self.run_of()
+        return self.plan_of(self.new_row(run, sample={"resource": str(sample_id)}))
+
+    def test_a_sample_of_the_document_is_linked_with_no_new_resource(self):
+        sample = self.sample_of(self.document)
+        found = self.planned(sample.pk)
+        self.assertEqual(
+            found.ops_for("sample_used")[0].values, {"sample_used": str(sample.pk)}
+        )
+        self.assertFalse([op for op in found.ops if op.model == "sample"])
+
+    def test_a_sample_of_a_component_of_the_document_is_linked(self):
+        sample = self.sample_of(self.part)
+        self.assertEqual(self.planned(sample.pk).blockers, [])
+
+    def test_anything_else_is_refused(self):
+        other = self.sample_of(self.documents["open"])
+        unreadable = self.sample_of(self.document)
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, unreadable)
+        caches["user_permission"].clear()
+        for named in (other.pk, self.part.pk, unreadable.pk, uuid.uuid4()):
+            found = self.planned(named)
+            self.assertEqual(
+                (found.action, found.blockers), ("blocked", ["sample_unknown"]), named
+            )
+
+
+class BlockerTests(PlanCase):
+    def test_a_conflict_blocks_the_row(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        cells = dict(row.cells)
+        cells["folio"] = {**cells["folio"], "conflict": True}
+        AnalysisRow.objects.filter(pk=row.pk).update(cells=cells)
+        row.refresh_from_db()
+        self.assertEqual(self.plan_of(row).blockers, ["conflict"])
+
+    def test_a_new_row_without_its_required_fields_is_blocked(self):
+        run = self.run_of()
+        for missing in ("code", "technique", "date"):
+            row = self.new_row(run, **{missing: None})
+            self.assertEqual(self.plan_of(row).blockers, ["required_missing"], missing)
+
+    def test_a_technique_without_a_choice_blocks_the_row(self):
+        found = self.plan_of(self.new_row(self.run_of(techniques={})))
+        self.assertEqual(found.blockers, ["technique_undecided"])
+
+    def pending(self, row, key="a | b"):
+        return {
+            "to_decide": [
+                {"kind": "ambiguous_pair", "key": key, "rows": [row.key], "detail": {}}
+            ]
+        }
+
+    def test_a_row_named_by_an_undecided_pair_is_blocked(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        run.options = {**run.options, **self.pending(row)}
+        run.save()
+        found = self.plan_of(row)
+        self.assertEqual(
+            (found.action, found.blockers), ("blocked", ["pair_undecided"])
+        )
+        self.assertEqual(found.ops, [])
+
+    def test_a_decided_pair_no_longer_blocks(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        run.options = {
+            **run.options,
+            **self.pending(row),
+            "pairs": {"a | b": {"action": "separate", "value": None}},
+        }
+        run.save()
+        self.assertEqual(self.plan_of(row).blockers, [])
+
+    def test_a_user_who_cannot_create_in_the_model_is_blocked(self):
+        viewer = User.objects.create_user("plan_viewer", password="pw")
+        run = self.run_of()
+        run.user = viewer
+        run.save()
+        found = self.plan_of(self.new_row(run))
+        self.assertIn("not_creatable", found.blockers)
+
+    def test_a_nodegroup_the_user_may_not_write_blocks_the_row(self):
+        group = self.nodes[("analysis", "value_of_identifier")].nodegroup
+        assign_perm("read_nodegroup", self.editor, NodeGroup.objects.get(pk=group.pk))
+        caches["user_permission"].clear()
+        run = self.run_of()
+        found = self.plan_of(self.new_row(run))
+        self.assertEqual((found.action, found.blockers), ("blocked", ["not_editable"]))
+        self.assertEqual(found.ops, [])
+
+
+class RunPlanTests(PlanCase):
+    def test_the_counts_add_up_to_the_rows(self):
+        run = self.run_of(components=self.create_component())
+        self.new_row(run, word="lettrine", sample=True)
+        self.new_row(run, word="lettrine")
+        self.new_row(run, technique=None)
+        self.row(
+            run,
+            analysis_id=self.stored.pk,
+            technique="xrf",
+            date="2025-11-03",
+            code="X05",
+            folio="12v",
+        )
+        result = plan.plan_run(run)
+        counts = result.counts
+        self.assertEqual(
+            counts["create"]
+            + counts["complete"]
+            + counts["nothing"]
+            + counts["blocked"],
+            len(result.rows),
+        )
+        self.assertEqual(
+            {
+                k: counts[k]
+                for k in ("create", "complete", "blocked", "components", "samples")
+            },
+            {"create": 2, "complete": 1, "blocked": 1, "components": 1, "samples": 1},
+        )
+
+    def test_the_files_of_the_rows_are_counted(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        MeasurementItem.objects.create(
+            run=run,
+            origin="upload",
+            source_name="a.csv",
+            sha256="a" * 64,
+            size=1,
+            nature="measure",
+            row=row,
+            touched_at=timezone.now(),
+        )
+        self.assertEqual(plan.plan_run(run).counts["files"], 1)
+
+    def test_planning_writes_nothing(self):
+        run = self.run_of(components=self.create_component())
+        self.new_row(run, word="lettrine", sample=True, point="a")
+        before = (TileModel.objects.count(), ResourceInstance.objects.count())
+        plan.plan_run(run)
+        self.assertEqual(
+            (TileModel.objects.count(), ResourceInstance.objects.count()), before
+        )
+
+    def test_a_shelfmark_is_part_of_the_names(self):
+        run = self.run_of()
+        self.new_row(run)
+        with mock.patch.object(
+            plan.prepare, "load_snapshot", return_value=([], "BM MS 1")
+        ):
+            (found,) = plan.plan_run(run).rows
+        self.assertEqual(
+            found.ops_for("name")[0].values["an_name"]["en"], "X03 - f12v - BM MS 1"
+        )
+
+    def test_planning_reads_the_same_number_of_queries_for_10_and_100_rows(self):
+        run = self.run_of(components=self.create_component())
+
+        def fill(count):
+            AnalysisRow.objects.filter(run=run).delete()
+            self.counter = 0
+            for n in range(count):
+                self.new_row(
+                    run,
+                    code=f"X{n:03d}",
+                    word="lettrine" if n % 2 else None,
+                    sample=bool(n % 3 == 0),
+                    point=f"p{n % 7}",
+                    position=position(10 + n, 50),
+                )
+            self.row(
+                run, analysis_id=self.stored.pk, technique="xrf", position=position()
+            )
+            self.row(run, analysis_id=self.zoned_stored().pk, technique="xrf")
+
+        def queries():
+            plan.plan_run(run)
+            with CaptureQueriesContext(connection) as seen:
+                plan.plan_run(run)
+            return len(seen)
+
+        fill(10)
+        few = queries()
+        self.assertGreater(few, 5)
+        fill(100)
+        many = queries()
+        self.assertEqual(few, many)
+
+    def zoned_stored(self):
+        return self.spot_holder
+
+
+class RolesTests(PlanCase):
+    def test_every_new_role_resolves_to_a_node(self):
+        for role in NEW_ROLES:
+            self.assertIsNotNone(role_node(*ROLES[role]), role)
+
+    def test_the_plan_reads_every_role_it_writes(self):
+        ctx = plan.context(self.run_of())
+        for role in plan.WRITTEN_ROLES:
+            self.assertIsNotNone(ctx.nodes[role], role)
+
+
+PKG = Path(__file__).resolve().parents[1] / "pkg" / "graphs" / "resource_models"
+
+
+class PackageAliasTests(SimpleTestCase):
+    def test_the_new_role_aliases_exist_in_the_package_models(self):
+        if not PKG.is_dir() or not (PKG / "Analysis.json").exists():
+            self.skipTest("the pkg submodule is not checked out")
+        files = {
+            "analysis": "Analysis",
+            "sample": "Sample",
+            "component": "Component",
+        }
+        aliases = {}
+        for slug, name in files.items():
+            graph = json.loads((PKG / f"{name}.json").read_text("utf-8"))["graph"][0]
+            aliases[slug] = {n["alias"] for n in graph["nodes"]}
+        for role in NEW_ROLES:
+            slug, alias = ROLES[role]
+            self.assertIn(alias, aliases[slug], role)

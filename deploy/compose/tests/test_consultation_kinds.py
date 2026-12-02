@@ -143,6 +143,7 @@ for _name in (
     "row",
     "to-decide",
     "decisions",
+    "plan",
     "settings",
     "setting",
     "techniques",

@@ -120,3 +120,16 @@ class PartialsTests(ExplorerCase):
             [card(folio_sources=("X3 f. 12v", "X4"))], "", CODES
         )
         self.assertIsNone(partial.number)
+
+
+class SpotIdentifierTests(ExplorerCase):
+    def test_a_stored_spot_identifier_is_not_read_as_a_lab_code(self):
+        (partial,) = existing.partials(
+            [card(identifiers=("X03", "f31v-P03"), name="X03 - f31v")], "", CODES
+        )
+        codes = [c.value for c in partial.claims if c.field == "code"]
+        self.assertEqual(codes, ["X03 - f31v", "X03"])
+
+    def test_a_lab_code_with_a_hyphen_and_a_number_stays_a_code(self):
+        (partial,) = existing.partials([card(identifiers=("S1-P03",))], "", CODES)
+        self.assertIn("S1-P03", [c.value for c in partial.claims if c.field == "code"])

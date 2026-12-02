@@ -10498,3 +10498,71 @@ msgstr "À quel composant correspond une zone de votre tableau"
 #: constants/analysis_batches.py
 msgid "Too many entries for one campaign."
 msgstr "Trop d'entrées pour une seule campagne."
+
+#: constants/analysis_batches.py
+msgid "Two sources disagree on a field of this measurement."
+msgstr "Deux sources se contredisent sur un champ de cette mesure."
+
+#: constants/analysis_batches.py
+msgid "The code, the technique or the date of this measurement is missing."
+msgstr "Le code, la technique ou la date de cette mesure manque."
+
+#: constants/analysis_batches.py
+msgid "It is not decided whether this measurement is the same as another."
+msgstr "On n'a pas décidé si cette mesure est la même qu'une autre."
+
+#: constants/analysis_batches.py
+msgid "The technique of this measurement is not matched to an item of our list."
+msgstr "La technique de cette mesure n'est pas associée à un élément de notre liste."
+
+#: constants/analysis_batches.py
+msgid "The component this measurement observes is not chosen."
+msgstr "Le composant observé par cette mesure n'est pas choisi."
+
+#: constants/analysis_batches.py
+msgid "You may not edit this analysis, or a field this measurement would write."
+msgstr "Vous ne pouvez pas modifier cette analyse, ou un champ que cette mesure écrirait."
+
+#: constants/analysis_batches.py
+msgid "You may not create this kind of record."
+msgstr "Vous ne pouvez pas créer ce type de fiche."
+
+#: constants/analysis_batches.py
+msgid "This analysis belongs to another project."
+msgstr "Cette analyse appartient à un autre projet."
+
+#: constants/analysis_batches.py
+msgid "This measurement observes the whole document, not a component."
+msgstr "Cette mesure observe le document entier, pas un composant."
+
+#: constants/analysis_batches.py
+msgid "The image of this position is not in the manifest of the document: no position is written."
+msgstr "L'image de cette position n'est pas dans le manifeste du document : aucune position n'est écrite."
+
+#: constants/analysis_batches.py
+msgid "The image of this position has no image service: no position is written."
+msgstr "L'image de cette position n'a pas de service d'images : aucune position n'est écrite."
+
+#: constants/analysis_batches.py
+msgid "The annotated image and the one the document serves differ in proportions: no position is written."
+msgstr "L'image annotée et celle que sert le document n'ont pas les mêmes proportions : aucune position n'est écrite."
+
+#: constants/analysis_batches.py
+msgid "The image description could not be read: no position is written."
+msgstr "La description de l'image n'a pas pu être lue : aucune position n'est écrite."
+
+#: constants/analysis_batches.py
+msgid "The position is placed on an estimated image size."
+msgstr "La position est placée sur une taille d'image estimée."
+
+#: constants/analysis_batches.py
+msgid "The analysis already holds another position: it is left as it is."
+msgstr "L'analyse a déjà une autre position : elle reste telle quelle."
+
+#: constants/analysis_batches.py
+msgid "Two measurements on one image are very close but not declared the same spot."
+msgstr "Deux mesures sur une même image sont très proches mais ne sont pas déclarées au même point."
+
+#: constants/analysis_batches.py
+msgid "The sample named is not a sample of this document you can read."
+msgstr "Le prélèvement désigné n'est pas un prélèvement de ce document que vous pouvez lire."

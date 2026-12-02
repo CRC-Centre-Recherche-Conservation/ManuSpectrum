@@ -1,5 +1,6 @@
 """The analyses already stored for the document, as partial records."""
 
+from manuspectrum.analysis_batches import names
 from manuspectrum.analysis_batches.sources.base import Claim, Partial, folio_key
 from manuspectrum.measurement_files import catalogue, matching
 from manuspectrum.permissions.memo import resource_permission_memo
@@ -35,7 +36,9 @@ def _label(card):
 def partials(cards, shelfmark, codes):
     """One ``Partial`` per card, keyed to its analysis.
 
-    The number is set only when the card's name sources give exactly one.
+    The number is set only when the card's name sources give exactly one. A
+    value of the form of a shared spot identifier (``names.is_point_identifier``)
+    is no code of the analysis.
     """
     result = []
     for card in cards:
@@ -46,7 +49,7 @@ def partials(cards, shelfmark, codes):
         claims = [
             Claim("code", text, text, SOURCE, locator)
             for text in (card.name, *card.identifiers)
-            if text
+            if text and not names.is_point_identifier(text)
         ]
         label = _label(card)
         if keys.family or label:

@@ -98,4 +98,13 @@ ROLES = {
     "alt_material": ("alteration", "occured_in_presence_of_material"),
     "place_geometry": ("place", "literal_location"),
     "place_identifier": ("place", "value_of_identifier"),
+    "an_name_type": ("analysis", "type_of_name"),
+    "an_identifier_type": ("analysis", "type_of_identifier"),
+    "an_place": ("analysis", "analysis_took_place_at_place"),
+    "sample_name": ("sample", "label_of_name"),
+    "sample_name_type": ("sample", "type_of_name"),
+    "sample_from": ("sample", "sampling_taking_from_object"),
+    "sample_project": ("sample", "sample_taking_motivated_by_project"),
+    "sample_start": ("sample", "date_start_of_of_sample_taking"),
+    "comp_name_type": ("component", "type_of_name"),
 }

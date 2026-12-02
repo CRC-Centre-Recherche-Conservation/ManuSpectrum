@@ -166,3 +166,57 @@ FIELD_LABELS = {
 }
 """English short nouns for the table's columns and badges (msgids, French in
 the catalogue)."""
+
+PLAN_BLOCKERS = {
+    "conflict": gettext_noop("Two sources disagree on a field of this measurement."),
+    "required_missing": gettext_noop(
+        "The code, the technique or the date of this measurement is missing."
+    ),
+    "pair_undecided": gettext_noop(
+        "It is not decided whether this measurement is the same as another."
+    ),
+    "technique_undecided": gettext_noop(
+        "The technique of this measurement is not matched to an item of our list."
+    ),
+    "component_undecided": gettext_noop(
+        "The component this measurement observes is not chosen."
+    ),
+    "not_editable": gettext_noop(
+        "You may not edit this analysis, or a field this measurement would write."
+    ),
+    "not_creatable": gettext_noop("You may not create this kind of record."),
+    "other_project": gettext_noop("This analysis belongs to another project."),
+    "sample_unknown": gettext_noop(
+        "The sample named is not a sample of this document you can read."
+    ),
+}
+PLAN_WARNINGS = {
+    "targets_document": gettext_noop(
+        "This measurement observes the whole document, not a component."
+    ),
+    "zone_not_in_document": gettext_noop(
+        "The image of this position is not in the manifest of the document: "
+        "no position is written."
+    ),
+    "zone_without_service": gettext_noop(
+        "The image of this position has no image service: no position is written."
+    ),
+    "zone_proportions": gettext_noop(
+        "The annotated image and the one the document serves differ in "
+        "proportions: no position is written."
+    ),
+    "zone_image_unreadable": gettext_noop(
+        "The image description could not be read: no position is written."
+    ),
+    "zone_estimated": gettext_noop(
+        "The position is placed on an estimated image size."
+    ),
+    "zone_differs": gettext_noop(
+        "The analysis already holds another position: it is left as it is."
+    ),
+    "spots_close": gettext_noop(
+        "Two measurements on one image are very close but not declared the same spot."
+    ),
+}
+"""English wording of the blockers and warnings of the dry run (msgids, French in
+the catalogue). A blocked row writes nothing; a warning leaves the row written."""

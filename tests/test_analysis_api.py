@@ -8,6 +8,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
+from arches.app.models.models import ResourceInstance, TileModel
+
 from manuspectrum.analysis_batches import rows as batch_rows
 from manuspectrum.analysis_batches import settings_store
 from manuspectrum.constants.analysis_batches import (
@@ -19,6 +21,7 @@ from manuspectrum.measurement_files import intake, prepare
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import analysis_batches as batch_views
 from tests.test_analysis_source_annotate_on import export_bytes, line
+from tests.test_analysis_plan import add_plan_nodes
 from tests.test_analysis_targets import XRF_ITEMS, make_lists
 from tests.test_measurement_api_intake import IntakeCase, zip_bytes
 
@@ -1171,6 +1174,93 @@ class FieldTrialDecisionTests(ApiCase):
             self.assertEqual(response.json()["error"], "bad_request")
 
 
+class PlanTests(ApiCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        make_lists(cls)
+        add_plan_nodes(cls)
+
+    def typed_run(self, state="review", **options):
+        run = self.make_batch(state=state, **{**CAMPAIGN, **options})
+        row = batch_rows.add_row(run)
+        for field, value in (("code", "X3"), ("technique", "xrf"), ("folio", "12v")):
+            batch_rows.set_cell(row, field, value)
+        batch_rows.build_rows(run)
+        run.refresh_from_db()
+        return run
+
+    def plan(self, run):
+        return self.client.get(self.name("plan", run))
+
+    def test_a_run_still_collecting_is_busy(self):
+        run = self.typed_run(state="collecting")
+        response = self.plan(run)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"], "busy")
+
+    def test_a_run_of_another_user_is_a_bodyless_404(self):
+        run = self.typed_run()
+        other = User.objects.create_user("plan_other", password="x")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        self.client.force_login(other)
+        response = self.plan(run)
+        self.assertEqual((response.status_code, response.content), (404, b""))
+
+    def test_the_counts_add_up_to_the_rows(self):
+        run = self.typed_run(techniques={"xrf": XRF_ITEMS[0]})
+        batch_rows.add_row(run)
+        body = self.plan(run).json()
+        counts = body["counts"]
+        self.assertEqual(len(body["rows"]), 2)
+        self.assertEqual(
+            counts["create"]
+            + counts["complete"]
+            + counts["nothing"]
+            + counts["blocked"],
+            len(body["rows"]),
+        )
+        self.assertEqual((counts["create"], counts["blocked"]), (1, 1))
+
+    def test_a_row_says_what_it_creates_and_which_tiles_it_adds(self):
+        run = self.typed_run(techniques={"xrf": XRF_ITEMS[0]})
+        (row,) = self.plan(run).json()["rows"]
+        self.assertEqual(row["action"], "create")
+        self.assertEqual(row["creates"], ["analysis"])
+        self.assertEqual(row["tiles"][:4], ["name", "technique", "observed", "date"])
+        self.assertEqual(row["blockers"], [])
+        self.assertIn("targets_document", row["warnings"])
+        self.assertEqual(row["row"], str(AnalysisRow.objects.get(run=run).pk))
+
+    def test_a_blocked_row_names_its_blocker_in_the_language_of_the_run(self):
+        run = self.typed_run()
+        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
+        body = self.plan(run).json()
+        self.assertEqual(body["rows"][0]["blockers"], ["technique_undecided"])
+        self.assertEqual(
+            body["labels"]["blockers"]["technique_undecided"],
+            "La technique de cette mesure n'est pas associée à un élément de notre liste.",
+        )
+        self.assertEqual(
+            body["labels"]["warnings"], {}, "only the codes the answer holds"
+        )
+
+    def test_the_plan_writes_nothing(self):
+        run = self.typed_run(techniques={"xrf": XRF_ITEMS[0]})
+        before = (TileModel.objects.count(), ResourceInstance.objects.count())
+        self.plan(run)
+        self.assertEqual(
+            (TileModel.objects.count(), ResourceInstance.objects.count()), before
+        )
+
+    def test_a_document_the_user_cannot_read_is_not_available(self):
+        run = self.typed_run()
+        MeasurementRun.objects.filter(pk=run.pk).update(document_id=uuid.uuid4())
+        response = self.plan(run)
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["error"], "document_unavailable")
+
+
 class SettingsTests(ApiCase):
     def test_the_callers_settings_are_listed_and_forgotten(self):
         settings_store.remember(self.editor, "column", "Opérateur", "note")
@@ -1206,6 +1296,7 @@ class GuardTests(ApiCase):
             ("delete", self.name("row", run, row_id=row.id)),
             ("get", self.name("to-decide", run)),
             ("post", self.name("decisions", run)),
+            ("get", self.name("plan", run)),
         ]
 
     def test_another_user_gets_404_on_every_route(self):
@@ -1246,6 +1337,7 @@ class GuardTests(ApiCase):
             ("get", self.name("run", run)),
             ("get", self.name("rows", run)),
             ("get", self.name("to-decide", run)),
+            ("get", self.name("plan", run)),
             ("get", self.name("settings")),
             ("patch", self.name("options", run)),
             ("post", self.name("decisions", run)),

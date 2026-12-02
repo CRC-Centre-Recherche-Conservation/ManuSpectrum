@@ -13,6 +13,7 @@ from django.test import SimpleTestCase
 from django.utils import translation
 from django.utils.translation import gettext
 
+from manuspectrum.analysis_batches import plan
 from manuspectrum.constants import analysis_batches as vocab
 from manuspectrum.constants import measurement_files as measurement
 
@@ -74,6 +75,8 @@ def all_tables():
         vocab.DEGREE_LABELS,
         vocab.SOURCE_LABELS,
         vocab.FIELD_LABELS,
+        vocab.PLAN_BLOCKERS,
+        vocab.PLAN_WARNINGS,
     )
 
 
@@ -90,6 +93,42 @@ class AnalysisLabelTests(SimpleTestCase):
             (vocab.FIELD_LABELS, vocab.FIELDS),
         ):
             self.assertEqual(set(table), set(values))
+
+    def test_the_dry_run_blockers_and_warnings_are_labelled(self):
+        self.assertEqual(
+            set(vocab.PLAN_BLOCKERS),
+            {
+                "conflict",
+                "required_missing",
+                "pair_undecided",
+                "technique_undecided",
+                "component_undecided",
+                "not_editable",
+                "not_creatable",
+                "other_project",
+                "sample_unknown",
+            },
+        )
+        self.assertEqual(
+            set(vocab.PLAN_WARNINGS),
+            {
+                "targets_document",
+                "zone_not_in_document",
+                "zone_without_service",
+                "zone_proportions",
+                "zone_image_unreadable",
+                "zone_estimated",
+                "zone_differs",
+                "spots_close",
+            },
+        )
+
+    def test_every_blocker_and_warning_the_planner_names_is_labelled(self):
+        named = vars(plan)
+        blockers = {v for k, v in named.items() if k.startswith("BLOCK_")}
+        warnings = {v for k, v in named.items() if k.startswith("WARN_")}
+        self.assertEqual(blockers, set(vocab.PLAN_BLOCKERS))
+        self.assertEqual(warnings, set(vocab.PLAN_WARNINGS))
 
     def test_every_refusal_the_analyses_intake_adds_has_a_label(self):
         self.assertEqual(

@@ -1,0 +1,1011 @@
+"""What a campaign would write: the operations of each row, before anything is written.
+
+``plan_row`` turns a row into ``Op`` values; the dry run shows them and the
+writer executes them, so what is shown is what is written. Nothing here saves
+a tile or a resource. The facts a plan needs are read once by ``context``
+(nodes by role, list items, the Document's analyses and components, canvases,
+the user's permissions, the stored tiles of the recognised analyses): planning
+a row reads nothing, and the number of queries of ``plan_run`` does not grow
+with the number of rows.
+
+A new row plans the Components, Sample and Analysis it needs (the first row of
+a group or spot plans the shared resource, the later rows name its
+placeholder ``new:<model>:<key>``). A recognised analysis is completed without
+overwriting: a card with no tile gets a ``tile`` op, an empty node of a stored
+tile a ``fill``, a filled node never appears in an op and a table that says
+otherwise adds a difference. ``Op.values`` are plain values keyed by role
+(``utils/roles.py``): texts as ``{"en", "fr"}``, list items as item ids,
+resources as ids or placeholders, dates as ISO days, a zone as the feature
+``geometry.feature`` returns. Turning them into tile data is the writer's.
+"""
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Mapping
+
+from arches.app.models.models import TileModel
+from arches.app.utils.permission_backend import (
+    get_createable_resource_models,
+    get_nodegroups_by_perm,
+    user_can_read_resource,
+)
+
+from manuspectrum.analysis_batches import geometry, names, targets
+from manuspectrum.constants.analysis_batches import (
+    IDENTIFIER_INTERNAL_ITEM,
+    NAME_TYPE_PREFERRED_ITEM,
+    REQUIRED_FIELDS,
+)
+from manuspectrum.iiif import language as lang
+from manuspectrum.iiif import units
+from manuspectrum.iiif.facts import names_of
+from manuspectrum.measurement_files import catalogue, prepare
+from manuspectrum.measurement_files.catalogue import fold
+from manuspectrum.models import AnalysisRow, MeasurementItem
+from manuspectrum.permissions import memo as permission_memo
+from manuspectrum.permissions.memo import resource_permission_memo
+from manuspectrum.utils.public_visibility import readable_nodegroup_ids
+from manuspectrum.utils.role_links import graph_id_of, node_links, role_node
+from manuspectrum.utils.roles import ROLES
+
+CLOSE_SPOTS = 0.01
+MAX_CLOSE_PAIRS = 100
+LANGUAGES = ("en", "fr")
+
+BLOCK_CONFLICT = "conflict"
+BLOCK_REQUIRED_MISSING = "required_missing"
+BLOCK_PAIR_UNDECIDED = "pair_undecided"
+BLOCK_TECHNIQUE_UNDECIDED = "technique_undecided"
+BLOCK_COMPONENT_UNDECIDED = "component_undecided"
+BLOCK_NOT_EDITABLE = "not_editable"
+BLOCK_NOT_CREATABLE = "not_creatable"
+BLOCK_OTHER_PROJECT = "other_project"
+BLOCK_SAMPLE_UNKNOWN = "sample_unknown"
+
+WARN_TARGETS_DOCUMENT = "targets_document"
+WARN_ZONE_NOT_IN_DOCUMENT = "zone_not_in_document"
+WARN_ZONE_WITHOUT_SERVICE = "zone_without_service"
+WARN_ZONE_PROPORTIONS = "zone_proportions"
+WARN_ZONE_IMAGE_UNREADABLE = "zone_image_unreadable"
+WARN_ZONE_ESTIMATED = "zone_estimated"
+WARN_ZONE_DIFFERS = "zone_differs"
+WARN_SPOTS_CLOSE = "spots_close"
+
+WRITTEN_ROLES = (
+    "an_name",
+    "an_name_type",
+    "an_identifier",
+    "an_identifier_type",
+    "technique",
+    "component_observed",
+    "zone",
+    "start",
+    "end",
+    "statement_content",
+    "operators",
+    "analysis_by_project",
+    "an_place",
+    "instrument",
+    "sample_used",
+    "sample_name",
+    "sample_name_type",
+    "sample_from",
+    "sample_zone",
+    "sample_project",
+    "sample_start",
+    "comp_name",
+    "comp_name_type",
+    "comp_type",
+    "item_visual_is_part_of_document",
+    "comp_colour",
+)
+MODELS = ("analysis", "sample", "component")
+_EMPTY = (None, "", [], {})
+
+
+@dataclass(frozen=True)
+class Op:
+    """One operation: ``resource`` (create a resource of ``model``), ``tile`` (add a tile of the card ``role``) or ``fill`` (set the empty nodes of the stored tile ``tile``).
+
+    ``resource`` is a stored id or a placeholder ``new:<model>:<key>``;
+    ``values`` are keyed by role name in plain form.
+    """
+
+    kind: str
+    model: str
+    role: str
+    resource: str
+    tile: str | None = None
+    values: dict = field(default_factory=dict)
+
+
+@dataclass
+class RowPlan:
+    """The plan of one row: ``action`` is ``create``, ``complete``, ``nothing`` or ``blocked``.
+
+    ``differences`` are ``{"field", "stored", "yours"}``; ``zone_state`` says
+    what became of the position (``placed``, ``estimated``, ``unchecked``,
+    ``unplaced``, or empty when the row has none or keeps a stored one).
+    """
+
+    row_id: str
+    action: str = ""
+    blockers: list = field(default_factory=list)
+    ops: list = field(default_factory=list)
+    differences: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+    analysis_id: str | None = None
+    zone_state: str = ""
+
+    def ops_for(self, role):
+        """The ops of the card *role*, in order."""
+        return [op for op in self.ops if op.role == role]
+
+
+@dataclass
+class RunPlan:
+    """The plans of every row, the counts the dry run shows and the run-level warnings."""
+
+    rows: list
+    counts: dict
+    warnings: list
+
+
+@dataclass
+class Context:
+    """The facts a plan reads, collected once by ``context``, and what the rows planned so far claim.
+
+    ``planned_*`` are shared by the rows planned in order on one context; a
+    placeholder the writer already resolved is in ``resolved``.
+    """
+
+    run: object
+    user: object
+    document_id: str
+    project_id: str | None
+    options: dict
+    rows: list
+    nodes: dict
+    items: dict
+    cards: dict
+    components: dict
+    taken: list
+    manifest_url: str
+    canvases: list
+    shelfmark: str
+    writable: set
+    creatable: set
+    graphs: dict
+    tiles: dict
+    frames: dict
+    dry: bool
+    undecided: set
+    samples: set = field(default_factory=set)
+    planned_components: set = field(default_factory=set)
+    planned_samples: set = field(default_factory=set)
+    planned_spots: dict = field(default_factory=dict)
+    resolved: dict = field(default_factory=dict)
+
+
+def _present(value):
+    return value not in _EMPTY
+
+
+def _cell(row, name):
+    return (row.cells.get(name) or {}).get("value")
+
+
+def _text(value):
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _both(text):
+    return {language: text for language in LANGUAGES}
+
+
+def _span(value):
+    """``(start, end or None)`` of a date cell (an ISO day or ``{"start", "end"}``), else ``None``."""
+    if isinstance(value, str) and value:
+        return value, None
+    if isinstance(value, Mapping) and value.get("start"):
+        return value["start"], value.get("end") or None
+    return None
+
+
+def _day_of(stored):
+    """The ISO day of a stored date value (``"2025-11-03 00:00:00+01:00"``), or ``""``."""
+    return stored[:10] if isinstance(stored, str) else ""
+
+
+def _ids(value):
+    """The resource ids a stored resource-instance value holds, in order."""
+    items = value if isinstance(value, list) else [value]
+    found = []
+    for item in items:
+        if isinstance(item, Mapping):
+            item = item.get("resourceId") or item.get("resourceid")
+        if isinstance(item, str) and item:
+            found.append(item)
+    return found
+
+
+def _per_language(language_map):
+    """``{"en", "fr"}`` of a language map: the language's text, else the one with no language, else the first."""
+    spare = next((texts[0] for texts in language_map.values() if texts), "")
+    return {
+        language: (
+            language_map.get(language) or language_map.get(lang.NONE) or [spare]
+        )[0]
+        for language in LANGUAGES
+    }
+
+
+def _stored(ctx, analysis, role):
+    """``[(tile, value)]``: the stored tiles of the nodegroup of *role* with the value of its node (maybe empty)."""
+    node = ctx.nodes.get(role)
+    if node is None:
+        return []
+    tiles = ctx.tiles.get(analysis, {}).get(str(node.nodegroup_id), [])
+    return [(tile, (tile.data or {}).get(str(node.nodeid))) for tile in tiles]
+
+
+def _stored_values(ctx, analysis, role):
+    return [value for _, value in _stored(ctx, analysis, role) if _present(value)]
+
+
+def _frames_known(rows, canvases):
+    """``{service: Frame | None}`` from the kept image descriptions of the services the rows' positions name; nothing is requested."""
+    found = {}
+    for row in rows:
+        position = _cell(row, "position")
+        if not isinstance(position, Mapping):
+            continue
+        try:
+            canvas = geometry.canvas_for(position, canvases)
+        except (geometry.Unplaced, KeyError, TypeError):
+            continue
+        service = canvas["image"]["service"]
+        if service in found:
+            continue
+        info = units.known_info(service)
+        frame = None
+        if info is not None:
+            try:
+                frame = units.frame_from_info(info)
+            except ValueError:
+                frame = None
+        found[service] = frame
+    return found
+
+
+def _undecided(options):
+    pairs = options.get("pairs") or {}
+    return {
+        key
+        for notice in options.get("to_decide", ())
+        if notice.get("kind") == "ambiguous_pair" and notice.get("key") not in pairs
+        for key in notice.get("rows", ())
+    }
+
+
+def context(run, frames=None):
+    """The facts of *run*, read once.
+
+    *frames* (``{service: Frame | None}`` from ``geometry.frames_for``, read by
+    the caller outside any transaction) is what the writer gives. Without it
+    the context is the dry run's: frames come from the kept image
+    descriptions only, and a position whose image has none stays unchecked.
+    Raises ``PermissionDenied`` when the Document cannot be read.
+    """
+    user = run.user
+    document = str(run.document_id)
+    with resource_permission_memo(user):
+        cards = {c.id: c for c in catalogue.document_analyses(document, user)}
+    options = targets.validate(run)
+    rows = list(AnalysisRow.objects.filter(run=run).order_by("position", "id"))
+    nodes = {role: role_node(*ROLES[role]) for role in WRITTEN_ROLES}
+    component_ids = catalogue.document_components(document)
+    found = (
+        names_of(component_ids, readable_nodegroup_ids(user)) if component_ids else {}
+    )
+    manifest_url, canvases = geometry.document_canvases(document)
+    _, shelfmark = prepare.load_snapshot(run)
+    analyses = {str(r.analysis_id) for r in rows if r.analysis_id}
+    wanted = {str(n.nodegroup_id) for n in nodes.values() if n and n.nodegroup_id}
+    tiles = defaultdict(lambda: defaultdict(list))
+    if analyses:
+        for tile in TileModel.objects.filter(
+            resourceinstance_id__in=analyses, nodegroup_id__in=wanted
+        ).order_by("sortorder", "tileid"):
+            tiles[str(tile.resourceinstance_id)][str(tile.nodegroup_id)].append(tile)
+    ctx = Context(
+        run=run,
+        user=user,
+        document_id=document,
+        project_id=str(run.project_id) if run.project_id else None,
+        options=options,
+        rows=rows,
+        nodes=nodes,
+        items=targets.items_of("technique"),
+        cards=cards,
+        components={c: _per_language(found.get(c, {})) for c in component_ids},
+        taken=[text for card in cards.values() for text in card.identifiers],
+        manifest_url=manifest_url,
+        canvases=canvases,
+        shelfmark=shelfmark,
+        writable={
+            str(pk) for pk in get_nodegroups_by_perm(user, "models.write_nodegroup")
+        },
+        creatable={str(g.pk) for g in get_createable_resource_models(user)},
+        graphs={slug: graph_id_of(slug) for slug in MODELS},
+        tiles=tiles,
+        frames=_frames_known(rows, canvases) if frames is None else frames,
+        dry=frames is None,
+        undecided=_undecided(options),
+        samples=_document_samples(user, document, component_ids, nodes),
+    )
+    _seed_spots(ctx)
+    return ctx
+
+
+def _document_samples(user, document, component_ids, nodes):
+    """Ids of the Samples taken from the Document or one of its Components that *user* reads (two queries)."""
+    node = nodes["sample_from"]
+    if node is None:
+        return set()
+    found = {source for source, _ in node_links(node, [document, *component_ids])}
+    if not found:
+        return set()
+    with resource_permission_memo(user):
+        rows = catalogue._permission_rows(list(found))
+        permission_memo.prefetch(rows.values())
+        return {
+            pk for pk, row in rows.items() if user_can_read_resource(user, resource=row)
+        }
+
+
+def _seed_spots(ctx):
+    """Give each spot the identifier a recognised analysis of it already holds (the first row of the spot wins)."""
+    for row in ctx.rows:
+        key = _spot_key(row)
+        if not row.analysis_id or key is None or key in ctx.planned_spots:
+            continue
+        for value in _stored_values(ctx, str(row.analysis_id), "an_identifier"):
+            text = _text(_plain(value))
+            if names.is_point_identifier(text):
+                ctx.planned_spots[key] = text
+                break
+
+
+class _Draft:
+    """The ops, differences and warnings of one row being planned, and the claims it would add to the context."""
+
+    def __init__(self, ctx, row):
+        self.ctx = ctx
+        self.row = row
+        self.plan = RowPlan(
+            str(row.id),
+            analysis_id=str(row.analysis_id) if row.analysis_id else None,
+        )
+        self.components = set()
+        self.samples = set()
+        self.spots = {}
+        self.taken = []
+
+    def op(self, kind, model, role, resource, values=None, tile=None):
+        self.plan.ops.append(Op(kind, model, role, resource, tile, values or {}))
+
+    def warn(self, code):
+        if code not in self.plan.warnings:
+            self.plan.warnings.append(code)
+
+    def commit(self):
+        ctx = self.ctx
+        ctx.planned_components |= self.components
+        ctx.planned_samples |= self.samples
+        ctx.planned_spots.update(self.spots)
+        ctx.taken.extend(self.taken)
+
+
+def _zone(ctx, draft, position, role):
+    """``(feature or None, state)`` of a position on the Document's canvases; the reason it is unplaced becomes a warning."""
+    node = ctx.nodes.get(role)
+    if node is None:
+        return None, "unplaced"
+    try:
+        canvas = geometry.canvas_for(position, ctx.canvases)
+    except geometry.Unplaced as refused:
+        draft.warn(_ZONE_WARNINGS[refused.code])
+        return None, "unplaced"
+    frame = ctx.frames.get(canvas["image"]["service"])
+    if frame is None:
+        if ctx.dry:
+            return None, "unchecked"
+        draft.warn(WARN_ZONE_IMAGE_UNREADABLE)
+        return None, "unplaced"
+    try:
+        feature = geometry.feature(
+            position, canvas, frame, ctx.manifest_url, str(node.nodeid)
+        )
+    except geometry.Unplaced as refused:
+        draft.warn(_ZONE_WARNINGS[refused.code])
+        return None, "unplaced"
+    if frame.source == units.ESTIMATED:
+        draft.warn(WARN_ZONE_ESTIMATED)
+        return feature, "estimated"
+    return feature, "placed"
+
+
+_ZONE_WARNINGS = {
+    "zone_not_in_document": WARN_ZONE_NOT_IN_DOCUMENT,
+    "zone_without_service": WARN_ZONE_WITHOUT_SERVICE,
+    "zone_proportions": WARN_ZONE_PROPORTIONS,
+}
+
+
+def _folio_text(row):
+    folio = _cell(row, "folio")
+    return names.folio_text(folio) if _text(folio) else ""
+
+
+def _blockers(ctx, row, existing):
+    found = []
+    if any((cell or {}).get("conflict") for cell in row.cells.values()):
+        found.append(BLOCK_CONFLICT)
+    if not existing:
+        date = _span(_cell(row, "date"))
+        if not all(
+            _present(_cell(row, f)) and (f != "date" or date) for f in REQUIRED_FIELDS
+        ):
+            found.append(BLOCK_REQUIRED_MISSING)
+    if row.key in ctx.undecided:
+        found.append(BLOCK_PAIR_UNDECIDED)
+    ask = _cell(row, "sample")
+    if isinstance(ask, Mapping) and ask.get("resource") not in ctx.samples:
+        found.append(BLOCK_SAMPLE_UNKNOWN)
+    if existing:
+        card = ctx.cards.get(str(row.analysis_id))
+        if card is None or not card.editable:
+            found.append(BLOCK_NOT_EDITABLE)
+        elif card.projects and ctx.project_id not in card.projects:
+            found.append(BLOCK_OTHER_PROJECT)
+        return found
+    family = _cell(row, "technique")
+    if family and ctx.options.get("techniques", {}).get(family) not in ctx.items:
+        found.append(BLOCK_TECHNIQUE_UNDECIDED)
+    key = targets.component_key(_cell(row, "folio"), _cell(row, "word"))
+    if (
+        key
+        and key not in ctx.options.get("components", {})
+        and f"new:component:{key}" not in ctx.resolved
+    ):
+        found.append(BLOCK_COMPONENT_UNDECIDED)
+    return found
+
+
+def _refused(ctx, ops):
+    """The blockers the permissions put on *ops*: a model the user may not create in, a nodegroup they may not write."""
+    found = []
+    for op in ops:
+        if op.kind == "resource":
+            if ctx.graphs.get(op.model) not in ctx.creatable:
+                found.append(BLOCK_NOT_CREATABLE)
+            continue
+        for key in op.values:
+            node = ctx.nodes.get("component_observed" if key == "target" else key)
+            if node is None or str(node.nodegroup_id) not in ctx.writable:
+                found.append(BLOCK_NOT_EDITABLE)
+    return list(dict.fromkeys(found))
+
+
+def _spot_key(row):
+    """``"<folio or ->|<folded point>"``: the spot a row's point names, or ``None`` without a point."""
+    point = _text(_cell(row, "point"))
+    return f"{_cell(row, 'folio') or '-'}|{fold(point)}" if point else None
+
+
+def _spot(ctx, draft, folio_text):
+    """``(spot key, identifier)`` of the row's point, or ``(None, None)`` without one.
+
+    Rows sharing folio and point value share one identifier, numbered after
+    those of the Document and of the rows planned before.
+    """
+    key = _spot_key(draft.row)
+    if key is None:
+        return None, None
+    identifier = draft.spots.get(key) or ctx.planned_spots.get(key)
+    if identifier is None:
+        identifier = names.point_identifier(folio_text, [*ctx.taken, *draft.taken])
+        draft.spots[key] = identifier
+        draft.taken.append(identifier)
+    return key, identifier
+
+
+def _point_op(draft, resource, identifier):
+    draft.op(
+        "tile",
+        "analysis",
+        "point",
+        resource,
+        {
+            "an_identifier": _both(identifier),
+            "an_identifier_type": IDENTIFIER_INTERNAL_ITEM,
+        },
+    )
+
+
+def _date_values(span):
+    start, end = span
+    return {"start": start, **({"end": end} if end else {})}
+
+
+def _component(ctx, draft, folio_text):
+    """``(target, zone names)`` of a new row, planning the Component the first row of its group creates."""
+    row = draft.row
+    empty = _both("")
+    key = targets.component_key(_cell(row, "folio"), _cell(row, "word"))
+    if key is None:
+        draft.warn(WARN_TARGETS_DOCUMENT)
+        return ctx.document_id, empty
+    placeholder = f"new:component:{key}"
+    choice = ctx.options.get("components", {}).get(key) or {}
+    action = choice.get("action")
+    if placeholder in ctx.resolved:
+        stored = ctx.resolved[placeholder]
+        return stored, _zones_of(ctx, stored, folio_text)
+    if action == "document" or not action:
+        draft.warn(WARN_TARGETS_DOCUMENT)
+        return ctx.document_id, empty
+    if action == "existing":
+        stored = choice["component"]
+        return stored, _zones_of(ctx, stored, folio_text)
+    typed = {language: choice["name"][language].strip() for language in LANGUAGES}
+    zone = {
+        language: names.zone_part(typed[language], folio_text, ctx.shelfmark)
+        for language in LANGUAGES
+    }
+    if placeholder not in ctx.planned_components:
+        draft.components.add(placeholder)
+        draft.op("resource", "component", "", placeholder)
+        draft.op(
+            "tile",
+            "component",
+            "name",
+            placeholder,
+            {
+                "comp_name": names.component_name(typed, folio_text, ctx.shelfmark),
+                "comp_name_type": NAME_TYPE_PREFERRED_ITEM,
+            },
+        )
+        draft.op(
+            "tile", "component", "type", placeholder, {"comp_type": choice["type"]}
+        )
+        draft.op(
+            "tile",
+            "component",
+            "part_of",
+            placeholder,
+            {"item_visual_is_part_of_document": ctx.document_id},
+        )
+        if choice.get("colour"):
+            draft.op(
+                "tile",
+                "component",
+                "colour",
+                placeholder,
+                {"comp_colour": choice["colour"]},
+            )
+    return placeholder, zone
+
+
+def _zones_of(ctx, component, folio_text):
+    stored = ctx.components.get(component)
+    if stored is None:
+        return _both("")
+    return {
+        language: names.zone_part(stored[language], folio_text, ctx.shelfmark)
+        for language in LANGUAGES
+    }
+
+
+def _sample(ctx, draft, spot, code, zone, folio_text, target, feature_of, date):
+    """The Sample a row asks for: its link and, for the first row of its spot, the Sample itself.
+
+    Returns the id or placeholder to link, or ``None``.
+    """
+    row = draft.row
+    ask = _cell(row, "sample")
+    if isinstance(ask, Mapping):
+        return ask.get("resource")
+    if ask is not True:
+        return None
+    placeholder = f"new:sample:{spot or row.key}"
+    if placeholder in ctx.resolved:
+        return ctx.resolved[placeholder]
+    if placeholder not in ctx.planned_samples:
+        draft.samples.add(placeholder)
+        draft.op("resource", "sample", "", placeholder)
+        draft.op(
+            "tile",
+            "sample",
+            "name",
+            placeholder,
+            {
+                "sample_name": names.sample_name(code, zone, folio_text, ctx.shelfmark),
+                "sample_name_type": NAME_TYPE_PREFERRED_ITEM,
+            },
+        )
+        draft.op(
+            "tile",
+            "sample",
+            "taking",
+            placeholder,
+            {
+                "sample_from": [target],
+                "sample_zone": feature_of("sample_zone"),
+                "sample_project": ctx.project_id,
+            },
+        )
+        if date:
+            draft.op(
+                "tile", "sample", "taking_date", placeholder, {"sample_start": date[0]}
+            )
+    return placeholder
+
+
+def _position_cell(row):
+    position = _cell(row, "position")
+    return position if isinstance(position, Mapping) else None
+
+
+def _build_new(ctx, draft):
+    row = draft.row
+    code = _text(_cell(row, "code"))
+    folio_text = _folio_text(row)
+    span = _span(_cell(row, "date"))
+    item = ctx.options["techniques"][_cell(row, "technique")]
+    target, zone = _component(ctx, draft, folio_text)
+    spot, identifier = _spot(ctx, draft, folio_text)
+    position = _position_cell(row)
+    feature, state = (None, "")
+    if position is not None:
+        feature, state = _zone(ctx, draft, position, "zone")
+    draft.plan.zone_state = state
+
+    def feature_of(role):
+        if position is None:
+            return None
+        return _zone(ctx, _Draft(ctx, row), position, role)[0]
+
+    analysis = f"new:analysis:{row.key}"
+    sample = _sample(ctx, draft, spot, code, zone, folio_text, target, feature_of, span)
+    draft.op("resource", "analysis", "", analysis)
+    draft.op(
+        "tile",
+        "analysis",
+        "name",
+        analysis,
+        {
+            "an_name": names.analysis_name(code, zone, folio_text, ctx.shelfmark),
+            "an_name_type": NAME_TYPE_PREFERRED_ITEM,
+        },
+    )
+    draft.op("tile", "analysis", "technique", analysis, {"technique": item})
+    draft.op(
+        "tile", "analysis", "observed", analysis, {"target": target, "zone": feature}
+    )
+    draft.op("tile", "analysis", "date", analysis, _date_values(span))
+    draft.op(
+        "tile",
+        "analysis",
+        "identifier",
+        analysis,
+        {
+            "an_identifier": _both(code),
+            "an_identifier_type": IDENTIFIER_INTERNAL_ITEM,
+        },
+    )
+    if identifier:
+        _point_op(draft, analysis, identifier)
+    draft.op(
+        "tile",
+        "analysis",
+        "statement",
+        analysis,
+        {
+            "statement_content": names.statement(
+                ctx.items[item], code, zone, folio_text, row.kind
+            )
+        },
+    )
+    note = _text(_cell(row, "note"))
+    if note:
+        draft.op(
+            "tile", "analysis", "note", analysis, {"statement_content": _both(note)}
+        )
+    _campaign_tiles(ctx, draft, analysis, _cell(row, "technique"), lambda role: True)
+    if sample:
+        draft.op("tile", "analysis", "sample_used", analysis, {"sample_used": sample})
+    draft.plan.action = "create"
+
+
+def _campaign_tiles(ctx, draft, resource, family, missing):
+    """The optional tiles the campaign options give: operators, project, place, instrument; those *missing* says the analysis lacks."""
+    operators = [str(i) for i in ctx.options.get("operators") or ()]
+    if operators and missing("operators"):
+        draft.op("tile", "analysis", "operators", resource, {"operators": operators})
+    if ctx.project_id and missing("project"):
+        draft.op(
+            "tile",
+            "analysis",
+            "project",
+            resource,
+            {"analysis_by_project": ctx.project_id},
+        )
+    place = ctx.options.get("place")
+    if place and missing("place"):
+        draft.op("tile", "analysis", "place", resource, {"an_place": [str(place)]})
+    instrument = (ctx.options.get("instruments") or {}).get(family)
+    if instrument and missing("instrument"):
+        draft.op(
+            "tile", "analysis", "instrument", resource, {"instrument": str(instrument)}
+        )
+
+
+def _build_existing(ctx, draft):
+    row = draft.row
+    analysis = str(row.analysis_id)
+    plan = draft.plan
+
+    def stored(role):
+        return _stored_values(ctx, analysis, role)
+
+    folio_text = _folio_text(row)
+    code = _text(_cell(row, "code"))
+    span = _span(_cell(row, "date"))
+    assumed = (row.cells.get("date") or {}).get("degree") == "assumed"
+
+    observed_target = next(
+        iter(_ids(next(iter(stored("component_observed")), None))), None
+    )
+    for tile, value in _stored(ctx, analysis, "an_name")[:1]:
+        texts = {
+            language: found[0]
+            for language, found in lang.string_map(value).items()
+            if language in LANGUAGES and found
+        }
+        if code and texts and len(texts) < len(LANGUAGES):
+            made = names.analysis_name(
+                code,
+                _stored_zone_names(ctx, observed_target, folio_text),
+                folio_text,
+                ctx.shelfmark,
+            )
+            draft.op(
+                "fill",
+                "analysis",
+                "name",
+                analysis,
+                {"an_name": {l: made[l] for l in LANGUAGES if l not in texts}},
+                tile=str(tile.pk),
+            )
+
+    position = _position_cell(row)
+    observed = _stored(ctx, analysis, "component_observed")
+    if position is not None:
+        feature, state = _zone(ctx, draft, position, "zone")
+        features = [
+            f
+            for value in stored("zone")
+            if isinstance(value, Mapping)
+            for f in value.get("features") or ()
+        ]
+        if features:
+            if feature is not None and not any(
+                f.get("geometry") == feature["geometry"] for f in features
+            ):
+                draft.warn(WARN_ZONE_DIFFERS)
+        elif observed:
+            plan.zone_state = state
+            if feature is not None:
+                draft.op(
+                    "fill",
+                    "analysis",
+                    "observed",
+                    analysis,
+                    {"zone": feature},
+                    tile=str(observed[0][0].pk),
+                )
+
+    if span and not assumed:
+        start, end = span
+        dates = _stored(ctx, analysis, "start")
+        if not dates:
+            draft.op("tile", "analysis", "date", analysis, _date_values(span))
+        else:
+            tile, value = dates[0]
+            if not _present(value):
+                draft.op(
+                    "fill",
+                    "analysis",
+                    "date",
+                    analysis,
+                    {"start": start},
+                    tile=str(tile.pk),
+                )
+            elif _day_of(value) != start:
+                plan.differences.append(
+                    {"field": "date", "stored": _day_of(value), "yours": start}
+                )
+            if end and ctx.nodes["end"] is not None:
+                held = (tile.data or {}).get(str(ctx.nodes["end"].nodeid))
+                if not _present(held):
+                    draft.op(
+                        "fill",
+                        "analysis",
+                        "date",
+                        analysis,
+                        {"end": end},
+                        tile=str(tile.pk),
+                    )
+                elif _day_of(held) != end:
+                    plan.differences.append(
+                        {"field": "date_end", "stored": _day_of(held), "yours": end}
+                    )
+
+    def missing(role):
+        key = {
+            "operators": "operators",
+            "project": "analysis_by_project",
+            "place": "an_place",
+            "instrument": "instrument",
+        }[role]
+        return not stored(key)
+
+    _campaign_tiles(ctx, draft, analysis, _cell(row, "technique"), missing)
+    _differences(ctx, plan, analysis)
+
+    spot, identifier = _spot(ctx, draft, folio_text)
+    if identifier and not any(
+        names.is_point_identifier(_text(_plain(v))) for v in stored("an_identifier")
+    ):
+        _point_op(draft, analysis, identifier)
+
+    if not stored("sample_used"):
+        target = observed_target
+        zone = _stored_zone_names(ctx, target, folio_text)
+        sample = _sample(
+            ctx,
+            draft,
+            spot,
+            code,
+            zone,
+            folio_text,
+            target,
+            lambda role: (
+                _zone(ctx, _Draft(ctx, row), position, role)[0]
+                if position is not None
+                else None
+            ),
+            span,
+        )
+        if sample:
+            draft.op(
+                "tile", "analysis", "sample_used", analysis, {"sample_used": sample}
+            )
+    plan.action = "complete" if plan.ops else "nothing"
+
+
+def _plain(value):
+    maps = lang.string_map(value)
+    return next((texts[0] for texts in maps.values() if texts), "")
+
+
+def _stored_zone_names(ctx, target, folio_text):
+    if target is None or target not in ctx.components:
+        return _both("")
+    return _zones_of(ctx, target, folio_text)
+
+
+def _differences(ctx, plan, analysis):
+    """Where the stored analysis is filled otherwise than the operators and place of the campaign say."""
+    for role, option in (("operators", "operators"), ("an_place", "place")):
+        wanted = ctx.options.get(option)
+        if not wanted:
+            continue
+        held = [i for value in _stored_values(ctx, analysis, role) for i in _ids(value)]
+        yours = [str(i) for i in (wanted if isinstance(wanted, list) else [wanted])]
+        if held and set(held) != set(yours):
+            plan.differences.append(
+                {"field": option, "stored": sorted(held), "yours": sorted(yours)}
+            )
+
+
+def plan_row(ctx, row):
+    """The ``RowPlan`` of *row*; reads nothing.
+
+    Rows are planned in order on one context: the first row of a Component
+    group or of a spot plans what the later ones share. A blocked row has no
+    ops and leaves the context as it found it.
+    """
+    existing = bool(row.analysis_id)
+    blockers = _blockers(ctx, row, existing)
+    draft = _Draft(ctx, row)
+    if not blockers:
+        (_build_existing if existing else _build_new)(ctx, draft)
+        blockers = _refused(ctx, draft.plan.ops)
+    if blockers:
+        return RowPlan(
+            str(row.id),
+            "blocked",
+            blockers=list(dict.fromkeys(blockers)),
+            analysis_id=draft.plan.analysis_id,
+        )
+    draft.commit()
+    return draft.plan
+
+
+def _close_spots(ctx):
+    """The pairs of rows on one image whose points are closer than ``CLOSE_SPOTS`` of its width and share no spot."""
+    cells = defaultdict(list)
+    for row in ctx.rows:
+        position = _position_cell(row)
+        try:
+            width = float(position["width"])
+            x, y = float(position["x"]), float(position["y"])
+            if position["shape"] == "rect":
+                x, y = x + float(position["w"]) / 2, y + float(position["h"]) / 2
+            image = geometry.service_of(position["image"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if width <= 0:
+            continue
+        point = (x / width, y / width)
+        spot = _spot_key(row)
+        cells[
+            (image, int(point[0] // CLOSE_SPOTS), int(point[1] // CLOSE_SPOTS))
+        ].append((row, point, spot))
+    order = {id(row): n for n, row in enumerate(ctx.rows)}
+    found = []
+    for (image, cx, cy), members in cells.items():
+        for row, point, spot in members:
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for other, there, other_spot in cells.get(
+                        (image, cx + dx, cy + dy), ()
+                    ):
+                        if order[id(other)] <= order[id(row)]:
+                            continue
+                        near = (
+                            (point[0] - there[0]) ** 2 + (point[1] - there[1]) ** 2
+                        ) ** 0.5 < CLOSE_SPOTS
+                        if near and not (spot and spot == other_spot):
+                            found.append((order[id(row)], order[id(other)], row, other))
+    found.sort(key=lambda pair: pair[:2])
+    return [
+        {"code": WARN_SPOTS_CLOSE, "rows": [str(a.id), str(b.id)]}
+        for _, _, a, b in found[:MAX_CLOSE_PAIRS]
+    ]
+
+
+def plan_run(run, frames=None):
+    """The ``RunPlan`` of *run*: every row planned in order, the counts and the run-level warnings."""
+    ctx = context(run, frames)
+    plans = [plan_row(ctx, row) for row in ctx.rows]
+    counts = {"create": 0, "complete": 0, "nothing": 0, "blocked": 0}
+    counts.update(
+        components=0, samples=0, zones=0, zones_estimated=0, zones_unchecked=0
+    )
+    for found in plans:
+        counts[found.action] += 1
+        for op in found.ops:
+            if op.kind == "resource" and op.model in ("component", "sample"):
+                counts[f"{op.model}s"] += 1
+        if found.zone_state in ("placed", "estimated"):
+            counts["zones"] += 1
+        if found.zone_state == "estimated":
+            counts["zones_estimated"] += 1
+        if found.zone_state == "unchecked":
+            counts["zones_unchecked"] += 1
+    counts["files"] = MeasurementItem.objects.filter(run=run, row__isnull=False).count()
+    return RunPlan(plans, counts, _close_spots(ctx))
