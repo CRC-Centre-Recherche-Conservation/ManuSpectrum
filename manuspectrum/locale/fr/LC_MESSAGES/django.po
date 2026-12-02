@@ -8152,24 +8152,8 @@ msgid "Non-compliances"
 msgstr "Non-conformités"
 
 #: templates/views/pages/accessibility.htm
-msgid "Advanced search: the list of results and the pagination are poorly described to assistive technologies, some identifiers are duplicated, and some texts and buttons have too little contrast."
-msgstr "Recherche avancée : la liste des résultats et la pagination sont mal décrites aux technologies d'assistance, des identifiants sont en double et certains textes et boutons sont trop peu contrastés."
-
-#: templates/views/pages/accessibility.htm
-msgid "Resource page: the name of the resource and its sections are not headings, some lists are badly built, and some texts have too little contrast."
-msgstr "Fiche d'une ressource : le nom de la ressource et ses rubriques ne sont pas des titres, certaines listes sont mal construites et certains textes sont trop peu contrastés."
-
-#: templates/views/pages/accessibility.htm
-msgid "Sign in and forgotten password: some texts remain in English, some texts and buttons have too little contrast, the username field does not state its purpose, and the forgotten password page has neither a main region nor a level-one heading."
-msgstr "Connexion et mot de passe oublié : certains textes restent en anglais, certains textes et boutons sont trop peu contrastés, le champ de l'identifiant n'indique pas sa finalité, et la page du mot de passe oublié n'a ni zone principale ni titre de premier niveau."
-
-#: templates/views/pages/accessibility.htm
 msgid "Derogations for disproportionate burden"
 msgstr "Dérogations pour charge disproportionnée"
-
-#: templates/views/pages/accessibility.htm
-msgid "No derogation for disproportionate burden is claimed."
-msgstr "Aucune dérogation pour charge disproportionnée n'est invoquée."
 
 #: templates/views/pages/accessibility.htm
 msgid "Content not subject to the accessibility obligation"
@@ -8270,3 +8254,55 @@ msgstr "La déclaration d'accessibilité de la plateforme :"
 #: templates/index.htm:351
 msgid "Slides"
 msgstr "Diapositives"
+
+#: templates/views/pages/accessibility.htm
+msgid "The preliminary check found the following non-compliances, in the pages that come from the Arches software. The numbers refer to the RGAA criteria."
+msgstr "La vérification préliminaire a relevé les non-conformités suivantes, dans les pages issues du logiciel Arches. Les numéros renvoient aux critères du RGAA."
+
+#: templates/views/pages/accessibility.htm
+msgid "Colours:"
+msgstr "Couleurs :"
+
+#: templates/views/pages/accessibility.htm
+msgid "insufficient contrast of some texts and buttons (criterion 3.2). Pages: advanced search, resource page, sign in, forgotten password."
+msgstr "contraste insuffisant de certains textes et boutons (critère 3.2). Pages : recherche avancée, fiche, connexion, mot de passe oublié."
+
+#: templates/views/pages/accessibility.htm
+msgid "Scripts:"
+msgstr "Scripts :"
+
+#: templates/views/pages/accessibility.htm
+msgid "incorrect rendering of some components by assistive technologies (criterion 7.1). Pages: advanced search, resource page."
+msgstr "restitution incorrecte de certains composants par les technologies d'assistance (critère 7.1). Pages : recherche avancée, fiche."
+
+#: templates/views/pages/accessibility.htm
+msgid "Mandatory elements:"
+msgstr "Éléments obligatoires :"
+
+#: templates/views/pages/accessibility.htm
+msgid "duplicate identifiers in the source code (criterion 8.2). Page: advanced search. Language changes not indicated (criterion 8.7). Pages: advanced search, resource page, sign in, forgotten password."
+msgstr "identifiants dupliqués dans le code source (critère 8.2). Page : recherche avancée. Changements de langue non signalés (critère 8.7). Pages : recherche avancée, fiche, connexion, mot de passe oublié."
+
+#: templates/views/pages/accessibility.htm
+msgid "Information structure:"
+msgstr "Structuration de l'information :"
+
+#: templates/views/pages/accessibility.htm
+msgid "incomplete heading hierarchy (criterion 9.1). Pages: resource page, forgotten password. Incomplete document structure (criterion 9.2). Page: forgotten password. Badly structured lists (criterion 9.3). Pages: advanced search, resource page."
+msgstr "hiérarchie de titres incomplète (critère 9.1). Pages : fiche, mot de passe oublié. Structure du document incomplète (critère 9.2). Page : mot de passe oublié. Listes mal structurées (critère 9.3). Pages : recherche avancée, fiche."
+
+#: templates/views/pages/accessibility.htm
+msgid "Forms:"
+msgstr "Formulaires :"
+
+#: templates/views/pages/accessibility.htm
+msgid "purpose of the username field not declared (criterion 11.13). Page: sign in."
+msgstr "finalité du champ d'identifiant non déclarée (critère 11.13). Page : connexion."
+
+#: templates/views/pages/accessibility.htm
+msgid "At the date of this statement, no derogation for disproportionate burden is claimed."
+msgstr "À la date d'établissement de la présente déclaration, aucune dérogation pour charge disproportionnée n'est invoquée."
+
+#: templates/views/pages/accessibility.htm
+msgid "The online maps of the Data Lab. The location information is also provided as a list and as files to download."
+msgstr "Les cartes en ligne du Laboratoire des données. Les informations de localisation sont aussi proposées sous forme de liste et de fichiers téléchargeables."

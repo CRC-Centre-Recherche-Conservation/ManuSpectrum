@@ -24,18 +24,22 @@
 <p>{% trans "The content listed below is not accessible, for the following reasons. The list is not exhaustive." %}</p>
 
 <h3>{% trans "Non-compliances" %}</h3>
+<p>{% trans "The preliminary check found the following non-compliances, in the pages that come from the Arches software. The numbers refer to the RGAA criteria." %}</p>
 <ul>
-    <li>{% trans "Advanced search: the list of results and the pagination are poorly described to assistive technologies, some identifiers are duplicated, and some texts and buttons have too little contrast." %}</li>
-    <li>{% trans "Resource page: the name of the resource and its sections are not headings, some lists are badly built, and some texts have too little contrast." %}</li>
-    <li>{% trans "Sign in and forgotten password: some texts remain in English, some texts and buttons have too little contrast, the username field does not state its purpose, and the forgotten password page has neither a main region nor a level-one heading." %}</li>
+    <li><strong>{% trans "Colours:" %}</strong> {% trans "insufficient contrast of some texts and buttons (criterion 3.2). Pages: advanced search, resource page, sign in, forgotten password." %}</li>
+    <li><strong>{% trans "Scripts:" %}</strong> {% trans "incorrect rendering of some components by assistive technologies (criterion 7.1). Pages: advanced search, resource page." %}</li>
+    <li><strong>{% trans "Mandatory elements:" %}</strong> {% trans "duplicate identifiers in the source code (criterion 8.2). Page: advanced search. Language changes not indicated (criterion 8.7). Pages: advanced search, resource page, sign in, forgotten password." %}</li>
+    <li><strong>{% trans "Information structure:" %}</strong> {% trans "incomplete heading hierarchy (criterion 9.1). Pages: resource page, forgotten password. Incomplete document structure (criterion 9.2). Page: forgotten password. Badly structured lists (criterion 9.3). Pages: advanced search, resource page." %}</li>
+    <li><strong>{% trans "Forms:" %}</strong> {% trans "purpose of the username field not declared (criterion 11.13). Page: sign in." %}</li>
 </ul>
 
 <h3>{% trans "Derogations for disproportionate burden" %}</h3>
-<p>{% trans "No derogation for disproportionate burden is claimed." %}</p>
+<p>{% trans "At the date of this statement, no derogation for disproportionate burden is claimed." %}</p>
 
 <h3>{% trans "Content not subject to the accessibility obligation" %}</h3>
 <ul>
     <li>{% trans "Digital reproductions of manuscripts and other pieces of heritage collections, where they cannot be made fully accessible." %}</li>
+    <li>{% trans "The online maps of the Data Lab. The location information is also provided as a list and as files to download." %}</li>
     <li>{% trans "Third-party content that is neither funded nor developed by the CNRS and is not under its control, such as images served by other institutions." %}</li>
 </ul>
 
