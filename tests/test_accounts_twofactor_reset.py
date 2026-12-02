@@ -358,6 +358,10 @@ class ResetLinkTests(MailedLinkCases, ExpiredStepCases, TestCase):
         client = self.client_for()
         client.get(self.link)
         page = client.get(self.form)
+        self.assertRegex(
+            page.content.decode(),
+            r"<title>\s*Set up two-factor authentication again — ManuSpectrum\s*</title>",
+        )
         self.assertEqual(page["Referrer-Policy"], "same-origin")
         self.assertNotContains(page, self.token())
 

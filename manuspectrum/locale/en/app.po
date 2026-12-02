@@ -10,6 +10,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/composables/useDocumentTitle.ts:43
+msgid "%{screen} · Data Lab — ManuSpectrum"
+msgstr ""
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/ShareExportPanel.vue:394
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/ShareExportPanel.vue:439
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/ShareExportPanel.vue:451
@@ -1723,11 +1727,11 @@ msgid "Download the image"
 msgstr "Download the image"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/MapView.vue:1225
-msgid "Download the kept events (CSV)"
+msgid "CSV: download the kept events"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/MapView.vue:1247
-msgid "Download the kept events (GeoJSON)"
+msgid "GeoJSON: download the kept events"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/AnalysisCard.vue:427
@@ -3794,7 +3798,7 @@ msgid "Selection full (%{limit}/%{limit}): remove items to add more."
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/SelectionDrawer.vue:45
-msgid "Selection full: %{limit} of %{limit}"
+msgid "Selection %{limit}/%{limit}, full"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/FolioTool.vue:896
@@ -3802,7 +3806,7 @@ msgid "Selection items on this folio"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/SelectionDrawer.vue:46
-msgid "Selection: %{n} of %{limit}"
+msgid "Selection %{n}/%{limit}"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Corpus/components/FacetRail.vue:340

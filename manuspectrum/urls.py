@@ -211,6 +211,7 @@ for _slug, _name, _tpl in [
     ("about/legal", "about-legal", "views/pages/legal.htm"),
     ("about/privacy", "about-privacy", "views/pages/privacy.htm"),
     ("about/terms", "about-terms", "views/pages/terms.htm"),
+    ("accessibilite", "about-accessibility", "views/pages/accessibility.htm"),
 ]:
     urlpatterns.append(
         path(_slug, LegalPageView.as_view(template_name=_tpl), name=_name)

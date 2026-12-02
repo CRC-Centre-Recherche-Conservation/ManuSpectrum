@@ -122,7 +122,7 @@ Homepage — Prismatic Luminescence aesthetic
          ============================================================ -->
     {% include 'includes/ms_header.htm' %}
 
-    <main>
+    <main id="ms-main">
     <!-- ============================================================
          HERO SECTION
          ============================================================ -->
@@ -348,7 +348,7 @@ Homepage — Prismatic Luminescence aesthetic
 
             <!-- Showcase carousel -->
             <div class="ms-showcase-carousel reveal-scale" id="ms-showcase" role="region" aria-roledescription="{% trans 'carousel' context 'aria-roledescription' %}" aria-label="{% trans 'Analysis techniques in pictures' %}">
-                <div class="ms-showcase-track" id="ms-showcase-track">
+                <div class="ms-showcase-track" id="ms-showcase-track" tabindex="0" role="group" aria-label="{% trans 'Slides' %}">
                     <div class="ms-showcase-slide" role="group" aria-roledescription="{% trans 'slide' context 'aria-roledescription' %}" aria-label="{% blocktrans with n=1 total=3 %}{{ n }} of {{ total }}{% endblocktrans %}">
                         <img src="{% static 'img/landing/bible-msm-scanx.jpg' %}" alt="{% trans 'A manuscript on the motorised stage of a macro-XRF scanner, which maps chemical elements across the page without touching it' %}" width="2000" height="1161" loading="lazy">
                         <div class="ms-showcase-caption">

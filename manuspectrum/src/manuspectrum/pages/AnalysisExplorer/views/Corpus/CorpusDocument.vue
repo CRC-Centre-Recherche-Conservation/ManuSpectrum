@@ -67,6 +67,7 @@ import {
 import {
     ANNOUNCE_KEY,
     CURTAIN_KEY,
+    DOCUMENT_NAME_KEY,
     FOLIO_CANVAS_KEY,
     FOLIO_ZONES_KEY,
     RESULTS_MEMO_KEY,
@@ -177,6 +178,11 @@ onScopeDispose(() => {
     mounted = false;
 });
 const announce = inject(ANNOUNCE_KEY, () => undefined);
+const documentName = inject(
+    DOCUMENT_NAME_KEY,
+    () => ref<string | null>(null),
+    true,
+);
 let pageToFollow = store.focus !== null;
 /** The document whose first payload has placed the page. */
 let landedOn: string | null = null;
@@ -190,6 +196,16 @@ const data = computed(() =>
         ? documentView(payload.data.value, currentMatch.value)
         : null,
 );
+watch(
+    () => data.value?.name.value ?? null,
+    (name) => {
+        documentName.value = name;
+    },
+    { immediate: true },
+);
+onScopeDispose(() => {
+    documentName.value = null;
+});
 /** The publisher's manifest URL, only when it is an http(s) address. */
 const manifestSourceHref = computed(() => {
     const source = data.value?.manifestSource;

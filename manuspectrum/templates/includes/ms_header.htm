@@ -1,4 +1,5 @@
 {% load i18n static template_tags manuspectrum_settings %}
+<a class="ms-skip-link" href="#ms-main">{% trans "Skip to main content" %}</a>
 <header class="ms-header{% if user.username != 'anonymous' %} ms-header--signed-in{% endif %}" id="ms-header">
     <div class="ms-header-inner">
         <a href="{% url 'root' %}" class="ms-header-logo" aria-label="{% trans 'ManuSpectrum — Home' %}">

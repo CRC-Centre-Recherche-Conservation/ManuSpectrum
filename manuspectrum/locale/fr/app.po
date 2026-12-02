@@ -10,6 +10,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/composables/useDocumentTitle.ts:43
+msgid "%{screen} · Data Lab — ManuSpectrum"
+msgstr "%{screen} · Laboratoire des données — ManuSpectrum"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/ShareExportPanel.vue:394
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/ShareExportPanel.vue:439
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/ShareExportPanel.vue:451
@@ -1784,12 +1788,12 @@ msgid "Download the image"
 msgstr "Télécharger l'image"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/MapView.vue:1225
-msgid "Download the kept events (CSV)"
-msgstr "Télécharger les événements retenus (CSV)"
+msgid "CSV: download the kept events"
+msgstr "CSV : télécharger les événements retenus"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/MapView.vue:1247
-msgid "Download the kept events (GeoJSON)"
-msgstr "Télécharger les événements retenus (GeoJSON)"
+msgid "GeoJSON: download the kept events"
+msgstr "GeoJSON : télécharger les événements retenus"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/AnalysisCard.vue:427
 msgid "Download the raw file"
@@ -3914,16 +3918,16 @@ msgstr ""
 "Sélection pleine (%{limit}/%{limit}) : retirez des éléments pour en ajouter."
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/SelectionDrawer.vue:45
-msgid "Selection full: %{limit} of %{limit}"
-msgstr "Sélection pleine : %{limit} sur %{limit}"
+msgid "Selection %{limit}/%{limit}, full"
+msgstr "Sélection %{limit}/%{limit}, pleine"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/FolioTool.vue:896
 msgid "Selection items on this folio"
 msgstr "Éléments de la Sélection sur ce folio"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/SelectionDrawer.vue:46
-msgid "Selection: %{n} of %{limit}"
-msgstr "Sélection : %{n} sur %{limit}"
+msgid "Selection %{n}/%{limit}"
+msgstr "Sélection %{n}/%{limit}"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Corpus/components/FacetRail.vue:340
 msgid "Selection: %{values}"

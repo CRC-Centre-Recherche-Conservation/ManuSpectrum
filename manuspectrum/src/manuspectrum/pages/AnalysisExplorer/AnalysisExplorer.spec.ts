@@ -487,6 +487,40 @@ describe("AnalysisExplorer", () => {
         ]);
     });
 
+    it("titles the page after the screen shown, the document by its name, and gives the server title back", async () => {
+        const serverTitle =
+            "Data Lab · Analyses, spectra and images — ManuSpectrum";
+        document.title = serverTitle;
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (url: string) =>
+                url.includes("explorer-document-match")
+                    ? jsonResponse(documentMatch())
+                    : url.includes("explorer-document")
+                      ? jsonResponse(documentPayload())
+                      : jsonResponse(searchResponse()),
+            ),
+        );
+        window.history.replaceState(null, "", "/en/discover");
+        const wrapper = mount(AnalysisExplorer, {
+            global: { plugins: [pinia] },
+        });
+        await flushPromises();
+        expect(document.title).toBe(serverTitle);
+        const store = useExplorerStore();
+        store.setFilter("q", "gold");
+        store.setCorpusScreen("results");
+        await flushPromises();
+        expect(document.title).toBe("Results · Data Lab — ManuSpectrum");
+        store.openDocument(uuid(1));
+        await flushPromises();
+        expect(document.title).toBe("Manuscript 1 · Data Lab — ManuSpectrum");
+        store.setCorpusScreen("home");
+        await flushPromises();
+        expect(document.title).toBe(serverTitle);
+        wrapper.unmount();
+    });
+
     it("moves the focus to the heading of each new screen", async () => {
         vi.stubGlobal(
             "fetch",

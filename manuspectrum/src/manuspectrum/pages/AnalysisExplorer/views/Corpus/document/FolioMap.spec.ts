@@ -3,6 +3,7 @@ import L from "leaflet";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import FolioMap from "@/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/FolioMap.vue";
+import folioMapSource from "@/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/FolioMap.vue?raw";
 
 import { handleClearance } from "@/manuspectrum/pages/AnalysisExplorer/folio/adjust-layer.ts";
 import { shapeCentre } from "@/manuspectrum/pages/AnalysisExplorer/folio/geometry.ts";
@@ -14,6 +15,7 @@ import {
     documentPayload,
     label,
     sample,
+    technique,
     uuid,
     valueRef,
 } from "@/manuspectrum/pages/AnalysisExplorer/testing/fixtures.ts";
@@ -249,6 +251,53 @@ describe("FolioMap", () => {
             "is-lit",
         );
         wrapper.unmount();
+    });
+
+    it("names a marker after the text it shows: its code, then its Selection slots, before the rest", async () => {
+        const entries = [
+            annotation(1, {
+                technique: technique(
+                    "http://example.org/ftir",
+                    "Fourier-transform infrared spectroscopy",
+                    2,
+                    "ftir",
+                    "FTIR",
+                ),
+            }),
+        ];
+        const wrapper = mountFolio({
+            annotations: entries,
+            styles: techniqueStyles(
+                entries.map((entry) => entry.technique),
+                label("Analysis"),
+            ),
+            slots: new Map([[uuid(101), ["A3", "A4"]]]),
+        });
+        await flushPromises();
+        const marker = wrapper.find(`#folio-marker-${uuid(101)}`);
+        expect(marker.get(".code").text()).toBe("FTIR");
+        expect(marker.get(".slot").text()).toBe("A3 A4");
+        expect(marker.attributes("aria-label")).toBe(
+            "FTIR A3 A4, MS1_f12_XRF_01, Fourier-transform infrared spectroscopy, in the Selection as A3, A4",
+        );
+        wrapper.unmount();
+    });
+
+    it("does not repeat a code the name already carries", async () => {
+        const wrapper = mountFolio();
+        await flushPromises();
+        const name =
+            wrapper
+                .find(`#folio-marker-${uuid(101)}`)
+                .attributes("aria-label") ?? "";
+        expect(name).toBe("MS1_f12_XRF_01, XRF");
+        wrapper.unmount();
+    });
+
+    it("writes the marker code in ink, which reads on every technique hue", () => {
+        const rule =
+            /\.folio-marker\) \{[^}]*\}/.exec(folioMapSource)?.[0] ?? "";
+        expect(rule).toMatch(/color:\s*var\(--ink\)/);
     });
 
     it("marks a draft analysis", async () => {

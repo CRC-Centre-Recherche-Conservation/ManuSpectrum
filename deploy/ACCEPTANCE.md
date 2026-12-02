@@ -1560,6 +1560,9 @@ Create the test accounts in the admin and delete them afterwards.
 - [ ] `/en/about/legal`, `/en/about/privacy`, `/en/about/terms` and their `/fr/` twins answer `200` in their language,
   are linked from the footer ("Legal") and listed in `/sitemap.xml`; the printed durations are those of the settings
   (6 months, 12 months, 90 days).
+- [ ] `/en/accessibilite` and `/fr/accessibilite` (the bare `/accessibilite` redirects) answer `200` in their language,
+  the footer ("Legal") carries « Accessibility: not compliant » / « Accessibilité : non conforme » on every public
+  page, and `<html lang>` follows the language on the Arches pages (`/fr/auth`, `/fr/search`).
 
 ### 8.5 Embargo and workflow cleanup
 
@@ -1648,8 +1651,9 @@ Delivery of the account mail by the real relay (SPF, DMARC, quarantine); the rea
 - [ ] Deploy with `FORCE_TWO_FACTOR_AUTHENTICATION=false`; at least two superusers enrol an authenticator; then set it
   to `true` and recreate `web`, `worker` and `beat`.
 - [ ] `check --database default` raises no `manuspectrum.W004`; no OAuth application allows the password grant.
-- [ ] The legal notice, privacy policy and terms carry no `[À CONFIRMER]` (`manuspectrum.E003` refuses it in
-  production); the legal notice details are confirmed by the scientific lead and the CNRS communication service.
+- [ ] The legal notice, privacy policy, terms and accessibility statement carry no `[À CONFIRMER]`
+  (`manuspectrum.E003` refuses it in production); the legal notice details are confirmed by the scientific lead and
+  the CNRS communication service, and the CNRS agrees to the accessibility statement published in its name.
 - [ ] The CNRS data protection officer is informed (privacy policy and the register of processing in `ADMIN.md`).
 
 ## Step 9 — Release watch and update (`deploy/RELEASES.md`, `deploy/ADMIN.md`)

@@ -914,6 +914,15 @@ describe("MapView", () => {
         );
     });
 
+    it("names each export link after the format it shows", async () => {
+        const view = await mountView();
+        for (const format of ["csv", "geojson"]) {
+            const link = view.get(`a.export[data-format='${format}']`);
+            const shown = link.text().trim();
+            expect(link.attributes("aria-label")?.startsWith(shown)).toBe(true);
+        }
+    });
+
     it("carries the approximate-dates switch and the unticked levels into the address and the export links", async () => {
         const base = response();
         base.events[0].materials[0].reliability = "sure";

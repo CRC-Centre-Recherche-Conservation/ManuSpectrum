@@ -1222,7 +1222,7 @@ function skipToTimeline(): void {
                                 data-format="csv"
                                 :href="exports.csv"
                                 :aria-label="
-                                    $gettext('Download the kept events (CSV)')
+                                    $gettext('CSV: download the kept events')
                                 "
                                 download=""
                             >
@@ -1245,7 +1245,7 @@ function skipToTimeline(): void {
                                 :href="exports.geojson"
                                 :aria-label="
                                     $gettext(
-                                        'Download the kept events (GeoJSON)',
+                                        'GeoJSON: download the kept events',
                                     )
                                 "
                                 download=""

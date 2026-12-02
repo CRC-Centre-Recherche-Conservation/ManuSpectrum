@@ -37,13 +37,16 @@ describe("SelectionDrawer", () => {
     it("says how many items the Selection holds out of how many on its button", async () => {
         const { wrapper, store } = mountDrawer();
         const button = wrapper.find("button.opener");
-        expect(button.attributes("aria-label")).toBe("Selection: 0 of 30");
+        expect(button.attributes("aria-label")).toBe("Selection 0/30");
         expect(button.find(".badge").text()).toBe("0/30");
         store.addToBasket(`ch:${uuid(1)}:-`);
         await flushPromises();
-        expect(button.attributes("aria-label")).toBe("Selection: 1 of 30");
+        expect(button.attributes("aria-label")).toBe("Selection 1/30");
         expect(button.find(".badge").text()).toBe("1/30");
         expect(button.find(".badge").attributes("aria-hidden")).toBe("true");
+        expect(button.attributes("aria-label")).toBe(
+            `${button.get("span").text()} ${button.get(".badge").text()}`,
+        );
         wrapper.unmount();
     });
 
@@ -68,9 +71,7 @@ describe("SelectionDrawer", () => {
         await flushPromises();
         expect(button.classes()).toContain("full");
         expect(button.find("svg.icon").attributes("aria-hidden")).toBe("true");
-        expect(button.attributes("aria-label")).toBe(
-            "Selection full: 30 of 30",
-        );
+        expect(button.attributes("aria-label")).toBe("Selection 30/30, full");
         wrapper.unmount();
     });
 

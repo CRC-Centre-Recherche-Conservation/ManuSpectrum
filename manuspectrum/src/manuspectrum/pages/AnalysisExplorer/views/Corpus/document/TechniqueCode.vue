@@ -45,8 +45,8 @@ const colourClass = computed(() => techniqueClass("code", props.colour));
     padding-inline: 0.25rem;
     border: 0.125rem solid var(--surface);
     border-radius: 999rem;
-    background: var(--ink);
-    color: var(--stage);
+    background: var(--surface);
+    color: var(--ink);
     font: 600 0.625rem var(--font-body);
     white-space: nowrap;
 }
