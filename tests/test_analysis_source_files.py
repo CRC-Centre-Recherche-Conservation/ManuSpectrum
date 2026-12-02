@@ -40,13 +40,32 @@ class StemTests(SimpleTestCase):
             ("asd/Blue_1_spectrum.spx", "blue_1"),
             ("txt\\R\\blue_1-Spectrum.TXT", "blue_1"),
             ("scan.0", "scan.0"),
-            ("scan.12.dpt", "scan.12"),
+            ("scan.12.spx", "scan.12"),
             ("Green  Reflection 10-35-24.csv", "green reflection 10-35-24"),
             ("Crème brûlée.csv", "creme brulee"),
             ("spectrum.txt", "spectrum"),
             ("Sample 1.2 test.csv", "sample 1.2 test"),
         ):
             self.assertEqual(base.stem_of(name), want, name)
+
+    def test_only_a_declared_extension_leaves_the_stem(self):
+        for name, want in (
+            ("x.front.spx", "x.front"),
+            ("sample.final.spx", "sample.final"),
+            ("MS59.recto.spx", "ms59.recto"),
+            ("x.blue.spx", "x.blue"),
+            ("S1_f12v.back.spx", "s1_f12v.back"),
+            ("a.asd.txt", "a"),
+            ("a.SPX.TXT", "a"),
+            ("notes.pdf", "notes"),
+            ("photo.jpeg", "photo"),
+            ("table.xlsx", "table"),
+            ("a.unknown", "a.unknown"),
+        ):
+            self.assertEqual(base.stem_of(name), want, name)
+
+    def test_two_sides_of_one_name_keep_two_stems(self):
+        self.assertNotEqual(base.stem_of("x.front.spx"), base.stem_of("x.back.spx"))
 
     def test_two_measurements_numbered_by_their_extension_keep_two_stems(self):
         self.assertNotEqual(base.stem_of("scan.0"), base.stem_of("scan.1"))
@@ -81,11 +100,11 @@ class FilesCase(TestCase):
         values.update(kw)
         return MeasurementItem.objects.create(**values)
 
-    def partials(self, *items):
-        return files.partials(items, "", CODES)
+    def partials(self, *items, **options):
+        return files.read_files(items, "", CODES, **options).partials
 
-    def partials_of(self, shelfmark, *items):
-        return files.partials(items, shelfmark, CODES)
+    def partials_of(self, shelfmark, *items, **options):
+        return files.read_files(items, shelfmark, CODES, **options).partials
 
 
 class FilesSourceTests(FilesCase):
@@ -301,7 +320,7 @@ class StemPartialTests(FilesCase):
         other = self.item("Latin2088_f10r_X04.mca")
         read = files.read_files([mine, other], "AB 12", CODES)
         self.assertEqual([i.id for i in read.others], [other.id])
-        kept = files.read_files([mine, other], "AB 12", CODES, keep_other=True)
+        kept = files.read_files([mine, other], "AB 12", CODES, kept={str(other.id)})
         self.assertEqual(kept.others, [])
         self.assertEqual(len(kept.partials), 2)
 
@@ -314,3 +333,128 @@ class StemPartialTests(FilesCase):
     def test_without_a_shelfmark_no_file_names_another_object(self):
         found = self.partials(self.item("Latin2088_f10r_X04.mca"))
         self.assertEqual(len(found), 1)
+
+
+class LeadingGroupTests(FilesCase):
+    def test_two_samples_named_by_a_leading_group_are_two_measurements(self):
+        found = self.partials(
+            self.item("S1_f12v_X03.spx"), self.item("S2_f12v_X03.spx")
+        )
+        self.assertEqual(len(found), 2)
+
+    def test_two_other_manuscripts_are_two_measurements(self):
+        found = self.partials_of(
+            "MS 59", self.item("Ms2_f1r_XRF1.spx"), self.item("Ms39_f1r_XRF1.spx")
+        )
+        self.assertEqual(len(found), 2)
+
+    def test_a_kept_file_of_another_manuscript_is_no_repeat_of_the_documents_row(self):
+        mine = self.item("MS59_f12v_XRF3.spx")
+        other = self.item("Lat2088_f12v_XRF3.spx")
+        found = self.partials_of("MS 59", mine, other, kept={str(other.id)})
+        self.assertEqual(len(found), 2)
+
+    def test_the_documents_own_shelfmark_is_no_word(self):
+        found = self.partials_of(
+            "MS 59", self.item("MS59_f12v_XRF3.spx"), self.item("MS59_f12v_XRF3b.spx")
+        )
+        self.assertEqual(len(found), 1)
+
+    def test_a_leading_group_of_one_letter_names_no_other_object(self):
+        mine = self.item("MS59_f12v_XRF1.spx")
+        spot = self.item("P1_f12v_XRF2.spx")
+        side = self.item("S1_front_M1.spx")
+        other = self.item("Lat2088_f10r_XRF1.spx")
+        read = files.read_files([mine, spot, side, other], "MS 59", CODES)
+        self.assertEqual([i.id for i in read.others], [other.id])
+        self.assertEqual(len(read.partials), 3)
+
+    def test_a_leading_group_of_two_letters_names_another_object(self):
+        mine = self.item("MS59_f12v_XRF1.spx")
+        other = self.item("Ms2_f10r_XRF1.spx")
+        read = files.read_files([mine, other], "MS 59", CODES)
+        self.assertEqual([i.id for i in read.others], [other.id])
+
+
+class SplitStemTests(FilesCase):
+    def read(self, *items, **options):
+        return files.read_files(items, "", CODES, **options)
+
+    def test_one_name_in_two_page_folders_is_two_measurements(self):
+        found = self.read(
+            self.item("blue_1.spx", relative_dir="f12v"),
+            self.item("blue_1.spx", relative_dir="f13r"),
+        ).partials
+        self.assertEqual(sorted(p.folio for p in found), ["12v", "13r"])
+        self.assertEqual({p.stem for p in found}, {"blue_1"})
+        self.assertEqual(sorted(p.part for p in found), ["?@12v", "?@13r"])
+
+    def test_one_number_in_two_technique_folders_is_two_measurements(self):
+        found = self.read(
+            self.item("1.spx", relative_dir="XRF"),
+            self.item("1.txt", relative_dir="FORS"),
+        ).partials
+        self.assertEqual(sorted(p.family for p in found), ["fors", "xrf"])
+        self.assertEqual(len({p.part for p in found}), 2)
+
+    def test_a_stem_that_does_not_split_has_no_part(self):
+        (partial,) = self.read(self.item("blue_1.spx", relative_dir="f12v")).partials
+        self.assertEqual((partial.part, partial.folder), ("", ""))
+
+    def test_a_file_that_reads_nothing_joins_the_first_part_it_fits(self):
+        a = self.item("blue_1.spx", relative_dir="f12v")
+        b = self.item("blue_1.spx", relative_dir="f13r")
+        bare = self.item("blue_1.txt", relative_dir="txt")
+        found = self.read(a, b, bare).partials
+        first = next(p for p in found if p.folio == "12v")
+        self.assertIn(str(bare.id), first.item_ids)
+        self.assertEqual(len(found), 2)
+
+    def test_the_raw_file_and_its_exports_stay_one_measurement(self):
+        raw = self.item("blue_1.asd", relative_dir="asd")
+        text = self.item("blue_1.asd.txt", relative_dir="txt/R")
+        read = self.read(raw, text)
+        self.assertEqual(len(read.partials), 1)
+        self.assertEqual(read.same_name, [])
+
+
+class SameNameTests(FilesCase):
+    def read(self, *items, **options):
+        return files.read_files(items, "", CODES, **options)
+
+    def twins(self):
+        return (
+            self.item("x.spx", relative_dir="sample_1"),
+            self.item("x.spx", relative_dir="sample_2"),
+        )
+
+    def test_the_same_name_in_two_folders_is_one_partial_and_announced(self):
+        read = self.read(*self.twins())
+        self.assertEqual(len(read.partials), 1)
+        self.assertEqual(read.same_name, [["sample_1/x.spx", "sample_2/x.spx"]])
+
+    def test_the_derivatives_of_one_measurement_are_announced(self):
+        read = self.read(
+            self.item("x.txt", relative_dir="txt/R"),
+            self.item("x.txt", relative_dir="txt/log"),
+        )
+        self.assertEqual(len(read.partials), 1)
+        self.assertEqual(len(read.same_name), 1)
+
+    def test_joining_is_not_announced_again(self):
+        read = self.read(*self.twins(), same_name="join")
+        self.assertEqual((len(read.partials), read.same_name), (1, []))
+
+    def test_separating_makes_a_measurement_per_folder(self):
+        read = self.read(*self.twins(), same_name="separate")
+        self.assertEqual(len(read.partials), 2)
+        self.assertEqual(
+            sorted(p.folder for p in read.partials), ["sample_1", "sample_2"]
+        )
+        self.assertEqual(read.same_name, [])
+
+    def test_separating_keeps_one_folder_together(self):
+        a = self.item("x.spx", relative_dir="sample_1")
+        b = self.item("x.asd.txt", relative_dir="sample_1")
+        read = self.read(a, b, same_name="separate")
+        self.assertEqual(len(read.partials), 1)

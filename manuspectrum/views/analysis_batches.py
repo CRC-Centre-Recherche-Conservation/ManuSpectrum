@@ -59,6 +59,7 @@ SHOWN_OPTIONS = OPTION_KEYS + (
     "excluded_words",
     "pairs",
     "other_object",
+    "same_name",
 )
 REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
 DECISION_KEY_MAX = 200
@@ -580,6 +581,27 @@ def _is_genre(run, key):
     )
 
 
+def _pending(run, kind, key):
+    """The notice of *kind* and *key* the last build left to decide, or ``None``."""
+    return next(
+        (
+            d
+            for d in run.options.get("to_decide", ())
+            if d["kind"] == kind and d["key"] == key
+        ),
+        None,
+    )
+
+
+def _other_object_after(current, action, ids):
+    """``{"keep": [...], "set_aside": [...]}`` with *ids* moved to the *action* list."""
+    current = current if isinstance(current, dict) else {}
+    other = "set_aside" if action == "keep" else "keep"
+    chosen = list(dict.fromkeys([*current.get(action, ()), *ids]))
+    rest = [i for i in current.get(other, ()) if i not in ids]
+    return {action: chosen, other: rest}
+
+
 def _decide(run, user, kind, key, action, value):
     """Apply one decision; returns ``False`` when the kind, action or value is invalid.
 
@@ -593,7 +615,20 @@ def _decide(run, user, kind, key, action, value):
         and key == "files"
         and action in rows.OTHER_OBJECT_CHOICES
     ):
-        rows.set_options(run, lambda o: {"other_object": action})
+        notice = _pending(run, kind, key)
+        if notice is None:
+            return False
+        ids = [str(i) for i in notice["detail"].get("items", ())]
+        rows.set_options(
+            run,
+            lambda o: {
+                "other_object": _other_object_after(o.get("other_object"), action, ids)
+            },
+        )
+    elif kind == "same_name" and key == "files" and action in rows.SAME_NAME_CHOICES:
+        if _pending(run, kind, key) is None:
+            return False
+        rows.set_options(run, lambda o: {"same_name": action})
     elif kind == "unknown_column" and action == "map" and text in FIELDS:
         return _remember(user, "column", key, text)
     elif kind == "unknown_column" and action == "ignore":
@@ -619,9 +654,14 @@ def _decide(run, user, kind, key, action, value):
 class BatchDecisionsView(BatchBase):
     """``POST {kind, key, action, value?}``: one decision, then the new to-decide list.
 
-    ``naming_rule``/``confirm``; ``other_object``/``keep`` (the files that
-    name another object are read as rows) or ``set_aside`` (they stay out and
-    are no longer announced; recorded in ``options["other_object"]``);
+    ``naming_rule``/``confirm``; ``other_object``/``keep`` (the files the
+    pending notice lists are read as rows) or ``set_aside`` (they stay out):
+    each needs the pending notice and records its files in
+    ``options["other_object"]`` (``{"keep": [item ids], "set_aside": [...]}``),
+    so files deposited later are announced again; ``same_name``/``join`` (the
+    files of one name in several folders are one measurement) or ``separate``
+    (one per folder), recorded in ``options["same_name"]`` and also needing its
+    pending notice;
     ``unknown_column``/``map`` (a field) or ``ignore``; ``unknown_word``/``map``
     (a family) or ``exclude``;
     ``conflict``/``keep`` (a source, put right after ``existing`` and ``typed``

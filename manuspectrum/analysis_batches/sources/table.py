@@ -50,8 +50,6 @@ BUILT_IN_COLUMNS = {
             "file name",
             "nom du fichier",
             "nom de fichier",
-            "spectrum",
-            "spectre",
             "spectrum file",
             "full file name",
         ),
@@ -67,6 +65,7 @@ DELIMITER_PROBE_LINES = 20
 _FULL_DATE = re.compile(r"(\d{1,4})[/.\-](\d{1,2})[/.\-](\d{1,4})$")
 _MONTH = re.compile(r"(\d{1,2})[/.\-](\d{4})$")
 _COMPACT_DATE = re.compile(r"(\d{4})(\d{2})(\d{2})$")
+_NUMBER = re.compile(r"[+-]?\d+(?:[.,]\d+)?")
 COMPACT_DATE_FIRST_YEAR = 1990
 
 
@@ -184,10 +183,20 @@ def _recognised(headers, known):
     return sum(1 for f in mapped if f in FIELDS)
 
 
+def _is_value(cell):
+    """Whether *cell* reads as a date or a number, which a header never holds."""
+    text = cell.strip()
+    return bool(text) and (_NUMBER.fullmatch(text) or _date_value(text) is not None)
+
+
 def _is_header(cells, known):
-    """At least one cell is placed as a field and at least two cells are filled."""
+    """A cell placed as a field, two filled cells, and no cell that is a date or a number."""
     filled = sum(1 for c in cells if c.strip())
-    return filled >= 2 and _recognised(cells, known) >= 1
+    return (
+        filled >= 2
+        and _recognised(cells, known) >= 1
+        and not any(_is_value(c) for c in cells)
+    )
 
 
 def read_table(data, name, known=None):
@@ -195,8 +204,9 @@ def read_table(data, name, known=None):
 
     The header is the first line, among the first ``HEADER_SEARCH_LINES``
     non-empty ones, with at least one cell ``map_columns`` places as a field
-    (built-in or in *known*; an ignored header is not one) and at least two
-    non-empty cells; without such a line, the first non-empty line. Lines
+    (built-in or in *known*; an ignored header is not one), at least two
+    non-empty cells and none that reads as a date or a number; without such a
+    line, the first non-empty line. Lines
     above it are ignored and fully empty lines skipped, but every row keeps
     its sheet line. A line of those searched wider than
     ``TABLE_MAX_COLUMNS`` is ``table_too_wide`` as soon as it is read; more
@@ -251,7 +261,10 @@ def map_columns(headers, known):
         key = fold(header.strip())
         title = fold(header.strip().splitlines()[0].strip()) if header.strip() else ""
         field = (
-            known.get(key) or BUILT_IN_COLUMNS.get(key) or BUILT_IN_COLUMNS.get(title)
+            known.get(key)
+            or known.get(title)
+            or BUILT_IN_COLUMNS.get(key)
+            or BUILT_IN_COLUMNS.get(title)
         )
         mapping[header] = field if field in FIELDS or field == IGNORED else None
     return mapping
@@ -323,8 +336,9 @@ def partials(table, mapping, shelfmark, codes):
 
     The code cell gives family, number and a folio; a mapped ``folio`` cell
     that names a page wins over the folio read in the code. A ``file`` cell
-    sets the stem of the partial (``base.stem_of``): the line joins the file
-    of that name exactly. A table gives partials only once one of its columns
+    holding a letter sets the stem of the partial (``base.stem_of``): the line
+    joins the file of that name; a bare number is no file name, and the cell
+    stays a claim either way. A table gives partials only once one of its columns
     is placed on an ``IDENTIFYING`` field (a code, a file, a page or a point);
     then a row with no code keeps its other values and an empty row is
     skipped. An ignored header is neither a field nor unknown. Locators and
@@ -356,7 +370,10 @@ def partials(table, mapping, shelfmark, codes):
         column = next(
             (cl.value for cl in claims if cl.field == "folio" and cl.value), None
         )
-        named = next((c for _, f, c in cells if f == "file" and c), None)
+        named = next(
+            (c for _, f, c in cells if f == "file" and any(ch.isalpha() for ch in c)),
+            None,
+        )
         found.append(
             Partial(
                 code=code,

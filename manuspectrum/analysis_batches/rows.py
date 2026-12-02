@@ -32,7 +32,12 @@ from manuspectrum.analysis_batches.sources import (
     images,
     table,
 )
-from manuspectrum.analysis_batches.sources.base import Claim, Partial, folio_key
+from manuspectrum.analysis_batches.sources.base import (
+    Claim,
+    Partial,
+    folio_key,
+    stem_of,
+)
 from manuspectrum.constants.analysis_batches import (
     FIELDS,
     ROW_KINDS,
@@ -56,9 +61,11 @@ EDITABLE_STATES = ("collecting", "review")
 FREE_TEXT_SOURCES = ("table", "annotations")
 NAMING_EXAMPLES = 3
 NAMING_SCAN = 200
-OTHER_OBJECT_EXAMPLES = 3
-READ_OUTCOMES = files.READABLE_OUTCOMES
+OTHER_OBJECT_EXAMPLES = 50
+SAME_NAME_EXAMPLES = 3
+SAME_NAME_FILES = 10
 OTHER_OBJECT_CHOICES = ("keep", "set_aside")
+SAME_NAME_CHOICES = files.SAME_NAME_CHOICES
 UNREADABLE = "unreadable_table"
 TABLE_REASONS = ("table_too_long", "table_too_wide")
 GENRE_PREFIX = "genre:"
@@ -157,10 +164,12 @@ def _typed_partial(row, claims, codes, shelfmark):
     """A row typed by hand as a source: no claim yet, the family, number and page its typed code and folio name.
 
     A code that reads as a family and a number keeps both, whatever the page:
-    the merge then joins the only row having them.
+    the merge then joins the only row having them. A typed file name is its
+    stem: the row joins the file of that name.
     """
     code = next((c.value for c in claims.get("code", ()) if c.value), None)
     folio = next((c.value for c in claims.get("folio", ()) if c.value), None)
+    named = next((c.value for c in claims.get("file", ()) if c.value), None)
     family = number = None
     if isinstance(code, str):
         reading = matching.read_name(code, "", shelfmark, codes)
@@ -173,6 +182,7 @@ def _typed_partial(row, claims, codes, shelfmark):
         number=number,
         folio=folio_key(folio) if isinstance(folio, str) else None,
         kind=row.kind,
+        stem=(stem_of(named) or None) if isinstance(named, str) else None,
         anchors=(f"{merge.TYPED_ANCHOR}{row.id}",),
     )
 
@@ -247,7 +257,11 @@ def _naming_rule(items, shelfmark, codes):
     ``NAMING_SCAN`` files are read.
     """
     read = sorted(
-        (i for i in items if i.nature == "measure" and i.outcome in READ_OUTCOMES),
+        (
+            i
+            for i in items
+            if i.nature == "measure" and i.outcome in files.READABLE_OUTCOMES
+        ),
         key=lambda i: (i.source_name, i.relative_dir, str(i.id)),
     )[:NAMING_SCAN]
     chosen, spare, shapes = [], [], set()
@@ -276,6 +290,16 @@ def _naming_rule(items, shelfmark, codes):
         for item, reading in chosen
     ]
     return ToDecide("naming_rule", "files", (), {"examples": examples})
+
+
+def other_object_choice(options):
+    """``(kept ids, set-aside ids)``: the files naming another object, as decided."""
+    choice = options.get("other_object")
+    choice = choice if isinstance(choice, dict) else {}
+    return (
+        frozenset(str(i) for i in choice.get("keep", ())),
+        frozenset(str(i) for i in choice.get("set_aside", ())),
+    )
 
 
 def _reason(error):
@@ -307,11 +331,19 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
     time limit and any other ``OSError`` (staging unreachable) are not the
     file's fault: they propagate and the item stays as it was.
     """
-    keep_other = run.options.get("other_object") == "keep"
-    read = files.read_files(items, shelfmark, codes, keep_other)
+    kept, aside = other_object_choice(run.options)
+    same_name = run.options.get("same_name")
+    read = files.read_files(
+        items,
+        shelfmark,
+        codes,
+        kept,
+        aside,
+        same_name if same_name in SAME_NAME_CHOICES else None,
+    )
     found = list(read.partials)
     decide, zones = [], []
-    if read.others and run.options.get("other_object") not in OTHER_OBJECT_CHOICES:
+    if read.others:
         decide.append(
             ToDecide(
                 "other_object",
@@ -321,6 +353,22 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
                     "count": len(read.others),
                     "examples": [i.source_name for i in read.others][
                         :OTHER_OBJECT_EXAMPLES
+                    ],
+                    "items": [str(i.id) for i in read.others],
+                },
+            )
+        )
+    if read.same_name:
+        decide.append(
+            ToDecide(
+                "same_name",
+                "files",
+                (),
+                {
+                    "count": len(read.same_name),
+                    "examples": [
+                        names[:SAME_NAME_FILES]
+                        for names in read.same_name[:SAME_NAME_EXAMPLES]
                     ],
                 },
             )
@@ -338,6 +386,18 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
                     ToDecide("unknown_column", h, (), {"table": item.source_name})
                     for h in unknown
                 )
+                if grid.rows and not partials:
+                    decide.append(
+                        ToDecide(
+                            "table_unplaced",
+                            item.source_name,
+                            (),
+                            {
+                                "table": item.source_name,
+                                "needs": list(table.IDENTIFYING),
+                            },
+                        )
+                    )
                 if grid.truncated:
                     decide.append(
                         ToDecide(

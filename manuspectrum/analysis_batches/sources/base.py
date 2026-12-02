@@ -3,6 +3,9 @@
 import re
 from dataclasses import dataclass
 
+from django.conf import settings
+
+from manuspectrum.constants.analysis_batches import DOCUMENT_SUFFIXES, IMAGE_SUFFIXES
 from manuspectrum.measurement_files.catalogue import fold
 
 
@@ -30,9 +33,12 @@ class Partial:
     that identifies the measurement (``stem_of``): set by the files source and
     by a table line that names its file, ``None`` otherwise. ``stems`` lists
     every stem a partial gathers (the repeats of one measurement), ``stem``
-    first. ``anchors`` name what the partial was read from (``item:<id>``,
-    ``analysis:<id>``, ``line:<n>``): they depend only on the source, so they
-    are the same at every rebuild.
+    first. ``part`` and ``folder`` complete the row key of a file partial when
+    its stem alone does not tell measurements apart (``files.read_files``): the
+    family and page that split the stem, the folder that separates same-named
+    files; both empty otherwise. ``anchors`` name what the partial was read
+    from (``item:<id>``, ``analysis:<id>``, ``line:<n>``): they depend only on
+    the source, so they are the same at every rebuild.
     """
 
     code: str | None
@@ -45,6 +51,8 @@ class Partial:
     analysis_id: str | None = None
     stem: str | None = None
     stems: tuple[str, ...] = ()
+    part: str = ""
+    folder: str = ""
     anchors: tuple[str, ...] = ()
 
 
@@ -53,26 +61,43 @@ def row_key(family, number, folio):
     return f"{family or '?'}:{number or '?'}@{folio or '?'}"
 
 
-_EXTENSION_MAX = 5
 _SPECTRUM_WORD = re.compile(r"[\s_\-]+spectrum$", re.IGNORECASE)
+
+
+def known_extensions():
+    """The file extensions the project declares, lower-case without the dot.
+
+    The accepted types of the deposit (``settings.FILE_TYPES``), the text and
+    raw measurement formats, and the image, document and text suffixes of the
+    analyses intake. A number (an OPUS ``.0``) is no extension here.
+    """
+    from manuspectrum.analysis_batches.nature import TEXT_SUFFIXES
+
+    declared = (
+        *settings.FILE_TYPES,
+        *settings.XY_TEXT_FILE_FORMATS,
+        *settings.RAW_INSTRUMENT_EXTENSIONS,
+        *IMAGE_SUFFIXES,
+        *DOCUMENT_SUFFIXES,
+        *TEXT_SUFFIXES,
+    )
+    names = (entry.lower().lstrip(".") for entry in declared)
+    return frozenset(name for name in names if name and not name.isdigit())
 
 
 def plain_stem_of(name: str) -> str:
     """*name* as written, without folder, extensions and a trailing ``spectrum`` word.
 
-    An extension is up to five letters after a dot; several are dropped
-    (``a.asd.txt`` is ``a``). A numbered extension stays (``scan.0`` and
-    ``scan.1`` are two OPUS measurements saved under one name).
+    A suffix is dropped only when it is a known extension (``known_extensions``);
+    several are dropped (``a.asd.txt`` is ``a``). A numbered suffix and any
+    other word stay: ``scan.0`` and ``scan.1`` are two OPUS measurements saved
+    under one name, ``x.front.spx`` is ``x.front``.
     """
     base = re.split(r"[\\/]+", name or "")[-1].strip()
+    known = known_extensions()
     while True:
         stem, dot, extension = base.rpartition(".")
-        if not (
-            dot
-            and stem.strip()
-            and len(extension) <= _EXTENSION_MAX
-            and extension.isalpha()
-        ):
+        if not (dot and stem.strip() and extension.lower() in known):
             break
         base = stem.strip()
     bare = _SPECTRUM_WORD.sub("", base)

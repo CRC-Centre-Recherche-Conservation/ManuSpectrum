@@ -575,3 +575,277 @@ class FileRowTests(SimpleTestCase):
         self.assertTrue(
             all(k.startswith("long:") and len(k) <= merge.KEY_MAX for k in keys)
         )
+
+
+class SplitKeyTests(SimpleTestCase):
+    def file(self, stem, family=None, number="1", folio=None, **kw):
+        return partial(
+            family=family,
+            number=number,
+            folio=folio,
+            stem=stem,
+            item_ids=(f"i-{stem}-{kw.get('part', '')}-{kw.get('folder', '')}",),
+            anchors=(f"item:{stem}-{kw.get('part', '')}-{kw.get('folder', '')}",),
+            claims=full(),
+            **kw,
+        )
+
+    def test_a_split_stem_is_keyed_by_its_part(self):
+        rows, decide = merge.merge(
+            [
+                self.file("blue_1", folio="12v", part="?@12v"),
+                self.file("blue_1", folio="13r", part="?@13r"),
+            ],
+            {},
+        )
+        self.assertEqual(
+            [r.key for r in rows], ["file:blue_1|?@12v", "file:blue_1|?@13r"]
+        )
+        self.assertEqual(decide, [])
+
+    def test_a_folder_is_part_of_the_key(self):
+        rows, _ = merge.merge(
+            [
+                self.file("x", number=None, folder="sample_1"),
+                self.file("x", number=None, folder="sample_2"),
+            ],
+            {},
+        )
+        self.assertEqual([r.key for r in rows], ["file:sample_1/x", "file:sample_2/x"])
+
+    def test_a_line_joins_the_part_its_page_agrees_with(self):
+        parts = [
+            self.file("blue_1", folio="12v", part="?@12v"),
+            self.file("blue_1", folio="13r", part="?@13r"),
+        ]
+        line = partial(
+            family=None,
+            number=None,
+            folio="13r",
+            stem="blue_1",
+            claims=[claim("note", "n", "table")],
+        )
+        rows, decide = merge.merge([*parts, line], {})
+        by_key = {r.key: r for r in rows}
+        self.assertEqual(sorted(by_key), ["file:blue_1|?@12v", "file:blue_1|?@13r"])
+        self.assertIn("note", by_key["file:blue_1|?@13r"].cells)
+        self.assertNotIn("note", by_key["file:blue_1|?@12v"].cells)
+        self.assertEqual(decide, [])
+
+    def test_a_line_that_agrees_with_no_single_part_stays_alone(self):
+        parts = [
+            self.file("blue_1", folio="12v", part="?@12v"),
+            self.file("blue_1", folio="13r", part="?@13r"),
+        ]
+        line = partial(
+            family=None,
+            number=None,
+            folio=None,
+            stem="blue_1",
+            claims=[claim("note", "n", "table")],
+        )
+        rows, _ = merge.merge([*parts, line], {})
+        self.assertEqual(
+            sorted(r.key for r in rows),
+            ["file:blue_1", "file:blue_1|?@12v", "file:blue_1|?@13r"],
+        )
+
+    def test_a_line_never_takes_the_key_of_a_file_row(self):
+        files = [
+            self.file("x", number=None, folder=""),
+            self.file("x", number=None, folder="sub"),
+        ]
+        line = partial(
+            family=None,
+            number=None,
+            folio=None,
+            stem="x",
+            claims=[claim("note", "n", "table")],
+        )
+        rows, _ = merge.merge([*files, line], {})
+        self.assertEqual(
+            sorted(r.key for r in rows), ["file:sub/x", "file:x", "file:x|line"]
+        )
+
+
+class StoredAnalysisTests(SimpleTestCase):
+    def file(self, stem, number, folio=None, family="xrf", analysis=None):
+        return partial(
+            family=family,
+            number=number,
+            folio=folio,
+            stem=stem,
+            item_ids=(f"i-{stem}",),
+            anchors=(f"item:i-{stem}",),
+            analysis_id=analysis,
+            claims=full(),
+        )
+
+    def stored(self, number, folio, analysis):
+        return partial(
+            number=number,
+            folio=folio,
+            analysis_id=analysis,
+            claims=[claim("code", f"XRF {number}", "existing")],
+            anchors=(f"analysis:{analysis}",),
+        )
+
+    def test_a_stored_analysis_never_joins_a_page_less_file_row_on_number_alone(self):
+        files = [
+            self.file("blue_1", "1"),
+            self.file("green_1", "1"),
+            self.file("blue_2", "2"),
+            self.file("green_2", "2"),
+            self.file("red_3", "3"),
+        ]
+        stored = [
+            self.stored("1", "12v", "A1"),
+            self.stored("2", "40r", "A2"),
+            self.stored("3", "41r", "A3"),
+            self.stored("9", "50r", "A9"),
+        ]
+        rows, decide = merge.merge([*files, *stored], {})
+        self.assertEqual(len(rows), 5)
+        self.assertTrue(all(r.key.startswith("file:") for r in rows))
+        self.assertEqual({r.analysis_id for r in rows}, {None})
+        self.assertEqual(decide, [])
+
+    def test_a_stored_analysis_joins_a_file_row_whose_family_number_and_page_equal_its_own(
+        self,
+    ):
+        rows, decide = merge.merge(
+            [self.file("s1_x03", "3", "12v"), self.stored("3", "12v", "A")], {}
+        )
+        self.assertEqual([(r.key, r.analysis_id) for r in rows], [("file:s1_x03", "A")])
+        self.assertEqual(decide, [])
+
+    def test_a_stored_analysis_does_not_join_across_an_unread_page(self):
+        rows, _ = merge.merge(
+            [self.file("s1_x03", "3"), self.stored("3", "12v", "A")], {}
+        )
+        self.assertEqual([r.key for r in rows], ["file:s1_x03"])
+        self.assertIsNone(rows[0].analysis_id)
+
+    def test_a_stored_analysis_joins_the_row_already_carrying_its_id(self):
+        rows, decide = merge.merge(
+            [self.file("s1_x03", "3", analysis="A"), self.stored("3", "12v", "A")], {}
+        )
+        self.assertEqual([(r.key, r.analysis_id) for r in rows], [("file:s1_x03", "A")])
+        self.assertEqual(decide, [])
+
+    def test_two_files_proposing_one_card_are_two_rows_and_one_question(self):
+        rows, decide = merge.merge(
+            [
+                self.file("s1_f12v_x03_rouge", "3", "12v", analysis="P"),
+                self.file("s1_f12v_x03_bleu", "3", "12v", analysis="P"),
+                self.stored("3", "12v", "P"),
+            ],
+            {},
+        )
+        self.assertEqual(
+            sorted(r.key for r in rows),
+            ["file:s1_f12v_x03_bleu", "file:s1_f12v_x03_rouge"],
+        )
+        (pair,) = decide
+        self.assertEqual(pair.kind, "ambiguous_pair")
+        self.assertEqual(pair.detail, {"analysis": "P"})
+        self.assertEqual(
+            set(pair.rows), {"file:s1_f12v_x03_bleu", "file:s1_f12v_x03_rouge"}
+        )
+
+    def test_several_exact_file_rows_for_a_stored_analysis_are_to_decide(self):
+        rows, decide = merge.merge(
+            [
+                self.file("a_rouge", "3", "12v"),
+                self.file("a_bleu", "3", "12v"),
+                self.stored("3", "12v", "A"),
+            ],
+            {},
+        )
+        self.assertEqual(len(rows), 3)
+        (pair,) = decide
+        self.assertEqual(pair.kind, "ambiguous_pair")
+
+
+class LineFileCellTests(SimpleTestCase):
+    def file(self, stem, number="3", folio="12v", family="xrf"):
+        return partial(
+            family=family,
+            number=number,
+            folio=folio,
+            stem=stem,
+            item_ids=(f"i-{stem}",),
+            anchors=(f"item:i-{stem}",),
+            claims=full(),
+        )
+
+    def line(self, stem, folio="12v", **kw):
+        return partial(
+            folio=folio, stem=stem, claims=[claim("note", "n", "table")], **kw
+        )
+
+    def test_a_line_naming_no_deposited_file_follows_its_code_to_the_only_file_row(
+        self,
+    ):
+        rows, decide = merge.merge(
+            [self.file("xrf3_f12v"), self.line("xrf3_f12v_bis")], {}
+        )
+        self.assertEqual([r.key for r in rows], ["file:xrf3_f12v"])
+        self.assertEqual(rows[0].cells["note"]["value"], "n")
+        self.assertEqual(decide, [])
+
+    def test_a_line_naming_no_deposited_file_and_no_file_row_keeps_the_stem_key(self):
+        rows, _ = merge.merge([self.line("xrf3_f12v_bis")], {})
+        self.assertEqual([r.key for r in rows], ["file:xrf3_f12v_bis"])
+
+    def test_the_stem_of_a_line_still_finds_a_file_deposited_later(self):
+        line = self.line("blue_1", folio=None, family=None, number=None)
+        alone, _ = merge.merge([line], {})
+        joined, _ = merge.merge([line, self.file("blue_1", "1", None, None)], {})
+        self.assertEqual(
+            ([r.key for r in alone], [r.key for r in joined]),
+            (["file:blue_1"], ["file:blue_1"]),
+        )
+
+    def test_two_lines_of_the_same_unknown_stem_share_a_row(self):
+        rows, _ = merge.merge([self.line("blue_1_bis"), self.line("blue_1_bis")], {})
+        self.assertEqual([r.key for r in rows], ["file:blue_1_bis"])
+
+
+class AmbiguityKeyTests(SimpleTestCase):
+    def test_the_key_of_an_ambiguity_is_bounded_and_the_names_are_kept(self):
+        stems = [f"tsakali_{n}r_" + "blue" * 22 for n in range(5)]
+        files = [
+            partial(
+                family="xrf",
+                number="3",
+                folio="12v",
+                stem=stem,
+                item_ids=(f"i{n}",),
+                anchors=(f"item:i{n}",),
+                claims=full(),
+            )
+            for n, stem in enumerate(stems)
+        ]
+        line = partial(folio="12v", claims=[claim("note", "n", "table")])
+        rows, decide = merge.merge([*files, line], {})
+        (pair,) = decide
+        self.assertLessEqual(len(pair.key), merge.KEY_MAX)
+        self.assertEqual(len(pair.detail["names"]), 6)
+        self.assertEqual(pair.detail["names"][0], f"file:{stems[0]}")
+        self.assertTrue(all(len(k) <= merge.KEY_MAX for k in pair.rows))
+        self.assertEqual(len({r.key for r in rows}), 6)
+
+    def test_two_different_file_values_in_one_row_are_no_conflict(self):
+        file = partial(
+            stem="blue_1",
+            item_ids=("i1", "i2"),
+            anchors=("item:i1", "item:i2"),
+            claims=[
+                claim("file", "blue_1.txt", "name"),
+                claim("file", "Blue_1.spx", "name"),
+            ],
+        )
+        rows, decide = merge.merge([file], {})
+        self.assertFalse(rows[0].cells["file"]["conflict"])
+        self.assertEqual([d for d in decide if d.kind == "conflict"], [])

@@ -47,7 +47,9 @@ TO_DECIDE = (
     "conflict",
     "ambiguous_pair",
     "other_object",
+    "same_name",
     "table_truncated",
+    "table_unplaced",
 )
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
 DOCUMENT_SUFFIXES = (".pdf", ".ppt", ".pptx", ".doc", ".docx", ".odt", ".odp")
@@ -64,7 +66,11 @@ TO_DECIDE_LABELS = {
     "conflict": gettext_noop("Two sources disagree"),
     "ambiguous_pair": gettext_noop("Several measurements could be the same"),
     "other_object": gettext_noop("Files that name another object"),
+    "same_name": gettext_noop("Files with the same name in different folders"),
     "table_truncated": gettext_noop("A table was read only in part"),
+    "table_unplaced": gettext_noop(
+        "A table lists no measurement yet: place its code, file, page or point column"
+    ),
 }
 """English wording of each ``TO_DECIDE`` kind (msgids, French in the catalogue)."""
 

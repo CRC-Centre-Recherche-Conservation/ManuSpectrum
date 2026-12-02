@@ -254,6 +254,23 @@ class HeaderLineTests(SimpleTestCase):
         )
         self.assertEqual(read.header_line, 2)
 
+    def test_a_line_of_values_above_the_table_is_never_the_header(self):
+        data = (
+            b"Date;22/03/2024\nOperator;MH\nCode;Folio;Note\n"
+            b"XRF1;12v;ok\nXRF2;13r;ok\n"
+        )
+        read = table.read_table(data, "p.csv")
+        self.assertEqual((read.header_line, read.headers[0]), (3, "Code"))
+        self.assertEqual(len(read.rows), 2)
+
+    def test_a_line_with_a_number_is_never_the_header(self):
+        data = b"Code;Folio;3\nXRF1;12v;ok\n"
+        read = table.read_table(data, "p.csv")
+        self.assertEqual(read.header_line, 1)
+        data = b"Note;12\nCode;Folio\nXRF1;12v\n"
+        read = table.read_table(data, "p.csv")
+        self.assertEqual(read.header_line, 2)
+
     def test_without_a_known_header_the_first_line_is_the_header(self):
         t = table.read_table(csv_bytes(ROWS, headers=("a", "b", "c", "d")), "p.csv")
         self.assertEqual((t.header_line, t.headers[0]), (1, "a"))
@@ -311,6 +328,17 @@ class HeaderLineTests(SimpleTestCase):
 
 
 class MapColumnsTests(TestCase):
+    def test_a_remembered_name_wins_for_the_first_line_of_a_long_header(self):
+        header = "Code labo\n(interne)"
+        self.assertEqual(
+            table.map_columns((header,), {"code labo": "code"})[header], "code"
+        )
+
+    def test_a_remembered_ignore_wins_over_a_built_in_first_line(self):
+        header = "Full file name\n(see the standard)"
+        known = {"full file name": "ignore"}
+        self.assertEqual(table.map_columns((header,), known)[header], "ignore")
+
     def test_built_in_headers_are_mapped(self):
         got = table.map_columns(
             ("Code", "Folio", "Zone", "Prélèvement", "Opérateur"), {}
@@ -467,12 +495,21 @@ class FileColumnTests(SimpleTestCase):
             "File name",
             "Nom du fichier",
             "Nom de fichier",
-            "Spectrum",
-            "Spectre",
             "Spectrum file",
         )
         mapped = table.map_columns(names, {})
         self.assertEqual(set(mapped.values()), {"file"})
+
+    def test_a_bare_spectrum_column_is_not_a_file_column(self):
+        mapped = table.map_columns(("Spectrum", "Spectre"), {})
+        self.assertEqual(set(mapped.values()), {None})
+
+    def test_a_file_cell_that_is_a_bare_number_sets_no_stem_but_stays_a_claim(self):
+        found, _ = run([("X03", "12v", "1")], headers=("Code", "Folio", "File"))
+        (partial,) = found
+        self.assertIsNone(partial.stem)
+        claim = next(c for c in partial.claims if c.field == "file")
+        self.assertEqual(claim.value, "1")
 
     def test_a_file_cell_sets_the_stem_and_keeps_the_code_reading(self):
         found, _ = run(

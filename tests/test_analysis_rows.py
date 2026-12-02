@@ -46,8 +46,9 @@ class RowsCase(ExplorerCase):
             options={**CAMPAIGN, **options},
         )
 
-    def measure(self, run, name):
+    def measure(self, run, name, **extra):
         return MeasurementItem.objects.create(
+            **extra,
             run=run,
             origin="upload",
             source_name=name,
@@ -363,8 +364,10 @@ class FieldTrialTests(RowsCase):
     def test_the_files_of_another_object_are_announced_and_not_read(self):
         run = self.make_run()
         self.measure(run, "AB12_f12v_X03.mca")
-        for name in ("Latin2088_f10r_X04.mca", "Latin2088_f11r_X05.mca"):
+        others = [
             self.measure(run, name)
+            for name in ("Latin2088_f10r_X04.mca", "Latin2088_f11r_X05.mca")
+        ]
         with self.shelfmark("AB 12"):
             rows.build_rows(run)
         self.assertEqual(len(self.rows_of(run)), 1)
@@ -380,37 +383,86 @@ class FieldTrialTests(RowsCase):
                         "Latin2088_f10r_X04.mca",
                         "Latin2088_f11r_X05.mca",
                     ],
+                    "items": [str(i.id) for i in others],
                 },
             ),
         )
 
-    def test_the_examples_of_another_object_are_three_at_most(self):
+    def test_the_names_of_another_object_are_fifty_at_most_and_every_item_is_listed(
+        self,
+    ):
         run = self.make_run()
         self.measure(run, "AB12_f12v_X03.mca")
-        for n in range(5):
-            self.measure(run, f"Latin2088_f{n + 1}r_X0{n}.mca")
+        for n in range(60):
+            self.measure(run, f"Latin2088_f{n + 1}r_X{n:02d}.mca")
         with self.shelfmark("AB 12"):
             rows.build_rows(run)
         (notice,) = self.decide_of(run, "other_object")
-        self.assertEqual(notice.detail["count"], 5)
-        self.assertEqual(len(notice.detail["examples"]), 3)
+        self.assertEqual(notice.detail["count"], 60)
+        self.assertEqual(len(notice.detail["examples"]), 50)
+        self.assertEqual(len(notice.detail["items"]), 60)
+
+    def decided(self, run, **lists):
+        rows.set_options(
+            run,
+            other_object={
+                "keep": [str(i.id) for i in lists.get("keep", ())],
+                "set_aside": [str(i.id) for i in lists.get("set_aside", ())],
+            },
+        )
 
     def test_keeping_the_files_of_another_object_reads_them_as_rows(self):
-        run = self.make_run(other_object="keep")
+        run = self.make_run()
         self.measure(run, "AB12_f12v_X03.mca")
-        self.measure(run, "Latin2088_f10r_X04.mca")
+        other = self.measure(run, "Latin2088_f10r_X04.mca")
+        self.decided(run, keep=[other])
         with self.shelfmark("AB 12"):
             rows.build_rows(run)
         self.assertEqual(len(self.rows_of(run)), 2)
         self.assertEqual(self.decide_of(run, "other_object"), [])
 
     def test_setting_the_files_of_another_object_aside_keeps_them_out_quietly(self):
-        run = self.make_run(other_object="set_aside")
+        run = self.make_run()
         self.measure(run, "AB12_f12v_X03.mca")
-        self.measure(run, "Latin2088_f10r_X04.mca")
+        other = self.measure(run, "Latin2088_f10r_X04.mca")
+        self.decided(run, set_aside=[other])
         with self.shelfmark("AB 12"):
             rows.build_rows(run)
         self.assertEqual(len(self.rows_of(run)), 1)
+        self.assertEqual(self.decide_of(run, "other_object"), [])
+
+    def test_a_later_deposit_of_another_object_is_announced_alone(self):
+        run = self.make_run()
+        self.measure(run, "AB12_f12v_X03.mca")
+        first = self.measure(run, "Latin2088_f10r_X04.mca")
+        self.decided(run, set_aside=[first])
+        later = self.measure(run, "Latin2088_f11r_X05.mca")
+        with self.shelfmark("AB 12"):
+            rows.build_rows(run)
+        (notice,) = self.decide_of(run, "other_object")
+        self.assertEqual(notice.detail["items"], [str(later.id)])
+        self.assertEqual(notice.detail["examples"], ["Latin2088_f11r_X05.mca"])
+        self.assertEqual(len(self.rows_of(run)), 1)
+
+    def test_files_kept_earlier_stay_rows_when_later_ones_are_announced(self):
+        run = self.make_run()
+        self.measure(run, "AB12_f12v_X03.mca")
+        first = self.measure(run, "Latin2088_f10r_X04.mca")
+        self.decided(run, keep=[first])
+        self.measure(run, "Latin2088_f11r_X05.mca")
+        with self.shelfmark("AB 12"):
+            rows.build_rows(run)
+        self.assertEqual(len(self.rows_of(run)), 2)
+        (notice,) = self.decide_of(run, "other_object")
+        self.assertEqual(notice.detail["count"], 1)
+
+    def test_files_named_by_a_short_group_are_rows_not_another_object(self):
+        run = self.make_run()
+        for name in ("AB12_f12v_X03.mca", "P1_f12v_X04.mca", "S1_f13r_X05.mca"):
+            self.measure(run, name)
+        with self.shelfmark("AB 12"):
+            rows.build_rows(run)
+        self.assertEqual(len(self.rows_of(run)), 3)
         self.assertEqual(self.decide_of(run, "other_object"), [])
 
     def test_a_batch_without_a_shelfmark_never_names_another_object(self):
@@ -441,6 +493,174 @@ class FieldTrialTests(RowsCase):
         rows.build_rows(run)
         (rule,) = self.decide_of(run, "naming_rule")
         self.assertEqual(rule.detail["examples"], [])
+
+
+class RowIdentityTests(RowsCase):
+    def make_run(self, **kw):
+        return super().make_run(**{"state": "review", **kw})
+
+    def decide_of(self, run, kind):
+        return [d for d in rows.to_decide(run) if d.kind == kind]
+
+    def build(self, run):
+        with mock.patch.object(rows.prepare, "load_snapshot", return_value=([], "")):
+            rows.build_rows(run)
+
+    def test_one_name_in_two_page_folders_is_two_rows_and_no_conflict(self):
+        run = self.make_run()
+        self.measure(run, "blue_1.spx", relative_dir="f12v")
+        self.measure(run, "blue_1.spx", relative_dir="f13r")
+        self.build(run)
+        self.assertEqual(
+            sorted(self.by_key(run)), ["file:blue_1|?@12v", "file:blue_1|?@13r"]
+        )
+        self.assertEqual(self.decide_of(run, "conflict"), [])
+
+    def test_one_number_in_two_technique_folders_is_two_rows(self):
+        run = self.make_run()
+        self.measure(run, "1.spx", relative_dir="XRF")
+        self.measure(run, "1.txt", relative_dir="FORS")
+        self.build(run)
+        self.assertEqual(len(self.rows_of(run)), 2)
+        self.assertEqual(self.decide_of(run, "conflict"), [])
+
+    def test_a_raw_file_and_its_export_are_one_row_and_no_notice(self):
+        run = self.make_run()
+        self.measure(run, "blue_1.asd", relative_dir="asd")
+        self.measure(run, "blue_1.asd.txt", relative_dir="txt/R")
+        self.build(run)
+        self.assertEqual(sorted(self.by_key(run)), ["file:blue_1"])
+        self.assertEqual(self.decide_of(run, "same_name"), [])
+
+    def twins(self, **options):
+        run = self.make_run(**options)
+        for folder in ("sample_1", "sample_2"):
+            self.measure(run, "x.spx", relative_dir=folder)
+        return run
+
+    def test_files_of_one_name_in_two_folders_are_one_row_and_announced_once(self):
+        run = self.twins()
+        self.build(run)
+        self.assertEqual(sorted(self.by_key(run)), ["file:x"])
+        (notice,) = self.decide_of(run, "same_name")
+        self.assertEqual(
+            (notice.key, notice.rows, notice.detail),
+            (
+                "files",
+                (),
+                {"count": 1, "examples": [["sample_1/x.spx", "sample_2/x.spx"]]},
+            ),
+        )
+
+    def test_separating_the_same_name_gives_a_row_per_folder_and_no_notice(self):
+        run = self.twins(same_name="separate")
+        self.build(run)
+        self.assertEqual(
+            sorted(self.by_key(run)), ["file:sample_1/x", "file:sample_2/x"]
+        )
+        self.assertEqual(self.decide_of(run, "same_name"), [])
+
+    def test_joining_the_same_name_gives_one_row_and_no_notice(self):
+        run = self.twins(same_name="join")
+        self.build(run)
+        self.assertEqual(sorted(self.by_key(run)), ["file:x"])
+        self.assertEqual(self.decide_of(run, "same_name"), [])
+
+    def test_the_examples_of_the_same_name_are_three_at_most(self):
+        run = self.make_run()
+        for n in range(5):
+            for folder in ("a", "b"):
+                self.measure(run, f"x{n}.spx", relative_dir=folder)
+        self.build(run)
+        (notice,) = self.decide_of(run, "same_name")
+        self.assertEqual(notice.detail["count"], 5)
+        self.assertEqual(len(notice.detail["examples"]), 3)
+
+    def test_a_row_keeps_its_id_when_its_stem_is_split_by_a_later_deposit(self):
+        run = self.make_run()
+        self.measure(run, "blue_1.spx", relative_dir="f12v")
+        self.build(run)
+        (before,) = self.rows_of(run)
+        self.measure(run, "blue_1.spx", relative_dir="f13r")
+        self.build(run)
+        self.assertIn(before.id, {r.id for r in self.rows_of(run)})
+        self.assertEqual(len(self.rows_of(run)), 2)
+
+    def test_a_hand_row_typed_with_a_file_name_joins_that_file(self):
+        run = self.make_run()
+        added = rows.add_row(run)
+        rows.set_cell(added, "file", "blue_1.spx")
+        rows.set_cell(added, "note", "by hand")
+        item = self.measure(run, "blue_1_spectrum.spx")
+        self.build(run)
+        (found,) = self.rows_of(run)
+        self.assertEqual((found.id, found.key), (added.id, "file:blue_1"))
+        self.assertEqual(found.cells["note"]["value"], "by hand")
+        item.refresh_from_db()
+        self.assertEqual(item.row_id, added.id)
+
+    def test_a_repeat_whose_names_differ_only_by_folder_words_is_one_row(self):
+        run = self.make_run()
+        self.measure(run, "S1_f12v_X03.mca", relative_dir="asd")
+        self.measure(run, "S1_f12v_X03b.mca", relative_dir="txt")
+        self.build(run)
+        self.assertEqual(len(self.rows_of(run)), 1)
+
+    def test_a_spectrum_column_of_numbers_does_not_split_a_line_from_its_file(self):
+        run = self.make_run()
+        self.measure(run, "XRF3_f12v.spx")
+        self.measure(run, "XRF4_f12v.spx")
+        self.table(
+            run,
+            ["XRF3 f12v;1;2026-02-12", "XRF4 f12v;2;2026-02-12"],
+            headers="Code;Spectrum;Date",
+        )
+        self.build(run)
+        self.assertEqual(sorted(self.by_key(run)), ["file:xrf3_f12v", "file:xrf4_f12v"])
+
+    def test_a_file_cell_that_matches_no_file_follows_the_code(self):
+        run = self.make_run()
+        self.measure(run, "XRF3_f12v.spx")
+        self.table(run, ["XRF3 f12v;xrf3_f12v_bis"], headers="Code;File")
+        self.build(run)
+        self.assertEqual(sorted(self.by_key(run)), ["file:xrf3_f12v"])
+
+    def test_a_table_without_an_identifying_column_is_to_decide(self):
+        run = self.make_run()
+        self.table(
+            run, ["2026-02-12;x;1", "2026-02-13;y;2"], headers="Date;Instrument;Note"
+        )
+        self.build(run)
+        (notice,) = self.decide_of(run, "table_unplaced")
+        self.assertEqual(notice.key, "points.csv")
+        self.assertEqual(
+            notice.detail,
+            {"table": "points.csv", "needs": ["code", "file", "folio", "point"]},
+        )
+
+    def test_a_table_with_no_data_line_is_not_announced_as_unplaced(self):
+        run = self.make_run()
+        self.table(run, [], headers="Date;Instrument;Note")
+        self.build(run)
+        self.assertEqual(self.decide_of(run, "table_unplaced"), [])
+
+    def test_a_placed_table_is_not_announced_as_unplaced(self):
+        run = self.make_run()
+        self.table(run, ["X3;12v;rouge"])
+        self.build(run)
+        self.assertEqual(self.decide_of(run, "table_unplaced"), [])
+
+    def test_the_naming_question_reads_at_most_the_scan_cap(self):
+        run = self.make_run()
+        for name in ("a_f1v_X1.mca", "b_f2v_X2.mca", "c_f3v_X3.mca"):
+            self.measure(run, name)
+        with mock.patch.object(rows, "NAMING_SCAN", 2):
+            self.build(run)
+        (rule,) = self.decide_of(run, "naming_rule")
+        self.assertEqual(
+            [e["name"] for e in rule.detail["examples"]],
+            ["a_f1v_X1.mca", "b_f2v_X2.mca"],
+        )
 
 
 class AnchorTests(RowsCase):
@@ -763,6 +983,7 @@ class ValidationTests(RowsCase):
         "sample": ["yes", 1],
         "technique": ["quantum", 3],
         "code": ["x" * 201, 5],
+        "file": ["x" * 201, 5],
         "note": ["x" * 201, ["a"]],
         "point": ["x" * 201, {}],
         "word": [["w"] * 21, ["x" * 101], "x" * 101, 4, [1]],

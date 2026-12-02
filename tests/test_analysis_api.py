@@ -41,8 +41,9 @@ class ApiCase(IntakeCase):
     def post_files(self, run, files):
         return self.client.post(self.name("files", run), {"files": files})
 
-    def measure(self, run, name):
+    def measure(self, run, name, **extra):
         return MeasurementItem.objects.create(
+            **extra,
             run=run,
             origin="upload",
             source_name=name,
@@ -431,6 +432,18 @@ class RowsTests(ApiCase):
         self.assertEqual(deleted.status_code, 204)
         self.assertFalse(AnalysisRow.objects.filter(pk=row_id).exists())
 
+    def test_a_file_name_is_typed_through_the_api(self):
+        run = self.reviewed()
+        row = AnalysisRow.objects.filter(run=run).first()
+        url = self.row_url(run, row)
+        done = self.send("patch", url, {"field": "file", "value": "blue_1.spx"})
+        self.assertEqual(done.status_code, 200)
+        cell = done.json()["row"]["cells"]["file"]
+        self.assertEqual((cell["value"], cell["degree"]), ("blue_1.spx", "typed"))
+        for value in (5, "x" * 201):
+            bad = self.send("patch", url, {"field": "file", "value": value})
+            self.assertEqual(bad.status_code, 400)
+
     def test_typing_into_a_row_that_is_gone_answers_404(self):
         run = self.reviewed()
         row = AnalysisRow.objects.filter(run=run).first()
@@ -783,6 +796,14 @@ class FieldTrialDecisionTests(ApiCase):
         self.assertEqual(notice["detail"]["count"], 1)
         self.assertEqual(notice["detail"]["examples"], ["Latin2088_f10r_X04.mca"])
 
+    def other_ids(self, run):
+        return [
+            str(i.id)
+            for i in MeasurementItem.objects.filter(
+                run=run, source_name__startswith="Latin"
+            )
+        ]
+
     def test_keeping_the_files_of_another_object_reads_them_as_rows(self):
         run = self.mixed()
         with self.shelfmark():
@@ -791,7 +812,10 @@ class FieldTrialDecisionTests(ApiCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("other_object", self.kinds(response))
         run.refresh_from_db()
-        self.assertEqual(run.options["other_object"], "keep")
+        self.assertEqual(
+            run.options["other_object"],
+            {"keep": self.other_ids(run), "set_aside": []},
+        )
         self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 2)
 
     def test_setting_the_files_of_another_object_aside_keeps_them_out(self):
@@ -802,10 +826,53 @@ class FieldTrialDecisionTests(ApiCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("other_object", self.kinds(response))
         run.refresh_from_db()
-        self.assertEqual(run.options["other_object"], "set_aside")
+        wanted = {"keep": [], "set_aside": self.other_ids(run)}
+        self.assertEqual(run.options["other_object"], wanted)
         self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 1)
         body = self.client.get(self.name("run", run)).json()
-        self.assertEqual(body["run"]["options"]["other_object"], "set_aside")
+        self.assertEqual(body["run"]["options"]["other_object"], wanted)
+
+    def test_a_later_decision_moves_only_the_files_it_covers(self):
+        run = self.mixed()
+        with self.shelfmark():
+            batch_rows.build_rows(run)
+            self.decide(run, "other_object", "files", "set_aside")
+            first = self.other_ids(run)
+            self.measure(run, "Latin2088_f11r_X05.mca")
+            batch_rows.build_rows(run)
+            response = self.decide(run, "other_object", "files", "keep")
+        self.assertEqual(response.status_code, 200)
+        run.refresh_from_db()
+        both = self.other_ids(run)
+        self.assertEqual(run.options["other_object"]["set_aside"], first)
+        self.assertEqual(
+            run.options["other_object"]["keep"], [i for i in both if i not in first]
+        )
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 2)
+
+    def test_deciding_again_on_the_same_files_moves_them_to_the_other_list(self):
+        run = self.mixed()
+        MeasurementRun.objects.filter(pk=run.pk).update(state="collecting")
+        with self.shelfmark():
+            batch_rows.build_rows(run)
+            self.decide(run, "other_object", "files", "keep")
+            self.decide(run, "other_object", "files", "set_aside")
+        run.refresh_from_db()
+        self.assertEqual(
+            run.options["other_object"],
+            {"set_aside": self.other_ids(run), "keep": []},
+        )
+
+    def test_an_other_object_decision_needs_a_pending_notice(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        self.measure(run, "AB12_f12v_X03.mca")
+        with self.shelfmark():
+            batch_rows.build_rows(run)
+            for action in ("keep", "set_aside"):
+                response = self.decide(run, "other_object", "files", action)
+                self.assertEqual(response.status_code, 400, action)
+        run.refresh_from_db()
+        self.assertNotIn("other_object", run.options)
 
     def test_an_other_object_decision_needs_its_key_and_an_action_of_its_own(self):
         run = self.mixed()
@@ -816,6 +883,55 @@ class FieldTrialDecisionTests(ApiCase):
                 self.assertEqual(response.status_code, 400, (key, action))
         run.refresh_from_db()
         self.assertNotIn("other_object", run.options)
+
+    def twins(self, **options):
+        run = self.make_batch(state="review", **{**CAMPAIGN, **options})
+        for folder in ("sample_1", "sample_2"):
+            self.measure(run, "x.spx", relative_dir=folder)
+        return run
+
+    def test_files_of_one_name_in_two_folders_are_listed_to_decide(self):
+        run = self.twins()
+        with self.shelfmark():
+            batch_rows.build_rows(run)
+        body = self.client.get(self.name("to-decide", run)).json()
+        (notice,) = [i for i in body["items"] if i["kind"] == "same_name"]
+        self.assertEqual(notice["detail"]["count"], 1)
+        self.assertEqual(
+            notice["detail"]["examples"], [["sample_1/x.spx", "sample_2/x.spx"]]
+        )
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 1)
+
+    def test_joining_or_separating_same_name_files_is_recorded_and_applied(self):
+        for action, rows_wanted in (("join", 1), ("separate", 2)):
+            run = self.twins()
+            with self.shelfmark():
+                batch_rows.build_rows(run)
+                response = self.decide(run, "same_name", "files", action)
+            self.assertEqual(response.status_code, 200, action)
+            self.assertNotIn("same_name", self.kinds(response))
+            run.refresh_from_db()
+            self.assertEqual(run.options["same_name"], action)
+            self.assertEqual(AnalysisRow.objects.filter(run=run).count(), rows_wanted)
+            body = self.client.get(self.name("run", run)).json()
+            self.assertEqual(body["run"]["options"]["same_name"], action)
+
+    def test_a_same_name_decision_needs_a_pending_notice_and_a_known_action(self):
+        run = self.mixed()
+        with self.shelfmark():
+            batch_rows.build_rows(run)
+            self.assertEqual(
+                self.decide(run, "same_name", "files", "join").status_code, 400
+            )
+            twins = self.twins()
+            batch_rows.build_rows(twins)
+            for action in ("keep", "map"):
+                response = self.decide(twins, "same_name", "files", action)
+                self.assertEqual(response.status_code, 400, action)
+            response = self.decide(twins, "same_name", "x", "join")
+            self.assertEqual(response.status_code, 400)
+        twins.refresh_from_db()
+        self.assertNotIn("same_name", twins.options)
 
     def test_a_truncated_table_takes_no_decision(self):
         run = self.mixed()

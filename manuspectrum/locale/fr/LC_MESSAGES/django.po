@@ -10478,3 +10478,11 @@ msgstr "Des fichiers désignent un autre objet"
 #: constants/analysis_batches.py
 msgid "A table was read only in part"
 msgstr "Un tableau n'a été lu qu'en partie"
+
+#: constants/analysis_batches.py
+msgid "Files with the same name in different folders"
+msgstr "Des fichiers de même nom sont dans des dossiers différents"
+
+#: constants/analysis_batches.py
+msgid "A table lists no measurement yet: place its code, file, page or point column"
+msgstr "Un tableau ne liste encore aucune mesure : placez sa colonne code, fichier, folio ou point"

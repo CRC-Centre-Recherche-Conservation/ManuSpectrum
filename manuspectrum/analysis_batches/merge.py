@@ -294,7 +294,10 @@ def _identity(members):
 
 
 def _file_rows(p, identities):
-    """The keys of the file rows *p* could be a line of: same family and number, same page or one of the two unread."""
+    """The keys of the file rows *p* could be a line of.
+
+    Same family and number, same page or one of the two unread.
+    """
     return [
         key
         for key, (family, number, folio) in identities.items()
@@ -304,38 +307,132 @@ def _file_rows(p, identities):
     ]
 
 
+def _exact_rows(p, identities):
+    """The keys of the file rows whose family, number and page, all read, are *p*'s."""
+    return [
+        key
+        for key, (family, number, folio) in identities.items()
+        if p.folio and (family, number, folio) == (p.family, p.number, p.folio)
+    ]
+
+
+def _agrees(p, identity):
+    """Whether *p* and *identity* agree on family and page wherever both read one."""
+    family, _number, folio = identity
+    return (not p.family or not family or p.family == family) and (
+        not p.folio or not folio or p.folio == folio
+    )
+
+
+def _file_key(p, alias):
+    """``file:[<folder>/]<stem>[|<part>]``: the row of a file partial."""
+    folder = f"{p.folder}/" if p.folder else ""
+    part = f"|{p.part}" if p.part else ""
+    return f"{FILE_PREFIX}{folder}{alias.get(p.stem, p.stem)}{part}"
+
+
+def _note_ambiguity(ambiguous, found, own, detail=None):
+    names = tuple(found + [own] if own else found)
+    if len(names) > 1 and names not in [a[0] for a in ambiguous]:
+        ambiguous.append((names, detail or {}))
+
+
 def _group(partials):
     """``(groups, ambiguous)``: ``{key: [partials]}`` in first-seen order.
 
-    A partial with a stem is the row ``file:<stem>`` (a repeat's other stems
-    name the same row). A partial without stem, with a family and a number,
-    joins the only file row having them and its page, else the stem-less row of
-    its key; with several candidates it is its own row and an ambiguity names
-    them.
+    ``ambiguous`` is a list of ``(names, detail)``. A file partial (a stem and
+    items) is the row ``file:[<folder>/]<stem>[|<part>]`` (a repeat's other
+    stems name the same row). A partial with a stem and no item (a table line,
+    a typed row) joins the file row of its stem; when the stem is split in
+    several rows, the only one its family and page agree with; else, like a
+    partial without stem, the only file row sharing its family, number and
+    page, else it stays alone as ``file:<stem>``.
+
+    A partial without stem that carries an analysis id joins the only row
+    already carrying it; with several such rows it joins none and one ambiguity
+    names them. Otherwise a stored analysis joins a file row only when family,
+    number and page are read on both sides and equal. Any other partial without
+    stem, with a family and a number, joins the only file row having them and
+    its page (compared only when both have one), else the stem-less row of its
+    key; with several candidates it is its own row and an ambiguity names them.
     """
     groups = {}
     ambiguous = []
     running = 0
-    alias = {s: p.stem for p in partials if p.stem for s in p.stems}
-    late = []
+    alias = {s: p.stem for p in partials if p.stem and p.item_ids for s in p.stems}
+    by_stem = {}
+    lines, rest = [], []
     for p in partials:
-        if p.stem:
-            groups.setdefault(FILE_PREFIX + alias.get(p.stem, p.stem), []).append(p)
-        elif not p.family or not p.number:
+        if p.stem and p.item_ids:
+            key = _file_key(p, alias)
+            groups.setdefault(key, []).append(p)
+            keys = by_stem.setdefault(alias.get(p.stem, p.stem), [])
+            if key not in keys:
+                keys.append(key)
+        elif p.stem:
+            lines.append(p)
+        else:
+            rest.append(p)
+    file_keys = set(groups)
+
+    def identities():
+        found = {
+            key: _identity(members)
+            for key, members in groups.items()
+            if key.startswith(FILE_PREFIX)
+        }
+        return {k: v for k, v in found.items() if v[0] and v[1]}
+
+    file_identity = {k: _identity(groups[k]) for k in file_keys}
+    file_rows = identities()
+    for p in lines:
+        stem = alias.get(p.stem, p.stem)
+        carried = by_stem.get(stem, [])
+        if len(carried) == 1:
+            groups[carried[0]].append(p)
+            continue
+        agreeing = [k for k in carried if _agrees(p, file_identity[k])]
+        if len(agreeing) == 1:
+            groups[agreeing[0]].append(p)
+            continue
+        found = _file_rows(p, file_rows)
+        if len(found) == 1:
+            groups[found[0]].append(p)
+            continue
+        own = f"{FILE_PREFIX}{stem}"
+        if own in file_keys:
+            own += "|line"
+        groups.setdefault(own, []).append(p)
+        _note_ambiguity(ambiguous, found, own)
+    late = []
+    for p in rest:
+        if p.analysis_id:
+            carrying = [
+                k
+                for k, members in groups.items()
+                if any(m.analysis_id == p.analysis_id for m in members)
+            ]
+            if len(carrying) == 1:
+                groups[carrying[0]].append(p)
+                continue
+            if carrying:
+                _note_ambiguity(
+                    ambiguous, carrying, None, {"analysis": str(p.analysis_id)}
+                )
+                continue
+        if not p.family or not p.number:
             key, running = _keyless(p, groups, running)
             groups[key] = [p]
         else:
             late.append(p)
-    identities = {
-        key: _identity(members)
-        for key, members in groups.items()
-        if key.startswith(FILE_PREFIX)
-    }
-    identities = {k: v for k, v in identities.items() if v[0] and v[1]}
+    known = identities()
     for p in late:
         if not p.folio:
             continue
-        found = _file_rows(p, identities)
+        if _stored_only(p):
+            found = _exact_rows(p, known)
+        else:
+            found = _file_rows(p, known)
         if len(found) == 1:
             groups[found[0]].append(p)
             continue
@@ -346,7 +443,8 @@ def _group(partials):
         if p.folio:
             continue
         prefix = f"{p.family}:{p.number}@"
-        found = _file_rows(p, identities) + [
+        files_found = [] if _stored_only(p) else _file_rows(p, known)
+        found = files_found + [
             k for k in groups if k.startswith(prefix) and k != prefix + "?"
         ]
         if len(found) == 1:
@@ -355,14 +453,7 @@ def _group(partials):
         own = row_key(p.family, p.number, None)
         groups.setdefault(own, []).append(p)
         _note_ambiguity(ambiguous, found, own)
-    return groups, [a[0] for a in ambiguous]
-
-
-def _note_ambiguity(ambiguous, found, own):
-    if len(found) > 1:
-        names = tuple(found + [own])
-        if names not in [a[0] for a in ambiguous]:
-            ambiguous.append((names, own))
+    return groups, ambiguous
 
 
 _FOLIO_SORT = re.compile(r"^(\d+)(.*)$")
@@ -404,14 +495,18 @@ def merge(
 ):
     """``(rows, to_decide)`` from the partials of every source.
 
-    Partials are grouped once. A partial with a stem is the row
-    ``file:<stem>``; a partial without stem and with family and number joins
-    the only file row having them and its page (compared only when both have
-    one), else the row of its ``row_key``, which other stem-less partials with
-    that key share; a partial without page joins the only row having its
-    family and number. With several candidates it stays its own row and an
-    ``ambiguous_pair`` names them. A partial lacking family or number is always its own row,
-    keyed by its first anchor (``typed:<id>`` for a typed row), else by a
+    Partials are grouped once (``_group``): a file partial is the row
+    ``file:<stem>`` (with its folder and part when the stem is split), a table
+    line joins the file row of its stem or the only file row sharing its family,
+    number and page, a stored analysis joins the row already carrying its id or
+    a file row of the same family, number and page (all read), and another
+    stem-less partial with family and number joins the only file row having
+    them and its page (compared only when both have one), else the row of its
+    ``row_key``, which other stem-less partials with that key share. With
+    several candidates a partial stays its own row and an ``ambiguous_pair``
+    names them, its key bounded by ``stored_key`` and the full names in
+    ``detail["names"]``. A partial lacking family or number is always its own
+    row, keyed by its first anchor (``typed:<id>`` for a typed row), else by a
     running counter. A row made only of stored analyses nothing else refers
     to is dropped unless *keep_unreferenced* or an ``ambiguous_pair`` names it.
     A row none of whose date claims resolves (none, or only unsettled
@@ -426,14 +521,18 @@ def merge(
     groups, ambiguous = _group(partials)
     to_decide = []
     named = set()
-    for names in ambiguous:
+    for names, detail in ambiguous:
         named.update(names)
+        detail = detail or {
+            "candidates": [stored_key(n) for n in names[:-1]],
+            "names": list(names),
+        }
         to_decide.append(
             ToDecide(
                 "ambiguous_pair",
-                " | ".join(names),
+                stored_key(" | ".join(names)),
                 tuple(stored_key(n) for n in names),
-                {"candidates": [stored_key(n) for n in names[:-1]]},
+                detail,
             )
         )
     sortable = []
