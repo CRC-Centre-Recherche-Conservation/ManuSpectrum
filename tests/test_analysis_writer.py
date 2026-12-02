@@ -11,6 +11,7 @@ from unittest import mock
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.contrib.auth.models import Group, User
+from django.core.cache import caches
 from django.db import connection
 from django.test import TransactionTestCase
 from django.test.utils import CaptureQueriesContext
@@ -37,6 +38,7 @@ from manuspectrum.constants.analysis_batches import (
     IDENTIFIER_INTERNAL_ITEM,
     NAME_TYPE_PREFERRED_ITEM,
 )
+from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.writer import digest
 from manuspectrum.models import AnalysisRow, Embargo, MeasurementRun
 from manuspectrum.utils.public_visibility import anonymous_user, visible_set
@@ -721,6 +723,77 @@ class RefusalTests(WriteCase):
         )
         self.assertEqual(ctx.resolved, {})
         self.assertEqual(self.write(run, row, ctx).state, "written")
+
+
+class HiddenSinceTests(WriteCase):
+    def hide(self, resource):
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, resource)
+        caches["user_permission"].clear()
+
+    def assert_refused(self, run, row, ctx, error):
+        before = (TileModel.objects.count(), ResourceInstance.objects.count())
+        result = self.write(run, row, ctx)
+        self.assertEqual((result.state, result.error), ("failed", error))
+        self.assertEqual(
+            (TileModel.objects.count(), ResourceInstance.objects.count()), before
+        )
+
+    def test_a_component_hidden_since_the_plan_is_not_written_to(self):
+        run = self.writing(
+            components={
+                "12v|lettrine": {"action": "existing", "component": str(self.part.pk)}
+            }
+        )
+        row = self.new_row(run, word="lettrine")
+        ctx = self.ctx(run)
+        self.hide(self.part)
+        self.assert_refused(run, row, ctx, "target_missing")
+
+    def test_a_sample_hidden_since_the_plan_is_not_linked(self):
+        sample = self.new_resource("sample", "Stored sample")
+        self.tile(
+            sample,
+            "sampling_taking_from_object",
+            self.refs(self.document),
+            slug="sample",
+        )
+        run = self.writing()
+        row = self.new_row(run, sample={"resource": str(sample.pk)})
+        ctx = self.ctx(run)
+        self.hide(sample)
+        self.assert_refused(run, row, ctx, "target_missing")
+
+    def test_a_document_hidden_since_the_plan_writes_nothing(self):
+        run = self.writing()
+        row = self.new_row(run)
+        ctx = self.ctx(run)
+        self.hide(self.document)
+        self.assert_refused(run, row, ctx, "target_missing")
+
+    def test_an_analysis_hidden_since_the_dry_run_is_not_completed(self):
+        run = self.writing()
+        stored = self.new_resource("analysis", "X05 - f12v")
+        self.tile(stored, "component_observed", self.refs(self.document))
+        row = self.row(
+            run, analysis_id=stored.pk, date="2026-02-12", technique="xrf", code="X05"
+        )
+        ctx = self.ctx(run)
+        self.hide(stored)
+        self.assert_refused(run, row, ctx, "not_editable")
+
+    def test_the_hidden_set_is_read_once_for_the_rows_of_a_chunk(self):
+        run = self.writing()
+        rows = [self.new_row(run, code=f"X{n:02d}", point=f"p{n}") for n in range(3)]
+        ctx = self.ctx(run)
+        with mock.patch.object(
+            files_writer,
+            "hidden_resource_ids",
+            wraps=files_writer.hidden_resource_ids,
+        ) as spy:
+            for row in rows:
+                self.assertEqual(self.write(run, row, ctx).state, "written")
+        self.assertEqual(spy.call_count, 1)
 
 
 class GateTests(WriteCase):

@@ -11,7 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from celery.exceptions import SoftTimeLimitExceeded
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, User
+from django.core.cache import caches
 from django.db import connection
 from django.test import TransactionTestCase
 from django.test.utils import CaptureQueriesContext
@@ -33,6 +34,7 @@ from manuspectrum.accounts.embargo import NO_ACCESS
 from manuspectrum.analysis_batches import undo, writer
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import undo as files_undo
+from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.writer import digest
 from manuspectrum.models import AnalysisRow, Embargo, MeasurementItem, MeasurementRun
 from manuspectrum.utils.public_visibility import anonymous_user, draft_state_id_set
@@ -520,6 +522,147 @@ class KeptTests(UndoCase):
         labels = {e["reason"]: e["label"] for e in undo.report(self.run)["kept"]}
         self.assertEqual(labels["kept_published"], "Publiée depuis : gardée.")
         self.assertEqual(labels["kept_linked"], "Une autre fiche y renvoie : gardée.")
+
+
+class UserRightsTests(UndoCase):
+    def leave_group(self):
+        self.user.groups.remove(Group.objects.get(name="Resource Editor"))
+        caches["user_permission"].clear()
+
+    def join_group(self):
+        self.user.groups.add(Group.objects.get(name="Resource Editor"))
+        caches["user_permission"].clear()
+
+    def assert_nothing_undone(self):
+        self.assertEqual(self.run.state, "undoing")
+        self.assertEqual(self.row_states(), ["written"] * 3)
+        self.assertEqual(
+            {r.error for r in AnalysisRow.objects.filter(run=self.run)},
+            {undo.UNDO_FAILED},
+        )
+        for resource_id in self.made("analysis") + self.made("component"):
+            self.assertTrue(self.exists(resource_id))
+        self.assertEqual(
+            [r.written.get("undone") for r in AnalysisRow.objects.filter(run=self.run)],
+            [None] * 3,
+        )
+
+    def test_a_group_left_before_the_undo_removes_nothing_and_a_retry_finishes(self):
+        self.campaign()
+        self.leave_group()
+        self.undo()
+        self.assert_nothing_undone()
+        self.assertEqual(undo.report(self.run)["failed"], 3)
+        self.assertEqual(undo.report(self.run)["kept"], [])
+        self.join_group()
+        self.assertEqual(undo.reset_failed(self.run), 3)
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertEqual(set(self.row_states()), {"undone"})
+        self.assertFalse(self.exists(self.made("analysis")[0]))
+
+    def test_a_disabled_account_removes_nothing(self):
+        self.campaign()
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+        self.run.user.refresh_from_db()
+        self.undo()
+        self.assert_nothing_undone()
+
+    def test_a_group_left_after_the_rows_leaves_the_components_undecided(self):
+        self.campaign()
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="undoing")
+        self.run.refresh_from_db()
+        with self.commit_at_once():
+            self.assertTrue(undo.undo_run(self.run))
+        self.assertEqual(set(self.row_states()), {"undone"})
+        pending = self.made("sample") + self.made("component")
+        self.assertTrue(pending)
+        self.leave_group()
+        self.undo()
+        self.assertEqual(self.run.state, "undoing")
+        for resource_id in pending:
+            self.assertTrue(self.exists(resource_id))
+        self.assertEqual(self.kept(), [])
+        self.join_group()
+        self.assertGreater(undo.reset_failed(self.run), 0)
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        for resource_id in pending:
+            self.assertFalse(self.exists(resource_id))
+
+    def test_the_rights_are_read_once_for_a_chunk(self):
+        self.campaign()
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="undoing")
+        self.run.refresh_from_db()
+        with (
+            mock.patch.object(
+                files_writer,
+                "permission_group_required",
+                wraps=files_writer.permission_group_required,
+            ) as spy,
+            self.commit_at_once(),
+        ):
+            self.assertTrue(undo.undo_run(self.run))
+        self.assertEqual(self.row_states(), ["undone"] * 3)
+        self.assertEqual(spy.call_count, 1)
+
+
+class HiddenReportTests(UndoCase):
+    def hide(self, resource_id):
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm(
+                "no_access_to_resourceinstance",
+                self.user,
+                ResourceInstance.objects.get(pk=resource_id),
+            )
+        caches["user_permission"].clear()
+
+    def kept_campaign(self):
+        self.campaign()
+        analysis = self.made("analysis")[0]
+        ResourceInstance.objects.filter(pk=analysis).update(
+            resource_instance_lifecycle_state_id=ACTIVE
+        )
+        for resource_id in self.made("analysis"):
+            ResourceInstance.objects.filter(pk=resource_id).update(
+                descriptors={"en": {"name": "X01 - f12v"}}
+            )
+        self.undo()
+        return analysis
+
+    def names(self):
+        return {
+            e["id"]: e["name"]
+            for e in undo.report(self.run)["kept"]
+            if e["kind"] == "analysis"
+        }
+
+    def test_the_name_of_a_kept_analysis_is_blank_when_it_is_hidden_since(self):
+        analysis = self.kept_campaign()
+        self.assertEqual(self.names()[analysis], "X01 - f12v")
+        self.hide(analysis)
+        entry = next(e for e in undo.report(self.run)["kept"] if e["id"] == analysis)
+        self.assertEqual(entry["name"], "")
+        self.assertEqual(entry["reason"], "kept_published")
+        self.assertEqual(entry["label"], "Published since: kept.")
+
+    def test_every_name_is_blank_when_the_document_is_hidden_since(self):
+        self.kept_campaign()
+        self.hide(self.document.pk)
+        self.assertEqual(set(self.names().values()), {""})
+        self.assertTrue(self.names())
+
+    def test_the_hidden_set_is_read_once_and_only_for_a_kept_entry(self):
+        self.kept_campaign()
+        with mock.patch.object(
+            undo, "hidden_resource_ids", wraps=undo.hidden_resource_ids
+        ) as spy:
+            self.assertTrue(undo.report(self.run)["kept"])
+        self.assertEqual(spy.call_count, 1)
+        AnalysisRow.objects.filter(run=self.run).update(written={})
+        with mock.patch.object(undo, "hidden_resource_ids") as spy:
+            self.assertEqual(undo.report(self.run)["kept"], [])
+        spy.assert_not_called()
 
 
 class StoredResourceTests(UndoCase):

@@ -75,11 +75,15 @@ from manuspectrum.constants.analysis_batches import RUN_KIND, UNDO_REASONS
 from manuspectrum.iiif import frames
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import undo as files_undo
-from manuspectrum.measurement_files.writer import digest
+from manuspectrum.measurement_files.writer import digest, user_may_work
 from manuspectrum.models import AnalysisRow, MeasurementRun
 from manuspectrum.observability import metrics
 from manuspectrum.utils.edit_log import attribute, user_fields
-from manuspectrum.utils.public_visibility import anonymous_user, draft_state_id_set
+from manuspectrum.utils.public_visibility import (
+    anonymous_user,
+    draft_state_id_set,
+    hidden_resource_ids,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -473,12 +477,22 @@ def _undo_files(run, chunk, touched):
 
 
 def _undo_rows(run, chunk):
-    """One chunk of the written rows, last written first; returns whether rows are left to do."""
+    """One chunk of the written rows, last written first; returns whether rows are left to do.
+
+    When the run's user may no longer work (``user_may_work``: account disabled
+    or out of « Resource Editor ») no row is undone: the chunk's rows keep their
+    state and get ``undo_failed``, for a later retry.
+    """
     ids = list(
         AnalysisRow.objects.filter(run=run, state="written", error="")
         .order_by("-position", "-id")
         .values_list("pk", flat=True)[: chunk or UNDO_CHUNK]
     )
+    if ids and not user_may_work(run):
+        AnalysisRow.objects.filter(pk__in=ids, state="written").update(
+            error=UNDO_FAILED, updated_at=timezone.now()
+        )
+        return True
     touched = set()
     try:
         facts, drafts = _facts(run), draft_state_id_set()
@@ -490,10 +504,18 @@ def _undo_rows(run, chunk):
 
 
 def _undo_resources(run, chunk):
-    """One chunk of Samples, then Components, once no row is left; returns whether resources are left to do."""
+    """One chunk of Samples, then Components, once no row is left; returns whether resources are left to do.
+
+    When the run's user may no longer work, nothing is decided: the owner rows
+    of the chunk get ``undo_failed`` and the resources stay undecided for a retry.
+    """
     facts, drafts = _facts(run), draft_state_id_set()
     for model in MODELS_AFTER_ROWS:
         pending = _pending(run, model)
+        if pending and not user_may_work(run):
+            for row_id in {row for row, _resource in pending[: chunk or UNDO_CHUNK]}:
+                _fail_row(row_id)
+            return True
         if pending:
             for row_id, resource_id in pending[: chunk or UNDO_CHUNK]:
                 _undo_resource(run, row_id, resource_id, facts, drafts)
@@ -567,7 +589,10 @@ def report(run):
     ``removed`` counts what went, by kind (analyses, samples, components,
     tiles and fields of stored resources, files); each ``kept`` entry is
     ``{"kind", "id", "name", "reason", "label"}`` (the name of the resource it
-    belongs to, the sentence of the reason in the run's language).
+    belongs to, the sentence of the reason in the run's language). The name is
+    blank when that resource, or the run's Document, is in
+    ``hidden_resource_ids`` of the run's user (read once, only when something
+    was kept).
     """
     removed = dict.fromkeys(
         ("analyses", "samples", "components", "tiles", "fills", "files"), 0
@@ -613,6 +638,12 @@ def report(run):
                 }
             )
     names = _names({e["of"] for e in entries if e["of"]}, run.language)
+    if entries:
+        hidden = hidden_resource_ids(run.user)
+        if str(run.document_id) in hidden:
+            names = {}
+        else:
+            names = {k: v for k, v in names.items() if k not in hidden}
     with translation.override(run.language):
         kept = [
             {

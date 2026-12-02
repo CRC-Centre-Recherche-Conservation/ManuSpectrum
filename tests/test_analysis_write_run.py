@@ -11,6 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from celery.exceptions import SoftTimeLimitExceeded
+from django.contrib.auth.models import Group, User
+from django.core.cache import caches
 from django.db import connection
 from django.test import TransactionTestCase
 
@@ -188,6 +190,70 @@ class ChunkTests(WriteRunCase):
         self.started(2)
         self.drive()
         self.assertEqual(self.reads, [])
+
+
+class UserRightsTests(WriteRunCase):
+    def leave_group(self):
+        self.user.groups.remove(Group.objects.get(name="Resource Editor"))
+        caches["user_permission"].clear()
+
+    def assert_all_refused(self, count):
+        self.assertEqual(self.states(), ["failed"] * count)
+        self.assertEqual(
+            set(
+                AnalysisRow.objects.filter(run=self.run).values_list("error", flat=True)
+            ),
+            {"not_editable"},
+        )
+        self.assertEqual(self.run.state, "written")
+
+    def test_a_group_left_before_the_chunk_writes_no_row(self):
+        self.started(7)
+        before = ResourceInstance.objects.count()
+        self.leave_group()
+        self.drive()
+        self.assertEqual(ResourceInstance.objects.count(), before)
+        self.assert_all_refused(7)
+
+    def test_a_disabled_account_writes_no_row(self):
+        self.started(3)
+        before = ResourceInstance.objects.count()
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+        self.run.user.refresh_from_db()
+        self.drive()
+        self.assertEqual(ResourceInstance.objects.count(), before)
+        self.assert_all_refused(3)
+
+    def test_the_rows_of_the_first_chunk_stay_when_the_group_is_left_after_it(self):
+        self.started(7)
+        with self.commit_at_once():
+            self.assertTrue(writer.write_run(self.run))
+        self.leave_group()
+        self.drive()
+        self.assertEqual(self.states(), ["written"] * 5 + ["failed"] * 2)
+        self.assertEqual(self.run.state, "written")
+
+    def test_the_files_of_the_refused_rows_are_not_written(self):
+        self.started(2)
+        item = self.deposit(self.rows[0])
+        files = File.objects.count()
+        self.leave_group()
+        self.drive()
+        item.refresh_from_db()
+        self.assertEqual(item.state, "prepared")
+        self.assertEqual(File.objects.count(), files)
+        self.assert_all_refused(2)
+
+    def test_the_rights_are_read_once_for_a_chunk(self):
+        self.started(5)
+        with mock.patch.object(
+            files_writer,
+            "permission_group_required",
+            wraps=files_writer.permission_group_required,
+        ) as spy:
+            with self.commit_at_once():
+                writer.write_run(self.run)
+        self.assertEqual(spy.call_count, 1)
 
 
 class IndexTests(WriteRunCase):

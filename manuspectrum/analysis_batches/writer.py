@@ -456,6 +456,20 @@ def _execute(run, ctx, row, fresh):
     return journal
 
 
+def _refuse_hidden(run, row, stored):
+    """Refuse the row when a stored resource it touches, or the run's Document, was restricted for the run's user since the plan.
+
+    The Analysis the row completes is ``not_editable``, any other resource or
+    the Document ``target_missing``. The hidden set is read once per chunk
+    (``measurement_files.writer._hidden``).
+    """
+    hidden = files_writer._hidden(run)
+    if row.analysis_id and str(row.analysis_id) in hidden:
+        raise _Refused("not_editable")
+    if str(run.document_id) in hidden or hidden.intersection(stored):
+        raise _Refused("target_missing")
+
+
 def _write_locked(run, ctx, row):
     """The body of ``write_row`` inside the row's savepoint: lock, plan again, execute; returns the journal."""
     before = _claims(ctx)
@@ -473,7 +487,9 @@ def _write_locked(run, ctx, row):
     fresh = plan.plan_row(ctx, row)
     if fresh.action == "blocked":
         raise _Refused(_refusal(fresh.blockers))
-    _lock_all(row, _stored_ids(ctx, row, fresh.ops), held)
+    stored = _stored_ids(ctx, row, fresh.ops)
+    _lock_all(row, stored, held)
+    _refuse_hidden(run, row, stored)
     return _execute(run, ctx, row, fresh)
 
 
@@ -664,15 +680,19 @@ def _hand_files(run):
 
 
 def _fail_rows(rows, error):
-    AnalysisRow.objects.filter(pk__in=[r.pk for r in rows], state="ready").update(
-        state="failed", error=error
-    )
+    """Fail the ``ready`` *rows* (a list of rows or a queryset of them) with *error* in one statement."""
+    if not hasattr(rows, "update"):
+        rows = AnalysisRow.objects.filter(pk__in=[r.pk for r in rows])
+    rows.filter(state="ready").update(state="failed", error=error)
 
 
 def _write_phase(run, chunk):
     if _stop_requested(run):
         return _pause(run)
     rows = _ready_rows(run, chunk or ROW_CHUNK)
+    if rows and not files_writer.user_may_work(run):
+        _fail_rows(AnalysisRow.objects.filter(run=run, state="ready"), "not_editable")
+        rows = []
     if not rows:
         _hand_files(run)
         return files_writer.write_run(run, chunk=chunk)
@@ -700,11 +720,15 @@ def write_run(run, *, chunk=None):
     the run and notifies its owner. ``SoftTimeLimitExceeded`` rises after the
     index pass, the row it interrupted staying ``ready``; a Document the user
     can no longer read fails the chunk's rows (``target_missing``). The
-    heartbeat is set at the start and the end of the call.
+    heartbeat is set at the start and the end of the call. The rights of the
+    run's user are read again at each chunk (``files_writer.user_may_work``): an
+    account that is disabled or no longer in « Resource Editor » fails every
+    ``ready`` row with ``not_editable`` and the call goes on to the files.
     """
     if run.kind != RUN_KIND:
         raise ValueError("wrong_kind")
     run.refresh_from_db()
+    run._ms_permitted = {}
     if run.state != "writing":
         return False
     with _chunk_lock(run) as held:
