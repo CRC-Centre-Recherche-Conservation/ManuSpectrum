@@ -6,7 +6,7 @@ RUN_KIND = "analyses"
 NATURES = ("measure", "table", "annotations", "image", "document", "ignored")
 ROW_KINDS = ("point", "imaging")
 ROW_ORIGINS = ("sources", "existing", "typed")
-ROW_STATES = ("draft", "ready", "written", "failed", "undone")
+ROW_STATES = ("draft", "ready", "written", "failed", "undone", "kept")
 DEGREES = ("typed", "read", "deduced", "assumed")
 FIELDS = (
     "code",
@@ -36,7 +36,15 @@ DEFAULT_PRIORITY = SOURCES
 FIELD_PRIORITY = {
     "date": ("existing", "typed", "header", "table", "name", "campaign"),
 }
-SETTING_KINDS = ("column", "word", "priority")
+SETTING_KINDS = ("column", "word", "priority", "technique")
+MAX_EXCLUDED_WORDS = 500
+MAX_PAIRS = 500
+MAX_TYPED_ROWS = 1000
+IDENTIFIER_INTERNAL_ITEM = "55801709-9719-473f-9608-949f08b32eb7"
+NAME_TYPE_PREFERRED_ITEM = "5f400d39-3b6b-4b8a-939b-4e49787c7444"
+"""List items the writer names by id (``pkg/reference_data/controlled_lists/``):
+« Internal Identifier » of the identifier types (the lab code of an analysis and
+the spot several analyses share) and « preferred terms » of the generic name types."""
 BUILD_FAILURES = ("time_limit", "unexpected")
 """Values of ``options["build_failed"]`` after a failed build (``""`` after a good
 one); each has an ``ERROR_LABELS`` entry named ``build_<value>``."""
@@ -50,6 +58,8 @@ TO_DECIDE = (
     "same_name",
     "table_truncated",
     "table_unplaced",
+    "technique",
+    "component",
 )
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
 DOCUMENT_SUFFIXES = (".pdf", ".ppt", ".pptx", ".doc", ".docx", ".odt", ".odp")
@@ -71,6 +81,8 @@ TO_DECIDE_LABELS = {
     "table_unplaced": gettext_noop(
         "A table lists no measurement yet: place its code, file, page or point column"
     ),
+    "technique": gettext_noop("Which technique of our list your word stands for"),
+    "component": gettext_noop("Which component a zone of your table is"),
 }
 """English wording of each ``TO_DECIDE`` kind (msgids, French in the catalogue)."""
 
@@ -94,6 +106,7 @@ ERROR_LABELS = {
     "table_too_long": gettext_noop("This table has too many lines to be read."),
     "table_too_wide": gettext_noop("This table has too many columns to be read."),
     "bad_value": gettext_noop("This value does not fit this field."),
+    "too_many": gettext_noop("Too many entries for one campaign."),
     "staged_missing": gettext_noop("This file is no longer held: deposit it again."),
     "storage_unavailable": gettext_noop(
         "The deposited files cannot be read now: try again in a moment."

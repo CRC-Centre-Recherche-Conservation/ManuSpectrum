@@ -21,6 +21,7 @@ from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from tests.explorer_fixtures import ExplorerCase
 from tests import test_measurement_prepare as prepared
 from tests.test_analysis_source_annotate_on import export_bytes, line
+from tests.test_analysis_targets import XRF_ITEMS, make_lists
 
 CAMPAIGN = {"date_start": "2026-02-10", "date_end": "2026-02-12"}
 
@@ -313,6 +314,71 @@ class BuildTests(RowsCase):
         rows.build_rows(run)
         run.refresh_from_db()
         self.assertEqual(len(run.options["ungrouped_images"]), 1)
+
+
+class TargetBuildTests(RowsCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        make_lists(cls)
+
+    def typed(self, run, **cells):
+        row = rows.add_row(run)
+        for field, value in cells.items():
+            rows.set_cell(row, field, value)
+        return row
+
+    def of_kind(self, run, kind):
+        return [d for d in rows.to_decide(run) if d.kind == kind]
+
+    def test_a_built_row_asks_its_technique_and_its_component(self):
+        run = self.make_run(state="review")
+        self.typed(run, code="X3", technique="xrf", folio="12v", word="Lettrine")
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        (technique,) = self.of_kind(run, "technique")
+        (component,) = self.of_kind(run, "component")
+        self.assertEqual(technique.key, "xrf")
+        self.assertEqual((component.key, component.rows), ("12v|lettrine", (row.key,)))
+
+    def test_a_choice_of_the_options_is_not_asked_again(self):
+        run = self.make_run(
+            state="review",
+            techniques={"xrf": XRF_ITEMS[0]},
+            components={"12v|lettrine": {"action": "document"}},
+        )
+        self.typed(run, code="X3", technique="xrf", folio="12v", word="Lettrine")
+        rows.build_rows(run)
+        self.assertEqual(self.of_kind(run, "technique"), [])
+        self.assertEqual(self.of_kind(run, "component"), [])
+
+    def test_a_setting_alone_never_answers(self):
+        settings_store.remember(self.editor, "technique", "xrf", XRF_ITEMS[0])
+        run = self.make_run(state="review")
+        self.typed(run, code="X3", technique="xrf")
+        rows.build_rows(run)
+        (technique,) = self.of_kind(run, "technique")
+        self.assertEqual(technique.detail["remembered"], XRF_ITEMS[0])
+        run.refresh_from_db()
+        self.assertNotIn("techniques", run.options)
+
+    def test_a_build_drops_the_options_that_name_nothing_usable(self):
+        gone = str(uuid.uuid4())
+        run = self.make_run(
+            state="review",
+            operators=[str(self.operator.pk), gone],
+            place=gone,
+            instruments={"xrf": gone},
+            techniques={"xrf": gone},
+            components={"k": {"action": "existing", "component": gone}},
+            pairs={"nothing": {"action": "join", "value": None}},
+        )
+        rows.build_rows(run)
+        run.refresh_from_db()
+        self.assertEqual(run.options["operators"], [str(self.operator.pk)])
+        self.assertIsNone(run.options["place"])
+        for key in ("instruments", "techniques", "components", "pairs"):
+            self.assertEqual(run.options[key], {}, key)
 
 
 class FieldTrialTests(RowsCase):
@@ -980,7 +1046,14 @@ class ValidationTests(RowsCase):
             {"start": "2026-02-01", "end": 5},
             {"start": "2026-02-01"},
         ],
-        "sample": ["yes", 1],
+        "sample": [
+            "yes",
+            1,
+            {"resource": "not a uuid"},
+            {"resource": 4},
+            {"resource": str(uuid.uuid4()), "extra": 1},
+            {},
+        ],
         "technique": ["quantum", 3],
         "code": ["x" * 201, 5],
         "file": ["x" * 201, 5],
@@ -1046,6 +1119,14 @@ class ValidationTests(RowsCase):
         self.row.refresh_from_db()
         self.assertEqual(self.row.cells["folio"]["value"], "12r")
         self.assertEqual(self.row.cells["position"]["value"], position)
+
+    def test_a_sample_cell_may_name_a_stored_sample(self):
+        sample = str(self.samples["s1"].pk).upper()
+        rows.set_cell(self.row, "sample", {"resource": sample})
+        self.row.refresh_from_db()
+        self.assertEqual(
+            self.row.cells["sample"]["value"], {"resource": sample.lower()}
+        )
 
     def test_a_numeric_folio_in_stored_cells_does_not_break_a_rebuild(self):
         run = self.make_run(state="review")

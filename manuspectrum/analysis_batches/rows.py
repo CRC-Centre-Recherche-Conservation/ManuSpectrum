@@ -23,7 +23,7 @@ from django.db.models import CharField, Max, Value
 from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
-from manuspectrum.analysis_batches import merge, settings_store
+from manuspectrum.analysis_batches import merge, settings_store, targets
 from manuspectrum.analysis_batches.merge import ToDecide
 from manuspectrum.analysis_batches.sources import (
     annotate_on,
@@ -40,6 +40,7 @@ from manuspectrum.analysis_batches.sources.base import (
 )
 from manuspectrum.constants.analysis_batches import (
     FIELDS,
+    MAX_TYPED_ROWS,
     ROW_KINDS,
     TABLE_SCAN_ROWS,
 )
@@ -641,6 +642,9 @@ def build_rows(run, cards=None):
             keep_unreferenced=bool(run.options.get("include_existing")),
         )
 
+        cleaned = targets.validate(
+            run, pending_pairs=[d.key for d in merged if d.kind == "ambiguous_pair"]
+        )
         pending = []
         if not run.options.get("naming_rule_confirmed") and any(
             i.nature == "measure" for i in items
@@ -649,6 +653,16 @@ def build_rows(run, cards=None):
         pending.extend(_distinct(decide))
         pending.extend(_unknown_words_to_decide(unknown, drafts))
         pending.extend(merged)
+        created = [d for d in drafts if not d.analysis_id]
+        pending.extend(
+            targets.to_decide(
+                [d.cells for d in created],
+                {**cleaned, "component_zones": zones},
+                run.user,
+                keys=[d.key for d in created],
+                document_id=run.document_id,
+            )
+        )
 
         ids = _write_rows(run, drafts, old_rows, successors)
         _link_items(items, drafts, ids)
@@ -662,6 +676,11 @@ def build_rows(run, cards=None):
             component_zones=zones,
             ungrouped_images=ungrouped,
             build_failed="",
+            **{
+                k: cleaned[k]
+                for k in targets.VALIDATED
+                if k in cleaned and cleaned[k] != run.options.get(k)
+            },
         )
 
 
@@ -700,6 +719,14 @@ def _number(value):
         and not isinstance(value, bool)
         and math.isfinite(value)
     )
+
+
+def _uuid_text(value):
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _clean_date(value):
@@ -758,7 +785,7 @@ def clean_value(field, value):
     """*value* as the cell *field* stores it, or ``ValueError("bad_value")``.
 
     ``folio`` is stored as the page key ``folio_key`` reads; ``date`` is an ISO
-    day or ``{"start", "end"}`` of ISO days in order; ``sample`` a bool;
+    day or ``{"start", "end"}`` of ISO days in order; ``sample`` a bool or ``{"resource": id}`` (a stored Sample);
     ``technique`` a family; ``code``, ``file``, ``note`` and ``point`` short texts;
     ``word`` a short text or a short list of them; ``instrument`` and
     ``position`` the shapes the sources write.
@@ -773,6 +800,13 @@ def clean_value(field, value):
     if field == "sample":
         if isinstance(value, bool):
             return value
+        if (
+            isinstance(value, dict)
+            and set(value) == {"resource"}
+            and isinstance(value["resource"], str)
+            and _uuid_text(value["resource"])
+        ):
+            return {"resource": str(uuid.UUID(value["resource"]))}
     elif field == "technique":
         if isinstance(value, str) and value in FAMILIES:
             return value
@@ -845,12 +879,16 @@ def add_row(run, kind="point"):
 
     Empty but for the campaign dates, which every row takes while no date is
     stated. Runs under the run's lock (``ValueError("busy")`` unless the run is
-    ``collecting`` or ``review``).
+    ``collecting`` or ``review``, ``ValueError("too_many")`` once the run holds
+    ``MAX_TYPED_ROWS`` typed rows).
     """
     if kind not in ROW_KINDS:
         raise ValueError("unknown_kind")
     with transaction.atomic():
         locked = _editable_run(run.pk)
+        typed = AnalysisRow.objects.filter(run=run, origin=TYPED).count()
+        if typed >= MAX_TYPED_ROWS:
+            raise ValueError("too_many")
         cells = {}
         date = merge.cell_of("date", [], locked.options)
         if date["claims"]:

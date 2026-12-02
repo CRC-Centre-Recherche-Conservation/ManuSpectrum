@@ -20,13 +20,15 @@ from django.utils import translation
 from django.utils.translation import gettext
 
 from manuspectrum.analysis_batches import intake as batch_intake
-from manuspectrum.analysis_batches import rows, settings_store
+from manuspectrum.analysis_batches import rows, settings_store, targets
 from manuspectrum.analysis_batches.sources.table import IGNORED
 from manuspectrum.constants.analysis_batches import (
     DEFAULT_PRIORITY,
     ERROR_LABELS,
     FIELD_PRIORITY,
     FIELDS,
+    MAX_EXCLUDED_WORDS,
+    MAX_PAIRS,
     REFUSAL_LABELS,
     RUN_KIND,
     SETTING_KINDS,
@@ -53,11 +55,14 @@ OPTION_KEYS = (
     "place",
     "embargo",
     "include_existing",
+    "instruments",
 )
 SHOWN_OPTIONS = OPTION_KEYS + (
     "naming_rule_confirmed",
     "excluded_words",
     "pairs",
+    "techniques",
+    "components",
     "other_object",
     "same_name",
 )
@@ -138,6 +143,13 @@ def clean_options(data):
             if value is not None and not (isinstance(value, str) and _uuid(value)):
                 return None
             cleaned[key] = str(_uuid(value)) if value else None
+        elif key == "instruments":
+            if not isinstance(value, dict) or not all(
+                family in decisions.FAMILIES and isinstance(found, str) and _uuid(found)
+                for family, found in value.items()
+            ):
+                return None
+            cleaned[key] = {f: str(_uuid(i)) for f, i in value.items()}
         else:
             if not isinstance(value, bool):
                 return None
@@ -255,6 +267,10 @@ class BatchCreateView(BatchBase):
         project_id = _uuid(project_raw) if project_raw else None
         language = data.get("language")
         options = clean_options(data.get("options", {}))
+        if options is not None and "instruments" in options:
+            options["instruments"] = targets.usable_instruments(
+                request.user, options["instruments"]
+            )
         if (
             workflow_id is None
             or document_id is None
@@ -325,6 +341,10 @@ class BatchOptionsView(BatchBase):
         cleaned = clean_options(_body(request))
         if cleaned is None:
             return _error("bad_request", 400, run.language)
+        if "instruments" in cleaned:
+            cleaned["instruments"] = targets.usable_instruments(
+                request.user, cleaned["instruments"]
+            )
         try:
             with transaction.atomic():
                 locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
@@ -470,6 +490,8 @@ class BatchRowsView(BatchBase):
         except ValueError as refused:
             if str(refused) == "busy":
                 return self.busy(run)
+            if str(refused) == "too_many":
+                return _error("too_many", 400, run.language)
             return _error("bad_request", 400, run.language)
         return _json({"row": _row(row, ())}, 201)
 
@@ -547,8 +569,55 @@ def _priority_after(field, source):
 def _add_word(options, word):
     words = list(options.get("excluded_words", []))
     if word not in words:
+        if len(words) >= MAX_EXCLUDED_WORDS:
+            raise ValueError("too_many")
         words.append(word)
     return {"excluded_words": words}
+
+
+def _add_pair(options, key, entry):
+    pairs = dict(options.get("pairs", {}))
+    if key not in pairs and len(pairs) >= MAX_PAIRS:
+        raise ValueError("too_many")
+    return {"pairs": {**pairs, key: entry}}
+
+
+def _component_entry(run, action, value):
+    """The ``options["components"]`` entry of a component decision, or ``ValueError("bad_value")``.
+
+    ``existing`` takes the id of a Component of the run's Document, ``create`` a
+    ``{"name": {"en", "fr"}, "type", "colour"}`` with both languages, a type of
+    the component type list and a colour of the colour list or ``None``.
+    """
+    if action == "document":
+        return {"action": "document"}
+    if action == "existing":
+        if value not in {
+            str(c) for c in catalogue.document_components(run.document_id)
+        }:
+            raise ValueError("bad_value")
+        return {"action": "existing", "component": value}
+    if not isinstance(value, dict) or not set(value) <= {"name", "type", "colour"}:
+        raise ValueError("bad_value")
+    name = value.get("name")
+    colour = value.get("colour")
+    if (
+        not isinstance(name, dict)
+        or set(name) != {"en", "fr"}
+        or not all(
+            isinstance(t, str) and t.strip() and len(t) <= rows.TEXT_MAX
+            for t in name.values()
+        )
+        or value.get("type") not in targets.items_of("comp_type")
+        or (colour is not None and colour not in targets.items_of("comp_colour"))
+    ):
+        raise ValueError("bad_value")
+    return {
+        "action": "create",
+        "name": {lang: name[lang].strip() for lang in ("en", "fr")},
+        "type": value["type"],
+        "colour": colour,
+    }
 
 
 def _genre_value(value):
@@ -603,9 +672,11 @@ def _other_object_after(current, action, ids):
 
 
 def _decide(run, user, kind, key, action, value):
-    """Apply one decision; returns ``False`` when the kind, action or value is invalid.
+    """Apply one decision; returns ``False`` when the kind or action is unknown.
 
     A genre is mapped to ``{"kind", "family"}``, any other word to a family.
+    ``ValueError("bad_value")`` for a technique or component value that does not
+    fit, ``ValueError("too_many")`` past a bound of the campaign.
     """
     text = value if isinstance(value, str) else None
     if kind == "naming_rule" and action == "confirm":
@@ -645,7 +716,21 @@ def _decide(run, user, kind, key, action, value):
         return _remember(user, "priority", key, _priority_after(key, text))
     elif kind == "ambiguous_pair" and action in ("join", "separate"):
         entry = {"action": action, "value": text if action == "join" else None}
-        rows.set_options(run, lambda o: {"pairs": {**o.get("pairs", {}), key: entry}})
+        rows.set_options(run, lambda o: _add_pair(o, key, entry))
+    elif kind == "technique" and action == "choose" and key in decisions.FAMILIES:
+        if text not in targets.items_of("technique"):
+            raise ValueError("bad_value")
+        rows.set_options(
+            run, lambda o: {"techniques": {**o.get("techniques", {}), key: text}}
+        )
+        return _remember(user, "technique", key, text)
+    elif kind == "component" and action in ("existing", "create", "document"):
+        if _pending(run, kind, key) is None:
+            return False
+        entry = _component_entry(run, action, value)
+        rows.set_options(
+            run, lambda o: {"components": {**o.get("components", {}), key: entry}}
+        )
     else:
         return False
     return True
@@ -667,8 +752,13 @@ class BatchDecisionsView(BatchBase):
     ``conflict``/``keep`` (a source, put right after ``existing`` and ``typed``
     for that field);
     ``ambiguous_pair``/``join`` or ``separate`` (recorded in
-    ``options["pairs"]``, not applied to the merge). ``map``, ``ignore`` and
-    ``keep`` are remembered in the person's settings. A run in ``review``
+    ``options["pairs"]``, not applied to the merge);
+    ``technique``/``choose`` (value: an item of the technique list,
+    ``options["techniques"]``);
+    ``component``/``existing`` (value: a Component of the Document),
+    ``create`` (value: ``{name: {en, fr}, type, colour}``) or ``document``,
+    each needing its pending notice, in ``options["components"]``. ``map``,
+    ``ignore``, ``keep`` and ``choose`` are remembered in the person's settings. A run in ``review``
     rebuilds its rows after the decision.
     """
 
@@ -695,7 +785,13 @@ class BatchDecisionsView(BatchBase):
                 if locked.state not in EDITABLE_STATES:
                     return self.busy(run)
                 run.options = locked.options
-                if not _decide(run, request.user, kind, key, action, value):
+                try:
+                    decided = _decide(run, request.user, kind, key, action, value)
+                except ValueError as refused:
+                    if str(refused) not in ("bad_value", "too_many"):
+                        raise
+                    return _error(str(refused), 400, run.language)
+                if not decided:
                     return _error("bad_request", 400, run.language)
                 rows.touch(run)
                 run.refresh_from_db(fields=["options", "state"])
@@ -704,6 +800,16 @@ class BatchDecisionsView(BatchBase):
         except OSError:
             return self.storage_unavailable(run)
         return _json({"items": _to_decide(run)})
+
+
+class TechniquesView(BatchBase):
+    """``GET ?family=``: ``{items: [{id, labels: {en, fr}}]}``, the technique items that family may stand for (400 for an unknown family)."""
+
+    def get(self, request):
+        family = request.GET.get("family")
+        if family not in decisions.FAMILIES:
+            return _error("bad_request", 400)
+        return _json({"items": targets.technique_candidates(family)})
 
 
 class BatchSettingsView(BatchBase):

@@ -88,3 +88,11 @@ class AnalysisModelTests(TestCase):
         self._row()
         self.run.delete()
         self.assertFalse(AnalysisRow.objects.exists())
+
+    def test_a_row_may_be_kept_and_a_setting_may_name_a_technique(self):
+        row = self._row(state="kept")
+        row.full_clean(exclude=["run", "origin"])
+        setting = AnalysisSetting(
+            user=self.user, kind="technique", key="xrf", value="id"
+        )
+        setting.full_clean(exclude=["user"])

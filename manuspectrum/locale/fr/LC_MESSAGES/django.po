@@ -10486,3 +10486,15 @@ msgstr "Des fichiers de même nom sont dans des dossiers différents"
 #: constants/analysis_batches.py
 msgid "A table lists no measurement yet: place its code, file, page or point column"
 msgstr "Un tableau ne liste encore aucune mesure : placez sa colonne code, fichier, folio ou point"
+
+#: constants/analysis_batches.py
+msgid "Which technique of our list your word stands for"
+msgstr "À quelle technique de notre liste correspond votre mot"
+
+#: constants/analysis_batches.py
+msgid "Which component a zone of your table is"
+msgstr "À quel composant correspond une zone de votre tableau"
+
+#: constants/analysis_batches.py
+msgid "Too many entries for one campaign."
+msgstr "Trop d'entrées pour une seule campagne."

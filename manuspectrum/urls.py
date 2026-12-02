@@ -92,6 +92,7 @@ from manuspectrum.views.analysis_batches import (
     BatchSettingView,
     BatchToDecideView,
     BatchView,
+    TechniquesView,
 )
 from manuspectrum.views.explorer.export import ExplorerExportView
 from manuspectrum.views.explorer.series import ExplorerSeriesView
@@ -865,6 +866,7 @@ for _route, _view, _name in [
     ("runs/<uuid:run_id>/rows/<uuid:row_id>", BatchRowView, "api-analysis-row"),
     ("runs/<uuid:run_id>/to-decide", BatchToDecideView, "api-analysis-to-decide"),
     ("runs/<uuid:run_id>/decisions", BatchDecisionsView, "api-analysis-decisions"),
+    ("techniques", TechniquesView, "api-analysis-techniques"),
     ("settings", BatchSettingsView, "api-analysis-settings"),
     ("settings/<str:kind>/<path:key>", BatchSettingView, "api-analysis-setting"),
 ]:

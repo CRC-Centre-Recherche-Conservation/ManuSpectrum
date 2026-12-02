@@ -10,10 +10,16 @@ from django.utils import timezone
 
 from manuspectrum.analysis_batches import rows as batch_rows
 from manuspectrum.analysis_batches import settings_store
+from manuspectrum.constants.analysis_batches import (
+    MAX_EXCLUDED_WORDS,
+    MAX_PAIRS,
+    MAX_TYPED_ROWS,
+)
 from manuspectrum.measurement_files import intake, prepare
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import analysis_batches as batch_views
 from tests.test_analysis_source_annotate_on import export_bytes, line
+from tests.test_analysis_targets import XRF_ITEMS, make_lists
 from tests.test_measurement_api_intake import IntakeCase, zip_bytes
 
 CAMPAIGN = {"date_start": "2026-02-10", "date_end": "2026-02-12"}
@@ -728,7 +734,7 @@ class DecisionTests(ApiCase):
         )
 
     def test_a_pair_decision_is_kept_in_the_options(self):
-        run = self.tabled()
+        run = self.make_batch(state="collecting")
         self.assertEqual(
             self.decide(
                 run, "ambiguous_pair", "a | b", "join", "xrf:3@12v"
@@ -763,6 +769,230 @@ class DecisionTests(ApiCase):
         self.assertEqual(
             self.send("post", self.name("decisions", run), {"kind": 3}).status_code, 400
         )
+
+
+class TargetChoiceTests(ApiCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        make_lists(cls)
+
+    def decide(self, run, kind, key, action, value=None):
+        body = {"kind": kind, "key": key, "action": action}
+        if value is not None:
+            body["value"] = value
+        return self.send("post", self.name("decisions", run), body)
+
+    def typed_run(self, **options):
+        run = self.make_batch(state="review", **{**CAMPAIGN, **options})
+        row = batch_rows.add_row(run)
+        for field, value in (
+            ("code", "X3"),
+            ("technique", "xrf"),
+            ("folio", "12v"),
+            ("word", "Lettrine"),
+        ):
+            batch_rows.set_cell(row, field, value)
+        batch_rows.build_rows(run)
+        run.refresh_from_db()
+        return run
+
+    def kinds(self, response):
+        return {(i["kind"], i["key"]) for i in response.json()["items"]}
+
+    def test_a_built_run_asks_its_technique_and_its_component(self):
+        run = self.typed_run()
+        found = self.kinds(self.client.get(self.name("to-decide", run)))
+        self.assertIn(("technique", "xrf"), found)
+        self.assertIn(("component", "12v|lettrine"), found)
+
+    def test_a_technique_is_chosen_and_remembered(self):
+        run = self.typed_run()
+        response = self.decide(run, "technique", "xrf", "choose", XRF_ITEMS[0])
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(("technique", "xrf"), self.kinds(response))
+        run.refresh_from_db()
+        self.assertEqual(run.options["techniques"], {"xrf": XRF_ITEMS[0]})
+        self.assertEqual(
+            settings_store.load(self.editor, "technique"), {"xrf": XRF_ITEMS[0]}
+        )
+
+    def test_an_item_outside_the_technique_list_is_a_bad_value(self):
+        run = self.typed_run()
+        for value in (str(uuid.uuid4()), "not an id", {"x": 1}):
+            response = self.decide(run, "technique", "xrf", "choose", value)
+            self.assertEqual(response.status_code, 400, value)
+            self.assertEqual(response.json()["error"], "bad_value")
+        run.refresh_from_db()
+        self.assertNotIn("techniques", run.options)
+
+    def test_a_family_that_does_not_exist_is_refused(self):
+        run = self.typed_run()
+        response = self.decide(run, "technique", "nope", "choose", XRF_ITEMS[0])
+        self.assertEqual(response.status_code, 400)
+
+    def test_a_component_is_chosen_three_ways(self):
+        key = "12v|lettrine"
+        for action, value, expected in (
+            (
+                "existing",
+                str(self.comp1.pk),
+                {"action": "existing", "component": str(self.comp1.pk)},
+            ),
+            ("document", None, {"action": "document"}),
+            (
+                "create",
+                {
+                    "name": {"en": "Initial", "fr": "Lettrine"},
+                    "type": self.type_item,
+                    "colour": self.colour_item,
+                },
+                {
+                    "action": "create",
+                    "name": {"en": "Initial", "fr": "Lettrine"},
+                    "type": self.type_item,
+                    "colour": self.colour_item,
+                },
+            ),
+        ):
+            run = self.typed_run()
+            response = self.decide(run, "component", key, action, value)
+            self.assertEqual(response.status_code, 200, action)
+            self.assertNotIn(("component", key), self.kinds(response), action)
+            run.refresh_from_db()
+            self.assertEqual(run.options["components"][key], expected)
+
+    def test_a_pair_that_names_no_pending_pair_is_dropped_by_the_rebuild(self):
+        run = self.typed_run()
+        response = self.decide(run, "ambiguous_pair", "a | b", "separate")
+        self.assertEqual(response.status_code, 200)
+        run.refresh_from_db()
+        self.assertEqual(run.options["pairs"], {})
+
+    def test_a_component_creation_needs_both_languages_and_a_listed_type(self):
+        run = self.typed_run()
+        good = {"name": {"en": "Initial", "fr": "Lettrine"}, "type": self.type_item}
+        for bad in (
+            {**good, "name": {"en": "Initial"}},
+            {**good, "name": {"en": "Initial", "fr": " "}},
+            {**good, "type": str(uuid.uuid4())},
+            {**good, "colour": str(uuid.uuid4())},
+            {"name": good["name"]},
+        ):
+            response = self.decide(run, "component", "12v|lettrine", "create", bad)
+            self.assertEqual((response.status_code, str(bad)), (400, str(bad)))
+        run.refresh_from_db()
+        self.assertNotIn("components", run.options)
+
+    def test_an_existing_component_must_belong_to_the_document(self):
+        run = self.typed_run()
+        response = self.decide(
+            run,
+            "component",
+            "12v|lettrine",
+            "existing",
+            str(self.components["open"].pk),
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_a_component_decision_needs_its_notice(self):
+        run = self.typed_run()
+        response = self.decide(run, "component", "9z|unknown", "document")
+        self.assertEqual(response.status_code, 400)
+
+    def test_the_typed_rows_of_a_campaign_are_bounded(self):
+        run = self.make_batch(state="review")
+        AnalysisRow.objects.bulk_create(
+            AnalysisRow(
+                run=run, position=n, key=f"typed:{n}", kind="point", origin="typed"
+            )
+            for n in range(MAX_TYPED_ROWS)
+        )
+        response = self.send("post", self.name("rows", run), {})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "too_many")
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), MAX_TYPED_ROWS)
+
+    def test_the_excluded_words_are_bounded(self):
+        run = self.make_batch(
+            state="collecting",
+            excluded_words=[f"word{n}" for n in range(MAX_EXCLUDED_WORDS)],
+        )
+        response = self.decide(run, "unknown_word", "one more", "exclude")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "too_many")
+        again = self.decide(run, "unknown_word", "word3", "exclude")
+        self.assertEqual(again.status_code, 200)
+
+    def test_the_pair_decisions_are_bounded(self):
+        run = self.make_batch(
+            state="collecting",
+            pairs={
+                f"p{n}": {"action": "separate", "value": None} for n in range(MAX_PAIRS)
+            },
+        )
+        response = self.decide(run, "ambiguous_pair", "one more", "separate")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "too_many")
+        again = self.decide(run, "ambiguous_pair", "p3", "join", "x")
+        self.assertEqual(again.status_code, 200)
+
+    def test_the_too_many_message_is_worded_in_both_languages(self):
+        run = self.make_batch(
+            state="collecting", excluded_words=["w"] * MAX_EXCLUDED_WORDS
+        )
+        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
+        response = self.decide(run, "unknown_word", "other", "exclude")
+        self.assertEqual(
+            response.json()["message"], "Trop d'entrées pour une seule campagne."
+        )
+
+    def test_the_techniques_route_lists_only_the_items_of_the_family(self):
+        response = self.client.get(self.name("techniques") + "?family=xrf")
+        self.assertEqual(response.status_code, 200)
+        items = response.json()["items"]
+        self.assertEqual([i["id"] for i in items], XRF_ITEMS[:2])
+        self.assertEqual(set(items[0]), {"id", "labels"})
+        self.assertIn("private", response.headers["Cache-Control"])
+
+    def test_the_techniques_route_refuses_an_unknown_family(self):
+        for query in ("?family=nope", "", "?family="):
+            response = self.client.get(self.name("techniques") + query)
+            self.assertEqual((query, response.status_code), (query, 400))
+
+    def test_the_techniques_route_is_for_resource_editors(self):
+        reader = User.objects.create_user("plain_reader_2", password="x")
+        self.client.force_login(reader)
+        response = self.client.get(self.name("techniques") + "?family=xrf")
+        self.assertEqual(response.status_code, 403)
+
+    def test_an_instrument_that_is_not_one_is_dropped_from_the_options(self):
+        run = self.make_batch()
+        response = self.send(
+            "patch",
+            self.name("options", run),
+            {
+                "instruments": {
+                    "xrf": str(self.operator.pk),
+                    "fors": str(self.instrument.pk),
+                }
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        run.refresh_from_db()
+        self.assertEqual(run.options["instruments"], {"fors": str(self.instrument.pk)})
+        self.assertEqual(
+            response.json()["run"]["options"]["instruments"],
+            {"fors": str(self.instrument.pk)},
+        )
+
+    def test_the_instruments_option_is_checked_for_shape(self):
+        run = self.make_batch()
+        for bad in ({"nope": str(self.instrument.pk)}, {"xrf": "x"}, ["xrf"], "xrf"):
+            response = self.send(
+                "patch", self.name("options", run), {"instruments": bad}
+            )
+            self.assertEqual((str(bad), response.status_code), (str(bad), 400))
 
 
 class FieldTrialDecisionTests(ApiCase):
