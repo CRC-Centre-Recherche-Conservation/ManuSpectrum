@@ -8,6 +8,8 @@ import {
     sendChunks,
 } from "./upload";
 
+const TOO_LARGE = "The file is too large.";
+
 const LIMITS = {
     request_files: 50,
     request_bytes: 26214400,
@@ -152,14 +154,16 @@ describe("planChunks", () => {
         );
         expect(plan.chunks).toEqual([]);
         expect(plan.refused).toEqual([
-            { name: "y.zip", reason: "too_large" },
-            { name: "z.zip", reason: "too_large" },
+            { name: "y.zip", reason: "too_large", label: TOO_LARGE },
+            { name: "z.zip", reason: "too_large", label: TOO_LARGE },
         ]);
     });
 
     it("refuses a file over file_bytes", () => {
         const plan = planChunks([entry("big.0", 11000000)], LIMITS);
-        expect(plan.refused).toEqual([{ name: "big.0", reason: "too_large" }]);
+        expect(plan.refused).toEqual([
+            { name: "big.0", reason: "too_large", label: TOO_LARGE },
+        ]);
     });
 
     it("refuses a non-ZIP over request_bytes even under file_bytes", () => {
@@ -187,14 +191,16 @@ describe("sendChunks", () => {
             uploadFiles: vi
                 .fn()
                 .mockResolvedValueOnce(answer(["a"]))
-                .mockRejectedValueOnce(new ApiError(413, "request_too_large"))
+                .mockRejectedValueOnce(
+                    new ApiError(413, "request_too_large", "Too big."),
+                )
                 .mockResolvedValueOnce(answer(["c"])),
         };
         const out = await sendChunks(api, "r", chunksOf(2, 2, 2));
         expect(api.uploadFiles).toHaveBeenCalledTimes(3);
         expect(out.rejected).toEqual([
-            { name: "c1f0.0", reason: "request_too_large" },
-            { name: "c1f1.0", reason: "request_too_large" },
+            { name: "c1f0.0", reason: "request_too_large", label: "Too big." },
+            { name: "c1f1.0", reason: "request_too_large", label: "Too big." },
         ]);
         expect(out.stopped).toBeNull();
         expect(out.unsent).toEqual([]);
@@ -213,6 +219,7 @@ describe("sendChunks", () => {
         });
         expect(api.uploadFiles).toHaveBeenCalledTimes(1);
         expect(out.stopped).toBe("step_left");
+        expect(out.stoppedError).toBeNull();
         expect(out.unsent).toEqual(["c1f0.0", "c2f0.0"]);
     });
 
@@ -220,7 +227,9 @@ describe("sendChunks", () => {
         const api = {
             uploadFiles: vi
                 .fn()
-                .mockRejectedValueOnce(new ApiError(400, "zip_corrupt"))
+                .mockRejectedValueOnce(
+                    new ApiError(400, "zip_corrupt", "Bad ZIP."),
+                )
                 .mockResolvedValueOnce(answer(["b"])),
         };
         const out = await sendChunks(api, "r", [
@@ -228,7 +237,7 @@ describe("sendChunks", () => {
             [entry("b.csv")],
         ]);
         expect(out.rejected).toEqual([
-            { name: "a.zip", reason: "zip_corrupt" },
+            { name: "a.zip", reason: "zip_corrupt", label: "Bad ZIP." },
         ]);
         expect(out.accepted).toHaveLength(1);
         expect(out.stopped).toBeNull();
@@ -239,10 +248,13 @@ describe("sendChunks", () => {
             uploadFiles: vi
                 .fn()
                 .mockResolvedValueOnce(answer(["a"]))
-                .mockRejectedValueOnce(new ApiError(400, "paths_mismatch")),
+                .mockRejectedValueOnce(
+                    new ApiError(400, "paths_mismatch", "Paths differ."),
+                ),
         };
         const out = await sendChunks(api, "r", chunksOf(1, 1, 1));
         expect(out.stopped).toBe("paths_mismatch");
+        expect(out.stoppedError).toMatchObject({ message: "Paths differ." });
         expect(out.unsent).toEqual(["c1f0.0", "c2f0.0"]);
         expect(api.uploadFiles).toHaveBeenCalledTimes(2);
     });

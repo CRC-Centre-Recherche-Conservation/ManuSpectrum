@@ -137,3 +137,78 @@ ERROR_LABELS = {
     "undo_failed": gettext_noop("This file could not be removed."),
 }
 """English wording of an item's ``error`` (msgids, French in the catalogue)."""
+
+REFUSAL_LABELS = {
+    "not_measure": gettext_noop("Not a measurement file."),
+    "too_large": gettext_noop("The file is too large."),
+    "run_full": gettext_noop("The batch is full."),
+    "duplicate": gettext_noop("Already in this batch."),
+    "zip_alone": gettext_noop("A ZIP archive must be sent on its own."),
+    "not_in_document": gettext_noop("Not attached to this document."),
+    "not_editable": gettext_noop("You cannot edit this analysis."),
+    "missing": gettext_noop("The file is missing on the server."),
+    "type_not_allowed": gettext_noop("This file type is not accepted."),
+    "encrypted": gettext_noop("The archive entry is encrypted."),
+    "unreadable": gettext_noop("The file cannot be read."),
+    "not_prepared": gettext_noop("Not prepared yet."),
+    "settled": gettext_noop("Nothing left to decide for it."),
+    "unchanged": gettext_noop("Already as asked."),
+    "paired": gettext_noop("Follows its partner file."),
+    "no_csv": gettext_noop("No CSV to write."),
+    "raw_only_kept": gettext_noop("Already kept as a raw file only."),
+    "fixed_analysis": gettext_noop("Its analysis cannot be changed."),
+    "no_analysis": gettext_noop("No analysis chosen."),
+    "bad_request": gettext_noop("The request is not valid."),
+    "bad_action": gettext_noop("Unknown action."),
+    "unknown_item": gettext_noop("Unknown file."),
+    "not_validatable": gettext_noop("Nothing to validate."),
+    "not_already_provided": gettext_noop("Not an already provided file."),
+    "not_replicas": gettext_noop("Not a set of replicas."),
+    "run_document_mismatch": gettext_noop("This batch belongs to another document."),
+    "no_editable_analysis": gettext_noop("No analysis of this document can be edited."),
+    "document_unavailable": gettext_noop("The document is unavailable."),
+    "run_not_collecting": gettext_noop("Files can no longer be added to this batch."),
+    "no_files": gettext_noop("No file was sent."),
+    "items_pending": gettext_noop("Some files are still to decide at the Review step"),
+    "nothing_to_write": gettext_noop("Nothing to write."),
+    "run_not_in_review": gettext_noop("The batch is not at the Review step."),
+    "run_not_retryable": gettext_noop("This batch cannot be retried."),
+    "nothing_to_retry": gettext_noop("Nothing to retry."),
+    "run_not_writing": gettext_noop("The batch is not being written."),
+    "writing": gettext_noop(
+        "The batch is being written: wait for the end or stop it first."
+    ),
+    "preparing": gettext_noop(
+        "The batch is being prepared: wait for the end or stop it first."
+    ),
+    "nothing_to_undo": gettext_noop("Nothing to undo."),
+    "written": gettext_noop(
+        "The batch is already written: decisions can no longer change."
+    ),
+    "nothing_changed": gettext_noop("Nothing changed."),
+    "bad_code": gettext_noop("This code is not valid."),
+    "bad_family": gettext_noop("This family is not valid."),
+    "unknown_display": gettext_noop("Unknown display."),
+    "unknown_analysis": gettext_noop("Unknown analysis."),
+    "too_many_codes": gettext_noop("Too many codes at once."),
+    "request_too_large": gettext_noop("The request is too large."),
+    "too_many_files": gettext_noop("Too many files in one request."),
+    "paths_mismatch": gettext_noop("The file paths do not match the files."),
+    "zip_size_mismatch": gettext_noop(
+        "The ZIP archive does not match its declared size."
+    ),
+    "zip_too_many_entries": gettext_noop("The ZIP archive holds too many files."),
+    "zip_too_large_uncompressed": gettext_noop(
+        "The ZIP archive is too large once unpacked."
+    ),
+    "zip_ratio": gettext_noop("The ZIP archive expands too much."),
+    "zip_bad_zip": gettext_noop("The ZIP archive cannot be read."),
+    "bytes_missing": gettext_noop("The staged file is missing on the server."),
+    "analysis_missing": gettext_noop("The analysis no longer exists."),
+    "pair_incomplete": gettext_noop("The raw file and its CSV are not both ready."),
+    "write_failed": gettext_noop("The write failed."),
+    "write_timeout": gettext_noop("The write took too long."),
+}
+"""English wording of every code the API sends in ``error``, ``rejected[].reason``
+or ``skipped[].reason`` (msgids, French in the catalogue). ``tests/test_measurement_reason_codes.py``
+checks that each literal the server sends is here."""

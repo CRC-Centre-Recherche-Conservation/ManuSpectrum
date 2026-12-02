@@ -19,15 +19,18 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.db.models import Sum
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.translation import gettext
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
 from arches.app.models import models
 from arches.app.utils.permission_backend import assign_perm
 
+from manuspectrum.constants.measurement_files import REFUSAL_LABELS
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
 from manuspectrum.measurement_files import intake, prepare, staging
+from manuspectrum.permissions import memo
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.views import measurement_files as views
 from tests.test_measurement_catalogue import CatalogueCase
@@ -39,6 +42,10 @@ def zip_bytes(members):
         for name, data in members:
             archive.writestr(name, data)
     return buffer.getvalue()
+
+
+def bare(rows):
+    return [{k: v for k, v in row.items() if k != "label"} for row in rows]
 
 
 class IntakeCase(CatalogueCase):
@@ -130,6 +137,36 @@ class RunCreationTests(IntakeCase):
         )
         self.assertEqual((response.status_code, response.content), (404, b""))
         self.assertEqual(self.client.get(self.url("run", run)).status_code, 404)
+
+    def test_a_run_taken_by_another_user_between_the_check_and_the_create_is_a_404(
+        self,
+    ):
+        other = User.objects.create_user("racer_ed", password="pw")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        run = self.make_run(user=other)
+        real = MeasurementRun.objects.filter
+        misses = []
+
+        def blind_once(*args, **kwargs):
+            if "pk" in kwargs and not misses:
+                misses.append(1)
+                return real(pk__in=[])
+            return real(*args, **kwargs)
+
+        with mock.patch.object(MeasurementRun.objects, "filter", blind_once):
+            response = self.client.post(
+                reverse("api-measurement-run-create"),
+                json.dumps(
+                    {
+                        "workflow_id": str(run.id),
+                        "document_id": str(self.document.pk),
+                        "language": "en",
+                    }
+                ),
+                content_type="application/json",
+            )
+        self.assertEqual((response.status_code, response.content), (404, b""))
+        self.assertEqual(misses, [1])
 
     def test_non_editor_is_refused(self):
         viewer = User.objects.create_user("plain_user", password="pw")
@@ -359,7 +396,9 @@ class RunDocumentTests(IntakeCase):
         )
         response = self.post(self.payload(run, project_id=str(self.p2.pk)))
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json(), {"error": "run_document_mismatch"})
+        self.assertEqual(
+            response.json(), {"error": "run_document_mismatch", "message": mock.ANY}
+        )
         run.refresh_from_db()
         self.assertEqual(run.project_id, self.p1.pk)
 
@@ -429,6 +468,32 @@ class DocumentRouteTests(IntakeCase):
         self.assertEqual(scoped["document_status"]["analyses"], 2)
         self.assertEqual(self.client.get(url, {"project": "x"}).status_code, 400)
 
+    def counted(self, call):
+        with CaptureQueriesContext(connection) as queries:
+            call()
+        return len(queries)
+
+    def test_the_routes_query_count_does_not_grow_with_the_analyses(self):
+        status = reverse("api-measurement-document-status", args=[self.document.pk])
+        calls = {
+            "status": lambda: self.client.get(status),
+            "documents": lambda: self.client.get(reverse("api-measurement-documents")),
+            "runs": lambda: self.create_run(),
+        }
+        self.add_analyses(2)
+        for call in calls.values():
+            call()
+        self.add_analyses(4)
+        few = {name: self.counted(call) for name, call in calls.items()}
+        self.add_analyses(6)
+        many = {name: self.counted(call) for name, call in calls.items()}
+        self.assertEqual(many, few)
+
+    def test_a_request_leaves_no_memo_behind(self):
+        url = reverse("api-measurement-document-status", args=[self.document.pk])
+        self.client.get(url)
+        self.assertIsNone(memo.current(self.editor))
+
     def test_an_unknown_document_has_a_bodyless_404(self):
         url = reverse("api-measurement-document-status", args=[uuid.uuid4()])
         response = self.client.get(url)
@@ -472,7 +537,7 @@ class UploadTests(IntakeCase):
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(len(body["accepted"]), 2)
-        self.assertEqual(body["rejected"], [])
+        self.assertEqual(bare(body["rejected"]), [])
         item = MeasurementItem.objects.get(run=run, source_name="b.0")
         self.assertEqual(item.sha256, hashlib.sha256(b"beta").hexdigest())
         self.assertEqual(item.relative_dir, "sub/dir")
@@ -492,7 +557,9 @@ class UploadTests(IntakeCase):
         )
         body = response.json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["ok.mca"])
-        self.assertEqual(body["rejected"], [{"name": "big.mca", "reason": "too_large"}])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "big.mca", "reason": "too_large"}]
+        )
         self.assertEqual(MeasurementItem.objects.filter(run=run).count(), 1)
 
     def test_a_duplicate_is_rejected_and_not_stored_twice(self):
@@ -506,7 +573,7 @@ class UploadTests(IntakeCase):
             ],
         ).json()
         self.assertEqual(
-            body["rejected"], [{"name": "copy.mca", "reason": "duplicate"}]
+            bare(body["rejected"]), [{"name": "copy.mca", "reason": "duplicate"}]
         )
         self.assertEqual(MeasurementItem.objects.filter(run=run).count(), 2)
 
@@ -534,7 +601,7 @@ class UploadTests(IntakeCase):
             ["", "__MACOSX/sub"],
         ).json()
         self.assertEqual(
-            sorted(r["reason"] for r in body["rejected"]), ["not_measure"] * 2
+            sorted(r["reason"] for r in bare(body["rejected"])), ["not_measure"] * 2
         )
         self.assertEqual(body["accepted"], [])
 
@@ -568,7 +635,9 @@ class UploadTests(IntakeCase):
                 run,
                 [SimpleUploadedFile("a.mca", b"1"), SimpleUploadedFile("b.mca", b"2")],
             ).json()
-        self.assertEqual(body["rejected"], [{"name": "b.mca", "reason": "run_full"}])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "b.mca", "reason": "run_full"}]
+        )
 
     def test_upload_is_for_the_owner_of_a_collecting_run(self):
         other = User.objects.create_user("other_ed2", password="pw")
@@ -689,7 +758,7 @@ class TypeWhitelistTests(IntakeCase):
             ],
         ).json()
         self.assertEqual(
-            sorted((r["name"], r["reason"]) for r in body["rejected"]),
+            sorted((r["name"], r["reason"]) for r in bare(body["rejected"])),
             [
                 ("noextension", "type_not_allowed"),
                 ("x.html", "type_not_allowed"),
@@ -710,7 +779,8 @@ class TypeWhitelistTests(IntakeCase):
             ["X.CSV", "X.SPA", "sample.12"],
         )
         self.assertEqual(
-            sorted(r["name"] for r in body["rejected"]), ["x.12a", "x.HTML", "x.svg"]
+            sorted(r["name"] for r in bare(body["rejected"])),
+            ["x.12a", "x.HTML", "x.svg"],
         )
 
     def test_the_whitelist_is_the_site_setting(self):
@@ -721,7 +791,7 @@ class TypeWhitelistTests(IntakeCase):
                 [SimpleUploadedFile("a.mca", b"1"), SimpleUploadedFile("b.csv", b"2")],
             ).json()
         self.assertEqual(
-            body["rejected"], [{"name": "b.csv", "reason": "type_not_allowed"}]
+            bare(body["rejected"]), [{"name": "b.csv", "reason": "type_not_allowed"}]
         )
 
     def test_a_zip_member_is_judged_like_an_upload_and_the_zip_itself_is_not(self):
@@ -731,7 +801,7 @@ class TypeWhitelistTests(IntakeCase):
             body = self.upload(run, [SimpleUploadedFile("p.zip", archive)]).json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["ok.mca"])
         self.assertEqual(
-            sorted((r["name"], r["reason"]) for r in body["rejected"]),
+            sorted((r["name"], r["reason"]) for r in bare(body["rejected"])),
             [("bad.html", "type_not_allowed"), ("x.exe", "type_not_allowed")],
         )
 
@@ -755,7 +825,9 @@ class ZipUnreadableMemberTests(IntakeCase):
         self.assertEqual(response.status_code, 200, response.content)
         body = response.json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["b.mca"])
-        self.assertEqual(body["rejected"], [{"name": "a.mca", "reason": "unreadable"}])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "a.mca", "reason": "unreadable"}]
+        )
         self.assertEqual(MeasurementItem.objects.filter(run=run).count(), 1)
 
     def test_every_decoder_failure_is_an_unreadable_member(self):
@@ -778,7 +850,7 @@ class ZipUnreadableMemberTests(IntakeCase):
                     ).json()
                 self.assertEqual([i["name"] for i in body["accepted"]], ["b.mca"])
                 self.assertEqual(
-                    body["rejected"], [{"name": "a.mca", "reason": "unreadable"}]
+                    bare(body["rejected"]), [{"name": "a.mca", "reason": "unreadable"}]
                 )
 
     def test_a_disk_failure_while_staging_a_member_still_surfaces(self):
@@ -815,7 +887,41 @@ class CollectingTests(IntakeCase):
         run = self.make_run(state="preparing")
         response = self.upload(run, [SimpleUploadedFile("late.mca", b"late")])
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json(), {"error": "run_not_collecting"})
+        self.assertEqual(
+            response.json(), {"error": "run_not_collecting", "message": mock.ANY}
+        )
+
+    def test_an_error_carries_its_message_in_the_run_language(self):
+        run = self.make_run(state="review", language="fr")
+        response = self.upload(run, [SimpleUploadedFile("late.mca", b"late")])
+        body = response.json()
+        self.assertEqual(body["error"], "run_not_collecting")
+        with translation.override("fr"):
+            expected = gettext(REFUSAL_LABELS["run_not_collecting"])
+        self.assertNotEqual(expected, REFUSAL_LABELS["run_not_collecting"])
+        self.assertEqual(body["message"], expected)
+
+    def test_an_error_without_a_run_follows_the_request_language(self):
+        response = self.client.get(
+            reverse("api-measurement-documents"),
+            {"project": "nope"},
+            HTTP_ACCEPT_LANGUAGE="fr",
+        )
+        with translation.override("fr"):
+            expected = gettext(REFUSAL_LABELS["bad_request"])
+        self.assertEqual(response.json()["message"], expected)
+
+    def test_rejections_carry_their_label(self):
+        run = self.make_run(language="fr")
+        response = self.upload(
+            run,
+            [SimpleUploadedFile("a.mca", b"a"), SimpleUploadedFile("a.mca", b"a")],
+        )
+        rejected = response.json()["rejected"]
+        self.assertEqual([r["reason"] for r in rejected], ["duplicate"])
+        with translation.override("fr"):
+            expected = gettext(REFUSAL_LABELS["duplicate"])
+        self.assertEqual(rejected[0]["label"], expected)
 
     def test_the_caps_are_decided_under_the_run_lock_not_on_a_stale_count(self):
         run = self.make_run()
@@ -829,6 +935,198 @@ class CollectingTests(IntakeCase):
                 second = intake.accept_upload(run, "b.mca", "", io.BytesIO(b"b"))
         self.assertIsInstance(first, MeasurementItem)
         self.assertEqual(second, intake.Rejection("b.mca", "run_full"))
+
+
+class UploadPacketTests(IntakeCase):
+    def packet(self, run, count, prefix="p"):
+        files = [
+            SimpleUploadedFile(f"{prefix}{n}.mca", f"{prefix} bytes {n}".encode())
+            for n in range(count)
+        ]
+        with CaptureQueriesContext(connection) as queries:
+            response = self.upload(run, files)
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json(), queries
+
+    def locks(self, queries):
+        return [q for q in queries.captured_queries if "FOR UPDATE" in q["sql"]]
+
+    def test_a_packet_reads_the_size_limit_once(self):
+        run = self.make_run()
+        with mock.patch.object(
+            intake, "max_file_bytes", wraps=intake.max_file_bytes
+        ) as spy:
+            body, _ = self.packet(run, 3)
+        self.assertEqual(len(body["accepted"]), 3)
+        self.assertEqual(spy.call_count, 1)
+
+    def test_a_packet_locks_the_run_once(self):
+        run = self.make_run()
+        _, queries = self.packet(run, 3)
+        self.assertEqual(len(self.locks(queries)), 1)
+
+    def test_the_query_count_of_a_packet_does_not_grow_with_its_files(self):
+        small, large = self.make_run(), self.make_run()
+        _, few = self.packet(small, 3)
+        _, many = self.packet(large, 12)
+        self.assertEqual(len(many), len(few))
+
+    def test_the_same_bytes_twice_in_one_packet_keep_the_first(self):
+        run = self.make_run()
+        body = self.upload(
+            run,
+            [
+                SimpleUploadedFile("first.mca", b"same"),
+                SimpleUploadedFile("second.mca", b"same"),
+            ],
+        ).json()
+        self.assertEqual([i["name"] for i in body["accepted"]], ["first.mca"])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "second.mca", "reason": "duplicate"}]
+        )
+        self.assertEqual(len(os.listdir(staging.run_dir(run.id))), 1)
+
+    def test_a_refused_file_leaves_no_staged_bytes(self):
+        run = self.make_run()
+        self.upload(run, [SimpleUploadedFile("a.mca", b"same")])
+        kept = MeasurementItem.objects.get(run=run)
+        self.upload(run, [SimpleUploadedFile("again.mca", b"same")])
+        self.assertEqual(
+            [n for n in os.listdir(staging.run_dir(run.id))],
+            [kept.staged_name],
+        )
+
+    def test_run_full_falls_on_the_files_past_the_cap_in_order(self):
+        run = self.make_run()
+        with override_settings(MEASUREMENT_MAX_RUN_FILES=2):
+            body = self.upload(
+                run,
+                [SimpleUploadedFile(f"{n}.mca", f"b{n}".encode()) for n in "abc"],
+            ).json()
+        self.assertEqual([i["name"] for i in body["accepted"]], ["a.mca", "b.mca"])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "c.mca", "reason": "run_full"}]
+        )
+        self.assertEqual(len(os.listdir(staging.run_dir(run.id))), 2)
+
+    def test_a_zip_is_inserted_in_batches_of_the_request_bound(self):
+        run = self.make_run()
+        archive = zip_bytes([(f"m{n}.mca", f"data {n}".encode()) for n in range(5)])
+        with override_settings(MEASUREMENT_MAX_REQUEST_FILES=2):
+            with CaptureQueriesContext(connection) as queries:
+                body = self.upload(
+                    run, [SimpleUploadedFile("pack.zip", archive)]
+                ).json()
+        self.assertEqual(len(body["accepted"]), 5)
+        self.assertEqual(len(self.locks(queries)), 3)
+
+    def test_results_keep_the_order_of_the_packet(self):
+        run = self.make_run()
+        body = self.upload(
+            run,
+            [
+                SimpleUploadedFile("a.mca", b"1"),
+                SimpleUploadedFile("bad.exe", b"2"),
+                SimpleUploadedFile("c.mca", b"3"),
+                SimpleUploadedFile("d.mca", b"1"),
+            ],
+        ).json()
+        self.assertEqual([i["name"] for i in body["accepted"]], ["a.mca", "c.mca"])
+        self.assertEqual(
+            bare(body["rejected"]),
+            [
+                {"name": "bad.exe", "reason": "type_not_allowed"},
+                {"name": "d.mca", "reason": "duplicate"},
+            ],
+        )
+
+    def test_a_staging_failure_in_a_packet_leaves_no_bytes_and_no_item(self):
+        run = self.make_run()
+        real = intake.staging.store
+        calls = []
+
+        def flaky(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise OSError("disk")
+            return real(*args, **kwargs)
+
+        with mock.patch.object(intake.staging, "store", side_effect=flaky):
+            with self.assertRaises(OSError):
+                self.upload(
+                    run,
+                    [
+                        SimpleUploadedFile("a.mca", b"1"),
+                        SimpleUploadedFile("b.mca", b"2"),
+                    ],
+                )
+        self.assertFalse(MeasurementItem.objects.filter(run=run).exists())
+        self.assertEqual(os.listdir(staging.run_dir(run.id)), [])
+
+
+class RefusedBytesCleanupTests(IntakeCase):
+    def failing_once(self):
+        real = intake.staging.remove_item
+        calls = []
+
+        def remove(run_id, item_id):
+            calls.append(item_id)
+            if len(calls) == 1:
+                raise OSError("busy")
+            return real(run_id, item_id)
+
+        return mock.patch.object(intake.staging, "remove_item", side_effect=remove)
+
+    def test_a_failed_removal_of_refused_bytes_keeps_the_kept_items_bytes(self):
+        run = self.make_run()
+        self.upload(run, [SimpleUploadedFile("a.mca", b"same")])
+        with self.failing_once():
+            response = self.upload(
+                run,
+                [
+                    SimpleUploadedFile("again.mca", b"same"),
+                    SimpleUploadedFile("b.mca", b"new"),
+                ],
+            )
+        self.assertEqual(response.status_code, 200, response.content)
+        kept = MeasurementItem.objects.get(run=run, source_name="b.mca")
+        self.assertEqual(staging.read(run.id, kept.staged_name), b"new")
+
+    def test_a_failed_removal_in_a_zip_batch_keeps_the_inserted_items_bytes(self):
+        run = self.make_run()
+        self.upload(run, [SimpleUploadedFile("a.mca", b"same")])
+        archive = zip_bytes([("dupe.mca", b"same"), ("ok.mca", b"ok")])
+        with self.failing_once():
+            results = intake.expand_zip(run, io.BytesIO(archive))
+        kept = MeasurementItem.objects.get(run=run, source_name="ok.mca")
+        self.assertEqual(staging.read(run.id, kept.staged_name), b"ok")
+        self.assertEqual(len(results), 2)
+
+    def test_a_zip_failing_after_a_flush_keeps_inserted_batches_and_drops_the_pending_one(
+        self,
+    ):
+        run = self.make_run()
+        archive = zip_bytes([(f"m{n}.mca", f"data {n}".encode()) for n in range(4)])
+        real = intake.staging.store
+        calls = []
+
+        def flaky(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 4:
+                raise OSError("disk")
+            return real(*args, **kwargs)
+
+        with override_settings(MEASUREMENT_MAX_REQUEST_FILES=2):
+            with mock.patch.object(intake.staging, "store", side_effect=flaky):
+                with self.assertRaises(OSError):
+                    intake.expand_zip(run, io.BytesIO(archive))
+        names = sorted(
+            MeasurementItem.objects.filter(run=run).values_list(
+                "source_name", flat=True
+            )
+        )
+        self.assertEqual(names, ["m0.mca", "m1.mca"])
+        self.assertEqual(len(os.listdir(staging.run_dir(run.id))), 2)
 
 
 class StagingFailureTests(IntakeCase):
@@ -867,7 +1165,7 @@ class ZipTests(IntakeCase):
         )
         body = self.upload(run, [SimpleUploadedFile("pack.zip", archive)]).json()
         self.assertEqual(len(body["accepted"]), 3, body)
-        self.assertEqual([r["reason"] for r in body["rejected"]], ["not_measure"])
+        self.assertEqual([r["reason"] for r in bare(body["rejected"])], ["not_measure"])
         dirs = {
             i.source_name: i.relative_dir
             for i in MeasurementItem.objects.filter(run=run)
@@ -926,7 +1224,9 @@ class ZipTests(IntakeCase):
         )
         body = self.upload(run, [SimpleUploadedFile("p.zip", archive)]).json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["ok.mca"])
-        self.assertEqual(body["rejected"], [{"name": "big.mca", "reason": "too_large"}])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "big.mca", "reason": "too_large"}]
+        )
 
     def test_a_lying_central_directory_is_caught_while_streaming(self):
         run = self.make_run()
@@ -938,7 +1238,8 @@ class ZipTests(IntakeCase):
         self.assertFalse(MeasurementItem.objects.filter(run=run).exists())
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            response.json()["rejected"], [{"name": "a.mca", "reason": "unreadable"}]
+            bare(response.json()["rejected"]),
+            [{"name": "a.mca", "reason": "unreadable"}],
         )
 
     def test_one_member_packed_far_beyond_the_ratio_refuses_the_zip_even_when_the_total_is_fine(
@@ -960,7 +1261,7 @@ class ZipTests(IntakeCase):
         body = self.upload(run, [SimpleUploadedFile("p.zip", bytes(archive))]).json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["open.mca"])
         self.assertEqual(
-            body["rejected"], [{"name": "locked.mca", "reason": "encrypted"}]
+            bare(body["rejected"]), [{"name": "locked.mca", "reason": "encrypted"}]
         )
 
     def test_members_past_the_file_cap_of_the_run_are_rejected_as_run_full(self):
@@ -971,8 +1272,8 @@ class ZipTests(IntakeCase):
             archive = zip_bytes([("a.mca", b"1"), ("b.mca", b"2"), ("c.mca", b"3")])
             body = self.upload(run, [SimpleUploadedFile("p.zip", archive)]).json()
         self.assertEqual(len(body["accepted"]), 2)
-        self.assertEqual({r["reason"] for r in body["rejected"]}, {"run_full"})
-        self.assertEqual(len(body["rejected"]), 1)
+        self.assertEqual({r["reason"] for r in bare(body["rejected"])}, {"run_full"})
+        self.assertEqual(len(bare(body["rejected"])), 1)
 
     def test_a_member_stream_refuses_to_outgrow_its_declared_size_or_budget(self):
         over = intake._Member(io.BytesIO(b"x" * 20), 10, {"left": 1000})
@@ -997,7 +1298,9 @@ class ZipTests(IntakeCase):
                 SimpleUploadedFile("b.mca", b"2"),
             ],
         ).json()
-        self.assertEqual(body["rejected"], [{"name": "p.zip", "reason": "zip_alone"}])
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "p.zip", "reason": "zip_alone"}]
+        )
         self.assertEqual(len(body["accepted"]), 1)
 
 
@@ -1005,6 +1308,48 @@ def os_random(size):
     import os
 
     return os.urandom(size)
+
+
+class InsertTests(IntakeCase):
+    def new_item(self, run, sha, size=1):
+        return MeasurementItem(
+            run=run,
+            origin="upload",
+            source_name="a.mca",
+            sha256=sha * 64,
+            size=size,
+            touched_at=timezone.now(),
+        )
+
+    def test_insert_refuses_a_run_at_the_file_cap(self):
+        run = self.make_run()
+        self.new_item(run, "a").save()
+        with override_settings(MEASUREMENT_MAX_RUN_FILES=1):
+            reason = intake._insert(run, self.new_item(run, "b"))
+        self.assertEqual(reason, "run_full")
+        self.assertEqual(run.items.count(), 1)
+
+    def test_insert_refuses_an_item_over_the_byte_cap(self):
+        run = self.make_run()
+        self.new_item(run, "a", size=5).save()
+        with override_settings(MEASUREMENT_MAX_RUN_BYTES=10):
+            reason = intake._insert(run, self.new_item(run, "b", size=6))
+        self.assertEqual(reason, "run_full")
+        self.assertEqual(run.items.count(), 1)
+
+    def test_insert_reports_a_duplicate_and_keeps_the_first_row(self):
+        run = self.make_run()
+        first = self.new_item(run, "a")
+        first.save()
+        reason = intake._insert(run, self.new_item(run, "a"))
+        self.assertEqual(reason, "duplicate")
+        self.assertEqual(list(run.items.values_list("pk", flat=True)), [first.pk])
+
+    def test_accept_upload_returns_the_staging_refusal(self):
+        run = self.make_run()
+        result = intake.accept_upload(run, "tool.exe", "", io.BytesIO(b"abc"))
+        self.assertEqual(result, intake.Rejection("tool.exe", "type_not_allowed"))
+        self.assertEqual(run.items.count(), 0)
 
 
 class StoredTests(IntakeCase):
@@ -1041,7 +1386,7 @@ class StoredTests(IntakeCase):
             json.dumps({"file_ids": [file_id]}),
             content_type="application/json",
         ).json()
-        self.assertEqual(again["rejected"][0]["reason"], "duplicate")
+        self.assertEqual(bare(again["rejected"])[0]["reason"], "duplicate")
 
     def test_refuses_a_file_of_another_document_or_with_a_twin(self):
         elsewhere = self.new_resource("analysis", "Elsewhere")
@@ -1054,7 +1399,9 @@ class StoredTests(IntakeCase):
             content_type="application/json",
         ).json()
         self.assertEqual(body["accepted"], [])
-        self.assertEqual({r["reason"] for r in body["rejected"]}, {"not_in_document"})
+        self.assertEqual(
+            {r["reason"] for r in bare(body["rejected"])}, {"not_in_document"}
+        )
         self.assertFalse(MeasurementItem.objects.filter(run=run).exists())
 
     def select(self, run, file_id):
@@ -1364,6 +1711,37 @@ class ConcurrentIntakeTests(TransactionTestCase):
             10,
         )
 
+    def test_parallel_packets_with_the_same_bytes_accept_it_once(self):
+        meeting = threading.Barrier(2)
+
+        def go(number):
+            try:
+                item = intake.stage_upload(
+                    self.run,
+                    f"m{number}.mca",
+                    "",
+                    io.BytesIO(b"same bytes"),
+                    limit=1 << 20,
+                )
+                try:
+                    meeting.wait(timeout=2)
+                except threading.BrokenBarrierError:
+                    pass
+                return intake.insert_staged(self.run, [item])[0]
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(go, range(2)))
+        self.assertEqual(
+            len([r for r in results if isinstance(r, MeasurementItem)]), 1, results
+        )
+        self.assertEqual(
+            [r.reason for r in results if isinstance(r, intake.Rejection)],
+            ["duplicate"],
+        )
+        self.assertEqual(len(os.listdir(staging.run_dir(self.run.id))), 1)
+
 
 class RunFilesListTests(IntakeCase):
     def test_lists_the_uploads_of_the_run_by_name_in_any_state(self):
@@ -1440,7 +1818,7 @@ class RunRemoveTests(IntakeCase):
         response = self.remove(run, {"item_ids": [str(uuid.uuid4())]})
         self.assertEqual(
             (response.status_code, response.json()),
-            (409, {"error": "run_not_collecting"}),
+            (409, {"error": "run_not_collecting", "message": mock.ANY}),
         )
 
     def test_a_missing_list_or_a_malformed_uuid_is_a_400(self):
@@ -1450,7 +1828,7 @@ class RunRemoveTests(IntakeCase):
                 response = self.remove(run, body)
                 self.assertEqual(
                     (response.status_code, response.json()),
-                    (400, {"error": "bad_request"}),
+                    (400, {"error": "bad_request", "message": mock.ANY}),
                 )
         bad = self.client.post(
             self.url("remove", run), "[1]", content_type="application/json"

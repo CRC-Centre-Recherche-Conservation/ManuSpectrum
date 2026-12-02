@@ -1,6 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError, createApi } from "./api";
+import Cookies from "js-cookie";
+
+vi.mock("arches", () => ({
+    default: {
+        urls: {
+            measurement_runs: "/api/measurement-files/runs",
+            measurement_codes: "/api/measurement-files/codes",
+            measurement_documents: "/api/measurement-files/documents",
+        },
+    },
+}));
+vi.mock("js-cookie", () => ({ default: { get: vi.fn() } }));
+
+import { ApiError, createApi, measurementUrls } from "./api";
 
 const json = (body, status = 200) =>
     new Response(JSON.stringify(body), {
@@ -51,6 +64,60 @@ describe("requests", () => {
             project_id: null,
             language: "fr",
         });
+    });
+
+    it("urls come from the options", async () => {
+        const fetchImpl = vi.fn(async () => json({}));
+        const api = createApi({
+            fetchImpl,
+            csrfToken: () => "t",
+            urls: {
+                runs: "/sub/m/runs",
+                codes: "/sub/m/codes",
+                documents: "/sub/m/documents",
+            },
+        });
+        await api.createRun({});
+        await api.run("r1");
+        await api.codes();
+        await api.documents({ project: "p" });
+        await api.documentStatus("d");
+        expect(fetchImpl.mock.calls.map((c) => c[0])).toEqual([
+            "/sub/m/runs",
+            "/sub/m/runs/r1",
+            "/sub/m/codes",
+            "/sub/m/documents?project=p",
+            "/sub/m/documents/d/status",
+        ]);
+    });
+
+    it("the default urls are the ones the page publishes", () => {
+        expect(
+            measurementUrls({
+                measurement_runs: "/r",
+                measurement_codes: "/c",
+                measurement_documents: "/d",
+            }),
+        ).toEqual({ runs: "/r", codes: "/c", documents: "/d" });
+    });
+
+    it("a page without the entries throws a named error, never a guessed path", () => {
+        expect(() => measurementUrls({})).toThrow(/measurement_runs/);
+        expect(() => measurementUrls(null)).toThrow(/missing/);
+    });
+
+    it("the CSRF token comes from js-cookie", async () => {
+        Cookies.get.mockReturnValueOnce("from-cookie");
+        const fetchImpl = vi.fn(async () => json({}));
+        const api = createApi({ fetchImpl });
+        await api.prepare("r1");
+        expect(Cookies.get).toHaveBeenCalledWith("csrftoken");
+        expect(fetchImpl.mock.calls[0][1].headers["X-CSRFToken"]).toBe(
+            "from-cookie",
+        );
+        Cookies.get.mockReturnValueOnce(undefined);
+        await api.prepare("r1");
+        expect(fetchImpl.mock.calls[1][1].headers["X-CSRFToken"]).toBe("");
     });
 
     it("uploadFiles sends files and paths pairwise, without a query by default", async () => {
@@ -135,6 +202,27 @@ describe("requests", () => {
             "/api/measurement-files/runs/r1/items?group=folio&page=1",
             "/api/measurement-files/runs/r1/items?group=folio&page=2",
         ]);
+    });
+
+    it("decideCause posts the cause, not ids", async () => {
+        const { api, fetchImpl } = make(json({}));
+        await api.decideCause("r", "set_aside", "already_provided");
+        const call = fetchImpl.mock.calls[0];
+        expect(call[0]).toBe("/api/measurement-files/runs/r/decisions");
+        expect(JSON.parse(call[1].body)).toEqual({
+            action: "set_aside",
+            cause: "already_provided",
+            params: {},
+        });
+    });
+
+    it("setAsideAllPending posts all_pending", async () => {
+        const { api, fetchImpl } = make(json({}));
+        await api.setAsideAllPending("r");
+        expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({
+            action: "set_aside",
+            all_pending: true,
+        });
     });
 
     it("removeItems, selectStored, decide and the codes use the server's keys", async () => {
@@ -246,6 +334,19 @@ describe("errors", () => {
         expect(error).toBeInstanceOf(ApiError);
         expect(error.status).toBe(409);
         expect(error.reason).toBe("run_not_collecting");
+    });
+
+    it("a failure keeps the server message", async () => {
+        const { api } = make(
+            json({ error: "run_not_collecting", message: "Fermé." }, 409),
+        );
+        const error = await failure(api.prepare("r"));
+        expect(error.reason).toBe("run_not_collecting");
+        expect(error.message).toBe("Fermé.");
+        const bare = await failure(
+            make(json({ error: "gone_x" }, 409)).api.prepare("r"),
+        );
+        expect(bare.message).toBe("");
     });
 
     it("keeps request_too_large apart from too_large", async () => {

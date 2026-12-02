@@ -3,10 +3,10 @@ import arches from "arches";
 import Workflow from "viewmodels/workflow";
 import AlertViewModel from "viewmodels/alert";
 import measurementFilesWorkflowTemplate from "templates/views/components/plugins/measurement-files-workflow.htm";
-import { createAlertOf, showReport } from "utils/measurement-files/alerts";
+import { createAlertOf, showUndoReport } from "utils/measurement-files/alerts";
 import { createApi } from "utils/measurement-files/api";
 import { deleteBatch } from "utils/measurement-files/delete-batch";
-import { batchCreated } from "utils/measurement-files/document-step";
+import { runStores } from "utils/measurement-files/run-store";
 import { goToStep } from "utils/measurement-files/steps";
 import { t } from "utils/i18n";
 import "viewmodels/workflow-step";
@@ -18,7 +18,15 @@ import "views/components/workflows/measurement-files-workflow/mf-summary-step";
 
 const DOCUMENT_STEP = "['mf-document']['document']";
 
-const step = (name, instance, title, component, goToStep, extra = {}) => ({
+const step = (
+    name,
+    instance,
+    title,
+    component,
+    goToStep,
+    runStore,
+    extra = {},
+) => ({
     title,
     name,
     required: name !== "mf-summary",
@@ -32,8 +40,12 @@ const step = (name, instance, title, component, goToStep, extra = {}) => ({
                     tilesManaged: "none",
                     parameters:
                         name === "mf-document"
-                            ? {}
-                            : { documentStep: DOCUMENT_STEP, goToStep },
+                            ? { runStore }
+                            : {
+                                  documentStep: DOCUMENT_STEP,
+                                  goToStep,
+                                  runStore,
+                              },
                 },
             ],
         },
@@ -46,6 +58,14 @@ const viewModel = function (params) {
     // The step components get no handle on the workflow: `pageVm` is the page's model.
     const goTo = (name) => goToStep(this, name);
 
+    // A function, as `goToStep`: Arches clones step parameters with `ko.toJS`,
+    // which keeps functions and would copy a store. One store per run id, for
+    // this page only.
+    const api = createApi({
+        transactionReverseUrl: arches.urls.transaction_reverse,
+    });
+    const runStore = runStores(api);
+
     this.stepConfig = [
         step(
             "mf-document",
@@ -53,8 +73,10 @@ const viewModel = function (params) {
             t("mfStepDocument", "Document"),
             "mf-document-step",
             goTo,
+            runStore,
             {
-                workflowstepclass: "mf-step-wrapper",
+                workflowstepclass:
+                    "workflow-component-based-step mf-step-wrapper",
             },
         ),
         step(
@@ -63,8 +85,11 @@ const viewModel = function (params) {
             t("mfStepFiles", "Files"),
             "mf-files-step",
             goTo,
+            runStore,
             {
-                workflowstepclass: "mf-step-wrapper",
+                workflowstepclass:
+                    "workflow-component-based-step mf-step-wrapper",
+                hiddenWorkflowButtons: ["undo"],
             },
         ),
         step(
@@ -73,30 +98,39 @@ const viewModel = function (params) {
             t("mfStepReview", "Review"),
             "mf-review-step",
             goTo,
+            runStore,
             {
-                workflowstepclass: "mf-review-step-wrapper",
+                workflowstepclass:
+                    "workflow-component-based-step mf-review-step-wrapper",
             },
         ),
-        step("mf-run", "run", t("mfStepRun", "Run"), "mf-run-step", goTo, {
-            workflowstepclass: "mf-step-wrapper",
-        }),
+        step(
+            "mf-run",
+            "run",
+            t("mfStepRun", "Run"),
+            "mf-run-step",
+            goTo,
+            runStore,
+            {
+                workflowstepclass:
+                    "workflow-component-based-step mf-step-wrapper",
+            },
+        ),
         step(
             "mf-summary",
             "summary",
             t("mfStepSummary", "Summary"),
             "mf-summary-step",
             goTo,
+            runStore,
             {
-                workflowstepclass: "mf-step-wrapper",
+                workflowstepclass:
+                    "workflow-component-based-step mf-step-wrapper",
             },
         ),
     ];
 
     Workflow.apply(this, [params]);
-
-    const api = createApi({
-        transactionReverseUrl: arches.urls.transaction_reverse,
-    });
 
     const alertOf = createAlertOf({
         AlertViewModel,
@@ -108,16 +142,13 @@ const viewModel = function (params) {
         const outcome = await deleteBatch({
             api,
             runId: this.id(),
-            created: () => batchCreated(this.steps()),
+            created: () =>
+                Boolean(this.getDataFromComponentPath(DOCUMENT_STEP)?.run_id),
             confirm: (text) => alertOf("ep-alert-red", text, true),
             onWait: (text) => params.loading(text),
             onReport: (lines) => {
                 params.loading(false);
-                return showReport({
-                    title: arches.translations.deleteWorkflowTitle,
-                    lines,
-                    closeLabel: t("summaryClose", "Close"),
-                });
+                return showUndoReport(alertOf, lines);
             },
         });
         if (outcome.leave) {

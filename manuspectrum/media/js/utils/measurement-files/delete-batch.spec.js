@@ -6,9 +6,10 @@ const mocked = vi.hoisted(() => ({
 vi.mock("arches", () => mocked);
 
 import { ApiError } from "./api";
-import { createAlertOf } from "./alerts";
+import { createAlertOf, showUndoReport } from "./alerts";
 import { deleteBatch } from "./delete-batch";
 import {
+    busyText,
     deleteWarning,
     errorText,
     goneText,
@@ -176,16 +177,18 @@ describe("deleteBatch", () => {
         async (state) => {
             const t = setup({ runs: [RUN(state)] });
             const out = await t.start();
-            expect(out).toEqual({ leave: false, message: errorText(state) });
+            expect(out).toEqual({ leave: false, message: busyText(state) });
             expect(t.confirm).not.toHaveBeenCalled();
             expect(t.api.undo).not.toHaveBeenCalled();
         },
     );
 
     it("shows the server's 409 when the run turns writing after the read", async () => {
-        const t = setup({ undo: new ApiError(409, "writing") });
+        const t = setup({
+            undo: new ApiError(409, "writing", "Busy writing."),
+        });
         const out = await t.start();
-        expect(out).toEqual({ leave: false, message: errorText("writing") });
+        expect(out).toEqual({ leave: false, message: "Busy writing." });
         expect(t.api.forgetWorkflow).not.toHaveBeenCalled();
     });
 
@@ -204,6 +207,43 @@ describe("deleteBatch", () => {
         expect(await t.start()).toEqual({ leave: true });
         expect(t.calls).toEqual(["run", "confirm", "undo", "report", "forget"]);
         expect(t.onReport.mock.calls[0][0].join(" ")).toContain("IR09");
+    });
+
+    it("waits for the report alert to be closed before forgetting the workflow", async () => {
+        const shown = [];
+        const alertOf = createAlertOf({
+            AlertViewModel: class {
+                constructor(type, title, text, cancel, ok) {
+                    Object.assign(this, { type, title, text });
+                    this.close = () => {};
+                    this.ok = () => {
+                        this.close();
+                        ok();
+                    };
+                }
+            },
+            show: (alert) => shown.push(alert),
+            title: "Delete",
+        });
+        const t = setup({
+            undo: {
+                state: "undone",
+                report: REPORT({
+                    kept_modified: [{ name: "<b>a.0</b>", label: "IR09" }],
+                }),
+            },
+        });
+        const done = t.start({
+            onReport: (lines) => showUndoReport(alertOf, lines),
+        });
+        await vi.waitFor(() => expect(shown).toHaveLength(1));
+        expect(shown[0].type).toBe("ep-alert-blue mf-alert-report");
+        expect(shown[0].text).toContain("IR09");
+        expect(shown[0].text).not.toContain("<b>");
+        expect(t.api.forgetWorkflow).not.toHaveBeenCalled();
+        shown[0].ok();
+        expect(await done).toEqual({ leave: true });
+        expect(t.api.forgetWorkflow).toHaveBeenCalledTimes(1);
     });
 
     it("does not report when nothing was kept", async () => {

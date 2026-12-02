@@ -1,12 +1,24 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocked = vi.hoisted(() => ({
+    default: { activeLanguage: "en", translations: {} },
+}));
+vi.mock("arches", () => mocked);
 
 import {
     FAMILY_LABELS,
     FORMAT_INFO,
     countByFormat,
     labRows,
+    labView,
     recognisedRows,
+    recognisedTable,
 } from "./recognised";
+
+beforeEach(() => {
+    mocked.default.activeLanguage = "en";
+    mocked.default.translations = {};
+});
 
 let seq = 0;
 const row = (extra) => ({
@@ -179,5 +191,83 @@ describe("countByFormat", () => {
             ["opus", 2],
             ["asd", 1],
         ]);
+    });
+});
+
+describe("recognisedTable", () => {
+    const row = (extra) => ({
+        id: "x",
+        name: "n",
+        format: null,
+        content_family: null,
+        outcome: "csv",
+        ...extra,
+    });
+
+    it("names each format, its clue, its technique and its count", () => {
+        const table = recognisedTable([
+            row({ format: "asd", content_family: "fors" }),
+            row({ format: "asd", content_family: "fors" }),
+            row({ format: "csv" }),
+            row({ format: "renishaw_wdf", content_family: "raman" }),
+            row({ outcome: "not_measure" }),
+        ]);
+        expect(table.notMeasure).toBe(1);
+        expect(table.rows[0]).toEqual({
+            format: "asd",
+            label: "ASD (FieldSpec)",
+            clue: "Binary signature",
+            reader: true,
+            technique: "FORS",
+            count: 2,
+        });
+        const csv = table.rows.find((r) => r.format === "csv");
+        expect(csv.technique).toBeNull();
+        const wdf = table.rows.find((r) => r.format === "renishaw_wdf");
+        expect(wdf.reader).toBe(false);
+        expect(wdf.technique).toBe("Raman");
+    });
+
+    it("keeps an unknown format as the server wrote it", () => {
+        const [unknown] = recognisedTable([row({ format: "zzz" })]).rows;
+        expect(unknown).toMatchObject({ label: "zzz", clue: "", reader: true });
+    });
+
+    it("reads the catalogue for the clue and the technique", () => {
+        mocked.default.translations = {
+            mfClueBinary: "Signature binaire",
+            mfFamilyFors: "FORS (fr)",
+        };
+        const [asd] = recognisedTable([
+            row({ format: "asd", content_family: "fors" }),
+        ]).rows;
+        expect(asd.clue).toBe("Signature binaire");
+        expect(asd.technique).toBe("FORS (fr)");
+    });
+});
+
+describe("labView", () => {
+    it("words each kind of row", () => {
+        const view = labView([
+            { names: ["a.csv"], kind: "aside", reason: "" },
+            { names: ["b.csv"], kind: "ok", reason: "" },
+            { names: ["c.csv"], kind: "refused", reason: "Rows differ." },
+            { names: ["d.wdf", "d.csv"], kind: "pair", reason: "" },
+        ]);
+        expect(view.map((r) => r.kind)).toEqual([
+            "aside",
+            "ok",
+            "refused",
+            "pair",
+        ]);
+        expect(view[0].text).toBe(
+            "Set aside: a raw file gets one CSV, our conversion is written.",
+        );
+        expect(view[1].text).toBe("CSV checked, written as it is.");
+        expect(view[2].text).toBe("Refused: Rows differ.");
+        expect(view[3].text).toBe(
+            "Written together, without conversion (no reader for this format).",
+        );
+        expect(view[3].names).toEqual(["d.wdf", "d.csv"]);
     });
 });

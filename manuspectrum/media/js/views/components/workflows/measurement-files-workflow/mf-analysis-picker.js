@@ -2,20 +2,25 @@
  * Measurement files workflow: the analysis picker of the Review step.
  *
  * Params: `api`, `runId`, `targets` (the rows to attach; the chips and the
- * proposal tags need exactly one), `opener` (the element focus returns to),
- * `onPick(analysisId | null)` resolving to `{ok, text}`, `onClose`.
+ * proposal tags need exactly one),
+ * `onPick(analysisId | null)` resolving to `{ok, text}`, `onClose`, and
+ * optionally `opener` (the element to give the focus back to).
  */
 import ko from "knockout";
+import _ from "underscore";
 import { t } from "utils/i18n";
 import { createLatest } from "utils/measurement-files/document-step";
-import { errorText, plural } from "utils/measurement-files/messages";
+import {
+    errorText,
+    notEditableText,
+    plural,
+} from "utils/measurement-files/messages";
 import {
     analysisTags,
-    createDebounce,
     pickerChips,
     pickerParams,
 } from "utils/measurement-files/review-step";
-import "views/components/workflows/measurement-files-workflow/mf-dialog-binding";
+import "views/components/workflows/measurement-files-workflow/mf-modal-binding";
 import mfPickerTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-analysis-picker.htm";
 
 const SEARCH_DELAY = 300;
@@ -25,6 +30,7 @@ const viewModel = function (params) {
     const next = createLatest();
     const row = params.targets.length === 1 ? params.targets[0] : null;
 
+    this.opener = params.opener || null;
     this.titleId = `mf-picker-title-${Math.random().toString(36).slice(2)}`;
     this.fileName = row ? row.name : "";
     this.chipList = pickerChips(row);
@@ -65,7 +71,7 @@ const viewModel = function (params) {
         ]
             .filter(Boolean)
             .join(" · ");
-    this.refusal = errorText("not_editable");
+    this.refusal = notEditableText();
     this.chipOn = (key) => Boolean(self.chipsOn()[key]);
     this.canAttach = ko.pureComputed(
         () => Boolean(self.selected()) && !self.saving(),
@@ -90,7 +96,7 @@ const viewModel = function (params) {
         }
     };
 
-    const reload = createDebounce(load, SEARCH_DELAY);
+    const reload = _.debounce(load, SEARCH_DELAY);
     this.q.subscribe(reload);
 
     this.toggleChip = (chip) => {
@@ -127,18 +133,10 @@ const viewModel = function (params) {
     };
     this.attachNone = () => send(null);
     this.close = () => params.onClose();
-    this.backdrop = (data, event) => {
-        if (event.target === event.currentTarget) params.onClose();
-        return true;
-    };
 
     load();
 
-    this.dispose = () => {
-        reload.cancel();
-        const opener = params.opener;
-        if (opener && opener.isConnected) opener.focus();
-    };
+    this.dispose = () => reload.cancel();
 };
 
 ko.components.register("mf-analysis-picker", {

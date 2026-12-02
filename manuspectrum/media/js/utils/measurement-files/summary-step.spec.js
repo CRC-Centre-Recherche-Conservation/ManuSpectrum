@@ -7,7 +7,7 @@ vi.mock("arches", () => mocked);
 
 import {
     afterSentence,
-    copyList,
+    listText,
     ctaLinks,
     deleteNotice,
     heroTitle,
@@ -27,18 +27,34 @@ describe("pillOf", () => {
             { written, review: { aside: 0, no_analysis: 0 } },
             { failed: 0, kept: 0 },
         );
-        expect(pill).toEqual({ warning: false, label: "Done" });
+        expect(pill).toEqual({
+            warning: false,
+            neutral: false,
+            label: "Done",
+        });
     });
 
     it.each([
-        [{ review: { aside: 1, no_analysis: 0 } }, { failed: 0, kept: 0 }],
-        [{ review: { aside: 0, no_analysis: 2 } }, { failed: 0, kept: 0 }],
         [{ review: { aside: 0, no_analysis: 0 } }, { failed: 1, kept: 0 }],
         [{ review: { aside: 0, no_analysis: 0 } }, { failed: 0, kept: 1 }],
+        [{ review: { aside: 2, no_analysis: 0 } }, { failed: 1, kept: 0 }],
     ])("warns for %j %j", (summary, counts) => {
         expect(pillOf(summary, counts)).toEqual({
             warning: true,
+            neutral: false,
             label: "With warnings",
+        });
+    });
+
+    it.each([
+        [{ review: { aside: 1, no_analysis: 0 } }, "1 file not written"],
+        [{ review: { aside: 0, no_analysis: 2 } }, "2 files not written"],
+        [{ review: { aside: 3, no_analysis: 2 } }, "5 files not written"],
+    ])("is neutral when files were only set aside: %j", (summary, label) => {
+        expect(pillOf(summary, { failed: 0, kept: 0 })).toEqual({
+            warning: false,
+            neutral: true,
+            label,
         });
     });
 });
@@ -56,6 +72,16 @@ describe("summaryMetrics", () => {
             ["aside", 3],
             ["errors", 1],
         ]);
+    });
+
+    it("tones « not written » as a warning only when files failed", () => {
+        const tone = (counts) =>
+            summaryMetrics(
+                { written, review: { aside: 2, no_analysis: 0 } },
+                counts,
+            ).find((m) => m.key === "aside").tone;
+        expect(tone({ failed: 0 })).toBe("plain");
+        expect(tone({ failed: 1 })).toBe("warn");
     });
 });
 
@@ -93,23 +119,14 @@ describe("rows", () => {
     });
 });
 
-describe("copyList", () => {
-    const rows = [
-        { name: "a.asd", relative_dir: "" },
-        { name: "b.asd", relative_dir: "f1" },
-    ];
-
-    it("writes one path per line to the clipboard", async () => {
-        const writeText = vi.fn().mockResolvedValue();
-        const result = await copyList(rows, { writeText });
-        expect(result).toBe("copied");
-        expect(writeText).toHaveBeenCalledWith("a.asd\nf1/b.asd");
-    });
-
-    it("falls back to selecting the text when the clipboard refuses or is absent", async () => {
-        const refuse = vi.fn().mockRejectedValue(new Error("denied"));
-        expect(await copyList(rows, { writeText: refuse })).toBe("fallback");
-        expect(await copyList(rows, undefined)).toBe("fallback");
+describe("listText", () => {
+    it("is one path per line", () => {
+        const rows = [
+            { name: "a.asd", relative_dir: "" },
+            { name: "b.asd", relative_dir: "f1" },
+        ];
+        expect(listText(rows)).toBe("a.asd\nf1/b.asd");
+        expect(listText([])).toBe("");
     });
 });
 
@@ -122,6 +139,15 @@ describe("sentences", () => {
             "The document now has 1 complete analysis out of 9 (instead of 0).",
         );
         expect(afterSentence(null)).toBe("");
+    });
+
+    it("leaves out « instead of » when the count did not change", () => {
+        expect(afterSentence({ after: 145, total: 169, before: 145 })).toBe(
+            "The document has 145 complete analyses out of 169.",
+        );
+        expect(afterSentence({ after: 1, total: 9, before: 1 })).toBe(
+            "The document has 1 complete analysis out of 9.",
+        );
     });
 
     it("explains what « Delete » removes", () => {

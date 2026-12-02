@@ -1,9 +1,20 @@
-"""Arches' default-allow permission framework, with a bounded restricted-ids search.
+"""Arches' default-allow permission framework, with a bounded restricted-ids search and a request memo.
 
 Subclass of ``arches.app.permissions.arches_default_allow.
-ArchesDefaultAllowPermissionFramework`` (Arches 8.2.0a27), selected by ``PERMISSION_FRAMEWORK``. Only
-``get_restricted_instances`` differs, and only in its Elasticsearch branch (a
-non-superuser, ``allresources=False``): every other path is the parent's.
+ArchesDefaultAllowPermissionFramework`` (Arches 8.2.0a27), selected by ``PERMISSION_FRAMEWORK``. Four
+methods differ; every other path is the parent's.
+
+``get_restricted_instances`` differs only in its Elasticsearch branch (a
+non-superuser, ``allresources=False``).
+
+``get_perms``, ``user_has_resource_model_permissions`` and
+``user_in_group_by_name`` are the three primitives core's per-resource checks
+(``check_resource_instance_permissions``, ``user_can_read_resource``,
+``user_can_edit_resource``) call. Inside ``permissions.memo.
+resource_permission_memo(user)`` they answer, for that user only, from a
+guardian prefetch and from values computed once; core's decision logic is
+not copied, and any other caller or user gets the parent's answers. Arches
+8.2.0a27 has no batch check.
 ``filter_resource_queryset`` raises as the default-allow framework does: the
 parent decides by comparing ``PERMISSION_FRAMEWORK`` with core's own dotted
 path, which this subclass's path never equals.
@@ -16,8 +27,9 @@ timeout. This version asks for one plain page, which is the whole answer
 whenever the total fits in ``SEARCH_RESULT_LIMIT``, and scrolls only beyond
 it, clearing the context when it is done. The ids returned are the core's.
 
-Remove this module, and ``PERMISSION_FRAMEWORK`` in the settings, once Arches
-releases a ``get_restricted_instances`` that does not leave a scroll open.
+Drop ``get_restricted_instances`` once Arches releases one that does not leave
+a scroll open, and the three memo overrides once core offers a batch
+resource check; remove this module and ``PERMISSION_FRAMEWORK`` when none is left.
 """
 
 import logging
@@ -28,6 +40,9 @@ from arches.app.permissions.arches_default_allow import (
 )
 from arches.app.search.elasticsearch_dsl_builder import Bool, Ids, Nested, Query, Terms
 from arches.app.search.mappings import RESOURCES_INDEX
+from arches.app.models.models import ResourceInstance
+
+from manuspectrum.permissions import memo
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +57,39 @@ class ManuSpectrumDefaultAllowPermissionFramework(
             "The default allow permission framework does not support this "
             "method. Use the default deny."
         )
+
+    def get_perms(self, user_or_group, obj):
+        held = memo.current(user_or_group)
+        if held is None or not isinstance(obj, ResourceInstance):
+            return super().get_perms(user_or_group, obj)
+        return self.get_default_permissions(
+            user_or_group, obj, all_permissions=True
+        ) + held.checker.get_perms(obj)
+
+    def user_has_resource_model_permissions(
+        self, user, perms, resource=None, graph_id=None
+    ):
+        held = memo.current(user)
+        if held is None:
+            return super().user_has_resource_model_permissions(
+                user, perms, resource, graph_id
+            )
+        graph = str(resource.graph_id if resource else graph_id)
+        wanted = frozenset([perms] if isinstance(perms, str) else perms)
+        key = (wanted, graph)
+        if key not in held.models:
+            held.models[key] = super().user_has_resource_model_permissions(
+                user, perms, resource, graph_id
+            )
+        return held.models[key]
+
+    def user_in_group_by_name(self, user, names):
+        held = memo.current(user)
+        if held is None:
+            return super().user_in_group_by_name(user, names)
+        if held.groups is None:
+            held.groups = frozenset(user.groups.values_list("name", flat=True))
+        return any(name in names for name in held.groups)
 
     def get_restricted_instances(
         self, user, search_engine=None, allresources=False, resources=None

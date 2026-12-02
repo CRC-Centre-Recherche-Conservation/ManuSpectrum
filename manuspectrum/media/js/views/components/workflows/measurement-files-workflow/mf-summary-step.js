@@ -7,6 +7,7 @@
  * Decisions live in `utils/measurement-files/`.
  */
 import ko from "knockout";
+import "bindings/clipboard";
 import arches from "arches";
 import { t } from "utils/i18n";
 import { afterLine } from "utils/measurement-files/analyses-view";
@@ -14,13 +15,14 @@ import { createApi } from "utils/measurement-files/api";
 import { errorText, notWrittenGroups } from "utils/measurement-files/messages";
 import { pathOf } from "utils/measurement-files/paths";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
+import { KEYS, storeFor } from "utils/measurement-files/run-store";
 import { stepNameOf } from "utils/measurement-files/steps";
 import {
     afterSentence,
-    copyList,
     ctaLinks,
     deleteNotice,
     heroTitle,
+    listText,
     namesLine,
     noAnalysisRows,
     notWrittenRows,
@@ -36,9 +38,10 @@ const viewModel = function (params) {
     const self = this;
     const form = params.form;
     const runId = ko.unwrap(form?.workflowId);
-    const api = createApi({
-        transactionReverseUrl: arches.urls.transaction_reverse,
-    });
+    const store = storeFor(params, runId, () =>
+        createApi({ transactionReverseUrl: arches.urls.transaction_reverse }),
+    );
+    const api = store.api;
     let disposed = false;
 
     this.complete = form?.complete || ko.observable(true);
@@ -97,30 +100,12 @@ const viewModel = function (params) {
         if (params.goToStep) params.goToStep(stepNameOf("run"));
     };
 
-    this.copy = async (data, event) => {
-        const section = event.currentTarget.closest(".mf-sum-section");
-        const list = section && section.querySelector("[data-mf-copy]");
-        const clipboard = window.navigator && window.navigator.clipboard;
-        const result = await copyList(self.noAnalysis(), clipboard);
-        if (disposed) return;
-        if (result === "copied") {
-            self.copyMessage(t("mfSumCopied", "List copied."));
-            return;
-        }
-        if (list && window.getSelection) {
-            const range = document.createRange();
-            range.selectNodeContents(list);
-            const selection = window.getSelection();
-            selection.removeAllRanges();
-            selection.addRange(range);
-        }
-        self.copyMessage(
-            t(
-                "mfSumCopyFallback",
-                "The list is selected: copy it with Ctrl+C.",
-            ),
-        );
-    };
+    this.listText = ko.pureComputed(() => listText(self.noAnalysis()));
+    this.copyLabel = t("mfSumCopy", "Copy the list");
+    this.copiedLabel = t("mfSumCopied", "List copied.");
+    // The Arches `clipboard` binding writes the text and swaps the tooltip; it
+    // announces nothing.
+    this.announceCopied = () => self.copyMessage(self.copiedLabel);
 
     const documentOf = () => {
         const value = ko.unwrap(params.documentStep);
@@ -140,14 +125,16 @@ const viewModel = function (params) {
             return;
         }
         try {
-            const run = await api.run(runId);
+            const run = await store.run();
             self.phase(phaseOf(run) || "written");
             self.summary(run.summary || {});
             self.counts(run.counts || {});
             if (self.final()) {
                 const [rows, analyses] = await Promise.all([
-                    api.allItems(runId),
-                    api.analyses(runId).catch(() => null),
+                    store.memo(KEYS.allItems, () => api.allItems(runId)),
+                    store
+                        .memo(KEYS.analyses, () => api.analyses(runId))
+                        .catch(() => null),
                 ]);
                 if (disposed) return;
                 self.rows(rows);

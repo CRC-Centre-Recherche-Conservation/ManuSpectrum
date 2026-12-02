@@ -212,6 +212,23 @@ class ReadingTests(SimpleTestCase):
         self.assertFalse(self.read("AB12_f1v_F07").other_shelfmark)
         self.assertTrue(self.read("Ffsc11_f1v").other_shelfmark)
 
+    def test_without_a_document_shelfmark_a_leading_group_is_read_as_a_shelfmark(self):
+        reading = matching.read_name("AB12_f3r_XRF01.spx", "", "", {})
+        self.assertFalse(reading.other_shelfmark)
+        self.assertIn(
+            ("AB12", "shelfmark"), [(t.piece, t.meaning) for t in reading.tokens]
+        )
+        self.assertNotIn("AB12", reading.unknown_codes)
+
+    def test_with_a_document_shelfmark_another_one_is_still_flagged(self):
+        reading = matching.read_name("AB12_f3r_XRF01.spx", "", "CD 9", {})
+        self.assertTrue(reading.other_shelfmark)
+
+    def test_without_a_document_shelfmark_the_analysis_is_proposed(self):
+        reading = matching.read_name("AB12_f1v_F07", "", "", {})
+        proposal = matching.propose(reading, "fors", CARDS, {}, shelfmark="")
+        self.assertEqual((proposal.analysis_id, proposal.cause), ("a3", None))
+
     def test_ms_is_never_a_technique_code(self):
         reading = self.read("MS60_f1v_F07")
         self.assertTrue(reading.other_shelfmark)

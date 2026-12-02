@@ -1,7 +1,6 @@
 /**
- * `mfDialog: close` on the backdrop of a dialog of the measurement workflow:
- * focus goes into the `[role="dialog"]` once it is in the page, Escape calls
- * `close`, and Tab stays inside the dialog.
+ * `mfDialog: close` on the backdrop of the display menu: Escape calls `close`
+ * and Tab stays inside the menu. Focus is the element's own `hasFocus`.
  */
 import ko from "knockout";
 import { tabTarget } from "utils/measurement-files/review-step";
@@ -11,8 +10,6 @@ const FOCUSABLE =
 
 ko.bindingHandlers.mfDialog = {
     init: (element, valueAccessor) => {
-        const dialog = element.querySelector('[role="dialog"]');
-        const focus = setTimeout(() => dialog && dialog.focus(), 0);
         const onKeydown = (event) => {
             if (event.key === "Escape") {
                 event.stopPropagation();
@@ -33,7 +30,6 @@ ko.bindingHandlers.mfDialog = {
         };
         element.addEventListener("keydown", onKeydown);
         ko.utils.domNodeDisposal.addDisposeCallback(element, () => {
-            clearTimeout(focus);
             element.removeEventListener("keydown", onKeydown);
         });
     },

@@ -5,7 +5,7 @@
         <div class="mf-dmenu-head" data-bind="text: heading"></div>
         <div class="mf-dm-search">
             <i class="fa fa-search" aria-hidden="true"></i>
-            <input type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="{% trans 'Search a display' %}" placeholder="{% trans 'Search a display (name, technique, unit)' %}" data-bind="textInput: q, event: { keydown: keydown }, attr: { 'aria-controls': listId, 'aria-activedescendant': activeId }, mfAutofocus: true" />
+            <input type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label="{% trans 'Search a display' %}" placeholder="{% trans 'Search a display (name, technique, unit)' %}" data-bind="textInput: q, event: { keydown: keydown }, attr: { 'aria-controls': listId, 'aria-activedescendant': activeId }, hasFocus: true" />
         </div>
         <div class="mf-dm-list" role="listbox" aria-label="{% trans 'Displays' %}" data-bind="attr: { id: listId }">
             <!-- ko foreach: lines -->
@@ -19,19 +19,19 @@
             <div class="mf-dm-group" role="presentation" data-bind="text: heading"></div>
             <!-- /ko -->
             <!-- ko foreach: options -->
-            <div class="mf-dm-opt" role="option" data-bind="attr: { id: id, 'aria-selected': $component.active() === index ? 'true' : 'false', 'aria-current': current ? 'true' : null }, css: { 'mf-dm-active': $component.active() === index }, click: $component.choose, event: { mouseover: $component.hover }">
+            <div class="mf-dm-opt d-flex align-items-center gap-8" role="option" data-bind="attr: { id: id, 'aria-selected': $component.active() === index ? 'true' : 'false', 'aria-current': current ? 'true' : null }, css: { 'mf-dm-active': $component.active() === index }, click: $component.choose, event: { mouseover: $component.hover }">
                 <span class="mf-dm-tick"><i class="fa fa-check" aria-hidden="true" data-bind="visible: current"></i></span>
-                <span class="mf-dm-l" data-bind="text: name"></span>
+                <span class="text-ellipsis min-w-0" data-bind="text: name"></span>
                 <span class="mf-disp-auto" data-bind="visible: auto">{% trans "automatic" %}</span>
             </div>
             <!-- /ko -->
             <!-- /ko -->
             <div class="mf-dm-empty" role="status" data-bind="visible: empty">
                 <span data-bind="text: emptyText"></span> ·
-                <button type="button" class="mf-linkbtn" data-bind="click: create">{% trans "Create a display…" %}</button>
+                <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: create">{% trans "Create a display…" %}</button>
             </div>
         </div>
-        <p class="mf-dm-error" role="alert" data-bind="visible: error, text: error"></p>
+        <p class="mf-dm-error text-danger text-sm" role="alert" data-bind="visible: error, text: error"></p>
         <div class="mf-dm-foot">
             <button type="button" data-bind="enable: !applying(), click: reset"><i class="fa fa-undo" aria-hidden="true"></i> {% trans "Restore the technique's display" %}</button>
             <button type="button" data-bind="enable: !applying(), click: create"><i class="fa fa-flask" aria-hidden="true"></i> {% trans "Create a display…" %}</button>

@@ -17,6 +17,7 @@ import { createApi } from "utils/measurement-files/api";
 import {
     createLatest,
     documentsAjax,
+    documentGoneText,
     documentsMoreHint,
     draftValue,
     initialSelection,
@@ -24,8 +25,10 @@ import {
     saveDocument,
     statusCard,
 } from "utils/measurement-files/document-step";
+import { saveFailedAlert } from "utils/measurement-files/alerts";
 import { errorText } from "utils/measurement-files/messages";
-import { heldOn } from "utils/measurement-files/step-state";
+import { KEYS, storeFor } from "utils/measurement-files/run-store";
+import { isSaving, whileSaving } from "utils/measurement-files/step-state";
 import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-document-step.htm";
 
 const PROJECT_GRAPH_ID = "87a4319d-3ca5-43f6-88cc-a7379fba67f6";
@@ -48,9 +51,10 @@ const ensureOption = (selectId, id, text) => {
 const viewModel = function (params) {
     const self = this;
     const form = params.form;
-    const api = createApi({
-        transactionReverseUrl: arches.urls.transaction_reverse,
-    });
+    const store = storeFor(params, ko.unwrap(form?.workflowId), () =>
+        createApi({ transactionReverseUrl: arches.urls.transaction_reverse }),
+    );
+    const api = store.api;
     const next = createLatest();
     instances += 1;
 
@@ -68,10 +72,7 @@ const viewModel = function (params) {
     this.status = ko.observable(null);
     this.statusBusy = ko.observable(false);
     this.statusError = ko.observable(null);
-    // Kept on the form: Arches rebuilds this component while `form.save` runs.
-    this.saveError = heldOn(form, "msSaveError", () => ko.observable(null));
-    // What a save left is shown by the instance live when it ends; a later visit starts clean.
-    if (form && !form.msSaving) this.saveError(null);
+    this.runError = ko.observable(null);
     this.initial = {
         documentId: null,
         documentName: "",
@@ -138,9 +139,13 @@ const viewModel = function (params) {
         }
         self.statusBusy(true);
         try {
-            const answer = await api.documentStatus(documentId, {
-                project: projectId || undefined,
-            });
+            const answer = await store.memo(
+                KEYS.status(documentId, projectId),
+                () =>
+                    api.documentStatus(documentId, {
+                        project: projectId || undefined,
+                    }),
+            );
             if (!isLatest()) return;
             self.status(
                 statusCard(answer, {
@@ -191,7 +196,7 @@ const viewModel = function (params) {
 
     const apply = async (selection, projectName) => {
         restoring = true;
-        self.saveError(null);
+        self.runError(null);
         const name = selection.projectId
             ? projectName || (await projectNameOf(selection.projectId))
             : "";
@@ -209,19 +214,19 @@ const viewModel = function (params) {
         await loadStatus();
     };
 
-    const readLock = async (runId) => {
+    const readLock = async () => {
         try {
-            const state = lockOf(await api.run(runId));
+            const state = lockOf(await store.run());
             self.locked(state.locked);
             if (state.gone) {
                 self.complete(false);
-                self.saveError(errorText("gone"));
+                self.runError(documentGoneText());
             }
         } catch (error) {
             const state = lockOf(error);
             if (state.gone) {
                 self.complete(false);
-                self.saveError(errorText(error));
+                self.runError(documentGoneText());
             }
         }
     };
@@ -237,14 +242,14 @@ const viewModel = function (params) {
 
         const saveNow = async () => {
             form.complete(false);
-            self.saveError(null);
+            self.runError(null);
             const result = await saveDocument({
                 api,
                 workflowId: form.workflowId,
                 draft: draft(),
             });
             if (result.error) {
-                self.saveError(result.error);
+                saveFailedAlert(params, result.error);
                 form.error(result.error);
                 return;
             }
@@ -255,18 +260,12 @@ const viewModel = function (params) {
             form.dirty(false);
         };
 
-        form.save = async () => {
-            form.msSaving = true;
-            try {
-                await saveNow();
-            } finally {
-                form.msSaving = false;
-            }
-        };
+        form.save = () => whileSaving(form, saveNow);
     }
 
     const initialise = async () => {
-        saved = form?.savedData?.() || form?.value?.() || null;
+        const persisted = form?.savedData?.() || null;
+        saved = persisted || form?.value?.() || null;
         const selection = initialSelection(saved, window.location.search);
         const projectName = selection.projectId
             ? await projectNameOf(selection.projectId)
@@ -279,9 +278,10 @@ const viewModel = function (params) {
         self.documentName(selection.documentName);
         self.documentId(selection.documentId);
         restoring = false;
-        const read = selection.fromSaved
-            ? readLock(saved.run_id)
-            : Promise.resolve();
+        const read =
+            persisted && selection.fromSaved && !isSaving(form)
+                ? readLock()
+                : Promise.resolve();
         await loadStatus();
         if (disposed) return;
         self.initial.documentName = self.documentName();

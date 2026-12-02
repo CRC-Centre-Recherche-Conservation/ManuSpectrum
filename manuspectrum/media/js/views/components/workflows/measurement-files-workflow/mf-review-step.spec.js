@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from "vitest";
 
 /**
  * Binds the real Review step, picker and dictionary templates (Django tags
@@ -6,7 +14,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * `fetch`: what the step shows and sends, not the pure rules (those have
  * their specs in `utils/measurement-files/`).
  */
-const tpl = vi.hoisted(async () => {
+// A function, called by the template mocks: an import at hoist time would resolve the setup
+// file's queued mocks concurrently with this file's, and setup's `arches` could win.
+const tpl = vi.hoisted(() => async () => {
     const fs = await import("fs");
     const read = (name) =>
         fs
@@ -29,43 +39,54 @@ const tpl = vi.hoisted(async () => {
         "mf-file-preview": read("mf-file-preview"),
     };
 });
+const rowViews = vi.hoisted(() => vi.fn());
 const hooked = vi.hoisted(() => ({
     plots: [],
     invalidated: [],
     importer: null,
 }));
+vi.mock("utils/measurement-files/review-table", async (importActual) => {
+    const actual = await importActual();
+    rowViews.mockImplementation(actual.rowView);
+    return { ...actual, rowView: rowViews };
+});
 vi.mock("arches", () => ({
     default: {
         activeLanguage: "en",
         translations: {},
-        urls: { transaction_reverse: (id) => "/tx/" + id },
+        urls: {
+            transaction_reverse: (id) => "/tx/" + id,
+            measurement_runs: "/api/measurement-files/runs",
+            measurement_codes: "/api/measurement-files/codes",
+            measurement_documents: "/api/measurement-files/documents",
+        },
     },
 }));
 
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm",
-    async () => ({ default: (await tpl)["mf-review-step"] }),
+    async () => ({ default: (await tpl())["mf-review-step"] }),
 );
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-analysis-picker.htm",
-    async () => ({ default: (await tpl)["mf-analysis-picker"] }),
+    async () => ({ default: (await tpl())["mf-analysis-picker"] }),
 );
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-codes-dialog.htm",
-    async () => ({ default: (await tpl)["mf-codes-dialog"] }),
+    async () => ({ default: (await tpl())["mf-codes-dialog"] }),
 );
 
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-display-menu.htm",
-    async () => ({ default: (await tpl)["mf-display-menu"] }),
+    async () => ({ default: (await tpl())["mf-display-menu"] }),
 );
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-display-create.htm",
-    async () => ({ default: (await tpl)["mf-display-create"] }),
+    async () => ({ default: (await tpl())["mf-display-create"] }),
 );
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-file-preview.htm",
-    async () => ({ default: (await tpl)["mf-file-preview"] }),
+    async () => ({ default: (await tpl())["mf-file-preview"] }),
 );
 vi.mock("utils/renderer-cache", () => ({
     getRendererConfig: async () => ({ configs: CONFIGS }),
@@ -85,6 +106,8 @@ vi.mock("bindings/plotly", async () => {
 });
 
 import ko from "knockout";
+import { createApi } from "utils/measurement-files/api";
+import { runStores } from "utils/measurement-files/run-store";
 import "views/components/workflows/measurement-files-workflow/mf-review-step";
 
 ko.components.register("importer-configuration", {
@@ -161,6 +184,7 @@ const ROWS = [
 let calls;
 let bodies;
 let last;
+let runAnswer = null;
 let journal = 0;
 const PREVIEW = {
     csv: "wavelength (nm),reflectance\n400,0.1\n410,0.2\n420,0.3\n",
@@ -173,6 +197,16 @@ const PREVIEW = {
     },
     facts: [{ key: "tube_voltage", value: "40", unit: "kV" }],
     warnings: ["no_calibration"],
+};
+const decisionExtras = () => {
+    const seen = calls.length;
+    const extras = {
+        review: answer("/runs/r1").summary.review,
+        causes: answer("/causes"),
+        totals: answer("/analyses").totals,
+    };
+    calls.length = seen;
+    return extras;
 };
 const answer = (url, init) => {
     const method = (init && init.method) || "GET";
@@ -190,7 +224,11 @@ const answer = (url, init) => {
             created_at: "",
         };
         last = null;
-        return { last_action: null, ready_to_write: false };
+        return {
+            last_action: null,
+            ready_to_write: false,
+            ...decisionExtras(),
+        };
     }
     if (/\/decisions$/.test(url)) {
         journal += 1;
@@ -207,6 +245,7 @@ const answer = (url, init) => {
             skipped: [],
             ready_to_write: false,
             last_action: last,
+            ...decisionExtras(),
         };
     }
     if (/\/causes$/.test(url))
@@ -293,6 +332,7 @@ const answer = (url, init) => {
             ready_to_write: false,
             last_action: last,
         };
+    if (method === "DELETE" && /\/codes\?/.test(url)) return {};
     if (/\/codes$/.test(url))
         return {
             codes: [
@@ -306,31 +346,65 @@ const answer = (url, init) => {
             common: [{ code: "XRF", family: "xrf" }],
         };
     if (/\/runs\/r1$/.test(url))
-        return {
-            state: "review",
-            counts: { total: 4, prepared: 4 },
-            summary: {
-                review: { ready: 1, to_decide: 2, no_analysis: 1, aside: 0 },
-            },
-            ready_to_write: false,
-            recent: [],
-        };
+        return (
+            runAnswer || {
+                state: "review",
+                counts: { total: 4, prepared: 4 },
+                summary: {
+                    review: {
+                        ready: 1,
+                        to_decide: 2,
+                        no_analysis: 1,
+                        aside: 0,
+                    },
+                },
+                ready_to_write: false,
+                recent: [],
+            }
+        );
     throw new Error("unexpected " + url);
 };
 
-const tick = () => new Promise((r) => setTimeout(r, 0));
+// jsdom has the element without `showModal` and `close`.
+beforeAll(() => {
+    const proto = window.HTMLDialogElement.prototype;
+    proto.showModal = vi.fn(function () {
+        this.open = true;
+    });
+    proto.close = vi.fn(function () {
+        this.open = false;
+    });
+});
+
+class FakeAlert {
+    constructor(type, title, text, cancel, ok) {
+        Object.assign(this, { type, title, text, cancel, ok });
+        this.active = true;
+        this.close = vi.fn();
+    }
+}
+
+const tick = () =>
+    vi.isFakeTimers()
+        ? vi.advanceTimersByTimeAsync(0)
+        : new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
     for (let i = 0; i < 40; i += 1) await tick();
 };
 
-const mount = async ({ rebuildable = false } = {}) => {
+const mount = async ({
+    rebuildable = false,
+    runStore = null,
+    lastAction = null,
+    saved = null,
+} = {}) => {
     journal = 0;
     calls = [];
     bodies = [];
     hooked.plots.length = 0;
     hooked.invalidated.length = 0;
     hooked.importer = null;
-    last = null;
+    last = lastAction;
     window.fetch = vi.fn(async (url, init) => ({
         ok: true,
         status: 200,
@@ -340,11 +414,13 @@ const mount = async ({ rebuildable = false } = {}) => {
         workflowId: "r1",
         complete: ko.observable(true),
         value: ko.observable(null),
-        savedData: ko.observable(null),
+        savedData: ko.observable(saved),
         error: ko.observable(null),
         dirty: ko.observable(false),
         setToWorkflowHistory: vi.fn(),
+        AlertViewModel: FakeAlert,
     };
+    const pageVm = { alert: vi.fn() };
     // The abstract posts the history from this subscription: once per saved value.
     form.savedData.subscribe((value) =>
         form.setToWorkflowHistory("value", value),
@@ -353,17 +429,17 @@ const mount = async ({ rebuildable = false } = {}) => {
     const show = ko.observable(true);
     // Arches' `workflow-step.htm` removes the component while the step saves.
     el.innerHTML = rebuildable
-        ? '<!-- ko if: show --><mf-review-step params="form: form"></mf-review-step><!-- /ko -->'
-        : '<mf-review-step params="form: form"></mf-review-step>';
+        ? '<!-- ko if: show --><mf-review-step params="form: form, pageVm: pageVm, runStore: runStore"></mf-review-step><!-- /ko -->'
+        : '<mf-review-step params="form: form, pageVm: pageVm, runStore: runStore"></mf-review-step>';
     document.body.appendChild(el);
-    ko.applyBindings({ form, show }, el);
+    ko.applyBindings({ form, show, runStore, pageVm }, el);
     await settle();
-    return { el, form, show };
+    return { el, form, show, pageVm };
 };
 
 describe("review step across the rebuild Arches does on save", () => {
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
     });
 
     const live = (el) => ko.dataFor(el.querySelector(".mf-review"));
@@ -375,17 +451,22 @@ describe("review step across the rebuild Arches does on save", () => {
         await settle();
     };
 
-    it("shows the save notice in the instance that is live when the save ends", async () => {
+    it("shows the save notice as a blue page alert that outlives the rebuild", async () => {
         const mounted = await mount({ rebuildable: true });
         const first = live(mounted.el);
         await saveWithRebuild(mounted);
         expect(live(mounted.el)).not.toBe(first);
-        expect(mounted.el.textContent).toContain(
+        expect(mounted.pageVm.alert).toHaveBeenCalledOnce();
+        const alert = mounted.pageVm.alert.mock.calls[0][0];
+        expect(alert.type).toBe("ep-alert-blue");
+        expect(alert.title).toBe("Step saved");
+        expect(alert.text).toBe(
             "Saved. 3 files left to decide before the next step.",
         );
+        expect(mounted.el.textContent).not.toContain("Saved. 3 files left");
     });
 
-    it("shows the refusal of a save in the live instance", async () => {
+    it("a failed save shows the page alert and sets form.error", async () => {
         const mounted = await mount({ rebuildable: true });
         const working = window.fetch;
         let refused = false;
@@ -401,21 +482,23 @@ describe("review step across the rebuild Arches does on save", () => {
             return working(url, init);
         });
         await saveWithRebuild(mounted);
-        expect(
-            mounted.el.querySelector(".mf-alert").textContent.trim(),
-        ).not.toBe("");
+        const alert = mounted.pageVm.alert.mock.calls[0][0];
+        expect(alert.type).toBe("ep-alert-red");
+        expect(alert.title).toBe("The step was not saved");
+        expect(alert.text).not.toBe("");
+        expect(mounted.form.error()).toBeTruthy();
         expect(mounted.form.complete()).toBe(false);
+        expect(mounted.el.querySelector(".mf-alert").textContent.trim()).toBe(
+            "",
+        );
     });
 
-    it("starts a later visit clean: the notice belongs to the save that made it", async () => {
+    it("does not touch Arches' form object with save flags", async () => {
         const mounted = await mount({ rebuildable: true });
         await saveWithRebuild(mounted);
-        expect(mounted.el.textContent).toContain("Saved. 3 files left");
-        mounted.show(false);
-        await settle();
-        mounted.show(true);
-        await settle();
-        expect(mounted.el.textContent).not.toContain("Saved. 3 files left");
+        expect(
+            Object.keys(mounted.form).filter((key) => key.startsWith("ms")),
+        ).toEqual([]);
     });
 
     it("runs a decision asked during « Cancel » after it, never beside it", async () => {
@@ -461,9 +544,46 @@ describe("review step across the rebuild Arches does on save", () => {
     });
 });
 
+describe("review step: per-row work", () => {
+    beforeEach(() => {
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+        rowViews.mockClear();
+    });
+
+    it("a row's view is computed once per load", async () => {
+        const { el } = await mount();
+        expect(el.querySelectorAll("tr.mf-row").length).toBe(4);
+        expect(rowViews.mock.calls.length).toBe(4);
+    });
+
+    it("the search is debounced and cancelled on dispose", async () => {
+        const { el } = await mount();
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const search = el.querySelector(".mf-searchbox input");
+        const type = (value) => {
+            search.value = value;
+            search.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        const asked = (q) => calls.filter((c) => c.includes(`q=${q}`)).length;
+        type("a");
+        type("ab");
+        await wait(100);
+        expect(asked("ab")).toBe(0);
+        await wait(300);
+        await settle();
+        expect(asked("a")).toBe(asked("ab"));
+        expect(asked("ab")).toBe(1);
+        type("abc");
+        ko.cleanNode(el);
+        el.remove();
+        await wait(400);
+        expect(asked("abc")).toBe(0);
+    });
+});
+
 describe("review step smoke", () => {
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
     });
 
     it("renders the status, causes and table", async () => {
@@ -488,6 +608,61 @@ describe("review step smoke", () => {
         });
     });
 
+    it("the state cell carries its reason as a title and as screen-reader text", async () => {
+        const { el } = await mount();
+        const st = el.querySelectorAll("tr.mf-row")[1].querySelector(".mf-st");
+        expect(st.getAttribute("title")).toBe("Near name");
+        expect(st.querySelector(".mf-badge")).not.toBeNull();
+        expect(st.querySelector(".sr-only").textContent).toBe("Near name");
+        expect(st.querySelector(".mf-why")).toBeNull();
+    });
+
+    it("the hideable columns carry their classes on col, th and td", async () => {
+        const { el } = await mount();
+        for (const [name, head] of [
+            ["tech", "Technique"],
+            ["how", "Name read as"],
+        ]) {
+            const cls = `mf-hide-${name}`;
+            expect(cls).not.toContain("col-");
+            expect(el.querySelector(`col.c-${name}.${cls}`)).not.toBeNull();
+            const th = el.querySelector(`th.${cls}`);
+            expect(th.textContent).toBe(head);
+            const rows = el.querySelectorAll("tr.mf-row");
+            expect(el.querySelectorAll(`tr.mf-row td.${cls}`).length).toBe(
+                rows.length,
+            );
+        }
+    });
+
+    it("the technique cell carries its label as a title", async () => {
+        const { el } = await mount();
+        const cells = [...el.querySelectorAll("tr.mf-row td.mf-hide-tech")];
+        expect(cells.length).toBeGreaterThan(0);
+        for (const td of cells) {
+            expect(td.getAttribute("title")).toBe(td.textContent || null);
+        }
+        expect(cells.some((td) => td.textContent)).toBe(true);
+    });
+
+    it("the causes toggle flips aria-expanded and is-open", async () => {
+        const { el } = await mount();
+        const causes = el.querySelector(".mf-causes");
+        const toggle = causes.querySelector(".mf-causes-toggle");
+        expect(causes.classList.contains("is-open")).toBe(false);
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(toggle.getAttribute("aria-controls")).toBe(
+            causes.querySelector(".mf-causes-list").id,
+        );
+        toggle.click();
+        expect(causes.classList.contains("is-open")).toBe(true);
+        expect(toggle.getAttribute("aria-expanded")).toBe("true");
+        expect(toggle.textContent).toContain("Hide");
+        toggle.click();
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(toggle.textContent).toContain("Show");
+    });
+
     it("decides a cause, shows the toast and the history value", async () => {
         const { el, form } = await mount();
         const btn = [...el.querySelectorAll(".mf-crow-acts button")].find(
@@ -508,23 +683,153 @@ describe("review step smoke", () => {
         expect(el.textContent).toContain("Last action: Set aside · 1 file");
     });
 
-    it("opens the picker from a row, closes it on Escape and returns focus", async () => {
+    const causeButton = (el, label) =>
+        [...el.querySelectorAll(".mf-crow-acts button")].find((b) =>
+            b.textContent.includes(label),
+        );
+
+    const closeOpenCauses = async (el) => {
+        for (const toggle of el.querySelectorAll(
+            '.mf-crow-toggle[aria-expanded="true"]',
+        )) {
+            toggle.click();
+        }
+        await settle();
+    };
+
+    it("a decision applies its answer and reloads only the table", async () => {
+        const { el } = await mount();
+        await closeOpenCauses(el);
+        const boxes = el.querySelectorAll("tr.mf-row input[type=checkbox]");
+        boxes[1].checked = true;
+        boxes[1].dispatchEvent(new Event("change", { bubbles: true }));
+        await settle();
+        calls.length = 0;
+        [...el.querySelectorAll(".mf-bulk button")]
+            .find((b) => b.textContent.trim() === "Validate")
+            .click();
+        await settle();
+        expect(calls.length).toBe(2);
+        expect(calls[0]).toMatch(/^POST .*\/decisions$/);
+        expect(calls[1]).toMatch(/^GET .*\/items\?/);
+        expect(el.textContent).toContain(
+            "3 files left to decide before continuing, of which 1 without an analysis",
+        );
+    });
+
+    it("« Ne pas les ajouter » sends the cause without reading the pending items", async () => {
+        const { el } = await mount();
+        await closeOpenCauses(el);
+        calls.length = 0;
+        bodies.length = 0;
+        causeButton(el, "Set these files aside").click();
+        await settle();
+        expect(calls.some((c) => /decision=pending/.test(c))).toBe(false);
+        expect(bodies).toEqual([
+            { action: "set_aside", cause: "unknown_codes", params: {} },
+        ]);
+    });
+
+    it("« Tout mettre de côté » sends all_pending", async () => {
+        const { el } = await mount();
+        await closeOpenCauses(el);
+        calls.length = 0;
+        bodies.length = 0;
+        [...el.querySelectorAll(".mf-linkbtn")]
+            .find((b) => b.textContent.includes("Set everything aside"))
+            .click();
+        await settle();
+        expect(calls.some((c) => /decision=pending/.test(c))).toBe(false);
+        expect(bodies).toEqual([{ action: "set_aside", all_pending: true }]);
+    });
+
+    it("an empty selection by cause shows the refusal and reloads the table", async () => {
+        const { el } = await mount();
+        const working = window.fetch;
+        window.fetch = vi.fn(async (url, init) => {
+            if (init && init.method === "POST" && /\/decisions$/.test(url)) {
+                return {
+                    ok: false,
+                    status: 422,
+                    text: async () =>
+                        JSON.stringify({
+                            error: "nothing_changed",
+                            message: "Nothing changed.",
+                        }),
+                };
+            }
+            return working(url, init);
+        });
+        calls.length = 0;
+        causeButton(el, "Set these files aside").click();
+        await settle();
+        expect(el.textContent).toContain("Nothing changed.");
+        expect(calls.some((c) => /\/items\?/.test(c))).toBe(true);
+    });
+
+    it("opens the picker from a row as a modal dialog, closes it on Escape and returns focus", async () => {
         const { el } = await mount();
         const trigger = el.querySelector(".mf-ana-btn");
         trigger.focus();
         trigger.click();
         await settle();
-        const dialog = el.querySelector(".mf-modal");
+        const dialog = el.querySelector("dialog.mf-modal");
         expect(dialog).not.toBeNull();
+        expect(dialog.open).toBe(true);
         expect(dialog.textContent).toContain("proposed");
         expect(dialog.textContent).toContain("2 others outside the filters");
-        expect(document.activeElement).toBe(dialog);
-        el.querySelector(".mf-modal-back").dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-        );
+        trigger.blur();
+        dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
         await settle();
         expect(el.querySelector(".mf-modal")).toBeNull();
         expect(document.activeElement).toBe(trigger);
+    });
+
+    it("the picker of a cause gives the focus back to the button that opened it", async () => {
+        const { el } = await mount();
+        const button = causeButton(el, "Choose an analysis");
+        button.focus();
+        const elsewhere = document.createElement("input");
+        document.body.appendChild(elsewhere);
+        button.click();
+        elsewhere.focus();
+        await settle();
+        const dialog = el.querySelector("dialog.mf-modal");
+        expect(dialog).not.toBeNull();
+        dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+        await settle();
+        expect(document.activeElement).toBe(button);
+    });
+
+    it("the picker and the dictionary open as modal dialogs named by their title", async () => {
+        const { el } = await mount();
+        const showModal = window.HTMLDialogElement.prototype.showModal;
+        showModal.mockClear();
+        el.querySelector(".mf-ana-btn").click();
+        await settle();
+        const picker = el.querySelector("dialog.mf-modal");
+        expect(showModal).toHaveBeenCalledOnce();
+        expect(
+            document.getElementById(picker.getAttribute("aria-labelledby"))
+                .textContent,
+        ).toContain("Choose an analysis");
+        expect(picker.querySelector("[autofocus]")).not.toBeNull();
+        picker.click();
+        await settle();
+        expect(el.querySelector(".mf-modal")).toBeNull();
+
+        el.querySelector(".mf-dict-link").click();
+        await settle();
+        const dictionary = el.querySelector("dialog.mf-modal");
+        expect(showModal).toHaveBeenCalledTimes(2);
+        expect(dictionary.open).toBe(true);
+        expect(
+            document.getElementById(dictionary.getAttribute("aria-labelledby"))
+                .textContent,
+        ).toBe("Your dictionary");
+        dictionary.querySelector(".modal-footer button").click();
+        await settle();
+        expect(el.querySelector(".mf-modal")).toBeNull();
     });
 
     it("opens the dictionary with the one-letter rule", async () => {
@@ -611,7 +916,7 @@ describe("review step smoke", () => {
 describe("review step: displays, preview and the per-analysis view", () => {
     let saved;
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         saved = structuredClone(ROWS);
     });
     afterEach(() => {
@@ -737,7 +1042,7 @@ describe("review step: displays, preview and the per-analysis view", () => {
         press(input, "Enter");
         await settle();
         expect(el.querySelector(".mf-dmenu")).toBeNull();
-        expect(el.querySelector(".mf-side-panel")).not.toBeNull();
+        expect(el.querySelector(".mf-modal-side")).not.toBeNull();
         expect(hooked.importer.startNew).toBe(true);
         expect(hooked.importer.initialName).toBe("zzz");
         hooked.importer.showingList(false);
@@ -751,7 +1056,7 @@ describe("review step: displays, preview and the per-analysis view", () => {
         });
         hooked.importer.showingList(true);
         await settle();
-        expect(el.querySelector(".mf-side-panel")).toBeNull();
+        expect(el.querySelector(".mf-modal-side")).toBeNull();
     });
 
     it("applies nothing when the importer reports a delete, and closes the panel on cancel", async () => {
@@ -759,16 +1064,46 @@ describe("review step: displays, preview and the per-analysis view", () => {
         await openMenu(el, 0);
         el.querySelectorAll(".mf-dm-foot button")[1].click();
         await settle();
-        expect(el.querySelector(".mf-side-panel")).not.toBeNull();
+        expect(el.querySelector(".mf-modal-side")).not.toBeNull();
         hooked.importer.showingList(false);
         const before = decisions().length;
         hooked.importer.onConfigSaved();
         await settle();
         expect(decisions().length).toBe(before);
-        expect(el.querySelector(".mf-side-panel")).not.toBeNull();
+        expect(el.querySelector(".mf-modal-side")).not.toBeNull();
         hooked.importer.showingList(true);
         await settle();
-        expect(el.querySelector(".mf-side-panel")).toBeNull();
+        expect(el.querySelector(".mf-modal-side")).toBeNull();
+    });
+
+    it("hosts the importer's alerts inside the panel, since a modal makes the page's inert", async () => {
+        const { el, pageVm } = await mount();
+        await openMenu(el, 0);
+        el.querySelectorAll(".mf-dm-foot button")[1].click();
+        await settle();
+        const dialog = el.querySelector("dialog.mf-modal-side");
+        expect(dialog.open).toBe(true);
+        expect(dialog.querySelector(".mf-dialog-alert")).toBeNull();
+        const confirmed = vi.fn();
+        hooked.importer.alert(
+            new FakeAlert(
+                "ep-alert-red",
+                "Delete?",
+                "<b>x</b>",
+                vi.fn(),
+                confirmed,
+            ),
+        );
+        await settle();
+        const alert = dialog.querySelector(".mf-dialog-alert");
+        expect(alert.className).toContain("ep-alert-red");
+        expect(alert.textContent).toContain("Delete?");
+        expect(alert.querySelector("b")).not.toBeNull();
+        [...alert.querySelectorAll("button")]
+            .find((b) => b.textContent.trim() === "Confirm")
+            .click();
+        expect(confirmed).toHaveBeenCalledOnce();
+        expect(pageVm.alert).not.toHaveBeenCalled();
     });
 
     it("opens the menu from the bulk bar for the selected rows", async () => {
@@ -899,5 +1234,273 @@ describe("review step: displays, preview and the per-analysis view", () => {
         el.querySelector("button.mf-fchip").click();
         await settle();
         expect(el.querySelector(".mf-modal")).not.toBeNull();
+    });
+    it("the picker of an incoming file gives the focus back to the chip that opened it", async () => {
+        const { el } = await mount();
+        [...el.querySelectorAll(".mf-segctl button")]
+            .find((b) => b.textContent.includes("By analysis"))
+            .click();
+        await settle();
+        const chip = el.querySelector("button.mf-fchip");
+        chip.focus();
+        const elsewhere = document.createElement("input");
+        document.body.appendChild(elsewhere);
+        chip.click();
+        elsewhere.focus();
+        await settle();
+        const dialog = el.querySelector("dialog.mf-modal");
+        expect(dialog).not.toBeNull();
+        dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+        await settle();
+        expect(document.activeElement).toBe(chip);
+    });
+});
+
+describe("review step shares the run store", () => {
+    beforeEach(() => {
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+    });
+
+    const sharedStore = () =>
+        runStores(createApi({ transactionReverseUrl: (id) => "/tx/" + id }));
+
+    it("entering the step reads the run, the codes, the causes, the analyses, the table and the pending items once each", async () => {
+        await mount();
+        const base = "/api/measurement-files";
+        expect([...calls].sort()).toEqual(
+            [
+                `GET ${base}/runs/r1`,
+                `GET ${base}/codes`,
+                `GET ${base}/runs/r1/causes`,
+                `GET ${base}/runs/r1/analyses`,
+                `GET ${base}/runs/r1/items?page=1`,
+                `GET ${base}/runs/r1/items?decision=pending&page=1`,
+            ].sort(),
+        );
+    });
+
+    it("save reads no items page", async () => {
+        const { form } = await mount();
+        calls.length = 0;
+        await form.save();
+        expect(calls.filter((c) => /\/items\?/.test(c))).toEqual([]);
+        expect(calls).toEqual(["GET /api/measurement-files/runs/r1"]);
+        expect(form.savedData()).toMatchObject({ last_id: null });
+    });
+
+    it("save after a decision keeps the last action the decision answered", async () => {
+        const { el, form } = await mount();
+        await ko.dataFor(el.querySelector(".mf-review")).setAsideAll();
+        await settle();
+        calls.length = 0;
+        await form.save();
+        expect(calls.filter((c) => /\/items\?/.test(c))).toEqual([]);
+        expect(form.savedData()).toMatchObject({ journal: 1 });
+    });
+
+    it("a remount after a save asks nothing the store holds", async () => {
+        const runStore = sharedStore();
+        const mounted = await mount({ rebuildable: true, runStore });
+        calls.length = 0;
+        mounted.show(false);
+        const saving = mounted.form.save();
+        mounted.show(true);
+        await saving;
+        await settle();
+        expect(calls).toEqual(["GET /api/measurement-files/runs/r1"]);
+    });
+
+    it("a second visit to the step asks nothing the store holds", async () => {
+        const runStore = sharedStore();
+        const first = await mount({ runStore });
+        ko.removeNode(first.el);
+        const seen = window.fetch;
+        calls.length = 0;
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+        const el = document.createElement("div");
+        el.innerHTML =
+            '<mf-review-step params="form: form, runStore: runStore"></mf-review-step>';
+        document.body.appendChild(el);
+        ko.applyBindings({ form: first.form, runStore }, el);
+        await settle();
+        expect(window.fetch).toBe(seen);
+        expect(calls).toEqual([]);
+    });
+
+    it("codes are asked once per run and again after a dictionary change", async () => {
+        const runStore = sharedStore();
+        const first = await mount({ runStore });
+        const codeCalls = () => calls.filter((c) => /\/codes$/.test(c));
+        expect(codeCalls()).toHaveLength(1);
+        ko.removeNode(first.el);
+        const el = document.createElement("div");
+        el.innerHTML =
+            '<mf-review-step params="form: form, runStore: runStore"></mf-review-step>';
+        document.body.appendChild(el);
+        ko.applyBindings({ form: first.form, runStore }, el);
+        await settle();
+        expect(codeCalls()).toHaveLength(1);
+        el.querySelector(".mf-dict-link").click();
+        await settle();
+        expect(codeCalls()).toHaveLength(1);
+        [...el.querySelectorAll(".mf-modal .mf-linkbtn")]
+            .find((b) => b.textContent.trim() === "Delete")
+            .click();
+        await settle();
+        expect(calls.some((c) => c.startsWith("DELETE "))).toBe(true);
+        expect(codeCalls()).toHaveLength(2);
+    });
+});
+
+describe("review step shows the read and what was recognised", () => {
+    beforeEach(() => {
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+        runAnswer = null;
+    });
+    afterEach(() => {
+        runAnswer = null;
+    });
+
+    const toggle = (el) => el.querySelector(".mf-recognised .mf-fold");
+    const itemCalls = () => calls.filter((c) => /\/items\?page=1$/.test(c));
+
+    it("while the run is read the step shows the progress and the last file read", async () => {
+        runAnswer = {
+            state: "preparing",
+            counts: { total: 10, prepared: 3, failed: 1 },
+            recent: [{ name: "x.asd" }],
+            summary: {},
+            ready_to_write: false,
+        };
+        const { el } = await mount();
+        expect(el.querySelector(".mf-reading strong").textContent).toBe(
+            "Reading: 4 / 10 files",
+        );
+        const bar = el.querySelector('.mf-reading [role="progressbar"]');
+        expect(bar.getAttribute("aria-valuenow")).toBe("40");
+        expect(bar.style.width).toBe("40%");
+        expect(el.querySelector(".mf-last-read").textContent).toBe(
+            "Last read: x.asd",
+        );
+        expect(el.querySelector(".mf-reading").textContent).toContain(
+            "Reading goes on on the server if you leave the page.",
+        );
+        expect(el.textContent).not.toContain("is not ready");
+        expect(el.querySelector(".mf-recognised")).toBeNull();
+    });
+
+    it("a run still collecting right after the footer save is polled until it is read", async () => {
+        vi.useFakeTimers();
+        try {
+            runAnswer = { state: "collecting", counts: {}, summary: {} };
+            const { el } = await mount();
+            const note = () => el.querySelectorAll(".mf-note")[2];
+            expect(note().style.display).not.toBe("none");
+            expect(note().textContent.trim()).not.toBe("");
+            expect(el.querySelector(".mf-recognised")).toBeNull();
+            runAnswer = null;
+            await vi.advanceTimersByTimeAsync(2200);
+            await settle();
+            expect(note().style.display).toBe("none");
+            expect(el.querySelector(".mf-recognised")).not.toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("the recognised section opens on a first visit and is folded once a decision exists", async () => {
+        const first = await mount();
+        expect(toggle(first.el).getAttribute("aria-expanded")).toBe("true");
+        expect(
+            first.el.querySelector(
+                `#${toggle(first.el).getAttribute("aria-controls")}`,
+            ),
+        ).not.toBeNull();
+        expect(
+            first.el.querySelectorAll(".mf-recognised .mf-tech-table"),
+        ).toHaveLength(1);
+        expect(first.el.querySelector(".mf-recognised").textContent).toContain(
+            "ASD (FieldSpec)",
+        );
+        ko.removeNode(first.el);
+        const decided = await mount({
+            lastAction: {
+                id: 3,
+                action: "set_aside",
+                items: 1,
+                codes: 0,
+                journal: 1,
+                created_at: "",
+            },
+        });
+        expect(toggle(decided.el).getAttribute("aria-expanded")).toBe("false");
+        expect(
+            decided.el.querySelector(".mf-recognised .mf-tech-table"),
+        ).toBeNull();
+        expect(itemCalls()).toHaveLength(1);
+        toggle(decided.el).click();
+        await settle();
+        expect(itemCalls()).toHaveLength(1);
+        expect(toggle(decided.el).getAttribute("aria-expanded")).toBe("true");
+        expect(
+            decided.el.querySelector(".mf-recognised .mf-tech-table"),
+        ).not.toBeNull();
+        ko.removeNode(decided.el);
+        const savedOne = await mount({ saved: { run_id: "r1", journal: 0 } });
+        expect(toggle(savedOne.el).getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("the recognised section starts folded in the single-scroll layout on a first visit", async () => {
+        const size = (width, height) => {
+            const frame = (self) => self.classList.contains("mf-review-frame");
+            Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+                configurable: true,
+                get() {
+                    return frame(this) ? width : 0;
+                },
+            });
+            Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+                configurable: true,
+                get() {
+                    return frame(this) ? height : 0;
+                },
+            });
+        };
+        try {
+            size(609, 560);
+            const narrow = await mount();
+            expect(toggle(narrow.el).getAttribute("aria-expanded")).toBe(
+                "false",
+            );
+            expect(
+                narrow.el.querySelector(".mf-recognised .mf-tech-table"),
+            ).toBeNull();
+            ko.removeNode(narrow.el);
+            size(1230, 700);
+            const wide = await mount();
+            expect(toggle(wide.el).getAttribute("aria-expanded")).toBe("true");
+        } finally {
+            delete HTMLElement.prototype.clientWidth;
+            delete HTMLElement.prototype.clientHeight;
+        }
+    });
+
+    it("the recognised table is built once per run", async () => {
+        const runStore = runStores(
+            createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
+        );
+        const first = await mount({ runStore });
+        expect(itemCalls()).toHaveLength(1);
+        ko.removeNode(first.el);
+        const el = document.createElement("div");
+        el.innerHTML =
+            '<mf-review-step params="form: form, runStore: runStore"></mf-review-step>';
+        document.body.appendChild(el);
+        ko.applyBindings({ form: first.form, runStore }, el);
+        await settle();
+        expect(itemCalls()).toHaveLength(1);
+        expect(
+            el.querySelector(".mf-recognised .mf-tech-table"),
+        ).not.toBeNull();
     });
 });

@@ -9,6 +9,7 @@
  * per-analysis view are bound here.
  */
 import ko from "knockout";
+import _ from "underscore";
 import arches from "arches";
 import { t, tv } from "utils/i18n";
 import {
@@ -35,13 +36,13 @@ import {
     savedConfigId,
 } from "utils/measurement-files/display-step";
 import { createLatest } from "utils/measurement-files/document-step";
-import { prepareProgress } from "utils/measurement-files/files-step";
 import {
     actionToast,
     errorText,
+    notInReviewText,
     plural,
 } from "utils/measurement-files/messages";
-import { createPoller } from "utils/measurement-files/poll";
+import { createRunPoller } from "utils/measurement-files/poll";
 import {
     CHIPS,
     bulkState,
@@ -60,7 +61,6 @@ import {
     codeChoices,
     codesView,
     conflictHint,
-    createDebounce,
     foldAll,
     groupCounts,
     groupSelection,
@@ -68,7 +68,6 @@ import {
     hintText,
     itemsQuery,
     lastActionText,
-    pendingIds,
     phaseNote,
     pruneSelection,
     readyText,
@@ -87,18 +86,27 @@ import {
     visibleGroups,
 } from "utils/measurement-files/review-step";
 import {
+    labRows,
+    labView,
+    recognisedTable,
+} from "utils/measurement-files/recognised";
+import {
     nextHint,
     phase as phaseOf,
+    prepareProgress,
     reviewBar,
     reviewDirty,
     stepComplete,
 } from "utils/measurement-files/run-state";
 import { pathOf } from "utils/measurement-files/paths";
+import { frameIsSingleScroll } from "utils/measurement-files/review-layout";
 import {
     createSerial,
-    heldOn,
     persistValue,
+    whileSaving,
 } from "utils/measurement-files/step-state";
+import { savedAlert, saveFailedAlert } from "utils/measurement-files/alerts";
+import { KEYS, storeFor } from "utils/measurement-files/run-store";
 import { getRendererConfig, invalidate } from "utils/renderer-cache";
 import { XY_RENDERER_ID } from "views/components/plugins/importer-configuration";
 import "views/components/workflows/measurement-files-workflow/mf-analysis-picker";
@@ -106,50 +114,42 @@ import "views/components/workflows/measurement-files-workflow/mf-codes-dialog";
 import "views/components/workflows/measurement-files-workflow/mf-display-create";
 import "views/components/workflows/measurement-files-workflow/mf-display-menu";
 import "views/components/workflows/measurement-files-workflow/mf-file-preview";
+import "views/components/workflows/measurement-files-workflow/mf-state-binding";
+import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm";
 
 const SEARCH_DELAY = 300;
 const TOAST_MS = 7000;
 const CAUSE_LIMIT = 5;
+const WAITING_PHASES = ["collecting", "preparing"];
 const TABLE_PHASES = ["review", "writing", "written", "undoing", "undone"];
-
-ko.bindingHandlers.mfState = {
-    update: (element, valueAccessor) => {
-        const state = ko.unwrap(valueAccessor());
-        element.checked = state === "all";
-        element.indeterminate = state === "some";
-    },
-};
+let causesSeq = 0;
 
 const viewModel = function (params) {
     const self = this;
     const form = params.form;
     const runId = ko.unwrap(form?.workflowId);
-    const api = createApi({
-        transactionReverseUrl: arches.urls.transaction_reverse,
-    });
+    const store = storeFor(params, runId, () =>
+        createApi({ transactionReverseUrl: arches.urls.transaction_reverse }),
+    );
+    const api = store.api;
     const nextAll = createLatest();
     const nextTable = createLatest();
     let disposed = false;
-    let pendingCache = null;
+    let analysesStale = false;
     const previewCache = new Map();
     let toastTimer = null;
     let autoOpened = false;
+    let recognisedDecided = false;
 
     this.complete = form?.complete || ko.observable(false);
     this.ready = ko.observable(false);
-    // Kept on the form: Arches rebuilds this component while `form.save` runs.
-    const actionError = heldOn(form, "msError", () => ko.observable(null));
-    const pollError = ko.observable(null);
-    // A failed poll shows until the next one succeeds; an action's error until the next action.
-    this.error = ko.pureComputed(() => actionError() || pollError());
-    this.notice = heldOn(form, "msNotice", () => ko.observable(null));
+    const errors = createStepErrors();
+    const actionError = errors.action;
+    const pollError = errors.poll;
+    this.error = errors.error;
+    this.notice = ko.observable(null);
     this.backStep = ko.observable(null);
-    // What a save left is shown by the instance live when it ends; a later visit starts clean.
-    if (form && !form.msSaving) {
-        actionError(null);
-        self.notice(null);
-    }
     this.busy = ko.observable(false);
     this.phase = ko.observable("review");
     this.review = ko.observable({});
@@ -174,6 +174,9 @@ const viewModel = function (params) {
     this.showAllCauses = ko.observable(false);
     this.showSettled = ko.observable(false);
     this.openCauses = ko.observable(new Set());
+    this.causesOpen = ko.observable(false);
+    this.causesId = `mf-causes-list-${(causesSeq += 1)}`;
+    this.toggleCauses = () => self.causesOpen(!self.causesOpen());
     this.detailRows = ko.observable({});
     this.choices = ko.observable({});
     this.picker = ko.observable(null);
@@ -193,7 +196,13 @@ const viewModel = function (params) {
     this.closedNote = ko.pureComputed(() => phaseNote(self.phase()));
     this.notReadyNote = ko.pureComputed(() =>
         self.phase() === "collecting"
-            ? conflictHint("run_not_in_review", "collecting").text
+            ? conflictHint(
+                  {
+                      reason: "run_not_in_review",
+                      message: notInReviewText(),
+                  },
+                  "collecting",
+              ).text
             : "",
     );
     this.dirty = ko.pureComputed(() => reviewDirty(self.saved(), self.last()));
@@ -257,23 +266,34 @@ const viewModel = function (params) {
         setAsideAllLabel(self.review()),
     );
     this.lastText = ko.pureComputed(() => lastActionText(self.last()));
-    this.preparedText = ko.pureComputed(() => {
+    this.readLine = ko.pureComputed(() => {
         const p = self.prepared();
         return p
             ? plural(
                   p.total,
-                  "mfPrepared",
-                  "{done} / {n} file read",
-                  "{done} / {n} files read",
-                  {
-                      done: p.done,
-                  },
+                  "mfReadProgress",
+                  "Reading: {done} / {n} file",
+                  "Reading: {done} / {n} files",
+                  { done: p.done },
               )
             : "";
     });
-    this.preparedPercent = ko.pureComputed(
-        () => `${self.prepared() ? self.prepared().percent : 0}%`,
+    this.readPercent = ko.pureComputed(() =>
+        self.prepared() ? self.prepared().percent : 0,
     );
+    this.readWidth = ko.pureComputed(() => `${self.readPercent()}%`);
+    this.lastReadText = ko.pureComputed(() => {
+        const p = self.prepared();
+        return p && p.lastRead
+            ? tv("mfLastRead", "Last read: {name}", { name: p.lastRead })
+            : "";
+    });
+    this.fromAnalysis = t("mfFromAnalysis", "From the analysis");
+    this.recognised = ko.observable(null);
+    this.lab = ko.observableArray([]);
+    this.recognisedOpen = ko.observable(false);
+    this.recognisedId = `mf-recognised-${runId}`;
+    this.frameId = `mf-review-frame-${runId}`;
 
     this.groups = ko.pureComputed(() =>
         groupRows(self.tableRows(), self.group()),
@@ -332,7 +352,16 @@ const viewModel = function (params) {
         () => self.ready() && !self.analysisRows().length,
     );
 
-    this.view = (row) => rowView(row, self.phase());
+    // One view per table row per load or phase change, not one per binding.
+    const tableViews = ko.pureComputed(
+        () =>
+            new Map(
+                self
+                    .tableRows()
+                    .map((row) => [row, rowView(row, self.phase())]),
+            ),
+    );
+    this.view = (row) => tableViews().get(row) || rowView(row, self.phase());
     this.cell = (row) => displayCell(row);
     this.canChoose = (row) =>
         self.displayAvailable() &&
@@ -410,27 +439,28 @@ const viewModel = function (params) {
     };
 
     const fail = (error) => {
-        if (error && error.reason === "gone") {
-            if (form) self.complete(false);
-            self.phase("gone");
-            setError(errorText("gone"));
-        } else {
-            setError(errorText(error));
-        }
+        self.backStep(null);
+        errors.fail(error, {
+            onGone: () => {
+                if (form) self.complete(false);
+                self.phase("gone");
+            },
+        });
     };
 
     const loadTable = async () => {
         const mine = nextTable();
-        const answer = await api.reviewItems(
-            runId,
-            itemsQuery({
-                chip: self.chip(),
-                cause: self.cause(),
-                q: self.query(),
-                group: self.group(),
-            }),
+        const query = itemsQuery({
+            chip: self.chip(),
+            cause: self.cause(),
+            q: self.query(),
+            group: self.group(),
+        });
+        const answer = await store.memo(KEYS.table(JSON.stringify(query)), () =>
+            api.reviewItems(runId, query),
         );
         if (!mine() || disposed) return;
+        store.put(KEYS.last, answer.last_action ?? null);
         const rows = answer.items.filter(chipKeep(self.chip()));
         self.tableRows(rows);
         self.last(answer.last_action);
@@ -446,36 +476,18 @@ const viewModel = function (params) {
         });
     };
 
-    const pendingRows = () => {
-        if (!pendingCache) {
-            pendingCache = api
-                .allItems(runId, { decision: "pending" })
-                .catch((error) => {
-                    pendingCache = null;
-                    throw error;
-                });
-        }
-        return pendingCache;
+    const pendingRows = () =>
+        store.memo(KEYS.pending, () =>
+            api.allItems(runId, { decision: "pending" }),
+        );
+
+    const loadCodes = async ({ refresh = false } = {}) => {
+        if (refresh) store.drop(KEYS.codes);
+        self.codes(codesView(await store.memo(KEYS.codes, () => api.codes())));
     };
 
-    const loadCodes = async () => {
-        self.codes(codesView(await api.codes()));
-    };
-
-    const loadAll = async () => {
-        const mine = nextAll();
-        pendingCache = null;
-        previewCache.clear();
-        const [run, causes, analyses] = await Promise.all([
-            api.run(runId),
-            api.causes(runId),
-            api.analyses(runId),
-            loadTable(),
-        ]);
-        if (!mine() || disposed) return;
-        applyRun(run);
+    const showCauses = (causes) => {
         self.causes(causes);
-        self.analyses(analyses);
         if (
             !autoOpened &&
             causes.some((c) => c.cause === "unknown_codes" && c.pending > 0)
@@ -483,7 +495,91 @@ const viewModel = function (params) {
             autoOpened = true;
             self.openCauses(toggleFold(self.openCauses(), "unknown_codes"));
         }
+    };
+
+    const loadAll = async ({ fresh = false } = {}) => {
+        const mine = nextAll();
+        if (fresh) store.drop("review:");
+        analysesStale = false;
+        previewCache.clear();
+        const [run, causes, analyses] = await Promise.all([
+            store.run(),
+            store.memo(KEYS.causes, () => api.causes(runId)),
+            store.memo(KEYS.analyses, () => api.analyses(runId)),
+            loadTable(),
+        ]);
+        if (!mine() || disposed) return;
+        applyRun(run);
+        self.analyses(analyses);
+        showCauses(causes);
         await Promise.all([...self.openCauses()].map(loadDetail));
+        self.collapsed(initialCollapsed(self.groups()));
+        syncValue();
+        updateComplete();
+        decideRecognised();
+    };
+
+    /** Reads the unfiltered table the step already asks for: no extra request on a first visit. */
+    const loadRecognised = async () => {
+        const query = itemsQuery({ chip: "all", cause: "", q: "", group: "" });
+        const answer = await store.memo(KEYS.table(JSON.stringify(query)), () =>
+            api.reviewItems(runId, query),
+        );
+        if (disposed) return;
+        self.recognised(recognisedTable(answer.items));
+        self.lab(labView(labRows(answer.items)));
+    };
+
+    const showRecognised = (open) => {
+        self.recognisedOpen(open);
+        if (open && !self.recognised()) {
+            loadRecognised().catch((error) => setError(errorText(error)));
+        }
+    };
+
+    /**
+     * Open on a first visit (nothing saved, no decision yet), folded
+     * afterwards and in the single-scroll layout, where it would push the
+     * table off the first screen.
+     */
+    const decideRecognised = () => {
+        if (recognisedDecided || !self.shown()) return;
+        recognisedDecided = true;
+        const saved = Boolean(form && form.savedData && form.savedData());
+        showRecognised(
+            !saved && !self.last() && !frameIsSingleScroll(self.frameId),
+        );
+    };
+
+    this.toggleRecognised = () => showRecognised(!self.recognisedOpen());
+
+    const loadAnalyses = async () => {
+        analysesStale = false;
+        const analyses = await store.memo(KEYS.analyses, () =>
+            api.analyses(runId),
+        );
+        if (!disposed) self.analyses(analyses);
+    };
+
+    const applyDecision = async (answer) => {
+        const mine = nextAll();
+        store.drop("review:");
+        store.forgetRun();
+        store.put(KEYS.last, answer.last_action ?? null);
+        store.put(KEYS.causes, answer.causes || []);
+        previewCache.clear();
+        self.last(answer.last_action);
+        self.readyToWrite(Boolean(answer.ready_to_write));
+        self.review(answer.review || {});
+        showCauses(answer.causes || []);
+        self.analyses({ ...self.analyses(), totals: answer.totals });
+        analysesStale = true;
+        await Promise.all([
+            loadTable(),
+            self.mode() === "analysis" ? loadAnalyses() : null,
+            ...[...self.openCauses()].map(loadDetail),
+        ]);
+        if (!mine() || disposed) return;
         self.collapsed(initialCollapsed(self.groups()));
         syncValue();
         updateComplete();
@@ -491,7 +587,7 @@ const viewModel = function (params) {
 
     const reload = async () => {
         try {
-            await loadAll();
+            await loadAll({ fresh: true });
         } catch (error) {
             fail(error);
         }
@@ -511,11 +607,11 @@ const viewModel = function (params) {
             return errorText(error);
         }
         try {
-            applyRun(await api.run(runId));
+            applyRun(await store.run({ fresh: true }));
         } catch {
             /* the refusal below is shown whatever the re-read says */
         }
-        const refined = conflictHint(error && error.reason, self.phase());
+        const refined = conflictHint(error, self.phase());
         setError(refined.text, refined.step);
         await reload();
         return refined.text;
@@ -531,18 +627,25 @@ const viewModel = function (params) {
     };
 
     const serial = createSerial();
-    const performNow = async (action, ids, actionParams) => {
+    const performNow = async (action, ids, actionParams, scope = {}) => {
         if (self.closed()) return { ok: false };
         self.busy(true);
         setError(null);
         self.notice(null);
         try {
-            const answer = await api.decide(runId, action, ids, actionParams);
-            self.last(answer.last_action);
-            self.readyToWrite(Boolean(answer.ready_to_write));
+            const answer = scope.cause
+                ? await api.decideCause(
+                      runId,
+                      action,
+                      scope.cause,
+                      actionParams,
+                  )
+                : scope.allPending
+                  ? await api.setAsideAllPending(runId)
+                  : await api.decide(runId, action, ids, actionParams);
             showToast(actionToast(action, answer), true);
-            await reload();
-            if (action === "validate_codes") await loadCodes();
+            await applyDecision(answer);
+            if (action === "validate_codes") await loadCodes({ refresh: true });
             return { ok: true };
         } catch (error) {
             return { ok: false, text: await failure(error) };
@@ -551,8 +654,8 @@ const viewModel = function (params) {
         }
     };
 
-    const perform = (action, ids, actionParams = {}) =>
-        serial.run(() => performNow(action, ids, actionParams));
+    const perform = (action, ids, actionParams = {}, scope = {}) =>
+        serial.run(() => performNow(action, ids, actionParams, scope));
 
     this.undoLast = () =>
         serial.run(async () => {
@@ -561,9 +664,8 @@ const viewModel = function (params) {
             setError(null);
             try {
                 const answer = await api.undoDecision(runId);
-                self.last(answer.last_action);
                 showToast(t("mfToastUndone", "Last action cancelled"), false);
-                await reload();
+                await applyDecision(answer);
             } catch (error) {
                 await failure(error);
             } finally {
@@ -590,13 +692,13 @@ const viewModel = function (params) {
         }
     };
 
-    const openPicker = (targets, onPick, event) => {
+    const openPicker = (targets, onPick, opener) => {
         self.picker({
             api,
             runId,
             targets,
-            opener: event && event.currentTarget,
             onPick,
+            opener,
             onClose: () => self.picker(null),
         });
     };
@@ -608,11 +710,11 @@ const viewModel = function (params) {
             { analysis_id: analysisId },
         );
 
-    this.pickRow = (row, event) => openPicker([row], assignTo([row]), event);
+    this.pickRow = (row) => openPicker([row], assignTo([row]));
 
-    this.bulkAssign = (data, event) => {
+    this.bulkAssign = () => {
         const rows = unlockedRows(self.selectedRows(), self.view);
-        openPicker(rows, assignTo(rows), event);
+        openPicker(rows, assignTo(rows));
     };
     const bulkAct = async (action) => {
         const ids = unlockedRows(self.selectedRows(), self.view).map(
@@ -652,13 +754,11 @@ const viewModel = function (params) {
         await perform("apply_display", idsOf(rows), applyParams(id));
     };
 
-    const openCreate = (rows, name, opener) => {
+    const openCreate = (rows, name) => {
         self.menu(null);
         self.createPanel({
-            alert: params.pageVm && params.pageVm.alert,
             initialName: name,
             count: rows.length,
-            opener,
             onSaved: (saved) => applySaved(rows, saved),
             onClose: () => self.createPanel(null),
         });
@@ -676,7 +776,7 @@ const viewModel = function (params) {
             trigger,
             onApply: (choice) =>
                 perform("apply_display", idsOf(targets), applyParams(choice)),
-            onCreate: (name) => openCreate(targets, name, trigger),
+            onCreate: (name) => openCreate(targets, name),
             onClose: () => self.menu(null),
         });
     };
@@ -705,35 +805,37 @@ const viewModel = function (params) {
         configs: self.configs(),
         canChange: self.canChoose(row),
         onChoose: (event) => self.chooseDisplay([row], event),
-        onCreate: (event) =>
-            openCreate([row], "", event && event.currentTarget),
+        onCreate: () => openCreate([row], ""),
     });
 
     this.pickIncoming = async (file, event) => {
-        if (self.closed()) return;
         const opener = event && event.currentTarget;
+        if (self.closed()) return;
         let row = self.tableRows().find((item) => item.id === file.id);
         if (!row) {
-            const rows = await withBusy(() => api.allItems(runId));
+            const rows = await withBusy(() =>
+                store.memo(KEYS.allItems, () => api.allItems(runId)),
+            );
             row = rows && rows.find((item) => item.id === file.id);
         }
         if (!row || self.view(row).locked) return;
-        openPicker([row], assignTo([row]), { currentTarget: opener });
+        openPicker([row], assignTo([row]), opener);
     };
     this.clearSelection = () => self.selected(new Set());
 
     this.onCauseButton = async (view, button, clicked) => {
         const event = { currentTarget: clicked && clicked.currentTarget };
-        const rows = await withBusy(() => pendingRows());
-        if (!rows) return;
-        const targets = rows.filter((row) => row.cause === view.cause);
-        const ids = pendingIds(rows, view.cause);
-        if (button.kind === "analysis") {
-            openPicker(targets, assignTo(targets), event);
-        } else if (button.kind === "display") {
-            self.chooseDisplay(targets, event);
+        if (button.kind === "analysis" || button.kind === "display") {
+            const rows = await withBusy(() => pendingRows());
+            if (!rows) return;
+            const targets = rows.filter((row) => row.cause === view.cause);
+            if (button.kind === "analysis") {
+                openPicker(targets, assignTo(targets), event.currentTarget);
+            } else {
+                self.chooseDisplay(targets, event);
+            }
         } else if (button.kind === "codes") {
-            const body = actionBody(button, ids, codeChoices(self.choices()));
+            const body = actionBody(button, [], codeChoices(self.choices()));
             const result = await perform(
                 body.action,
                 body.item_ids,
@@ -741,14 +843,13 @@ const viewModel = function (params) {
             );
             if (result.ok) self.choices({});
         } else {
-            await perform(button.action, ids, button.params);
+            await perform(button.action, [], button.params, {
+                cause: view.cause,
+            });
         }
     };
 
-    this.setAsideAll = async () => {
-        const rows = await withBusy(() => pendingRows());
-        if (rows) await perform("set_aside", pendingIds(rows));
-    };
+    this.setAsideAll = () => perform("set_aside", [], {}, { allPending: true });
 
     this.toggleCause = (view) => {
         const next = toggleFold(self.openCauses(), view.cause);
@@ -769,7 +870,7 @@ const viewModel = function (params) {
         reloadTable();
     };
 
-    const applySearch = createDebounce((value) => {
+    const applySearch = _.debounce((value) => {
         self.query(value);
         reloadTable();
     }, SEARCH_DELAY);
@@ -779,7 +880,12 @@ const viewModel = function (params) {
         self.collapsed(initialCollapsed(self.groups()));
     });
 
-    this.setMode = (mode) => self.mode(mode);
+    this.setMode = (mode) => {
+        self.mode(mode);
+        if (mode === "analysis" && analysesStale) {
+            withBusy(loadAnalyses);
+        }
+    };
     this.toggleGroupFold = (group) =>
         self.collapsed(toggleFold(self.collapsed(), group.key));
     this.foldEverything = () =>
@@ -803,13 +909,10 @@ const viewModel = function (params) {
             ),
         );
 
-    this.openDictionary = (data, event) => {
-        self.dictionaryParams.opener = event && event.currentTarget;
-        self.dictionary(true);
-    };
+    this.openDictionary = () => self.dictionary(true);
     this.dictionaryParams = {
         api,
-        opener: null,
+        store,
         readOnly: self.closed,
         onClose: () => self.dictionary(false),
         onChanged: () => loadCodes().catch(fail),
@@ -827,14 +930,16 @@ const viewModel = function (params) {
             let last;
             try {
                 [run, last] = await Promise.all([
-                    api.run(runId),
-                    api
-                        .items(runId, { page: 1 })
-                        .then((answer) => answer.last_action ?? null),
+                    store.run({ fresh: true }),
+                    store.memo(KEYS.last, () =>
+                        api
+                            .items(runId, { page: 1 })
+                            .then((answer) => answer.last_action ?? null),
+                    ),
                 ]);
             } catch (error) {
                 const text = errorText(error);
-                setError(text);
+                saveFailedAlert(params, text);
                 form.error(text);
                 return;
             }
@@ -853,22 +958,15 @@ const viewModel = function (params) {
                 return;
             }
             if (outcome.notice) {
-                self.notice(outcome.notice);
+                savedAlert(params, outcome.notice);
                 form.error(outcome.notice);
                 return;
             }
-            setError(outcome.error);
+            saveFailedAlert(params, outcome.error);
             form.error(outcome.error);
         };
 
-        form.save = async () => {
-            form.msSaving = true;
-            try {
-                await saveNow();
-            } finally {
-                form.msSaving = false;
-            }
-        };
+        form.save = () => whileSaving(form, saveNow);
 
         form.reset = () => serial.run(resetNow);
         const resetNow = async () => {
@@ -886,7 +984,8 @@ const viewModel = function (params) {
                         null,
                 });
                 self.last(outcome.last);
-                await loadAll();
+                store.forgetRun();
+                await loadAll({ fresh: true });
                 if (outcome.leaves) {
                     self.notice(
                         t(
@@ -907,18 +1006,16 @@ const viewModel = function (params) {
         };
     }
 
-    const poller = createPoller({
-        tick: () => api.run(runId),
+    const poller = createRunPoller({
+        store,
         onUpdate: (run) => {
             pollError(null);
             applyRun(run);
-            if (!self.reading()) reload();
+            if (self.shown()) reload();
         },
-        onError: (error) => {
-            if (error && error.reason === "gone") fail(error);
-            else pollError(errorText(error));
-        },
-        isDone: (run) => phaseOf(run) !== "preparing",
+        onGone: fail,
+        onError: (error) => pollError(errorText(error)),
+        isDone: (run) => !WAITING_PHASES.includes(phaseOf(run)),
     });
 
     this.dispose = () => {
@@ -934,7 +1031,7 @@ const viewModel = function (params) {
             return;
         }
         try {
-            const run = await api.run(runId);
+            const run = await store.run();
             applyRun(run);
             loadCodes().catch((error) => setError(errorText(error)));
             loadConfigs().catch(() =>
@@ -942,7 +1039,8 @@ const viewModel = function (params) {
                     t("mfDisplaysFailed", "The displays could not be loaded."),
                 ),
             );
-            if (self.phase() === "preparing") {
+            if (WAITING_PHASES.includes(self.phase())) {
+                if (form && self.phase() === "collecting") self.complete(false);
                 poller.start();
             } else if (self.shown()) {
                 await loadAll();

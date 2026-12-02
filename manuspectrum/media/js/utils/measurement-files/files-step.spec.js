@@ -8,16 +8,21 @@ vi.mock("arches", () => mocked);
 import {
     createUnloadGuard,
     filesValue,
-    labView,
-    recognisedTable,
     isReadOnly,
-    prepareProgress,
-    isRead,
+    readable,
     readCount,
     refusalGroups,
     storedGroups,
     toggleSource,
-    uploadLine,
+    sendLine,
+    zipLine,
+    stepState,
+    foldersOf,
+    folderState,
+    refusalSummary,
+    sendAnnouncement,
+    mergeRefusals,
+    limitsLine,
     sourcesFor,
     storedTotals,
     uploadPercent,
@@ -46,22 +51,17 @@ describe("toggleSource", () => {
             b: true,
         });
     });
-
-    it("ignores a side that is off-limits", () => {
-        expect(
-            toggleSource({ a: true, b: false }, "b", { bAllowed: false }),
-        ).toEqual({ a: true, b: false });
-    });
 });
 
 describe("refusalGroups", () => {
     it("groups by reason, type_not_allowed first, then the largest", () => {
+        const kind = "This file type is not accepted.";
         const groups = refusalGroups([
-            { name: "a.csv", reason: "duplicate" },
-            { name: "b.pdf", reason: "type_not_allowed" },
-            { name: "c.csv", reason: "duplicate" },
-            { name: "d.xlsx", reason: "type_not_allowed" },
-            { name: "e.bin", reason: "too_large" },
+            { name: "a.csv", reason: "duplicate", label: "Already here." },
+            { name: "b.pdf", reason: "type_not_allowed", label: kind },
+            { name: "c.csv", reason: "duplicate", label: "Already here." },
+            { name: "d.xlsx", reason: "type_not_allowed", label: kind },
+            { name: "e.bin", reason: "too_large", label: "Too large." },
         ]);
         expect(groups.map((g) => g.reason)).toEqual([
             "type_not_allowed",
@@ -73,6 +73,13 @@ describe("refusalGroups", () => {
             names: ["b.pdf", "d.xlsx"],
             count: 2,
         });
+    });
+
+    it("takes the server label as the text of a group", () => {
+        const [group] = refusalGroups([
+            { name: "a.pdf", reason: "type_not_allowed", label: "Refusé." },
+        ]);
+        expect(group.text).toBe("Refusé.");
     });
 
     it("lists the first names only and counts the rest", () => {
@@ -91,27 +98,184 @@ describe("refusalGroups", () => {
     });
 });
 
-describe("uploadLine", () => {
-    it("reads N / M files sent and K packages", () => {
+describe("sendLine and zipLine", () => {
+    it("reads sent / n files and the package in progress", () => {
         expect(
-            uploadLine({
-                sentFiles: 3,
-                totalFiles: 120,
+            sendLine({
+                sentFiles: 64,
+                totalFiles: 150,
                 chunksDone: 1,
                 chunks: 3,
             }),
-        ).toBe("3 / 120 files sent · 3 packages");
+        ).toBe("Sending: 64 / 150 files · package 2 / 3");
     });
 
-    it("uses the singular for one", () => {
+    it("never names a package past the last", () => {
         expect(
-            uploadLine({
-                sentFiles: 1,
-                totalFiles: 1,
-                chunksDone: 1,
-                chunks: 1,
-            }),
-        ).toBe("1 / 1 file sent · 1 package");
+            sendLine({ sentFiles: 3, totalFiles: 3, chunksDone: 3, chunks: 3 }),
+        ).toBe("Sending: 3 / 3 files · package 3 / 3");
+    });
+
+    it("uses the singular for one file and for one ZIP member", () => {
+        expect(
+            sendLine({ sentFiles: 0, totalFiles: 1, chunksDone: 0, chunks: 1 }),
+        ).toBe("Sending: 0 / 1 file · package 1 / 1");
+        expect(zipLine(1)).toBe("ZIP · 1 file extracted");
+        expect(zipLine(150)).toBe("ZIP · 150 files extracted");
+    });
+});
+
+describe("sendAnnouncement", () => {
+    const at = (sent) => ({ sentFiles: sent, totalFiles: 100 });
+
+    it("changes only at the start, each 25 % and the end", () => {
+        expect(sendAnnouncement(null)).toBe("");
+        expect(sendAnnouncement(at(0))).toBe("Sending: 0 percent");
+        expect(sendAnnouncement(at(24))).toBe("Sending: 0 percent");
+        expect(sendAnnouncement(at(25))).toBe("Sending: 25 percent");
+        expect(sendAnnouncement(at(74))).toBe("Sending: 50 percent");
+        expect(sendAnnouncement(at(100))).toBe("Sending: 100 percent");
+    });
+});
+
+describe("stepState", () => {
+    it("follows phase, send and files", () => {
+        const of = (phase, sending, received) =>
+            stepState({ phase, sending, received });
+        expect(of("collecting", false, 0)).toBe("empty");
+        expect(of("collecting", true, 0)).toBe("sending");
+        expect(of("collecting", true, 9)).toBe("sending");
+        expect(of("collecting", false, 9)).toBe("received");
+        expect(of("preparing", false, 9)).toBe("launched");
+        expect(of("review", false, 9)).toBe("launched");
+        expect(of("written", false, 9)).toBe("closed");
+    });
+});
+
+describe("foldersOf", () => {
+    const row = (dir, name, id) => ({ relative_dir: dir, name, id });
+
+    it("strips the common prefix and groups loose files by extension", () => {
+        const folders = foldersOf([
+            row("lot/XRF", "a.spx", "1"),
+            row("lot/XRF", "b.spx", "2"),
+            row("lot/FORS", "c.asd", "3"),
+            row("", "d.mca", "4"),
+        ]);
+        expect(folders.map((f) => f.label)).toEqual(["FORS", "XRF", ".mca"]);
+        expect(folders[1]).toMatchObject({
+            key: "lot/XRF",
+            count: 2,
+            ids: ["1", "2"],
+            exts: [".spx"],
+        });
+        expect(folders[2]).toMatchObject({
+            count: 1,
+            ids: ["4"],
+            exts: [".mca"],
+        });
+    });
+
+    it("keeps the last segment of a single folder", () => {
+        const [only] = foldersOf([row("lot/XRF", "a.spx", "1")]);
+        expect(only.label).toBe("XRF");
+    });
+
+    it("keeps whole paths when a folder holds the others", () => {
+        const labels = foldersOf([
+            row("lot", "a.spx", "1"),
+            row("lot/XRF", "b.spx", "2"),
+        ]).map((f) => f.label);
+        expect(labels).toEqual(["lot", "lot/XRF"]);
+    });
+
+    it("lists the extensions of a folder, sorted", () => {
+        const [folder] = foldersOf([
+            row("x/y", "a.SPX", "1"),
+            row("x/y", "b.asd", "2"),
+        ]);
+        expect(folder.exts).toEqual([".asd", ".spx"]);
+    });
+
+    it("is empty without files", () => {
+        expect(foldersOf([])).toEqual([]);
+    });
+});
+
+describe("folderState", () => {
+    const folder = { ids: ["1", "2"] };
+
+    it("is none, some or all", () => {
+        expect(folderState(folder, new Set())).toBe("none");
+        expect(folderState(folder, new Set(["2", "9"]))).toBe("some");
+        expect(folderState(folder, new Set(["1", "2"]))).toBe("all");
+    });
+});
+
+describe("refusalSummary", () => {
+    it("sums the parts with the server labels", () => {
+        const summary = refusalSummary([
+            {
+                name: "a.pdf",
+                reason: "type_not_allowed",
+                label: "Type refusé.",
+            },
+            {
+                name: "b.xlsx",
+                reason: "type_not_allowed",
+                label: "Type refusé.",
+            },
+            { name: "c.asd", reason: "duplicate", label: "Déjà là." },
+        ]);
+        expect(summary.total).toBe(3);
+        expect(summary.parts).toEqual([
+            {
+                reason: "type_not_allowed",
+                label: "Type refusé.",
+                count: 2,
+                names: ["a.pdf", "b.xlsx"],
+            },
+            {
+                reason: "duplicate",
+                label: "Déjà là.",
+                count: 1,
+                names: ["c.asd"],
+            },
+        ]);
+    });
+
+    it("is empty without rows", () => {
+        expect(refusalSummary([])).toEqual({ total: 0, parts: [] });
+    });
+});
+
+describe("mergeRefusals", () => {
+    it("adds rows once per name and reason", () => {
+        const known = [{ name: "a.pdf", reason: "type_not_allowed" }];
+        const merged = mergeRefusals(known, [
+            { name: "a.pdf", reason: "type_not_allowed" },
+            { name: "a.pdf", reason: "duplicate" },
+            { name: "b.pdf", reason: "type_not_allowed" },
+            { name: "b.pdf", reason: "type_not_allowed" },
+        ]);
+        expect(merged.map((r) => `${r.name}:${r.reason}`)).toEqual([
+            "a.pdf:type_not_allowed",
+            "a.pdf:duplicate",
+            "b.pdf:type_not_allowed",
+        ]);
+    });
+});
+
+describe("limitsLine", () => {
+    it("reads the run's file count and the per-file size in MB", () => {
+        expect(limitsLine({ run_files: 500, file_bytes: 26214400 })).toBe(
+            "Up to 500 files, 25 MB per file; subfolders are kept.",
+        );
+    });
+
+    it("is empty without limits", () => {
+        expect(limitsLine(null)).toBe("");
+        expect(limitsLine({ file_bytes: 1 })).toBe("");
     });
 });
 
@@ -254,30 +418,6 @@ describe("readCount", () => {
     });
 });
 
-describe("prepareProgress", () => {
-    it("counts prepared and failed against the total, with the recent names", () => {
-        const progress = prepareProgress(
-            { total: 10, prepared: 3, failed: 1, queued: 5, claimed: 1 },
-            [{ name: "a" }, { name: "b" }],
-        );
-        expect(progress).toEqual({
-            done: 4,
-            total: 10,
-            percent: 40,
-            names: ["a", "b"],
-        });
-    });
-
-    it("is zero without a count", () => {
-        expect(prepareProgress({}, undefined)).toEqual({
-            done: 0,
-            total: 0,
-            percent: 0,
-            names: [],
-        });
-    });
-});
-
 describe("isReadOnly and filesValue", () => {
     it("is read-only from review onwards", () => {
         for (const p of ["review", "writing", "written", "undoing", "undone"]) {
@@ -321,84 +461,6 @@ describe("createUnloadGuard", () => {
         guard.set(true);
         guard.dispose();
         expect(win.listeners.size).toBe(0);
-    });
-});
-
-describe("recognisedTable", () => {
-    const row = (extra) => ({
-        id: "x",
-        name: "n",
-        format: null,
-        content_family: null,
-        outcome: "csv",
-        ...extra,
-    });
-
-    it("names each format, its clue, its technique and its count", () => {
-        const table = recognisedTable([
-            row({ format: "asd", content_family: "fors" }),
-            row({ format: "asd", content_family: "fors" }),
-            row({ format: "csv" }),
-            row({ format: "renishaw_wdf", content_family: "raman" }),
-            row({ outcome: "not_measure" }),
-        ]);
-        expect(table.notMeasure).toBe(1);
-        expect(table.rows[0]).toEqual({
-            format: "asd",
-            label: "ASD (FieldSpec)",
-            clue: "Binary signature",
-            reader: true,
-            technique: "FORS",
-            count: 2,
-        });
-        const csv = table.rows.find((r) => r.format === "csv");
-        expect(csv.technique).toBeNull();
-        const wdf = table.rows.find((r) => r.format === "renishaw_wdf");
-        expect(wdf.reader).toBe(false);
-        expect(wdf.technique).toBe("Raman");
-    });
-
-    it("keeps an unknown format as the server wrote it", () => {
-        const [unknown] = recognisedTable([row({ format: "zzz" })]).rows;
-        expect(unknown).toMatchObject({ label: "zzz", clue: "", reader: true });
-    });
-
-    it("reads the catalogue for the clue and the technique", () => {
-        mocked.default.translations = {
-            mfClueBinary: "Signature binaire",
-            mfFamilyFors: "FORS (fr)",
-        };
-        const [asd] = recognisedTable([
-            row({ format: "asd", content_family: "fors" }),
-        ]).rows;
-        expect(asd.clue).toBe("Signature binaire");
-        expect(asd.technique).toBe("FORS (fr)");
-    });
-});
-
-describe("labView", () => {
-    it("words each kind of row", () => {
-        const view = labView([
-            { names: ["a.csv"], kind: "aside", reason: "" },
-            { names: ["b.csv"], kind: "ok", reason: "" },
-            { names: ["c.csv"], kind: "refused", reason: "Rows differ." },
-            { names: ["d.wdf", "d.csv"], kind: "pair", reason: "" },
-        ]);
-        expect(view.map((r) => r.kind)).toEqual([
-            "aside",
-            "ok",
-            "refused",
-            "pair",
-        ]);
-        expect(view[0].text).toBe(
-            "Set aside: a raw file gets one CSV, our conversion is written.",
-        );
-        expect(view[1].text).toBe("CSV checked, written as it is.");
-        expect(view[2].text).toBe("Refused: Rows differ.");
-        expect(view[3].text).toBe(
-            "Written together, without conversion (no reader for this format).",
-        );
-        expect(view[3].names).toEqual(["d.wdf", "d.csv"]);
     });
 });
 
@@ -446,19 +508,23 @@ describe("storedTotals", () => {
     });
 });
 
-describe("isRead", () => {
-    it("is true in review, writing and written, false before and after", () => {
-        for (const phase of ["review", "writing", "written"]) {
-            expect(isRead(phase)).toBe(true);
-        }
-        for (const phase of [
-            "collecting",
-            "preparing",
-            "undoing",
-            "undone",
-            "gone",
-        ]) {
-            expect(isRead(phase)).toBe(false);
+describe("readable", () => {
+    const base = {
+        phase: "collecting",
+        received: 2,
+        selected: 0,
+        sending: false,
+        busy: false,
+    };
+
+    it("needs a collecting run, files and no send", () => {
+        expect(readable(base)).toBe(true);
+        expect(readable({ ...base, received: 0, selected: 3 })).toBe(true);
+        expect(readable({ ...base, received: 0 })).toBe(false);
+        expect(readable({ ...base, sending: true })).toBe(false);
+        expect(readable({ ...base, busy: true })).toBe(false);
+        for (const phase of ["preparing", "review", "writing", "gone"]) {
+            expect(readable({ ...base, phase })).toBe(false);
         }
     });
 });

@@ -15,7 +15,8 @@ export const startedAtOf = (saved) => (saved && saved.started_at) || null;
 /**
  * The numbers of the recap, from `summary.planned` and `summary.review`:
  * raw files added, CSV written, new tiles, analyses touched, and the files
- * left out (set aside or without an analysis).
+ * left out (set aside or without an analysis, a choice: no tone, nothing has
+ * failed before the write).
  */
 export const recapMetrics = (summary) => {
     const planned = (summary && summary.planned) || {};
@@ -49,9 +50,29 @@ export const recapMetrics = (summary) => {
             key: "aside",
             value: (review.aside || 0) + (review.no_analysis || 0),
             label: t("mfRunMetricAside", "not written"),
-            tone: "warn",
+            tone: "plain",
         },
     ];
+};
+
+/** « 290 tiles to write on 145 analyses », the left of the rail, from `summary.planned`. */
+export const railText = (planned) => {
+    const tiles = (planned && planned.tiles) || 0;
+    const analyses = (planned && planned.analyses) || 0;
+    return tv("mfRunOn", "{tiles} on {analyses}", {
+        tiles: plural(
+            tiles,
+            "mfRunPlanTiles",
+            "{n} tile to write",
+            "{n} tiles to write",
+        ),
+        analyses: plural(
+            analyses,
+            "mfAnalyses",
+            "{n} analysis",
+            "{n} analyses",
+        ),
+    });
 };
 
 /**

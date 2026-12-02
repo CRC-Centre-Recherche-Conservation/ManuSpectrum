@@ -26,7 +26,10 @@ runs adding the same file to the same Analysis add it once. Each item runs in
 its own savepoint: a failure deletes the ``File`` rows it created (Arches'
 ``post_delete`` removes the bytes), rolls back its tiles and leaves the item
 ``failed`` with a short ``error`` code, and the other items go on. Each
-Analysis that received a tile is indexed once, on commit.
+chunk indexes the Analyses that received a tile in one bulk pass at its end
+(``index_touched``), before the run is ended. A hard kill (``time_limit``, the
+OOM killer) in the middle of a chunk can leave that chunk's committed Analyses
+unindexed until the next index of those resources.
 
 ``item.written`` records what an item added, for the undo:
 ``{"tiles": [{"id", "role"}], "files": [id], "parent_tile": {"id", "created"},
@@ -54,6 +57,7 @@ from django.utils.translation import gettext
 
 from arches.app.models.models import File, NodeGroup, ResourceInstance, TileModel
 from arches.app.models.tile import Tile
+from arches.app.utils.index_database import index_resources_using_singleprocessing
 from arches.app.utils.permission_backend import (
     get_nodegroups_by_perm,
     user_can_edit_resource,
@@ -144,6 +148,46 @@ def _index_resource(resource_id):
 
     try:
         Resource.objects.get(pk=resource_id).index()
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception:
+        logger.exception("measurement write: indexing failed")
+
+
+def _index_after_commit(analysis_id, touched):
+    """Index the Analysis once the transaction commits, or note it in *touched*.
+
+    With ``touched=None`` (a direct caller) the Analysis is indexed on commit;
+    with a set, the chunk's caller indexes the whole set through
+    ``index_touched``.
+    """
+    if touched is None:
+        transaction.on_commit(lambda: _index_resource(analysis_id))
+    else:
+        transaction.on_commit(lambda: touched.add(analysis_id))
+
+
+def index_touched(analysis_ids):
+    """Index the Analyses *analysis_ids* in one bulk pass.
+
+    ``Resource.index()`` (``arches/app/models/resource.py``, Arches 8.2.0a27)
+    pings Celery once per resource in its custom-index branch
+    (``task_management.check_if_celery_available``, about 1 s each).
+    ``index_resources_using_singleprocessing``
+    (``arches/app/utils/index_database.py``) indexes the resources and their
+    terms with no ping and one refresh. It skips the custom ``ReferenceIndex``:
+    a file tile carries no reference. A failure is logged, never raised.
+    """
+    if not analysis_ids:
+        return
+    from arches.app.models.resource import Resource
+
+    try:
+        index_resources_using_singleprocessing(
+            Resource.objects.filter(pk__in=analysis_ids),
+            batch_size=max(len(analysis_ids), 1),
+            quiet=True,
+        )
     except SoftTimeLimitExceeded:
         raise
     except Exception:
@@ -547,17 +591,19 @@ def _drop_staged(run, item_ids):
         staging.remove_item(run.id, item_id)
 
 
-def write_analysis(run, analysis_id, items):
+def write_analysis(run, analysis_id, items, touched=None):
     """Add the files of *items* to the Analysis *analysis_id* in one transaction; returns their ``ItemResult``.
 
     The run row is locked first (the undo takes the same locks in the same
     order: run, then Analysis); when the run is no longer ``writing`` nothing is
     written and the claimed items go back to ``prepared``. An item refused or
-    failed is ``failed`` with its ``error``; the others are ``written``. The Analysis is indexed once on commit when it received a tile.
+    failed is ``failed`` with its ``error``; the others are ``written``. When the Analysis received a tile it is
+    indexed once on commit, or, given a *touched* set, added to it on commit for
+    the caller to index in bulk (``index_touched``).
     """
     analysis_id = str(analysis_id)
     ids = [i.pk for i in items]
-    results, touched = [], False
+    results, received = [], False
     with transaction.atomic():
         state = (
             MeasurementRun.objects.select_for_update()
@@ -603,9 +649,9 @@ def write_analysis(run, analysis_id, items):
             if item is not None and item.state in OPEN:
                 found, added = _write_group(run, scope, item)
                 results += found
-                touched = touched or added
-        if touched:
-            transaction.on_commit(lambda: _index_resource(analysis_id))
+                received = received or added
+        if received:
+            _index_after_commit(analysis_id, touched)
         done = [r.item_id for r in results if r.state == "written"]
         if done:
             transaction.on_commit(lambda: _drop_staged(run, done))
@@ -688,7 +734,8 @@ def _finish(run):
 def write_run(run, *, chunk=None):
     """Write one chunk of *run* synchronously; returns whether items remain.
 
-    ``False`` when the run is not ``writing``, when a stop was requested (the
+    ``intake.WAIT`` (truthy) when items remain but the chunk claimed none (the
+    rest are fresh claims); ``False`` when the run is not ``writing``, when a stop was requested (the
     run goes back to ``review``, written items kept) or once nothing is left
     (the run is ``written`` and its owner gets a bell notice, once). The stop is
     read between Analyses; the items of the Analyses not reached go back to
@@ -706,7 +753,27 @@ def write_run(run, *, chunk=None):
         intake.beat(run.pk)
 
 
+_FINISH = object()
+
+
 def _write_chunk(run, chunk):
+    """Write the chunk, index its Analyses, then end the phase when nothing is left.
+
+    The index pass comes before ``_finish`` so the run is never ``written``
+    (nor its owner notified) ahead of the index.
+    """
+    touched = set()
+    try:
+        more = _write_items(run, chunk, touched)
+    finally:
+        index_touched(sorted(touched))
+    if more is _FINISH:
+        _finish(run)
+        return False
+    return more
+
+
+def _write_items(run, chunk, touched):
     if _stop_requested(run):
         return _pause(run)
     items = prepare.claim(run, ("prepared",), chunk or WRITE_CHUNK, decision="ready")
@@ -723,7 +790,7 @@ def _write_chunk(run, chunk):
                 _fail([m.pk for m in members], "no_analysis")
                 _count(_failed_results(members, "no_analysis"))
             else:
-                _count(write_analysis(run, analysis_id, members))
+                _count(write_analysis(run, analysis_id, members, touched))
         except SoftTimeLimitExceeded:
             _release(members, refund=False)
             _release([item for _, rest in pending[index + 1 :] for item in rest])
@@ -733,9 +800,8 @@ def _write_chunk(run, chunk):
             _fail([m.pk for m in members], "write_failed")
             _count(_failed_results(members, "write_failed"))
     if _remaining(run):
-        return True
-    _finish(run)
-    return False
+        return True if items else intake.WAIT
+    return _FINISH
 
 
 def _pause(run):

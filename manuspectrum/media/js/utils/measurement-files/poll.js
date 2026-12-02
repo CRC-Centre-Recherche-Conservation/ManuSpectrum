@@ -89,3 +89,27 @@ export const createPoller = ({
 
     return { start, stop };
 };
+
+/**
+ * The poller of one run: `store.run({ fresh: true })` each tick, the answer to
+ * `onUpdate`. A `gone` or `forbidden` run goes to `onGone(error)`, any other
+ * failure to `onError(error)`; `isDone(run)` stops it.
+ */
+export const createRunPoller = ({
+    store,
+    onUpdate,
+    onGone,
+    onError,
+    isDone,
+    ...options
+}) =>
+    createPoller({
+        tick: () => store.run({ fresh: true }),
+        onUpdate,
+        onError: (error) => {
+            if (error && error.reason === "gone") onGone(error);
+            else onError(error);
+        },
+        isDone,
+        ...options,
+    });

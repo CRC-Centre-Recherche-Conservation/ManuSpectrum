@@ -1,10 +1,8 @@
 /**
  * State that outlives a step's component. Arches destroys the component of a
  * step while `form.save` runs and builds a new one that talks to the same
- * `form` (the persistent `WorkflowComponentAbstract`): what a save leaves for
- * the user (the saved mark, a notice, an error) is kept on the form, under a
- * key of the project's own, so the instance that is live when the save ends
- * is the one that shows it.
+ * `form` (the persistent `WorkflowComponentAbstract`): what a step must hand
+ * to its next instance is kept on the form, under a key of the project's own.
  *
  * Returns `form[key]`, created by `make()` the first time; without a form
  * (a component rendered on its own) a new value each time.
@@ -13,6 +11,39 @@ export const heldOn = (form, key, make) => {
     if (!form) return make();
     if (form[key] === undefined) form[key] = make();
     return form[key];
+};
+
+const saves = new WeakMap();
+
+/**
+ * Marks *form* as saving until the returned function is called. A component
+ * Arches rebuilds during the save asks `isSaving(form)`; the mark lives here,
+ * not on Arches' form object.
+ */
+export const beginSave = (form) => {
+    if (!form) return () => {};
+    saves.set(form, (saves.get(form) || 0) + 1);
+    let ended = false;
+    return () => {
+        if (ended) return;
+        ended = true;
+        const left = saves.get(form) - 1;
+        if (left > 0) saves.set(form, left);
+        else saves.delete(form);
+    };
+};
+
+/** Whether a save of *form* is running. */
+export const isSaving = (form) => Boolean(form) && saves.has(form);
+
+/** Runs *job* with *form* marked as saving, whatever way it ends. */
+export const whileSaving = async (form, job) => {
+    const end = beginSave(form);
+    try {
+        return await job();
+    } finally {
+        end();
+    }
 };
 
 /**

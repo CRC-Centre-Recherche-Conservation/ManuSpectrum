@@ -2,7 +2,7 @@ import arches from "arches";
 
 import { t, tv } from "../i18n";
 import { errorText, plural } from "./messages";
-import { phase } from "./run-state";
+import { pct, phase } from "./run-state";
 
 /** Delay before a typed query reaches the server (#428). */
 export const DOCUMENT_QUERY_DELAY_MS = 300;
@@ -80,6 +80,13 @@ export const saveDocument = async ({ api, workflowId, draft }) => {
         return { error: errorText(error) };
     }
 };
+
+/** Said when the run of the saved value no longer exists: how to erase the workflow's batch. */
+export const documentGoneText = () =>
+    t(
+        "mfDocumentGone",
+        "This batch no longer exists on the server. « Delete », top right, erases it; then start the workflow again.",
+    );
 
 /**
  * Whether the Document and Project can still change, from `GET runs/<id>`
@@ -160,8 +167,6 @@ export const labelIn = (map, language) => {
     return (Array.isArray(first) ? first[0] : first) || "";
 };
 
-const pct = (n, total) => `${(total ? (n * 100) / total : 0).toFixed(2)}%`;
-
 const analyses = (n) => plural(n, "mfAnalyses", "{n} analysis", "{n} analyses");
 
 /**
@@ -177,6 +182,7 @@ export const statusCard = (answer, { language, hasProject }) => {
     const complete = status.complete || 0;
     const raw = status.raw_without_csv || 0;
     const none = status.without_file || 0;
+    const csvOnly = status.csv_only || 0;
     const others = (status.other_projects || []).map((p) => ({
         id: p.project_id,
         name: p.name,
@@ -201,10 +207,12 @@ export const statusCard = (answer, { language, hasProject }) => {
         complete,
         raw,
         none,
+        csvOnly,
         widths: {
             complete: pct(complete, total),
             raw: pct(raw, total),
             none: pct(none, total),
+            csvOnly: pct(csvOnly, total),
         },
         techniques: (status.by_technique || []).map((row) => ({
             label: labelIn(row.label, language),
@@ -212,6 +220,7 @@ export const statusCard = (answer, { language, hasProject }) => {
             complete: row.complete || 0,
             raw: row.raw_without_csv || 0,
             none: row.without_file || 0,
+            csvOnly: row.csv_only || 0,
         })),
         studiedBy,
         others,
@@ -230,21 +239,4 @@ export const createLatest = () => {
         const mine = current;
         return () => mine === current;
     };
-};
-
-/**
- * Whether the workflow saved its first step, which is what creates the batch:
- * the first step's component holds a saved value naming a `run_id`. *steps* is
- * the workflow's `steps()`; each step's `workflowComponentAbstractLookup()`
- * maps instance names to the persistent components.
- */
-export const batchCreated = (steps) => {
-    const first = steps && steps[0];
-    if (!first) return false;
-    return Object.values(first.workflowComponentAbstractLookup()).some(
-        (component) => {
-            const saved = component.savedData();
-            return Boolean(saved && saved.run_id);
-        },
-    );
 };

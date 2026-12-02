@@ -7,7 +7,6 @@ vi.mock("arches", () => mocked);
 
 import { ApiError } from "./api";
 import {
-    batchCreated,
     createLatest,
     DOCUMENT_QUERY_DELAY_MS,
     documentFromSearch,
@@ -118,7 +117,13 @@ describe("saveDocument", () => {
     it("answers with the text of a server refusal and never rejects", async () => {
         const createRun = vi
             .fn()
-            .mockRejectedValue(new ApiError(422, "no_editable_analysis"));
+            .mockRejectedValue(
+                new ApiError(
+                    422,
+                    "no_editable_analysis",
+                    "No analysis of this document can be edited.",
+                ),
+            );
         const result = await saveDocument({
             api: { createRun },
             workflowId: "w",
@@ -342,6 +347,38 @@ describe("statusCard", () => {
         });
     });
 
+    it("counts the csv-only analyses", () => {
+        const csv = {
+            document_status: {
+                analyses: 169,
+                complete: 20,
+                raw_without_csv: 4,
+                without_file: 20,
+                csv_only: 125,
+                by_technique: [
+                    {
+                        label: { en: "XRF" },
+                        analyses: 169,
+                        complete: 20,
+                        raw_without_csv: 4,
+                        without_file: 20,
+                        csv_only: 125,
+                    },
+                ],
+            },
+        };
+        const card = statusCard(csv, { language: "en", hasProject: true });
+        expect(card.csvOnly).toBe(125);
+        expect(card.complete + card.raw + card.none + card.csvOnly).toBe(
+            card.total,
+        );
+        const widths = Object.values(card.widths).map(parseFloat);
+        expect(Math.abs(widths.reduce((a, b) => a + b, 0) - 100)).toBeLessThan(
+            0.011,
+        );
+        expect(card.techniques[0].csvOnly).toBe(125);
+    });
+
     it("has empty shares for a document without analysis", () => {
         const card = statusCard(
             { document_status: { analyses: 0 } },
@@ -394,24 +431,5 @@ describe("createLatest", () => {
         const second = next();
         expect(first()).toBe(false);
         expect(second()).toBe(true);
-    });
-});
-
-describe("batchCreated", () => {
-    const step = (saved) => ({
-        workflowComponentAbstractLookup: () => ({
-            document: { savedData: () => saved },
-        }),
-    });
-
-    it("is true once the first step saved a value with a run", () => {
-        expect(batchCreated([step({ run_id: "r1" }), step(null)])).toBe(true);
-    });
-
-    it("is false before the first save, without steps, or without a run", () => {
-        expect(batchCreated([step(null)])).toBe(false);
-        expect(batchCreated([step({})])).toBe(false);
-        expect(batchCreated([])).toBe(false);
-        expect(batchCreated(undefined)).toBe(false);
     });
 });

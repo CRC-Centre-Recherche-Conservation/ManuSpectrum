@@ -45,7 +45,8 @@ from arches.app.utils.permission_backend import user_can_edit_resource
 from manuspectrum.measurement_files import decisions, intake, prepare, staging
 from manuspectrum.measurement_files.writer import (
     WRITE_CHUNK,
-    _index_resource,
+    _index_after_commit,
+    index_touched,
     _scope,
     digest,
     nodegroups_allow,
@@ -172,13 +173,14 @@ def _drop_parents(run, analysis_id, tx):
     return gone
 
 
-def undo_analysis(run, analysis_id, items):
+def undo_analysis(run, analysis_id, items, touched=None):
     """Undo the written *items* of one Analysis in one transaction; returns their ``UndoResult``.
 
     An item already undone, or no longer ``written``, is skipped. An Analysis
     the run's user can no longer edit, or whose file-list nodegroup or
     ``Data resource`` parent the user may no longer delete from, keeps its items
-    (``not_editable``).
+    (``not_editable``). The Analysis is indexed once on commit when something
+    was removed, or added to the *touched* set for the caller's ``index_touched``.
     """
     analysis_id = str(analysis_id)
     tx = undo_transaction_id(run)
@@ -200,7 +202,7 @@ def undo_analysis(run, analysis_id, items):
         fresh = MeasurementItem.objects.select_for_update(of=("self",)).filter(
             pk__in=[i.pk for i in items], state="written"
         )
-        touched = False
+        received = False
         for item in fresh:
             if not _is_root(item):
                 continue
@@ -216,7 +218,7 @@ def undo_analysis(run, analysis_id, items):
                 File.objects.filter(pk__in=files).update(tile=None)
                 for tile in present:
                     _delete_tile(run, tile, tx)
-                touched = True
+                received = True
                 transaction.on_commit(lambda ids=files: _drop_files(ids))
             state = OUTCOME_STATE[outcome]
             written["undone"] = {
@@ -233,9 +235,9 @@ def undo_analysis(run, analysis_id, items):
             results.append(UndoResult(str(item.pk), state, outcome))
             counted.append((item.detected_format, state))
         if row is not None and editable and _drop_parents(run, analysis_id, tx):
-            touched = True
-        if touched:
-            transaction.on_commit(lambda: _index_resource(analysis_id))
+            received = True
+        if received:
+            _index_after_commit(analysis_id, touched)
     for format_name, state in counted:
         metrics.measurement_file(format_name, state)
     return results
@@ -297,6 +299,10 @@ def _finish(run):
 def undo_run(run, *, chunk=None):
     """Undo one chunk of *run* synchronously; returns whether work remains.
 
+    ``intake.WAIT`` (truthy) when work remains but the chunk moved no item; this
+    happens only when ``undo_analysis`` leaves every root of the chunk ``written``
+    (a ``POST undo`` retry putting failed items back during the chunk can also
+    raise the count, which adds one pause);
     ``False`` when the run is not ``undoing``, once nothing is left to undo, or
     when only failed items are left. An Analysis that fails goes to ``failed``
     with ``error="undo_failed"`` and keeps what it holds; the run is
@@ -315,10 +321,30 @@ def undo_run(run, *, chunk=None):
         intake.beat(run.pk)
 
 
+_FINISH = object()
+
+
 def _undo_chunk(run, chunk):
-    items = [
-        i for i in run.items.filter(state="written").order_by("id") if _is_root(i)
-    ][: chunk or WRITE_CHUNK]
+    """Undo the chunk, index its Analyses, then end the phase when nothing is left.
+
+    The index pass is one bulk pass at the end of the chunk. A hard kill in the
+    middle of a chunk can leave its committed Analyses unindexed until the next
+    index of those resources.
+    """
+    touched = set()
+    try:
+        more = _undo_items(run, chunk, touched)
+    finally:
+        index_touched(sorted(touched))
+    if more is _FINISH:
+        _finish(run)
+        return False
+    return more
+
+
+def _undo_items(run, chunk, touched):
+    roots = [i for i in run.items.filter(state="written").order_by("id") if _is_root(i)]
+    items = roots[: chunk or WRITE_CHUNK]
     groups = defaultdict(list)
     for item in items:
         groups[_analysis_of(item)].append(item)
@@ -326,7 +352,7 @@ def _undo_chunk(run, chunk):
         try:
             if analysis_id is None:
                 raise ValueError("no analysis")
-            undo_analysis(run, analysis_id, members)
+            undo_analysis(run, analysis_id, members, touched)
         except SoftTimeLimitExceeded:
             raise
         except Exception:
@@ -335,10 +361,10 @@ def _undo_chunk(run, chunk):
             MeasurementItem.objects.filter(pk__in=ids, state="written").update(
                 state="failed", error=UNDO_FAILED, touched_at=timezone.now()
             )
-    if roots_left(run):
-        return True
-    _finish(run)
-    return False
+    left = sum(1 for i in run.items.filter(state="written") if _is_root(i))
+    if left:
+        return True if left < len(roots) else intake.WAIT
+    return _FINISH
 
 
 def report(run):

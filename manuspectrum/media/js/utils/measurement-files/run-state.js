@@ -26,7 +26,7 @@ export const phase = (runOrError) => {
 
 const COMPLETE = {
     document: (p) => p !== "gone",
-    files: (p) => ["review", "writing", "written"].includes(p),
+    files: (p) => ["preparing", "review", "writing", "written"].includes(p),
     review: (p, ready, dirty) =>
         p === "writing" ||
         p === "written" ||
@@ -48,7 +48,25 @@ export const stepComplete = (
     return rule ? Boolean(rule(current, readyToWrite, dirty)) : false;
 };
 
-const pct = (n, total) => `${(total ? (n * 100) / total : 0).toFixed(2)}%`;
+/**
+ * Progress of the read from `counts` and `recent` of `GET runs/<id>`: files
+ * prepared or failed against the total, and the name of the file touched last.
+ */
+export const prepareProgress = (counts, recent) => {
+    const total = (counts && counts.total) || 0;
+    const done =
+        ((counts && counts.prepared) || 0) + ((counts && counts.failed) || 0);
+    return {
+        done,
+        total,
+        percent: total ? Math.min(100, Math.floor((done * 100) / total)) : 0,
+        lastRead: (recent && recent[0] && recent[0].name) || "",
+    };
+};
+
+/** `n` of `total` as a CSS percentage with two decimals; 0% for an empty total. */
+export const pct = (n, total) =>
+    `${(total ? (n * 100) / total : 0).toFixed(2)}%`;
 
 /**
  * The segments of the status bar from `summary.review`: counts, their sum

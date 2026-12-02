@@ -2,8 +2,10 @@
 
 Back-office endpoints for Resource Editors, below the language boundary. A run
 is visible only to its creator (a bodyless 404 otherwise). Errors carry a
-reason code, never a translated sentence. Request bounds are checked from
-``Content-Length`` before the body is read, then again on what was received.
+reason code and its wording (``message``; ``label`` on a rejected or skipped
+row) in the run's language, or the request's for a route without a run.
+Request bounds are checked from ``Content-Length`` before the body is read,
+then again on what was received.
 """
 
 import json
@@ -28,12 +30,14 @@ from manuspectrum.constants.measurement_files import (
     ERROR_LABELS,
     ITEM_STATES,
     REASON_LABELS,
+    REFUSAL_LABELS,
 )
 from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.measurement_files import catalogue, decisions, intake, matching
 from manuspectrum.measurement_files import prepare, staging, undo, writer
 from manuspectrum.measurement_files.catalogue import analysis_state
 from manuspectrum.measurement_files.converters.base import UNREADABLE_LABELS
+from manuspectrum.permissions.memo import resource_permission_memo
 from manuspectrum.models import (
     MeasurementItem,
     MeasurementNameCode,
@@ -51,8 +55,18 @@ def _json(payload, status=200):
     return response
 
 
-def _error(reason, status):
-    return _json({"error": reason}, status)
+def _refusal_label(reason):
+    return gettext(REFUSAL_LABELS[reason]) if reason in REFUSAL_LABELS else ""
+
+
+def _error(reason, status, language=None):
+    """``{"error": code, "message": text}``; the text is in *language* (a run's), else the request's."""
+    if language is None:
+        message = _refusal_label(reason)
+    else:
+        with translation.override(language):
+            message = _refusal_label(reason)
+    return _json({"error": reason, "message": message}, status)
 
 
 def _uuid(value):
@@ -102,8 +116,12 @@ def _run(run):
     }
 
 
-def _rejections(rejected):
-    return [{"name": r.name, "reason": r.reason} for r in rejected]
+def _rejections(rejected, language):
+    with translation.override(language):
+        return [
+            {"name": r.name, "reason": r.reason, "label": _refusal_label(r.reason)}
+            for r in rejected
+        ]
 
 
 def _counts(run):
@@ -245,6 +263,10 @@ def _summary(run, report=None):
     group_required("Resource Editor", raise_exception=True), name="dispatch"
 )
 class RunBase(View):
+    def dispatch(self, request, *args, **kwargs):
+        with resource_permission_memo(request.user):
+            return super().dispatch(request, *args, **kwargs)
+
     def own_run(self, request, run_id):
         run = MeasurementRun.objects.filter(pk=run_id, user=request.user).first()
         return run
@@ -277,9 +299,9 @@ class RunCreateView(RunBase):
         try:
             cards = catalogue.document_analyses(document_id, request.user, project_id)
         except PermissionDenied:
-            return _error("document_unavailable", 404)
+            return _error("document_unavailable", 404, language)
         if not any(card.editable for card in cards):
-            return _error("no_editable_analysis", 422)
+            return _error("no_editable_analysis", 422, language)
         run, created = MeasurementRun.objects.get_or_create(
             pk=workflow_id,
             defaults={
@@ -306,15 +328,15 @@ class RunCreateView(RunBase):
         with transaction.atomic():
             locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
             if locked.state != "collecting" or locked.items.exists():
-                return _error("run_document_mismatch", 409)
+                return _error("run_document_mismatch", 409, run.language)
             try:
                 cards = catalogue.document_analyses(
                     document_id, request.user, project_id
                 )
             except PermissionDenied:
-                return _error("document_unavailable", 404)
+                return _error("document_unavailable", 404, run.language)
             if not any(card.editable for card in cards):
-                return _error("no_editable_analysis", 422)
+                return _error("no_editable_analysis", 422, run.language)
             locked.document_id, locked.project_id = document_id, project_id
             locked.save(update_fields=["document_id", "project_id", "updated_at"])
             snapshot = staging.root() / str(locked.id) / prepare.CATALOGUE_FILE
@@ -408,43 +430,58 @@ class RunFilesView(RunBase):
             else settings.MEASUREMENT_MAX_REQUEST_BYTES
         )
         if length > cap:
-            return _error("request_too_large", 413)
+            return _error("request_too_large", 413, run.language)
         if run.state != "collecting":
-            return _error("run_not_collecting", 409)
+            return _error("run_not_collecting", 409, run.language)
         files = request.FILES.getlist("files")
         if not files:
-            return _error("no_files", 400)
+            return _error("no_files", 400, run.language)
         if len(files) > settings.MEASUREMENT_MAX_REQUEST_FILES:
-            return _error("too_many_files", 400)
+            return _error("too_many_files", 400, run.language)
         paths = request.POST.getlist("paths")
         if len(paths) not in (0, len(files)):
-            return _error("paths_mismatch", 400)
+            return _error("paths_mismatch", 400, run.language)
         alone_zip = len(files) == 1 and files[0].name.lower().endswith(".zip")
         if length > settings.MEASUREMENT_MAX_REQUEST_BYTES and not alone_zip:
-            return _error("request_too_large", 413)
+            return _error("request_too_large", 413, run.language)
+        limit = intake.max_file_bytes()
+        results, staged = [], []
+        try:
+            for number, upload in enumerate(files):
+                relative_dir = paths[number] if paths else ""
+                if upload.name.lower().endswith(".zip"):
+                    if len(files) > 1:
+                        results.append(intake.Rejection(upload.name, "zip_alone"))
+                        continue
+                    try:
+                        results.extend(intake.expand_zip(run, upload, limit=limit))
+                    except intake.ZipRefused as refused:
+                        return _error(f"zip_{refused.reason}", 400, run.language)
+                else:
+                    item = intake.stage_upload(
+                        run, upload.name, relative_dir, upload, limit=limit
+                    )
+                    if isinstance(item, MeasurementItem):
+                        staged.append((len(results), item))
+                    results.append(item)
+            for (slot, _), result in zip(
+                staged, intake.insert_staged(run, [i for _, i in staged])
+            ):
+                results[slot] = result
+        except BaseException:
+            intake.discard_staged(run, [i for _, i in staged])
+            raise
         accepted, rejected = [], []
-        for number, upload in enumerate(files):
-            relative_dir = paths[number] if paths else ""
-            if upload.name.lower().endswith(".zip"):
-                if len(files) > 1:
-                    rejected.append(intake.Rejection(upload.name, "zip_alone"))
-                    continue
-                try:
-                    results = intake.expand_zip(run, upload)
-                except intake.ZipRefused as refused:
-                    return _error(f"zip_{refused.reason}", 400)
-            else:
-                results = [intake.accept_upload(run, upload.name, relative_dir, upload)]
-            for result in results:
-                (rejected if isinstance(result, intake.Rejection) else accepted).append(
-                    result
-                )
+        for result in results:
+            (rejected if isinstance(result, intake.Rejection) else accepted).append(
+                result
+            )
         if not accepted and any(r.reason == "run_not_collecting" for r in rejected):
-            return _error("run_not_collecting", 409)
+            return _error("run_not_collecting", 409, run.language)
         return _json(
             {
                 "accepted": [_item(i, run.language) for i in accepted],
-                "rejected": _rejections(rejected),
+                "rejected": _rejections(rejected, run.language),
             }
         )
 
@@ -493,18 +530,18 @@ class RunStoredView(RunBase):
         data = _body(request)
         ids = data.get("file_ids") if data else None
         if not isinstance(ids, list) or not ids or not all(_uuid(i) for i in ids):
-            return _error("bad_request", 400)
+            return _error("bad_request", 400, run.language)
         if run.state != "collecting":
-            return _error("run_not_collecting", 409)
+            return _error("run_not_collecting", 409, run.language)
         accepted, rejected = intake.select_stored(
             run, request.user, [str(_uuid(i)) for i in ids]
         )
         if not accepted and any(r.reason == "run_not_collecting" for r in rejected):
-            return _error("run_not_collecting", 409)
+            return _error("run_not_collecting", 409, run.language)
         return _json(
             {
                 "accepted": [_item(i, run.language) for i in accepted],
-                "rejected": _rejections(rejected),
+                "rejected": _rejections(rejected, run.language),
             }
         )
 
@@ -523,21 +560,21 @@ class RunRemoveView(RunBase):
             return HttpResponseNotFound()
         data = _body(request)
         if data is None:
-            return _error("bad_request", 400)
+            return _error("bad_request", 400, run.language)
         lists = {}
         for key in ("item_ids", "file_ids"):
             if key not in data:
                 continue
             values = data[key]
             if not isinstance(values, list) or not all(_uuid(v) for v in values):
-                return _error("bad_request", 400)
+                return _error("bad_request", 400, run.language)
             lists[key] = [_uuid(v) for v in values]
         if not lists:
-            return _error("bad_request", 400)
+            return _error("bad_request", 400, run.language)
         try:
             removed = intake.remove_items(run, **lists)
         except intake.NotCollecting:
-            return _error("run_not_collecting", 409)
+            return _error("run_not_collecting", 409, run.language)
         return _json({"removed": removed})
 
 
@@ -547,10 +584,10 @@ class RunPrepareView(RunBase):
         if run is None:
             return HttpResponseNotFound()
         if run.state == "collecting" and not run.items.exists():
-            return _error("no_files", 409)
+            return _error("no_files", 409, run.language)
         outcome = intake.start_preparation(run)
         if outcome == "refused":
-            return _error("run_not_collecting", 409)
+            return _error("run_not_collecting", 409, run.language)
         return _json({"state": "preparing"}, 202 if outcome == "started" else 200)
 
 
@@ -570,11 +607,11 @@ class RunWriteView(RunBase):
             if locked.state == "writing":
                 return _json({"state": "writing"})
             if locked.state != "review":
-                return _error("run_not_in_review", 409)
+                return _error("run_not_in_review", 409, run.language)
             if not decisions.ready_to_write(locked):
-                return _error("items_pending", 409)
+                return _error("items_pending", 409, run.language)
             if not locked.items.filter(state="prepared", decision="ready").exists():
-                return _error("nothing_to_write", 409)
+                return _error("nothing_to_write", 409, run.language)
             intake.transition(
                 run.pk,
                 "review",
@@ -600,9 +637,9 @@ class RunRetryView(RunBase):
         with transaction.atomic():
             locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
             if locked.state not in ("review", "written"):
-                return _error("run_not_retryable", 409)
+                return _error("run_not_retryable", 409, run.language)
             if locked.state == "review" and not decisions.ready_to_write(locked):
-                return _error("items_pending", 409)
+                return _error("items_pending", 409, run.language)
             changed = locked.items.filter(
                 state="failed", error__in=writer.WRITE_ERRORS
             ).update(
@@ -614,7 +651,7 @@ class RunRetryView(RunBase):
                 touched_at=timezone.now(),
             )
             if not changed:
-                return _error("nothing_to_retry", 409)
+                return _error("nothing_to_retry", 409, run.language)
             intake.transition(
                 run.pk,
                 ("review", "written"),
@@ -638,7 +675,7 @@ class RunStopView(RunBase):
             stop_requested=True, updated_at=timezone.now()
         )
         if not stopped:
-            return _error("run_not_writing", 409)
+            return _error("run_not_writing", 409, run.language)
         return _json({"state": "writing", "stop_requested": True}, 202)
 
 
@@ -666,7 +703,7 @@ class RunBatchUndoView(RunBase):
             if locked.state == "undoing":
                 return self._retry(locked)
             if locked.state in ("writing", "preparing"):
-                return _error(locked.state, 409)
+                return _error(locked.state, 409, run.language)
             if not locked.items.filter(state="written").exists():
                 staging.remove_run(locked.id)
                 locked.decisions.all().delete()
@@ -824,14 +861,14 @@ class RunItemsView(RunBase):
         decision, cause = request.GET.get("decision"), request.GET.get("cause")
         state = request.GET.get("state")
         if state and state not in ITEM_STATES:
-            return _error("bad_request", 400)
+            return _error("bad_request", 400, run.language)
         group = request.GET.get("group", "")
         if group not in ("", "folio", "technique", "state"):
-            return _error("bad_request", 400)
+            return _error("bad_request", 400, run.language)
         try:
             page = max(int(request.GET.get("page", 1)), 1)
         except ValueError:
-            return _error("bad_request", 400)
+            return _error("bad_request", 400, run.language)
         cards = {c.id: c for c in prepare.load_snapshot(run)[0]}
         rows = run.items.exclude(state__in=("queued", "claimed", "removed"))
         if decision:
@@ -881,6 +918,31 @@ class RunItemsView(RunBase):
         return catalogue.fold(" ".join(parts))
 
 
+def _causes(run):
+    """Every cause a prepared item of *run* carries: ``{cause, label, actions, pending, settled}``, most pending first."""
+    counts = {}
+    for cause, decision in (
+        run.items.filter(state="prepared")
+        .exclude(cause="")
+        .values_list("cause", "decision")
+    ):
+        entry = counts.setdefault(cause, [0, 0])
+        entry[decision == "pending"] += 1
+    with translation.override(run.language):
+        rows = [
+            {
+                "cause": cause,
+                "label": gettext(CAUSES[cause]) if cause in CAUSES else cause,
+                "actions": list(decisions.CAUSE_ACTIONS.get(cause, ())),
+                "pending": pending,
+                "settled": settled,
+            }
+            for cause, (settled, pending) in counts.items()
+        ]
+    rows.sort(key=lambda r: (-r["pending"], -(r["pending"] + r["settled"]), r["cause"]))
+    return rows
+
+
 class RunCausesView(RunBase):
     """Every cause a prepared item carries, with the actions each offers.
 
@@ -893,29 +955,7 @@ class RunCausesView(RunBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        counts = {}
-        for cause, decision in (
-            run.items.filter(state="prepared")
-            .exclude(cause="")
-            .values_list("cause", "decision")
-        ):
-            entry = counts.setdefault(cause, [0, 0])
-            entry[decision == "pending"] += 1
-        with translation.override(run.language):
-            rows = [
-                {
-                    "cause": cause,
-                    "label": gettext(CAUSES[cause]) if cause in CAUSES else cause,
-                    "actions": list(decisions.CAUSE_ACTIONS.get(cause, ())),
-                    "pending": pending,
-                    "settled": settled,
-                }
-                for cause, (settled, pending) in counts.items()
-            ]
-        rows.sort(
-            key=lambda r: (-r["pending"], -(r["pending"] + r["settled"]), r["cause"])
-        )
-        return _json(rows)
+        return _json(_causes(run))
 
 
 def _incoming(run):
@@ -982,6 +1022,21 @@ def _incoming(run):
     return found
 
 
+def _totals_of(cards, incoming):
+    totals = {"analyses": len(cards), "complete_before": 0, "complete_after": 0}
+    for card in cards:
+        ready = [e for e in incoming.get(card.id, ()) if e["decision"] == "ready"]
+        totals["complete_before"] += analysis_state(card.files) == "complete"
+        totals["complete_after"] += analysis_state(card.files, ready) == "complete"
+    return totals
+
+
+def _analysis_totals(run):
+    """``{analyses, complete_before, complete_after}`` of the run's catalogue snapshot and incoming files."""
+    cards, _ = prepare.load_snapshot(run)
+    return _totals_of(cards, _incoming(run))
+
+
 class RunAnalysesView(RunBase):
     """The analysis picker and the per-analysis view, read from the run's catalogue snapshot (never the database).
 
@@ -1020,11 +1075,7 @@ class RunAnalysesView(RunBase):
             folio = f"f{folio}"
         incoming = _incoming(run)
         out, hidden = [], 0
-        totals = {"analyses": len(cards), "complete_before": 0, "complete_after": 0}
-        for card in cards:
-            ready = [e for e in incoming.get(card.id, ()) if e["decision"] == "ready"]
-            totals["complete_before"] += analysis_state(card.files) == "complete"
-            totals["complete_after"] += analysis_state(card.files, ready) == "complete"
+        totals = _totals_of(cards, incoming)
         with translation.override(run.language):
             for card in cards:
                 if needle and needle not in catalogue.fold(
@@ -1091,7 +1142,12 @@ class RunAnalysesView(RunBase):
 
 
 class RunDecisionsView(RunBase):
-    """``POST {action, item_ids, params}``: one action, one journal row; see ``decisions``."""
+    """``POST {action, item_ids | cause | all_pending, params}``: one action, one journal row; see ``decisions``.
+
+    Exactly one of ``item_ids``, ``cause`` and ``all_pending`` selects the
+    items; ``validate_codes`` takes none. The answer carries what the review
+    screen shows (``review``, ``causes``, ``totals``).
+    """
 
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -1099,13 +1155,27 @@ class RunDecisionsView(RunBase):
             return HttpResponseNotFound()
         data = _body(request)
         if data is None:
-            return _error("bad_request", 400)
+            return _error("bad_request", 400, run.language)
+        selectors = [k for k in ("item_ids", "cause", "all_pending") if k in data]
+        if data.get("action") == "validate_codes" and not data.get("item_ids"):
+            selectors = [k for k in selectors if k != "item_ids"]
+            if selectors:
+                return _error("bad_request", 400, run.language)
+        elif len(selectors) > 1:
+            return _error("bad_request", 400, run.language)
+        if "all_pending" in data and data["all_pending"] is not True:
+            return _error("bad_request", 400, run.language)
         try:
             result = decisions.apply_action(
-                run.pk, data.get("action"), data.get("item_ids"), data.get("params", {})
+                run.pk,
+                data.get("action"),
+                data.get("item_ids"),
+                data.get("params", {}),
+                cause=data.get("cause"),
+                all_pending=data.get("all_pending") is True,
             )
         except decisions.ActionError as refused:
-            return _error(refused.reason, refused.status)
+            return _error(refused.reason, refused.status, run.language)
         return _json(_decision_answer(run, result["changed"], result["skipped"]))
 
 
@@ -1117,16 +1187,24 @@ class RunUndoView(RunBase):
         try:
             action = decisions.undo_last(run.pk)
         except decisions.ActionError as refused:
-            return _error(refused.reason, refused.status)
+            return _error(refused.reason, refused.status, run.language)
         return _json({**_decision_answer(run, 0, []), "undone": action})
+
+
+def _skipped(run, skipped):
+    with translation.override(run.language):
+        return [{**row, "label": _refusal_label(row["reason"])} for row in skipped]
 
 
 def _decision_answer(run, changed, skipped):
     return {
         "changed": changed,
-        "skipped": skipped,
+        "skipped": _skipped(run, skipped),
         "ready_to_write": decisions.ready_to_write(run),
         "last_action": _last_action(run),
+        "review": _summary(run)["review"],
+        "causes": _causes(run),
+        "totals": _analysis_totals(run),
     }
 
 

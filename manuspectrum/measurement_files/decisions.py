@@ -500,17 +500,34 @@ def _is_uuid(value):
     return True
 
 
-def apply_action(run_id, action, item_ids, params):
-    """Run *action* on *item_ids* of a run in ``review``; returns ``{"changed", "skipped", "decision"}``.
+def apply_action(run_id, action, item_ids, params, *, cause=None, all_pending=False):
+    """Run *action* on a selection of a run in ``review``; returns ``{"changed", "skipped", "decision"}``.
 
-    Raises ``ActionError`` for a refused request. The call is one
-    transaction. ``validate_codes`` ignores *item_ids* (it re-reads every
-    pending item the dictionary can unblock) and takes ``{code: family|ignore}``
-    as *params*; the other actions take their parameters from *params*.
+    The selection is *item_ids*, or, chosen under the run lock so a decision
+    taken elsewhere meanwhile is not redone, the ``prepared`` + ``pending``
+    items of *cause* (*action* must be one the cause offers), or every one of
+    them with *all_pending* (``set_aside`` only). An empty selection is
+    ``nothing_changed``. Raises ``ActionError`` for a refused request. The
+    call is one transaction. ``validate_codes`` takes no selection (it
+    re-reads every pending item the dictionary can unblock) and takes
+    ``{code: family|ignore}`` as *params*; the other actions take their
+    parameters from *params*.
     """
     if action not in ACTIONS:
         raise ActionError("bad_action")
     if not isinstance(params, dict):
+        raise ActionError("bad_request")
+    if cause is not None:
+        if item_ids is not None or all_pending or not isinstance(cause, str):
+            raise ActionError("bad_request")
+        if cause not in CAUSE_ACTIONS or action not in CAUSE_ACTIONS[cause]:
+            raise ActionError("bad_action")
+    elif all_pending:
+        if item_ids is not None:
+            raise ActionError("bad_request")
+        if action != "set_aside":
+            raise ActionError("bad_action")
+    if action == "validate_codes" and (cause is not None or all_pending or item_ids):
         raise ActionError("bad_request")
     skipped = []
     with transaction.atomic():
@@ -520,6 +537,13 @@ def apply_action(run_id, action, item_ids, params):
             ctx = Context(run)
             before_codes, written_codes = _validate_codes(ctx, params)
         else:
+            if cause is not None or all_pending:
+                pending = run.items.filter(state="prepared", decision="pending")
+                if cause is not None:
+                    pending = pending.filter(cause=cause)
+                item_ids = [str(pk) for pk in pending.values_list("pk", flat=True)]
+                if not item_ids:
+                    raise ActionError("nothing_changed", 422)
             if not isinstance(item_ids, list) or not item_ids:
                 raise ActionError("bad_request")
             if not all(_is_uuid(i) for i in item_ids):

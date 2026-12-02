@@ -549,13 +549,19 @@ class TaskTests(PrepareCase):
                 app.send_task.assert_called_once_with(
                     "manuspectrum.measurement_prepare",
                     args=[str(self.run.id)],
-                    countdown=5,
                 )
                 app.reset_mock()
                 measurement_prepare_task(str(self.run.id))
                 app.send_task.assert_not_called()
         self.run.refresh_from_db()
         self.assertEqual(self.run.state, "review")
+
+    def test_a_chunk_that_claims_nothing_while_claimed_items_remain_waits(self):
+        self.upload("a.mca", ELIO)
+        self.assertEqual(len(prepare.claim(self.run, ("queued",), 10)), 1)
+        with mock.patch.object(intake, "current_app") as app:
+            measurement_prepare_task(str(self.run.id))
+        self.assertEqual(self.sent(app), [5])
 
     def test_a_soft_time_limit_sends_the_chain_again_and_raises(self):
         self.upload("a.mca", ELIO)

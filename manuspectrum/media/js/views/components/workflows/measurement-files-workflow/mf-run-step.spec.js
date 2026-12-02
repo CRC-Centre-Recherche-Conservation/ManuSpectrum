@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const tpl = vi.hoisted(async () => {
+// A function, called by the template mocks: an import at hoist time would resolve the setup
+// file's queued mocks concurrently with this file's, and setup's `arches` could win.
+const tpl = vi.hoisted(() => async () => {
     const fs = await import("fs");
     return fs
         .readFileSync(
@@ -17,15 +19,22 @@ vi.mock("arches", () => ({
     default: {
         activeLanguage: "en",
         translations: {},
-        urls: { transaction_reverse: (id) => "/tx/" + id },
+        urls: {
+            transaction_reverse: (id) => "/tx/" + id,
+            measurement_runs: "/api/measurement-files/runs",
+            measurement_codes: "/api/measurement-files/codes",
+            measurement_documents: "/api/measurement-files/documents",
+        },
     },
 }));
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-run-step.htm",
-    async () => ({ default: await tpl }),
+    async () => ({ default: await tpl() }),
 );
 
 import ko from "knockout";
+import { createApi } from "utils/measurement-files/api";
+import { runStores } from "utils/measurement-files/run-store";
 import "views/components/workflows/measurement-files-workflow/mf-run-step";
 
 const PLANNED = {
@@ -87,7 +96,7 @@ const settle = async () => {
     }
 };
 
-const mount = async (savedData = null) => {
+const mount = async (savedData = null, runStore = null) => {
     window.fetch = vi.fn(async (url, init) => {
         try {
             const body = JSON.stringify(answer(url, init));
@@ -112,9 +121,9 @@ const mount = async (savedData = null) => {
     const goToStep = vi.fn();
     const el = document.createElement("div");
     el.innerHTML =
-        '<mf-run-step params="form: form, goToStep: goToStep"></mf-run-step>';
+        '<mf-run-step params="form: form, goToStep: goToStep, runStore: runStore"></mf-run-step>';
     document.body.appendChild(el);
-    ko.applyBindings({ form, goToStep }, el);
+    ko.applyBindings({ form, goToStep, runStore }, el);
     await settle();
     return { el, form, goToStep };
 };
@@ -122,7 +131,7 @@ const mount = async (savedData = null) => {
 describe("run step", () => {
     let el;
     beforeEach(() => {
-        document.body.innerHTML = "";
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         calls = [];
         refusal = null;
         run = JSON.parse(JSON.stringify(REVIEW));
@@ -139,7 +148,12 @@ describe("run step", () => {
         expect(text).toContain("Nothing else changes");
         expect(text).toContain("1 with a display you chose");
         expect(text).toContain("ASD (FieldSpec)");
-        const button = el.querySelector(".mf-run-act .btn-primary");
+        expect(el.querySelectorAll(".bbma-summary-metric").length).toBe(5);
+        expect(
+            el.querySelectorAll(".bbma-summary-metric--primary").length,
+        ).toBe(2);
+        expect(el.querySelector(".mf-metric--warn")).toBeNull();
+        const button = el.querySelector(".mf-rail .btn-primary");
         expect(button.disabled).toBe(false);
         button.click();
         await settle();
@@ -153,6 +167,16 @@ describe("run step", () => {
             saved,
         );
         expect(el.textContent).toContain("Writing the tiles…");
+    });
+
+    it("the execute button sits in the rail", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        expect(el.querySelector(".mf-rail .btn-primary")).not.toBeNull();
+        expect(el.querySelector(".mf-rail").textContent).toContain(
+            "5 tiles to write on 2 analyses",
+        );
+        expect(el.querySelector(".mf-head-title")).toBeNull();
     });
 
     it("shows a failed poll until the next one succeeds", async () => {
@@ -193,9 +217,7 @@ describe("run step", () => {
         };
         const mounted = await mount();
         el = mounted.el;
-        expect(el.querySelector(".mf-run-act .btn-primary").disabled).toBe(
-            true,
-        );
+        expect(el.querySelector(".mf-rail .btn-primary").disabled).toBe(true);
         expect(el.textContent).toContain("2 files are still to decide");
         [...el.querySelectorAll(".mf-note button")]
             .find((b) => b.textContent.includes("Back to Review"))
@@ -207,7 +229,7 @@ describe("run step", () => {
         refusal = { reason: "items_pending" };
         const mounted = await mount();
         el = mounted.el;
-        el.querySelector(".mf-run-act .btn-primary").click();
+        el.querySelector(".mf-rail .btn-primary").click();
         await settle();
         expect(el.querySelector(".mf-alert").textContent).toContain(
             "Go back to the « Review » step.",
@@ -255,7 +277,7 @@ describe("run step", () => {
         expect(el.textContent).toContain(
             "The batch was stopped: 2 of 5 tiles written.",
         );
-        const button = el.querySelector(".mf-run-act .btn-primary");
+        const button = el.querySelector(".mf-rail .btn-primary");
         expect(button.textContent).toContain("Write the rest");
         expect(button.disabled).toBe(false);
         button.click();
@@ -274,9 +296,7 @@ describe("run step", () => {
         };
         const mounted = await mount();
         el = mounted.el;
-        expect(el.querySelector(".mf-run-act .btn-primary").disabled).toBe(
-            true,
-        );
+        expect(el.querySelector(".mf-rail .btn-primary").disabled).toBe(true);
         expect(el.textContent).toContain("2 files are still to decide");
         expect(el.textContent).toContain("Back to Review");
     });
@@ -288,5 +308,24 @@ describe("run step", () => {
         el = mounted.el;
         expect(el.querySelector(".mf-timer")).toBeNull();
         expect(el.textContent).toContain("All the tiles were written.");
+    });
+});
+
+describe("run step shares the run store", () => {
+    it("a second visit asks nothing the store holds", async () => {
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+        calls = [];
+        refusal = null;
+        run = JSON.parse(JSON.stringify(REVIEW));
+        const runStore = runStores(
+            createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
+        );
+        const first = await mount(null, runStore);
+        const runReads = () =>
+            window.fetch.mock.calls.filter(([url]) => /\/runs\/r1$/.test(url));
+        expect(runReads()).toHaveLength(1);
+        document.body.removeChild(first.el);
+        await mount(null, runStore);
+        expect(runReads()).toHaveLength(0);
     });
 });

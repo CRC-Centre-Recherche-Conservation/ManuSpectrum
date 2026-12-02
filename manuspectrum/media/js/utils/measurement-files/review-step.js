@@ -1,6 +1,6 @@
 import { t, tv } from "../i18n";
 import { CAUSE_UI, causeButtons } from "./causes";
-import { errorText, plural } from "./messages";
+import { errorText, notInReviewText, plural } from "./messages";
 import { chipQuery, tokenView } from "./review-table";
 import { FAMILY_LABELS } from "./recognised";
 import {
@@ -39,15 +39,6 @@ export const itemsQuery = ({
     q,
     group,
 });
-
-/** Ids of the rows still to decide, of one cause when `cause` is given. */
-export const pendingIds = (rows, cause = "") =>
-    rows
-        .filter(
-            (row) =>
-                row.decision === "pending" && (!cause || row.cause === cause),
-        )
-        .map((row) => row.id);
 
 /** « N / M files ready »; the plural agrees with the total. */
 export const readyText = (bar) =>
@@ -139,7 +130,7 @@ export const saveOutcome = ({ phase, readyToWrite, review }) => {
             ),
         };
     }
-    return { complete: false, error: errorText("run_not_in_review") };
+    return { complete: false, error: notInReviewText() };
 };
 
 /**
@@ -182,11 +173,12 @@ const STEP_NAMES = {
 };
 
 /**
- * The server's reason for a refused request and, for the batch-state ones,
+ * The text of a refused request (`error`: an `ApiError`) and, for the batch-state ones,
  * the step to go back to (`step`: `files`, `review`, `run`).
  */
-export const conflictHint = (reason, phase) => {
-    const text = errorText(reason);
+export const conflictHint = (error, phase) => {
+    const reason = error && error.reason;
+    const text = errorText(error);
     const pick = STEP_FOR[reason];
     if (!pick) return { text, step: null };
     const step = pick(phase);
@@ -471,23 +463,6 @@ export const codesView = (answer) => {
 /** `{code: family}` of the codes a family was chosen for: the params of `validate_codes`. */
 export const codeChoices = (choices) =>
     Object.fromEntries(Object.entries(choices).filter(([, family]) => family));
-
-/** `fn` run `ms` after the last call; `.cancel()` drops a pending call. */
-export const createDebounce = (fn, ms) => {
-    let timer = null;
-    const call = (...args) => {
-        if (timer !== null) clearTimeout(timer);
-        timer = setTimeout(() => {
-            timer = null;
-            fn(...args);
-        }, ms);
-    };
-    call.cancel = () => {
-        if (timer !== null) clearTimeout(timer);
-        timer = null;
-    };
-    return call;
-};
 
 const CHIP_LABELS = {
     all: ["mfChipAll", "All"],

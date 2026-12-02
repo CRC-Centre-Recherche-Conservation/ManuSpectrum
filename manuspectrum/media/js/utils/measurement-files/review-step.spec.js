@@ -14,7 +14,6 @@ import {
     codeChoices,
     codesView,
     conflictHint,
-    createDebounce,
     extOf,
     foldAll,
     groupCounts,
@@ -23,7 +22,6 @@ import {
     hintText,
     itemsQuery,
     lastActionText,
-    pendingIds,
     phaseNote,
     pickerChips,
     pickerParams,
@@ -79,7 +77,7 @@ describe("reviewValue and savedMark", () => {
     });
 });
 
-describe("itemsQuery and pendingIds", () => {
+describe("itemsQuery", () => {
     it("joins the chip, the cause, the search and the grouping", () => {
         expect(
             itemsQuery({
@@ -95,16 +93,6 @@ describe("itemsQuery and pendingIds", () => {
             group: "folio",
         });
         expect(itemsQuery({})).toEqual({ cause: "", q: "", group: "" });
-    });
-
-    it("lists the pending rows, of one cause when asked", () => {
-        const rows = [
-            { id: "a", decision: "pending", cause: "near_name" },
-            { id: "b", decision: "ready", cause: "near_name" },
-            { id: "c", decision: "pending", cause: "no_analysis" },
-        ];
-        expect(pendingIds(rows)).toEqual(["a", "c"]);
-        expect(pendingIds(rows, "no_analysis")).toEqual(["c"]);
     });
 });
 
@@ -287,19 +275,33 @@ describe("runReset", () => {
 
 describe("conflictHint", () => {
     it("adds the step to go back to for the batch-state refusals", () => {
-        expect(conflictHint("items_pending", "review")).toEqual({
-            text: "Some files are still to decide at the Review step. Go back to the « Review » step.",
+        const refused = (reason, message = "Refused.") =>
+            new ApiError(409, reason, message);
+        expect(
+            conflictHint(
+                refused("items_pending", "Some files are still to decide"),
+                "review",
+            ),
+        ).toEqual({
+            text: "Some files are still to decide. Go back to the « Review » step.",
             step: "review",
         });
-        expect(conflictHint("run_not_in_review", "preparing").step).toBe(
-            "files",
+        expect(
+            conflictHint(refused("run_not_in_review"), "preparing").step,
+        ).toBe("files");
+        expect(conflictHint(refused("run_not_in_review"), "writing").step).toBe(
+            "run",
         );
-        expect(conflictHint("run_not_in_review", "writing").step).toBe("run");
-        expect(conflictHint("written", "written").step).toBe("run");
+        expect(conflictHint(refused("written"), "written").step).toBe("run");
     });
 
     it("leaves any other reason alone", () => {
-        expect(conflictHint("unknown_analysis", "review")).toEqual({
+        const error = new ApiError(
+            422,
+            "unknown_analysis",
+            "Unknown analysis.",
+        );
+        expect(conflictHint(error, "review")).toEqual({
             text: "Unknown analysis.",
             step: null,
         });
@@ -567,25 +569,6 @@ describe("dictionary", () => {
     it("sends only the codes a family was chosen for", () => {
         expect(codeChoices({ F2: "fors", X: "" })).toEqual({ F2: "fors" });
         expect(codeChoices({})).toEqual({});
-    });
-});
-
-describe("createDebounce", () => {
-    it("runs the last call after the delay and can be cancelled", () => {
-        vi.useFakeTimers();
-        const seen = [];
-        const d = createDebounce((v) => seen.push(v), 300);
-        d("a");
-        d("b");
-        vi.advanceTimersByTime(299);
-        expect(seen).toEqual([]);
-        vi.advanceTimersByTime(1);
-        expect(seen).toEqual(["b"]);
-        d("c");
-        d.cancel();
-        vi.advanceTimersByTime(1000);
-        expect(seen).toEqual(["b"]);
-        vi.useRealTimers();
     });
 });
 

@@ -6,11 +6,13 @@ from unittest import mock
 from django.contrib.auth.models import Group, User
 from django.urls import reverse
 from django.utils import translation
+from django.utils.translation import gettext
 
 from manuspectrum.constants.measurement_files import (
     CAUSES,
     ERROR_LABELS,
     REASON_LABELS,
+    REFUSAL_LABELS,
 )
 from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.measurement_files import (
@@ -27,6 +29,7 @@ from manuspectrum.models import (
     MeasurementDecision,
     MeasurementItem,
     MeasurementNameCode,
+    MeasurementRun,
     RendererConfig,
 )
 from tests import test_measurement_prepare as base
@@ -276,7 +279,23 @@ class ActionTests(ReviewCase):
         response = self.act("set_aside", [item, ok])
         body = response.json()
         self.assertEqual(body["changed"], 1)
-        self.assertEqual(body["skipped"], [{"id": str(item.id), "reason": "settled"}])
+        self.assertEqual(
+            [(s["id"], s["reason"]) for s in body["skipped"]],
+            [(str(item.id), "settled")],
+        )
+
+    def test_skipped_items_carry_their_label(self):
+        self.stored_file(self.targets["xrf9"], "old.mca", base.ELIO)
+        item = self.upload("X9_f1r.mca", base.ELIO)
+        ok = self.upload("X7_f1r.mca", elio_mca(counts(4)))
+        self.reviewed()
+        self.run.language = "fr"
+        self.run.save(update_fields=["language"])
+        body = self.act("set_aside", [item, ok]).json()
+        with translation.override("fr"):
+            expected = gettext(REFUSAL_LABELS["settled"])
+        self.assertNotEqual(expected, REFUSAL_LABELS["settled"])
+        self.assertEqual([s["label"] for s in body["skipped"]], [expected])
 
     def test_a_pair_follows_the_item_acted_on(self):
         raw = self.upload("X7_f1r.mca", elio_mca([1]))
@@ -598,6 +617,130 @@ class ActionValidationTests(ReviewCase):
         self.error(response, 400, "bad_request")
 
 
+class DecisionScopeTests(ReviewCase):
+    def pending(self, cause, decision="pending"):
+        return MeasurementItem.objects.create(
+            run=self.run,
+            origin="upload",
+            source_name=f"{uuid.uuid4().hex[:6]}.mca",
+            sha256=uuid.uuid4().hex + uuid.uuid4().hex,
+            size=1,
+            state="prepared",
+            decision=decision,
+            outcome="csv",
+            cause=cause,
+        )
+
+    def post(self, **body):
+        return self.client.post(
+            self.url("decisions"), json.dumps(body), content_type="application/json"
+        )
+
+    def error(self, response, status, code):
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (status, code)
+        )
+
+    def decisions_of(self, *items):
+        return [self.item(i).decision for i in items]
+
+    def test_a_decision_by_cause_takes_the_pending_items_of_that_cause(self):
+        self.reviewed()
+        a, b = self.pending("already_provided"), self.pending("already_provided")
+        done = self.pending("already_provided", decision="ready")
+        other = self.pending("near_name")
+        response = self.post(action="set_aside", cause="already_provided")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["changed"], 2)
+        self.assertEqual(self.decisions_of(a, b), ["aside", "aside"])
+        self.assertEqual(self.decisions_of(done, other), ["ready", "pending"])
+
+    def test_an_action_the_cause_does_not_offer_is_refused(self):
+        self.reviewed()
+        self.pending("already_provided")
+        self.error(
+            self.post(action="keep_replicas", cause="already_provided"),
+            400,
+            "bad_action",
+        )
+        self.error(self.post(action="set_aside", cause="nope"), 400, "bad_action")
+        self.assertEqual(MeasurementDecision.objects.count(), 0)
+
+    def test_all_pending_sets_aside_every_pending_item(self):
+        self.reviewed()
+        a, b = self.pending("already_provided"), self.pending("near_name")
+        done = self.pending("near_name", decision="ready")
+        response = self.post(action="set_aside", all_pending=True)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(self.decisions_of(a, b, done), ["aside", "aside", "ready"])
+
+    def test_all_pending_is_for_set_aside_only(self):
+        self.reviewed()
+        self.pending("near_name")
+        self.error(self.post(action="validate", all_pending=True), 400, "bad_action")
+
+    def test_item_ids_and_cause_together_are_a_bad_request(self):
+        self.reviewed()
+        item = self.pending("already_provided")
+        self.error(
+            self.post(
+                action="set_aside", cause="already_provided", item_ids=[str(item.id)]
+            ),
+            400,
+            "bad_request",
+        )
+        self.error(
+            self.post(action="set_aside", all_pending=True, cause="near_name"),
+            400,
+            "bad_request",
+        )
+        self.error(
+            self.post(action="validate_codes", all_pending=True, params={"x": "xrf"}),
+            400,
+            "bad_request",
+        )
+
+    def test_a_cause_with_nothing_pending_is_nothing_changed(self):
+        self.reviewed()
+        self.pending("already_provided", decision="aside")
+        self.error(
+            self.post(action="set_aside", cause="already_provided"),
+            422,
+            "nothing_changed",
+        )
+        self.assertEqual(MeasurementDecision.objects.count(), 0)
+
+    def test_a_refused_decision_and_a_refused_undo_speak_the_run_language(self):
+        self.reviewed()
+        self.pending("already_provided", decision="aside")
+        MeasurementRun.objects.filter(pk=self.run.pk).update(language="fr")
+        self.client.cookies["django_language"] = "en"
+        decision = self.post(action="set_aside", cause="already_provided")
+        self.assertEqual(decision.json()["message"], "Rien n'a changé.")
+        undone = self.undo()
+        self.assertEqual(undone.status_code, 409)
+        self.assertEqual(undone.json()["message"], "Rien à annuler.")
+
+    def test_the_answer_carries_review_causes_and_totals(self):
+        self.reviewed()
+        item = self.pending("already_provided")
+        self.pending("near_name")
+        answer = self.act("set_aside", [item]).json()
+        self.assertEqual(answer["causes"], self.client.get(self.url("causes")).json())
+        run = self.client.get(self.url("run")).json()
+        self.assertEqual(answer["review"], run["summary"]["review"])
+        self.assertEqual(
+            answer["totals"], self.client.get(self.url("analyses")).json()["totals"]
+        )
+        undone = self.undo().json()
+        self.assertEqual(undone["causes"], self.client.get(self.url("causes")).json())
+        run = self.client.get(self.url("run")).json()
+        self.assertEqual(undone["review"], run["summary"]["review"])
+        self.assertEqual(
+            undone["totals"], self.client.get(self.url("analyses")).json()["totals"]
+        )
+
+
 class ReadingEdgeTests(ReviewCase):
     def test_a_page_that_is_not_a_number_is_a_bad_request(self):
         response = self.client.get(self.url("items"), {"page": "two"})
@@ -686,7 +829,8 @@ class WrittenItemTests(ReviewCase):
         MeasurementItem.objects.filter(pk=item.pk).update(state="written")
         response = self.act("set_aside", [item, other])
         self.assertEqual(
-            (response.status_code, response.json()), (409, {"error": "written"})
+            (response.status_code, response.json()),
+            (409, {"error": "written", "message": mock.ANY}),
         )
         self.assertEqual(self.item(other).decision, "pending")
         self.assertEqual(MeasurementDecision.objects.count(), 0)
@@ -711,10 +855,46 @@ class WrittenItemTests(ReviewCase):
         MeasurementItem.objects.filter(pk=item.pk).update(state="written")
         response = self.undo()
         self.assertEqual(
-            (response.status_code, response.json()), (409, {"error": "written"})
+            (response.status_code, response.json()),
+            (409, {"error": "written", "message": mock.ANY}),
         )
         self.assertEqual(self.item(item).decision, "aside")
         self.assertEqual(MeasurementDecision.objects.count(), 1)
+
+
+class ApplyActionArgumentTests(ReviewCase):
+    def refused(self, action, item_ids, **kw):
+        with self.assertRaises(decisions.ActionError) as caught:
+            decisions.apply_action(self.run.pk, action, item_ids, {}, **kw)
+        return caught.exception.reason
+
+    def test_a_cause_with_item_ids_is_a_bad_request(self):
+        self.assertEqual(
+            self.refused("set_aside", [str(uuid.uuid4())], cause="already_provided"),
+            "bad_request",
+        )
+
+    def test_all_pending_with_item_ids_is_a_bad_request(self):
+        self.assertEqual(
+            self.refused("set_aside", [str(uuid.uuid4())], all_pending=True),
+            "bad_request",
+        )
+
+    def test_validate_codes_with_a_selection_is_a_bad_request(self):
+        self.assertEqual(
+            self.refused("validate_codes", [str(uuid.uuid4())]), "bad_request"
+        )
+
+    def test_all_pending_must_be_the_boolean_true(self):
+        self.reviewed()
+        response = self.client.post(
+            self.url("decisions"),
+            json.dumps({"action": "set_aside", "all_pending": "yes"}),
+            content_type="application/json",
+        )
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (400, "bad_request")
+        )
 
 
 class MalformedInputTests(ReviewCase):
@@ -730,7 +910,7 @@ class MalformedInputTests(ReviewCase):
                 )
                 self.assertEqual(
                     (response.status_code, response.json()),
-                    (400, {"error": "bad_request"}),
+                    (400, {"error": "bad_request", "message": mock.ANY}),
                 )
 
     def test_a_concurrent_first_write_of_a_code_updates_instead_of_failing(self):

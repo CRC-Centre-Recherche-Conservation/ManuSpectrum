@@ -10,6 +10,7 @@ folders of its members become ``relative_dir``.
 """
 
 import hashlib
+import logging
 import lzma
 import re
 import unicodedata
@@ -31,6 +32,8 @@ from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
 from manuspectrum.measurement_files import catalogue, staging
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.utils.spectrum_preview import is_opus_numbered
+
+logger = logging.getLogger(__name__)
 
 CHUNK = 1 << 20
 RELATIVE_DIR_MAX = 400
@@ -167,19 +170,18 @@ def _insert(run, item):
     return None
 
 
-def accept_upload(
-    run, name, relative_dir, stream, *, declared_size=None, limit=None, usage=None
-):
-    """Store one uploaded file of *run*; returns the item or a ``Rejection``.
+def stage_upload(run, name, relative_dir, stream, *, limit, declared_size=None):
+    """Stage one uploaded file of *run*; returns an unsaved item or a ``Rejection``.
 
     Reasons: ``not_measure``, ``type_not_allowed`` (extension outside
-    ``settings.FILE_TYPES``), ``too_large``, ``run_full``, ``duplicate``,
-    ``run_not_collecting`` (the run left ``collecting`` meanwhile).
-    ``declared_size`` (a ZIP member's central-directory size) refuses an
-    oversized file before any byte is read. *limit* is the per-file limit when
-    the caller read it once; *usage* is a caller's ``{"count", "bytes"}`` tally
-    that spares the first look at the run's caps (the caps are checked again
-    under the run's lock before the item is inserted).
+    ``settings.FILE_TYPES``), ``too_large``. *limit* is the per-file limit,
+    read once by the caller; ``declared_size`` (a ZIP member's
+    central-directory size) refuses an oversized file before any byte is read.
+    The bytes are hashed while they are read, then written with
+    ``staging.store``: the item is returned with its bytes on disk and no row.
+    A process killed before ``insert_staged`` leaves a file in the run's
+    directory, which the purge removes with the run's staging. One file is
+    held in memory at a time.
     """
     relative_dir = clean_relative_dir(relative_dir)
     name = staging.safe_name(name)
@@ -187,11 +189,8 @@ def accept_upload(
         return Rejection(name, "not_measure")
     if not type_allowed(name):
         return Rejection(name, "type_not_allowed")
-    limit = max_file_bytes() if limit is None else limit
     if declared_size is not None and declared_size > limit:
         return Rejection(name, "too_large")
-    if usage is not None and usage["count"] >= settings.MEASUREMENT_MAX_RUN_FILES:
-        return Rejection(name, "run_full")
     digest = hashlib.sha256()
     chunks = []
     size = 0
@@ -204,30 +203,94 @@ def accept_upload(
             return Rejection(name, "too_large")
         digest.update(chunk)
         chunks.append(chunk)
-    sha = digest.hexdigest()
     item = MeasurementItem(
         run=run,
         origin="upload",
         source_name=name,
         relative_dir=relative_dir,
-        sha256=sha,
+        sha256=digest.hexdigest(),
         size=size,
         touched_at=timezone.now(),
     )
     suffix = _suffix(name)
     item.staged_name = f"{item.id}-{suffix}"
-    refused = _insert(run, item)
-    if refused:
-        return Rejection(name, refused)
-    if usage is not None:
-        usage["count"] += 1
-        usage["bytes"] += size
-    try:
-        staging.store(run.id, item.id, b"".join(chunks), suffix)
-    except BaseException:
-        item.delete()
-        raise
+    staging.store(run.id, item.id, b"".join(chunks), suffix)
     return item
+
+
+def insert_staged(run, items):
+    """Insert staged *items* under one lock of the run; returns one result per item, in order.
+
+    Each result is the item or a ``Rejection``: ``run_not_collecting`` for
+    every item when the run left ``collecting``, else ``duplicate`` (the run
+    already holds the bytes, or an earlier item of the list does), ``run_full``
+    (file or byte cap, counted with the items kept before it). The kept items
+    go in with one ``bulk_create``. The staged bytes of the refused items are
+    removed once the transaction is over; a failure there is logged, never
+    raised, so a caller's cleanup only ever sees items that were not inserted.
+    """
+    if not items:
+        return []
+    results = []
+    with transaction.atomic():
+        locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+        if locked.state != "collecting":
+            results = [Rejection(i.source_name, "run_not_collecting") for i in items]
+        else:
+            count, used = _run_usage(locked)
+            held = set(
+                locked.items.filter(
+                    origin="upload", sha256__in=[i.sha256 for i in items]
+                ).values_list("sha256", flat=True)
+            )
+            kept = []
+            for item in items:
+                if item.sha256 in held:
+                    results.append(Rejection(item.source_name, "duplicate"))
+                elif (
+                    count >= settings.MEASUREMENT_MAX_RUN_FILES
+                    or used + item.size > settings.MEASUREMENT_MAX_RUN_BYTES
+                ):
+                    results.append(Rejection(item.source_name, "run_full"))
+                else:
+                    kept.append(item)
+                    held.add(item.sha256)
+                    count += 1
+                    used += item.size
+                    results.append(item)
+            if kept:
+                MeasurementItem.objects.bulk_create(kept)
+                MeasurementRun.objects.filter(pk=locked.pk).update(
+                    updated_at=timezone.now()
+                )
+    for item, result in zip(items, results):
+        if isinstance(result, Rejection):
+            try:
+                staging.remove_item(run.id, item.id)
+            except OSError:
+                logger.exception("measurement staging: refused bytes not removed")
+    return results
+
+
+def discard_staged(run, items) -> None:
+    """Remove the staged bytes of items that will not be inserted."""
+    for item in items:
+        staging.remove_item(run.id, item.id)
+
+
+def accept_upload(run, name, relative_dir, stream, *, declared_size=None, limit=None):
+    """Store one uploaded file of *run*; returns the item or a ``Rejection``.
+
+    ``stage_upload`` then ``insert_staged`` for one file; the reasons are
+    those of both. *limit* is the per-file limit when the caller read it once.
+    """
+    limit = max_file_bytes() if limit is None else limit
+    staged = stage_upload(
+        run, name, relative_dir, stream, limit=limit, declared_size=declared_size
+    )
+    if isinstance(staged, Rejection):
+        return staged
+    return insert_staged(run, [staged])[0]
 
 
 class _Member:
@@ -270,53 +333,83 @@ def check_zip(archive):
     return entries
 
 
-def expand_zip(run, stream):
+def expand_zip(run, stream, *, limit=None):
     """Accept the members of a ZIP uploaded as one part; returns items and rejections.
 
     Raises ``ZipRefused`` when the archive is unreadable or exceeds an entry,
     size or ratio cap. Members' paths count only as ``relative_dir``;
     encrypted members and members whose data cannot be decoded (``unreadable``)
     are rejected one by one, the others are kept. A failure to stage a member
-    is not a decoding failure and surfaces.
+    is not a decoding failure and surfaces. Members are staged one by one and
+    inserted in batches of at most ``MEASUREMENT_MAX_REQUEST_FILES`` items or
+    ``MEASUREMENT_MAX_REQUEST_BYTES`` bytes; a member past the run's file cap
+    is refused as ``run_full`` before it is read. The staged bytes of a batch
+    not yet inserted are removed when the expansion stops on an error.
     """
     try:
         archive = zipfile.ZipFile(stream)
     except (zipfile.BadZipFile, OSError, ValueError):
         raise ZipRefused("bad_zip")
     results = []
+    pending, slots, pending_bytes = [], [], 0
+    held = 0
+
+    def flush():
+        nonlocal pending, slots, pending_bytes, held
+        for slot, result in zip(slots, insert_staged(run, pending)):
+            results[slot] = result
+            held += isinstance(result, MeasurementItem)
+        pending, slots, pending_bytes = [], [], 0
+
     with archive:
         entries = check_zip(archive)
         budget = {"left": settings.MEASUREMENT_MAX_RUN_BYTES}
-        limit = max_file_bytes()
-        count, used = _run_usage(run)
-        usage = {"count": count, "bytes": used}
-        for info in entries:
-            directory, _, base = info.filename.replace("\\", "/").rpartition("/")
-            if info.flag_bits & 0x1:
-                results.append(Rejection(staging.safe_name(base), "encrypted"))
-                continue
-            try:
-                with archive.open(info) as handle:
-                    results.append(
-                        accept_upload(
+        limit = max_file_bytes() if limit is None else limit
+        held = _run_usage(run)[0]
+        try:
+            for info in entries:
+                directory, _, base = info.filename.replace("\\", "/").rpartition("/")
+                if info.flag_bits & 0x1:
+                    results.append(Rejection(staging.safe_name(base), "encrypted"))
+                    continue
+                if held + len(pending) >= settings.MEASUREMENT_MAX_RUN_FILES:
+                    results.append(Rejection(staging.safe_name(base), "run_full"))
+                    continue
+                try:
+                    with archive.open(info) as handle:
+                        staged = stage_upload(
                             run,
                             base,
                             directory,
                             _Member(handle, info.file_size, budget),
-                            declared_size=info.file_size,
                             limit=limit,
-                            usage=usage,
+                            declared_size=info.file_size,
                         )
-                    )
-            except (
-                zipfile.BadZipFile,
-                RuntimeError,
-                NotImplementedError,
-                EOFError,
-                zlib.error,
-                lzma.LZMAError,
-            ):
-                results.append(Rejection(staging.safe_name(base), "unreadable"))
+                except (
+                    zipfile.BadZipFile,
+                    RuntimeError,
+                    NotImplementedError,
+                    EOFError,
+                    zlib.error,
+                    lzma.LZMAError,
+                ):
+                    results.append(Rejection(staging.safe_name(base), "unreadable"))
+                    continue
+                results.append(staged)
+                if isinstance(staged, Rejection):
+                    continue
+                pending.append(staged)
+                slots.append(len(results) - 1)
+                pending_bytes += staged.size
+                if (
+                    len(pending) >= settings.MEASUREMENT_MAX_REQUEST_FILES
+                    or pending_bytes >= settings.MEASUREMENT_MAX_REQUEST_BYTES
+                ):
+                    flush()
+            flush()
+        except BaseException:
+            discard_staged(run, pending)
+            raise
     return results
 
 
@@ -476,7 +569,8 @@ PHASES = {
         & (Q(written__has_key="tiles") | Q(written__has_key="skipped")),
     ),
 }
-CHAIN_COUNTDOWN = 5
+RETRY_COUNTDOWN = 5
+WAIT = "wait"
 
 
 def send(task, run_id, countdown=None):
@@ -493,7 +587,7 @@ def work_remains(run):
     )
 
 
-def _awaits_end_step(run):
+def awaits_end_step(run):
     """Whether the run has nothing left for a worker but has not taken its end step.
 
     An ``undoing`` run holding failed undos waits for a retry, not for a worker.
@@ -520,7 +614,7 @@ def resume_if_stalled(run):
     alive = run.heartbeat_at or run.updated_at
     if alive and alive >= timezone.now() - STALL:
         return False
-    if not work_remains(run) and not _awaits_end_step(run):
+    if not work_remains(run) and not awaits_end_step(run):
         return False
     if not cache.add(f"ms-measurement-resume-{run.id}", 1, RESUME_THROTTLE):
         return False

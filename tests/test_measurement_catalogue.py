@@ -10,10 +10,15 @@ from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 
 from arches.app.models.models import File, Node, NodeGroup, ResourceInstance, TileModel
-from arches.app.utils.permission_backend import assign_perm
+from arches.app.utils.permission_backend import (
+    assign_perm,
+    user_can_edit_resource,
+    user_can_read_resource,
+)
 
 from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
 from manuspectrum.measurement_files import catalogue
+from manuspectrum.permissions.memo import resource_permission_memo
 from tests.explorer_fixtures import ExplorerCase
 
 RETIRED = "d95d9c0e-0e2c-4450-93a3-d788b91abcc8"
@@ -143,6 +148,15 @@ class CatalogueCase(ExplorerCase):
                 entry["msSourceSha256"] = "ab" * 32
         TileModel.objects.filter(pk=tile.pk).update(data=tile.data)
 
+    def add_analyses(self, count):
+        for i in range(count):
+            analysis = self.new_resource("analysis", f"Extra {self.extra_count}")
+            self.extra_count += 1
+            self.tile(analysis, "component_observed", self.refs(self.comp1))
+            self.tile(analysis, "analysis_by_project", self.refs(self.p1))
+
+    extra_count = 0
+
     def cards(self, user=None, project=None):
         found = catalogue.document_analyses(
             self.document.pk, user or self.editor, project and project.pk
@@ -153,6 +167,20 @@ class CatalogueCase(ExplorerCase):
 class DocumentAnalysesTests(CatalogueCase):
     def test_lists_the_analyses_of_the_document_and_its_components(self):
         self.assertEqual(list(self.cards()), ["A link", "B name", "C raw", "D retired"])
+
+    def test_under_a_memo_the_query_count_does_not_grow_with_the_analyses(self):
+        def measured():
+            with resource_permission_memo(self.editor):
+                with CaptureQueriesContext(connection) as queries:
+                    self.cards()
+            return len(queries)
+
+        self.add_analyses(2)
+        measured()
+        self.add_analyses(4)
+        few = measured()
+        self.add_analyses(6)
+        self.assertEqual(measured(), few)
 
     def test_project_keeps_only_its_analyses(self):
         self.assertEqual(list(self.cards(project=self.p1)), ["A link", "C raw"])
@@ -429,6 +457,85 @@ class EditableDocumentsTests(CatalogueCase):
         with self.captureOnCommitCallbacks(execute=True):
             assign_perm("no_access_to_resourceinstance", self.editor, self.document)
         self.assertNotIn("Catalogue manuscript", self.names(self.editor))
+
+
+class PermissionRowsTests(CatalogueCase):
+    def test_the_rows_keep_the_name_deferred_and_the_answers_unchanged(self):
+        ids = [self.a_link.pk, self.a_raw.pk, self.document.pk]
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, self.a_raw)
+        rows = catalogue._permission_rows(ids)
+        self.assertEqual(set(rows), {str(i) for i in ids})
+        full = {r.pk: r for r in ResourceInstance.objects.filter(pk__in=ids)}
+        for row in rows.values():
+            self.assertIn("name", row.get_deferred_fields())
+            self.assertIn("descriptors", row.get_deferred_fields())
+        outsider = User.objects.create_user("catalogue_outsider", password="pw")
+        for user in (self.editor, outsider):
+            for key, row in rows.items():
+                other = full[row.pk]
+                self.assertEqual(
+                    user_can_read_resource(user, resource=row),
+                    user_can_read_resource(user, resource=other),
+                )
+                self.assertEqual(
+                    user_can_edit_resource(user, resource=row),
+                    user_can_edit_resource(user, resource=other),
+                )
+        self.assertFalse(
+            user_can_read_resource(self.editor, resource=rows[str(self.a_raw.pk)])
+        )
+
+    def test_the_checks_of_the_catalogue_load_no_deferred_field(self):
+        seen = []
+
+        def spy(check):
+            def wrapped(user, resource=None, **kwargs):
+                seen.append(resource.get_deferred_fields())
+                with CaptureQueriesContext(connection) as queries:
+                    answer = check(user, resource=resource, **kwargs)
+                reloads = [
+                    q["sql"]
+                    for q in queries.captured_queries
+                    if '"resource_instances"' in q["sql"]
+                ]
+                self.assertEqual(reloads, [])
+                return answer
+
+            return wrapped
+
+        with resource_permission_memo(self.editor):
+            with (
+                mock.patch.object(
+                    catalogue, "user_can_read_resource", spy(user_can_read_resource)
+                ),
+                mock.patch.object(
+                    catalogue, "user_can_edit_resource", spy(user_can_edit_resource)
+                ),
+            ):
+                catalogue.editable_documents(self.editor)
+        self.assertTrue(seen)
+        self.assertTrue(all("name" in deferred for deferred in seen))
+
+    def test_editable_documents_query_count_does_not_grow_with_the_documents(self):
+        def measured():
+            with resource_permission_memo(self.editor):
+                with CaptureQueriesContext(connection) as queries:
+                    catalogue.editable_documents(self.editor)
+            return len(queries)
+
+        def add(count, tag):
+            for index in range(count):
+                document = self.new_resource("document", f"Grow {tag} {index}")
+                analysis = self.new_resource("analysis", f"Grow a {tag} {index}")
+                self.tile(analysis, "component_observed", self.refs(document))
+
+        add(2, "a")
+        measured()
+        add(6, "b")
+        few = measured()
+        add(12, "c")
+        self.assertEqual(measured(), few)
 
 
 class DocumentNameTests(CatalogueCase):
