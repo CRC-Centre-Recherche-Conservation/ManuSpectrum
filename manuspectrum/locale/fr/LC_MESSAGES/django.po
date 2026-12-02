@@ -8236,10 +8236,6 @@ msgid "Contact the CNRS:"
 msgstr "Contacter le CNRS :"
 
 #: templates/views/pages/accessibility.htm
-msgid "We reply within one week. If your request is complex, our reply states the time needed."
-msgstr "Nous répondons dans un délai d'une semaine. Si votre demande est complexe, notre réponse indique le délai nécessaire."
-
-#: templates/views/pages/accessibility.htm
 msgid "Means of appeal"
 msgstr "Voies de recours"
 

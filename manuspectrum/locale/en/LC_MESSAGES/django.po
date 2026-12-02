@@ -8068,10 +8068,6 @@ msgid "Contact the CNRS:"
 msgstr "Contact the CNRS:"
 
 #: templates/views/pages/accessibility.htm
-msgid "We reply within one week. If your request is complex, our reply states the time needed."
-msgstr "We reply within one week. If your request is complex, our reply states the time needed."
-
-#: templates/views/pages/accessibility.htm
 msgid "Means of appeal"
 msgstr "Means of appeal"
 
