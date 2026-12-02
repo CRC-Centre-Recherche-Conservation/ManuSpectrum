@@ -1,0 +1,323 @@
+"""The one conversion from image pixels to a stamped annotation zone.
+
+Usage:
+    python manage.py test tests.test_analysis_geometry --settings=tests.test_settings --noinput
+"""
+
+import re
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from django.test import SimpleTestCase
+
+from arches.app.models.models import IIIFManifest, TileModel
+from arches.app.models.tile import Tile
+
+from manuspectrum.analysis_batches import geometry
+from manuspectrum.iiif import frames
+from manuspectrum.iiif.frames import STAMP_KEYS
+from manuspectrum.iiif.units import Frame
+
+from tests import test_manifest_registry as reg
+
+SERVICE = "https://h/iiif/3/a.tif"
+MANIFEST = "https://h/manifest/book"
+NODE = str(uuid.uuid4())
+CANVAS = {
+    "id": "https://h/canvas/1",
+    "label": "f31v",
+    "image": {"service": SERVICE, "url": None, "width": 4429, "height": 6074},
+}
+FRAME = Frame(32, 4429, 6074, "read")
+
+
+def point(x, y, width, height, image=SERVICE):
+    return {
+        "image": image,
+        "width": width,
+        "height": height,
+        "shape": "point",
+        "x": x,
+        "y": y,
+    }
+
+
+def rect(x, y, w, h, width, height, image=SERVICE):
+    return {**point(x, y, width, height, image), "shape": "rect", "w": w, "h": h}
+
+
+class ConversionTests(SimpleTestCase):
+    def test_the_worked_case_of_the_design(self):
+        made = geometry.feature(
+            point(100, 200, 729, 1000), CANVAS, FRAME, MANIFEST, NODE
+        )
+        self.assertEqual(
+            made["geometry"], {"type": "Point", "coordinates": [18.985768, -37.9625]}
+        )
+        self.assertEqual(
+            {k: made["properties"][k] for k in STAMP_KEYS},
+            {
+                "msUnit": 32,
+                "msImageWidth": 4429,
+                "msImageHeight": 6074,
+                "msFrame": "read",
+            },
+        )
+
+    def test_the_feature_names_its_image_service_manifest_and_node(self):
+        made = geometry.feature(
+            point(100, 200, 729, 1000), CANVAS, FRAME, MANIFEST, NODE
+        )
+        props = made["properties"]
+        self.assertEqual(
+            (props["canvas"], props["manifest"], props["nodeId"]),
+            (SERVICE, MANIFEST, NODE),
+        )
+        self.assertEqual(made["type"], "Feature")
+        self.assertEqual(str(uuid.UUID(made["id"], version=4)), made["id"])
+
+    def test_the_style_is_the_one_the_annotation_card_writes(self):
+        props = geometry.feature(point(1, 1, 729, 1000), CANVAS, FRAME, MANIFEST, NODE)[
+            "properties"
+        ]
+        self.assertEqual(
+            {
+                k: props[k]
+                for k in (
+                    "color",
+                    "fillColor",
+                    "weight",
+                    "radius",
+                    "opacity",
+                    "fillOpacity",
+                )
+            },
+            {
+                "color": "#3388ff",
+                "fillColor": "#3388ff",
+                "weight": 3,
+                "radius": 10,
+                "opacity": 1,
+                "fillOpacity": 0.2,
+            },
+        )
+
+    def test_each_feature_has_its_own_id(self):
+        position = point(1, 1, 729, 1000)
+        ids = {
+            geometry.feature(position, CANVAS, FRAME, MANIFEST, NODE)["id"]
+            for _ in range(3)
+        }
+        self.assertEqual(len(ids), 3)
+
+    def test_a_rectangle_is_a_closed_polygon(self):
+        made = geometry.feature(
+            rect(100, 200, 50, 80, 729, 1000), CANVAS, FRAME, MANIFEST, NODE
+        )
+        ring = made["geometry"]["coordinates"][0]
+        self.assertEqual(made["geometry"]["type"], "Polygon")
+        self.assertEqual(len(ring), 5)
+        self.assertEqual(ring[0], ring[-1])
+        left, right = ring[0][0], ring[1][0]
+        top, bottom = ring[0][1], ring[2][1]
+        self.assertLess(left, right)
+        self.assertGreater(top, bottom)
+        self.assertEqual(ring[1], [right, top])
+        self.assertEqual(ring[2], [right, bottom])
+        self.assertEqual(ring[3], [left, bottom])
+        self.assertEqual(left, 18.985768)
+        self.assertEqual(top, -37.9625)
+
+    def test_coordinates_outside_the_image_are_clamped_to_it(self):
+        made = geometry.feature(
+            rect(700, 950, 100, 100, 729, 1000), CANVAS, FRAME, MANIFEST, NODE
+        )
+        ring = made["geometry"]["coordinates"][0]
+        self.assertEqual(
+            ring[2],
+            [geometry.leaflet_round(4429 / 32), geometry.leaflet_round(-6074 / 32)],
+        )
+        outside = geometry.feature(
+            point(-5, 2000, 729, 1000), CANVAS, FRAME, MANIFEST, NODE
+        )
+        self.assertEqual(
+            outside["geometry"]["coordinates"],
+            [0.0, geometry.leaflet_round(-6074 / 32)],
+        )
+
+    def test_proportions_that_differ_are_refused_never_stretched(self):
+        frame = Frame(32, 4429, 5000, "read")
+        with self.assertRaises(geometry.Unplaced) as caught:
+            geometry.feature(point(1, 1, 729, 1000), CANVAS, frame, MANIFEST, NODE)
+        self.assertEqual(caught.exception.code, "zone_proportions")
+
+    def test_a_small_difference_of_proportions_is_accepted(self):
+        geometry.feature(point(1, 1, 729, 1004), CANVAS, FRAME, MANIFEST, NODE)
+
+    def test_a_position_without_size_is_refused(self):
+        for width, height in ((0, 1000), (729, 0), (-1, 1000)):
+            with self.subTest(width=width, height=height):
+                with self.assertRaises(geometry.Unplaced) as caught:
+                    geometry.feature(
+                        point(1, 1, width, height), CANVAS, FRAME, MANIFEST, NODE
+                    )
+                self.assertEqual(caught.exception.code, "zone_proportions")
+
+
+class ServiceTests(SimpleTestCase):
+    def test_an_address_of_a_region_names_its_service(self):
+        self.assertEqual(
+            geometry.service_of("https://h/iiif/3/a.tif/full/max/0/default.jpg"),
+            SERVICE,
+        )
+
+    def test_an_info_json_and_a_trailing_slash_are_dropped(self):
+        for address in (SERVICE + "/info.json", SERVICE + "/", SERVICE):
+            with self.subTest(address=address):
+                self.assertEqual(geometry.service_of(address), SERVICE)
+
+    def test_a_legacy_host_is_rewritten(self):
+        with self.settings(
+            EXPLORER_LEGACY_HOSTS=("old.example",),
+            PUBLIC_SERVER_ADDRESS="http://dev.example:8000/",
+        ):
+            self.assertEqual(
+                geometry.service_of(
+                    "http://old.example:8000/iiifserver/x.tif/info.json"
+                ),
+                "http://dev.example:8000/iiifserver/x.tif",
+            )
+
+
+class CanvasTests(SimpleTestCase):
+    def test_a_canvas_is_found_by_its_image_service(self):
+        other = {
+            **CANVAS,
+            "id": "c2",
+            "image": {**CANVAS["image"], "service": "https://h/x"},
+        }
+        found = geometry.canvas_for(
+            point(1, 1, 729, 1000, SERVICE + "/full/max/0/default.jpg"), [other, CANVAS]
+        )
+        self.assertIs(found, CANVAS)
+
+    def test_a_canvas_is_found_by_its_id(self):
+        found = geometry.canvas_for(point(1, 1, 729, 1000, CANVAS["id"]), [CANVAS])
+        self.assertIs(found, CANVAS)
+
+    def test_an_image_outside_the_document_manifest_is_not_placed(self):
+        with self.assertRaises(geometry.Unplaced) as caught:
+            geometry.canvas_for(point(1, 1, 729, 1000, "https://h/other"), [CANVAS])
+        self.assertEqual(caught.exception.code, "zone_not_in_document")
+
+    def test_a_canvas_without_image_service_is_refused(self):
+        bare = {**CANVAS, "image": {**CANVAS["image"], "service": None}}
+        with self.assertRaises(geometry.Unplaced) as caught:
+            geometry.canvas_for(point(1, 1, 729, 1000, CANVAS["id"]), [bare])
+        self.assertEqual(caught.exception.code, "zone_without_service")
+
+
+class FramesTests(SimpleTestCase):
+    def test_one_read_per_distinct_service(self):
+        with mock.patch.object(
+            geometry, "frame_for_service", side_effect=[FRAME, None]
+        ) as read:
+            found = geometry.frames_for([SERVICE, "https://h/b", SERVICE], MANIFEST)
+        self.assertEqual(found, {SERVICE: FRAME, "https://h/b": None})
+        self.assertEqual(read.call_count, 2)
+        read.assert_any_call(SERVICE, MANIFEST, SERVICE)
+
+
+class DocumentTests(reg.AnnotationFixtures):
+    def node(self):
+        return SimpleNamespace(
+            nodeid=str(self.other.pk), nodegroup_id=str(self.nodegroup.pk)
+        )
+
+    def store(self, value):
+        TileModel.objects.create(
+            tileid=uuid.uuid4(),
+            resourceinstance_id=self.resource.pk,
+            nodegroup_id=self.nodegroup.pk,
+            data={str(self.other.pk): value},
+        )
+
+    def test_the_document_manifest_gives_its_canvases(self):
+        IIIFManifest.objects.create(
+            url=reg.URL, label="Book", manifest=reg.v2_manifest()
+        )
+        self.store(reg.URL)
+        with mock.patch.object(geometry, "role_node", return_value=self.node()):
+            url, canvases = geometry.document_canvases(self.resource.pk)
+        self.assertEqual(url, reg.URL)
+        self.assertEqual(
+            [geometry.service_of(c["image"]["service"]) for c in canvases],
+            [reg.SERVICE],
+        )
+
+    def test_a_document_without_manifest_has_none(self):
+        with mock.patch.object(geometry, "role_node", return_value=self.node()):
+            self.assertEqual(geometry.document_canvases(self.resource.pk), ("", []))
+
+    def test_a_manifest_that_is_not_registered_has_no_canvas(self):
+        self.store(reg.URL)
+        with mock.patch.object(geometry, "role_node", return_value=self.node()):
+            url, canvases = geometry.document_canvases(self.resource.pk)
+        self.assertEqual((url, canvases), (reg.URL, []))
+
+    def test_an_unresolved_role_gives_none(self):
+        with mock.patch.object(geometry, "role_node", return_value=None):
+            self.assertEqual(geometry.document_canvases(self.resource.pk), ("", []))
+
+
+class SavedZoneTests(reg.AnnotationFixtures):
+    def test_a_saved_zone_keeps_the_stamp_the_batch_wrote(self):
+        made = geometry.feature(
+            point(100, 200, 729, 1000), CANVAS, FRAME, MANIFEST, str(self.annotation.pk)
+        )
+        tile = Tile(
+            resourceinstance_id=self.resource.pk,
+            nodegroup_id=self.nodegroup.pk,
+            data={
+                str(self.annotation.pk): {
+                    "type": "FeatureCollection",
+                    "features": [made],
+                },
+                str(self.other.pk): None,
+            },
+        )
+        tile.serialized_graph = {
+            "nodes": [
+                {"nodeid": str(self.annotation.pk), "datatype": "annotation"},
+                {
+                    "nodeid": str(self.other.pk),
+                    "datatype": "geojson-feature-collection",
+                },
+            ],
+            "cards": [],
+            "widgets": [],
+        }
+        with mock.patch("manuspectrum.iiif.units.safe_fetch") as fetch:
+            fetch.side_effect = AssertionError("no request expected")
+            with frames.trusted_writes():
+                tile.save(index=False)
+        row = TileModel.objects.get(pk=tile.pk)
+        stored = row.data[str(self.annotation.pk)]["features"][0]["properties"]
+        self.assertEqual(
+            {k: stored[k] for k in STAMP_KEYS},
+            {k: made["properties"][k] for k in STAMP_KEYS},
+        )
+
+
+class SourceTests(SimpleTestCase):
+    def test_no_module_of_the_package_writes_tiles_in_bulk(self):
+        root = Path(geometry.__file__).parent
+        for path in root.rglob("*.py"):
+            source = path.read_text()
+            with self.subTest(path=path.name):
+                for line in source.splitlines():
+                    if "bulk_create" in line:
+                        self.assertIn("AnalysisRow", line)
+                self.assertIsNone(re.search(r"\bTileModel\(", source))
