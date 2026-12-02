@@ -8120,8 +8120,8 @@ msgid "CNRS multi-year digital accessibility scheme and action plans"
 msgstr "Schéma pluriannuel d'accessibilité numérique et plans d'action du CNRS"
 
 #: templates/views/pages/accessibility.htm
-msgid "This accessibility statement applies to ManuSpectrum (https://manuspectrum.huma-num.fr)."
-msgstr "Cette déclaration d'accessibilité s'applique à ManuSpectrum (https://manuspectrum.huma-num.fr)."
+msgid "This accessibility statement applies to ManuSpectrum (https://manuspectrum.huma-num.fr), published for the UAR 3224 Centre de recherche sur la conservation (CRC)."
+msgstr "Cette déclaration d'accessibilité s'applique à ManuSpectrum (https://manuspectrum.huma-num.fr), publié pour l'UAR 3224 Centre de recherche sur la conservation (CRC)."
 
 #: templates/views/pages/accessibility.htm
 msgid "Compliance status"
