@@ -2,7 +2,7 @@ import arches from "arches";
 
 import { t, tv } from "../i18n";
 import { errorText, plural } from "./messages";
-import { pct, phase } from "./run-state";
+import { phase } from "./run-state";
 
 /** Delay before a typed query reaches the server (#428). */
 export const DOCUMENT_QUERY_DELAY_MS = 300;
@@ -170,19 +170,66 @@ export const labelIn = (map, language) => {
 const analyses = (n) => plural(n, "mfAnalyses", "{n} analysis", "{n} analyses");
 
 /**
- * The status card of step 1 from `GET documents/<id>/status`: the counts and
- * the bar (shares of all the analyses), one row per technique, and the other
- * Projects of the Document. With a Project they are « Also studied by »; the
- * server lists every Project of a Document studied by several when there is
- * none, « Studied by N projects ».
+ * The parts of a set of four counts, in the order complete, raw without CSV,
+ * without a file, CSV only; a zero count is left out.
+ */
+const storedParts = (counts) =>
+    [
+        counts.complete
+            ? plural(
+                  counts.complete,
+                  "mfStoredComplete",
+                  "{n} analysis complete (instrument + CSV)",
+                  "{n} analyses complete (instrument + CSV)",
+              )
+            : null,
+        counts.raw_without_csv
+            ? tv("mfStoredNoCsv", "{n} without CSV", {
+                  n: counts.raw_without_csv,
+              })
+            : null,
+        counts.without_file
+            ? tv("mfStoredEmpty", "{n} without a file", {
+                  n: counts.without_file,
+              })
+            : null,
+        counts.csv_only
+            ? tv("mfStoredCsvOnly", "{n} without an instrument file", {
+                  n: counts.csv_only,
+              })
+            : null,
+    ]
+        .filter(Boolean)
+        .join(", ");
+
+const summaryOf = (total, status) => {
+    if (!total) {
+        return t(
+            "mfStoredNoAnalysis",
+            "No analysis is proposed for this document.",
+        );
+    }
+    if ((status.without_file || 0) === total) {
+        return plural(
+            total,
+            "mfStoredNone",
+            "The only analysis has no file yet.",
+            "None of the {n} analyses has a file yet.",
+        );
+    }
+    return storedParts(status);
+};
+
+/**
+ * The status card of step 1 from `GET documents/<id>/status`: one sentence
+ * for the whole document, one row per technique, and the other Projects of
+ * the Document. With a Project they are « Also studied by »; the server lists
+ * every Project of a Document studied by several when there is none,
+ * « Studied by N projects ».
  */
 export const statusCard = (answer, { language, hasProject }) => {
     const status = (answer && answer.document_status) || {};
     const total = status.analyses || 0;
-    const complete = status.complete || 0;
-    const raw = status.raw_without_csv || 0;
-    const none = status.without_file || 0;
-    const csvOnly = status.csv_only || 0;
     const others = (status.other_projects || []).map((p) => ({
         id: p.project_id,
         name: p.name,
@@ -204,23 +251,15 @@ export const statusCard = (answer, { language, hasProject }) => {
     return {
         total,
         totalText: analyses(total),
-        complete,
-        raw,
-        none,
-        csvOnly,
-        widths: {
-            complete: pct(complete, total),
-            raw: pct(raw, total),
-            none: pct(none, total),
-            csvOnly: pct(csvOnly, total),
-        },
+        summary: summaryOf(total, status),
+        convertHint: (status.raw_without_csv || 0) > 0,
         techniques: (status.by_technique || []).map((row) => ({
             label: labelIn(row.label, language),
             analyses: row.analyses || 0,
-            complete: row.complete || 0,
-            raw: row.raw_without_csv || 0,
-            none: row.without_file || 0,
-            csvOnly: row.csv_only || 0,
+            stored:
+                (row.without_file || 0) === (row.analyses || 0)
+                    ? t("mfStoredNothing", "none stored")
+                    : storedParts(row),
         })),
         studiedBy,
         others,

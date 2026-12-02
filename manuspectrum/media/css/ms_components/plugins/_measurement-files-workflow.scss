@@ -125,20 +125,14 @@ mf-review-step,
     white-space: nowrap;
 }
 
-// Thin stacked Bootstrap progress bars; the grey part is the « set aside » or
-// « no file » share.
+// Thin stacked Bootstrap progress bars; the grey part is the « set aside » share.
 .progress {
-    &.mf-bar,
     &.mf-segbar,
     &.mf-mini {
         height: 8px;
         margin: 0;
         background: $mf-hair;
         box-shadow: none;
-    }
-
-    &.mf-bar {
-        margin-top: 8px;
     }
 
     &.mf-segbar {
@@ -201,6 +195,17 @@ mf-review-step,
     color: $mf-muted;
 }
 
+.mf-document {
+    label.control-label {
+        display: block;
+    }
+
+    .form-group .select2-container {
+        width: 100% !important;
+        max-width: none !important;
+    }
+}
+
 .mf-state-card {
     border: 1px solid $mf-hair;
     border-radius: 8px;
@@ -231,46 +236,30 @@ mf-review-step,
     margin-left: 4px;
 }
 
-.mf-state-row {
-    display: grid;
-    grid-template-columns: 24px 40px 1fr;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 0;
-}
-
-.mf-dot {
-    width: 22px;
-    height: 22px;
-    border: 1px solid;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 11px;
-}
-
-.mf-dot-ok {
-    @include mf-pill($mf-success-bg, $mf-success, $mf-success-line);
-}
-
-.mf-dot-half {
-    @include mf-pill($mf-warn, $mf-warn-ink, $mf-warn-line);
-}
-
-.mf-dot-none {
-    @include mf-pill(#f1f3f5, $mf-muted, $mf-hair);
-}
-
-.mf-dot-csv {
-    @include mf-pill($mf-accent-light, $mf-accent, $mf-accent-line);
+.mf-state-summary {
+    margin: 0 0 8px;
 }
 
 .mf-tech {
     margin-top: 12px;
 
-    th {
-        white-space: nowrap;
+    .table {
+        margin-bottom: 0;
+    }
+
+    td:first-child {
+        hyphens: auto;
+        overflow-wrap: anywhere;
+    }
+
+    .mf-tech-stored {
+        padding-left: 20px;
+    }
+
+    @media (max-width: 480px) {
+        .mf-tech-stored {
+            padding-left: 5px;
+        }
     }
 }
 

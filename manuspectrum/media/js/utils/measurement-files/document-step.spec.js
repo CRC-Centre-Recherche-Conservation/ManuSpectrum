@@ -329,64 +329,121 @@ describe("statusCard", () => {
         },
     });
 
-    it("counts, shares and techniques in the active language", () => {
-        const card = statusCard(answer(), { language: "fr", hasProject: true });
-        expect(card).toMatchObject({
+    const one = (counts, extra = {}) => ({
+        document_status: {
+            analyses: 0,
+            complete: 0,
+            raw_without_csv: 0,
+            without_file: 0,
+            csv_only: 0,
+            by_technique: [],
+            ...counts,
+            ...extra,
+        },
+    });
+    const card = (counts, extra) =>
+        statusCard(one(counts, extra), { language: "en", hasProject: true });
+
+    it("words the counts, leaves zero parts out and picks the technique label", () => {
+        const c = statusCard(answer(), { language: "fr", hasProject: true });
+        expect(c).toMatchObject({
             total: 10,
             totalText: "10 analyses",
-            complete: 5,
-            raw: 3,
-            none: 2,
-            widths: { complete: "50.00%", raw: "30.00%", none: "20.00%" },
-            techniques: [
-                { label: "FRX", analyses: 6, complete: 3, raw: 2, none: 1 },
-                { label: "FTIR", analyses: 4, complete: 2, raw: 1, none: 1 },
-            ],
+            summary:
+                "5 analyses complete (instrument + CSV), 3 without CSV, 2 without a file",
+            convertHint: true,
             studiedBy: null,
             scopeAll: false,
         });
+        expect(c.techniques).toEqual([
+            {
+                label: "FRX",
+                analyses: 6,
+                stored: "3 analyses complete (instrument + CSV), 2 without CSV, 1 without a file",
+            },
+            {
+                label: "FTIR",
+                analyses: 4,
+                stored: "2 analyses complete (instrument + CSV), 1 without CSV, 1 without a file",
+            },
+        ]);
+        expect(c).not.toHaveProperty("widths");
+        expect(c).not.toHaveProperty("complete");
     });
 
-    it("counts the csv-only analyses", () => {
-        const csv = {
-            document_status: {
+    it("words the csv-only analyses and keeps the order", () => {
+        const c = card(
+            {
                 analyses: 169,
                 complete: 20,
                 raw_without_csv: 4,
                 without_file: 20,
                 csv_only: 125,
+            },
+            {
                 by_technique: [
                     {
                         label: { en: "XRF" },
-                        analyses: 169,
-                        complete: 20,
-                        raw_without_csv: 4,
-                        without_file: 20,
+                        analyses: 125,
                         csv_only: 125,
                     },
                 ],
             },
-        };
-        const card = statusCard(csv, { language: "en", hasProject: true });
-        expect(card.csvOnly).toBe(125);
-        expect(card.complete + card.raw + card.none + card.csvOnly).toBe(
-            card.total,
         );
-        const widths = Object.values(card.widths).map(parseFloat);
-        expect(Math.abs(widths.reduce((a, b) => a + b, 0) - 100)).toBeLessThan(
-            0.011,
+        expect(c.summary).toBe(
+            "20 analyses complete (instrument + CSV), 4 without CSV, 20 without a file, 125 without an instrument file",
         );
-        expect(card.techniques[0].csvOnly).toBe(125);
+        expect(c.techniques[0].stored).toBe("125 without an instrument file");
     });
 
-    it("has empty shares for a document without analysis", () => {
-        const card = statusCard(
+    it("uses the singular for one complete analysis", () => {
+        const c = card({ analyses: 1, complete: 1 });
+        expect(c.summary).toBe("1 analysis complete (instrument + CSV)");
+        expect(c.convertHint).toBe(false);
+    });
+
+    it("says none of the analyses has a file, in the singular and the plural", () => {
+        expect(card({ analyses: 4, without_file: 4 }).summary).toBe(
+            "None of the 4 analyses has a file yet.",
+        );
+        expect(card({ analyses: 1, without_file: 1 }).summary).toBe(
+            "The only analysis has no file yet.",
+        );
+    });
+
+    it("says no analysis is proposed for a document without one", () => {
+        const c = statusCard(
             { document_status: { analyses: 0 } },
             { language: "en", hasProject: false },
         );
-        expect(card.widths.complete).toBe("0.00%");
-        expect(card.totalText).toBe("0 analyses");
-        expect(card.scopeAll).toBe(true);
+        expect(c.summary).toBe("No analysis is proposed for this document.");
+        expect(c.totalText).toBe("0 analyses");
+        expect(c.techniques).toEqual([]);
+        expect(c.convertHint).toBe(false);
+        expect(c.scopeAll).toBe(true);
+    });
+
+    it("says « none » for a technique row without any file", () => {
+        const c = card(
+            { analyses: 5, complete: 3, without_file: 2 },
+            {
+                by_technique: [
+                    { label: { en: "A" }, analyses: 2, without_file: 2 },
+                    { label: { en: "B" }, analyses: 3, complete: 3 },
+                ],
+            },
+        );
+        expect(c.techniques.map((r) => r.stored)).toEqual([
+            "none stored",
+            "3 analyses complete (instrument + CSV)",
+        ]);
+    });
+
+    it("hints at the conversion only when a raw file lacks its CSV", () => {
+        expect(
+            card({ analyses: 2, raw_without_csv: 1, complete: 1 }).convertHint,
+        ).toBe(true);
+        expect(card({ analyses: 2, complete: 2 }).convertHint).toBe(false);
     });
 
     it("says « also studied by » with a project", () => {

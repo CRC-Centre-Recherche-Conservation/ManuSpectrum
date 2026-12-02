@@ -229,3 +229,58 @@ describe("document step on a run gone from the server", () => {
         );
     });
 });
+
+describe("document step draws what the document already holds", () => {
+    beforeEach(() => {
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+    });
+
+    const card = async (document_status) => {
+        window.fetch = vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ document_status }),
+        }));
+        const runStore = runStores(
+            createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
+        );
+        const { el } = await mount((form) => {
+            form.value(DRAFT);
+            return form;
+        }, runStore);
+        return el.querySelector(".mf-state-card");
+    };
+    const cells = (row) => [...row.cells].map((c) => c.textContent);
+    const hint = (el) => el.querySelector(".help-block");
+
+    it("one sentence, one row per technique, and the hint on a missing CSV", async () => {
+        const el = await card({
+            analyses: 3,
+            complete: 0,
+            raw_without_csv: 2,
+            without_file: 1,
+            csv_only: 0,
+            by_technique: [
+                { label: { en: "XRF" }, analyses: 2, raw_without_csv: 2 },
+                { label: { en: "FTIR" }, analyses: 1, without_file: 1 },
+            ],
+        });
+        expect(el.querySelector(".mf-state-summary").textContent).toBe(
+            "2 without CSV, 1 without a file",
+        );
+        expect([...el.querySelectorAll("tbody tr")].map(cells)).toEqual([
+            ["XRF", "2", "2 without CSV"],
+            ["FTIR", "1", "none stored"],
+        ]);
+        expect(hint(el).style.display).toBe("");
+    });
+
+    it("no table and no hint without an analysis", async () => {
+        const el = await card({ analyses: 0, by_technique: [] });
+        expect(el.querySelector(".mf-state-summary").textContent).toBe(
+            "No analysis is proposed for this document.",
+        );
+        expect(el.querySelector("table")).toBeNull();
+        expect(hint(el).style.display).toBe("none");
+    });
+});

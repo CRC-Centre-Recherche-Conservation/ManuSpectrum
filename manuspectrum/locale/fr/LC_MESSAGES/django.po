@@ -9109,44 +9109,12 @@ msgid "The document can no longer change: files have been dropped. « Delete » 
 msgstr "Le document ne peut plus changer : des fichiers ont été déposés. « Supprimer » efface ce lot."
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
-msgid "Measurement files of this document"
-msgstr "Fichiers de mesure de ce document"
-
-#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
 msgid "Only the analyses of the chosen project are proposed."
 msgstr "Seules les analyses du projet choisi sont proposées."
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
 msgid "All the analyses of the document are proposed, whatever the project."
 msgstr "Toutes les analyses du document sont proposées, tous projets confondus."
-
-#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
-msgid "Complete"
-msgstr "Complètes"
-
-#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
-msgid "Raw file and readable CSV"
-msgstr "brut et CSV lisible"
-
-#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
-msgid "Raw without CSV"
-msgstr "Brut sans CSV"
-
-#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
-msgid "To convert, at the next step"
-msgstr "à convertir, à l'étape suivante"
-
-#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
-msgid "No file"
-msgstr "Aucun fichier"
-
-#: media/js/views/components/workflows/measurement-files-workflow/mf-document-step.js
-msgid "To complete by an upload"
-msgstr "à compléter par un dépôt"
-
-#: templates/views/components/workflows/measurement-files-workflow/mf-document-step.htm
-msgid "Files, none of them raw"
-msgstr "Des fichiers, aucun brut"
 
 #: templates/javascript.htm
 msgid "From the analysis"
@@ -10176,14 +10144,6 @@ msgstr "{n} fichiers non écrits"
 msgid "{n} file not written"
 msgstr "{n} fichier non écrit"
 
-#: templates/views/components/workflows/measurement-files-workflow/
-msgid "Without CSV"
-msgstr "Sans CSV"
-
-#: templates/views/components/workflows/measurement-files-workflow/
-msgid "Without a file"
-msgstr "Sans fichier"
-
 #: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
 msgid "Add files: drop them here, or"
 msgstr "Ajouter des fichiers : glissez-les ici, ou"
@@ -10302,3 +10262,53 @@ msgstr "{n} dossiers"
 #, python-brace-format
 msgid "{n} not taken"
 msgstr "{n} non pris"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} analyses complete (instrument + CSV)"
+msgstr "{n} complètes (appareil + CSV)"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} analysis complete (instrument + CSV)"
+msgstr "{n} complète (appareil + CSV)"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} without CSV"
+msgstr "{n} sans CSV"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} without a file"
+msgstr "{n} sans fichier"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} without an instrument file"
+msgstr "{n} sans fichier de l'appareil"
+
+#: templates/javascript.htm
+msgid "No analysis is proposed for this document."
+msgstr "Aucune analyse n'est proposée pour ce document."
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "None of the {n} analyses has a file yet."
+msgstr "Aucune des {n} analyses n'a encore de fichier."
+
+#: templates/javascript.htm
+msgid "The only analysis has no file yet."
+msgstr "La seule analyse n'a pas encore de fichier."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-document-step.htm
+msgid "The next step can make the missing CSV files of the raw files it can read."
+msgstr "L'étape suivante peut créer les CSV manquants des fichiers qu'elle sait lire."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-document-step.htm
+msgid "Files already stored"
+msgstr "Fichiers déjà en base"
+
+#: templates/javascript.htm
+msgid "none stored"
+msgstr "aucun"
