@@ -10566,3 +10566,12 @@ msgstr "Deux mesures sur une même image sont très proches mais ne sont pas dé
 #: constants/analysis_batches.py
 msgid "The sample named is not a sample of this document you can read."
 msgstr "Le prélèvement désigné n'est pas un prélèvement de ce document que vous pouvez lire."
+
+#: constants/analysis_batches.py
+msgid "Nothing to write: no row is ready."
+msgstr "Rien à écrire : aucune ligne n'est prête."
+
+#: measurement_files/writer.py
+#, python-format
+msgid "Analysis campaign - created: %(created)d, completed: %(completed)d, files: %(files)d, failed: %(failed)d."
+msgstr "Campagne d'analyses - créées : %(created)d, complétées : %(completed)d, fichiers : %(files)d, en échec : %(failed)d."

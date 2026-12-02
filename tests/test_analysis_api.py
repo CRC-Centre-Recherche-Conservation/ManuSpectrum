@@ -1552,3 +1552,186 @@ class DepositedFilesTests(ApiCase):
         self.assertEqual(
             self.send("post", self.name("file-decisions", run), []).status_code, 400
         )
+
+
+class WriteRouteTests(ApiCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        make_lists(cls)
+        add_plan_nodes(cls)
+
+    def typed_run(self, state="review", technique=True, **options):
+        if technique:
+            options.setdefault("techniques", {"xrf": XRF_ITEMS[0]})
+        run = self.make_batch(state="collecting", **{**CAMPAIGN, **options})
+        row = batch_rows.add_row(run)
+        for field, value in (("code", "X3"), ("technique", "xrf"), ("folio", "12v")):
+            batch_rows.set_cell(row, field, value)
+        batch_rows.build_rows(run)
+        MeasurementRun.objects.filter(pk=run.pk).update(state=state)
+        run.refresh_from_db()
+        return run
+
+    def call(self, route, run):
+        with mock.patch.object(intake, "send") as send:
+            with self.captureOnCommitCallbacks(execute=True):
+                answer = self.client.post(self.name(route, run))
+        return answer, send
+
+    def test_write_moves_a_reviewed_run_to_writing_and_sends_the_analysis_task(self):
+        run = self.typed_run()
+        answer, send = self.call("write", run)
+        self.assertEqual(answer.status_code, 202)
+        body = answer.json()
+        self.assertEqual((body["id"], body["state"]), (str(run.id), "writing"))
+        self.assertEqual(body["phase"], "rows")
+        send.assert_called_once_with(intake.ANALYSIS_WRITE_TASK, run.id)
+        run.refresh_from_db()
+        self.assertEqual((run.state, run.stop_requested), ("writing", False))
+        self.assertIsNotNone(run.heartbeat_at)
+
+    def test_a_second_write_is_busy(self):
+        run = self.typed_run()
+        self.call("write", run)
+        answer, send = self.call("write", run)
+        self.assertEqual((answer.status_code, answer.json()["error"]), (409, "busy"))
+        send.assert_not_called()
+
+    def test_a_run_that_is_not_in_review_is_busy(self):
+        run = self.typed_run(state="collecting")
+        answer, send = self.call("write", run)
+        self.assertEqual((answer.status_code, answer.json()["error"]), (409, "busy"))
+        send.assert_not_called()
+
+    def test_a_run_whose_rows_are_all_blocked_has_nothing_to_write(self):
+        run = self.typed_run(technique=False)
+        answer, send = self.call("write", run)
+        body = answer.json()
+        self.assertEqual((answer.status_code, body["error"]), (409, "nothing_to_write"))
+        self.assertEqual(body["message"], "Nothing to write: no row is ready.")
+        send.assert_not_called()
+        run.refresh_from_db()
+        self.assertEqual(run.state, "review")
+
+    def test_the_refusal_is_in_the_language_of_the_run(self):
+        run = self.typed_run(technique=False)
+        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
+        answer, _ = self.call("write", run)
+        self.assertEqual(
+            answer.json()["message"], "Rien à écrire : aucune ligne n'est prête."
+        )
+
+    def test_a_failed_row_alone_is_nothing_to_write(self):
+        run = self.typed_run()
+        AnalysisRow.objects.filter(run=run).update(state="failed", error="write_failed")
+        answer, _ = self.call("write", run)
+        self.assertEqual(answer.json()["error"], "nothing_to_write")
+
+    def test_the_run_payload_counts_rows_and_names_the_phase(self):
+        run = self.typed_run()
+        shown = self.client.get(self.name("run", run)).json()["run"]
+        self.assertEqual((shown["rows"], shown["phase"]), ({"ready": 1}, None))
+        MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
+        with mock.patch.object(intake, "resume_if_stalled"):
+            shown = self.client.get(self.name("run", run)).json()["run"]
+            self.assertEqual((shown["rows"], shown["phase"]), ({"ready": 1}, "rows"))
+            AnalysisRow.objects.filter(run=run).update(state="written")
+            AnalysisRow.objects.create(
+                run=run, position=9, key="late", origin="sources", state="failed"
+            )
+            shown = self.client.get(self.name("run", run)).json()["run"]
+        self.assertEqual(
+            (shown["rows"], shown["phase"]),
+            ({"written": 1, "failed": 1}, "files"),
+        )
+
+    def test_stop_asks_a_writing_run_to_stop(self):
+        run = self.typed_run()
+        MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
+        answer, _ = self.call("stop", run)
+        self.assertEqual(answer.status_code, 202)
+        self.assertEqual(answer.json(), {"state": "writing", "stop_requested": True})
+        run.refresh_from_db()
+        self.assertTrue(run.stop_requested)
+
+    def test_stop_refuses_a_run_that_is_not_writing(self):
+        run = self.typed_run()
+        answer, _ = self.call("stop", run)
+        self.assertEqual(
+            (answer.status_code, answer.json()["error"]), (409, "run_not_writing")
+        )
+
+    def test_retry_puts_failed_rows_and_files_back_and_writes_again(self):
+        run = self.typed_run(state="written")
+        AnalysisRow.objects.filter(run=run).update(state="failed", error="write_failed")
+        lost = self.measure(run, "lost.csv")
+        MeasurementItem.objects.filter(pk=lost.pk).update(
+            state="failed", error="write_failed", decision="pending"
+        )
+        answer, send = self.call("retry", run)
+        self.assertEqual(answer.status_code, 202)
+        body = answer.json()
+        self.assertEqual(
+            (body["state"], body["retried"]), ("writing", {"rows": 1, "files": 1})
+        )
+        send.assert_called_once_with(intake.ANALYSIS_WRITE_TASK, run.id)
+        row = AnalysisRow.objects.get(run=run)
+        self.assertEqual((row.state, row.error), ("ready", ""))
+        lost.refresh_from_db()
+        self.assertEqual(
+            (lost.state, lost.decision, lost.error), ("prepared", "ready", "")
+        )
+        run.refresh_from_db()
+        self.assertEqual((run.state, run.finished_at), ("writing", None))
+
+    def test_retry_is_allowed_from_review(self):
+        run = self.typed_run()
+        AnalysisRow.objects.filter(run=run).update(
+            state="failed", error="target_missing"
+        )
+        answer, _ = self.call("retry", run)
+        self.assertEqual(answer.status_code, 202)
+
+    def test_retry_leaves_a_row_that_did_not_fail_in_the_writer(self):
+        run = self.typed_run(state="written")
+        AnalysisRow.objects.filter(run=run).update(state="failed", error="other")
+        answer, send = self.call("retry", run)
+        self.assertEqual(
+            (answer.status_code, answer.json()["error"]), (409, "nothing_to_retry")
+        )
+        send.assert_not_called()
+
+    def test_retry_with_nothing_failed_is_refused(self):
+        run = self.typed_run(state="written")
+        answer, _ = self.call("retry", run)
+        self.assertEqual(
+            (answer.status_code, answer.json()["error"]), (409, "nothing_to_retry")
+        )
+
+    def test_retry_refuses_a_writing_run(self):
+        run = self.typed_run()
+        MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
+        answer, _ = self.call("retry", run)
+        self.assertEqual(
+            (answer.status_code, answer.json()["error"]), (409, "run_not_retryable")
+        )
+
+    def test_the_three_routes_hide_the_run_of_another_user(self):
+        run = self.typed_run()
+        other = User.objects.create_user("write_other", password="x")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        self.client.force_login(other)
+        for route in ("write", "stop", "retry"):
+            answer, send = self.call(route, run)
+            self.assertEqual((answer.status_code, answer.content), (404, b""), route)
+            send.assert_not_called()
+        run.refresh_from_db()
+        self.assertEqual(run.state, "review")
+
+    def test_the_routes_refuse_a_run_of_kind_files(self):
+        run = self.typed_run()
+        MeasurementRun.objects.filter(pk=run.pk).update(kind="files")
+        for route in ("write", "stop", "retry"):
+            answer, _ = self.call(route, run)
+            self.assertEqual(answer.status_code, 404, route)

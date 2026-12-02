@@ -1,0 +1,558 @@
+"""The write phase of an analyses campaign: row chunks, then the files, one run.
+
+Usage:
+    python manage.py test tests.test_analysis_write_run --settings=ms82_test_settings --noinput
+"""
+
+import hashlib
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
+
+from celery.exceptions import SoftTimeLimitExceeded
+from django.db import connection
+from django.test import TransactionTestCase
+
+from arches.app.models.models import File, ResourceInstance, TileModel
+from arches.app.models.resource import Resource
+
+from manuspectrum import tasks
+from manuspectrum.analysis_batches import geometry, plan, writer
+from manuspectrum.measurement_files import intake, staging
+from manuspectrum.measurement_files import writer as files_writer
+from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
+from tests.test_analysis_plan import FRAME, MANIFEST, SERVICE, position
+from tests.test_analysis_writer import WriteCase
+
+CSV = b"energy,counts\n1,2\n2,3\n"
+
+
+class WriteRunCase(WriteCase):
+    def setUp(self):
+        super().setUp()
+        self.reads = []
+        self.base = len(connection.savepoint_ids)
+
+        def frames_for(services, manifest_url):
+            self.reads.append(
+                (
+                    list(services),
+                    manifest_url,
+                    len(connection.savepoint_ids) - self.base,
+                )
+            )
+            return {service: FRAME for service in services}
+
+        for patcher in (
+            mock.patch.object(geometry, "frames_for", side_effect=frames_for),
+            mock.patch.object(Resource, "index", autospec=True),
+            mock.patch.object(files_writer, "index_resources_using_singleprocessing"),
+        ):
+            started = patcher.start()
+            self.addCleanup(patcher.stop)
+            if patcher.attribute == "index":
+                self.index = started
+
+    def commit_at_once(self):
+        return mock.patch(
+            "django.db.transaction.on_commit",
+            side_effect=lambda func, using=None, robust=False: func(),
+        )
+
+    def started(self, count=12, **cells):
+        run = self.writing()
+        self.run = run
+        self.rows = [
+            self.new_row(run, code=f"X{n:02d}", point=f"p{n}", **cells)
+            for n in range(1, count + 1)
+        ]
+        return run
+
+    def drive(self, run=None, **options):
+        """Call ``write_run`` until it answers falsy; returns the number of truthy answers."""
+        run = run or self.run
+        calls = 0
+        with self.commit_at_once():
+            while writer.write_run(run, **options):
+                calls += 1
+        run.refresh_from_db()
+        return calls
+
+    def states(self, run=None):
+        return list(
+            AnalysisRow.objects.filter(run=run or self.run)
+            .order_by("position")
+            .values_list("state", flat=True)
+        )
+
+    def analyses_of(self, run=None):
+        return [
+            row.written["analysis"]
+            for row in AnalysisRow.objects.filter(run=run or self.run).order_by(
+                "position"
+            )
+            if row.written.get("analysis")
+        ]
+
+    def deposit(self, row, name="spectrum.csv", outcome="csv", decision="pending"):
+        raw = CSV + name.encode()
+        item = MeasurementItem(
+            run=row.run,
+            origin="upload",
+            source_name=name,
+            sha256=hashlib.sha256(raw).hexdigest(),
+            size=len(raw),
+            outcome=outcome,
+            nature="measure",
+            state="prepared",
+            decision=decision,
+            display_source="none",
+            row=row,
+        )
+        item.staged_name = f"{item.id}-{staging.bounded_name(name)}"
+        item.save()
+        staging.store(row.run.id, item.id, raw, staging.bounded_name(name))
+        return item
+
+    def file_tiles(self, analysis):
+        node = self.nodes[("analysis", "measurement_point_data")]
+        return TileModel.objects.filter(
+            resourceinstance_id=analysis, nodegroup_id=node.nodegroup_id
+        )
+
+
+class ChunkTests(WriteRunCase):
+    def test_twelve_rows_take_three_chunks_then_the_files(self):
+        run = self.started()
+        item = self.deposit(self.rows[0])
+        calls = self.drive()
+        self.assertEqual(calls, 3)
+        self.assertEqual(self.states(), ["written"] * 12)
+        self.assertEqual(run.state, "written")
+        analysis = self.row_now(self.rows[0]).written["analysis"]
+        self.assertEqual(self.file_tiles(analysis).count(), 1)
+        item.refresh_from_db()
+        self.assertEqual(
+            (item.state, str(item.chosen_analysis_id)), ("written", analysis)
+        )
+
+    def test_a_chunk_is_five_rows_by_position(self):
+        self.started()
+        with self.commit_at_once():
+            self.assertTrue(writer.write_run(self.run))
+        self.assertEqual(self.states(), ["written"] * 5 + ["ready"] * 7)
+        with self.commit_at_once():
+            self.assertTrue(writer.write_run(self.run, chunk=2))
+        self.assertEqual(self.states(), ["written"] * 7 + ["ready"] * 5)
+
+    def test_the_heartbeat_is_set_at_the_start_and_the_end_of_a_call(self):
+        self.started(2)
+        with mock.patch.object(writer.intake, "beat") as beat:
+            with self.commit_at_once():
+                writer.write_run(self.run)
+        self.assertEqual(beat.call_count, 2)
+
+    def test_a_run_that_is_not_writing_writes_nothing(self):
+        self.started(2)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="review")
+        self.assertFalse(writer.write_run(self.run))
+        self.assertEqual(self.states(), ["ready", "ready"])
+
+    def test_a_files_run_never_enters_the_analyses_writer(self):
+        run = self.writing()
+        MeasurementRun.objects.filter(pk=run.pk).update(kind="files")
+        run.refresh_from_db()
+        with self.assertRaisesMessage(ValueError, "wrong_kind"):
+            writer.write_run(run)
+
+    def test_the_frames_are_read_before_any_transaction_once_per_service(self):
+        run = self.writing()
+        self.run = run
+        self.new_row(run, code="X01", position=position(10, 20))
+        self.new_row(run, code="X02", position=position(30, 40))
+        self.new_row(
+            run, code="X03", position=position(50, 60, image="https://h.example/other")
+        )
+        self.drive()
+        self.assertEqual(self.reads, [([SERVICE], MANIFEST, 0)])
+        tiles = TileModel.objects.filter(
+            resourceinstance_id=self.analyses_of()[0],
+            nodegroup_id=self.nodes[
+                ("analysis", "literal_location_of_analysis")
+            ].nodegroup_id,
+        )
+        self.assertEqual(tiles.count(), 1)
+
+    def test_no_frame_is_read_for_a_chunk_without_position(self):
+        self.started(2)
+        self.drive()
+        self.assertEqual(self.reads, [])
+
+
+class IndexTests(WriteRunCase):
+    def test_every_touched_resource_is_indexed_once_at_the_end_of_the_chunk(self):
+        self.started(3)
+        self.drive()
+        indexed = [call.args[0].pk for call in self.index.call_args_list]
+        created = {
+            made["id"]
+            for row in AnalysisRow.objects.filter(run=self.run)
+            for made in row.written["resources"]
+        }
+        self.assertEqual(sorted(map(str, indexed)), sorted(created))
+        self.assertEqual(len(indexed), len(set(indexed)))
+
+    def test_an_index_failure_does_not_fail_the_chunk(self):
+        self.started(2)
+        self.index.side_effect = RuntimeError("elasticsearch is down")
+        with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
+            self.drive()
+        self.assertEqual(self.states(), ["written", "written"])
+        self.assertEqual(self.run.state, "written")
+
+    def test_a_resource_deleted_before_the_index_pass_is_skipped(self):
+        self.started(2)
+        real = writer.write_row
+
+        def deleting(run, row_id, ctx, touched):
+            result = real(run, row_id, ctx, touched)
+            if touched and not hasattr(deleting, "done"):
+                deleting.done = True
+                ResourceInstance.objects.filter(pk__in=list(touched)[:1]).delete()
+            return result
+
+        with mock.patch.object(writer, "write_row", deleting):
+            self.drive()
+        self.assertEqual(self.states(), ["written", "written"])
+
+
+class StopAndTimeLimitTests(WriteRunCase):
+    def test_a_stop_between_rows_returns_to_review_and_keeps_what_is_written(self):
+        self.started(6)
+        real = writer.write_row
+        seen = []
+
+        def stopping(run, row_id, ctx, touched):
+            result = real(run, row_id, ctx, touched)
+            seen.append(row_id)
+            if len(seen) == 2:
+                MeasurementRun.objects.filter(pk=run.pk).update(stop_requested=True)
+            return result
+
+        with mock.patch.object(writer, "write_row", stopping):
+            with self.commit_at_once():
+                answer = writer.write_run(self.run)
+        self.run.refresh_from_db()
+        self.assertFalse(answer)
+        self.assertEqual(self.states(), ["written"] * 2 + ["ready"] * 4)
+        self.assertEqual((self.run.state, self.run.stop_requested), ("review", False))
+        self.assertEqual(len(self.analyses_of()), 2)
+
+    def test_a_stop_asked_before_the_call_writes_nothing(self):
+        self.started(3)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(stop_requested=True)
+        self.assertFalse(writer.write_run(self.run))
+        self.run.refresh_from_db()
+        self.assertEqual((self.run.state, self.run.stop_requested), ("review", False))
+        self.assertEqual(self.states(), ["ready"] * 3)
+
+    def test_a_row_rolled_back_by_the_time_limit_is_written_by_the_next_chunk(self):
+        self.started(5)
+        real = writer._execute
+        calls = []
+
+        def limited(run, ctx, row, fresh):
+            journal = real(run, ctx, row, fresh)
+            calls.append(row.pk)
+            if len(calls) == 3:
+                raise SoftTimeLimitExceeded()
+            return journal
+
+        before = ResourceInstance.objects.count()
+        with mock.patch.object(writer, "_execute", limited):
+            with self.commit_at_once(), self.assertRaises(SoftTimeLimitExceeded):
+                writer.write_run(self.run)
+        self.assertEqual(
+            self.states(), ["written", "written", "ready", "ready", "ready"]
+        )
+        self.assertEqual(ResourceInstance.objects.count(), before + 2)
+        third = self.rows[2]
+        self.assertEqual(self.row_now(third).written, {})
+        self.assertEqual(
+            [r for r in self.index.call_args_list if r], self.index.call_args_list
+        )
+        self.assertEqual(len(self.index.call_args_list), 2, "the index pass still ran")
+        self.drive()
+        self.assertEqual(self.states(), ["written"] * 5)
+        self.assertEqual(len(set(self.analyses_of())), 5)
+        self.assertEqual(ResourceInstance.objects.count(), before + 5)
+
+
+class FilesPhaseTests(WriteRunCase):
+    def test_the_files_of_a_failed_row_are_not_written(self):
+        run = self.started(2)
+        gone = self.row(run, analysis_id=uuid.uuid4(), technique="xrf")
+        lost = self.deposit(gone, "lost.csv", decision="ready")
+        kept = self.deposit(self.rows[0], "kept.csv")
+        orphan = MeasurementItem.objects.get(
+            pk=self.deposit(self.rows[1], "orphan.csv", decision="ready").pk
+        )
+        MeasurementItem.objects.filter(pk=orphan.pk).update(row=None)
+        stored_before = File.objects.count()
+        self.drive()
+        self.assertEqual(self.row_now(gone).state, "failed")
+        lost.refresh_from_db()
+        orphan.refresh_from_db()
+        kept.refresh_from_db()
+        self.assertEqual((lost.state, lost.decision), ("prepared", "pending"))
+        self.assertEqual((orphan.state, orphan.decision), ("prepared", "pending"))
+        self.assertEqual(kept.state, "written")
+        self.assertEqual(File.objects.count() - stored_before, 1)
+        self.assertEqual(run.state, "written")
+
+    def test_a_file_of_a_row_that_was_never_ready_stays_out(self):
+        run = self.started(1)
+        draft = self.row(run, technique="xrf", code="X99")
+        AnalysisRow.objects.filter(pk=draft.pk).update(state="draft")
+        item = self.deposit(draft, "draft.csv", decision="ready")
+        self.drive()
+        item.refresh_from_db()
+        self.assertEqual((item.state, item.decision), ("prepared", "pending"))
+
+    def test_a_file_set_aside_is_not_handed_to_the_files_phase(self):
+        self.started(1)
+        aside = self.deposit(self.rows[0], "aside.csv", decision="aside")
+        taken = self.deposit(self.rows[0], "taken.csv")
+        self.drive()
+        aside.refresh_from_db()
+        taken.refresh_from_db()
+        self.assertEqual((aside.state, aside.decision), ("prepared", "aside"))
+        self.assertIsNone(aside.chosen_analysis_id)
+        self.assertEqual(taken.state, "written")
+        analysis = self.analyses_of()[0]
+        names = [
+            entry["name"]
+            for tile in self.file_tiles(analysis)
+            for entry in next(v for v in tile.data.values() if v)
+        ]
+        self.assertEqual(names, ["taken.csv"])
+
+    def test_only_the_readable_outcomes_are_handed_over(self):
+        self.started(1)
+        raw = self.deposit(self.rows[0], "raw.mca", outcome="raw_only")
+        unreadable = self.deposit(self.rows[0], "bad.bin", outcome="unreadable")
+        self.drive()
+        raw.refresh_from_db()
+        unreadable.refresh_from_db()
+        self.assertEqual(raw.state, "written")
+        self.assertEqual(
+            (unreadable.state, unreadable.chosen_analysis_id), ("prepared", None)
+        )
+
+    def test_the_hand_over_is_idempotent(self):
+        self.started(1)
+        item = self.deposit(self.rows[0])
+        self.drive()
+        before = list(
+            MeasurementItem.objects.values_list(
+                "pk", "state", "decision", "chosen_analysis_id"
+            )
+        )
+        writer._hand_files(self.run)
+        writer._hand_files(self.run)
+        self.assertEqual(
+            list(
+                MeasurementItem.objects.values_list(
+                    "pk", "state", "decision", "chosen_analysis_id"
+                )
+            ),
+            before,
+        )
+        item.refresh_from_db()
+        self.assertEqual(item.state, "written")
+
+    def test_a_file_of_a_completed_analysis_goes_to_that_analysis(self):
+        run = self.writing()
+        self.run = run
+        row = self.row(
+            run, analysis_id=self.stored.pk, technique="xrf", code="X05", folio="12v"
+        )
+        item = self.deposit(row)
+        self.drive()
+        item.refresh_from_db()
+        self.assertEqual(item.state, "written")
+        self.assertEqual(self.file_tiles(self.stored.pk).count(), 1)
+
+    def test_a_project_run_passes_the_files_writer_checks(self):
+        run = self.writing()
+        run.project_id = self.p1.pk
+        run.save()
+        self.run = run
+        row = self.new_row(run, code="X01")
+        item = self.deposit(row)
+        self.drive()
+        item.refresh_from_db()
+        self.assertEqual((item.state, item.error), ("written", ""))
+
+
+class NoticeTests(WriteRunCase):
+    def message_after(self, language="en"):
+        MeasurementRun.objects.filter(pk=self.run.pk).update(language=language)
+        self.run.refresh_from_db()
+        with mock.patch("arches.app.tasks.notify_completion") as notify:
+            self.drive()
+        notify.assert_called_once()
+        return notify.call_args.args[0]
+
+    def campaign(self):
+        run = self.started(2)
+        done = self.row(
+            run, analysis_id=self.stored.pk, technique="xrf", code="X05", folio="12v"
+        )
+        broken = self.row(run, analysis_id=uuid.uuid4(), technique="xrf")
+        self.deposit(self.rows[0])
+        self.deposit(done, "second.csv")
+        self.deposit(broken, "lost.csv", decision="ready")
+        return run
+
+    def test_the_notice_counts_created_completed_files_and_failed(self):
+        self.campaign()
+        self.assertEqual(
+            self.message_after(),
+            "Analysis campaign - created: 2, completed: 1, files: 2, failed: 1.",
+        )
+
+    def test_the_notice_is_in_the_language_of_the_run(self):
+        self.campaign()
+        self.assertEqual(
+            self.message_after("fr"),
+            "Campagne d'analyses - créées : 2, complétées : 1, fichiers : 2, en échec : 1.",
+        )
+
+    def test_a_failed_file_counts_as_failed(self):
+        run = self.started(1)
+        item = self.deposit(self.rows[0], "big.csv")
+        with mock.patch.object(
+            files_writer, "_plan", side_effect=files_writer._Refused("too_large")
+        ):
+            message = self.message_after()
+        self.assertEqual(
+            message,
+            "Analysis campaign - created: 1, completed: 0, files: 0, failed: 1.",
+        )
+        item.refresh_from_db()
+        self.assertEqual(item.state, "failed")
+
+
+class DispatchTests(WriteRunCase):
+    def test_the_task_of_an_analyses_run_in_writing_is_the_analysis_one(self):
+        run = self.writing()
+        self.assertEqual(intake.task_for(run), intake.ANALYSIS_WRITE_TASK)
+        self.assertEqual(intake.ANALYSIS_WRITE_TASK, "manuspectrum.analysis_write")
+
+    def test_the_other_phases_and_kinds_keep_their_task(self):
+        run = self.writing()
+        MeasurementRun.objects.filter(pk=run.pk).update(state="preparing")
+        run.refresh_from_db()
+        self.assertEqual(intake.task_for(run), intake.PREPARE_TASK)
+        MeasurementRun.objects.filter(pk=run.pk).update(state="undoing")
+        run.refresh_from_db()
+        self.assertEqual(intake.task_for(run), intake.UNDO_TASK)
+        MeasurementRun.objects.filter(pk=run.pk).update(state="review")
+        run.refresh_from_db()
+        self.assertIsNone(intake.task_for(run))
+        files = self.writing()
+        MeasurementRun.objects.filter(pk=files.pk).update(kind="files")
+        files.refresh_from_db()
+        self.assertEqual(intake.task_for(files), intake.WRITE_TASK)
+
+    def test_a_ready_row_is_work_for_a_writing_run(self):
+        self.started(1)
+        self.assertTrue(intake.work_remains(self.run))
+        self.drive()
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="writing")
+        self.run.refresh_from_db()
+        self.assertFalse(intake.work_remains(self.run))
+
+    def test_a_ready_row_is_not_work_for_a_files_run(self):
+        self.started(1)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(kind="files")
+        self.run.refresh_from_db()
+        self.assertFalse(intake.work_remains(self.run))
+
+    def test_a_stalled_analyses_run_is_resent_to_the_analysis_task(self):
+        self.started(1)
+        stale = intake.timezone.now() - intake.STALL * 2
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            heartbeat_at=stale, updated_at=stale
+        )
+        self.run.refresh_from_db()
+        with mock.patch.object(intake, "send") as send:
+            self.assertTrue(intake.resume_if_stalled(self.run))
+        send.assert_called_once_with(intake.ANALYSIS_WRITE_TASK, self.run.id)
+
+    def test_the_task_runs_the_analysis_writer_and_chains(self):
+        self.started(7)
+        with self.commit_at_once(), mock.patch.object(intake, "send") as send:
+            tasks.analysis_write_task(str(self.run.id))
+        send.assert_called_once_with(intake.ANALYSIS_WRITE_TASK, self.run.id)
+        self.assertEqual(self.states(), ["written"] * 5 + ["ready"] * 2)
+        self.assertEqual(tasks.analysis_write_task.name, "manuspectrum.analysis_write")
+        write = tasks.measurement_write_task
+        for attribute in (
+            "acks_late",
+            "reject_on_worker_lost",
+            "soft_time_limit",
+            "time_limit",
+        ):
+            self.assertEqual(
+                getattr(tasks.analysis_write_task, attribute), getattr(write, attribute)
+            )
+
+
+class TwoWorkersTests(TransactionTestCase):
+    serialized_rollback = True
+
+    def setUp(self):
+        WriteRunCase.setUpTestData()
+        self.case = WriteRunCase("setUp")
+        self.case.setUp()
+        self.addCleanup(self.case.doCleanups)
+
+    def test_a_row_is_written_once_when_the_chunk_runs_twice(self):
+        case = self.case
+        run = case.started(12)
+        analyses = ResourceInstance.objects.filter(graph=case.graphs["analysis"])
+        before = analyses.count()
+        meeting = threading.Barrier(2)
+        real = writer.write_row
+
+        def together(run, row_id, ctx, touched):
+            try:
+                result = real(run, row_id, ctx, touched)
+            finally:
+                try:
+                    meeting.wait(timeout=0.5)
+                except threading.BrokenBarrierError:
+                    pass
+            return result
+
+        def go(index):
+            try:
+                while writer.write_run(run):
+                    pass
+            finally:
+                connection.close()
+
+        with mock.patch.object(writer, "write_row", together):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(go, range(2)))
+        self.assertEqual(analyses.count() - before, 12)
+        self.assertEqual(case.states(), ["written"] * 12)
+        journals = [r.written for r in AnalysisRow.objects.filter(run=run)]
+        self.assertEqual(len({j["analysis"] for j in journals}), 12)
+        identifiers = [j["spot"]["identifier"] for j in journals]
+        self.assertEqual(len(set(identifiers)), 12, identifiers)
+        run.refresh_from_db()
+        self.assertEqual(run.state, "written")

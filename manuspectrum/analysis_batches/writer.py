@@ -35,17 +35,22 @@ row stays ``ready``.
 ``key`` is what the plan's placeholder ``new:<model>:<key>`` carries, so a
 later chunk, a retry or another context finds the resource again
 (``created``, ``plan.context``).
+
+``write_run`` is the phase of a whole run, called by the Celery task
+``manuspectrum.analysis_write``: chunks of ``ROW_CHUNK`` rows, then the files.
 """
 
 import copy
 import logging
 import uuid
 from collections import defaultdict
+from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from celery.exceptions import SoftTimeLimitExceeded
-from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
+from django.db import connection, transaction
 
 from arches.app.datatypes.datatypes import DataTypeFactory
 from arches.app.models.models import Node, ResourceInstance, TileModel
@@ -55,10 +60,14 @@ from arches.app.utils.permission_backend import assign_perm, user_can_edit_resou
 from arches.extensions.controlled_lists.models import ListItem
 
 from manuspectrum.accounts import embargo
-from manuspectrum.analysis_batches import plan
+from manuspectrum.analysis_batches import geometry, plan
+from manuspectrum.analysis_batches.sources.files import READABLE_OUTCOMES
+from manuspectrum.constants.analysis_batches import RUN_KIND
 from manuspectrum.iiif import frames
+from manuspectrum.measurement_files import intake
+from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.writer import digest
-from manuspectrum.models import AnalysisRow, MeasurementRun
+from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.utils.edit_log import attribute
 from manuspectrum.utils.public_visibility import anonymous_user
 
@@ -75,6 +84,7 @@ ROW_ERRORS = (
 )
 """``error`` codes of a row the writer refused or could not write."""
 
+ROW_CHUNK = 5
 EMBARGOED_MODELS = ("analysis", "sample")
 NOTE_SORTORDER = 1
 _NODE_OF_KEY = {"target": "component_observed"}
@@ -529,3 +539,179 @@ def write_row(run, row_id, ctx, touched):
         row.state, row.error = "failed", error
         row.save(update_fields=["state", "error", "updated_at"])
         return RowResult(str(row.pk), "failed", error)
+
+
+def _stop_requested(run):
+    return MeasurementRun.objects.filter(pk=run.pk, stop_requested=True).exists()
+
+
+def _pause(run):
+    """Put a stopped run back to ``review``, what is written kept."""
+    intake.transition(run.pk, "writing", "review", stop_requested=False)
+    run.refresh_from_db()
+    return False
+
+
+@contextmanager
+def _chunk_lock(run):
+    """Hold the run's chunk lock for the block; yields whether it was taken.
+
+    A PostgreSQL session advisory lock on the run: one call of ``write_run``
+    works on a run at a time, whatever redelivers or re-sends the task, and a
+    worker that dies releases it with its connection. The contexts of two
+    chunks of one run would otherwise number the spots of a Component group
+    from different pasts.
+    """
+    key = f"ms-analysis-write:{run.pk}"
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", [key])
+        held = cursor.fetchone()[0]
+    try:
+        yield held
+    finally:
+        if held:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", [key]
+                )
+
+
+def _ready_rows(run, count):
+    return list(
+        AnalysisRow.objects.filter(run=run, state="ready").order_by("position", "id")[
+            :count
+        ]
+    )
+
+
+def _read_frames(run, rows):
+    """``{service: Frame | None}`` of the images the *rows*' positions name, one read per distinct service.
+
+    Reads the image descriptions over the network: called before any
+    transaction of the chunk. A position the Document's manifest does not
+    match names no service and is not read.
+    """
+    manifest_url, canvases = geometry.document_canvases(run.document_id)
+    services = {}
+    for row in rows:
+        position = (row.cells.get("position") or {}).get("value")
+        if not isinstance(position, Mapping):
+            continue
+        try:
+            services[geometry.canvas_for(position, canvases)["image"]["service"]] = 1
+        except (geometry.Unplaced, KeyError, TypeError):
+            continue
+    return geometry.frames_for(list(services), manifest_url) if services else {}
+
+
+def _index(touched):
+    """Index each resource of *touched* once through Arches; a resource that is gone is skipped, a failure is logged."""
+    for resource_id in sorted(touched):
+        try:
+            Resource.objects.get(pk=resource_id).index()
+        except ObjectDoesNotExist:
+            continue
+        except SoftTimeLimitExceeded:
+            raise
+        except Exception:
+            logger.exception("analysis write: indexing failed")
+
+
+def _write_rows(run, ctx, rows):
+    """Write *rows* in order on one context, the stop flag read between rows; the touched resources are indexed whatever happens."""
+    touched = set()
+    stopped = False
+    try:
+        for index, row in enumerate(rows):
+            if index and _stop_requested(run):
+                stopped = True
+                break
+            write_row(run, row.pk, ctx, touched)
+    finally:
+        _index(touched)
+    return _pause(run) if stopped else True
+
+
+def _hand_files(run):
+    """Give the files of the rows that were written to the files writer; keep every other file out of it.
+
+    Idempotent, one transaction under the run lock. A ``prepared`` file whose
+    row is ``written``, whose journal names an Analysis and whose outcome is
+    readable, and which is not set aside, is ``ready`` for that Analysis; any
+    other ``prepared`` file that was ``ready`` (its row failed, was never
+    ready, or it has none) goes back to ``pending``.
+    """
+    with transaction.atomic():
+        MeasurementRun.objects.select_for_update().filter(pk=run.pk).first()
+        analyses = {
+            row_id: (written or {}).get("analysis")
+            for row_id, written in AnalysisRow.objects.filter(
+                run=run, state="written"
+            ).values_list("pk", "written")
+        }
+        items = MeasurementItem.objects.select_for_update().filter(
+            run=run, state="prepared"
+        )
+        for item in items.exclude(decision="aside"):
+            analysis = analyses.get(item.row_id)
+            if analysis and item.outcome in READABLE_OUTCOMES:
+                if (str(item.chosen_analysis_id), item.decision) != (analysis, "ready"):
+                    item.chosen_analysis_id, item.decision = analysis, "ready"
+                    item.save(update_fields=["chosen_analysis_id", "decision"])
+            elif item.decision == "ready":
+                item.decision = "pending"
+                item.save(update_fields=["decision"])
+
+
+def _fail_rows(rows, error):
+    AnalysisRow.objects.filter(pk__in=[r.pk for r in rows], state="ready").update(
+        state="failed", error=error
+    )
+
+
+def _write_phase(run, chunk):
+    if _stop_requested(run):
+        return _pause(run)
+    rows = _ready_rows(run, chunk or ROW_CHUNK)
+    if not rows:
+        _hand_files(run)
+        return files_writer.write_run(run, chunk=chunk)
+    try:
+        ctx = plan.context(run, _read_frames(run, rows))
+    except PermissionDenied:
+        _fail_rows(rows, "target_missing")
+        return True
+    return _write_rows(run, ctx, rows)
+
+
+def write_run(run, *, chunk=None):
+    """Write one chunk of *run* synchronously; returns whether work remains.
+
+    Same contract as ``measurement_files.writer.write_run``: ``False`` when the
+    run is not ``writing``, when a stop was requested (the run goes back to
+    ``review``, what is written kept) or at the end; ``intake.WAIT`` (truthy)
+    when another call holds the run; otherwise truthy. While rows are
+    ``ready``, one call takes the first ``chunk`` (``ROW_CHUNK``) of them by
+    position, reads the images they name before any transaction, writes each on
+    one context and indexes what was touched; it answers truthy even after the
+    last row, the files and the end of the run being the next calls. When no
+    row is ``ready`` the files of the written rows are handed over
+    (``_hand_files``) and the files writer takes the call: it writes them, ends
+    the run and notifies its owner. ``SoftTimeLimitExceeded`` rises after the
+    index pass, the row it interrupted staying ``ready``; a Document the user
+    can no longer read fails the chunk's rows (``target_missing``). The
+    heartbeat is set at the start and the end of the call.
+    """
+    if run.kind != RUN_KIND:
+        raise ValueError("wrong_kind")
+    run.refresh_from_db()
+    if run.state != "writing":
+        return False
+    with _chunk_lock(run) as held:
+        if not held:
+            return intake.WAIT
+        intake.beat(run.pk)
+        try:
+            return _write_phase(run, chunk)
+        finally:
+            intake.beat(run.pk)

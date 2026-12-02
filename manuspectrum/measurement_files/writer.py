@@ -63,6 +63,7 @@ from arches.app.utils.permission_backend import (
     user_can_edit_resource,
 )
 
+from manuspectrum.constants.analysis_batches import RUN_KIND
 from manuspectrum.constants.licenses import LICENSE_KEY, default_license
 from manuspectrum.constants.xy_presets import (
     CONFIG_SOURCE_KEY,
@@ -701,7 +702,33 @@ def _stop_requested(run):
     return MeasurementRun.objects.filter(pk=run.pk, stop_requested=True).exists()
 
 
+def _analysis_message(run):
+    """The bell notice of an analyses campaign, counted from the journals of its rows and files."""
+    created = completed = failed = files = 0
+    for state, written in run.rows.values_list("state", "written"):
+        failed += state == "failed"
+        if state == "written":
+            action = (written or {}).get("action")
+            created += action == "create"
+            completed += action == "complete"
+    for state, written in run.items.values_list("state", "written"):
+        failed += state == "failed"
+        if state == "written":
+            files += len((written or {}).get("files", []))
+    with translation.override(run.language):
+        return gettext(
+            "Analysis campaign - created: %(created)d, completed: %(completed)d, files: %(files)d, failed: %(failed)d."
+        ) % {
+            "created": created,
+            "completed": completed,
+            "files": files,
+            "failed": failed,
+        }
+
+
 def _message(run):
+    if run.kind == RUN_KIND:
+        return _analysis_message(run)
     items = run.items.filter(state="written")
     files = analyses = 0
     touched = set()

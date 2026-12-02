@@ -44,6 +44,7 @@ RELATIVE_DIR_MAX = 400
 PREPARE_TASK = "manuspectrum.measurement_prepare"
 WRITE_TASK = "manuspectrum.measurement_write"
 UNDO_TASK = "manuspectrum.measurement_undo"
+ANALYSIS_WRITE_TASK = "manuspectrum.analysis_write"
 CLAIM_STALE = timedelta(minutes=10)
 STALL = timedelta(minutes=10)
 RESUME_THROTTLE = 120
@@ -623,12 +624,26 @@ def send(task, run_id, countdown=None):
     current_app.send_task(task, args=[str(run_id)], **options)
 
 
-def work_remains(run):
-    """Whether the run's current phase still has items for a worker (free, or claimed)."""
+def task_for(run):
+    """The task of the run's current phase, or ``None``: the analysis one for an analyses run in ``writing``."""
+    if run.kind == RUN_KIND and run.state == "writing":
+        return ANALYSIS_WRITE_TASK
     phase = PHASES.get(run.state)
-    return (
-        phase is not None and run.items.filter(phase[1] | Q(state="claimed")).exists()
-    )
+    return phase[0] if phase else None
+
+
+def work_remains(run):
+    """Whether the run's current phase still has items for a worker (free, or claimed).
+
+    An analyses run in ``writing`` also has work while a row is ``ready``.
+    """
+    phase = PHASES.get(run.state)
+    if phase is None:
+        return False
+    if run.kind == RUN_KIND and run.state == "writing":
+        if run.rows.filter(state="ready").exists():
+            return True
+    return run.items.filter(phase[1] | Q(state="claimed")).exists()
 
 
 def awaits_end_step(run):
@@ -662,6 +677,6 @@ def resume_if_stalled(run):
         return False
     if not cache.add(f"ms-measurement-resume-{run.id}", 1, RESUME_THROTTLE):
         return False
-    send(phase[0], run.id)
+    send(task_for(run), run.id)
     beat(run.id)
     return True

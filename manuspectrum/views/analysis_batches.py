@@ -15,12 +15,14 @@ import re
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Count
 from django.http import HttpResponse, HttpResponseNotFound
-from django.utils import translation
+from django.utils import timezone, translation
 from django.utils.translation import gettext
 
 from manuspectrum.analysis_batches import intake as batch_intake
 from manuspectrum.analysis_batches import plan, rows, settings_store, targets
+from manuspectrum.analysis_batches import writer as batch_writer
 from manuspectrum.analysis_batches.sources.table import IGNORED
 from manuspectrum.constants.analysis_batches import (
     DEFAULT_PRIORITY,
@@ -37,6 +39,7 @@ from manuspectrum.constants.analysis_batches import (
     SOURCES,
 )
 from manuspectrum.measurement_files import catalogue, decisions, intake
+from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import measurement_files as measurement_views
@@ -180,8 +183,22 @@ def _build_failure(run):
         return reason, _label(f"build_{reason}")
 
 
+def _write_progress(run):
+    """``(rows: {state: count}, phase)`` of the write: ``"rows"`` while a row is ready, ``"files"`` once none is, ``None`` unless the run is ``writing``."""
+    counts = dict(
+        AnalysisRow.objects.filter(run=run)
+        .values_list("state")
+        .annotate(total=Count("pk"))
+        .order_by()
+    )
+    if run.state != "writing":
+        return counts, None
+    return counts, "rows" if counts.get("ready") else "files"
+
+
 def _run(run):
     reason, label = _build_failure(run)
+    counts, phase = _write_progress(run)
     return {
         "id": str(run.id),
         "state": run.state,
@@ -192,6 +209,8 @@ def _run(run):
         "options": {k: v for k, v in run.options.items() if k in SHOWN_OPTIONS},
         "build_failed": reason,
         "build_failed_label": label,
+        "rows": counts,
+        "phase": phase,
     }
 
 
@@ -733,6 +752,122 @@ class BatchPlanView(BatchBase):
                 "rows": rows,
                 "labels": labels,
             }
+        )
+
+
+def _ready_to_write(run, result):
+    """Whether a row that is ``ready`` would create or complete an Analysis."""
+    ready = {
+        str(pk)
+        for pk in AnalysisRow.objects.filter(run=run, state="ready").values_list(
+            "pk", flat=True
+        )
+    }
+    return any(
+        found.row_id in ready and found.action in ("create", "complete")
+        for found in result.rows
+    )
+
+
+class BatchWriteView(BatchBase):
+    """``POST``: write the campaign, rows then files; the answer is the run (202).
+
+    409 ``busy`` unless the run is in ``review`` (a second call finds it
+    ``writing``), 409 ``nothing_to_write`` when no ready row would create or
+    complete an Analysis. The dry run is the plan's, with no network.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        if run.state != "review":
+            return self.busy(run)
+        try:
+            result = plan.plan_run(run)
+        except PermissionDenied:
+            return _error("document_unavailable", 404, run.language)
+        if not _ready_to_write(run, result):
+            return _error("nothing_to_write", 409, run.language)
+        with transaction.atomic():
+            moved = intake.transition(
+                run.pk,
+                "review",
+                "writing",
+                stop_requested=False,
+                heartbeat_at=timezone.now(),
+            )
+            if not moved:
+                return self.busy(run)
+            transaction.on_commit(
+                lambda: intake.send(intake.ANALYSIS_WRITE_TASK, run.id)
+            )
+        run.refresh_from_db()
+        return _json(_run(run), 202)
+
+
+class BatchStopView(BatchBase):
+    """``POST``: ask a writing run to stop after the row it is on (409 ``run_not_writing`` otherwise)."""
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        stopped = MeasurementRun.objects.filter(pk=run.pk, state="writing").update(
+            stop_requested=True, updated_at=timezone.now()
+        )
+        if not stopped:
+            return _error("run_not_writing", 409, run.language)
+        return _json({"state": "writing", "stop_requested": True}, 202)
+
+
+class BatchRetryView(BatchBase):
+    """``POST``: put the rows and files the writer failed back and write again.
+
+    Rows ``failed`` with a writer error go back to ``ready``, files as the
+    measurement retry puts them back; allowed from ``review`` and ``written``
+    (409 ``run_not_retryable``), 409 ``nothing_to_retry`` when nothing failed.
+    The answer is the run and the numbers put back.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        with transaction.atomic():
+            locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+            if locked.state not in ("review", "written"):
+                return _error("run_not_retryable", 409, run.language)
+            now = timezone.now()
+            rows_back = AnalysisRow.objects.filter(
+                run=locked, state="failed", error__in=batch_writer.ROW_ERRORS
+            ).update(state="ready", error="", updated_at=now)
+            files_back = locked.items.filter(
+                state="failed", error__in=files_writer.WRITE_ERRORS
+            ).update(
+                state="prepared",
+                decision="ready",
+                error="",
+                claimed_at=None,
+                attempts=0,
+                touched_at=now,
+            )
+            if not (rows_back or files_back):
+                return _error("nothing_to_retry", 409, run.language)
+            intake.transition(
+                run.pk,
+                ("review", "written"),
+                "writing",
+                stop_requested=False,
+                finished_at=None,
+                heartbeat_at=now,
+            )
+            transaction.on_commit(
+                lambda: intake.send(intake.ANALYSIS_WRITE_TASK, run.id)
+            )
+        run.refresh_from_db()
+        return _json(
+            {**_run(run), "retried": {"rows": rows_back, "files": files_back}}, 202
         )
 
 
