@@ -75,7 +75,6 @@ class AmptekCalibrationTests(SimpleTestCase):
                     ["calibration_unit_unknown"],
                 )
                 self.assertEqual(reading.series.rows[3], (3.0, COUNTS[3]))
-                self.assertNotIn("calibration", {f.key for f in reading.facts})
 
     def test_fewer_than_two_usable_points_is_no_calibration(self):
         cases = {
@@ -120,9 +119,28 @@ class AmptekCalibrationTests(SimpleTestCase):
                 data = build(COUNTS).replace(b"120 6.0", line.encode())
                 self.assertEqual(refused(data), "malformed")
 
-    def test_a_non_finite_fit_is_malformed(self):
+    def test_a_number_beyond_the_float_range_is_malformed(self):
         data = build(COUNTS, points=((1, "1e999"), (2, "2")))
         self.assertEqual(refused(data), "malformed")
+
+    def test_a_fit_that_overflows_is_malformed(self):
+        data = build(COUNTS, points=((0, "0"), ("1e200", "5.0")))
+        with mock.patch.object(amptek_mca, "_fit", wraps=amptek_mca._fit) as fit:
+            self.assertEqual(refused(data), "malformed")
+        fit.assert_called_once()
+
+    def test_a_number_over_32_characters_is_malformed(self):
+        data = build(COUNTS, points=((120, "6." + "0" * 40), (210, "11.0")))
+        self.assertEqual(refused(data), "malformed")
+        data = build(COUNTS, points=((120, "6." + "0" * 29), (210, "11.0")))
+        self.assertEqual(len(amptek_mca.read(data).series.rows), len(COUNTS))
+
+    def test_a_file_repeating_one_point_is_read_at_once(self):
+        points = [(120, "6.0"), (210, "11.0")] + [(120, "6.0")] * 40000
+        self.assertEqual(
+            amptek_mca.read(build(COUNTS, points=points)),
+            amptek_mca.read(build(COUNTS)),
+        )
 
 
 class AmptekEncodingTests(SimpleTestCase):
@@ -144,15 +162,27 @@ class AmptekEncodingTests(SimpleTestCase):
         mixed = b"\xef\xbb\xbf" + build(COUNTS)
         self.assertEqual(amptek_mca.read(mixed), amptek_mca.read(build(COUNTS)))
 
+    def test_non_ascii_digits_are_refused_behind_a_bom_too(self):
+        for text in ("٣", "３"):
+            with self.subTest(text):
+                data = build([1, 2, 3], status=False).replace(
+                    b"\n2\n", f"\n{text}\n".encode("utf-8")
+                )
+                self.assertEqual(refused(b"\xef\xbb\xbf" + data), "malformed")
+
     def test_blank_lines_in_the_data_are_skipped(self):
         data = build([1, 2, 3]).replace(b"\n1\n2\n3\n", b"\n1\n\n  2  \n \n3\n\n")
         self.assertEqual(
             [r[1] for r in amptek_mca.read(data).series.rows], [1.0, 2.0, 3.0]
         )
 
-    def test_sniff_looks_for_the_marker_in_the_head(self):
-        self.assertTrue(amptek_mca.sniff(b"junk\n<<PMCA SPECTRUM>>\n"))
+    def test_sniff_needs_the_marker_first_in_the_head(self):
+        self.assertTrue(amptek_mca.sniff(b"<<PMCA SPECTRUM>>\n"))
+        self.assertTrue(amptek_mca.sniff(b"\xef\xbb\xbf\n  <<PMCA SPECTRUM>>\n"))
+        self.assertFalse(amptek_mca.sniff(b"junk\n<<PMCA SPECTRUM>>\n"))
+        self.assertFalse(amptek_mca.sniff(b"# <<PMCA SPECTRUM>>\n1\t2\n"))
         self.assertFalse(amptek_mca.sniff(b"<<PMCA>>\n1\n2\n"))
+        self.assertFalse(amptek_mca.sniff(b""))
 
 
 class AmptekRefusalTests(SimpleTestCase):
@@ -200,6 +230,44 @@ class AmptekRefusalTests(SimpleTestCase):
         self.assertEqual([r[1] for r in rows], [0.0, 5.0, 0.0])
 
 
+class AmptekSectionTests(SimpleTestCase):
+    def test_a_second_data_block_is_never_read(self):
+        data = build([1, 2, 3]) + b"<<DATA>>\n7\n8\n9\n<<END>>\n"
+        self.assertEqual(
+            [r[1] for r in amptek_mca.read(data).series.rows], [1.0, 2.0, 3.0]
+        )
+
+    def test_a_calibration_block_after_the_data_is_never_read(self):
+        data = build([1, 2, 3], points=None) + b"<<CALIBRATION>>\nLABEL - keV\n"
+        data += b"1 1.0\n2 2.0\n"
+        reading = amptek_mca.read(data)
+        self.assertEqual(reading.series.columns, ("channel", "counts"))
+        self.assertIn("no_calibration", reading.warnings)
+
+    def test_nothing_is_read_after_the_status_block_ends(self):
+        base = build([1, 2, 3], status=False)
+        tail = b"<<DPP STATUS>>\nFirmware: 1\n<<DPP STATUS END>>\n"
+        tail += b"Device Type: ZZ\nSerial Number: 123\n"
+        tail += b"<<DPP STATUS>>\nDevice Type: YY\nSerial Number: 456\n"
+        tail += b"<<DPP STATUS END>>\nSerial Number: 789\n"
+        got = facts(base + tail)
+        self.assertNotIn("instrument", got)
+        self.assertNotIn("serial_number", got)
+
+    def test_a_header_key_is_read_last_wins_and_a_status_key_first_wins(self):
+        data = build(
+            [1, 2, 3],
+            description="x\nSERIAL_NUMBER - 11\nSTART_TIME - 01/01/2000 00:00:00",
+            status=False,
+            serial="22",
+        )
+        got = facts(data)
+        self.assertEqual(got["serial_number"], "22")
+        self.assertEqual(got["acquired_at"], "11/11/2031 11:11:11")
+        data = build([1, 2, 3], status_extra="Device Type: ZZ")
+        self.assertEqual(facts(data)["instrument"], "PX5")
+
+
 class AmptekBoundsTests(SimpleTestCase):
     def test_the_number_of_calibration_points_is_bounded(self):
         points = [(i, f"{i / 10}") for i in range(amptek_mca.MAX_POINTS + 1)]
@@ -244,10 +312,12 @@ class AmptekFactsTests(SimpleTestCase):
         self.assertEqual(got["serial_number"], "4242")
         self.assertEqual(got["instrument"], "PX5")
         self.assertEqual(got["live_time"], "100.000000")
-        self.assertEqual(got["real_time"], "101.500000")
+        self.assertEqual(got["real_time"], "102.250000")
         self.assertEqual(got["channels"], "256")
         self.assertEqual(got["calibration"], "120 6.0; 210 11.0")
-        self.assertTrue(all(f.unit is None for f in reading.facts))
+        self.assertEqual(
+            [(f.key, f.unit) for f in reading.facts if f.unit], [("calibration", "keV")]
+        )
         self.assertEqual(reading.warnings, ("date_order_unknown",))
 
     def test_tag_and_description_are_never_read(self):
@@ -259,6 +329,43 @@ class AmptekFactsTests(SimpleTestCase):
         text = repr(amptek_mca.read(data))
         for word in ("secret", "Jane", "ZZ99", "2000"):
             self.assertNotIn(word, text)
+
+    def test_a_multi_line_description_reaches_no_fact(self):
+        data = build(
+            COUNTS,
+            description="Jane Doe\nSERIAL_NUMBER - Jane Doe\nSTART_TIME - 1/1/2000 0:0:0"
+            "\nLIVE_TIME - 5\nREAL_TIME - 6",
+            serial="",
+            start="",
+            live="",
+            real="",
+            status=False,
+        )
+        got = facts(data)
+        self.assertEqual(set(got), {"channels", "calibration"})
+
+    def test_a_textual_date_is_not_a_fact(self):
+        reading = amptek_mca.read(build(COUNTS, start="seen by Jane Doe"))
+        self.assertNotIn("acquired_at", {f.key for f in reading.facts})
+        self.assertNotIn("date_order_unknown", reading.warnings)
+
+    def test_a_serial_is_one_to_ten_ascii_digits(self):
+        for serial, kept in (
+            ("1", True),
+            ("0123456789", True),
+            ("01234567890", False),
+            ("AB12", False),
+            ("12 3", False),
+            ("0", False),
+        ):
+            with self.subTest(serial):
+                for kwargs in (
+                    {"status_serial": serial, "serial": "0"},
+                    {"status_serial": "0", "serial": serial},
+                    {"status_serial": "", "serial": serial, "status": False},
+                ):
+                    got = facts(build(COUNTS, **kwargs))
+                    self.assertEqual(got.get("serial_number") == serial, kept)
 
     def test_the_serial_of_the_status_comes_before_the_header(self):
         self.assertEqual(
@@ -286,6 +393,7 @@ class AmptekFactsTests(SimpleTestCase):
                 start="",
                 live="",
                 real="soon",
+                status_real="soon",
                 device="=CMD()",
                 serial="",
                 status_serial="",
@@ -296,8 +404,46 @@ class AmptekFactsTests(SimpleTestCase):
             "date_order_unknown", amptek_mca.read(build(COUNTS, start="")).warnings
         )
 
+    def test_the_real_time_is_the_status_one_when_there_is_a_status_block(self):
+        got = facts(build(COUNTS, real="9", status_real="7.5"))
+        self.assertEqual(got["real_time"], "7.5")
+        self.assertNotIn("real_time", facts(build(COUNTS, real="9", status_real="")))
+        self.assertNotIn("real_time", facts(build(COUNTS, real="9", status_real=None)))
+        self.assertEqual(facts(build(COUNTS, real="9", status=False))["real_time"], "9")
+
+    def test_the_live_time_is_left_out_when_zero_or_the_dead_time_is_blank(self):
+        self.assertEqual(facts(build(COUNTS, live="80.5"))["live_time"], "80.5")
+        for kwargs in (
+            {"live": "0"},
+            {"live": "0.000000"},
+            {"live": "80.5", "status_dead": ""},
+        ):
+            with self.subTest(kwargs):
+                self.assertNotIn("live_time", facts(build(COUNTS, **kwargs)))
+        self.assertEqual(
+            facts(build(COUNTS, live="80.5", status=False))["live_time"], "80.5"
+        )
+
+    def test_a_time_over_32_characters_is_left_out(self):
+        got = facts(build(COUNTS, live="1." + "0" * 40, status_real="1." + "0" * 40))
+        self.assertNotIn("live_time", got)
+        self.assertNotIn("real_time", got)
+
+    def test_the_calibration_unit_follows_the_axis(self):
+        reading = amptek_mca.read(build(COUNTS))
+        self.assertEqual(
+            [f.unit for f in reading.facts if f.key == "calibration"], ["keV"]
+        )
+        reading = amptek_mca.read(build(COUNTS, label="Channel"))
+        calibration = [f for f in reading.facts if f.key == "calibration"]
+        self.assertEqual(
+            [(f.value, f.unit) for f in calibration], [("120 6.0; 210 11.0", None)]
+        )
+        reading = amptek_mca.read(build(COUNTS, points=((120, "6.0"),)))
+        self.assertNotIn("calibration", {f.key for f in reading.facts})
+
     def test_a_non_finite_time_is_skipped(self):
-        got = facts(build(COUNTS, live="nan", real="inf"))
+        got = facts(build(COUNTS, live="nan", real="inf", status_real="inf"))
         self.assertNotIn("live_time", got)
         self.assertNotIn("real_time", got)
 
@@ -323,7 +469,7 @@ class AmptekCsvTests(SimpleTestCase):
     def test_the_series_passes_the_csv_contract(self):
         for data in (build(COUNTS), build(COUNTS, label="Channel")):
             reading = amptek_mca.read(data)
-            check_csv(write_csv(reading.series))
+            self.assertEqual(check_csv(write_csv(reading.series)), ())
 
 
 class AmptekRealFileTests(SimpleTestCase):
@@ -347,4 +493,11 @@ class AmptekRealFileTests(SimpleTestCase):
         self.assertEqual(got["instrument"], "PX5")
         self.assertEqual(got["serial_number"], "2524")
         self.assertEqual(got["acquired_at"], "12/18/2024 11:30:50")
-        check_csv(write_csv(reading.series))
+        self.assertEqual(got["real_time"], "2761.689000")
+        self.assertNotIn("live_time", got)
+        calibration = [f for f in reading.facts if f.key == "calibration"]
+        self.assertEqual(
+            [(f.value, f.unit) for f in calibration],
+            [("904.04 9.7; 1074.76 11.5; 1251.55 13.4", None)],
+        )
+        self.assertEqual(check_csv(write_csv(reading.series)), ())

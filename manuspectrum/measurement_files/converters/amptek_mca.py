@@ -1,25 +1,38 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Written from: Amptek's DP5 Product Family user manual and public Amptek .mca files studied as data
+# Written from: Amptek's DP5 Product Family user manual and public .mca files (as data)
 """Amptek PMCA text spectrum (`.mca`).
 
-Sections are introduced by `<<NAME>>` lines: the header (`KEY - value`), the
-optional `<<CALIBRATION>>` (`LABEL - <unit>` then one `<channel> <energy>` point
-per line) and `<<ROI>>`, `<<DATA>>` (one non-negative integer count per line,
-channels numbered from 0) closed by `<<END>>`, then optional `<<DP5
-CONFIGURATION>>` and `<<DPP STATUS>>` blocks. A file without `<<END>>` after
-its data is `truncated`. The text is decoded as latin-1 (utf-8-sig behind a
-BOM): the status block may hold a degree sign.
+Sections are introduced by `<<NAME>>` lines. The file starts with the marker
+`<<PMCA SPECTRUM>>` (the first non-blank text, behind an optional UTF-8 BOM),
+then the header (`KEY - value`), an optional `<<CALIBRATION>>` block (`LABEL -
+<unit>`, then one `<channel> <energy>` point per line) and `<<ROI>>`, then
+`<<DATA>>` (one non-negative ASCII integer per line, channels numbered from 0)
+closed by `<<END>>`, then optional `<<DP5 CONFIGURATION>>` and `<<DPP STATUS>>`
+blocks. A file without `<<END>>` after its data is `truncated`. The text is
+decoded as latin-1 (utf-8-sig behind a BOM): the status block may hold a degree
+sign. Only the first `<<DATA>>` and the `<<CALIBRATION>>` before it are read.
 
-The energy axis needs a `LABEL` of `keV` and two calibration points on
+The energy axis needs a `LABEL` of `keV` and calibration points on two
 different channels: energy = offset + gain x channel, by ordinary least squares
 through every point (two points give the exact line), as Amptek's DP5 Product
 Family user manual and the DPPMCA product page describe. A file whose points do
 not say they are in keV keeps its channel axis and the warning
 `calibration_unit_unknown`; the unit is never guessed. A non-positive gain is
-`malformed`, more than `MAX_POINTS` points an `unsupported_variant`. Facts are the date (`START_TIME`, as written), the serial number
-of the status block (else the header's, `0` skipped), the device type, live and
-real time as written, the channel count and the calibration points. `TAG`,
-`DESCRIPTION` and every other line are never read.
+`malformed`, more than `MAX_POINTS` points an `unsupported_variant`, a number
+longer than 32 characters is not a number.
+
+Only these lines are read, and nothing else (`TAG`, `DESCRIPTION` and the rest
+of the header and of the status block never are). Header keys, last one wins (a
+multi-line `DESCRIPTION` comes first): `START_TIME` (kept as written, when it
+has the shape of a date and time), `SERIAL_NUMBER`, `LIVE_TIME`, `REAL_TIME`.
+Status keys of the first `<<DPP STATUS>>` block, first one wins, nothing after
+its end: `Device Type`, `Serial Number`, `Real Time`, `Dead Time`. The serial
+number is 1 to 10 ASCII digits, the status one before the header one, `0`
+skipped. The real time is the status one when the file has a status block
+(nothing when it is blank), else the header one; the live time is the header
+one, left out when it is 0 or when the status `Dead Time` is blank. The other
+facts are the channel count and the calibration points, with the unit `keV`
+only when the axis is in keV.
 """
 
 import math
@@ -33,7 +46,7 @@ MAX_POINTS = 64
 
 _MARKER = "<<PMCA SPECTRUM>>"
 _STAMP = re.compile(r"^[0-9][0-9/.: -]{5,30}$", re.ASCII)
-_SERIAL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$", re.ASCII)
+_SERIAL = re.compile(r"[0-9]{1,10}", re.ASCII)
 _DEVICE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$", re.ASCII)
 _COUNT = re.compile(r"[0-9]{1,15}", re.ASCII)
 _NUM = re.compile(
@@ -43,12 +56,14 @@ _LABEL = re.compile(r"^LABEL\s*-\s*(.*)$")
 
 
 def sniff(head: bytes) -> bool:
-    return b"<<PMCA SPECTRUM>>" in head
+    if head.startswith(b"\xef\xbb\xbf"):
+        head = head[3:]
+    return head.lstrip().startswith(b"<<PMCA SPECTRUM>>")
 
 
 def _number(text: str) -> float | None:
-    """A finite number written with `.` or `,`, else None."""
-    if not _NUM.fullmatch(text):
+    """A finite number of at most 32 characters, written with `.` or `,`."""
+    if len(text) > 32 or not _NUM.fullmatch(text):
         return None
     value = float(text.replace(",", "."))
     return value if math.isfinite(value) else None
@@ -75,7 +90,7 @@ def _decode(data: bytes) -> str:
 
 
 def read(data: bytes) -> Reading:
-    lines = _decode(data).replace("\r\n", "\n").split("\n")
+    lines = _decode(data).split("\n")
     lines = [line.strip(" \t\r") for line in lines]
     first = next((i for i, line in enumerate(lines) if line), None)
     if first is None or lines[first] != _MARKER:
@@ -85,7 +100,9 @@ def read(data: bytes) -> Reading:
     status: dict[str, str] = {}
     label = None
     points: list[tuple[float, float, str]] = []
+    seen: set[tuple[float, float]] = set()
     counts: list[int] = []
+    has_status = False
     section = "header"
     seen_data = ended = False
     for line in lines[first + 1 :]:
@@ -106,8 +123,8 @@ def read(data: bytes) -> Reading:
                 section = "data"
             elif name == "CALIBRATION" and not seen_data:
                 section = "calibration"
-            elif name == "DPP STATUS":
-                section = "status"
+            elif name == "DPP STATUS" and not has_status:
+                section, has_status = "status", True
             else:
                 section = "other"
             continue
@@ -115,8 +132,10 @@ def read(data: bytes) -> Reading:
             continue
         if section == "header":
             key, sep, value = line.partition(" - ")
+            if not sep and line.endswith(" -"):
+                key, sep = line[:-2], " - "
             if sep:
-                header.setdefault(key.strip(), value.strip())
+                header[key.strip()] = value.strip()
         elif section == "status":
             key, sep, value = line.partition(":")
             if sep:
@@ -131,7 +150,8 @@ def read(data: bytes) -> Reading:
             if len(parts) != 2 or None in numbers:
                 raise UnreadableFile("malformed")
             point = (numbers[0], numbers[1], " ".join(parts))
-            if all(point[:2] != (c, e) for c, e, _ in points):
+            if point[:2] not in seen:
+                seen.add(point[:2])
                 if len(points) == MAX_POINTS:
                     raise UnreadableFile("unsupported_variant")
                 points.append(point)
@@ -166,19 +186,22 @@ def read(data: bytes) -> Reading:
         facts.append(Fact("acquired_at", stamp))
         warnings.insert(0, "date_order_unknown")
     for serial in (status.get("Serial Number", ""), header.get("SERIAL_NUMBER", "")):
-        if serial != "0" and _SERIAL.match(serial):
+        if serial != "0" and _SERIAL.fullmatch(serial):
             facts.append(Fact("serial_number", serial))
             break
     device = status.get("Device Type", "")
     if _DEVICE.match(device):
         facts.append(Fact("instrument", device))
-    for key, name in (("live_time", "LIVE_TIME"), ("real_time", "REAL_TIME")):
-        value = header.get(name, "")
-        if _number(value) is not None:
-            facts.append(Fact(key, value))
+    live = header.get("LIVE_TIME", "")
+    if _number(live) and status.get("Dead Time", "x") != "":
+        facts.append(Fact("live_time", live))
+    real = status.get("Real Time", "") if has_status else header.get("REAL_TIME", "")
+    if _number(real) is not None:
+        facts.append(Fact("real_time", real))
     facts.append(Fact("channels", str(len(counts))))
-    if usable and kev:
-        facts.append(Fact("calibration", "; ".join(w for _, _, w in points)))
+    if usable:
+        unit = "keV" if kev else None
+        facts.append(Fact("calibration", "; ".join(w for _, _, w in points), unit))
     return Reading(
         format=FORMAT,
         reader_version=READER_VERSION,

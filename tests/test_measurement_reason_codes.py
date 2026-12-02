@@ -105,3 +105,20 @@ class ReasonCodeTests(SimpleTestCase):
         ):
             self.assertIn(code, found)
         self.assertGreater(len(REFUSAL_LABELS), 50)
+
+
+PREVIEW_VIEW = APP / "media" / "js" / "utils" / "measurement-files" / "preview-view.js"
+
+
+def js_map_keys(name):
+    source = PREVIEW_VIEW.read_text(encoding="utf-8")
+    block = re.search(rf"const {name} = \{{\n(.*?)\n\}};", source, re.DOTALL)
+    return set(re.findall(r"^    ([a-z][a-z0-9_]*):", block.group(1), re.MULTILINE))
+
+
+class WarningWordingTests(SimpleTestCase):
+    def test_the_page_words_every_converter_warning(self):
+        from manuspectrum.measurement_files.converters.base import WARNINGS
+
+        self.assertEqual(js_map_keys("WARNINGS"), set(WARNINGS))
+        self.assertEqual(js_map_keys("WARNING_KEYS"), set(WARNINGS))

@@ -86,6 +86,7 @@ describe("plotOf", () => {
 describe("warningText", () => {
     it("words a known code and keeps an unknown one", () => {
         expect(warningText("no_calibration")).toMatch(/energy calibration/);
+        expect(warningText("calibration_unit_unknown")).toMatch(/in keV/);
         expect(warningText("odd_thing")).toBe("odd_thing");
     });
 });

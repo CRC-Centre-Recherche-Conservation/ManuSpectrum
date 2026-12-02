@@ -7944,7 +7944,7 @@ msgstr "Acquisition software"
 msgid "The file holds no energy calibration: the axis stays in channels."
 msgstr "The file holds no energy calibration: the axis stays in channels."
 
-#: measurement_files/converters/base.py:75
+#: measurement_files/converters/base.py:118
 msgid "The file gives calibration points without saying they are in keV: the axis stays in channels."
 msgstr "The file gives calibration points without saying they are in keV: the axis stays in channels."
 

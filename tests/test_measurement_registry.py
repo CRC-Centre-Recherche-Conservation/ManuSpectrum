@@ -9,7 +9,7 @@ from manuspectrum.measurement_files.converters import (
     UnsupportedFormat,
     registry,
 )
-from manuspectrum.measurement_files.converters.base import Reading
+from manuspectrum.measurement_files.converters.base import MAX_FACT_LENGTH, Reading
 from manuspectrum.measurement_files.converters.csv_writer import write_csv
 from tests.measurement_fixtures import amptek_mca, elio_mca
 from tests.test_measurement_mzxml import document as mzxml_document
@@ -26,8 +26,13 @@ class RegistryTests(SimpleTestCase):
         self.assertEqual(registry.detect(amptek_mca([1, 2, 3])), "amptek_mca")
         self.assertEqual(registry.convert(amptek_mca([1, 2, 3])).format, "amptek_mca")
         with self.assertRaises(UnreadableFile) as caught:
-            registry.convert(b"junk\n<<PMCA SPECTRUM>>\nTAG - x\n")
+            registry.convert(b"<<PMCA SPECTRUM>>\nTAG - x\n")
         self.assertEqual(caught.exception.format, "amptek_mca")
+        text = "Note: <<PMCA SPECTRUM>>\n" + "\n".join(
+            f"{i}\t{i}.5" for i in range(1, 41)
+        )
+        self.assertEqual(registry.detect(text.encode()), "delimited")
+        self.assertEqual(registry.detect(b"junk\n<<PMCA SPECTRUM>>\n"), None)
         with self.assertRaises(UnsupportedFormat) as caught:
             registry.convert(b"WDF1" + bytes(64))
         self.assertEqual(caught.exception.format, "renishaw_wdf")
@@ -42,6 +47,16 @@ class RegistryTests(SimpleTestCase):
         with self.assertRaises(UnreadableFile) as caught:
             registry.convert(data)
         self.assertEqual(caught.exception.code, "too_large")
+
+    def test_a_fact_value_over_the_length_limit_is_left_out(self):
+        for length, kept in ((MAX_FACT_LENGTH, True), (MAX_FACT_LENGTH + 1, False)):
+            with self.subTest(length=length):
+                data = elio_mca([1, 2, 3]).replace(
+                    b"# Tube Anode:  Ag", b"# Tube Anode: " + b"A" * length
+                )
+                facts = {f.key for f in registry.convert(data).facts}
+                self.assertEqual("tube_anode" in facts, kept)
+                self.assertIn("tube_voltage", facts)
 
     def test_a_soft_time_limit_in_a_reader_propagates(self):
         class Slow:

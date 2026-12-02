@@ -61,6 +61,8 @@ def amptek_mca(
     real="101.500000",
     device="PX5",
     status_serial="4242",
+    status_real="102.250000",
+    status_dead="1.250000",
     status_extra="",
 ):
     """Amptek PMCA text spectrum with invented header values.
@@ -98,6 +100,12 @@ def amptek_mca(
             "<<DPP STATUS>>",
             f"Device Type: {device}",
             f"Serial Number: {status_serial}",
+        ]
+        if status_real is not None:
+            lines.append(f"Real Time: {status_real}")
+        if status_dead is not None:
+            lines.append(f"Dead Time: {status_dead}")
+        lines += [
             "Temperature: 25.0 \xb0C",
         ]
         if status_extra:

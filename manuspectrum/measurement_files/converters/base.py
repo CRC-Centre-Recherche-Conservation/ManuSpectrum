@@ -14,6 +14,7 @@ from django.utils.translation import gettext_noop
 
 MAX_CHANNELS = 1_048_576
 MIN_ROWS = 2
+MAX_FACT_LENGTH = 1000
 
 UNREADABLE_CODES = frozenset(
     {

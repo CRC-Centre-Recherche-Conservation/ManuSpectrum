@@ -10,6 +10,7 @@ names and extensions are never read.
 """
 
 import logging
+from dataclasses import replace
 
 from celery.exceptions import SoftTimeLimitExceeded
 
@@ -23,7 +24,13 @@ from . import (
     mzxml,
     opus,
 )
-from .base import Reading, UnreadableFile, UnsupportedFormat, check_series
+from .base import (
+    MAX_FACT_LENGTH,
+    Reading,
+    UnreadableFile,
+    UnsupportedFormat,
+    check_series,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +64,8 @@ def convert(data: bytes) -> Reading:
     """Read `data`; raises `UnsupportedFormat` or `UnreadableFile` only.
 
     Every series returned passes `check_series`, so `write_csv` accepts it; an
-    `UnreadableFile` carries the detected `format`.
+    `UnreadableFile` carries the detected `format`. A fact longer than
+    `MAX_FACT_LENGTH` is left out, whichever reader gave it.
     """
     name = detect(data)
     if name is None or name in KNOWN_UNREAD:
@@ -67,7 +75,10 @@ def convert(data: bytes) -> Reading:
         reading = reader.read(data)
         if reading.series is not None:
             check_series(reading.series)
-        return reading
+        return replace(
+            reading,
+            facts=tuple(f for f in reading.facts if len(f.value) <= MAX_FACT_LENGTH),
+        )
     except UnreadableFile as error:
         error.format = error.format or name
         raise
