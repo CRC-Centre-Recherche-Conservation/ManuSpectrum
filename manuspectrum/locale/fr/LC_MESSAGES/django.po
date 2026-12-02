@@ -10596,3 +10596,7 @@ msgstr "Vous ne pouvez plus la retirer."
 #, python-format
 msgid "Analysis campaign removed - removed: %(removed)d, kept: %(kept)d."
 msgstr "Campagne d'analyses supprimée - retirées : %(removed)d, gardées : %(kept)d."
+
+#: constants/analysis_batches.py
+msgid "Only a reviewer can publish."
+msgstr "Seul un relecteur peut publier."

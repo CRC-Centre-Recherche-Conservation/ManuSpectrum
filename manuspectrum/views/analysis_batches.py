@@ -20,8 +20,11 @@ from django.http import HttpResponse, HttpResponseNotFound
 from django.utils import timezone, translation
 from django.utils.translation import gettext
 
+from arches.app.utils.permission_backend import user_is_resource_reviewer
+
 from manuspectrum.analysis_batches import intake as batch_intake
 from manuspectrum.analysis_batches import plan, rows, settings_store, targets
+from manuspectrum.analysis_batches import publish as batch_publish
 from manuspectrum.analysis_batches import undo as batch_undo
 from manuspectrum.analysis_batches import writer as batch_writer
 from manuspectrum.analysis_batches.sources.table import IGNORED
@@ -197,10 +200,20 @@ def _write_progress(run):
     return counts, "rows" if counts.get("ready") else "files"
 
 
+def _publishable(run):
+    """``{"drafts": n, "can_publish": bool}`` of a written run: its resources still in Draft, and whether its creator is a reviewer."""
+    return {
+        "drafts": len(batch_publish.drafts(run)),
+        "can_publish": user_is_resource_reviewer(run.user),
+    }
+
+
 def _run(run):
     reason, label = _build_failure(run)
     counts, phase = _write_progress(run)
+    shown = _publishable(run) if run.state == "written" else {}
     return {
+        **shown,
         "id": str(run.id),
         "state": run.state,
         "kind": run.kind,
@@ -917,6 +930,28 @@ class BatchUndoView(BatchBase):
         transaction.on_commit(lambda: intake.send(intake.ANALYSIS_UNDO_TASK, locked.id))
         intake.beat(locked.pk)
         return _json({"state": "undoing", "retried": retried}, 202)
+
+
+class BatchPublishView(BatchBase):
+    """``POST``: publish what the campaign created (« Publier »), for a reviewer.
+
+    409 ``busy`` unless the run is ``written``; 403 ``not_reviewer`` for a
+    creator who is not a reviewer, before any change. The answer is
+    ``{"published", "left"}``: ``left`` counts the created resources not moved
+    (already published, no single next state, a failure).
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        if run.state != "written":
+            return self.busy(run)
+        try:
+            counts = batch_publish.publish(run, request.user)
+        except PermissionDenied:
+            return _error("not_reviewer", 403, run.language)
+        return _json(counts)
 
 
 def _written_report(run):

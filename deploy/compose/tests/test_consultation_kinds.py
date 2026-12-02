@@ -149,6 +149,7 @@ for _name in (
     "stop",
     "retry",
     "undo",
+    "publish",
     "report",
     "settings",
     "setting",

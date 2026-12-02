@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from arches.app.models.models import ResourceInstance, TileModel
+from arches.app.models.resource import Resource
 
 from manuspectrum.analysis_batches import rows as batch_rows
 from manuspectrum.analysis_batches import settings_store
@@ -20,6 +21,7 @@ from manuspectrum.constants.analysis_batches import (
 from manuspectrum.measurement_files import intake, prepare
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import analysis_batches as batch_views
+from tests.explorer_fixtures import ACTIVE, DRAFT
 from tests.test_analysis_source_annotate_on import export_bytes, line
 from tests.test_analysis_plan import add_plan_nodes
 from tests.test_analysis_targets import XRF_ITEMS, make_lists
@@ -1897,3 +1899,116 @@ class UndoRouteTests(ApiCase):
             self.assertEqual(answer.status_code, 404, route)
         run.refresh_from_db()
         self.assertEqual(run.state, "written")
+
+
+class PublishRouteTests(ApiCase):
+    def setUp(self):
+        super().setUp()
+        indexing = mock.patch.object(Resource, "index", autospec=True)
+        self.index = indexing.start()
+        self.addCleanup(indexing.stop)
+
+    def written(self, state="written", language="en"):
+        run = self.make_batch(state=state, **CAMPAIGN)
+        MeasurementRun.objects.filter(pk=run.pk).update(language=language)
+        run.refresh_from_db()
+        return run
+
+    def row(self, run, **written):
+        return AnalysisRow.objects.create(
+            run=run,
+            position=1,
+            key="k1",
+            origin="typed",
+            state="written",
+            written=written,
+        )
+
+    def call(self, route, run):
+        with mock.patch.object(intake, "send") as send:
+            with self.captureOnCommitCallbacks(execute=True):
+                answer = self.client.post(self.name(route, run))
+        return answer, send
+
+    def reviewer(self):
+        self.editor.groups.add(Group.objects.get(name="Resource Reviewer"))
+
+    def drafted(self, state="written"):
+        run = self.written(state=state)
+        draft = self.new_resource("analysis", "X01 - f12v", state=DRAFT)
+        self.row(
+            run,
+            resources=[{"id": str(draft.pk), "model": "analysis", "key": "k"}],
+        )
+        return run, draft
+
+    def state_of(self, resource):
+        return str(
+            ResourceInstance.objects.get(
+                pk=resource.pk
+            ).resource_instance_lifecycle_state_id
+        )
+
+    def test_a_reviewer_publishes_and_gets_the_counts(self):
+        self.reviewer()
+        run, draft = self.drafted()
+        answer, send = self.call("publish", run)
+        self.assertEqual(
+            (answer.status_code, answer.json()), (200, {"published": 1, "left": 0})
+        )
+        self.assertEqual(self.state_of(draft), ACTIVE)
+        send.assert_not_called()
+
+    def test_a_creator_who_is_not_a_reviewer_gets_403_and_nothing_changes(self):
+        run, draft = self.drafted()
+        answer, _ = self.call("publish", run)
+        self.assertEqual(
+            (answer.status_code, answer.json()["error"]), (403, "not_reviewer")
+        )
+        self.assertEqual(answer.json()["message"], "Only a reviewer can publish.")
+        self.assertEqual(self.state_of(draft), DRAFT)
+
+    def test_the_refusal_is_in_the_language_of_the_run(self):
+        run, _draft = self.drafted()
+        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
+        answer, _ = self.call("publish", run)
+        self.assertEqual(answer.json()["message"], "Seul un relecteur peut publier.")
+
+    def test_a_run_that_is_not_written_is_busy(self):
+        self.reviewer()
+        for state in ("collecting", "review", "writing", "undoing", "undone"):
+            run, draft = self.drafted(state=state)
+            answer, _ = self.call("publish", run)
+            self.assertEqual(
+                (answer.status_code, answer.json()["error"]), (409, "busy"), state
+            )
+            self.assertEqual(self.state_of(draft), DRAFT)
+
+    def test_the_run_of_another_user_and_a_files_run_are_hidden(self):
+        self.reviewer()
+        run, draft = self.drafted()
+        other = User.objects.create_user("publish_other", password="x")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        other.groups.add(Group.objects.get(name="Resource Reviewer"))
+        self.client.force_login(other)
+        answer, _ = self.call("publish", run)
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+        self.client.force_login(self.editor)
+        MeasurementRun.objects.filter(pk=run.pk).update(kind="files")
+        answer, _ = self.call("publish", run)
+        self.assertEqual(answer.status_code, 404)
+        self.assertEqual(self.state_of(draft), DRAFT)
+
+    def test_the_run_shows_its_drafts_and_whether_it_can_be_published(self):
+        run, _draft = self.drafted()
+        body = self.client.get(self.name("run", run)).json()["run"]
+        self.assertEqual((body["drafts"], body["can_publish"]), (1, False))
+        self.reviewer()
+        body = self.client.get(self.name("run", run)).json()["run"]
+        self.assertEqual((body["drafts"], body["can_publish"]), (1, True))
+
+    def test_a_run_that_is_not_written_shows_neither_key(self):
+        run, _draft = self.drafted(state="review")
+        body = self.client.get(self.name("run", run)).json()["run"]
+        self.assertNotIn("drafts", body)
+        self.assertNotIn("can_publish", body)

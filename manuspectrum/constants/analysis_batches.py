@@ -103,6 +103,7 @@ ERROR_LABELS = {
     "unknown_kind": gettext_noop("This kind of row does not exist."),
     "wrong_kind": gettext_noop("This batch is not an analysis campaign."),
     "nothing_to_write": gettext_noop("Nothing to write: no row is ready."),
+    "not_reviewer": gettext_noop("Only a reviewer can publish."),
     "unreadable_table": gettext_noop("This table could not be read."),
     "table_too_long": gettext_noop("This table has too many lines to be read."),
     "table_too_wide": gettext_noop("This table has too many columns to be read."),
