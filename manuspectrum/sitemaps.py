@@ -37,6 +37,7 @@ class StaticSitemap(Sitemap):
             "about-legal",
             "about-privacy",
             "about-terms",
+            "about-accessibility",
         ]
 
     def location(self, item):

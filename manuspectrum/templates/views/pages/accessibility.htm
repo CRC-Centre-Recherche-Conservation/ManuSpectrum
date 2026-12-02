@@ -1,0 +1,84 @@
+{% extends 'views/pages/legal_base.htm' %}
+{% load i18n manuspectrum_settings %}
+{% block legal_title %}{% trans "Accessibility: not compliant" %}{% endblock %}
+{% block legal_og_title %}{% trans "Accessibility: not compliant" %}{% endblock %}
+{% block page_description %}{% trans "Accessibility statement of the ManuSpectrum platform: compliance status, known defects, how to report one and how to appeal." %}{% endblock %}
+{% block og_description %}{% trans "Accessibility statement of the ManuSpectrum platform: compliance status, known defects, how to report one and how to appeal." %}{% endblock %}
+{% block legal_heading %}{% trans "Accessibility: not compliant" %}{% endblock %}
+
+{% block legal_body %}
+<p>{% trans "The Centre national de la recherche scientifique (CNRS) is committed to making its websites, intranets, extranets and software packages accessible in accordance with article 47 of law no. 2005-102 of 11 February 2005." %}</p>
+<p>{% trans "To this end, it implements the following strategy and actions:" %}</p>
+<ul>
+    <li><a href="https://www.cnrs.fr/fr/accessibilite-numerique">{% trans "CNRS multi-year digital accessibility scheme and action plans" %}</a></li>
+</ul>
+<p>{% trans "This accessibility statement applies to ManuSpectrum (https://manuspectrum.huma-num.fr)." %}</p>
+
+<h2>{% trans "Compliance status" %}</h2>
+<p>{% trans "ManuSpectrum (https://manuspectrum.huma-num.fr) is not compliant with the Référentiel général d'amélioration de l'accessibilité (RGAA), version 4.1.2, because there is no valid audit result against which to measure compliance with the criteria." %}</p>
+
+<h2>{% trans "Test results" %}</h2>
+<p>{% trans "The site has not yet been audited for compliance. A preliminary internal check, partial and without a compliance rate, was carried out on 2 December 2026 on the pages listed below. It does not replace an audit." %}</p>
+
+<h2>{% trans "Non-accessible content" %}</h2>
+<p>{% trans "The content listed below is not accessible, for the following reasons. The list is not exhaustive." %}</p>
+
+<h3>{% trans "Non-compliances" %}</h3>
+<ul>
+    <li>{% trans "Advanced search: the list of results and the pagination are poorly described to assistive technologies, some identifiers are duplicated, and some texts and buttons have too little contrast." %}</li>
+    <li>{% trans "Resource page: the name of the resource and its sections are not headings, some lists are badly built, and some texts have too little contrast." %}</li>
+    <li>{% trans "Sign in and forgotten password: some texts remain in English, some texts and buttons have too little contrast, the username field does not state its purpose, and the forgotten password page has neither a main region nor a level-one heading." %}</li>
+    <li>{% trans "Data Lab: the maps, charts and annotated images have not been checked with a screen reader." %}</li>
+</ul>
+
+<h3>{% trans "Derogations for disproportionate burden" %}</h3>
+<p>{% trans "No derogation for disproportionate burden is claimed." %}</p>
+
+<h3>{% trans "Content not subject to the accessibility obligation" %}</h3>
+<ul>
+    <li>{% trans "Digital reproductions of manuscripts and other pieces of heritage collections, where they cannot be made fully accessible." %}</li>
+    <li>{% trans "Third-party content that is neither funded nor developed by the CNRS and is not under its control, such as images served by other institutions." %}</li>
+</ul>
+
+<h2>{% trans "Preparation of this accessibility statement" %}</h2>
+<p>{% trans "This statement was prepared on 2 December 2026." %}</p>
+
+<h3>{% trans "Technologies used to build the site" %}</h3>
+<ul>
+    <li>HTML5</li>
+    <li>CSS</li>
+    <li>JavaScript</li>
+    <li>WAI-ARIA</li>
+    <li>SVG</li>
+</ul>
+
+<h3>{% trans "Test environment" %}</h3>
+<p>{% trans "The checks were made with Chromium, using the keyboard, without a screen reader." %}</p>
+
+<h3>{% trans "Tools used to assess accessibility" %}</h3>
+<ul>
+    <li>axe-core 4.14.1</li>
+    <li>Playwright</li>
+</ul>
+
+<h3>{% trans "Pages covered by the preliminary check" %}</h3>
+<p>{% trans "Home, About and team, Contact, Legal notice, Reuse the data, Graph Explorer, Advanced search, Sign in, Forgotten password, a resource page, Data Lab (home, results, document, map and timeline), 404 error page." %}</p>
+
+<h2>{% trans "Feedback and contact" %}</h2>
+<p>{% trans "If you cannot access a content or a service, you can contact the person in charge of ManuSpectrum to be directed to an accessible alternative or to obtain the content in another form." %}</p>
+{% contact_email as ms_a11y_email %}
+<ul>
+    <li>{% trans "Send a message:" %} <a href="{% url 'about-contact' %}">{% trans "contact page" %}</a>{% if ms_a11y_email %}, <a href="mailto:{{ ms_a11y_email }}">{{ ms_a11y_email }}</a>{% endif %}</li>
+    <li>{% trans "Contact the CNRS:" %} <a href="mailto:cnrs-accessibilite-numerique@cnrs.fr">cnrs-accessibilite-numerique@cnrs.fr</a>, CNRS, 3 rue Michel-Ange, 75794 Paris cedex 16</li>
+</ul>
+<p>{% trans "We reply within one week. If your request is complex, our reply states the time needed." %}</p>
+
+<h2>{% trans "Means of appeal" %}</h2>
+<p>{% trans "Use this procedure in the following case: you have reported to the person in charge of the website an accessibility defect that prevents you from accessing a content or one of the services of the portal, and you have not received a satisfactory reply." %}</p>
+<p>{% trans "You can:" %}</p>
+<ul>
+    <li><a href="https://formulaire.defenseurdesdroits.fr/">{% trans "Write a message to the Défenseur des droits" %}</a></li>
+    <li><a href="https://www.defenseurdesdroits.fr/saisir/delegues">{% trans "Contact the delegate of the Défenseur des droits in your region" %}</a></li>
+    <li>{% trans "Send a letter by post (free, no stamp needed):" %} Défenseur des droits, Libre réponse 71120, 75342 Paris CEDEX 07</li>
+</ul>
+{% endblock %}

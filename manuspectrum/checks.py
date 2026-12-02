@@ -206,7 +206,7 @@ def check_legal_pages_complete(app_configs, **kwargs):
     pages = Path(settings.APP_ROOT) / "templates" / "views" / "pages"
     pending = [
         name
-        for name in ("legal.htm", "privacy.htm", "terms.htm")
+        for name in ("legal.htm", "privacy.htm", "terms.htm", "accessibility.htm")
         if "[À CONFIRMER]" in (pages / name).read_text(encoding="utf-8")
     ]
     if not pending:

@@ -8094,3 +8094,183 @@ msgstr ""
 #, python-format
 msgid "processing %(statement)s"
 msgstr "traitement %(statement)s"
+
+#: templates/includes/ms_header.htm:2
+msgid "Skip to main content"
+msgstr "Aller au contenu principal"
+
+#: templates/includes/ms_footer.htm:42 templates/views/pages/accessibility.htm:3
+msgid "Accessibility: not compliant"
+msgstr "Accessibilité : non conforme"
+
+#: templates/views/pages/accessibility.htm:5
+msgid "Accessibility statement of the ManuSpectrum platform: compliance status, known defects, how to report one and how to appeal."
+msgstr "Déclaration d'accessibilité de la plateforme ManuSpectrum : état de conformité, défauts connus, comment en signaler un et comment faire un recours."
+
+#: templates/views/pages/accessibility.htm
+msgid "The Centre national de la recherche scientifique (CNRS) is committed to making its websites, intranets, extranets and software packages accessible in accordance with article 47 of law no. 2005-102 of 11 February 2005."
+msgstr "Le Centre national de la recherche scientifique (CNRS) s'engage à rendre ses sites internet, intranet, extranet et ses progiciels accessibles conformément à l'article 47 de la loi n° 2005-102 du 11 février 2005."
+
+#: templates/views/pages/accessibility.htm
+msgid "To this end, it implements the following strategy and actions:"
+msgstr "À cette fin, il met en œuvre la stratégie et les actions suivantes :"
+
+#: templates/views/pages/accessibility.htm
+msgid "CNRS multi-year digital accessibility scheme and action plans"
+msgstr "Schéma pluriannuel d'accessibilité numérique et plans d'action du CNRS"
+
+#: templates/views/pages/accessibility.htm
+msgid "This accessibility statement applies to ManuSpectrum (https://manuspectrum.huma-num.fr)."
+msgstr "Cette déclaration d'accessibilité s'applique à ManuSpectrum (https://manuspectrum.huma-num.fr)."
+
+#: templates/views/pages/accessibility.htm
+msgid "Compliance status"
+msgstr "État de conformité"
+
+#: templates/views/pages/accessibility.htm
+msgid "ManuSpectrum (https://manuspectrum.huma-num.fr) is not compliant with the Référentiel général d'amélioration de l'accessibilité (RGAA), version 4.1.2, because there is no valid audit result against which to measure compliance with the criteria."
+msgstr "ManuSpectrum (https://manuspectrum.huma-num.fr) est non conforme avec le référentiel général d'amélioration de l'accessibilité (RGAA), version 4.1.2, car il n'existe aucun résultat d'audit en cours de validité permettant de mesurer le respect des critères."
+
+#: templates/views/pages/accessibility.htm
+msgid "Test results"
+msgstr "Résultats des tests"
+
+#: templates/views/pages/accessibility.htm
+msgid "The site has not yet been audited for compliance. A preliminary internal check, partial and without a compliance rate, was carried out on 2 December 2026 on the pages listed below. It does not replace an audit."
+msgstr "Le site n'a pas encore fait l'objet d'un audit de conformité. Une vérification préliminaire interne, partielle et sans taux de conformité, a été menée le 2 décembre 2026 sur les pages listées plus bas. Elle ne remplace pas un audit."
+
+#: templates/views/pages/accessibility.htm
+msgid "Non-accessible content"
+msgstr "Contenus non accessibles"
+
+#: templates/views/pages/accessibility.htm
+msgid "The content listed below is not accessible, for the following reasons. The list is not exhaustive."
+msgstr "Les contenus listés ci-dessous ne sont pas accessibles pour les raisons suivantes. La liste n'est pas exhaustive."
+
+#: templates/views/pages/accessibility.htm
+msgid "Non-compliances"
+msgstr "Non-conformités"
+
+#: templates/views/pages/accessibility.htm
+msgid "Advanced search: the list of results and the pagination are poorly described to assistive technologies, some identifiers are duplicated, and some texts and buttons have too little contrast."
+msgstr "Recherche avancée : la liste des résultats et la pagination sont mal décrites aux technologies d'assistance, des identifiants sont en double et certains textes et boutons sont trop peu contrastés."
+
+#: templates/views/pages/accessibility.htm
+msgid "Resource page: the name of the resource and its sections are not headings, some lists are badly built, and some texts have too little contrast."
+msgstr "Fiche d'une ressource : le nom de la ressource et ses rubriques ne sont pas des titres, certaines listes sont mal construites et certains textes sont trop peu contrastés."
+
+#: templates/views/pages/accessibility.htm
+msgid "Sign in and forgotten password: some texts remain in English, some texts and buttons have too little contrast, the username field does not state its purpose, and the forgotten password page has neither a main region nor a level-one heading."
+msgstr "Connexion et mot de passe oublié : certains textes restent en anglais, certains textes et boutons sont trop peu contrastés, le champ de l'identifiant n'indique pas sa finalité, et la page du mot de passe oublié n'a ni zone principale ni titre de premier niveau."
+
+#: templates/views/pages/accessibility.htm
+msgid "Data Lab: the maps, charts and annotated images have not been checked with a screen reader."
+msgstr "Laboratoire des données : les cartes, les graphiques et les images annotées n'ont pas été vérifiés avec un lecteur d'écran."
+
+#: templates/views/pages/accessibility.htm
+msgid "Derogations for disproportionate burden"
+msgstr "Dérogations pour charge disproportionnée"
+
+#: templates/views/pages/accessibility.htm
+msgid "No derogation for disproportionate burden is claimed."
+msgstr "Aucune dérogation pour charge disproportionnée n'est invoquée."
+
+#: templates/views/pages/accessibility.htm
+msgid "Content not subject to the accessibility obligation"
+msgstr "Contenus non soumis à l'obligation d'accessibilité"
+
+#: templates/views/pages/accessibility.htm
+msgid "Digital reproductions of manuscripts and other pieces of heritage collections, where they cannot be made fully accessible."
+msgstr "Les reproductions numériques de manuscrits et d'autres pièces de collections patrimoniales, lorsqu'elles ne peuvent être rendues totalement accessibles."
+
+#: templates/views/pages/accessibility.htm
+msgid "Third-party content that is neither funded nor developed by the CNRS and is not under its control, such as images served by other institutions."
+msgstr "Les contenus de tiers qui ne sont ni financés ni développés par le CNRS et qui ne sont pas sous son contrôle, comme les images servies par d'autres institutions."
+
+#: templates/views/pages/accessibility.htm
+msgid "Preparation of this accessibility statement"
+msgstr "Établissement de cette déclaration d'accessibilité"
+
+#: templates/views/pages/accessibility.htm
+msgid "This statement was prepared on 2 December 2026."
+msgstr "Cette déclaration a été établie le 2 décembre 2026."
+
+#: templates/views/pages/accessibility.htm
+msgid "Technologies used to build the site"
+msgstr "Technologies utilisées pour la réalisation du site"
+
+#: templates/views/pages/accessibility.htm
+msgid "Test environment"
+msgstr "Environnement de test"
+
+#: templates/views/pages/accessibility.htm
+msgid "The checks were made with Chromium, using the keyboard, without a screen reader."
+msgstr "Les vérifications ont été faites avec Chromium, au clavier, sans lecteur d'écran."
+
+#: templates/views/pages/accessibility.htm
+msgid "Tools used to assess accessibility"
+msgstr "Outils pour évaluer l'accessibilité"
+
+#: templates/views/pages/accessibility.htm
+msgid "Pages covered by the preliminary check"
+msgstr "Pages du site ayant fait l'objet de la vérification préliminaire"
+
+#: templates/views/pages/accessibility.htm
+msgid "Home, About and team, Contact, Legal notice, Reuse the data, Graph Explorer, Advanced search, Sign in, Forgotten password, a resource page, Data Lab (home, results, document, map and timeline), 404 error page."
+msgstr "Accueil, À propos et équipe, Contact, Mentions légales, Réutiliser les données, Explorateur de graphe, Recherche avancée, Connexion, Mot de passe oublié, une fiche de ressource, Laboratoire des données (accueil, résultats, document, carte et chronologie), page d'erreur 404."
+
+#: templates/views/pages/accessibility.htm
+msgid "Feedback and contact"
+msgstr "Retour d'information et contact"
+
+#: templates/views/pages/accessibility.htm
+msgid "If you cannot access a content or a service, you can contact the person in charge of ManuSpectrum to be directed to an accessible alternative or to obtain the content in another form."
+msgstr "Si vous n'arrivez pas à accéder à un contenu ou à un service, vous pouvez contacter le responsable de ManuSpectrum pour être orienté vers une alternative accessible ou obtenir le contenu sous une autre forme."
+
+#: templates/views/pages/accessibility.htm
+msgid "Send a message:"
+msgstr "Envoyer un message :"
+
+#: templates/views/pages/accessibility.htm
+msgid "contact page"
+msgstr "page de contact"
+
+#: templates/views/pages/accessibility.htm
+msgid "Contact the CNRS:"
+msgstr "Contacter le CNRS :"
+
+#: templates/views/pages/accessibility.htm
+msgid "We reply within one week. If your request is complex, our reply states the time needed."
+msgstr "Nous répondons dans un délai d'une semaine. Si votre demande est complexe, notre réponse indique le délai nécessaire."
+
+#: templates/views/pages/accessibility.htm
+msgid "Means of appeal"
+msgstr "Voies de recours"
+
+#: templates/views/pages/accessibility.htm
+msgid "Use this procedure in the following case: you have reported to the person in charge of the website an accessibility defect that prevents you from accessing a content or one of the services of the portal, and you have not received a satisfactory reply."
+msgstr "Cette procédure est à utiliser dans le cas suivant : vous avez signalé au responsable du site internet un défaut d'accessibilité qui vous empêche d'accéder à un contenu ou à un des services du portail et vous n'avez pas obtenu de réponse satisfaisante."
+
+#: templates/views/pages/accessibility.htm
+msgid "You can:"
+msgstr "Vous pouvez :"
+
+#: templates/views/pages/accessibility.htm
+msgid "Write a message to the Défenseur des droits"
+msgstr "Écrire un message au Défenseur des droits"
+
+#: templates/views/pages/accessibility.htm
+msgid "Contact the delegate of the Défenseur des droits in your region"
+msgstr "Contacter le délégué du Défenseur des droits dans votre région"
+
+#: templates/views/pages/accessibility.htm
+msgid "Send a letter by post (free, no stamp needed):"
+msgstr "Envoyer un courrier par la poste (gratuit, ne pas mettre de timbre) :"
+
+#: templates/views/pages/legal.htm:50
+msgid "Accessibility"
+msgstr "Accessibilité"
+
+#: templates/views/pages/legal.htm:51
+msgid "The accessibility statement of the platform:"
+msgstr "La déclaration d'accessibilité de la plateforme :"
