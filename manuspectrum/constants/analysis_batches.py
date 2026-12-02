@@ -221,3 +221,12 @@ PLAN_WARNINGS = {
 }
 """English wording of the blockers and warnings of the dry run (msgids, French in
 the catalogue). A blocked row writes nothing; a warning leaves the row written."""
+
+UNDO_REASONS = {
+    "kept_published": gettext_noop("Published since: kept."),
+    "kept_modified": gettext_noop("Changed since: kept."),
+    "kept_linked": gettext_noop("Another record refers to it: kept."),
+    "not_editable": gettext_noop("You may no longer remove it."),
+}
+"""Why « Remove this batch » kept something, by reason code (msgids, French in the
+catalogue)."""

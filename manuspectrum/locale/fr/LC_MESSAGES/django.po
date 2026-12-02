@@ -10575,3 +10575,24 @@ msgstr "Rien à écrire : aucune ligne n'est prête."
 #, python-format
 msgid "Analysis campaign - created: %(created)d, completed: %(completed)d, files: %(files)d, failed: %(failed)d."
 msgstr "Campagne d'analyses - créées : %(created)d, complétées : %(completed)d, fichiers : %(files)d, en échec : %(failed)d."
+
+#: constants/analysis_batches.py
+msgid "Published since: kept."
+msgstr "Publiée depuis : gardée."
+
+#: constants/analysis_batches.py
+msgid "Changed since: kept."
+msgstr "Modifiée depuis : gardée."
+
+#: constants/analysis_batches.py
+msgid "Another record refers to it: kept."
+msgstr "Une autre fiche y renvoie : gardée."
+
+#: constants/analysis_batches.py
+msgid "You may no longer remove it."
+msgstr "Vous ne pouvez plus la retirer."
+
+#: analysis_batches/undo.py
+#, python-format
+msgid "Analysis campaign removed - removed: %(removed)d, kept: %(kept)d."
+msgstr "Campagne d'analyses supprimée - retirées : %(removed)d, gardées : %(kept)d."

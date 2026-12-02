@@ -148,6 +148,8 @@ for _name in (
     "write",
     "stop",
     "retry",
+    "undo",
+    "report",
     "settings",
     "setting",
     "techniques",

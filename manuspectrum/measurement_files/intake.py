@@ -45,6 +45,7 @@ PREPARE_TASK = "manuspectrum.measurement_prepare"
 WRITE_TASK = "manuspectrum.measurement_write"
 UNDO_TASK = "manuspectrum.measurement_undo"
 ANALYSIS_WRITE_TASK = "manuspectrum.analysis_write"
+ANALYSIS_UNDO_TASK = "manuspectrum.analysis_undo"
 CLAIM_STALE = timedelta(minutes=10)
 STALL = timedelta(minutes=10)
 RESUME_THROTTLE = 120
@@ -625,9 +626,11 @@ def send(task, run_id, countdown=None):
 
 
 def task_for(run):
-    """The task of the run's current phase, or ``None``: the analysis one for an analyses run in ``writing``."""
+    """The task of the run's current phase, or ``None``: the analysis ones for an analyses run in ``writing`` or ``undoing``."""
     if run.kind == RUN_KIND and run.state == "writing":
         return ANALYSIS_WRITE_TASK
+    if run.kind == RUN_KIND and run.state == "undoing":
+        return ANALYSIS_UNDO_TASK
     phase = PHASES.get(run.state)
     return phase[0] if phase else None
 
@@ -635,7 +638,8 @@ def task_for(run):
 def work_remains(run):
     """Whether the run's current phase still has items for a worker (free, or claimed).
 
-    An analyses run in ``writing`` also has work while a row is ``ready``.
+    An analyses run in ``writing`` also has work while a row is ``ready``, one
+    in ``undoing`` while a row is ``written`` and has not failed its undo.
     """
     phase = PHASES.get(run.state)
     if phase is None:
@@ -643,15 +647,21 @@ def work_remains(run):
     if run.kind == RUN_KIND and run.state == "writing":
         if run.rows.filter(state="ready").exists():
             return True
+    if run.kind == RUN_KIND and run.state == "undoing":
+        if run.rows.filter(state="written", error="").exists():
+            return True
     return run.items.filter(phase[1] | Q(state="claimed")).exists()
 
 
 def awaits_end_step(run):
     """Whether the run has nothing left for a worker but has not taken its end step.
 
-    An ``undoing`` run holding failed undos waits for a retry, not for a worker.
+    An ``undoing`` run holding failed undos (files, or rows of an analyses run)
+    waits for a retry, not for a worker.
     """
     if run.state == "undoing":
+        if run.kind == RUN_KIND and run.rows.filter(error="undo_failed").exists():
+            return False
         return not run.items.filter(state="failed", error="undo_failed").exists()
     return True
 

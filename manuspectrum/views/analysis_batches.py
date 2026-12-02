@@ -22,6 +22,7 @@ from django.utils.translation import gettext
 
 from manuspectrum.analysis_batches import intake as batch_intake
 from manuspectrum.analysis_batches import plan, rows, settings_store, targets
+from manuspectrum.analysis_batches import undo as batch_undo
 from manuspectrum.analysis_batches import writer as batch_writer
 from manuspectrum.analysis_batches.sources.table import IGNORED
 from manuspectrum.constants.analysis_batches import (
@@ -869,6 +870,88 @@ class BatchRetryView(BatchBase):
         return _json(
             {**_run(run), "retried": {"rows": rows_back, "files": files_back}}, 202
         )
+
+
+class BatchUndoView(BatchBase):
+    """``POST``: remove what the campaign added and nobody changed (« Supprimer ce lot »).
+
+    A ``written`` run goes to ``undoing`` and the task does the rest (202, the
+    run); any other state but ``undoing`` and ``undone`` is 409 ``busy``. A run
+    already ``undoing`` puts its failed rows and files back and sends the task
+    again (202 with ``retried``), or is left alone when none failed; a run
+    already ``undone`` is a no-op (200). The report is ``GET report``.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        with transaction.atomic():
+            locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+            if locked.state == "undone":
+                return _json({"state": "undone"})
+            if locked.state == "undoing":
+                return self._retry(locked)
+            if locked.state != "written":
+                return self.busy(run)
+            intake.transition(
+                locked.pk,
+                "written",
+                "undoing",
+                stop_requested=False,
+                finished_at=None,
+                heartbeat_at=timezone.now(),
+            )
+            transaction.on_commit(
+                lambda: intake.send(intake.ANALYSIS_UNDO_TASK, run.id)
+            )
+        run.refresh_from_db()
+        return _json(_run(run), 202)
+
+    @staticmethod
+    def _retry(locked):
+        """A run already ``undoing``: put its failed rows and files back and send the task."""
+        retried = batch_undo.reset_failed(locked)
+        if not retried:
+            return _json({"state": "undoing"})
+        transaction.on_commit(lambda: intake.send(intake.ANALYSIS_UNDO_TASK, locked.id))
+        intake.beat(locked.pk)
+        return _json({"state": "undoing", "retried": retried}, 202)
+
+
+def _written_report(run):
+    """What the write did, counted from the journals: ``{"created", "completed", "files", "failed"}``."""
+    out = {"created": 0, "completed": 0, "files": 0, "failed": 0}
+    for state, written in run.rows.values_list("state", "written"):
+        out["failed"] += state == "failed"
+        if state == "written":
+            action = (written or {}).get("action")
+            out["created"] += action == "create"
+            out["completed"] += action == "complete"
+    for state, written in run.items.values_list("state", "written"):
+        out["failed"] += state == "failed"
+        if state == "written":
+            out["files"] += len((written or {}).get("files", []))
+    return out
+
+
+class BatchReportView(BatchBase):
+    """``GET``: the report of the campaign.
+
+    ``undoing`` and ``undone``: what the undo removed and what it kept, each
+    with its reason (``undo.report``); ``written``: what the write did; 409
+    ``busy`` in any other state.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        if run.state in ("undoing", "undone"):
+            return _json({"state": run.state, "report": batch_undo.report(run)})
+        if run.state == "written":
+            return _json({"state": run.state, "report": _written_report(run)})
+        return self.busy(run)
 
 
 def _priority_after(field, source):

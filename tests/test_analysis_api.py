@@ -1735,3 +1735,165 @@ class WriteRouteTests(ApiCase):
         for route in ("write", "stop", "retry"):
             answer, _ = self.call(route, run)
             self.assertEqual(answer.status_code, 404, route)
+
+
+class UndoRouteTests(ApiCase):
+    def written(self, state="written", language="en"):
+        run = self.make_batch(state=state, **CAMPAIGN)
+        MeasurementRun.objects.filter(pk=run.pk).update(language=language)
+        run.refresh_from_db()
+        return run
+
+    def row(self, run, position=1, state="written", **written):
+        return AnalysisRow.objects.create(
+            run=run,
+            position=position,
+            key=f"k{position}",
+            origin="typed",
+            state=state,
+            written=written,
+        )
+
+    def call(self, route, run, method="post"):
+        with mock.patch.object(intake, "send") as send:
+            with self.captureOnCommitCallbacks(execute=True):
+                answer = getattr(self.client, method)(self.name(route, run))
+        return answer, send
+
+    def test_undo_moves_a_written_run_to_undoing_and_sends_the_analysis_task(self):
+        run = self.written()
+        answer, send = self.call("undo", run)
+        self.assertEqual(answer.status_code, 202)
+        self.assertEqual(answer.json()["state"], "undoing")
+        send.assert_called_once_with(intake.ANALYSIS_UNDO_TASK, run.id)
+        run.refresh_from_db()
+        self.assertEqual((run.state, run.stop_requested), ("undoing", False))
+        self.assertIsNotNone(run.heartbeat_at)
+        self.assertIsNone(run.finished_at)
+
+    def test_a_second_undo_is_a_no_op(self):
+        run = self.written()
+        self.call("undo", run)
+        answer, send = self.call("undo", run)
+        self.assertEqual(
+            (answer.status_code, answer.json()), (200, {"state": "undoing"})
+        )
+        send.assert_not_called()
+
+    def test_an_undone_run_answers_undone(self):
+        run = self.written(state="undone")
+        answer, send = self.call("undo", run)
+        self.assertEqual(
+            (answer.status_code, answer.json()), (200, {"state": "undone"})
+        )
+        send.assert_not_called()
+
+    def test_a_run_that_is_not_written_is_busy(self):
+        for state in ("collecting", "review", "writing", "preparing"):
+            run = self.written(state=state)
+            answer, send = self.call("undo", run)
+            self.assertEqual(
+                (answer.status_code, answer.json()["error"]), (409, "busy"), state
+            )
+            send.assert_not_called()
+            run.refresh_from_db()
+            self.assertEqual(run.state, state)
+
+    def test_undo_while_undoing_puts_the_failed_rows_and_files_back(self):
+        run = self.written(state="undoing")
+        failed = self.row(run, 1)
+        AnalysisRow.objects.filter(pk=failed.pk).update(error="undo_failed")
+        lost = self.measure(run, "lost.csv")
+        MeasurementItem.objects.filter(pk=lost.pk).update(
+            state="failed", error="undo_failed"
+        )
+        answer, send = self.call("undo", run)
+        self.assertEqual(answer.status_code, 202)
+        self.assertEqual(answer.json(), {"state": "undoing", "retried": 2})
+        send.assert_called_once_with(intake.ANALYSIS_UNDO_TASK, run.id)
+        failed.refresh_from_db()
+        lost.refresh_from_db()
+        self.assertEqual((failed.state, failed.error), ("written", ""))
+        self.assertEqual((lost.state, lost.error), ("written", ""))
+
+    def test_the_report_of_an_undone_run_lists_what_was_removed_and_kept(self):
+        run = self.written(state="undone")
+        analysis = str(uuid.uuid4())
+        self.row(
+            run,
+            1,
+            state="kept",
+            resources=[{"id": analysis, "model": "analysis", "key": "k"}],
+            undone={
+                "outcome": "kept",
+                "kept": [
+                    {"kind": "analysis", "reason": "kept_linked", "resource": analysis}
+                ],
+                "removed": {"resources": [], "tiles": 2, "fills": 1},
+            },
+        )
+        answer, _ = self.call("report", run, "get")
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual(answer["Cache-Control"], "private, no-store")
+        body = answer.json()
+        self.assertEqual(body["state"], "undone")
+        report = body["report"]
+        self.assertEqual(
+            (report["removed"]["tiles"], report["removed"]["fills"]), (2, 1)
+        )
+        self.assertEqual(
+            report["kept"],
+            [
+                {
+                    "kind": "analysis",
+                    "id": analysis,
+                    "name": "",
+                    "reason": "kept_linked",
+                    "label": "Another record refers to it: kept.",
+                }
+            ],
+        )
+
+    def test_the_report_of_a_written_run_counts_what_the_write_did(self):
+        run = self.written()
+        self.row(run, 1, action="create")
+        self.row(run, 2, action="complete")
+        self.row(run, 3, action="create")
+        self.row(run, 4, state="failed")
+        item = self.measure(run, "a.csv")
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            state="written", written={"files": ["f1", "f2"]}
+        )
+        answer, _ = self.call("report", run, "get")
+        self.assertEqual(
+            answer.json(),
+            {
+                "state": "written",
+                "report": {"created": 2, "completed": 1, "files": 2, "failed": 1},
+            },
+        )
+
+    def test_the_report_is_refused_before_the_write(self):
+        for state in ("collecting", "review", "writing"):
+            run = self.written(state=state)
+            answer, _ = self.call("report", run, "get")
+            self.assertEqual(
+                (answer.status_code, answer.json()["error"]), (409, "busy"), state
+            )
+
+    def test_the_routes_hide_the_run_of_another_user_and_a_files_run(self):
+        run = self.written()
+        other = User.objects.create_user("undo_other", password="x")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        self.client.force_login(other)
+        for route, method in (("undo", "post"), ("report", "get")):
+            answer, send = self.call(route, run, method)
+            self.assertEqual((answer.status_code, answer.content), (404, b""), route)
+            send.assert_not_called()
+        self.client.force_login(self.editor)
+        MeasurementRun.objects.filter(pk=run.pk).update(kind="files")
+        for route, method in (("undo", "post"), ("report", "get")):
+            answer, _ = self.call(route, run, method)
+            self.assertEqual(answer.status_code, 404, route)
+        run.refresh_from_db()
+        self.assertEqual(run.state, "written")

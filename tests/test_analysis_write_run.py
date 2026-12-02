@@ -458,7 +458,7 @@ class DispatchTests(WriteRunCase):
         self.assertEqual(intake.task_for(run), intake.PREPARE_TASK)
         MeasurementRun.objects.filter(pk=run.pk).update(state="undoing")
         run.refresh_from_db()
-        self.assertEqual(intake.task_for(run), intake.UNDO_TASK)
+        self.assertEqual(intake.task_for(run), intake.ANALYSIS_UNDO_TASK)
         MeasurementRun.objects.filter(pk=run.pk).update(state="review")
         run.refresh_from_db()
         self.assertIsNone(intake.task_for(run))
@@ -466,6 +466,9 @@ class DispatchTests(WriteRunCase):
         MeasurementRun.objects.filter(pk=files.pk).update(kind="files")
         files.refresh_from_db()
         self.assertEqual(intake.task_for(files), intake.WRITE_TASK)
+        MeasurementRun.objects.filter(pk=files.pk).update(state="undoing")
+        files.refresh_from_db()
+        self.assertEqual(intake.task_for(files), intake.UNDO_TASK)
 
     def test_a_ready_row_is_work_for_a_writing_run(self):
         self.started(1)
