@@ -391,6 +391,21 @@ class SeriesCsvTests(CorpusCase):
             supplied,
         )
 
+    def test_a_file_that_cannot_be_opened_is_named_not_in_the_csv(self):
+        broken = self.spectrum(name="Broken.csv")
+        self.spectrum(name="Good.csv")
+        path = File.objects.get(pk=broken).path.path
+        os.remove(path)
+        os.mkdir(path)
+        self.addCleanup(os.rmdir, path)
+
+        comments, rows = self.split(self.text(self.selection("on_document")))
+
+        (line,) = [c for c in comments if "Broken.csv" in c]
+        self.assertIn("not in the CSV", line)
+        self.assertIn(f"{settings.PUBLIC_SERVER_ADDRESS}files/{broken}", line)
+        self.assertEqual({r[0] for r in rows[1:]}, {"c1"})
+
     def test_a_file_without_points_is_named_not_in_the_csv(self):
         file_id = self.spectrum(name="Empty.csv", rows=[(400.0, 1.5)])
         self.spectrum(name="Good.csv")

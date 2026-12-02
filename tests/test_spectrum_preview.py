@@ -15,6 +15,7 @@ import contextlib
 import json
 import math
 import os
+import shutil
 import tempfile
 import uuid
 from unittest import mock
@@ -751,6 +752,25 @@ class SpectrumPreviewViewTests(SimpleTestCase):
         self.assertIn(str(FILE_ID), logs.output[0])
         self.assertNotIn("/nowhere", logs.output[0])
 
+    def test_a_file_that_cannot_be_opened_has_no_preview_and_is_not_memoised(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "unreadable.csv")
+        os.mkdir(path)
+
+        response = self.get(path)
+
+        self.assertEqual((response.status_code, response.content), (204, b""))
+        self.assertIsNone(cache.get(f"spectrum-preview:{FILE_ID}:200:None"))
+
+    def test_a_file_removed_after_the_size_check_is_a_bodyless_410(self):
+        with mock.patch(
+            "manuspectrum.views.spectrum_preview.os.path.getsize", return_value=10
+        ):
+            response = self.get("/nowhere/at/all.csv")
+
+        self.assertEqual((response.status_code, response.content), (410, b""))
+
     def test_a_refused_missing_file_is_still_a_404(self):
         response = self.get("/nowhere/at/all.csv", readable=False)
 
@@ -999,6 +1019,25 @@ class FullSeriesViewTests(SimpleTestCase):
         self.assertEqual((response.status_code, response.content), (410, b""))
         self.assertEqual(response["Cache-Control"], "private, no-store")
         read.assert_not_called()
+
+    def test_a_full_series_of_a_file_that_cannot_be_opened_is_a_204(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "unreadable.csv")
+        os.mkdir(path)
+
+        response = self.get(path)
+
+        self.assertEqual((response.status_code, response.content), (204, b""))
+
+    def test_a_full_series_removed_after_the_size_check_is_a_bodyless_410(self):
+        cache.delete(f"spectrum-preview-missing:{FILE_ID}")
+        with mock.patch(
+            "manuspectrum.views.spectrum_preview.os.path.getsize", return_value=10
+        ):
+            response = self.get("/nowhere/at/all.csv")
+
+        self.assertEqual((response.status_code, response.content), (410, b""))
 
     def test_a_full_series_revalidates_with_its_etag(self):
         path = self.written()

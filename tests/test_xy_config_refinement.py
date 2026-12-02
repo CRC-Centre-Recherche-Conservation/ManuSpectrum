@@ -308,6 +308,55 @@ class MismatchReadTests(StoredFiles, TestCase):
         self.assertEqual(found, [])
 
 
+class MismatchRuleTests(StoredFiles, TestCase):
+    def found(self, entries):
+        return mismatched_entries(entries, TILE_ID, paths=self.lookup)
+
+    def test_an_entry_that_is_not_a_dict_or_has_no_configuration_is_ignored(self):
+        file_id = self.stored("a", COUNTS)
+        bare = {"file_id": file_id, "name": "spectrum.csv"}
+
+        self.assertEqual(self.found(["text", None, bare]), [])
+
+    def test_a_configuration_id_that_is_not_a_uuid_is_neither_switched_nor_listed(
+        self,
+    ):
+        file_id = self.stored("a", TWO_COLUMNS)
+        broken = entry(file_id, rendererConfig="not-a-uuid")
+
+        refined, switched = refine_entries([broken], TILE_ID, paths=self.lookup)
+
+        self.assertEqual(self.found([broken]), [])
+        self.assertEqual(refined, [broken])
+        self.assertEqual(switched, [])
+
+    def test_a_stored_file_that_cannot_be_read_is_left_untouched_and_logged_once(
+        self,
+    ):
+        path = os.path.join(self.directory, "folder.csv")
+        os.mkdir(path)
+        item = entry("folder")
+        lookup = lambda entries, tile_id: {"folder": path}
+
+        with self.assertLogs(xy_config_refinement.logger, "WARNING") as logged:
+            refined, switched = refine_entries([item], TILE_ID, paths=lookup)
+
+        self.assertEqual(refined, [item])
+        self.assertEqual(switched, [])
+        self.assertEqual(len(logged.records), 1)
+        self.assertIn("cannot be read", logged.output[0])
+
+    def test_a_file_without_a_data_row_is_neither_switched_nor_listed(self):
+        file_id = self.stored("a", "wavelength;reflectance\n# note\n")
+        item = entry(file_id)
+
+        refined, switched = refine_entries([item], TILE_ID, paths=self.lookup)
+
+        self.assertEqual(refined, [item])
+        self.assertEqual(switched, [])
+        self.assertEqual(self.found([item]), [])
+
+
 class PostSaveRefinementTests(StoredTileFiles):
     def saved_tile(self, text, name="spectrum.csv"):
         resource = self.analysis(FORS)
@@ -362,6 +411,28 @@ class PostSaveRefinementTests(StoredTileFiles):
         self.post_save(tile)
 
         self.assertEqual(cache.get(key), ("kept",))
+
+    def test_a_row_deleted_before_the_function_runs_leaves_the_tile_data_alone(self):
+        tile, _ = self.saved_tile(TWO_COLUMNS)
+        TileModel.objects.filter(pk=tile.pk).delete()
+        stale = TileModel(
+            tileid=tile.pk, nodegroup_id=DATA_FILE_NODEGROUP_ID, data={"kept": 1}
+        )
+
+        XYTechniqueConfig().post_save(stale, request=None)
+
+        self.assertEqual(stale.data, {"kept": 1})
+
+    def test_a_tile_whose_file_node_holds_no_list_is_left_as_it_is(self):
+        tile, _ = self.saved_tile(TWO_COLUMNS)
+        TileModel.objects.filter(pk=tile.pk).update(data={DATA_FILE_NODE_ID: None})
+
+        stale, _ = self.post_save(tile)
+
+        self.assertEqual(stale.data, {DATA_FILE_NODE_ID: None})
+        self.assertEqual(
+            TileModel.objects.get(pk=tile.pk).data, {DATA_FILE_NODE_ID: None}
+        )
 
     def test_a_failing_refinement_never_fails_the_save(self):
         tile, _ = self.saved_tile(TWO_COLUMNS)
@@ -429,6 +500,19 @@ class BackfillRefinementTests(StoredTileFiles):
         self.assertNotIn("three.csv", report)
         self.assertIn(str(manual.resourceinstance_id), report)
         self.assertNotIn(str(three.resourceinstance_id), report)
+
+    def test_a_tile_whose_file_node_holds_no_list_is_skipped_and_the_report_completes(
+        self,
+    ):
+        empty = self.write_files(self.analysis(FORS))
+        TileModel.objects.filter(pk=empty.pk).update(data={DATA_FILE_NODE_ID: None})
+        good = self.stock(TWO_COLUMNS)
+
+        report = self.run_command("--apply")
+
+        self.assertIn("1 file(s) switched to the already-computed", report)
+        self.assertEqual(self.stored_entries(good)[0]["rendererConfig"], TWIN_CONFIG)
+        self.assertIsNone(TileModel.objects.get(pk=empty.pk).data[DATA_FILE_NODE_ID])
 
     def test_the_resource_option_narrows_the_refinement(self):
         first = self.stock(TWO_COLUMNS)

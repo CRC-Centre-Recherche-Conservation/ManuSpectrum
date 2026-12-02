@@ -230,9 +230,7 @@ def _series(path, n, config, name=None):
         if not drawable:
             return {}
         series = build_preview(path, n, config)
-        if series is None:
-            return {}
-        return {**series, "processing": processing(config, width)}
+        return {**series, "processing": processing(config, width)} if series else {}
     except FileNotFoundError:
         raise FileMissing() from None
     except OSError:

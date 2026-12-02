@@ -7,16 +7,25 @@ Usage:
 """
 
 import json
+import os
+import shutil
+import tempfile
 import uuid
 from pathlib import Path
 
 from django.contrib.auth.models import Group, User
-from django.test import Client, override_settings
+from django.test import Client, SimpleTestCase, override_settings
 
 from arches.app.models.models import File, TileModel
 from arches.app.utils.permission_backend import assign_perm
 
 from manuspectrum.constants.xy_presets import XY_PRESETS
+from manuspectrum.iiif.data import (
+    FileRecord,
+    series_available,
+    stored_shape,
+    with_shape,
+)
 from manuspectrum.models import RendererConfig
 from manuspectrum.utils.spectrum_preview import read_series
 from tests.explorer_fixtures import IIIFCase
@@ -364,3 +373,36 @@ class SeriesTests(DataCase):
         file_id = self.stored_file(self.analyses["open"], "one.csv", b"1,2\n")
 
         self.assertEqual(self.series(file_id).status_code, 404)
+
+
+class UnopenableFileTests(SimpleTestCase):
+    def setUp(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.directory = os.path.join(folder, "x.csv")
+        os.mkdir(self.directory)
+        self.missing = os.path.join(folder, "gone.csv")
+
+    def record(self, path):
+        return FileRecord(
+            id="f",
+            path=path,
+            name="x.csv",
+            size=10,
+            resource_id="r",
+            nodegroup_id="n",
+            config_id=None,
+        )
+
+    def test_a_readable_format_that_cannot_be_opened_has_no_shape(self):
+        for path in (self.directory, self.missing):
+            with self.subTest(path=path):
+                self.assertIsNone(stored_shape("x.csv", path, {}))
+
+    def test_a_file_that_cannot_be_opened_has_no_clean_csv(self):
+        for path in (self.directory, self.missing):
+            with self.subTest(path=path):
+                record = with_shape(self.record(path), {})
+
+                self.assertIsNone(record.shape)
+                self.assertFalse(series_available(record))
