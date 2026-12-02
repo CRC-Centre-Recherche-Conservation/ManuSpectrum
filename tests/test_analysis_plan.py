@@ -1126,6 +1126,86 @@ class RunPlanTests(PlanCase):
         return self.spot_holder
 
 
+class WrittenRowTests(PlanCase):
+    def journal(self, row, **parts):
+        row.state = parts.pop("state", "written")
+        row.written = {"action": "create", "resources": [], "spot": None, **parts}
+        row.save()
+        return row
+
+    def test_the_journal_of_a_written_row_seeds_the_context(self):
+        run = self.run_of(components=self.create_component())
+        done = self.journal(
+            self.new_row(run, word="lettrine", point="blue 1", sample=True),
+            resources=[
+                {"id": str(self.part.pk), "model": "component", "key": "12v|lettrine"},
+                {
+                    "id": str(self.spot_holder.pk),
+                    "model": "sample",
+                    "key": "12v|blue 1",
+                },
+            ],
+            spot={"key": "12v|blue 1", "identifier": "f12v-P07"},
+        )
+        ctx = plan.context(run)
+        self.assertEqual(
+            ctx.resolved,
+            {
+                "new:component:12v|lettrine": str(self.part.pk),
+                "new:sample:12v|blue 1": str(self.spot_holder.pk),
+            },
+        )
+        self.assertEqual(ctx.planned_components, {"new:component:12v|lettrine"})
+        self.assertEqual(ctx.planned_samples, {"new:sample:12v|blue 1"})
+        self.assertEqual(ctx.planned_spots["12v|blue 1"], "f12v-P07")
+        self.assertEqual(done.state, "written")
+
+    def test_a_row_that_is_not_written_seeds_nothing(self):
+        run = self.run_of(components=self.create_component())
+        self.journal(
+            self.new_row(run, word="lettrine"),
+            state="undone",
+            resources=[
+                {"id": str(self.part.pk), "model": "component", "key": "12v|lettrine"}
+            ],
+        )
+        self.assertEqual(plan.context(run).resolved, {})
+
+    def test_a_later_row_of_the_group_reuses_the_component_a_written_row_made(self):
+        run = self.run_of(components=self.create_component())
+        self.journal(
+            self.new_row(run, word="lettrine"),
+            resources=[
+                {"id": str(self.part.pk), "model": "component", "key": "12v|lettrine"}
+            ],
+        )
+        later = self.new_row(run, word="lettrine", code="X04")
+        found = self.plan_of(later)
+        self.assertFalse([op for op in found.ops if op.model == "component"])
+        self.assertEqual(
+            found.ops_for("observed")[0].values["target"], str(self.part.pk)
+        )
+
+    def test_a_row_written_undone_or_kept_plans_nothing(self):
+        run = self.run_of()
+        for state in ("written", "undone", "kept"):
+            row = self.journal(self.new_row(run, technique=None), state=state)
+            found = self.plan_of(row)
+            self.assertEqual(
+                (found.action, found.ops, found.blockers), ("nothing", [], []), state
+            )
+
+    def test_the_counts_say_how_many_rows_are_written(self):
+        run = self.run_of()
+        self.journal(self.new_row(run))
+        self.journal(self.new_row(run), state="undone")
+        self.new_row(run)
+        counts = plan.plan_run(run).counts
+        self.assertEqual(
+            (counts["written"], counts["nothing"], counts["create"]), (1, 2, 1)
+        )
+
+
 class RolesTests(PlanCase):
     def test_every_new_role_resolves_to_a_node(self):
         for role in NEW_ROLES:

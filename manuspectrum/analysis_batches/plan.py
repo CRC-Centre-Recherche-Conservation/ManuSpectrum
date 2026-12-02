@@ -100,6 +100,10 @@ WRITTEN_ROLES = (
     "comp_colour",
 )
 MODELS = ("analysis", "sample", "component")
+SETTLED_STATES = ("written", "undone", "kept")
+"""Row states the planner leaves alone: the row has been written, or written and then undone or kept."""
+JOURNALED_STATES = ("written", "kept")
+"""Row states whose journal names resources that still exist."""
 _EMPTY = (None, "", [], {})
 
 
@@ -185,6 +189,7 @@ class Context:
     planned_samples: set = field(default_factory=set)
     planned_spots: dict = field(default_factory=dict)
     resolved: dict = field(default_factory=dict)
+    write_memo: object = None
 
 
 def _present(value):
@@ -345,6 +350,7 @@ def context(run, frames=None):
         samples=_document_samples(user, document, component_ids, nodes),
     )
     _seed_spots(ctx)
+    _seed_written(ctx)
     return ctx
 
 
@@ -367,7 +373,7 @@ def _document_samples(user, document, component_ids, nodes):
 def _seed_spots(ctx):
     """Give each spot the identifier a recognised analysis of it already holds (the first row of the spot wins)."""
     for row in ctx.rows:
-        key = _spot_key(row)
+        key = spot_key(row)
         if not row.analysis_id or key is None or key in ctx.planned_spots:
             continue
         for value in _stored_values(ctx, str(row.analysis_id), "an_identifier"):
@@ -375,6 +381,28 @@ def _seed_spots(ctx):
             if names.is_point_identifier(text):
                 ctx.planned_spots[key] = text
                 break
+
+
+def _seed_written(ctx):
+    """Name what the rows already written created: their placeholders resolve to the stored ids and their spots keep the identifier written.
+
+    A later chunk, a retry and a dry run after a stop then reuse the
+    Components, Samples and spot numbers that exist.
+    """
+    for row in ctx.rows:
+        if row.state not in JOURNALED_STATES:
+            continue
+        journal = row.written or {}
+        for made in journal.get("resources", ()):
+            placeholder = f"new:{made['model']}:{made['key']}"
+            ctx.resolved[placeholder] = made["id"]
+            if made["model"] == "component":
+                ctx.planned_components.add(placeholder)
+            elif made["model"] == "sample":
+                ctx.planned_samples.add(placeholder)
+        spot = journal.get("spot")
+        if spot:
+            ctx.planned_spots[spot["key"]] = spot["identifier"]
 
 
 class _Draft:
@@ -498,7 +526,7 @@ def _refused(ctx, ops):
     return list(dict.fromkeys(found))
 
 
-def _spot_key(row):
+def spot_key(row):
     """``"<folio or ->|<folded point>"``: the spot a row's point names, or ``None`` without a point."""
     point = _text(_cell(row, "point"))
     return f"{_cell(row, 'folio') or '-'}|{fold(point)}" if point else None
@@ -510,7 +538,7 @@ def _spot(ctx, draft, folio_text):
     Rows sharing folio and point value share one identifier, numbered after
     those of the Document and of the rows planned before.
     """
-    key = _spot_key(draft.row)
+    key = spot_key(draft.row)
     if key is None:
         return None, None
     identifier = draft.spots.get(key) or ctx.planned_spots.get(key)
@@ -926,8 +954,15 @@ def plan_row(ctx, row):
 
     Rows are planned in order on one context: the first row of a Component
     group or of a spot plans what the later ones share. A blocked row has no
-    ops and leaves the context as it found it.
+    ops and leaves the context as it found it. A row already written, undone
+    or kept has nothing left to do.
     """
+    if row.state in SETTLED_STATES:
+        return RowPlan(
+            str(row.id),
+            "nothing",
+            analysis_id=str(row.analysis_id) if row.analysis_id else None,
+        )
     existing = bool(row.analysis_id)
     blockers = _blockers(ctx, row, existing)
     draft = _Draft(ctx, row)
@@ -961,7 +996,7 @@ def _close_spots(ctx):
         if width <= 0:
             continue
         point = (x / width, y / width)
-        spot = _spot_key(row)
+        spot = spot_key(row)
         cells[
             (image, int(point[0] // CLOSE_SPOTS), int(point[1] // CLOSE_SPOTS))
         ].append((row, point, spot))
@@ -1007,5 +1042,6 @@ def plan_run(run, frames=None):
             counts["zones_estimated"] += 1
         if found.zone_state == "unchecked":
             counts["zones_unchecked"] += 1
+    counts["written"] = sum(1 for row in ctx.rows if row.state == "written")
     counts["files"] = MeasurementItem.objects.filter(run=run, row__isnull=False).count()
     return RunPlan(plans, counts, _close_spots(ctx))
