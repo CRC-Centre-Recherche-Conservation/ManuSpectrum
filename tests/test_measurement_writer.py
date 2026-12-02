@@ -1146,6 +1146,25 @@ class SoftLimitPropagationTests(WriterCase):
                 writer._index_resource(str(uuid.uuid4()))
 
 
+class IndexTouchedTests(WriterCase):
+    def test_a_soft_time_limit_in_the_bulk_pass_is_raised(self):
+        with mock.patch.object(
+            writer, "index_resources_using_singleprocessing"
+        ) as bulk:
+            bulk.side_effect = SoftTimeLimitExceeded()
+            with self.assertRaises(SoftTimeLimitExceeded):
+                writer.index_touched({str(uuid.uuid4())})
+
+    def test_any_other_failure_of_the_bulk_pass_is_logged_not_raised(self):
+        with mock.patch.object(
+            writer, "index_resources_using_singleprocessing"
+        ) as bulk:
+            bulk.side_effect = RuntimeError("es down")
+            with self.assertLogs(writer.logger, level="ERROR") as logged:
+                writer.index_touched({str(uuid.uuid4())})
+        self.assertIn("measurement write: indexing failed", logged.output[0])
+
+
 class StillInDocumentTests(WriterCase):
     def test_an_analysis_that_left_the_document_receives_nothing(self):
         item = self.make_item(self.target)

@@ -144,6 +144,36 @@ class RunCreationTests(IntakeCase):
         self.assertEqual((response.status_code, response.content), (404, b""))
         self.assertEqual(self.client.get(self.url("run", run)).status_code, 404)
 
+    def test_a_run_taken_by_another_user_between_the_check_and_the_create_is_a_404(
+        self,
+    ):
+        other = User.objects.create_user("racer_ed", password="pw")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        run = self.make_run(user=other)
+        real = MeasurementRun.objects.filter
+        misses = []
+
+        def blind_once(*args, **kwargs):
+            if "pk" in kwargs and not misses:
+                misses.append(1)
+                return real(pk__in=[])
+            return real(*args, **kwargs)
+
+        with mock.patch.object(MeasurementRun.objects, "filter", blind_once):
+            response = self.client.post(
+                reverse("api-measurement-run-create"),
+                json.dumps(
+                    {
+                        "workflow_id": str(run.id),
+                        "document_id": str(self.document.pk),
+                        "language": "en",
+                    }
+                ),
+                content_type="application/json",
+            )
+        self.assertEqual((response.status_code, response.content), (404, b""))
+        self.assertEqual(misses, [1])
+
     def test_non_editor_is_refused(self):
         viewer = User.objects.create_user("plain_user", password="pw")
         self.client.force_login(viewer)
@@ -1290,6 +1320,48 @@ def os_random(size):
     import os
 
     return os.urandom(size)
+
+
+class InsertTests(IntakeCase):
+    def new_item(self, run, sha, size=1):
+        return MeasurementItem(
+            run=run,
+            origin="upload",
+            source_name="a.mca",
+            sha256=sha * 64,
+            size=size,
+            touched_at=timezone.now(),
+        )
+
+    def test_insert_refuses_a_run_at_the_file_cap(self):
+        run = self.make_run()
+        self.new_item(run, "a").save()
+        with override_settings(MEASUREMENT_MAX_RUN_FILES=1):
+            reason = intake._insert(run, self.new_item(run, "b"))
+        self.assertEqual(reason, "run_full")
+        self.assertEqual(run.items.count(), 1)
+
+    def test_insert_refuses_an_item_over_the_byte_cap(self):
+        run = self.make_run()
+        self.new_item(run, "a", size=5).save()
+        with override_settings(MEASUREMENT_MAX_RUN_BYTES=10):
+            reason = intake._insert(run, self.new_item(run, "b", size=6))
+        self.assertEqual(reason, "run_full")
+        self.assertEqual(run.items.count(), 1)
+
+    def test_insert_reports_a_duplicate_and_keeps_the_first_row(self):
+        run = self.make_run()
+        first = self.new_item(run, "a")
+        first.save()
+        reason = intake._insert(run, self.new_item(run, "a"))
+        self.assertEqual(reason, "duplicate")
+        self.assertEqual(list(run.items.values_list("pk", flat=True)), [first.pk])
+
+    def test_accept_upload_returns_the_staging_refusal(self):
+        run = self.make_run()
+        result = intake.accept_upload(run, "tool.exe", "", io.BytesIO(b"abc"))
+        self.assertEqual(result, intake.Rejection("tool.exe", "type_not_allowed"))
+        self.assertEqual(run.items.count(), 0)
 
 
 class StoredTests(IntakeCase):
