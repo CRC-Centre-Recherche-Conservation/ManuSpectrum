@@ -349,8 +349,16 @@ describe("statusCard", () => {
         expect(c).toMatchObject({
             total: 10,
             totalText: "10 analyses",
-            summary:
-                "5 analyses complete (instrument + CSV), 3 without CSV, 2 without a file",
+            summary: null,
+            parts: [
+                {
+                    tone: "complete",
+                    text: "5 with raw file and CSV",
+                },
+                { tone: "raw", text: "3 with raw file but no CSV" },
+                { tone: "none", text: "2 with no file" },
+            ],
+            widths: { complete: "50.00%", raw: "30.00%", csv: "0.00%" },
             convertHint: true,
             studiedBy: null,
             scopeAll: false,
@@ -359,15 +367,14 @@ describe("statusCard", () => {
             {
                 label: "FRX",
                 analyses: 6,
-                stored: "3 analyses complete (instrument + CSV), 2 without CSV, 1 without a file",
+                stored: "3 with raw file and CSV, 2 with raw file but no CSV, 1 with no file",
             },
             {
                 label: "FTIR",
                 analyses: 4,
-                stored: "2 analyses complete (instrument + CSV), 1 without CSV, 1 without a file",
+                stored: "2 with raw file and CSV, 1 with raw file but no CSV, 1 with no file",
             },
         ]);
-        expect(c).not.toHaveProperty("widths");
         expect(c).not.toHaveProperty("complete");
     });
 
@@ -390,22 +397,34 @@ describe("statusCard", () => {
                 ],
             },
         );
-        expect(c.summary).toBe(
-            "20 analyses complete (instrument + CSV), 4 without CSV, 20 without a file, 125 without an instrument file",
-        );
-        expect(c.techniques[0].stored).toBe("125 without an instrument file");
+        expect(c.summary).toBeNull();
+        expect(c.parts.map((part) => [part.tone, part.text])).toEqual([
+            ["complete", "20 with raw file and CSV"],
+            ["raw", "4 with raw file but no CSV"],
+            ["csv", "125 with CSV but no raw file"],
+            ["none", "20 with no file"],
+        ]);
+        expect(c.widths.csv).toBe("73.96%");
+        expect(c.techniques[0].stored).toBe("CSV but no raw file");
     });
 
     it("uses the singular for one complete analysis", () => {
         const c = card({ analyses: 1, complete: 1 });
-        expect(c.summary).toBe("1 analysis complete (instrument + CSV)");
+        expect(c.parts.map((part) => part.text)).toEqual([
+            "1 with raw file and CSV",
+        ]);
         expect(c.convertHint).toBe(false);
     });
 
     it("says none of the analyses has a file, in the singular and the plural", () => {
-        expect(card({ analyses: 4, without_file: 4 }).summary).toBe(
-            "None of the 4 analyses has a file yet.",
-        );
+        const none = card({ analyses: 4, without_file: 4 });
+        expect(none.summary).toBe("None of the 4 analyses has a file yet.");
+        expect(none.parts).toEqual([]);
+        expect(none.widths).toEqual({
+            complete: "0.00%",
+            raw: "0.00%",
+            csv: "0.00%",
+        });
         expect(card({ analyses: 1, without_file: 1 }).summary).toBe(
             "The only analysis has no file yet.",
         );
@@ -435,7 +454,7 @@ describe("statusCard", () => {
         );
         expect(c.techniques.map((r) => r.stored)).toEqual([
             "none stored",
-            "3 analyses complete (instrument + CSV)",
+            "raw file and CSV",
         ]);
     });
 

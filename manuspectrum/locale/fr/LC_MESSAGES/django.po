@@ -10264,31 +10264,6 @@ msgid "{n} not taken"
 msgstr "{n} non pris"
 
 #: templates/javascript.htm
-#, python-brace-format
-msgid "{n} analyses complete (instrument + CSV)"
-msgstr "{n} complètes (appareil + CSV)"
-
-#: templates/javascript.htm
-#, python-brace-format
-msgid "{n} analysis complete (instrument + CSV)"
-msgstr "{n} complète (appareil + CSV)"
-
-#: templates/javascript.htm
-#, python-brace-format
-msgid "{n} without CSV"
-msgstr "{n} sans CSV"
-
-#: templates/javascript.htm
-#, python-brace-format
-msgid "{n} without a file"
-msgstr "{n} sans fichier"
-
-#: templates/javascript.htm
-#, python-brace-format
-msgid "{n} without an instrument file"
-msgstr "{n} sans fichier de l'appareil"
-
-#: templates/javascript.htm
 msgid "No analysis is proposed for this document."
 msgstr "Aucune analyse n'est proposée pour ce document."
 
@@ -10312,3 +10287,35 @@ msgstr "Fichiers déjà en base"
 #: templates/javascript.htm
 msgid "none stored"
 msgstr "aucun"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} with raw file and CSV"
+msgstr "{n} avec brut et CSV"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} with raw file but no CSV"
+msgstr "{n} avec brut mais sans CSV"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} with CSV but no raw file"
+msgstr "{n} avec CSV mais sans brut"
+
+#: templates/javascript.htm
+#, python-brace-format
+msgid "{n} with no file"
+msgstr "{n} sans aucun fichier"
+
+#: templates/javascript.htm
+msgid "raw file and CSV"
+msgstr "brut et CSV"
+
+#: templates/javascript.htm
+msgid "raw file but no CSV"
+msgstr "brut mais sans CSV"
+
+#: templates/javascript.htm
+msgid "CSV but no raw file"
+msgstr "CSV mais sans brut"

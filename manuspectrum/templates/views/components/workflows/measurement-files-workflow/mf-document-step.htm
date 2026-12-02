@@ -12,27 +12,29 @@
     <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: runError, text: runError"></div>
 
     <!-- ko if: ready -->
-    <div class="form-group">
-        <label class="control-label" data-bind="attr: { for: projectSelectId }">{% trans "Project" %}</label>
-        <p class="help-block">{% trans "Optional. Narrows the list of documents to those of this project, and the proposed analyses to those of this project on the chosen document." %}</p>
-        <select class="form-control"
-            data-bind="select2Query: { select2Config: projectPicker.select2Config }, attr: { id: projectSelectId }">
-            <!-- ko if: initial.projectId -->
-            <option selected data-bind="value: initial.projectId, text: initial.projectName"></option>
-            <!-- /ko -->
-        </select>
-    </div>
+    <div class="mf-pickers">
+        <div class="form-group">
+            <label class="control-label" data-bind="attr: { for: projectSelectId }">{% trans "Project" %}</label>
+            <select class="form-control"
+                data-bind="select2Query: { select2Config: projectPicker.select2Config }, attr: { id: projectSelectId }">
+                <!-- ko if: initial.projectId -->
+                <option selected data-bind="value: initial.projectId, text: initial.projectName"></option>
+                <!-- /ko -->
+            </select>
+            <p class="help-block">{% trans "Optional. Narrows the list of documents to those of this project, and the proposed analyses to those of this project on the chosen document." %}</p>
+        </div>
 
-    <div class="form-group">
-        <label class="control-label" data-bind="attr: { for: documentSelectId }">{% trans "Document" %} <span class="text-danger" aria-hidden="true">*</span></label>
-        <select class="form-control"
-            data-bind="select2Query: { select2Config: documentConfig }, attr: { id: documentSelectId }">
-            <!-- ko if: initial.documentId -->
-            <option selected data-bind="value: initial.documentId, text: initial.documentName || initial.documentId"></option>
-            <!-- /ko -->
-        </select>
-        <p class="help-block" role="status" data-bind="visible: moreHint, text: moreHint"></p>
-        <p class="mf-note" data-bind="visible: locked">{% trans "The document can no longer change: files have been dropped. « Delete » erases this batch." %}</p>
+        <div class="form-group">
+            <label class="control-label" data-bind="attr: { for: documentSelectId }">{% trans "Document" %} <span class="text-danger" aria-hidden="true">*</span></label>
+            <select class="form-control"
+                data-bind="select2Query: { select2Config: documentConfig }, attr: { id: documentSelectId }">
+                <!-- ko if: initial.documentId -->
+                <option selected data-bind="value: initial.documentId, text: initial.documentName || initial.documentId"></option>
+                <!-- /ko -->
+            </select>
+            <p class="help-block" role="status" data-bind="visible: moreHint, text: moreHint"></p>
+            <p class="mf-note" data-bind="visible: locked">{% trans "The document can no longer change: files have been dropped. « Delete » erases this batch." %}</p>
+        </div>
     </div>
     <!-- /ko -->
 
@@ -58,7 +60,19 @@
         </div>
         <!-- /ko -->
 
+        <!-- ko if: summary -->
         <p class="mf-state-summary" data-bind="text: summary"></p>
+        <!-- /ko -->
+        <!-- ko if: parts.length -->
+        <p class="mf-state-summary mf-state-parts d-flex flex-wrap" data-bind="foreach: parts"><span><i class="mf-key" aria-hidden="true" data-bind="css: 'mf-key-' + tone"></i><span data-bind="text: text"></span></span></p>
+        <!-- /ko -->
+        <!-- ko if: total -->
+        <div class="progress mf-bar" aria-hidden="true">
+            <div class="progress-bar mf-key-complete" data-bind="style: { width: widths.complete }"></div>
+            <div class="progress-bar mf-key-raw" data-bind="style: { width: widths.raw }"></div>
+            <div class="progress-bar mf-key-csv" data-bind="style: { width: widths.csv }"></div>
+        </div>
+        <!-- /ko -->
         <p class="help-block" data-bind="visible: convertHint">{% trans "The next step can make the missing CSV files of the raw files it can read." %}</p>
 
         <!-- ko if: techniques.length -->

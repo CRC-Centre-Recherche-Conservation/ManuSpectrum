@@ -69,7 +69,7 @@ $mf-mono: Menlo, Consolas, monospace;
 // One centred column and one rhythm for steps 1, 2, 4 and 5: 24px between
 // sections (a hidden alert at the top does not count as a section).
 .mf-col {
-    max-width: 760px;
+    max-width: 1400px;
     margin: 0 auto;
     padding: 8px 0 32px;
 
@@ -127,6 +127,7 @@ mf-review-step,
 
 // Thin stacked Bootstrap progress bars; the grey part is the « set aside » share.
 .progress {
+    &.mf-bar,
     &.mf-segbar,
     &.mf-mini {
         height: 8px;
@@ -195,6 +196,23 @@ mf-review-step,
     color: $mf-muted;
 }
 
+.mf-pickers {
+    display: grid;
+    gap: 24px 28px;
+    align-items: start;
+
+    .form-group {
+        margin-bottom: 0;
+    }
+}
+
+// Project and Document side by side when the step is wide enough.
+@container mf-step (min-width: 800px) {
+    .mf-pickers {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+}
+
 .mf-document {
     label.control-label {
         display: block;
@@ -240,6 +258,35 @@ mf-review-step,
     margin: 0 0 8px;
 }
 
+.mf-state-parts {
+    gap: 4px 20px;
+}
+
+.mf-key {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border-radius: 50%;
+}
+
+.mf-key-complete {
+    background-color: $mf-success;
+}
+
+.mf-key-raw {
+    background-color: #e0a100;
+}
+
+.mf-key-csv {
+    background-color: $mf-accent;
+}
+
+.mf-key-none {
+    background-color: $mf-hair;
+    border: 1px solid $mf-aside;
+}
+
 .mf-tech {
     margin-top: 12px;
 
@@ -247,9 +294,17 @@ mf-review-step,
         margin-bottom: 0;
     }
 
+    th:first-child {
+        width: 40%;
+    }
+
     td:first-child {
         hyphens: auto;
         overflow-wrap: anywhere;
+    }
+
+    th.text-right {
+        width: 10%;
     }
 
     .mf-tech-stored {
@@ -485,10 +540,6 @@ mf-review-step,
 
 // Both sources side by side when the step is wide enough.
 @container mf-step (min-width: 1100px) {
-    .mf-col-wide {
-        max-width: 1120px;
-    }
-
     .mf-files-both .mf-files-cols {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

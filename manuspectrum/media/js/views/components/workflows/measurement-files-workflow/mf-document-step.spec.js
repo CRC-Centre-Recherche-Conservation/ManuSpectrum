@@ -253,7 +253,7 @@ describe("document step draws what the document already holds", () => {
     const cells = (row) => [...row.cells].map((c) => c.textContent);
     const hint = (el) => el.querySelector(".help-block");
 
-    it("one sentence, one row per technique, and the hint on a missing CSV", async () => {
+    it("coloured parts, the bar, one row per technique, and the hint on a missing CSV", async () => {
         const el = await card({
             analyses: 3,
             complete: 0,
@@ -265,11 +265,22 @@ describe("document step draws what the document already holds", () => {
                 { label: { en: "FTIR" }, analyses: 1, without_file: 1 },
             ],
         });
-        expect(el.querySelector(".mf-state-summary").textContent).toBe(
-            "2 without CSV, 1 without a file",
-        );
+        expect(
+            [...el.querySelectorAll(".mf-state-parts > span")].map((part) => [
+                part.querySelector(".mf-key").className,
+                part.textContent,
+            ]),
+        ).toEqual([
+            ["mf-key mf-key-raw", "2 with raw file but no CSV"],
+            ["mf-key mf-key-none", "1 with no file"],
+        ]);
+        expect(
+            [...el.querySelectorAll(".mf-bar > div")].map((bar) =>
+                parseFloat(bar.style.width),
+            ),
+        ).toEqual([0, 66.67, 0]);
         expect([...el.querySelectorAll("tbody tr")].map(cells)).toEqual([
-            ["XRF", "2", "2 without CSV"],
+            ["XRF", "2", "raw file but no CSV"],
             ["FTIR", "1", "none stored"],
         ]);
         expect(hint(el).style.display).toBe("");
@@ -281,6 +292,7 @@ describe("document step draws what the document already holds", () => {
             "No analysis is proposed for this document.",
         );
         expect(el.querySelector("table")).toBeNull();
+        expect(el.querySelector(".mf-bar")).toBeNull();
         expect(hint(el).style.display).toBe("none");
     });
 });
