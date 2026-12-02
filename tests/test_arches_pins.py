@@ -1144,3 +1144,45 @@ class CoreReportTemplateTests(unittest.TestCase):
             "ResourceReportView lost can_read_resource_instance: the share card "
             "(templatetags/share_card.py) relies on it to render only for readers.",
         )
+
+
+class CoreBaseRootTemplateTests(unittest.TestCase):
+    TEMPLATES = Path(arches.__file__).parent / "app/templates"
+    RECHECK = "re-check manuspectrum/templates/base-root.htm at an Arches upgrade"
+
+    def test_core_root_keeps_a_head_block_and_a_hard_coded_language(self):
+        source = (self.TEMPLATES / "base-root.htm").read_text()
+        self.assertIn("{% block head %}", source, self.RECHECK)
+        self.assertIn('<html lang="en">', source, self.RECHECK)
+        head = source[source.index("{% block head %}") : source.index("</head>")]
+        self.assertIn("<head>", head, self.RECHECK)
+
+    def test_every_arches_page_family_extends_the_root_through_base(self):
+        base = (self.TEMPLATES / "base.htm").read_text()
+        self.assertIn('{% extends "base-root.htm" %}', base, self.RECHECK)
+        self.assertNotIn("{% block head %}", base, self.RECHECK)
+        for name, parent in (
+            ("base-manager.htm", "base.htm"),
+            ("login.htm", "base.htm"),
+            ("registration/base.html", "base.htm"),
+        ):
+            self.assertIn(
+                '{% extends "' + parent + '" %}',
+                (self.TEMPLATES / name).read_text(),
+                f"{name}: {self.RECHECK}",
+            )
+
+
+class CoreLoginTemplateTests(unittest.TestCase):
+    TEMPLATES = Path(arches.__file__).parent / "app/templates"
+
+    def test_core_login_title_comes_from_base_and_is_not_set_by_login(self):
+        recheck = "re-check manuspectrum/templates/login.htm at an Arches upgrade"
+        login = (self.TEMPLATES / "login.htm").read_text()
+        self.assertIn('{% extends "base.htm" %}', login, recheck)
+        self.assertNotIn("{% block title %}", login, recheck)
+        self.assertIn(
+            "{% block title %}{{ app_settings.APP_NAME }} - {% endblock title %}",
+            (self.TEMPLATES / "base.htm").read_text(),
+            recheck,
+        )

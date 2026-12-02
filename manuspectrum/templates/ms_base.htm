@@ -59,7 +59,7 @@
     {# The strings of the page's own script, as an .arches-translations element (see includes/ms_i18n_*.htm). #}
     {% block page_translations %}{% endblock %}
     {% include 'includes/ms_header.htm' %}
-    <main id="ms-main">
+    <main id="ms-main" tabindex="-1">
         {% block content %}{% endblock %}
     </main>
     {% include 'includes/ms_footer.htm' %}

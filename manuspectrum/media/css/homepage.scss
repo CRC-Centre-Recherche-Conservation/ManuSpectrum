@@ -283,7 +283,7 @@ body:has(.ms-logo-dialog[open]) { overflow: hidden; }
 .ms-logo-overlay-badge {
     font-family: var(--font-mono, 'JetBrains Mono', monospace);
     font-size: 0.65rem;
-    color: var(--ink-dim, #8a8a9a);
+    color: var(--ink-dim, #666676);
     background: rgba(26,26,46,0.04);
     padding: 0.2em 0.6em;
     border-radius: 4px;
@@ -316,7 +316,7 @@ body:has(.ms-logo-dialog[open]) { overflow: hidden; }
     gap: 1.5rem;
     font-family: var(--font-mono, 'JetBrains Mono', monospace);
     font-size: 0.65rem;
-    color: var(--ink-dim, #8a8a9a);
+    color: var(--ink-dim, #666676);
 }
 .ms-logo-overlay-footer span { display: flex; align-items: center; gap: 0.4em; }
 .ms-logo-overlay-footer .dot-blue { width: 7px; height: 7px; border-radius: 50%; background: #3b82f6; }
@@ -670,6 +670,8 @@ body:has(.ms-logo-dialog[open]) { overflow: hidden; }
 }
 
 .ms-showcase-track::-webkit-scrollbar { display: none; }
+
+.ms-showcase-track:focus-visible { outline: 2px solid var(--blue-text); outline-offset: 2px; }
 
 .ms-showcase-slide {
     flex: 0 0 100%;

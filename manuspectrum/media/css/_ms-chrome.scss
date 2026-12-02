@@ -45,7 +45,7 @@
     // Ink — rich dark text
     --ink: #1a1a2e;
     --ink-muted: #4a4a5e;
-    --ink-dim: #8a8a9a;
+    --ink-dim: #666676;
     --ink-soft: #6b6b7b;
 
     // Gold accent — adjusted for light background
@@ -88,7 +88,7 @@
     // eight first are told apart all pairs at once on --bg, colour vision
     // deficiencies included, each ≥ 3:1 on --bg; text drawn on a series
     // colour takes its --series-N-on. Technique colours are drawn on
-    // images with a white outline and carry their code in --stage (contrast
+    // images with a white outline and carry their code in --ink (contrast
     // ≥ 6:1 for each hue).
     --series-1: #1d4ed8;
     --series-2: #7c9217;
@@ -395,6 +395,35 @@ img { max-width: 100%; height: auto; display: block; }
     -webkit-backdrop-filter: blur(20px) saturate(180%);
     padding: 0.7rem 0;
     box-shadow: 0 1px 0 var(--border), var(--shadow-sm);
+}
+
+// Skip link: off-screen until it takes the focus, then above the fixed header.
+// The target keeps clear of the header when anchored.
+.ms-skip-link {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 1100;
+    padding: 0.7rem 1.1rem;
+    background: var(--ink);
+    color: var(--bg);
+    font-weight: 600;
+    text-decoration: none;
+    transform: translateY(-120%);
+
+    &:focus {
+        transform: translateY(var(--ms-notice-h, 0px));
+        outline: 2px solid var(--blue-text);
+        outline-offset: 2px;
+    }
+}
+
+#ms-main {
+    scroll-margin-top: calc(var(--ms-notice-h, 0px) + 5rem);
+
+    &:focus {
+        outline: none;
+    }
 }
 
 .ms-header-inner {
