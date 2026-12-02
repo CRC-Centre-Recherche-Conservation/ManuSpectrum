@@ -34,7 +34,7 @@ const row = (extra) => ({
 });
 
 describe("FORMAT_INFO", () => {
-    it("names the ten formats, two without a reader", () => {
+    it("names the ten formats, one without a reader", () => {
         expect(Object.keys(FORMAT_INFO).sort()).toEqual(
             [
                 "opus",
@@ -52,7 +52,7 @@ describe("FORMAT_INFO", () => {
         const without = Object.entries(FORMAT_INFO)
             .filter(([, v]) => !v.reader)
             .map(([k]) => k);
-        expect(without.sort()).toEqual(["amptek_mca", "renishaw_wdf"]);
+        expect(without.sort()).toEqual(["renishaw_wdf"]);
         for (const { label, clue } of Object.values(FORMAT_INFO)) {
             expect(label).toHaveLength(2);
             expect(clue).toHaveLength(2);

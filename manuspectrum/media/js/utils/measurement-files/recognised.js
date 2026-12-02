@@ -25,7 +25,7 @@ export const FORMAT_INFO = {
     mzxml: info("mzXML", CLUE_XML),
     elio_mca: info("MCA (Elio)", CLUE_TEXT),
     delimited: info("Delimited text", CLUE_COLUMNS),
-    amptek_mca: info("MCA (Amptek)", CLUE_TEXT, false),
+    amptek_mca: info("MCA (Amptek)", CLUE_TEXT),
     renishaw_wdf: info("WDF (Renishaw WiRE)", CLUE_BINARY, false),
     csv: info("CSV", CLUE_COLUMNS),
 };

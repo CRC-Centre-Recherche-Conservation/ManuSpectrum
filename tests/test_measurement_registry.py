@@ -11,7 +11,7 @@ from manuspectrum.measurement_files.converters import (
 )
 from manuspectrum.measurement_files.converters.base import Reading
 from manuspectrum.measurement_files.converters.csv_writer import write_csv
-from tests.measurement_fixtures import elio_mca
+from tests.measurement_fixtures import amptek_mca, elio_mca
 from tests.test_measurement_mzxml import document as mzxml_document
 from tests.test_measurement_mzxml import peaks as mzxml_peaks
 from tests.test_measurement_spx import synthetic as spx
@@ -23,7 +23,9 @@ class RegistryTests(SimpleTestCase):
     def test_detects_by_content_only(self):
         self.assertEqual(registry.detect(elio_mca([1, 2, 3])), "elio_mca")
         self.assertEqual(registry.convert(elio_mca([1, 2, 3])).format, "elio_mca")
-        with self.assertRaises(UnsupportedFormat) as caught:
+        self.assertEqual(registry.detect(amptek_mca([1, 2, 3])), "amptek_mca")
+        self.assertEqual(registry.convert(amptek_mca([1, 2, 3])).format, "amptek_mca")
+        with self.assertRaises(UnreadableFile) as caught:
             registry.convert(b"junk\n<<PMCA SPECTRUM>>\nTAG - x\n")
         self.assertEqual(caught.exception.format, "amptek_mca")
         with self.assertRaises(UnsupportedFormat) as caught:
@@ -125,6 +127,7 @@ class RegistryTests(SimpleTestCase):
             and p.suffix not in (".md", ".json", ".py")
         ]
         corpus.append(elio_mca([(i * 7) % 50 for i in range(300)]))
+        corpus.append(amptek_mca([(i * 7) % 50 for i in range(300)]))
         readers = {r.FORMAT: r for r in (*registry.READERS, registry.FALLBACK)}
         rng = random.Random(20261124)
         for data in corpus:
@@ -160,6 +163,15 @@ class RegistryTests(SimpleTestCase):
                 elio_mca([1, 2, 3], calibration=((722, "nan"), (1926, "22,163"))),
                 "non_finite",
             ),
+            "amptek one channel": (amptek_mca([5]), "too_few_points"),
+            "amptek decreasing calibration": (
+                amptek_mca([1, 2, 3], points=((120, "11.0"), (210, "6.0"))),
+                "malformed",
+            ),
+            "amptek huge calibration": (
+                amptek_mca([1, 2, 3], points=((1, "1e999"), (2, "2"))),
+                "malformed",
+            ),
             "spx one channel": (spx(channels="5", count=1), "too_few_points"),
             "spx negative CalibLin": (spx(calib_lin="-0,5"), "malformed"),
             "spx nan CalibLin": (spx(calib_lin="nan"), "non_finite"),
@@ -178,6 +190,7 @@ class RegistryTests(SimpleTestCase):
     def test_an_unreadable_file_carries_its_detected_format(self):
         cases = {
             "elio_mca": elio_mca([5]),
+            "amptek_mca": amptek_mca([5]),
             "bruker_spx": spx(channels="5", count=1),
             "mzxml": mzxml_document(mzxml_peaks([100.5], [2.0])),
         }

@@ -13,7 +13,16 @@ import logging
 
 from celery.exceptions import SoftTimeLimitExceeded
 
-from . import asd, bruker_spx, delimited, elio_mca, galactic_spc, mzxml, opus
+from . import (
+    amptek_mca,
+    asd,
+    bruker_spx,
+    delimited,
+    elio_mca,
+    galactic_spc,
+    mzxml,
+    opus,
+)
 from .base import Reading, UnreadableFile, UnsupportedFormat, check_series
 
 logger = logging.getLogger(__name__)
@@ -22,11 +31,10 @@ HEAD_SIZE = 4096
 FALLBACK_HEAD_SIZE = 65536
 
 
-READERS = (opus, asd, galactic_spc, bruker_spx, mzxml, elio_mca)
+READERS = (opus, asd, galactic_spc, bruker_spx, mzxml, elio_mca, amptek_mca)
 FALLBACK = delimited
 
 KNOWN_UNREAD = {
-    "amptek_mca": lambda head: b"<<PMCA SPECTRUM>>" in head,
     "renishaw_wdf": lambda head: head.startswith(b"WDF1"),
 }
 

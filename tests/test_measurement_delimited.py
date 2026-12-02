@@ -109,12 +109,22 @@ class DelimitedTests(SimpleTestCase):
         self.assertNotIn("F1_parchment", repr(reading.series.columns))
         self.assertNotIn("F1_parchment", repr(reading.facts))
 
-    def test_known_unread_formats_do_not_fall_back(self):
+    def test_an_amptek_file_is_never_read_as_text_columns(self):
+        from manuspectrum.measurement_files.converters import UnreadableFile
+
+        with self.assertRaises(UnreadableFile) as caught:
+            registry.convert(b"<<PMCA SPECTRUM>>\n1\t2\n3\t4\n5\t6\n7\t8\n9\t9\n")
+        self.assertEqual(
+            (caught.exception.code, caught.exception.format),
+            ("malformed", "amptek_mca"),
+        )
+
+    def test_a_known_unread_format_does_not_fall_back(self):
         from manuspectrum.measurement_files.converters import UnsupportedFormat
 
         with self.assertRaises(UnsupportedFormat) as caught:
-            registry.convert(b"<<PMCA SPECTRUM>>\n1\t2\n3\t4\n5\t6\n7\t8\n9\t9\n")
-        self.assertEqual(caught.exception.format, "amptek_mca")
+            registry.convert(b"WDF1" + b"1\t2\n3\t4\n5\t6\n7\t8\n9\t9\n" * 4)
+        self.assertEqual(caught.exception.format, "renishaw_wdf")
 
     def test_a_long_header_does_not_hide_the_separator(self):
         header = "\n".join(f"Parameter {n}: value {n}" for n in range(30))

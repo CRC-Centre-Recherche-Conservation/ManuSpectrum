@@ -7945,6 +7945,10 @@ msgid "The file holds no energy calibration: the axis stays in channels."
 msgstr "The file holds no energy calibration: the axis stays in channels."
 
 #: measurement_files/converters/base.py:75
+msgid "The file gives calibration points without saying they are in keV: the axis stays in channels."
+msgstr "The file gives calibration points without saying they are in keV: the axis stays in channels."
+
+#: measurement_files/converters/base.py:75
 msgid "The date is given as written; its day/month order is unknown."
 msgstr "The date is given as written; its day/month order is unknown."
 

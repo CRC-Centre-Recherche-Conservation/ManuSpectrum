@@ -8110,6 +8110,10 @@ msgid "The file holds no energy calibration: the axis stays in channels."
 msgstr "Le fichier ne contient pas d'étalonnage en énergie : l'axe reste en canaux."
 
 #: measurement_files/converters/base.py:75
+msgid "The file gives calibration points without saying they are in keV: the axis stays in channels."
+msgstr "Le fichier donne des points d'étalonnage sans dire qu'ils sont en keV : l'axe reste en canaux."
+
+#: measurement_files/converters/base.py:75
 msgid "The date is given as written; its day/month order is unknown."
 msgstr "La date est donnée telle qu'écrite ; l'ordre jour/mois est inconnu."
 
@@ -9037,8 +9041,8 @@ msgid "A CSV made by your lab is written as it is when it meets this contract: <
 msgstr "Un CSV fabriqué par votre laboratoire est écrit tel quel s'il respecte ce contrat : <code>UTF-8 sans BOM, séparateur virgule, point décimal, une ligne de noms de colonnes avec unités (energy_keV,counts), puis uniquement des nombres, x croissant, toutes les lignes de même longueur, fin de ligne \\n, aucune ligne de commentaire</code>, avec les colonnes qu'attend l'affichage de la technique. Un CSV seul est vérifié, puis écrit, ou mis de côté avec la raison. Un CSV à côté d'un brut que nous convertissons est mis de côté et listé : un brut donne un CSV, le nôtre. Un CSV à côté d'un brut que nous ne savons pas lire est écrit avec lui, sans conversion."
 
 #: templates/help/measurement-files-workflow-help.htm
-msgid "The formats read: OPUS, ASD, Galactic SPC, SPX, mzXML, Elio MCA and text files in columns. ManuSpectrum is not affiliated with any manufacturer; product names designate file formats."
-msgstr "Les formats lus : OPUS, ASD, Galactic SPC, SPX, mzXML, Elio MCA et fichiers texte en colonnes. ManuSpectrum n'est affilié à aucun fabricant ; les noms de produits désignent des formats de fichiers."
+msgid "The formats read: OPUS, ASD, Galactic SPC, SPX, mzXML, Elio and Amptek MCA and text files in columns. ManuSpectrum is not affiliated with any manufacturer; product names designate file formats."
+msgstr "Les formats lus : OPUS, ASD, Galactic SPC, SPX, mzXML, MCA Elio et Amptek et fichiers texte en colonnes. ManuSpectrum n'est affilié à aucun fabricant ; les noms de produits désignent des formats de fichiers."
 
 #: templates/help/measurement-files-workflow-help.htm
 msgid "Sizes: each file is limited by the file card of the analysis; a batch holds at most 500 files and 500 MB; a ZIP alone may reach 100 MB. Files that were not written are kept for 30 days."
