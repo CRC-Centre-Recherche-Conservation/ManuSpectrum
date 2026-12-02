@@ -474,6 +474,25 @@ class BackfillRefinementTests(StoredTileFiles):
         (stored,) = self.stored_entries(tile)
         self.assertEqual(stored["rendererConfig"], FORS_CONFIG)
 
+    def test_the_report_names_the_resource_and_the_file_of_each_switch(self):
+        tile = self.stock(TWO_COLUMNS, name="reflectance.csv")
+
+        for args in ((), ("--apply",)):
+            with self.subTest(args=args):
+                report = self.run_command(*args)
+
+                self.assertIn(
+                    f"  {tile.resourceinstance_id}  reflectance.csv",
+                    report.splitlines(),
+                )
+            TileModel.objects.filter(pk=tile.pk).update(
+                data={
+                    DATA_FILE_NODE_ID: [
+                        dict(self.stored_entries(tile)[0], rendererConfig=FORS_CONFIG)
+                    ]
+                }
+            )
+
     def test_apply_switches(self):
         tile = self.stock(TWO_COLUMNS)
 

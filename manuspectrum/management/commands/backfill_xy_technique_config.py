@@ -8,9 +8,9 @@ touches an entry a curator has configured or cleared.
 
 Then the refinement of ``utils.xy_config_refinement`` runs over the same
 tiles: an ``auto`` entry whose file holds a reflectance already computed moves
-to the "already computed" twin of its configuration. The report counts the
-switches and lists every entry, ``auto`` or ``manual``, whose configuration
-names a reference column its file does not hold.
+to the "already computed" twin of its configuration. The report names the
+resource and the file of each switch, and of every entry, ``auto`` or
+``manual``, whose configuration names a reference column its file does not hold.
 
 Dry-run by default; pass ``--apply`` to keep the changes.
 """
@@ -102,16 +102,17 @@ class Command(BaseCommand):
             self.stdout.write("Pass --apply to write.")
 
     def refine_tiles(self, resource_id):
-        """Refine every file-list tile, one at a time; ``(switched count, mismatches)``.
+        """Refine every file-list tile, one at a time; ``(switched, mismatches)``.
 
-        Writes only the tiles that changed. The caller's transaction decides
-        whether the writes stay; the preview memos are dropped on commit.
+        ``switched`` holds ``(resource id, file name)`` of each entry moved to
+        its twin. Writes only the tiles that changed. The caller's transaction
+        decides whether the writes stay; the preview memos are dropped on commit.
         """
         tiles = TileModel.objects.filter(nodegroup_id=DATA_FILE_NODEGROUP_ID)
         if resource_id:
             tiles = tiles.filter(resourceinstance_id=resource_id)
         configs = {}
-        switched_count = 0
+        moved = []
         mismatches = []
         for tile in tiles.only("tileid", "resourceinstance_id", "data").iterator():
             entries = (tile.data or {}).get(DATA_FILE_NODE_ID)
@@ -122,7 +123,11 @@ class Command(BaseCommand):
                 TileModel.objects.filter(pk=tile.pk).update(
                     data={**tile.data, DATA_FILE_NODE_ID: refined}
                 )
-                switched_count += len(switched)
+                moved.extend(
+                    (str(tile.resourceinstance_id), item.get("name") or "")
+                    for item in refined
+                    if isinstance(item, dict) and str(item.get("file_id")) in switched
+                )
                 keys = [file_record_key(file_id) for file_id in switched]
                 transaction.on_commit(lambda keys=keys: cache.delete_many(keys))
             for entry, name in mismatched_entries(refined, tile.pk, configs=configs):
@@ -134,18 +139,16 @@ class Command(BaseCommand):
                         entry.get(CONFIG_SOURCE_KEY) or "",
                     )
                 )
-        return switched_count, mismatches
+        return moved, mismatches
 
     def report_refinement(self, switched, mismatches, applied):
-        if applied:
-            self.stdout.write(
-                f"{switched} file(s) switched to the already-computed configuration"
-            )
-        else:
-            self.stdout.write(
-                f"{switched} file(s) would switch to the already-computed "
-                "configuration"
-            )
+        outcome = "switched" if applied else "would switch"
+        self.stdout.write(
+            f"{len(switched)} file(s) {outcome} to the already-computed "
+            "configuration" + (" (resource, file):" if switched else "")
+        )
+        for resource, name in switched:
+            self.stdout.write(f"  {resource}  {name}")
         if mismatches:
             self.stdout.write(
                 f"{len(mismatches)} file(s) hold a configuration that names a "
