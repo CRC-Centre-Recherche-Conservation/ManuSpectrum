@@ -569,6 +569,14 @@ def apply_action(run_id, action, item_ids, params, *, cause=None, all_pending=Fa
                 if item.cause in TERMINAL_CAUSES:
                     skipped.append({"id": item_id, "reason": "settled"})
                     continue
+                target = effective_analysis(item)
+                if (
+                    target
+                    and action not in ("assign", "set_aside", "restore_proposal")
+                    and str(target) not in ctx.cards
+                ):
+                    skipped.append({"id": item_id, "reason": "no_analysis"})
+                    continue
                 ctx.mark(item)
                 try:
                     HANDLERS[action](ctx, item, params)

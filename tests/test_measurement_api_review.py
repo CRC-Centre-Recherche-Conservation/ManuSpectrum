@@ -4,12 +4,15 @@ import uuid
 from unittest import mock
 
 from django.contrib.auth.models import Group, User
+from django.core.cache import caches
 from django.db import connection
+from django.test import RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import translation
 from django.utils.translation import gettext
 
+from arches.app.models.models import NodeGroup
 from arches.app.utils.permission_backend import assign_perm, remove_perm
 
 from manuspectrum.constants.measurement_files import (
@@ -36,6 +39,7 @@ from manuspectrum.models import (
     MeasurementRun,
     RendererConfig,
 )
+from manuspectrum.views import measurement_files as views
 from tests import test_measurement_prepare as base
 from tests.measurement_fixtures import elio_mca
 
@@ -838,6 +842,13 @@ class HiddenAnalysisTests(FileMakers, ReviewCase):
         rows = self.client.get(self.url("items")).json()["items"]
         return next(r["analysis"] for r in rows if r["id"] == str(item.id))
 
+    def ready_then_hidden(self, name="X7_f1r.mca", key="xrf7"):
+        item = self.upload(name, ELIO)
+        self.reviewed()
+        self.assertEqual(self.item(item).decision, "ready")
+        self.hide(self.targets[key])
+        return item
+
     def test_an_analysis_restricted_after_the_snapshot_leaves_the_batch(self):
         item = self.upload("X7_f1r.mca", ELIO)
         self.reviewed()
@@ -848,7 +859,7 @@ class HiddenAnalysisTests(FileMakers, ReviewCase):
         self.hide(self.targets["xrf7"])
         self.assertNotIn(wanted, self.listed())
         self.assertIn(self.target("xrf8"), self.listed())
-        self.assertEqual(self.label_of(item), {"id": wanted, "label": None})
+        self.assertIsNone(self.label_of(item))
         after = self.client.get(self.url("analyses")).json()["totals"]["analyses"]
         self.assertEqual(after, before - 1)
 
@@ -884,16 +895,6 @@ class HiddenAnalysisTests(FileMakers, ReviewCase):
         self.assertEqual(hidden.json(), unknown.json())
         self.assertIsNone(self.item(item).chosen_analysis_id)
 
-    def test_a_new_proposal_never_picks_a_hidden_analysis(self):
-        item = self.upload("X7_f1r.mca", ELIO)
-        self.reviewed()
-        self.hide(self.targets["xrf7"])
-        self.act("validate_codes", [], {"Xq": "xrf"})
-        self.act("restore_proposal", [item])
-        self.assertNotEqual(
-            str(self.item(item).proposed_analysis_id), self.target("xrf7")
-        )
-
     def test_the_preview_of_a_stored_file_of_a_hidden_analysis_is_a_404(self):
         item = self.stored()
         self.reviewed()
@@ -922,6 +923,116 @@ class HiddenAnalysisTests(FileMakers, ReviewCase):
         staging.run_dir(self.run.id).joinpath(prepare.CATALOGUE_FILE).unlink()
         large = {name: self.queries(name) for name in ("items", "analyses")}
         self.assertEqual(large, small)
+
+    def test_an_action_on_an_item_whose_target_is_hidden_is_skipped(self):
+        item = self.ready_then_hidden()
+        before = self.fields(item)
+        response = self.act("apply_display", [item], {"none": True})
+        self.assertEqual(response.status_code, 422, response.content)
+        self.assertEqual(self.fields(item), before)
+        done = self.act("set_aside", [item])
+        self.assertEqual(done.status_code, 200)
+        self.assertEqual(self.item(item).decision, "aside")
+
+    def test_a_skipped_action_names_its_reason(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        other = self.upload("X8_f1r.mca", elio_mca(counts(3)))
+        self.reviewed()
+        self.hide(self.targets["xrf7"])
+        response = self.act("apply_display", [item, other], {"none": True})
+        skipped = {s["id"]: s["reason"] for s in response.json()["skipped"]}
+        self.assertEqual(skipped, {str(item.id): "no_analysis"})
+
+    def test_a_restored_proposal_never_picks_a_hidden_analysis(self):
+        item = self.ready_then_hidden()
+        response = self.act("restore_proposal", [item])
+        self.assertIn(response.status_code, (200, 422), response.content)
+        self.assertNotEqual(
+            str(self.item(item).proposed_analysis_id), self.target("xrf7")
+        )
+        self.assertNotEqual(
+            str(self.item(item).chosen_analysis_id), self.target("xrf7")
+        )
+
+    def test_a_restored_proposal_sets_a_stored_item_of_a_hidden_analysis_aside(self):
+        item = self.stored()
+        self.reviewed()
+        self.assertEqual(self.item(item).decision, "ready")
+        self.hide(self.targets["xrf11"])
+        self.act("restore_proposal", [item])
+        self.assertEqual(self.item(item).decision, "aside")
+        self.assertIsNone(self.item(item).proposed_analysis_id)
+
+    def test_the_row_names_a_proposed_analysis_only_when_its_card_is_known(self):
+        item = self.ready_then_hidden()
+        rows = self.client.get(self.url("items")).json()["items"]
+        row = next(r for r in rows if r["id"] == str(item.id))
+        self.assertIsNone(row["analysis"])
+        self.assertIsNone(row["proposed_analysis_id"])
+
+    def test_the_search_no_longer_matches_a_closed_technique(self):
+        self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        before = self.client.get(self.url("analyses"), {"q": "xrf"}).json()["analyses"]
+        self.assertTrue(before)
+        group = NodeGroup.objects.get(
+            pk=self.nodes[("analysis", "analysis_technique_used")].nodegroup_id
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("write_nodegroup", self.editor, group)
+        caches["user_permission"].clear()
+        after = self.client.get(self.url("analyses"), {"q": "xrf"}).json()["analyses"]
+        self.assertEqual(after, [])
+        with self.captureOnCommitCallbacks(execute=True):
+            remove_perm("write_nodegroup", self.editor, group)
+        caches["user_permission"].clear()
+        again = self.client.get(self.url("analyses"), {"q": "xrf"}).json()["analyses"]
+        self.assertEqual(len(again), len(before))
+
+    def test_a_closed_file_list_group_shows_no_file_name(self):
+        self.stored_file(self.targets["xrf9"], "old.mca", ELIO)
+        self.upload("X7_f1r.mca", ELIO)
+        self.reviewed()
+        names = lambda: {
+            f["name"]
+            for a in self.client.get(self.url("analyses")).json()["analyses"]
+            for f in a["files"]
+        }
+        self.assertIn("old.mca", names())
+        group = NodeGroup.objects.get(
+            pk=self.nodes[("analysis", "measurement_point_data")].nodegroup_id
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("write_nodegroup", self.editor, group)
+        caches["user_permission"].clear()
+        self.assertNotIn("old.mca", names())
+        with self.captureOnCommitCallbacks(execute=True):
+            remove_perm("write_nodegroup", self.editor, group)
+        caches["user_permission"].clear()
+        self.assertIn("old.mca", names())
+
+    def test_the_preview_of_a_stored_file_follows_the_shared_guard(self):
+        item = self.stored()
+        self.reviewed()
+        url = reverse("api-measurement-preview", args=[self.run.id, item.id])
+        for resource in (self.document,):
+            self.hide(resource)
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.show(resource)
+            self.assertEqual(self.client.get(url).status_code, 200)
+        group = NodeGroup.objects.get(
+            pk=self.nodes[("analysis", "measurement_point_data")].nodegroup_id
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("write_nodegroup", self.editor, group)
+        caches["user_permission"].clear()
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_own_run_attaches_the_requesting_user(self):
+        request = RequestFactory().get("/")
+        request.user = self.editor
+        run = views.RunBase().own_run(request, self.run.id)
+        self.assertIs(run.user, self.editor)
 
 
 class WrittenItemTests(ReviewCase):

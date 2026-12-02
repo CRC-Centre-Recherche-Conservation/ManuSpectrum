@@ -791,6 +791,40 @@ class UserRightsTests(WriterCase):
         self.write()
         self.assertEqual(self.fresh(item).state, "written")
 
+    def test_a_hidden_document_refuses_the_items(self):
+        item = self.make_item(self.target)
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm(
+                "no_access_to_resourceinstance", self.editor, self.documents["open"]
+            )
+        self.write()
+        self.assert_refused(item)
+        self.assertEqual(self.tiles(self.target), [])
+
+    def test_an_analysis_hidden_between_two_chunks_is_refused(self):
+        other = self.new_analysis("Other")
+        first = self.make_item(self.target, "A.mca")
+        second = self.make_item(other, "B.mca")
+        with self.captureOnCommitCallbacks(execute=True):
+            writer.write_run(self.run, chunk=1)
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, other)
+        with self.captureOnCommitCallbacks(execute=True):
+            writer.write_run(self.run, chunk=1)
+        self.assertEqual(
+            {self.fresh(first).state, self.fresh(second).state}, {"written", "failed"}
+        )
+
+    def test_the_hidden_set_is_read_once_per_chunk(self):
+        other = self.new_analysis("Other")
+        self.make_item(self.target, "A.mca")
+        self.make_item(other, "B.mca")
+        with mock.patch.object(
+            writer, "hidden_resource_ids", wraps=writer.hidden_resource_ids
+        ) as spy:
+            self.write()
+        self.assertEqual(spy.call_count, 1)
+
     def test_the_groups_are_read_once_per_chunk_for_several_analyses(self):
         other = self.new_analysis("Other")
         self.make_item(self.target, "A.mca")

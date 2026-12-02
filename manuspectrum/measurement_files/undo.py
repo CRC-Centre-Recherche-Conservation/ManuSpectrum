@@ -55,6 +55,7 @@ from manuspectrum.measurement_files.writer import (
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
 from manuspectrum.utils.edit_log import attribute
+from manuspectrum.utils.public_visibility import hidden_resource_ids
 
 logger = logging.getLogger(__name__)
 
@@ -178,11 +179,14 @@ def undo_analysis(run, analysis_id, items, touched=None):
     """Undo the written *items* of one Analysis in one transaction; returns their ``UndoResult``.
 
     An item already undone, or no longer ``written``, is skipped. An Analysis
-    the run's user can no longer edit, a user who left « Resource Editor » or
-    whose account is disabled (``user_may_work``), or whose file-list nodegroup or
+    the run's user can no longer edit, or whose file-list nodegroup or
     ``Data resource`` parent the user may no longer delete from, keeps its items
-    (``not_editable``). The Analysis is indexed once on commit when something
-    was removed, or added to the *touched* set for the caller's ``index_touched``.
+    (``not_editable``). When the user left « Resource Editor » or the account is
+    disabled (``user_may_work``), the items are ``failed`` with ``undo_failed``
+    instead: the run stays ``undoing`` until a new ``POST undo`` by a user
+    with their rights retries them. The Analysis is indexed once on commit when
+    something was removed, or added to the *touched* set for the caller's
+    ``index_touched``.
     """
     analysis_id = str(analysis_id)
     tx = undo_transaction_id(run)
@@ -196,9 +200,10 @@ def undo_analysis(run, analysis_id, items, touched=None):
             .filter(pk=analysis_id)
             .first()
         )
+        permitted = user_may_work(run)
         editable = (
             row is not None
-            and user_may_work(run)
+            and permitted
             and user_can_edit_resource(run.user, resource=row)
             and nodegroups_allow(run, "models.delete_nodegroup", _scope(analysis_id))
         )
@@ -210,6 +215,12 @@ def undo_analysis(run, analysis_id, items, touched=None):
             if not _is_root(item):
                 continue
             written = item.written or {}
+            if not permitted:
+                item.state, item.error = "failed", UNDO_FAILED
+                item.touched_at = timezone.now()
+                item.save()
+                results.append(UndoResult(str(item.pk), "failed", UNDO_FAILED))
+                continue
             if row is None:
                 outcome, present = _outcome(written)[0], []
             elif not editable:
@@ -371,7 +382,12 @@ def _undo_items(run, chunk, touched):
 
 
 def report(run):
-    """What the undo did: ``removed`` and ``already_gone`` counts, the items kept and the ones that failed."""
+    """What the undo did: ``removed`` and ``already_gone`` counts, the items kept and the ones that failed.
+
+    The label of a kept item is the one the undo recorded, blank when the
+    Analysis or the run's Document is in ``hidden_resource_ids`` of the user.
+    """
+    hidden = document_hidden = None
     out = {
         "removed": 0,
         "already_gone": 0,
@@ -390,12 +406,19 @@ def report(run):
         elif undone["outcome"] == "already_gone":
             out["already_gone"] += 1
         elif undone["outcome"] in ("kept_modified", "not_editable"):
+            if hidden is None:
+                hidden = hidden_resource_ids(run.user)
+                document_hidden = str(run.document_id) in hidden
             out[undone["outcome"]].append(
                 {
                     "item": str(item.id),
                     "name": item.source_name,
                     "analysis": undone["analysis"],
-                    "label": undone["label"],
+                    "label": (
+                        ""
+                        if document_hidden or undone["analysis"] in hidden
+                        else undone["label"]
+                    ),
                 }
             )
     return out

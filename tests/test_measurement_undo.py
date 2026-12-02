@@ -17,6 +17,7 @@ from arches.app.models.models import (
 from arches.app.utils.permission_backend import assign_perm
 
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID, DATA_FILE_NODEGROUP_ID
+from manuspectrum import tasks
 from manuspectrum.measurement_files import intake, staging, undo, writer
 from manuspectrum.models import MeasurementDecision, MeasurementItem, MeasurementRun
 from manuspectrum.tasks import measurement_undo_task
@@ -314,7 +315,38 @@ class NodegroupPermissionTests(UndoCase):
         self.assertEqual([k["label"] for k in kept], [""])
         self.assertNotIn(str(self.target.pk), undo._labels(self.run))
 
-    def test_a_group_left_between_two_chunks_keeps_the_second_one(self):
+    def test_the_report_keeps_the_recorded_label_without_reading_a_snapshot(self):
+        self.kept()
+        self.restrict(NodeGroup.objects.get(pk=DATA_FILE_NODEGROUP_ID))
+        self.undo()
+        with mock.patch.object(undo.prepare, "load_snapshot") as read:
+            kept = undo.report(self.run)["not_editable"]
+        read.assert_not_called()
+        self.assertEqual([k["label"] for k in kept], ["Target"])
+
+    def test_the_report_blanks_the_label_of_a_hidden_analysis(self):
+        self.kept()
+        self.restrict(NodeGroup.objects.get(pk=DATA_FILE_NODEGROUP_ID))
+        self.undo()
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, self.target)
+        self.assertEqual(
+            [k["label"] for k in undo.report(self.run)["not_editable"]], [""]
+        )
+
+    def test_the_report_blanks_every_label_when_the_document_is_hidden(self):
+        self.kept()
+        self.restrict(NodeGroup.objects.get(pk=DATA_FILE_NODEGROUP_ID))
+        self.undo()
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm(
+                "no_access_to_resourceinstance", self.editor, self.documents["open"]
+            )
+        self.assertEqual(
+            [k["label"] for k in undo.report(self.run)["not_editable"]], [""]
+        )
+
+    def test_a_group_left_between_two_chunks_fails_the_second_one_for_a_retry(self):
         other = self.new_analysis("Other")
         first = self.make_item(self.target, "A.mca")
         second = self.make_item(other, "B.mca")
@@ -324,18 +356,26 @@ class NodegroupPermissionTests(UndoCase):
         self.editor.groups.remove(Group.objects.get(name="Resource Editor"))
         caches["user_permission"].clear()
         with self.captureOnCommitCallbacks(execute=True):
-            undo.undo_run(self.run, chunk=1)
+            self.assertFalse(undo.undo_run(self.run, chunk=1))
         states = {self.fresh(first).state, self.fresh(second).state}
-        self.assertEqual(states, {"removed", "kept"})
-        kept = second if self.fresh(second).state == "kept" else first
-        self.assertEqual(self.fresh(kept).written["undone"]["outcome"], "not_editable")
-        self.assertEqual(len(undo.report(self.run)["not_editable"]), 1)
+        self.assertEqual(states, {"removed", "failed"})
+        failed = [i for i in (first, second) if self.fresh(i).state == "failed"]
+        self.assertEqual(self.fresh(failed[0]).error, undo.UNDO_FAILED)
+        self.assertEqual(self.fresh(failed[0]).written.get("undone"), None)
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "undoing")
+        self.assertEqual(undo.report(self.run)["failed"], 1)
+        self.assertEqual(undo.report(self.run)["not_editable"], [])
 
-    def test_a_disabled_account_keeps_the_items(self):
+    def test_a_disabled_account_fails_the_items_and_the_run_stays_undoing(self):
         item = self.kept()
         User.objects.filter(pk=self.editor.pk).update(is_active=False)
         self.undo()
-        self.assert_kept(item)
+        item = self.fresh(item)
+        self.assertEqual((item.state, item.error), ("failed", undo.UNDO_FAILED))
+        self.assertEqual(self.run.state, "undoing")
+        self.assertEqual(len(self.tiles(self.target)), 2)
+        self.assertEqual(len(self.uploaded_names()), 2)
 
     def test_a_superuser_outside_the_group_undoes_as_in_the_views(self):
         item = self.make_item(self.target)
@@ -681,6 +721,34 @@ class UndoRouteTests(UndoCase):
         self.assertEqual(response.status_code, 202)
         self.assertEqual(response.json(), {"state": "undoing"})
         self.send.assert_called_once_with(intake.UNDO_TASK, self.run.id)
+
+    def test_a_user_who_lost_their_rights_leaves_no_chain_and_a_later_post_finishes(
+        self,
+    ):
+        item = self.make_item(self.target)
+        self.write()
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            state="undoing", heartbeat_at=timezone.now() - timedelta(days=1)
+        )
+        self.editor.groups.remove(Group.objects.get(name="Resource Editor"))
+        caches["user_permission"].clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            tasks._measurement_chunk(self.run.id, intake.UNDO_TASK, undo.undo_run)
+        self.send.assert_not_called()
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "undoing")
+        self.assertEqual(self.fresh(item).error, undo.UNDO_FAILED)
+        self.assertFalse(intake.resume_if_stalled(self.run))
+        self.send.assert_not_called()
+        self.editor.groups.add(Group.objects.get(name="Resource Editor"))
+        caches["user_permission"].clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.post()
+        self.assertEqual(response.status_code, 202)
+        self.send.assert_called_once_with(intake.UNDO_TASK, self.run.id)
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertEqual(self.fresh(item).state, "removed")
 
     def test_a_repeated_call_is_a_no_op(self):
         self.make_item(self.target)
