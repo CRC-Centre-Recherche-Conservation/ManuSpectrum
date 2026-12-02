@@ -55,3 +55,13 @@ describe('a trailing delimiter', () => {
         ]);
     });
 });
+
+describe('the column count', () => {
+    it('is the first data row\'s once its trailing empty cells are dropped', () => {
+        const parsed = XyParser.parse('100;5;6;\n101;5;6;7', {
+            delimiter: ';',
+            headerFixedLines: 0,
+        });
+        expect(parsed.ys).toHaveLength(2);
+    });
+});

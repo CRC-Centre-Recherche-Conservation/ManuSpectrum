@@ -175,6 +175,10 @@ const detectDataStart = (rows) => {
  * Config priority: file overrides > shared config > auto-detect.
  * Caller is responsible for merging overrides before calling.
  *
+ * In standard mode the column count is the first data row's once its trailing
+ * empty cells are dropped (the server reader's rule); cells beyond it are not
+ * series.
+ *
  * @param {string} text - raw file content
  * @param {object} config - merged configuration
  * @returns {{ x: number[], y: number[] } | { x: number[], ys: number[][], seriesNames: string[] }}

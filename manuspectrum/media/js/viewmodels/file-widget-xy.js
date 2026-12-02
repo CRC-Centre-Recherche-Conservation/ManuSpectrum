@@ -79,6 +79,8 @@ const getOrCreateRegistry = (nodeId) => {
             // What the configuration applied, stated under the chart. Null
             // renders as "none" rather than as nothing at all.
             processing: ko.observable(null),
+            // `processing` holds one statement per file, not one chain.
+            processingPerFile: ko.observable(false),
             // A parsed file lacks the reference column its configuration
             // divides by.
             referenceMissing: ko.observable(false),
@@ -217,12 +219,16 @@ const FileWidgetXYViewModel = function (params) {
         if (self.mixedConfigurations()) {
             return arches.translations.xyMixedConfigurations;
         }
-        const applied = [
-            self.processing(),
-            describeChain(
-                { transforms: self.currentView().transforms },
-                stepLabels(), windowWord()),
-        ].filter(Boolean);
+        const view = describeChain(
+            { transforms: self.currentView().transforms },
+            stepLabels(), windowWord());
+        // A per-file caption is parenthesised so the view reads as applied to
+        // the whole chart, not to the last file named.
+        const caption =
+            registry && registry.processingPerFile() && view
+                ? '(' + self.processing() + ')'
+                : self.processing();
+        const applied = [caption, view].filter(Boolean);
         return applied.length ? applied.join(' -> ') : null;
     });
 
@@ -436,12 +442,15 @@ const FileWidgetXYViewModel = function (params) {
         registry.referenceMissing(parsedEntries.some((e) => e.lacksReference));
         if (registry.configCaption === undefined) return;
         if (parsedEntries.length === 0) {
+            registry.processingPerFile(false);
             registry.processing(registry.configCaption);
             return;
         }
         const captions = parsedEntries.map((e) => e.appliedCaption);
+        const perFile = !captions.every((c) => c === captions[0]);
+        registry.processingPerFile(perFile);
         registry.processing(
-            captions.every((c) => c === captions[0])
+            !perFile
                 ? captions[0]
                 : parsedEntries
                       .map(
@@ -490,6 +499,21 @@ const FileWidgetXYViewModel = function (params) {
                             registry.storedConfig(null);
                             registry.chartYAxisLabel(arches.translations.yAxis);
                             registry.baseYAxisLabel('');
+                        } else if (
+                            registry.configId &&
+                            registry.configId !== config.configid
+                        ) {
+                            // The chart title names the governing
+                            // configuration's reading; a file whose
+                            // configuration titles it differently leaves the
+                            // axis titles to describe the chart.
+                            const t =
+                                config.config &&
+                                config.config.display &&
+                                config.config.display.chartTitle;
+                            if (t && t !== registry.chartTitle()) {
+                                registry.chartTitle('');
+                            }
                         } else if (!registry.configId) {
                             // Recorded whatever the configuration carries: the
                             // identity is which one governs the chart, not

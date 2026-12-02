@@ -21,6 +21,9 @@ const FORS_ID = 'c0000000-0000-4000-8000-000000000001';
 const XRF_ID = 'c0000000-0000-4000-8000-000000000002';
 const FORS_RN_ID = 'c0000000-0000-4000-8000-0000000000f1';
 const FORS_REFL_ID = 'c0000000-0000-4000-8000-0000000000f2';
+const TITLED_A_ID = 'c0000000-0000-4000-8000-0000000000a1';
+const TITLED_B_ID = 'c0000000-0000-4000-8000-0000000000a2';
+const TITLED_A2_ID = 'c0000000-0000-4000-8000-0000000000a3';
 const NODE_ID = 'c0000000-0000-4000-8000-000000000003';
 
 vi.mock('arches', () => ({
@@ -87,6 +90,17 @@ vi.mock('utils/renderer-cache', () => ({
                     display: { yAxisLabel: 'Reflectance (0-1)' },
                 },
             },
+            ...[
+                [TITLED_A_ID, 'Title A'],
+                [TITLED_B_ID, 'Title B'],
+                [TITLED_A2_ID, 'Title A'],
+            ].map(([configid, chartTitle]) => ({
+                configid,
+                config: {
+                    presetKey: 'fors',
+                    display: { chartTitle, yAxisLabel: 'Reflectance (0-1)' },
+                },
+            })),
             {
                 configid: XRF_ID,
                 config: {
@@ -143,6 +157,26 @@ describe('a chart whose files disagree', () => {
         expect(vm.storedConfig()).not.toBeNull();
         expect(vm.chartYAxisLabel()).toBe('Reflectance (0-1)');
         expect(vm.showViewControl()).toBe(true);
+    });
+
+    it('empties the chart title when a file reading alike titles it differently', async () => {
+        await vm._loadEntryData([entryFor(TITLED_A_ID, vm)]);
+        await flush();
+        expect(vm.chartTitle()).toBe('Title A');
+        await vm._loadEntryData([entryFor(TITLED_B_ID, vm)]);
+        await flush();
+
+        expect(vm.mixedConfigurations()).toBe(false);
+        expect(vm.chartTitle()).toBe('');
+    });
+
+    it('keeps the chart title when a file reading alike titles it the same', async () => {
+        await vm._loadEntryData([entryFor(TITLED_A_ID, vm)]);
+        await flush();
+        await vm._loadEntryData([entryFor(TITLED_A2_ID, vm)]);
+        await flush();
+
+        expect(vm.chartTitle()).toBe('Title A');
     });
 
     it('stops claiming a configuration once a second one disagrees', async () => {
@@ -279,11 +313,40 @@ describe('the reference warning of a chart fed by several tiles', () => {
         );
     });
 
+    it('parenthesises a per-file caption before the view', async () => {
+        const nodeId = NODE_ID + Math.random();
+        const mk = async (configId, name, text) => {
+            const vm = new FileWidgetXY({ node: { nodeid: nodeId } });
+            const entry = entryFor(configId, vm, name);
+            vm.xyFileEntries.push(entry);
+            $.ajax.mockImplementationOnce(async () => text);
+            await vm._loadEntryData([entry]);
+            await flush();
+            return vm;
+        };
+        const first = await mk(FORS_RN_ID, 'a.csv', THREE);
+        await mk(FORS_REFL_ID, 'b.csv', TWO);
+        first.selectedView('log-inverse-r');
+
+        expect(first.processingNote()).toMatch(
+            /^\(a\.csv: reference-normalize; b\.csv: none applied\) -> .+/
+        );
+    });
+
     it('states one caption without file names when both ran the same chain', async () => {
         const nodeId = NODE_ID + Math.random();
         const first = await tile(nodeId, THREE);
         await tile(nodeId, THREE);
 
         expect(first.processingNote()).toBe('reference-normalize');
+    });
+
+    it('leaves a single caption unparenthesised before the view', async () => {
+        const nodeId = NODE_ID + Math.random();
+        const first = await tile(nodeId, THREE);
+        await tile(nodeId, THREE);
+        first.selectedView('log-inverse-r');
+
+        expect(first.processingNote()).toMatch(/^reference-normalize -> .+/);
     });
 });
