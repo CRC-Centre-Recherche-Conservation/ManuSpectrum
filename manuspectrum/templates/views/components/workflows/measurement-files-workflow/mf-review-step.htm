@@ -5,8 +5,11 @@
         <div class="mf-review" data-bind="css: { 'has-causes': hasCauses() && !closed() }">
 
             <div class="mf-status">
-                <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error">
-                    <span data-bind="text: error"></span>
+                <div class="alert alert-danger mf-alert d-flex gap-8" role="alert" data-bind="visible: error">
+                    <span class="flex-1" data-bind="text: error"></span>
+                    <!-- ko if: actionFailed -->
+                    <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: dismissError"><span aria-hidden="true">&times;</span></button>
+                    <!-- /ko -->
                 </div>
                 <div class="mf-note" role="status" data-bind="visible: notice, text: notice"></div>
                 <div class="mf-note" role="status" data-bind="visible: closedNote, text: closedNote"></div>

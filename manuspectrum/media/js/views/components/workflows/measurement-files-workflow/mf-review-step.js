@@ -149,6 +149,7 @@ const viewModel = function (params) {
     this.ready = ko.observable(false);
     const errors = createStepErrors();
     const actionError = errors.action;
+    this.actionFailed = errors.action;
     const pollError = errors.poll;
     this.error = errors.error;
     this.notice = ko.observable(null);
@@ -620,8 +621,11 @@ const viewModel = function (params) {
             /* the refusal below is shown whatever the re-read says */
         }
         const refined = conflictHint(error, self.phase());
-        setError(refined.text, refined.step);
+        // Not a failure: a short message, gone by itself.
+        const unchanged = Boolean(error) && error.reason === "nothing_changed";
+        setError(unchanged ? null : refined.text, refined.step);
         await reload();
+        if (unchanged) showToast(refined.text, false);
         return refined.text;
     };
 
@@ -633,6 +637,8 @@ const viewModel = function (params) {
             self.toast(null);
         }, TOAST_MS);
     };
+
+    this.dismissError = () => setError(null);
 
     const serial = createSerial();
     const performNow = async (action, ids, actionParams, scope = {}) => {

@@ -848,8 +848,36 @@ describe("review step smoke", () => {
         calls.length = 0;
         causeButton(el, "Set these files aside").click();
         await settle();
-        expect(el.textContent).toContain("Nothing changed.");
+        expect(el.querySelector(".mf-toast").textContent).toContain(
+            "Nothing changed.",
+        );
+        expect(el.querySelector(".mf-status .alert").style.display).toBe(
+            "none",
+        );
         expect(calls.some((c) => /\/items\?/.test(c))).toBe(true);
+    });
+
+    it("a failed action keeps its error until it is closed", async () => {
+        const { el } = await mount();
+        const working = window.fetch;
+        window.fetch = vi.fn(async (url, init) => {
+            if (init && init.method === "POST" && /\/decisions$/.test(url)) {
+                return {
+                    ok: false,
+                    status: 500,
+                    text: async () =>
+                        JSON.stringify({ error: "boom", message: "It broke." }),
+                };
+            }
+            return working(url, init);
+        });
+        causeButton(el, "Set these files aside").click();
+        await settle();
+        const alert = el.querySelector(".mf-status .alert");
+        expect(alert.style.display).toBe("");
+        expect(alert.textContent).toContain("It broke.");
+        alert.querySelector(".close").click();
+        expect(alert.style.display).toBe("none");
     });
 
     it("opens the picker from a row as a modal dialog, closes it on Escape and returns focus", async () => {
