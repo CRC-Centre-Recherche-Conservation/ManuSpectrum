@@ -276,9 +276,12 @@ def _to_decide(run):
 
 class BatchBase(RunBase):
     def own_run(self, request, run_id):
-        return MeasurementRun.objects.filter(
+        run = MeasurementRun.objects.filter(
             pk=run_id, user=request.user, kind=RUN_KIND
         ).first()
+        if run is not None:
+            run.user = request.user
+        return run
 
     @staticmethod
     def busy(run):

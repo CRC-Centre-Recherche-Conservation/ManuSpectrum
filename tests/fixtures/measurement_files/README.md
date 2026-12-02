@@ -10,6 +10,19 @@ Synthetic. Built in memory by `tests/measurement_fixtures.elio_mca`, with
 invented header values; nothing is stored here. The copy at
 `tests/fixtures/xy/elio_xrf.mca` is written by the same function.
 
+## Amptek PMCA text spectrum (`amptek_mca`)
+
+Built in memory by `tests/measurement_fixtures.amptek_mca`, with invented values,
+for most tests. One real file is kept:
+
+- `padre_meddea/asic3_center.mca`: a PX5 spectrum of 2 048 channels whose
+  calibration block says `LABEL - Channel` (its points are taken as keV).
+  Repository PADRESat/padre_meddea
+  (https://github.com/PADRESat/padre_meddea), path
+  `padre_meddea/data/science/calibration/filters/20241217_113050_25kV_40uA_Alwin1_0pt2mm_asic3_center.mca`,
+  Apache License 2.0. Renamed; byte for byte unchanged (LF, kept by
+  `.gitattributes`).
+
 ## InDoRES — Mappa mundi d'Albi (`delimited`, `bruker_spx`, `galactic_spc`, `opus`)
 
 Dataset « Parchment, ink and colouring materials analyses of the Mappa mundi of

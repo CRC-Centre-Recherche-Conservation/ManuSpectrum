@@ -307,7 +307,7 @@ deletion, `ADMIN.md`); the section also gives the number of accounts anonymised 
 `manuspectrum_account_retention_timestamp_seconds` (`AccountRetentionStale`).
 **Measurement files** (batch import of instrument files): `manuspectrum_measurement_files_total{format,outcome}`
 counts each file by converter format (`opus`, `asd`, `galactic_spc`, `bruker_spx`, `mzxml`, `elio_mca`,
-`delimited`, else `other`) and outcome (`csv`, `raw_only`, `unreadable`, `unsupported` when prepared;
+`amptek_mca`, `delimited`, else `other`) and outcome (`csv`, `raw_only`, `unreadable`, `unsupported` when prepared;
 `written`, `failed`; `removed`, `kept` by an undo) and `manuspectrum_measurement_runs_total{outcome}` counts
 runs `written`, `undone` and `purged`. No panel or alert reads them yet. The daily staging purge (05:15) is
 watched by `manuspectrum_measurement_purge_timestamp_seconds` (`MeasurementPurgeStale`) and `CeleryTaskFailures`.

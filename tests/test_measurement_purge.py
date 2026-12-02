@@ -515,6 +515,7 @@ class UndoneCountTests(UndoCase):
 class VocabularyTests(TestCase):
     def test_the_formats_are_the_converter_formats(self):
         from manuspectrum.measurement_files.converters import (
+            amptek_mca,
             asd,
             bruker_spx,
             delimited,
@@ -524,7 +525,16 @@ class VocabularyTests(TestCase):
             opus,
         )
 
-        modules = (asd, bruker_spx, delimited, elio_mca, galactic_spc, mzxml, opus)
+        modules = (
+            amptek_mca,
+            asd,
+            bruker_spx,
+            delimited,
+            elio_mca,
+            galactic_spc,
+            mzxml,
+            opus,
+        )
         self.assertEqual(set(metrics.MEASUREMENT_FORMATS), {m.FORMAT for m in modules})
 
     def test_a_csv_counts_as_delimited_and_an_unknown_name_as_other(self):

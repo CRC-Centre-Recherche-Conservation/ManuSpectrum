@@ -234,6 +234,7 @@ MEASUREMENT_FORMATS = (
     "bruker_spx",
     "mzxml",
     "elio_mca",
+    "amptek_mca",
     "delimited",
 )
 MEASUREMENT_FILE_OUTCOMES = (

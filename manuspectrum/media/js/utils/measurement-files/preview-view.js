@@ -48,6 +48,10 @@ export const plotOf = ({ csv, config, text = {} }) => {
 };
 
 const WARNINGS = {
+    calibration_unit_unknown:
+        "The file gives calibration points without saying they are in keV: the axis stays in channels.",
+    calibration_unit_assumed:
+        "The file does not state the unit of its calibration: the energies are taken as keV.",
     no_calibration:
         "The file holds no energy calibration: the axis stays in channels.",
     date_order_unknown:
@@ -61,6 +65,8 @@ const WARNINGS = {
 };
 
 const WARNING_KEYS = {
+    calibration_unit_unknown: "mfWarnCalibrationUnit",
+    calibration_unit_assumed: "mfWarnCalibrationAssumed",
     no_calibration: "mfWarnNoCalibration",
     date_order_unknown: "mfWarnDateOrder",
     detector_jumps_uncorrected: "mfWarnDetectorJumps",

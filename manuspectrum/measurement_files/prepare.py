@@ -54,7 +54,15 @@ from manuspectrum.measurement_files import intake
 from manuspectrum.measurement_files.intake import CLAIM_STALE
 from manuspectrum.models import MeasurementItem, MeasurementNameCode, MeasurementRun
 from manuspectrum.observability import metrics
+from manuspectrum.utils.public_visibility import (
+    hidden_resource_ids,
+    readable_nodegroup_ids,
+    visible_set,
+)
+from manuspectrum.utils.role_links import role_node
+from manuspectrum.utils.roles import ROLES
 from manuspectrum.views.explorer.service import Values, shelfmark as explorer_shelfmark
+from manuspectrum.views.summary_service import readable_nodegroups
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +159,44 @@ def _snapshot_path(run, *, create=True):
     return staging.root() / str(run.id) / CATALOGUE_FILE
 
 
+_LOCATION_ROLES = ("an_location_note", "an_location_label", "an_filename")
+
+
+def _closed_roles(user):
+    """The roles of ``catalogue.document_analyses`` whose nodegroup *user* cannot read now."""
+    readable = readable_nodegroup_ids(user)
+    closed = set()
+    for key in ("files", "technique", *_LOCATION_ROLES):
+        node = role_node(*ROLES[key])
+        if node is None:
+            continue
+        group = node.nodegroup_id
+        if group not in readable and str(group) not in readable:
+            closed.add(key)
+    return closed
+
+
+def _blanked(cards, user):
+    """*cards* without what comes from a nodegroup *user* cannot read now.
+
+    ``files`` and ``parent_tile_id`` with the file-list group, the technique
+    fields with the technique group, and every ``folio_sources`` entry when
+    one of the location groups is closed (the card does not tell the texts
+    read there from the names).
+    """
+    closed = _closed_roles(user)
+    if not closed:
+        return cards
+    changes = {}
+    if "files" in closed:
+        changes.update(files=(), parent_tile_id=None)
+    if "technique" in closed:
+        changes.update(technique_ids=(), technique_label={}, technique_preset=None)
+    if closed & set(_LOCATION_ROLES):
+        changes.update(folio_sources=())
+    return [dataclasses.replace(card, **changes) for card in cards]
+
+
 def load_snapshot(run):
     """``(cards, shelfmark)`` of the run, read from ``catalogue.json`` or computed and stored once.
 
@@ -158,7 +204,23 @@ def load_snapshot(run):
     waits for a choice, and the writer refuses it anyway); that empty answer is
     never stored. An ``undone`` run has no staging: it reads what is left and
     never recreates the directory or the snapshot.
+
+    The answer is filtered by what the user may read now, and the stored file is
+    never rewritten (a restriction may be lifted): the cards of Analyses in
+    ``hidden_resource_ids`` are left out, and every card when the Document
+    itself is in it; the fields read from a nodegroup the user cannot read are
+    blank (``_blanked``). Nothing is queried once ``hidden_resource_ids`` and
+    ``readable_nodegroup_ids`` are memoised.
     """
+    cards, shelfmark = _stored_snapshot(run)
+    hidden = hidden_resource_ids(run.user)
+    if str(run.document_id) in hidden:
+        return [], ""
+    cards = [c for c in cards if str(c.id) not in hidden] if hidden else cards
+    return _blanked(cards, run.user), shelfmark
+
+
+def _stored_snapshot(run):
     undone = run.state == "undone"
     path = _snapshot_path(run, create=not undone)
     try:
@@ -185,6 +247,49 @@ def load_snapshot(run):
         os.chmod(tmp, 0o640)
         os.replace(tmp, path)
     return _cards_from_json(data["cards"]), data["shelfmark"]
+
+
+def stored_guard(run):
+    """A function ``analysis id -> bool``: whether the user may read a stored file of that Analysis.
+
+    The rule of ``iiif.data.file_allowed`` (the Analysis holds files in the
+    reader's visible set, and the file-list nodegroup is readable), and no file
+    at all when the run's Document is in ``hidden_resource_ids`` or the
+    file-list role is unresolved. The visible set and the readable nodegroups
+    are read once, at the first call.
+    """
+    if str(run.document_id) in hidden_resource_ids(run.user):
+        return lambda analysis_id: False
+    state = {}
+
+    def may_read(analysis_id):
+        if not state:
+            node = role_node(*ROLES["files"])
+            state["group"] = str(node.nodegroup_id) if node is not None else None
+            if node is not None:
+                state["visible"] = visible_set(run.user)
+                state["groups"] = readable_nodegroups(run.user)
+        if state["group"] is None:
+            return False
+        if not state["visible"].holds_files(str(analysis_id)):
+            return False
+        return state["groups"] is None or state["group"] in state["groups"]
+
+    return may_read
+
+
+def drop_hidden_target(item):
+    """Take from *item* an Analysis the user can no longer see.
+
+    An upload waits for a new choice (``pending``, ``no_analysis``); a stored
+    file is set aside.
+    """
+    if item.origin == "stored":
+        item.decision, item.cause = "aside", "no_analysis"
+        item.proposed_analysis_id = None
+    else:
+        item.chosen_analysis_id = item.proposed_analysis_id = None
+        item.decision, item.cause = "pending", "no_analysis"
 
 
 def _load_bytes(item):
@@ -366,6 +471,9 @@ def propose_item(item, cards, codes, shelfmark, content_family, hashes, keyed=No
     if item.origin == "stored":
         item.proposed_analysis_id = item.source_analysis_id
         card = by_id.get(str(item.source_analysis_id))
+        if card is None:
+            drop_hidden_target(item)
+            return
         if format_vs_technique(card, content_family):
             item.cause = "format_vs_technique"
     else:
@@ -385,7 +493,9 @@ def propose_item(item, cards, codes, shelfmark, content_family, hashes, keyed=No
             item.decision = "aside"
 
 
-def prepare_item(item, cards, codes, shelfmark="", hashes=None, keyed=None):
+def prepare_item(
+    item, cards, codes, shelfmark="", hashes=None, keyed=None, may_read=None
+):
     """Convert, read and match one item, then save it as ``prepared``.
 
     Stores ``<item id>-converted.csv`` and ``<item id>-description.json`` in
@@ -393,9 +503,16 @@ def prepare_item(item, cards, codes, shelfmark="", hashes=None, keyed=None):
     against the CSV contract (decision 21 pairing comes later, in
     ``finish_run``). A stored item keeps its Analysis (``source_analysis_id``);
     an uploaded one is matched by ``matching.propose``. Bytes that cannot be
-    read leave the item ``failed`` with error ``missing``.
+    read leave the item ``failed`` with error ``missing``. A stored item the
+    *may_read* guard (``stored_guard``) refuses is never read: it is ``failed``
+    with ``missing`` too.
     """
     hashes = {} if hashes is None else hashes
+    if item.origin == "stored" and may_read and not may_read(item.source_analysis_id):
+        item.state, item.error = "failed", "missing"
+        item.touched_at = timezone.now()
+        item.save()
+        return
     try:
         data = _load_bytes(item)
     except (OSError, ValueError):
@@ -465,6 +582,7 @@ def prepare_run(run, *, chunk=None):
 
 def _prepare_chunk(run, chunk):
     cards, shelfmark = load_snapshot(run)
+    may_read = stored_guard(run)
     codes = {
         c.code: c.family for c in MeasurementNameCode.objects.filter(user=run.user)
     }
@@ -473,7 +591,7 @@ def _prepare_chunk(run, chunk):
     hashes = {}
     for index, item in enumerate(items):
         try:
-            prepare_item(item, cards, codes, shelfmark, hashes, keyed)
+            prepare_item(item, cards, codes, shelfmark, hashes, keyed, may_read)
         except SoftTimeLimitExceeded:
             _release(items[index : index + 1], refund=False)
             _release(items[index + 1 :])
@@ -552,6 +670,10 @@ def finish_run(run, cards=None):
                 "relative_dir", "source_name", "id"
             )
         )
+        for item in items:
+            target = item.chosen_analysis_id or item.proposed_analysis_id
+            if target and item.decision != "aside" and str(target) not in by_id:
+                drop_hidden_target(item)
         _pair_csv_files(items, by_id)
         live = [i for i in items if i.decision != "aside"]
         for item in live:
