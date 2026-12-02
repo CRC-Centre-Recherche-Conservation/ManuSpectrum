@@ -12,27 +12,32 @@ blocks. A file without `<<END>>` after its data is `truncated`. The text is
 decoded as latin-1 (utf-8-sig behind a BOM): the status block may hold a degree
 sign. Only the first `<<DATA>>` and the `<<CALIBRATION>>` before it are read.
 
-The energy axis needs a `LABEL` of `keV` and calibration points on two
-different channels: energy = offset + gain x channel, by ordinary least squares
-through every point (two points give the exact line), as Amptek's DP5 Product
-Family user manual and the DPPMCA product page describe. A file whose points do
-not say they are in keV keeps its channel axis and the warning
-`calibration_unit_unknown`; the unit is never guessed. A non-positive gain is
-`malformed`, more than `MAX_POINTS` points an `unsupported_variant`, a number
-longer than 32 characters is not a number.
+The energy axis needs calibration points on two different channels and a unit:
+energy = offset + gain x channel, by ordinary least squares through every point
+(two points give the exact line), as Amptek's DP5 Product Family user manual and
+the DPPMCA product page describe. The unit is `keV` when the `LABEL` says so.
+`Channel` is the label Amptek's software writes by default: its points are taken
+as keV, with the warning `calibration_unit_assumed`, when every energy is within
+0 and `MAX_ASSUMED_KEV` and the gain is positive and under 1 keV per channel (a
+calibration in channels has a gain of 1). Any other label, or a `Channel` file
+outside these bounds, keeps its channel axis and the warning
+`calibration_unit_unknown`. A non-positive gain is `malformed` under `keV`, more
+than `MAX_POINTS` points an `unsupported_variant`, a number longer than 32
+characters is not a number.
 
 Only these lines are read, and nothing else (`TAG`, `DESCRIPTION` and the rest
-of the header and of the status block never are). Header keys, last one wins (a
-multi-line `DESCRIPTION` comes first): `START_TIME` (kept as written, when it
-has the shape of a date and time), `SERIAL_NUMBER`, `LIVE_TIME`, `REAL_TIME`.
-Status keys of the first `<<DPP STATUS>>` block, first one wins, nothing after
-its end: `Device Type`, `Serial Number`, `Real Time`, `Dead Time`. The serial
-number is 1 to 10 ASCII digits, the status one before the header one, `0`
-skipped. The real time is the status one when the file has a status block
-(nothing when it is blank), else the header one; the live time is the header
-one, left out when it is 0 or when the status `Dead Time` is blank. The other
-facts are the channel count and the calibration points, with the unit `keV`
-only when the axis is in keV.
+of the header and of the status block never are). Header keys after `GAIN` (the
+first key after `DESCRIPTION`, which may span several lines), last one wins:
+`START_TIME` (kept as written, when it has the shape of a date and time),
+`SERIAL_NUMBER`, `LIVE_TIME`, `REAL_TIME`. Status keys of the first `<<DPP
+STATUS>>` block, first one wins, nothing after its end: `Device Type`, `Serial
+Number`, `Real Time`, `Dead Time`. The serial number is 1 to 10 ASCII digits,
+not all zeros, the status one before the header one. Times are positive. The
+real time is the status one when the file has a status block (nothing when it
+is blank or missing), else the header one; the live time is the header one, left
+out when the status `Dead Time` is blank or when it exceeds the real time. The
+other facts are the channel count and the calibration points, with the unit
+`keV` only when the file states it.
 """
 
 import math
@@ -43,6 +48,7 @@ from .base import MAX_CHANNELS, Fact, Reading, Series, UnreadableFile
 FORMAT = "amptek_mca"
 READER_VERSION = 1
 MAX_POINTS = 64
+MAX_ASSUMED_KEV = 100.0
 
 _MARKER = "<<PMCA SPECTRUM>>"
 _STAMP = re.compile(r"^[0-9][0-9/.: -]{5,30}$", re.ASCII)
@@ -78,6 +84,32 @@ def _fit(points: list[tuple[float, float]]) -> tuple[float, float]:
     sxy = sum((c - mean_c) * (e - mean_e) for c, e in points)
     gain = sxy / sxx
     return mean_e - gain * mean_c, gain
+
+
+def _axis(label: str | None, points: list[tuple[float, float]]):
+    """`((offset, gain), warning)` of the calibration; the line is None on a channel axis."""
+    if len({c for c, _ in points}) < 2:
+        return None, "no_calibration"
+    stated = label is not None and label.lower() == "kev"
+    assumed = (
+        label is not None
+        and label.lower() == "channel"
+        and all(0 <= e <= MAX_ASSUMED_KEV for _, e in points)
+    )
+    if not (stated or assumed):
+        return None, "calibration_unit_unknown"
+    try:
+        offset, gain = _fit(points)
+    except (OverflowError, ZeroDivisionError):
+        offset = gain = math.nan
+    rising = math.isfinite(offset) and math.isfinite(gain) and gain > 0
+    if stated:
+        if not rising:
+            raise UnreadableFile("malformed")
+        return (offset, gain), None
+    if not rising or gain >= 1:
+        return None, "calibration_unit_unknown"
+    return (offset, gain), "calibration_unit_assumed"
 
 
 def _decode(data: bytes) -> str:
@@ -134,6 +166,9 @@ def read(data: bytes) -> Reading:
             key, sep, value = line.partition(" - ")
             if not sep and line.endswith(" -"):
                 key, sep = line[:-2], " - "
+            if key.strip() == "GAIN":
+                # The first key after DESCRIPTION, which may span several lines.
+                header.clear()
             if sep:
                 header[key.strip()] = value.strip()
         elif section == "status":
@@ -163,22 +198,15 @@ def read(data: bytes) -> Reading:
     if not counts:
         raise UnreadableFile("malformed")
 
-    usable = len({c for c, _, _ in points}) >= 2
-    kev = label is not None and label.lower() == "kev"
-    warnings = []
-    if usable and kev:
-        try:
-            offset, gain = _fit([(c, e) for c, e, _ in points])
-        except (OverflowError, ZeroDivisionError):
-            raise UnreadableFile("malformed") from None
-        if not (math.isfinite(offset) and math.isfinite(gain) and gain > 0):
-            raise UnreadableFile("malformed")
+    line_of_energy, warning = _axis(label, [(c, e) for c, e, _ in points])
+    warnings = [warning] if warning else []
+    if line_of_energy:
+        offset, gain = line_of_energy
         columns, preset = ("energy_keV", "counts"), "xrf"
         rows = tuple((offset + gain * i, float(n)) for i, n in enumerate(counts))
     else:
         columns, preset = ("channel", "counts"), "xrf_channel"
         rows = tuple((float(i), float(n)) for i, n in enumerate(counts))
-        warnings.append("calibration_unit_unknown" if usable else "no_calibration")
 
     facts = []
     stamp = header.get("START_TIME", "")
@@ -186,21 +214,23 @@ def read(data: bytes) -> Reading:
         facts.append(Fact("acquired_at", stamp))
         warnings.insert(0, "date_order_unknown")
     for serial in (status.get("Serial Number", ""), header.get("SERIAL_NUMBER", "")):
-        if serial != "0" and _SERIAL.fullmatch(serial):
+        if _SERIAL.fullmatch(serial) and int(serial):
             facts.append(Fact("serial_number", serial))
             break
     device = status.get("Device Type", "")
     if _DEVICE.match(device):
         facts.append(Fact("instrument", device))
     live = header.get("LIVE_TIME", "")
-    if _number(live) and status.get("Dead Time", "x") != "":
-        facts.append(Fact("live_time", live))
     real = status.get("Real Time", "") if has_status else header.get("REAL_TIME", "")
-    if _number(real) is not None:
+    live_s, real_s = _number(live) or 0, _number(real) or 0
+    measured = status.get("Dead Time", "x") != "" and not 0 < real_s < live_s
+    if live_s > 0 and measured:
+        facts.append(Fact("live_time", live))
+    if real_s > 0:
         facts.append(Fact("real_time", real))
     facts.append(Fact("channels", str(len(counts))))
-    if usable:
-        unit = "keV" if kev else None
+    if warning != "no_calibration":
+        unit = None if warning else "keV"
         facts.append(Fact("calibration", "; ".join(w for _, _, w in points), unit))
     return Reading(
         format=FORMAT,

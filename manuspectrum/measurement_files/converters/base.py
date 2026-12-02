@@ -118,6 +118,9 @@ WARNINGS = {
         "The file gives calibration points without saying they are in keV: "
         "the axis stays in channels."
     ),
+    "calibration_unit_assumed": gettext_noop(
+        "The file does not state the unit of its calibration: the energies are taken as keV."
+    ),
     "date_order_unknown": gettext_noop(
         "The date is given as written; its day/month order is unknown."
     ),

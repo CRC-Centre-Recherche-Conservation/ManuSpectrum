@@ -1,4 +1,5 @@
 from fractions import Fraction
+from statistics import linear_regression
 from unittest import mock
 
 from django.test import SimpleTestCase
@@ -65,7 +66,7 @@ class AmptekCalibrationTests(SimpleTestCase):
                 self.assertEqual(reading.series.columns[0], "energy_keV")
 
     def test_a_label_that_is_not_kev_keeps_channels_and_says_so(self):
-        for label in ("Channel", "eV", None):
+        for label in ("eV", "Energy", "", None):
             with self.subTest(label):
                 reading = amptek_mca.read(build(COUNTS, label=label))
                 self.assertEqual(reading.series.columns, ("channel", "counts"))
@@ -75,6 +76,45 @@ class AmptekCalibrationTests(SimpleTestCase):
                     ["calibration_unit_unknown"],
                 )
                 self.assertEqual(reading.series.rows[3], (3.0, COUNTS[3]))
+
+    def test_the_default_label_is_taken_as_kev_and_says_so(self):
+        stated = amptek_mca.read(build(COUNTS))
+        for label in ("Channel", "CHANNEL", " channel "):
+            with self.subTest(label):
+                reading = amptek_mca.read(build(COUNTS, label=label))
+                self.assertEqual(reading.series, stated.series)
+                self.assertEqual(reading.content_preset, "xrf")
+                self.assertEqual(
+                    reading.warnings,
+                    ("date_order_unknown", "calibration_unit_assumed"),
+                )
+                fact = next(f for f in reading.facts if f.key == "calibration")
+                self.assertIsNone(fact.unit)
+
+    def test_the_default_label_is_taken_as_kev_only_within_the_xrf_range(self):
+        kept = ((0, "0"), (200, "100"))
+        self.assertEqual(
+            amptek_mca.read(build(COUNTS, label="Channel", points=kept)).series.columns[
+                0
+            ],
+            "energy_keV",
+        )
+        cases = {
+            "above 100": ((0, "0"), (200, "100.01")),
+            "in eV": ((120, "6000"), (210, "11000")),
+            "negative": ((1, "-0.1"), (210, "11.0")),
+            "channels": ((10, "10"), (90, "90")),
+            "falling": ((120, "11.0"), (210, "6.0")),
+            "flat": ((120, "6.0"), (210, "6.0")),
+            "overflowing": ((0, "0"), ("1e200", "5.0")),
+        }
+        for name, points in cases.items():
+            with self.subTest(name):
+                reading = amptek_mca.read(build(COUNTS, label="Channel", points=points))
+                self.assertEqual(reading.series.columns, ("channel", "counts"))
+                self.assertEqual(reading.content_preset, "xrf_channel")
+                self.assertIn("calibration_unit_unknown", reading.warnings)
+                self.assertNotIn("calibration_unit_assumed", reading.warnings)
 
     def test_fewer_than_two_usable_points_is_no_calibration(self):
         cases = {
@@ -465,6 +505,64 @@ class AmptekFactsTests(SimpleTestCase):
         self.assertEqual(facts(data)["calibration"], "120 6.0; 210 11.0")
 
 
+class AmptekPublishedValuesTests(SimpleTestCase):
+    def test_a_live_time_longer_than_the_real_time_is_left_out(self):
+        for live, kept in (("330.569220", False), ("330.175000", True)):
+            with self.subTest(live):
+                got = facts(
+                    build(
+                        COUNTS, live=live, status_real="330.175000", status_dead="0.09%"
+                    )
+                )
+                self.assertEqual("live_time" in got, kept)
+                self.assertEqual(got["real_time"], "330.175000")
+
+    def test_a_time_that_is_not_positive_is_left_out(self):
+        for value in ("0.000000", "-5", "1e999"):
+            with self.subTest(value):
+                self.assertNotIn("live_time", facts(build(COUNTS, live=value)))
+                self.assertNotIn("real_time", facts(build(COUNTS, status_real=value)))
+                self.assertNotIn(
+                    "real_time", facts(build(COUNTS, real=value, status=False))
+                )
+
+    def test_a_serial_of_zeros_gives_way_to_the_header(self):
+        got = facts(build(COUNTS, status_serial="0000", serial="77"))
+        self.assertEqual(got["serial_number"], "77")
+        self.assertNotIn(
+            "serial_number", facts(build(COUNTS, status_serial="00", serial="000"))
+        )
+
+    def test_the_serial_digits_are_ascii_behind_a_bom_too(self):
+        data = build(COUNTS, status=False, serial="5").replace(
+            b"SERIAL_NUMBER - 5", "SERIAL_NUMBER - \u0663".encode()
+        )
+        self.assertNotIn("serial_number", facts(b"\xef\xbb\xbf" + data))
+
+    def test_keys_of_a_multi_line_description_are_dropped_when_the_header_lacks_them(
+        self,
+    ):
+        data = (
+            build(COUNTS, status=False)
+            .replace(b"SERIAL_NUMBER - 0\n", b"")
+            .replace(b"START_TIME - 11/11/2031 11:11:11\n", b"")
+            .replace(
+                b"DESCRIPTION - ",
+                b"DESCRIPTION - x\nSERIAL_NUMBER - 987654\nSTART_TIME - 01/01/2000 00:00:00",
+            )
+        )
+        got = facts(data)
+        self.assertNotIn("serial_number", got)
+        self.assertNotIn("acquired_at", got)
+
+    def test_a_number_holds_at_most_32_characters(self):
+        for length, kept in ((32, True), (33, False)):
+            with self.subTest(length):
+                value = "1." + "0" * (length - 2)
+                got = facts(build(COUNTS, live=value, status=False))
+                self.assertEqual("live_time" in got, kept)
+
+
 class AmptekCsvTests(SimpleTestCase):
     def test_the_series_passes_the_csv_contract(self):
         for data in (build(COUNTS), build(COUNTS, label="Channel")):
@@ -473,14 +571,18 @@ class AmptekCsvTests(SimpleTestCase):
 
 
 class AmptekRealFileTests(SimpleTestCase):
-    def test_a_padre_file_reads_in_channels(self):
+    def test_a_padre_file_is_taken_as_kev(self):
         data = REAL.read_bytes()
         self.assertIn(b"\n", data)
         self.assertNotIn(b"\r", data)
         reading = amptek_mca.read(data)
         self.assertEqual(len(reading.series.rows), 2048)
-        self.assertEqual(reading.series.columns, ("channel", "counts"))
-        self.assertIn("calibration_unit_unknown", reading.warnings)
+        self.assertEqual(reading.series.columns, ("energy_keV", "counts"))
+        self.assertIn("calibration_unit_assumed", reading.warnings)
+        points = [(904.04, 9.7), (1074.76, 11.5), (1251.55, 13.4)]
+        gain, offset = linear_regression(*zip(*points))
+        for channel, (x, _) in enumerate(reading.series.rows):
+            self.assertAlmostEqual(x, offset + gain * channel, delta=1e-9)
         lines = data.decode("ascii").split("\n")
         start = lines.index("<<DATA>>") + 1
         stop = lines.index("<<END>>")

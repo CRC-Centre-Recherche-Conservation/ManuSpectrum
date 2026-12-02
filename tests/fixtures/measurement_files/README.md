@@ -16,7 +16,7 @@ Built in memory by `tests/measurement_fixtures.amptek_mca`, with invented values
 for most tests. One real file is kept:
 
 - `padre_meddea/asic3_center.mca`: a PX5 spectrum of 2 048 channels whose
-  calibration block says `LABEL - Channel` (read on its channel axis).
+  calibration block says `LABEL - Channel` (its points are taken as keV).
   Repository PADRESat/padre_meddea
   (https://github.com/PADRESat/padre_meddea), path
   `padre_meddea/data/science/calibration/filters/20241217_113050_25kV_40uA_Alwin1_0pt2mm_asic3_center.mca`,
