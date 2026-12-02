@@ -1186,3 +1186,16 @@ class CoreLoginTemplateTests(unittest.TestCase):
             (self.TEMPLATES / "base.htm").read_text(),
             recheck,
         )
+
+
+class CoreTwoFactorLoginTemplateTests(unittest.TestCase):
+    def test_core_second_factor_page_gets_its_title_from_base(self):
+        templates = Path(arches.__file__).parent / "app/templates"
+        recheck = (
+            "re-check manuspectrum/templates/two_factor_authentication_login.htm "
+            "at an Arches upgrade"
+        )
+        source = (templates / "two_factor_authentication_login.htm").read_text()
+        self.assertIn('{% extends "base.htm" %}', source, recheck)
+        self.assertNotIn("{% block title %}", source, recheck)
+        self.assertIn("{% block title %}", (templates / "base-root.htm").read_text())

@@ -836,7 +836,7 @@ class AccessibilityPageTests(TestCase):
         for lang, title in self.TITLES.items():
             html = self.get(f"/{lang}/accessibilite").replace("&#x27;", "'")
             self.assertIn(f'<h1 class="ms-page-hero__title">{title}</h1>', html)
-            self.assertIn(f'lang="{lang}"', html)
+            self.assertIn(f'<html lang="{lang}">', html)
         en = self.get("/en/accessibilite")
         fr = self.get("/fr/accessibilite").replace("&#x27;", "'")
         for heading in (
@@ -909,13 +909,15 @@ class AccessibilityPageTests(TestCase):
 
 
 class SkipLinkTests(TestCase):
-    def test_skip_link_targets_a_focusable_main_on_home_and_about_pages(self):
+    def test_skip_link_targets_a_main_without_a_permanent_tabindex_on_home_and_about_pages(
+        self,
+    ):
         for path in ("/en/", "/fr/", "/en/about/team", "/en/accessibilite"):
             html = self.client.get(path).content.decode()
             self.assertEqual(
                 html.count('class="ms-skip-link" href="#ms-main"'), 1, path
             )
-            self.assertRegex(html, r'<main id="ms-main" tabindex="-1"', path)
+            self.assertIn('<main id="ms-main">', html, path)
             self.assertLess(
                 html.index("ms-skip-link"), html.index('<header class="ms-header')
             )

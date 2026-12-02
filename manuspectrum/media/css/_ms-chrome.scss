@@ -46,7 +46,7 @@
     --ink: #1a1a2e;
     --ink-muted: #4a4a5e;
     --ink-dim: #666676;
-    --ink-soft: #6b6b7b;
+    --ink-soft: #666676;
 
     // Gold accent — adjusted for light background
     --accent: #a07d1c;
@@ -397,22 +397,27 @@ img { max-width: 100%; height: auto; display: block; }
     box-shadow: 0 1px 0 var(--border), var(--shadow-sm);
 }
 
-// Skip link: off-screen until it takes the focus, then above the fixed header.
-// The target keeps clear of the header when anchored.
+// Skip link: styled as the « Sign In » button, shown under the fixed header only
+// while it has the focus, never over the logo. The target keeps clear of the
+// header when anchored.
 .ms-skip-link {
     position: fixed;
-    top: 0;
-    left: 0;
+    top: calc(var(--ms-notice-h, 0px) + 4.9rem);
+    left: 2rem;
     z-index: 1100;
-    padding: 0.7rem 1.1rem;
-    background: var(--ink);
-    color: var(--bg);
-    font-weight: 600;
+    padding: 0.45rem 1.1rem;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--ink);
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-weight: 500;
     text-decoration: none;
-    transform: translateY(-120%);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-100vh);
 
     &:focus {
-        transform: translateY(var(--ms-notice-h, 0px));
+        transform: none;
         outline: 2px solid var(--blue-text);
         outline-offset: 2px;
     }
@@ -1107,6 +1112,8 @@ img { max-width: 100%; height: auto; display: block; }
 @media (max-width: 768px) {
     // Drives .ms-container AND the ms-container mixin at once — keep them in step.
     :root { --ms-gutter: 1.2rem; }
+
+    .ms-skip-link { top: calc(var(--ms-notice-h, 0px) + 5.25rem); left: 1.2rem; }
 
     .ms-footer-inner { flex-direction: column; }
     .ms-footer-links { flex-direction: column; gap: 2rem; }

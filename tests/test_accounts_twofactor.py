@@ -205,6 +205,13 @@ class EnrolmentTests(SetupBase):
         response = self.client.get("/fr/account/two-factor")
         self.assertContains(response, "Authentification à deux facteurs")
 
+    def test_the_enrolment_page_has_a_title(self):
+        response = self.client.get("/en/account/two-factor")
+        self.assertRegex(
+            response.content.decode(),
+            r"<title>\s*Two-factor authentication — ManuSpectrum\s*</title>",
+        )
+
 
 class StoredSecretFormTests(TestCase):
     @classmethod
@@ -295,6 +302,13 @@ class SecondFactorSignInTests(TestCase):
         response = post(self.client, "/en/auth/", username="alice", password=PASSWORD)
         self.assertContains(response, "js/utils/two-factor-login.js")
         self.assertContains(response, "onkeyup")
+
+    def test_the_code_page_has_a_title(self):
+        response = post(self.client, "/en/auth/", username="alice", password=PASSWORD)
+        self.assertRegex(
+            response.content.decode(),
+            r"<title>\s*Two-factor authentication — ManuSpectrum\s*</title>",
+        )
 
     def test_a_valid_code_signs_in(self):
         response = self.second_step(current_code(self.secret))
