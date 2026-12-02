@@ -9608,8 +9608,8 @@ msgid "Name code"
 msgstr "Code du nom"
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
-msgid "Every cause is settled."
-msgstr "Toutes les causes sont tranchées."
+msgid "Nothing left to decide."
+msgstr "Plus rien à décider."
 
 #: templates/javascript.htm
 msgid "Family…"
@@ -10319,3 +10319,7 @@ msgstr "brut mais sans CSV"
 #: templates/javascript.htm
 msgid "CSV but no raw file"
 msgstr "CSV mais sans brut"
+
+#: templates/javascript.htm
+msgid "Number of scans"
+msgstr "Nombre de scans"

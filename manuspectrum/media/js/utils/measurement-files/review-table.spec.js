@@ -9,7 +9,9 @@ import {
     groupRows,
     initialCollapsed,
     rowView,
+    tableTokens,
     tokenView,
+    tokensTitle,
 } from "./review-table";
 
 const row = (extra) => ({
@@ -175,6 +177,40 @@ describe("bulkState", () => {
             restore: false,
         });
         expect(bulkState([row()], "writing").assign).toBe(false);
+    });
+});
+
+describe("tableTokens", () => {
+    const token = (piece, meaning, source) => ({ piece, meaning, source });
+    const tokens = [
+        token("1", "number", "folder"),
+        token("tout", "word", "folder"),
+        token("FORS", "code", "folder"),
+        token("essai", "word", "name"),
+        token("f2r", "folio", "name"),
+    ];
+
+    it("leaves out the plain words of the folders only", () => {
+        expect(tableTokens(tokens).map((t) => t.piece)).toEqual([
+            "1",
+            "FORS",
+            "essai",
+            "f2r",
+        ]);
+        expect(tableTokens(undefined)).toEqual([]);
+    });
+
+    it("the tooltip keeps every piece", () => {
+        expect(tokensTitle(tokens)).toBe("1 tout FORS essai f2r");
+        expect(tokensTitle([])).toBeNull();
+    });
+
+    it("every meaning the server gives has its wording", () => {
+        for (const meaning of ["number", "scans"]) {
+            expect(
+                tokenView(token("3", meaning, "name")).meaning[0],
+            ).not.toBeNull();
+        }
     });
 });
 

@@ -118,6 +118,8 @@ const MEANINGS = {
     code: ["mfMeaningCode", "Technique code"],
     unknown_code: ["mfMeaningUnknownCode", "Unknown code"],
     sequence: ["mfMeaningSequence", "Sequence number"],
+    number: ["mfMeaningNumber", "Number"],
+    scans: ["mfMeaningScans", "Number of scans"],
 };
 const SOURCES = {
     name: ["mfSourceName", "name"],
@@ -127,6 +129,16 @@ const SOURCES = {
     header: ["mfSourceHeader", "header"],
     content: ["mfSourceContent", "content"],
 };
+
+/** Every piece of the path, for the tooltip of the cell. */
+export const tokensTitle = (tokens) =>
+    (tokens || []).map((token) => token.piece).join(" ") || null;
+
+/** The pieces the table shows: a plain word of a folder's name says nothing about the file. */
+export const tableTokens = (tokens) =>
+    (tokens || []).filter(
+        (token) => !(token.meaning === "word" && token.source === "folder"),
+    );
 
 /** One piece of a file's name as the details list it; `ignored` for a sequence number, which decides nothing. */
 export const tokenView = (token) => ({

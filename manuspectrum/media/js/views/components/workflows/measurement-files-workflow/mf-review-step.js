@@ -51,6 +51,8 @@ import {
     groupRows,
     initialCollapsed,
     rowView,
+    tableTokens,
+    tokensTitle,
 } from "utils/measurement-files/review-table";
 import {
     afterText,
@@ -97,6 +99,7 @@ import {
     reviewBar,
     reviewDirty,
     stepComplete,
+    toDecideCount,
 } from "utils/measurement-files/run-state";
 import { pathOf } from "utils/measurement-files/paths";
 import { frameIsSingleScroll } from "utils/measurement-files/review-layout";
@@ -238,6 +241,7 @@ const viewModel = function (params) {
         };
     });
     this.hasCauses = ko.pureComputed(() => self.causeLines().shown.length > 0);
+    this.nothingLeft = ko.pureComputed(() => !toDecideCount(self.review()));
     this.pendingCauses = ko.pureComputed(
         () => self.causes().filter((c) => c.pending > 0).length,
     );
@@ -372,6 +376,8 @@ const viewModel = function (params) {
     this.statusLabel = statusLabel;
     this.sameFormatText = sameFormatText;
     this.tokenTitle = tokenTitle;
+    this.tableTokens = tableTokens;
+    this.tokensTitle = tokensTitle;
     this.analysisLabel = analysisLabel;
     this.familyCaption = t("mfFamilyCaption", "Family…");
     this.analysisTitle = analysisTitle;
@@ -786,6 +792,14 @@ const viewModel = function (params) {
 
     this.togglePreview = (row) =>
         self.openPreview(self.openPreview() === row.id ? null : row.id);
+    // The button goes with the preview: the focus returns to the row's eye.
+    this.closePreview = (row, event) => {
+        const eye = event.target
+            .closest("tr")
+            .previousElementSibling?.querySelector(".mf-eye");
+        self.openPreview(null);
+        eye?.focus();
+    };
     const previewAnswer = (id) => {
         if (!previewCache.has(id)) {
             previewCache.set(

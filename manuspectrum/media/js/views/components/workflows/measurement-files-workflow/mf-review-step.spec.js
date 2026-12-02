@@ -184,6 +184,7 @@ const ROWS = [
 let calls;
 let bodies;
 let last;
+let causesAnswer = null;
 let runAnswer = null;
 let journal = 0;
 const PREVIEW = {
@@ -249,29 +250,31 @@ const answer = (url, init) => {
         };
     }
     if (/\/causes$/.test(url))
-        return [
-            {
-                cause: "unknown_codes",
-                label: "Unknown codes",
-                actions: ["validate_codes", "set_aside"],
-                pending: 1,
-                settled: 0,
-            },
-            {
-                cause: "near_name",
-                label: "Near name",
-                actions: ["validate", "assign"],
-                pending: 1,
-                settled: 1,
-            },
-            {
-                cause: "no_analysis",
-                label: "No analysis",
-                actions: ["assign", "set_aside"],
-                pending: 1,
-                settled: 0,
-            },
-        ];
+        return (
+            causesAnswer || [
+                {
+                    cause: "unknown_codes",
+                    label: "Unknown codes",
+                    actions: ["validate_codes", "set_aside"],
+                    pending: 1,
+                    settled: 0,
+                },
+                {
+                    cause: "near_name",
+                    label: "Near name",
+                    actions: ["validate", "assign"],
+                    pending: 1,
+                    settled: 1,
+                },
+                {
+                    cause: "no_analysis",
+                    label: "No analysis",
+                    actions: ["assign", "set_aside"],
+                    pending: 1,
+                    settled: 0,
+                },
+            ]
+        );
     if (/\/analyses/.test(url))
         return {
             analyses: [
@@ -585,6 +588,10 @@ describe("review step smoke", () => {
     beforeEach(() => {
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
     });
+    afterEach(() => {
+        causesAnswer = null;
+        runAnswer = null;
+    });
 
     it("renders the status, causes and table", async () => {
         const { el, form } = await mount();
@@ -643,6 +650,49 @@ describe("review step smoke", () => {
             expect(td.getAttribute("title")).toBe(td.textContent || null);
         }
         expect(cells.some((td) => td.textContent)).toBe(true);
+    });
+
+    it("without a cause left, the block goes and the tools line keeps the dictionary", async () => {
+        causesAnswer = [
+            {
+                cause: "near_name",
+                label: "Near name",
+                actions: ["validate"],
+                pending: 0,
+                settled: 1,
+            },
+        ];
+        runAnswer = {
+            state: "review",
+            counts: { total: 4, prepared: 4 },
+            summary: {
+                review: { ready: 4, to_decide: 0, no_analysis: 0, aside: 0 },
+            },
+            ready_to_write: true,
+            recent: [],
+        };
+        const { el } = await mount();
+        expect(el.querySelector(".mf-causes")).toBeNull();
+        const done = el.querySelector(".mf-tools .mf-done");
+        expect(done.querySelector(".mf-done-line").style.display).toBe("");
+        expect(done.querySelector(".mf-done-line").textContent).toContain(
+            "Nothing left to decide.",
+        );
+        expect(el.querySelectorAll(".mf-dict-link").length).toBe(1);
+        const again = [...done.querySelectorAll("button")].find((b) =>
+            b.textContent.includes("Look again"),
+        );
+        again.click();
+        await settle();
+        expect(el.querySelector(".mf-done-list").textContent).toContain(
+            "Near name",
+        );
+    });
+
+    it("says nothing is left only when no file waits", async () => {
+        causesAnswer = [];
+        const { el } = await mount();
+        expect(el.querySelector(".mf-done-line").style.display).toBe("none");
     });
 
     it("the causes toggle flips aria-expanded and is-open", async () => {
@@ -1170,6 +1220,23 @@ describe("review step: displays, preview and the per-analysis view", () => {
         eye.click();
         await settle();
         expect(el.querySelector("tr.mf-detail")).toBeNull();
+    });
+
+    it("closes the preview from its own button and returns to the eye", async () => {
+        const { el } = await mount();
+        const eye = el.querySelectorAll("tr.mf-row .mf-eye")[0];
+        eye.click();
+        await settle();
+        expect(eye.querySelector("i").className).toContain("fa-eye-slash");
+        const head = el.querySelector("tr.mf-detail .mf-pv-head");
+        expect(head.querySelector("strong").textContent).toBe(
+            el.querySelector("tr.mf-row").textContent.match(/\w+\.\w+/)[0],
+        );
+        head.querySelector(".mf-pv-close").click();
+        await settle();
+        expect(el.querySelector("tr.mf-detail")).toBeNull();
+        expect(eye.getAttribute("aria-expanded")).toBe("false");
+        expect(document.activeElement).toBe(eye);
     });
 
     it("changes the display from the preview and reloads it", async () => {
