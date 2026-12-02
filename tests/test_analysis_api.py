@@ -144,15 +144,20 @@ class RunTests(ApiCase):
         self.assertEqual(body["to_decide"], len(batch_rows.to_decide(run)))
         self.assertGreaterEqual(body["to_decide"], 1)
 
-    def test_a_failed_build_is_reported_by_the_run(self):
+    def test_a_failed_build_is_reported_by_the_run_with_its_reason(self):
         run = self.reviewed()
-        self.assertIs(
-            self.client.get(self.name("run", run)).json()["run"]["build_failed"], False
+        shown = self.client.get(self.name("run", run)).json()["run"]
+        self.assertEqual(
+            (shown["build_failed"], shown["build_failed_label"]), ("", None)
         )
-        batch_rows.set_options(run, build_failed=True)
-        self.assertIs(
-            self.client.get(self.name("run", run)).json()["run"]["build_failed"], True
-        )
+        for reason, start in (
+            ("time_limit", "The table could not be rebuilt in time"),
+            ("unexpected", "The table could not be rebuilt."),
+        ):
+            batch_rows.set_options(run, build_failed=reason)
+            shown = self.client.get(self.name("run", run)).json()["run"]
+            self.assertEqual(shown["build_failed"], reason)
+            self.assertTrue(shown["build_failed_label"].startswith(start), reason)
 
 
 class OptionsTests(ApiCase):
@@ -246,6 +251,15 @@ class OptionsTests(ApiCase):
         after = dates()
         self.assertEqual(set(after), set(before))
         self.assertNotEqual(after, before)
+
+    def test_a_storage_that_cannot_be_read_answers_503_and_keeps_the_dates(self):
+        run = self.reviewed()
+        with mock.patch.object(batch_rows, "build_rows", side_effect=OSError("gone")):
+            response = self.patch(run, {"date_start": "2026-02-11"})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["error"], "storage_unavailable")
+        run.refresh_from_db()
+        self.assertEqual(run.options["date_start"], CAMPAIGN["date_start"])
 
     def test_an_option_that_does_not_touch_the_rows_does_not_rebuild_them(self):
         run = self.reviewed()
@@ -636,14 +650,28 @@ class DecisionTests(ApiCase):
         self.assertIsNone(row.cells["technique"]["value"])
 
     def test_a_setting_key_that_would_not_fit_is_refused(self):
-        run = self.tabled()
+        genre = "g" * 199
+        run = self.exported(genre)
+        self.assertIn(("unknown_word", genre), self.pending(run))
         response = self.decide(
-            run, "unknown_word", "g" * 198, "map", {"kind": "point", "family": None}
+            run, "unknown_word", genre, "map", {"kind": "point", "family": None}
         )
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(settings_store.load(self.editor, "word"), {})
         self.assertEqual(
             self.decide(run, "unknown_column", "c" * 201, "ignore").status_code, 400
         )
+
+    def test_a_storage_that_cannot_be_read_answers_503_and_keeps_the_decision_undone(
+        self,
+    ):
+        run = self.tabled()
+        with mock.patch.object(batch_rows, "build_rows", side_effect=OSError("gone")):
+            response = self.decide(run, "naming_rule", "files", "confirm")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["error"], "storage_unavailable")
+        run.refresh_from_db()
+        self.assertNotIn("naming_rule_confirmed", run.options)
 
     def test_deciding_refreshes_the_batch_date(self):
         run = self.tabled()

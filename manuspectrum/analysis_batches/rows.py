@@ -15,6 +15,7 @@ import json
 import logging
 import math
 import uuid
+from collections import Counter
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.db import transaction
@@ -32,7 +33,11 @@ from manuspectrum.analysis_batches.sources import (
     table,
 )
 from manuspectrum.analysis_batches.sources.base import Claim, Partial, folio_key
-from manuspectrum.constants.analysis_batches import FIELDS, ROW_KINDS
+from manuspectrum.constants.analysis_batches import (
+    FIELDS,
+    ROW_KINDS,
+    TABLE_SCAN_ROWS,
+)
 from manuspectrum.constants.measurement_files import COMMON_CODES
 from manuspectrum.measurement_files import matching, prepare, staging
 from manuspectrum.measurement_files.catalogue import fold
@@ -126,41 +131,43 @@ def _translate_techniques(partials, words, excluded, unknown):
 
 
 def _typed_claims(row):
-    """``{field: Claim}``: the first typed claim of each field in the cells of *row*."""
+    """``{field: [Claim]}``: every typed claim in the cells of *row*.
+
+    A claim keeps a ``typed:<row id>`` locator it already carries, else takes
+    the one of *row*.
+    """
     found = {}
     for field, cell in row.cells.items():
         for claim in cell.get("claims", ()):
             if claim.get("source") == TYPED:
-                found[field] = Claim(
-                    field,
-                    claim["value"],
-                    claim.get("raw", ""),
-                    TYPED,
-                    claim.get("locator") or TYPED,
+                locator = claim.get("locator") or ""
+                if not locator.startswith(merge.TYPED_ANCHOR):
+                    locator = f"{merge.TYPED_ANCHOR}{row.id}"
+                found.setdefault(field, []).append(
+                    Claim(field, claim["value"], claim.get("raw", ""), TYPED, locator)
                 )
-                break
     return found
 
 
 def _typed_partial(row, claims, codes, shelfmark):
     """A row typed by hand as a source: no claim yet, the family, number and page its typed code and folio name.
 
-    Without all three it keeps none, so it stays its own row.
+    A code that reads as a family and a number keeps both, whatever the page:
+    the merge then joins the only row having them.
     """
-    code = (claims["code"].value if "code" in claims else None) or None
-    folio = claims["folio"].value if "folio" in claims else None
+    code = next((c.value for c in claims.get("code", ()) if c.value), None)
+    folio = next((c.value for c in claims.get("folio", ()) if c.value), None)
     family = number = None
     if isinstance(code, str):
         reading = matching.read_name(code, "", shelfmark, codes)
         family, number = reading.family, reading.number
-    folio = folio_key(folio) if isinstance(folio, str) else None
-    if not (family and number and folio):
+    if not (family and number):
         family = number = None
     return Partial(
         code=code if isinstance(code, str) else None,
         family=family,
         number=number,
-        folio=folio,
+        folio=folio_key(folio) if isinstance(folio, str) else None,
         kind=row.kind,
         anchors=(f"{merge.TYPED_ANCHOR}{row.id}",),
     )
@@ -171,29 +178,27 @@ def _successors(rows, anchors_of_row, groups):
 
     Ties go to the group read first; a group may follow several rows.
     """
-    group_anchors = [(key, set(merge.anchors_of(m))) for key, m in groups.items()]
+    group_of = {}
+    for key, members in groups.items():
+        for anchor in merge.anchors_of(members):
+            group_of.setdefault(anchor, key)
+    rank = {key: n for n, key in enumerate(groups)}
     found = {}
     for row in rows:
-        mine = anchors_of_row[row.id]
-        best, best_count = None, 0
-        for key, theirs in group_anchors:
-            count = len(mine & theirs)
-            if count > best_count:
-                best, best_count = key, count
-        if best is not None:
-            found[row.id] = best
+        counts = Counter(group_of[a] for a in anchors_of_row[row.id] if a in group_of)
+        if counts:
+            found[row.id] = min(counts, key=lambda k: (-counts[k], rank[k]))
     return found
 
 
 def _with_typed_rows(partials, old_rows, codes, shelfmark):
-    """``(partials, successors, anchors)``: the typed rows fed in, the typed claims carried.
+    """``(partials, successors)``: the typed rows fed in, the typed claims carried.
 
     A row of origin ``typed`` is a partial of its own. Every typed claim of an
-    old row is added to the first partial of the group that follows it (one
-    per field, the first row by position wins). A row holding typed claims
-    whose sources are gone becomes a typed row. ``successors`` maps a row id to
-    the key of its group (``merge.grouped`` keys), ``anchors`` a row id to its
-    anchors as the rebuild reads them.
+    old row is added to the first partial of the group that follows it, a value
+    already carried for a field once. A row holding typed claims whose sources
+    are gone becomes a typed row. ``successors`` maps a row id to the key of its
+    group (``merge.grouped`` keys).
     """
     typed_of = {row.id: _typed_claims(row) for row in old_rows}
     anchors = {}
@@ -217,15 +222,16 @@ def _with_typed_rows(partials, old_rows, codes, shelfmark):
         if key is None:
             continue
         slot = added.setdefault(key, {})
-        for field, claim in typed_of[row.id].items():
-            slot.setdefault(field, claim)
-    for key, claims in added.items():
+        for field, claims in typed_of[row.id].items():
+            by_value = slot.setdefault(field, {})
+            for claim in claims:
+                by_value.setdefault(merge.normal(claim.value), claim)
+    at = {id(p): i for i, p in enumerate(result)}
+    for key, fields in added.items():
         head = groups[key][0]
-        at = next(i for i, p in enumerate(result) if p is head)
-        result[at] = dataclasses.replace(
-            head, claims=head.claims + tuple(claims.values())
-        )
-    return result, successors, anchors
+        carried = tuple(c for by_value in fields.values() for c in by_value.values())
+        result[at[id(head)]] = dataclasses.replace(head, claims=head.claims + carried)
+    return result, successors
 
 
 def _naming_rule(items, shelfmark, codes):
@@ -271,7 +277,8 @@ def _genre_settings(words):
 def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded):
     """``(partials, to_decide, zones, ungrouped images)`` of every source; an unreadable file fails alone.
 
-    A soft time limit and an ``OSError`` (staging unreachable) are not the
+    A staged file that is gone fails its item (``staged_missing``). A soft
+    time limit and any other ``OSError`` (staging unreachable) are not the
     file's fault: they propagate and the item stays as it was.
     """
     found = list(files.partials(items, shelfmark, codes))
@@ -289,6 +296,18 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
                     ToDecide("unknown_column", h, (), {"table": item.source_name})
                     for h in unknown
                 )
+                if grid.truncated:
+                    decide.append(
+                        ToDecide(
+                            "unknown_column",
+                            item.source_name,
+                            (),
+                            {
+                                "table": item.source_name,
+                                "truncated": TABLE_SCAN_ROWS,
+                            },
+                        )
+                    )
             else:
                 export = annotate_on.read_export(
                     data, item.source_name, shelfmark, codes, genres
@@ -302,6 +321,12 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
                     for g in export.unknown_genres
                     if fold(g.strip()) not in excluded
                 )
+        except FileNotFoundError:
+            logger.warning(
+                "analyses batch %s: staged file of item %s is gone", run.id, item.id
+            )
+            _fail(item, "staged_missing")
+            continue
         except (SoftTimeLimitExceeded, OSError):
             raise
         except Exception as error:
@@ -479,7 +504,7 @@ def build_rows(run, cards=None):
     Rows are matched to the earlier ones by anchor: a row keeps its id and its
     typed claims whatever its key becomes; a row with typed claims whose
     sources are gone stays as a typed row; the others go. Sets
-    ``options["build_failed"]`` to false.
+    ``options["build_failed"]`` to ``""``.
     """
     with transaction.atomic():
         locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
@@ -509,7 +534,7 @@ def build_rows(run, cards=None):
         partials = _translate_techniques(partials, words, excluded, unknown)
 
         old_rows = list(AnalysisRow.objects.filter(run=run).order_by("position"))
-        partials, successors, _ = _with_typed_rows(partials, old_rows, codes, shelfmark)
+        partials, successors = _with_typed_rows(partials, old_rows, codes, shelfmark)
         drafts, merged = merge.merge(
             partials,
             run.options,
@@ -537,7 +562,7 @@ def build_rows(run, cards=None):
             ],
             component_zones=zones,
             ungrouped_images=ungrouped,
-            build_failed=False,
+            build_failed="",
         )
 
 

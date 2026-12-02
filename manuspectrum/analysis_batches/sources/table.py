@@ -4,6 +4,7 @@ import calendar
 import csv
 import io
 import re
+import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -12,6 +13,7 @@ from manuspectrum.constants.analysis_batches import (
     FIELDS,
     TABLE_MAX_COLUMNS,
     TABLE_MAX_ROWS,
+    TABLE_PART_MAX_BYTES,
     TABLE_SCAN_ROWS,
 )
 from manuspectrum.measurement_files import matching
@@ -48,7 +50,8 @@ class Table:
     """Header, data rows and where they sit in the sheet.
 
     ``lines[i]`` is the 1-based sheet line of ``rows[i]`` (empty lines count);
-    ``header_line`` is the sheet line of ``headers``.
+    ``header_line`` is the sheet line of ``headers``. ``truncated`` is true when
+    a sheet declared more lines than ``TABLE_SCAN_ROWS`` and only those were read.
     """
 
     headers: tuple[str, ...]
@@ -56,6 +59,7 @@ class Table:
     name: str
     lines: tuple[int, ...] = ()
     header_line: int = 1
+    truncated: bool = False
 
 
 def _text(cell):
@@ -75,14 +79,26 @@ def _check_length(count):
         raise ValueError("table_too_long")
 
 
-def _grid_xlsx(data):
+def _check_parts(data):
+    """``ValueError("unreadable_table")`` unless *data* is a ZIP, ``"table_too_long"`` when a part would inflate past ``TABLE_PART_MAX_BYTES``."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            largest = max((i.file_size for i in archive.infolist()), default=0)
+    except zipfile.BadZipFile as error:
+        raise ValueError("unreadable_table") from error
+    if largest > TABLE_PART_MAX_BYTES:
+        raise ValueError("table_too_long")
+
+
+def _grid_xlsx(data, flags):
     """``(line, cells)`` of the first worksheet, at most ``TABLE_SCAN_ROWS`` lines.
 
-    Never pads to the dimension the sheet declares. Raises
-    ``ValueError("table_too_long")`` when the scan stops short of it.
+    Never pads to the dimension the sheet declares. ``flags["truncated"]`` is
+    set when the sheet declares more lines than were scanned.
     """
     from openpyxl import load_workbook
 
+    _check_parts(data)
     book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     try:
         sheet = book.worksheets[0]
@@ -97,8 +113,9 @@ def _grid_xlsx(data):
         ):
             yield scanned, tuple(_text(c) for c in values)
         declared = sheet.max_row
-        if scanned >= TABLE_SCAN_ROWS and (declared is None or declared > scanned):
-            raise ValueError("table_too_long")
+        flags["truncated"] = scanned >= TABLE_SCAN_ROWS and (
+            declared is None or declared > scanned
+        )
     finally:
         book.close()
 
@@ -113,15 +130,21 @@ def _delimiter(content):
 
 
 def _grid_text(data):
+    """``(line, cells)`` of a delimited text; only non-empty lines count against ``TABLE_SCAN_ROWS``."""
     try:
         content = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         content = data.decode("cp1252", errors="replace")
     reader = csv.reader(io.StringIO(content), delimiter=_delimiter(content))
+    kept = 0
     for line, values in enumerate(reader, start=1):
-        if line > TABLE_SCAN_ROWS:
+        cells = tuple(c.strip() for c in values[: TABLE_MAX_COLUMNS + 1])
+        if not any(cells):
+            continue
+        kept += 1
+        if kept > TABLE_SCAN_ROWS:
             raise ValueError("table_too_long")
-        yield line, tuple(c.strip() for c in values[: TABLE_MAX_COLUMNS + 1])
+        yield line, cells
 
 
 def _trimmed(values):
@@ -133,38 +156,46 @@ def _trimmed(values):
 
 def _recognised(headers, known):
     mapped = map_columns(headers, known).values()
-    return sum(1 for f in mapped if f in FIELDS or f == IGNORED)
+    return sum(1 for f in mapped if f in FIELDS)
 
 
 def read_table(data, name, known=None):
     """First worksheet (values, not formulas) or delimited text as a ``Table``.
 
-    The header is the first non-empty line, among the first
-    ``HEADER_SEARCH_LINES``, with at least two cells that ``map_columns``
-    places (built-in or in *known*); without one, the first non-empty line.
-    Lines above it are ignored and fully empty lines skipped, but every row
-    keeps its sheet line. Past ``TABLE_SCAN_ROWS`` lines or ``TABLE_MAX_ROWS``
-    data rows the table is ``table_too_long``; a header wider than
-    ``TABLE_MAX_COLUMNS`` is ``table_too_wide``.
+    The header is the first non-empty line, unless a later one among the first
+    ``HEADER_SEARCH_LINES`` has at least two and more cells that ``map_columns``
+    places as fields (built-in or in *known*; an ignored header is not one) than
+    that first line. Lines above it are ignored and fully empty lines skipped,
+    but every row keeps its sheet line. A line of those searched wider than
+    ``TABLE_MAX_COLUMNS`` is ``table_too_wide`` as soon as it is read; more
+    than ``TABLE_MAX_ROWS`` data rows, a text with more than ``TABLE_SCAN_ROWS``
+    non-empty lines or a workbook part larger than ``TABLE_PART_MAX_BYTES`` is
+    ``table_too_long``. A sheet declaring more lines than ``TABLE_SCAN_ROWS``
+    is read up to them (``Table.truncated``).
     """
     xlsx = name.lower().endswith((".xlsx", ".xlsm")) or data[:2] == b"PK"
-    grid = _grid_xlsx(data) if xlsx else _grid_text(data)
-    found = [(line, values) for line, values in grid if any(values)]
+    flags = {"truncated": False}
+    grid = _grid_xlsx(data, flags) if xlsx else _grid_text(data)
     known = known or {}
-    at = next(
-        (
-            i
-            for i, (_, values) in enumerate(found[:HEADER_SEARCH_LINES])
-            if _recognised(_trimmed(values), known) >= 2
-        ),
-        0,
-    )
+    found = []
+    at = first = 0
+    for line, values in grid:
+        if not any(values):
+            continue
+        if len(found) < HEADER_SEARCH_LINES:
+            trimmed = _trimmed(values)
+            if len(trimmed) > TABLE_MAX_COLUMNS:
+                raise ValueError("table_too_wide")
+            count = _recognised(trimmed, known)
+            if not found:
+                first = count
+            elif at == 0 and count >= 2 and count > first:
+                at = len(found)
+        found.append((line, values))
     if not found:
         return Table(headers=(), rows=(), name=name, lines=(), header_line=1)
     header_line, header = found[at]
     headers = _trimmed(header)
-    if len(headers) > TABLE_MAX_COLUMNS:
-        raise ValueError("table_too_wide")
     rows = found[at + 1 :]
     _check_length(len(rows))
     width = len(headers)
@@ -174,6 +205,7 @@ def read_table(data, name, known=None):
         name=name,
         lines=tuple(line for line, _ in rows),
         header_line=header_line,
+        truncated=flags["truncated"],
     )
 
 

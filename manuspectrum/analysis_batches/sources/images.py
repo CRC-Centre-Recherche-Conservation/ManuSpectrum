@@ -9,6 +9,7 @@ from manuspectrum.measurement_files import matching
 
 MIN_MAPS = 3
 _LAST_SEGMENT = re.compile(r"[-_][^-_]*$")
+_BAND = re.compile(r"\d{3,4}\s?nm|UV[AFR]?|VIS|N?IR|SWIR|IRR|RGB", re.IGNORECASE)
 
 
 def _key(name):
@@ -24,16 +25,33 @@ def _segment(name):
     return found.group(0)[1:] if found else stem
 
 
-def _distinguishes(segment, shelfmark, codes):
-    """Whether *segment* tells acquisitions of one scan apart (a band, an element).
+def _kind(segment, shelfmark, codes):
+    """``"band"``, ``"number"``, ``"label"`` or ``"code"``: what the last segment of a name is.
 
-    A purely numeric segment, or one read as a measurement code (a family or
-    a number), numbers separate measurements instead.
+    A band label (a wavelength such as ``365nm``, ``UV``, ``VIS``, ``NIR``)
+    is read before anything else. A purely numeric segment is a ``number``. A
+    segment read as a measurement code (a family or a number) is a ``code``;
+    any other is a ``label`` (an element, a map name).
     """
-    if not segment or segment.isdigit():
-        return False
+    if not segment:
+        return "code"
+    if _BAND.fullmatch(segment):
+        return "band"
+    if segment.isdigit():
+        return "number"
     reading = matching.read_name(segment, "", shelfmark, codes)
-    return reading.family is None and reading.number is None
+    return "code" if reading.family or reading.number else "label"
+
+
+def _counter(members, kinds):
+    """Whether *members* are all plain numbers and consecutive integers (photos numbered one after another).
+
+    Wavelengths such as 365, 450, 940 are not consecutive.
+    """
+    if not all(kinds[m.id] == "number" for m in members):
+        return False
+    numbers = sorted(int(_segment(m.source_name)) for m in members)
+    return numbers == list(range(numbers[0], numbers[0] + len(numbers)))
 
 
 def partials(items, shelfmark, codes):
@@ -43,20 +61,31 @@ def partials(items, shelfmark, codes):
     ``imaging`` partial whose ``code`` is the key and whose ``item_ids`` are in
     file-name order; the others are returned as ids, in file-name order. The
     technique is claimed only when the key holds a known code. A group forms
-    only when the last segment of the file names is neither numeric nor read as
-    a measurement code (``IMG_0001.jpg``, ``S1_f1v_X01.jpg`` stay apart).
+    only from names whose last segment is a band label (``365nm``, ``UV``), a
+    label (an element) or plain numbers that are not consecutive; a zero-padded
+    number, consecutive numbers and a segment read as a measurement code stay
+    apart (``IMG_0001.jpg``, ``P_1.jpg``, ``S1_f1v_X01.jpg``).
     """
     ordered = sorted(
         (i for i in items if i.nature == "image"),
         key=lambda i: (i.relative_dir, i.source_name, str(i.id)),
     )
-    groups = defaultdict(list)
+    kinds = {i.id: _kind(_segment(i.source_name), shelfmark, codes) for i in ordered}
+    candidates = defaultdict(list)
     grouped, ungrouped = [], []
     for item in ordered:
-        if _distinguishes(_segment(item.source_name), shelfmark, codes):
-            groups[(item.relative_dir, _key(item.source_name))].append(item)
-        else:
+        if kinds[item.id] == "code" or (
+            kinds[item.id] == "number" and _segment(item.source_name).startswith("0")
+        ):
             ungrouped.append(item)
+        else:
+            candidates[(item.relative_dir, _key(item.source_name))].append(item)
+    groups = {}
+    for group, members in candidates.items():
+        if _counter(members, kinds):
+            ungrouped.extend(members)
+        else:
+            groups[group] = members
     for (folder, key), members in groups.items():
         if len(members) < MIN_MAPS:
             ungrouped.extend(members)

@@ -9,6 +9,7 @@ Nothing here writes an Arches resource.
 """
 
 import datetime
+import logging
 import re
 
 from django.conf import settings
@@ -41,6 +42,8 @@ from manuspectrum.views.measurement_files import (
     _refusal_label,
     _uuid,
 )
+
+logger = logging.getLogger(__name__)
 
 EDITABLE_STATES = rows.EDITABLE_STATES
 OPTION_KEYS = (
@@ -141,12 +144,17 @@ def _span_valid(options):
     return not (start and end and end < start)
 
 
-def _update_options(run, compute):
-    """Merge ``compute(locked options)`` into ``run.options`` under the run's row lock."""
-    rows.set_options(run, compute)
+def _build_failure(run):
+    """``(reason, label)`` of the last failed build, ``("", None)`` after a good one."""
+    reason = run.options.get("build_failed") or ""
+    if not reason:
+        return "", None
+    with translation.override(run.language):
+        return reason, _label(f"build_{reason}")
 
 
 def _run(run):
+    reason, label = _build_failure(run)
     return {
         "id": str(run.id),
         "state": run.state,
@@ -155,7 +163,8 @@ def _run(run):
         "project_id": str(run.project_id) if run.project_id else None,
         "language": run.language,
         "options": {k: v for k, v in run.options.items() if k in SHOWN_OPTIONS},
-        "build_failed": bool(run.options.get("build_failed")),
+        "build_failed": reason,
+        "build_failed_label": label,
     }
 
 
@@ -214,6 +223,11 @@ class BatchBase(RunBase):
     @staticmethod
     def busy(run):
         return _error("busy", 409, run.language)
+
+    @staticmethod
+    def storage_unavailable(run):
+        logger.exception("analyses batch %s: deposited files unreadable", run.id)
+        return _error("storage_unavailable", 503, run.language)
 
 
 class BatchCreateView(BatchBase):
@@ -305,22 +319,25 @@ class BatchOptionsView(BatchBase):
         cleaned = clean_options(_body(request))
         if cleaned is None:
             return _error("bad_request", 400, run.language)
-        with transaction.atomic():
-            locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-            if locked.state not in EDITABLE_STATES:
-                return self.busy(run)
-            if not _span_valid({**locked.options, **cleaned}):
-                return _error("bad_request", 400, run.language)
-            changed = any(locked.options.get(k) != cleaned[k] for k in cleaned)
-            rebuild = locked.state == "review" and any(
-                locked.options.get(k) != cleaned[k]
-                for k in cleaned
-                if k in REBUILDING_KEYS
-            )
-            if changed:
-                rows.set_options(run, **cleaned)
-            if rebuild:
-                rows.build_rows(run)
+        try:
+            with transaction.atomic():
+                locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+                if locked.state not in EDITABLE_STATES:
+                    return self.busy(run)
+                if not _span_valid({**locked.options, **cleaned}):
+                    return _error("bad_request", 400, run.language)
+                changed = any(locked.options.get(k) != cleaned[k] for k in cleaned)
+                rebuild = locked.state == "review" and any(
+                    locked.options.get(k) != cleaned[k]
+                    for k in cleaned
+                    if k in REBUILDING_KEYS
+                )
+                if changed:
+                    rows.set_options(run, **cleaned)
+                if rebuild:
+                    rows.build_rows(run)
+        except OSError:
+            return self.storage_unavailable(run)
         return _json({"run": _run(run)})
 
 
@@ -565,7 +582,7 @@ def _decide(run, user, kind, key, action, value):
     """
     text = value if isinstance(value, str) else None
     if kind == "naming_rule" and action == "confirm":
-        _update_options(run, lambda o: {"naming_rule_confirmed": True})
+        rows.set_options(run, lambda o: {"naming_rule_confirmed": True})
     elif kind == "unknown_column" and action == "map" and text in FIELDS:
         return _remember(user, "column", key, text)
     elif kind == "unknown_column" and action == "ignore":
@@ -577,12 +594,12 @@ def _decide(run, user, kind, key, action, value):
     elif kind == "unknown_word" and action == "map" and text in decisions.FAMILIES:
         return _remember(user, "word", key, text)
     elif kind == "unknown_word" and action == "exclude":
-        _update_options(run, lambda o: _add_word(o, key))
+        rows.set_options(run, lambda o: _add_word(o, key))
     elif kind == "conflict" and action == "keep" and key in FIELDS and text in SOURCES:
         return _remember(user, "priority", key, _priority_after(key, text))
     elif kind == "ambiguous_pair" and action in ("join", "separate"):
         entry = {"action": action, "value": text if action == "join" else None}
-        _update_options(run, lambda o: {"pairs": {**o.get("pairs", {}), key: entry}})
+        rows.set_options(run, lambda o: {"pairs": {**o.get("pairs", {}), key: entry}})
     else:
         return False
     return True
@@ -618,17 +635,20 @@ class BatchDecisionsView(BatchBase):
             or (value is not None and not isinstance(value, (str, dict)))
         ):
             return _error("bad_request", 400, run.language)
-        with transaction.atomic():
-            locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-            if locked.state not in EDITABLE_STATES:
-                return self.busy(run)
-            run.options = locked.options
-            if not _decide(run, request.user, kind, key, action, value):
-                return _error("bad_request", 400, run.language)
-            rows.touch(run)
-            run.refresh_from_db(fields=["options", "state"])
-            if run.state == "review":
-                rows.build_rows(run)
+        try:
+            with transaction.atomic():
+                locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+                if locked.state not in EDITABLE_STATES:
+                    return self.busy(run)
+                run.options = locked.options
+                if not _decide(run, request.user, kind, key, action, value):
+                    return _error("bad_request", 400, run.language)
+                rows.touch(run)
+                run.refresh_from_db(fields=["options", "state"])
+                if run.state == "review":
+                    rows.build_rows(run)
+        except OSError:
+            return self.storage_unavailable(run)
         return _json({"items": _to_decide(run)})
 
 

@@ -1,15 +1,21 @@
 import uuid
+from io import BytesIO
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest import mock
 
 from celery.exceptions import SoftTimeLimitExceeded
-from django.db import connection
+from django.db import DatabaseError, connection
+from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
+from openpyxl import Workbook
 
 from manuspectrum.analysis_batches import rows, settings_store
 from manuspectrum.analysis_batches.merge import ToDecide
 from manuspectrum.analysis_batches.sources import existing
+from manuspectrum.analysis_batches.sources.base import Partial
+from manuspectrum.constants.analysis_batches import TABLE_SCAN_ROWS
 from manuspectrum.measurement_files import intake, prepare, staging
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from tests.explorer_fixtures import ExplorerCase
@@ -163,6 +169,30 @@ class BuildTests(RowsCase):
         self.assertEqual(good.state, "prepared")
         self.assertEqual(
             self.by_key(run)["xrf:3@12v"].cells["word"]["value"], ["rouge"]
+        )
+
+    def test_a_sheet_read_only_up_to_the_scan_is_told_to_the_person(self):
+        book = Workbook()
+        book.active.append(["Code", "Folio", "Zone"])
+        book.active.append(["X3", "12v", "rouge"])
+        book.active["A25000"] = " "
+        out = BytesIO()
+        book.save(out)
+        run = self.make_run()
+        self.staged(run, "stray.xlsx", out.getvalue(), "table")
+        rows.build_rows(run)
+        self.assertEqual([r.key for r in self.rows_of(run)], ["xrf:3@12v"])
+        found = [d for d in rows.to_decide(run) if d.kind == "unknown_column"]
+        self.assertEqual(
+            found,
+            [
+                ToDecide(
+                    "unknown_column",
+                    "stray.xlsx",
+                    (),
+                    {"table": "stray.xlsx", "truncated": TABLE_SCAN_ROWS},
+                )
+            ],
         )
 
     def test_an_export_that_is_not_one_fails_alone(self):
@@ -320,10 +350,17 @@ class AnchorTests(RowsCase):
         run = self.make_run()
         self.export(
             run,
-            [line(Name="1", Identifier="1v"), line(Name="2", Identifier="1v")],
+            [
+                line(Name="1", Identifier="1v", Character="Ponctuelle"),
+                line(Name="2", Identifier="1v", Character="Ponctuelle"),
+            ],
             name="b-export.csv",
         )
         rows.build_rows(run)
+        self.assertTrue(
+            all(r.key.startswith("?:item:") for r in self.rows_of(run)),
+            "the export lines must be keyless for this test to mean anything",
+        )
         for found in self.rows_of(run):
             rows.set_cell(found, "note", f"note of {found.cells['code']['value']}")
         self.table(run, ["9;1v;rouge"], name="a-table.csv")
@@ -374,7 +411,7 @@ class AnchorTests(RowsCase):
         item.refresh_from_db()
         self.assertEqual(item.row_id, added.id)
 
-    def test_two_rows_merged_into_one_keep_the_first_id_and_its_typed_claim(self):
+    def test_two_rows_merged_into_one_keep_the_first_id_and_both_claims(self):
         run = self.make_run()
         self.measure(run, "X3_f1v.mca")
         leaving = self.measure(run, "X3_f2r.mca")
@@ -390,8 +427,86 @@ class AnchorTests(RowsCase):
         after = self.rows_of(run)
         self.assertEqual([r.key for r in after], ["xrf:3@1v"])
         self.assertEqual(after[0].id, found["xrf:3@1v"].id)
-        self.assertEqual(after[0].cells["note"]["value"], "on the page")
+        note = after[0].cells["note"]
+        self.assertEqual(note["value"], "on the page")
+        self.assertTrue(note["conflict"])
+        self.assertEqual(
+            sorted(c["value"] for c in note["claims"] if c["source"] == "typed"),
+            ["on the line", "on the page"],
+        )
         self.assertEqual(after[0].cells["point"]["value"], "spot 4")
+
+    def two_hand_rows(self, run):
+        for code, folio, note, date in (
+            ("X03", "12v", "first note", "2026-02-12"),
+            ("X03", "12v", "second note", "2026-02-20"),
+        ):
+            added = rows.add_row(run)
+            for field, value in (
+                ("code", code),
+                ("folio", folio),
+                ("note", note),
+                ("date", date),
+            ):
+                rows.set_cell(added, field, value)
+
+    def test_two_hand_rows_with_the_same_code_and_page_keep_both_notes(self):
+        run = self.make_run()
+        self.two_hand_rows(run)
+        rows.build_rows(run)
+        (merged,) = self.rows_of(run)
+        for field, values in (
+            ("note", {"first note", "second note"}),
+            ("date", {"2026-02-12", "2026-02-20"}),
+        ):
+            cell = merged.cells[field]
+            self.assertTrue(cell["conflict"], field)
+            self.assertEqual(
+                {c["value"] for c in cell["claims"] if c["source"] == "typed"}, values
+            )
+        rows.build_rows(run)
+        self.assertEqual([r.id for r in self.rows_of(run)], [merged.id])
+        decided = {d.key: d.rows for d in rows.to_decide(run) if d.kind == "conflict"}
+        self.assertEqual(decided, {"note": (merged.key,), "date": (merged.key,)})
+
+    def test_typing_again_settles_a_typed_conflict(self):
+        run = self.make_run()
+        self.two_hand_rows(run)
+        rows.build_rows(run)
+        (merged,) = self.rows_of(run)
+        rows.set_cell(merged, "note", "settled")
+        rows.build_rows(run)
+        cell = self.rows_of(run)[0].cells["note"]
+        self.assertEqual(cell["value"], "settled")
+        self.assertFalse(cell["conflict"])
+        self.assertEqual(len(cell["claims"]), 1)
+
+    def test_a_hand_row_with_a_code_and_no_page_joins_its_file(self):
+        run = self.make_run()
+        added = rows.add_row(run)
+        rows.set_cell(added, "code", "X03")
+        rows.set_cell(added, "note", "by hand")
+        item = self.measure(run, "S1_f12v_X03.mca")
+        rows.build_rows(run)
+        found = self.rows_of(run)
+        self.assertEqual([r.key for r in found], ["xrf:3@12v"])
+        self.assertEqual(found[0].id, added.id)
+        self.assertEqual(found[0].cells["note"]["value"], "by hand")
+        item.refresh_from_db()
+        self.assertEqual(item.row_id, added.id)
+
+    def test_a_hand_row_with_a_code_and_no_page_meeting_two_pages_is_ambiguous(self):
+        run = self.make_run()
+        added = rows.add_row(run)
+        rows.set_cell(added, "code", "X03")
+        self.measure(run, "S1_f12v_X03.mca")
+        self.measure(run, "S1_f13r_X03.mca")
+        rows.build_rows(run)
+        self.assertEqual(len(self.rows_of(run)), 3)
+        self.assertEqual(
+            [d.kind for d in rows.to_decide(run) if d.kind == "ambiguous_pair"],
+            ["ambiguous_pair"],
+        )
 
     def test_every_item_is_linked_with_one_statement(self):
         run = self.make_run()
@@ -408,6 +523,29 @@ class AnchorTests(RowsCase):
         self.assertEqual(
             MeasurementItem.objects.filter(run=run, row__isnull=False).count(), 7
         )
+
+
+class SuccessorTests(SimpleTestCase):
+    def test_matching_ten_thousand_rows_stays_fast(self):
+        count = 2000
+        old = [SimpleNamespace(id=n) for n in range(count)]
+        anchors = {n: {f"line:{n}", f"item:{n}"} for n in range(count)}
+        groups = {
+            f"key{n}": [Partial(None, None, None, None, anchors=(f"line:{n}",))]
+            for n in reversed(range(count))
+        }
+        self.assertEqual(
+            rows._successors(old, anchors, groups),
+            {n: f"key{n}" for n in range(count)},
+        )
+
+    def test_a_tie_goes_to_the_group_read_first(self):
+        groups = {
+            "first": [Partial(None, None, None, None, anchors=("a",))],
+            "second": [Partial(None, None, None, None, anchors=("b",))],
+        }
+        found = rows._successors([SimpleNamespace(id=1)], {1: {"a", "b"}}, groups)
+        self.assertEqual(found, {1: "first"})
 
 
 class CellTests(RowsCase):
@@ -653,33 +791,72 @@ class FailureTests(RowsCase):
                 item.refresh_from_db()
                 self.assertEqual((item.state, item.error), ("failed", reason))
 
-    def test_a_build_that_raises_leaves_the_run_in_review_with_its_old_rows(self):
+    def reviewed_run_with_a_new_file(self):
         run = self.make_run(state="review")
         self.measure(run, "X3_f12v.mca")
         rows.build_rows(run)
         before = [(r.id, r.key, r.cells) for r in self.rows_of(run)]
         intake.transition(run.pk, "review", "preparing")
-        with mock.patch.object(rows, "build_rows", side_effect=RuntimeError("boom")):
+        self.measure(run, "X4_f12v.mca")
+        return run, before
+
+    def test_a_build_that_raises_leaves_the_run_in_review_with_its_old_rows(self):
+        run, before = self.reviewed_run_with_a_new_file()
+        with mock.patch.object(
+            rows, "_link_items", side_effect=DatabaseError("boom")
+        ) as linking:
             with self.assertLogs(prepare.logger, "ERROR") as logged:
                 prepare.finish_run(run, cards=[])
+        linking.assert_called_once()
         self.assertIn("rows not built", logged.output[0])
         run.refresh_from_db()
         self.assertEqual(run.state, "review")
-        self.assertIs(run.options["build_failed"], True)
+        self.assertEqual(run.options["build_failed"], "unexpected")
         self.assertEqual([(r.id, r.key, r.cells) for r in self.rows_of(run)], before)
         intake.transition(run.pk, "review", "preparing")
         prepare.finish_run(run, cards=[])
         run.refresh_from_db()
-        self.assertIs(run.options["build_failed"], False)
+        self.assertEqual(run.options["build_failed"], "")
+        self.assertEqual(len(self.rows_of(run)), 2)
 
-    def test_a_soft_time_limit_in_the_build_is_not_swallowed(self):
-        run = self.make_run()
-        self.measure(run, "X3_f12v.mca")
-        with mock.patch.object(rows, "build_rows", side_effect=SoftTimeLimitExceeded):
-            with self.assertRaises(SoftTimeLimitExceeded):
+    def test_a_build_past_the_time_limit_leaves_the_run_in_review(self):
+        run, before = self.reviewed_run_with_a_new_file()
+        with mock.patch.object(
+            rows, "_read_sources", side_effect=SoftTimeLimitExceeded
+        ):
+            with self.assertLogs(prepare.logger, "ERROR"):
                 prepare.finish_run(run, cards=[])
         run.refresh_from_db()
-        self.assertEqual(run.state, "preparing")
+        self.assertEqual(run.state, "review")
+        self.assertEqual(run.options["build_failed"], "time_limit")
+        self.assertEqual([(r.id, r.key, r.cells) for r in self.rows_of(run)], before)
+
+    def test_a_soft_time_limit_in_a_read_ends_the_preparation_and_fails_no_item(self):
+        run = self.make_run()
+        self.measure(run, "X3_f12v.mca")
+        item = self.table(run, ["X3;12v;rouge"])
+        with mock.patch.object(
+            rows.table, "read_table", side_effect=SoftTimeLimitExceeded
+        ):
+            with self.assertLogs(prepare.logger, "ERROR"):
+                prepare.finish_run(run, cards=[])
+        run.refresh_from_db()
+        item.refresh_from_db()
+        self.assertEqual(run.state, "review")
+        self.assertEqual(run.options["build_failed"], "time_limit")
+        self.assertEqual(item.state, "prepared")
+
+    def test_a_staged_file_that_is_gone_fails_alone(self):
+        run = self.make_run()
+        self.measure(run, "X3_f12v.mca")
+        gone = self.table(run, ["X3;12v;rouge"])
+        with mock.patch.object(
+            rows.staging, "read", side_effect=FileNotFoundError("gone")
+        ):
+            rows.build_rows(run)
+        gone.refresh_from_db()
+        self.assertEqual((gone.state, gone.error), ("failed", "staged_missing"))
+        self.assertEqual([r.key for r in self.rows_of(run)], ["xrf:3@12v"])
 
     def test_a_key_longer_than_the_column_is_replaced_by_a_digest(self):
         run = self.make_run()

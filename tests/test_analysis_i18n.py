@@ -26,6 +26,7 @@ PATTERNS = (
     re.compile(r"""\bRejection\([^\n]*,\s*""" + CODE + r"""\s*\)"""),
     re.compile(r"""\brefusal\b[^\n=]*=[^\n]*,\s*""" + CODE),
     re.compile(r"""\bValueError\(\s*""" + CODE),
+    re.compile(r"""\b_fail\([^\n,]*,\s*""" + CODE),
     re.compile(r"""^UNREADABLE\s*=\s*""" + CODE, re.MULTILINE),
 )
 ANALYSES_TABLES = (
@@ -104,6 +105,8 @@ class AnalysisLabelTests(SimpleTestCase):
             "table_too_large",
             "unreadable_table",
             "bad_value",
+            "staged_missing",
+            "storage_unavailable",
         ):
             self.assertIn(code, found)
         labelled = {
@@ -113,8 +116,19 @@ class AnalysisLabelTests(SimpleTestCase):
         self.assertEqual(missing, {}, "codes without a label")
 
     def test_the_reasons_a_table_is_failed_for_are_labelled(self):
-        for reason in ("unreadable_table", "table_too_long", "table_too_wide"):
+        for reason in (
+            "unreadable_table",
+            "table_too_long",
+            "table_too_wide",
+            "staged_missing",
+        ):
             self.assertIn(reason, vocab.ERROR_LABELS)
+
+    def test_every_reason_a_build_fails_for_is_labelled(self):
+        self.assertEqual(
+            {f"build_{r}" for r in vocab.BUILD_FAILURES},
+            {k for k in vocab.ERROR_LABELS if k.startswith("build_")},
+        )
 
     def test_every_label_has_a_french_translation(self):
         with translation.override("fr"):

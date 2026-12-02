@@ -10454,3 +10454,19 @@ msgstr "Ce tableau a trop de colonnes pour être lu."
 #: constants/analysis_batches.py
 msgid "This value does not fit this field."
 msgstr "Cette valeur ne convient pas à ce champ."
+
+#: constants/analysis_batches.py
+msgid "This file is no longer held: deposit it again."
+msgstr "Ce fichier n'est plus conservé : déposez-le de nouveau."
+
+#: constants/analysis_batches.py
+msgid "The deposited files cannot be read now: try again in a moment."
+msgstr "Les fichiers déposés ne peuvent pas être lus pour le moment : réessayez dans un instant."
+
+#: constants/analysis_batches.py
+msgid "The table could not be rebuilt in time: remove the largest table or export, then prepare again."
+msgstr "Le tableau n'a pas pu être reconstruit à temps : retirez le plus grand tableau ou la plus grande exportation, puis lancez de nouveau la préparation."
+
+#: constants/analysis_batches.py
+msgid "The table could not be rebuilt. What you see is the last table that was built."
+msgstr "Le tableau n'a pas pu être reconstruit. Ce que vous voyez est le dernier tableau construit."

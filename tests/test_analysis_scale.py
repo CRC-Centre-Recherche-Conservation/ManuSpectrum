@@ -36,6 +36,7 @@ BOUNDS = {
 }
 BUILD_BOUND = 40
 ANALYSES = 80
+UNFILED = 20
 PAGES = 15
 PER_PAGE = 10
 ELEMENTS = (
@@ -110,7 +111,8 @@ class ScaleMeasure(prepared.PrepareCase):
         cls.big_project = cls.new_resource("project", "Scale campaign")
         cls.tile(cls.big_project, "studied_object", cls.refs(cls.big_document))
         components = {}
-        for page in range(1, PAGES + 1):
+        unfiled_pages = range(PAGES + 1, PAGES + 1 + UNFILED // PER_PAGE)
+        for page in (*range(1, PAGES + 1), *unfiled_pages):
             comp = cls.new_resource("component", f"f. {page}v")
             cls.tile(
                 comp, "item_visual_is_part_of_document", cls.refs(cls.big_document)
@@ -119,6 +121,8 @@ class ScaleMeasure(prepared.PrepareCase):
         cls.analyses = []
         for n in range(ANALYSES):
             page = n // PER_PAGE + 1
+            if n >= ANALYSES - UNFILED:
+                page = PAGES + 1 + (n - (ANALYSES - UNFILED)) // PER_PAGE
             analysis = cls.new_resource(
                 "analysis", f"X{n % PER_PAGE + 1:02d} - f{page}v"
             )
@@ -271,6 +275,20 @@ class ScaleMeasure(prepared.PrepareCase):
             },
         )
 
+        sources = MeasurementItem.objects.filter(
+            run=run, nature__in=("table", "annotations")
+        )
+        self.assertEqual(sources.count(), 2)
+        self.assertEqual({i.state for i in sources}, {"prepared"})
+        claimed = {
+            claim["source"]
+            for row in AnalysisRow.objects.filter(run=run)
+            for cell in row.cells.values()
+            for claim in cell["claims"]
+        }
+        self.assertLessEqual({"table", "annotations"}, claimed)
+        rows_before = AnalysisRow.objects.filter(run=run).count()
+
         self.record("4 GET run", lambda: self.client.get(self.url("run", run)))
         listing = self.record(
             "5 GET rows", lambda: self.client.get(self.url("rows", run))
@@ -306,6 +324,9 @@ class ScaleMeasure(prepared.PrepareCase):
             lambda: self.send(
                 "patch", self.url("options", run), {"include_existing": True}
             ),
+        )
+        self.assertEqual(
+            AnalysisRow.objects.filter(run=run).count(), rows_before + UNFILED
         )
         self.record(
             "10b GET rows (with existing)",

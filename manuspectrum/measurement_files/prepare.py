@@ -585,9 +585,10 @@ def finish_run(run, cards=None):
                 with transaction.atomic():
                     rows.build_rows(run, cards)
             except SoftTimeLimitExceeded:
-                raise
+                logger.exception("analyses batch %s: rows not built in time", run.id)
+                rows.set_options(run, build_failed="time_limit")
             except Exception:
                 logger.exception("analyses batch %s: rows not built", run.id)
-                rows.set_options(run, build_failed=True)
+                rows.set_options(run, build_failed="unexpected")
         intake.transition(run.pk, "preparing", "review")
     run.refresh_from_db()

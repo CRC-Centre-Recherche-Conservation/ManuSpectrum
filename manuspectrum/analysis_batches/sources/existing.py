@@ -12,9 +12,8 @@ def candidates(run, user):
 
     A card qualifies when it holds no project or the run's project; a run
     without a project sees only the cards with none. Raises
-    ``PermissionDenied`` like the catalogue. Read under the permission memo:
-    a task has no request memo, and the guardian grants of the analyses are
-    then read in two queries, not two per analysis.
+    ``PermissionDenied`` like the catalogue. Read under the permission memo, so
+    the grants of the analyses are read once.
     """
     project = str(run.project_id) if run.project_id else None
     with resource_permission_memo(user):

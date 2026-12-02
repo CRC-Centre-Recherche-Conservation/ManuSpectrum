@@ -104,7 +104,8 @@ def _resolved_date(claim, campaign):
     return (span, False) if span else None
 
 
-def _normal(value):
+def normal(value):
+    """*value* as it is compared: text folded, numbers as floats, containers by content."""
     if isinstance(value, bool):
         return ("bool", value)
     if isinstance(value, (int, float)):
@@ -112,9 +113,9 @@ def _normal(value):
     if isinstance(value, str):
         return ("text", fold(value.strip()))
     if isinstance(value, Mapping):
-        return ("map", tuple(sorted((str(k), _normal(v)) for k, v in value.items())))
+        return ("map", tuple(sorted((str(k), normal(v)) for k, v in value.items())))
     if isinstance(value, (list, tuple)):
-        return ("list", tuple(_normal(v) for v in value))
+        return ("list", tuple(normal(v) for v in value))
     return ("other", repr(value))
 
 
@@ -164,8 +165,8 @@ def _word_cell(claims, priority):
     ordered = _ordered(claims, "word", priority)
     seen, values = set(), []
     for c in ordered:
-        if _present(c.value) and _normal(c.value) not in seen:
-            seen.add(_normal(c.value))
+        if _present(c.value) and normal(c.value) not in seen:
+            seen.add(normal(c.value))
             values.append(c.value)
     first = next((c for c in ordered if _present(c.value)), None)
     if first is None:
@@ -180,7 +181,7 @@ def _plain_cell(field, claims, priority):
         return _cell(None, None, None, False, ordered)
     winner = valued[0]
     conflict = field not in NEVER_CONFLICTING and any(
-        _normal(c.value) != _normal(winner.value) for c in valued[1:]
+        normal(c.value) != normal(winner.value) for c in valued[1:]
     )
     return _cell(winner, winner.value, degree_of(winner), conflict, ordered)
 
@@ -429,7 +430,10 @@ def merge(
         for r in involved:
             cell = r.cells[field]
             for c in cell["claims"]:
-                if c["source"] != cell["source"] and _present(c["value"]):
+                if _present(c["value"]) and (
+                    c["source"] != cell["source"]
+                    or normal(c["value"]) != normal(cell["value"])
+                ):
                     pair = [cell["value"], c["value"]]
                     if pair not in pairs:
                         pairs.append(pair)

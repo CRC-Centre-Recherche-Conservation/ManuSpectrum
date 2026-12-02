@@ -3,6 +3,7 @@ import re
 import time
 import zipfile
 from io import BytesIO
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase
@@ -123,12 +124,64 @@ def million_row_sheet():
 
 
 class LimitsTests(SimpleTestCase):
-    def test_a_sheet_declaring_a_million_rows_is_refused_fast(self):
+    def test_a_sheet_declaring_a_million_rows_is_read_up_to_the_scan_fast(self):
         data = million_row_sheet()
         started = time.monotonic()
-        with self.assertRaisesMessage(ValueError, "table_too_long"):
-            table.read_table(data, "huge.xlsx")
-        self.assertLess(time.monotonic() - started, 1.0)
+        read = table.read_table(data, "huge.xlsx")
+        self.assertLess(time.monotonic() - started, 2.0)
+        self.assertEqual(
+            (read.headers, read.rows), (("Code", "Zone"), (("X03", "rouge"),))
+        )
+        self.assertTrue(read.truncated)
+
+    def test_a_small_table_with_a_stray_cell_far_down_is_read(self):
+        book = Workbook()
+        sheet = book.active
+        sheet.append(["Code", "Zone"])
+        for n in range(99):
+            sheet.append([f"X{n + 1}", "rouge"])
+        sheet["A25000"] = " "
+        out = BytesIO()
+        book.save(out)
+        read = table.read_table(out.getvalue(), "stray.xlsx")
+        self.assertEqual(len(read.rows), 99)
+        self.assertTrue(read.truncated)
+
+    def test_a_table_read_whole_is_not_truncated(self):
+        self.assertFalse(table.read_table(xlsx(ROWS), "a.xlsx").truncated)
+        self.assertFalse(table.read_table(csv_bytes(ROWS), "a.csv").truncated)
+
+    def test_a_csv_followed_by_empty_lines_is_read(self):
+        data = csv_bytes(ROWS) + b"\n;;;" * (TABLE_SCAN_ROWS + 5)
+        read = table.read_table(data, "empty-tail.csv")
+        self.assertEqual(len(read.rows), 2)
+
+    def test_a_part_larger_than_the_bound_is_refused(self):
+        data = xlsx(ROWS)
+        with mock.patch.object(table, "TABLE_PART_MAX_BYTES", 100):
+            with self.assertRaisesMessage(ValueError, "table_too_long"):
+                table.read_table(data, "big.xlsx")
+        self.assertEqual(len(table.read_table(data, "ok.xlsx").rows), 2)
+
+    def test_a_file_that_is_not_a_workbook_is_unreadable(self):
+        with self.assertRaisesMessage(ValueError, "unreadable_table"):
+            table.read_table(b"PK not a workbook", "broken.xlsx")
+
+    def test_a_row_wider_than_the_bound_is_refused_at_once(self):
+        wide = ";".join(f"c{i}" for i in range(TABLE_MAX_COLUMNS + 1))
+        data = "\n".join([wide] + ["X03;a"] * 30000).encode()
+        seen = []
+        original = table._grid_text
+
+        def counting(raw):
+            for item in original(raw):
+                seen.append(item)
+                yield item
+
+        with mock.patch.object(table, "_grid_text", counting):
+            with self.assertRaisesMessage(ValueError, "table_too_wide"):
+                table.read_table(data, "w.csv")
+        self.assertEqual(len(seen), 1)
 
     def test_a_header_wider_than_the_limit_is_refused(self):
         wide = tuple(f"c{i}" for i in range(TABLE_MAX_COLUMNS + 1))
@@ -138,7 +191,7 @@ class LimitsTests(SimpleTestCase):
             table.read_table(csv_bytes([], headers=wide), "w.csv")
 
     def test_a_text_table_with_too_many_lines_is_refused(self):
-        lines = "\n".join(["Code;Zone"] + [""] * (TABLE_SCAN_ROWS + 5) + ["X03;a"])
+        lines = "\n".join(["Code;Zone"] + ["X03;a"] * (TABLE_SCAN_ROWS + 5))
         with self.assertRaisesMessage(ValueError, "table_too_long"):
             table.read_table(lines.encode(), "long.csv")
 
@@ -187,6 +240,19 @@ class HeaderLineTests(SimpleTestCase):
             data, "p.xlsx", known={"operateur": "note", "valeur": "point"}
         )
         self.assertEqual(t.header_line, 2)
+
+    def test_a_header_with_two_known_names_is_not_replaced_by_a_later_line(self):
+        data = b"Code;Folio;Remarques\nX03;12v;a\nX04;13;b\nPoint;Note;x\n"
+        read = table.read_table(data, "p.csv")
+        self.assertEqual((read.header_line, read.headers[0]), (1, "Code"))
+        self.assertEqual(len(read.rows), 3)
+
+    def test_an_ignored_header_does_not_count_as_recognised(self):
+        data = b"Titre;Auteur;Autre\nCode;Zone;x\nX03;rouge;1\n"
+        read = table.read_table(
+            data, "p.csv", known={"titre": "ignore", "auteur": "ignore"}
+        )
+        self.assertEqual(read.header_line, 2)
 
     def test_without_two_known_headers_the_first_line_is_the_header(self):
         t = table.read_table(csv_bytes(ROWS, headers=("a", "b", "c", "d")), "p.csv")

@@ -108,3 +108,31 @@ class ImagesSourceTests(TestCase):
         self.assertEqual(partial.number, "3")
         technique = [c for c in partial.claims if c.field == "technique"]
         self.assertEqual([c.value for c in technique], ["xrf"])
+
+    def test_a_stack_named_by_wavelength_is_one_imaging_partial(self):
+        items = [self.image(f"S1_f1v_ms-{w}nm.tif") for w in (365, 450, 550, 850, 940)]
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(left, [])
+        (partial,) = partials
+        self.assertEqual((partial.kind, partial.code), ("imaging", "S1_f1v_ms"))
+        self.assertEqual(len(partial.item_ids), 5)
+
+    def test_a_stack_named_by_band_is_one_imaging_partial(self):
+        items = [self.image(f"S1_f1v_{band}.tif") for band in ("UV", "Vis", "IR")]
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(left, [])
+        self.assertEqual(len(partials), 1)
+        self.assertEqual(len(partials[0].item_ids), 3)
+
+    def test_a_stack_named_by_bare_wavelength_is_one_imaging_partial(self):
+        items = [self.image(f"S1_f1v_{w}.tif") for w in (365, 450, 940)]
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(left, [])
+        self.assertEqual(len(partials), 1)
+
+    def test_photos_numbered_one_after_another_stay_apart(self):
+        items = [self.image(f"P_{n}.jpg") for n in (1, 2, 3)]
+        items += [self.image(f"IMG_{n:04d}.jpg") for n in (1, 2, 3)]
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(partials, [])
+        self.assertEqual(len(left), 6)

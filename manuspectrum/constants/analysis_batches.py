@@ -36,6 +36,9 @@ FIELD_PRIORITY = {
     "date": ("existing", "typed", "header", "table", "name", "campaign"),
 }
 SETTING_KINDS = ("column", "word", "priority")
+BUILD_FAILURES = ("time_limit", "unexpected")
+"""Values of ``options["build_failed"]`` after a failed build (``""`` after a good
+one); each has an ``ERROR_LABELS`` entry named ``build_<value>``."""
 TO_DECIDE = (
     "naming_rule",
     "unknown_column",
@@ -49,6 +52,7 @@ TABLE_MAX_BYTES = 20 * 1024 * 1024
 TABLE_MAX_ROWS = 5000
 TABLE_MAX_COLUMNS = 200
 TABLE_SCAN_ROWS = 20000
+TABLE_PART_MAX_BYTES = 50 * 1024 * 1024
 
 TO_DECIDE_LABELS = {
     "naming_rule": gettext_noop("How your files are named"),
@@ -79,6 +83,18 @@ ERROR_LABELS = {
     "table_too_long": gettext_noop("This table has too many lines to be read."),
     "table_too_wide": gettext_noop("This table has too many columns to be read."),
     "bad_value": gettext_noop("This value does not fit this field."),
+    "staged_missing": gettext_noop("This file is no longer held: deposit it again."),
+    "storage_unavailable": gettext_noop(
+        "The deposited files cannot be read now: try again in a moment."
+    ),
+    "build_time_limit": gettext_noop(
+        "The table could not be rebuilt in time: remove the largest table or "
+        "export, then prepare again."
+    ),
+    "build_unexpected": gettext_noop(
+        "The table could not be rebuilt. What you see is the last table that "
+        "was built."
+    ),
 }
 """Wording of the error reasons the analyses API answers beyond the measurement
 tables (``constants.measurement_files``)."""

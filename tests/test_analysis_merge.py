@@ -112,6 +112,22 @@ class MergeTests(SimpleTestCase):
         self.assertEqual(conflicts[0].key, "date")
         self.assertEqual(conflicts[0].rows, ("xrf:1@12v", "xrf:2@12v"))
 
+    def test_two_different_values_of_one_source_are_a_conflict_that_names_both(self):
+        rows, decide = self.merged(
+            [
+                partial(
+                    claims=[
+                        claim("note", "first note", "typed"),
+                        claim("note", "second note", "typed"),
+                    ],
+                )
+            ]
+        )
+        self.assertIs(rows[0].cells["note"]["conflict"], True)
+        (conflict,) = [d for d in decide if d.kind == "conflict"]
+        self.assertEqual(conflict.rows, ("xrf:3@12v",))
+        self.assertEqual(conflict.detail["values"], [["first note", "second note"]])
+
     def test_an_existing_value_wins_and_a_different_source_value_is_a_conflict(self):
         rows, _ = self.merged(
             [
