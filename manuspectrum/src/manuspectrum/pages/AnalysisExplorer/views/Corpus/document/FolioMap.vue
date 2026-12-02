@@ -324,7 +324,10 @@ function markerLabel(
         );
     }
     if (annotation.unpublished) parts.push($gettext("Draft"));
-    return parts.join(", ");
+    const label = parts.join(", ");
+    const code = style && style.code !== "?" ? style.code : "";
+    const shown = [code, ...slots].filter(Boolean).join(" ");
+    return shown && !label.includes(shown) ? `${shown}, ${label}` : label;
 }
 
 function markerIcon(annotation: Annotation): L.DivIcon {
@@ -1447,8 +1450,8 @@ function wholePage(): void {
     padding-inline: 0.25rem;
     border: 0.125rem solid var(--surface);
     border-radius: 999rem;
-    background: var(--ink);
-    color: var(--stage);
+    background: var(--surface);
+    color: var(--ink);
     font: 600 0.625rem var(--font-body);
     white-space: nowrap;
     cursor: pointer;

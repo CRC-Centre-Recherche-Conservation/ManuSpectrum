@@ -2,6 +2,7 @@ import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 
 import TechniqueCode from "@/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/TechniqueCode.vue";
+import techniqueCodeSource from "@/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/TechniqueCode.vue?raw";
 
 describe("TechniqueCode", () => {
     it("writes the code in its family colour, hidden from assistive technologies", () => {
@@ -35,5 +36,11 @@ describe("TechniqueCode", () => {
             props: { code: "XRF", colour: 1, decorative: false },
         });
         expect(wrapper.attributes("aria-hidden")).toBeUndefined();
+    });
+
+    it("writes the code in ink, which reads on every technique hue", () => {
+        const rule =
+            /\.technique-code \{[^}]*\}/.exec(techniqueCodeSource)?.[0] ?? "";
+        expect(rule).toMatch(/color:\s*var\(--ink\)/);
     });
 });

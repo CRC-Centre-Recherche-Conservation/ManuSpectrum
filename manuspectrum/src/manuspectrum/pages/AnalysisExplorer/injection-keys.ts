@@ -41,6 +41,10 @@ export const CORPUS_COUNT_KEY: InjectionKey<Ref<number | null>> =
 export const SCREEN_FOCUS_KEY: InjectionKey<Ref<boolean>> =
     Symbol("screen-focus");
 
+/** Name of the document the document screen shows, or null while it is unknown; written by that screen, read by the shell for the page title. */
+export const DOCUMENT_NAME_KEY: InjectionKey<Ref<string | null>> =
+    Symbol("document-name");
+
 /** Key of the imaging overlay under the curtain (`overlayKey`), or null; provided by the document screen. */
 export const CURTAIN_KEY: InjectionKey<Ref<string | null>> = Symbol("curtain");
 
