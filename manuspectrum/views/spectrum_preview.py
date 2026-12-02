@@ -208,16 +208,11 @@ class FileMissing(Exception):
     """The file row names a path with nothing stored at it."""
 
 
-def _processing(path, config):
-    """What the configuration did to the file at *path* (``xy_transforms.processing``)."""
-    width, _ = file_shape(path, config)
-    return processing(config, width)
-
-
 def _series(path, n, config, name=None):
     """The series of a supported, small enough file; ``{}`` when there is none.
 
-    The extension of the entry *name* (else of *path*) names the format.
+    The extension of the entry *name* (else of *path*) names the format. A file
+    ``file_shape`` finds not drawable has none, as for IIIF and the Explorer CSV.
 
     An empty dict is memoised: a format outside ``XY_TEXT_FILE_FORMATS`` or a
     file over the ceiling is measured once and answers 204 from the memo
@@ -231,10 +226,13 @@ def _series(path, n, config, name=None):
     try:
         if os.path.getsize(path) > settings.SPECTRUM_PREVIEW_MAX_BYTES:
             return {}
+        width, drawable = file_shape(path, config)
+        if not drawable:
+            return {}
         series = build_preview(path, n, config)
         if series is None:
             return {}
-        return {**series, "processing": _processing(path, config)}
+        return {**series, "processing": processing(config, width)}
     except FileNotFoundError:
         raise FileMissing() from None
     except OSError:
@@ -252,8 +250,9 @@ def _full_series(path, config, name=None):
     try:
         if os.path.getsize(path) > settings.SPECTRUM_PREVIEW_MAX_BYTES:
             return None
-        series = read_series(path, config)
-        applied = _processing(path, config) if series else None
+        width, drawable = file_shape(path, config)
+        series = read_series(path, config) if drawable else None
+        applied = processing(config, width) if series else None
     except FileNotFoundError:
         raise FileMissing() from None
     except OSError:

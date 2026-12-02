@@ -305,26 +305,42 @@ class FileShapeBoundTests(SimpleTestCase):
     def test_a_file_whose_data_starts_after_the_bound_is_not_drawable(self):
         text = "# note\n" * 5 + "350,1\n351,2\n"
 
-        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_LINES", 5):
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 35):
             self.assertEqual(self.shape(text), (None, False))
 
     def test_a_file_with_data_inside_the_bound_is_unchanged(self):
         text = "# note\n" * 2 + "350,1\n351,2\n"
 
-        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_LINES", 5):
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 35):
             self.assertEqual(self.shape(text), (2, True))
 
-    def test_the_bound_counts_raw_lines_not_parsed_rows(self):
-        lines = []
+    def test_a_file_larger_than_the_bound_whose_data_start_inside_it_is_judged_on_them(
+        self,
+    ):
+        text = "# note\n" + "350,1,5\n351,2,6\n" + "352,3,7\n" * 1000
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 100):
+            self.assertEqual(self.shape(text), (3, True))
+
+    def test_a_row_cut_by_the_bound_is_not_judged(self):
+        text = "350,1\n351,2"
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 9):
+            self.assertEqual(self.shape(text), (2, False))
+
+    def test_one_very_long_line_is_not_read_past_the_bound(self):
+        read = []
 
         class Handle:
             def __init__(self, inner):
                 self.inner = inner
 
+            def read(self, size=-1):
+                read.append(size)
+                return self.inner.read(size)
+
             def __iter__(self):
-                for line in self.inner:
-                    lines.append(line)
-                    yield line
+                raise AssertionError("the file is read by size, not by line")
 
         real = open_text
 
@@ -333,11 +349,12 @@ class FileShapeBoundTests(SimpleTestCase):
             with real(path) as handle:
                 yield Handle(handle)
 
+        text = "350," + "1" * 5000 + "\n351,2\n"
         with mock.patch("manuspectrum.utils.spectrum_preview.open_text", counting):
-            with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_LINES", 50):
-                self.assertEqual(self.shape("\n" * 1000), (None, False))
+            with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 100):
+                self.assertEqual(self.shape(text), (None, False))
 
-        self.assertLessEqual(len(lines), 51)
+        self.assertEqual(read, [100])
 
 
 class ApplyConfigTests(SimpleTestCase):
@@ -601,6 +618,14 @@ class SpectrumPreviewViewTests(SimpleTestCase):
             ),
         ):
             return self.view(self.request(**headers), file_id=FILE_ID)
+
+    def test_a_file_whose_data_start_past_the_shape_bound_draws_nothing(self):
+        path = self.written(".csv", "# note\n" * 5 + "400.0,1.0\n401.0,2.0\n")
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 35):
+            response = self.get(path)
+
+        self.assertEqual((response.status_code, response.content), (204, b""))
 
     def test_the_route_is_language_neutral(self):
         self.assertEqual(
@@ -957,6 +982,14 @@ class FullSeriesViewTests(SimpleTestCase):
         ):
             with self.subTest(path=path):
                 self.assertEqual(self.get(path).status_code, 204)
+
+    def test_a_file_whose_data_start_past_the_shape_bound_draws_nothing(self):
+        path = self.written(text="# note\n" * 5 + "400.0,1.0\n401.0,2.0\n")
+
+        with mock.patch("manuspectrum.utils.spectrum_preview.SHAPE_MAX_CHARS", 35):
+            response = self.get(path)
+
+        self.assertEqual((response.status_code, response.content), (204, b""))
 
     def test_a_full_series_missing_from_storage_is_a_bodyless_410(self):
         cache.delete(f"spectrum-preview-missing:{FILE_ID}")

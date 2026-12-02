@@ -198,18 +198,18 @@ def _points(path, config):
         yield apply_config(parse_rows(handle), config)
 
 
-SHAPE_MAX_LINES = 5000
-"""Raw lines ``file_shape`` reads at most, comment and blank lines included."""
+SHAPE_MAX_CHARS = 262144
+"""Characters ``file_shape`` reads at most, whatever the line structure."""
 
 
 def file_shape(path, config=None):
     """``(width, drawable)`` of a stored file read under *config*.
 
     ``width`` is the column count of the first data row (None without one),
-    ``drawable`` whether the file holds at least two points. Reading stops at
-    the second point and never goes past the first ``SHAPE_MAX_LINES`` lines
-    of the file: a file whose first two points lie beyond them is not
-    drawable. The caller checks the format.
+    ``drawable`` whether the file holds at least two points. Only the first
+    ``SHAPE_MAX_CHARS`` characters are read, and a last line the bound cut is
+    dropped: a file whose first two points lie beyond them is not drawable.
+    The caller checks the format.
     """
     x_index = resolve_columns(config)["x"]
     widths = []
@@ -221,8 +221,11 @@ def file_shape(path, config=None):
             yield row
 
     with open_text(path) as handle:
-        lines = itertools.islice(handle, SHAPE_MAX_LINES)
-        points = list(itertools.islice(apply_config(rows(lines), config), 2))
+        text = handle.read(SHAPE_MAX_CHARS)
+    lines = text.splitlines()
+    if len(text) >= SHAPE_MAX_CHARS and lines and not text.endswith(("\n", "\r")):
+        lines.pop()
+    points = list(itertools.islice(apply_config(rows(iter(lines)), config), 2))
     return (widths[0] if widths else None, len(points) == 2)
 
 
