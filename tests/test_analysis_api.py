@@ -1,3 +1,4 @@
+from datetime import timedelta
 import json
 import uuid
 from unittest import mock
@@ -11,6 +12,8 @@ from manuspectrum.analysis_batches import rows as batch_rows
 from manuspectrum.analysis_batches import settings_store
 from manuspectrum.measurement_files import intake, prepare
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
+from manuspectrum.views import analysis_batches as batch_views
+from tests.test_analysis_source_annotate_on import export_bytes, line
 from tests.test_measurement_api_intake import IntakeCase, zip_bytes
 
 CAMPAIGN = {"date_start": "2026-02-10", "date_end": "2026-02-12"}
@@ -140,6 +143,16 @@ class RunTests(ApiCase):
         self.assertIn("ready", body["rows"])
         self.assertEqual(body["to_decide"], len(batch_rows.to_decide(run)))
         self.assertGreaterEqual(body["to_decide"], 1)
+
+    def test_a_failed_build_is_reported_by_the_run(self):
+        run = self.reviewed()
+        self.assertIs(
+            self.client.get(self.name("run", run)).json()["run"]["build_failed"], False
+        )
+        batch_rows.set_options(run, build_failed=True)
+        self.assertIs(
+            self.client.get(self.name("run", run)).json()["run"]["build_failed"], True
+        )
 
 
 class OptionsTests(ApiCase):
@@ -404,6 +417,30 @@ class RowsTests(ApiCase):
         self.assertEqual(deleted.status_code, 204)
         self.assertFalse(AnalysisRow.objects.filter(pk=row_id).exists())
 
+    def test_typing_into_a_row_that_is_gone_answers_404(self):
+        run = self.reviewed()
+        row = AnalysisRow.objects.filter(run=run).first()
+        stale = AnalysisRow.objects.get(pk=row.pk)
+        AnalysisRow.objects.filter(pk=row.pk).delete()
+        with mock.patch.object(batch_views.BatchRowView, "row_of", return_value=stale):
+            patched = self.send(
+                "patch", self.row_url(run, row), {"field": "note", "value": "x"}
+            )
+            deleted = self.client.delete(self.row_url(run, row))
+        for response in (patched, deleted):
+            self.assertEqual(response.status_code, 404)
+            self.assertEqual(response.content, b"")
+
+    def test_a_value_the_field_does_not_take_is_a_bad_value(self):
+        run = self.reviewed()
+        row = AnalysisRow.objects.filter(run=run).first()
+        for field, value in (("date", "12/02/2026"), ("folio", 12), ("technique", "x")):
+            response = self.send(
+                "patch", self.row_url(run, row), {"field": field, "value": value}
+            )
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json()["error"], "bad_value")
+
     def test_a_bad_kind_or_field_is_refused(self):
         run = self.reviewed()
         self.assertEqual(
@@ -543,6 +580,78 @@ class DecisionTests(ApiCase):
         self.decide(run, "unknown_word", "bleu", "exclude")
         run.refresh_from_db()
         self.assertEqual(run.options["excluded_words"], ["bleu"])
+
+    def exported(self, genre, name="7"):
+        run = self.make_batch(state="collecting", **CAMPAIGN)
+        data = export_bytes([line(Name=name, Character=genre, Identifier="12v")])
+        self.post_files(run, SimpleUploadedFile("export.csv", data, "text/csv"))
+        return self.prepared_from(run)
+
+    def pending(self, run):
+        body = self.client.get(self.name("to-decide", run)).json()
+        return {(i["kind"], i["key"]) for i in body["items"]}
+
+    def test_an_unknown_genre_is_mapped_to_a_kind_and_a_family(self):
+        run = self.exported("Mystery")
+        self.assertIn(("unknown_word", "Mystery"), self.pending(run))
+        for bad in (
+            "xrf",
+            {"kind": "sample", "family": None},
+            {"kind": "point", "family": "nonsense"},
+            {"kind": "point"},
+        ):
+            self.assertEqual(
+                self.decide(run, "unknown_word", "Mystery", "map", bad).status_code, 400
+            )
+        value = {"kind": "imaging", "family": "xrf"}
+        response = self.decide(run, "unknown_word", "Mystery", "map", value)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(
+            ("unknown_word", "Mystery"),
+            {(i["kind"], i["key"]) for i in response.json()["items"]},
+        )
+        self.assertEqual(
+            settings_store.load(self.editor, "word")["genre:mystery"], value
+        )
+        row = AnalysisRow.objects.get(run=run)
+        self.assertEqual(row.kind, "imaging")
+        self.assertEqual(row.cells["technique"]["value"], "xrf")
+        self.assertNotIn(
+            ("unknown_word", "Mystery"), self.pending(self.exported("Mystery"))
+        )
+
+    def test_an_excluded_genre_or_word_is_no_longer_asked_about(self):
+        run = self.exported("Mystery")
+        self.decide(run, "unknown_word", "Mystery", "exclude")
+        self.assertNotIn(("unknown_word", "Mystery"), self.pending(run))
+        run.refresh_from_db()
+        self.assertEqual(run.options["excluded_words"], ["Mystery"])
+        words = self.make_batch(state="collecting", **CAMPAIGN)
+        self.table_upload(words, "Code;Folio;Zone;Technique\nS1;12v;rouge;Quantum\n")
+        words = self.prepared_from(words)
+        self.assertIn(("unknown_word", "Quantum"), self.pending(words))
+        self.decide(words, "unknown_word", "Quantum", "exclude")
+        self.assertNotIn(("unknown_word", "Quantum"), self.pending(words))
+        row = AnalysisRow.objects.get(run=words)
+        self.assertIsNone(row.cells["technique"]["value"])
+
+    def test_a_setting_key_that_would_not_fit_is_refused(self):
+        run = self.tabled()
+        response = self.decide(
+            run, "unknown_word", "g" * 198, "map", {"kind": "point", "family": None}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.decide(run, "unknown_column", "c" * 201, "ignore").status_code, 400
+        )
+
+    def test_deciding_refreshes_the_batch_date(self):
+        run = self.tabled()
+        old = timezone.now() - timedelta(days=40)
+        MeasurementRun.objects.filter(pk=run.pk).update(updated_at=old)
+        self.decide(run, "unknown_column", "Opérateur", "ignore")
+        run.refresh_from_db()
+        self.assertGreater(run.updated_at, old + timedelta(days=39))
 
     def test_a_kept_source_is_remembered_for_that_field(self):
         run = self.tabled()

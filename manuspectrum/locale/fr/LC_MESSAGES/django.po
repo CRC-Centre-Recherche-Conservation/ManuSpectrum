@@ -10442,3 +10442,15 @@ msgstr "Zone"
 #: constants/analysis_batches.py
 msgid "Sample taken"
 msgstr "Prélèvement"
+
+#: constants/analysis_batches.py
+msgid "This table has too many lines to be read."
+msgstr "Ce tableau a trop de lignes pour être lu."
+
+#: constants/analysis_batches.py
+msgid "This table has too many columns to be read."
+msgstr "Ce tableau a trop de colonnes pour être lu."
+
+#: constants/analysis_batches.py
+msgid "This value does not fit this field."
+msgstr "Cette valeur ne convient pas à ce champ."

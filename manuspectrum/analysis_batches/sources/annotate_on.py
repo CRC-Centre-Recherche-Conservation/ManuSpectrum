@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from manuspectrum.analysis_batches.sources.base import Claim, Partial, folio_key
 from manuspectrum.constants.analysis_batches import TABLE_MAX_ROWS
 from manuspectrum.measurement_files import matching
+from manuspectrum.measurement_files.catalogue import fold
 
 SOURCE = "annotations"
 GENRE_RULE = "genre of the zone"
@@ -133,9 +134,24 @@ def _nearest(sample, measures):
     return best
 
 
-def _record(row, shelfmark, codes, locator):
+def _genre_of(text, genres):
+    """``(kind, family)`` of a genre as written, or ``None`` when no table knows it.
+
+    The built-in genres come first, then *genres* (``{folded genre: {"kind",
+    "family"}}``, the person's own).
+    """
+    found = GENRES.get(text) or _GENRES_FOLDED.get(text.casefold())
+    if found or not genres:
+        return found
+    mapped = genres.get(fold(text.strip()))
+    if isinstance(mapped, dict) and mapped.get("kind") in ("point", "imaging"):
+        return mapped["kind"], mapped.get("family")
+    return None
+
+
+def _record(row, shelfmark, codes, locator, genres=None):
     genre_text = row.get("Character")
-    genre = GENRES.get(genre_text) or _GENRES_FOLDED.get(genre_text.casefold())
+    genre = _genre_of(genre_text, genres)
     kind, genre_family = genre or ("point", None)
     code = row.get("Name")
     reading = matching.read_name(code, "", shelfmark, codes)
@@ -200,7 +216,7 @@ def _partial(record, kind):
     )
 
 
-def read_export(data, name, shelfmark, codes):
+def read_export(data, name, shelfmark, codes, genres=None):
     """Read an Annotate-On export into partials, component zones and unknown genres.
 
     Zones of genre component are not partials: they come back as
@@ -210,6 +226,9 @@ def read_export(data, name, shelfmark, codes):
     ``ValueError("table_too_long")`` past ``TABLE_MAX_ROWS`` data lines. A
     partial is anchored by its line (``line:<n>``, the file's own numbering);
     a sample that ticks a measure adds its line to that measure's anchors.
+    *genres* maps a folded genre to ``{"kind": "point" | "imaging", "family":
+    family or None}``: a genre found there is read as that kind and family and
+    is not reported unknown.
     """
     rows = list(csv.reader(io.StringIO(_decode(data)), delimiter=";"))
     if not rows or "Name" not in [h.strip() for h in rows[0]]:
@@ -226,7 +245,7 @@ def read_export(data, name, shelfmark, codes):
         if kept > TABLE_MAX_ROWS:
             raise ValueError("table_too_long")
         row = _Row(columns, cells)
-        record = _record(row, shelfmark, codes, f"{name} line {number}")
+        record = _record(row, shelfmark, codes, f"{name} line {number}", genres)
         record["anchors"] = [f"line:{number}"]
         if record["unknown"] and record["unknown"] not in unknown:
             unknown.append(record["unknown"])

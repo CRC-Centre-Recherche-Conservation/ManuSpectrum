@@ -254,13 +254,13 @@ class MergeTests(SimpleTestCase):
         rows, _ = self.merged(
             [
                 partial(claims=full()),
-                partial(number=None, item_ids=("i9",)),
+                partial(number=None, item_ids=("i9",), anchors=("item:i9",)),
                 partial(family=None, number=None, folio=None),
             ]
         )
         self.assertEqual(len(rows), 3)
         self.assertEqual(len({r.key for r in rows}), 3)
-        self.assertIn("?:i9@?", [r.key for r in rows])
+        self.assertIn("?:item:i9@12v", [r.key for r in rows])
 
     def test_an_ambiguous_instrument_date_falls_back_to_the_campaign_range(self):
         cands = {"candidates": ["2026-02-12", "2026-12-02"]}
@@ -296,6 +296,112 @@ class MergeTests(SimpleTestCase):
         self.assertIs(cell["conflict"], False)
         self.assertEqual(len(cell["claims"]), 2)
         self.assertEqual(decide, [])
+
+
+class CodeAndStoredTests(SimpleTestCase):
+    def test_a_file_matched_to_a_stored_analysis_gives_a_ready_row(self):
+        file = partial(
+            number="7",
+            folio="1r",
+            code="X7",
+            claims=[
+                claim("code", "X7", "name"),
+                claim("technique", "xrf", "name"),
+                claim("date", "2026-02-12", "header"),
+            ],
+            item_ids=("i1",),
+        )
+        stored = partial(
+            number="7",
+            folio="1r",
+            code="X 7",
+            analysis_id="a1",
+            claims=[
+                claim("code", "X 7", "existing"),
+                claim("code", "X07", "existing"),
+                claim("technique", "xrf", "existing"),
+            ],
+        )
+        rows, decide = merge.merge([file, stored], {})
+        self.assertEqual(len(rows), 1)
+        self.assertIs(rows[0].cells["code"]["conflict"], False)
+        self.assertTrue(merge.is_ready(rows[0].cells, existing=True))
+        self.assertEqual(decide, [])
+
+    def test_a_claim_matching_two_stored_analyses_keeps_both_as_candidates(self):
+        stored = [
+            partial(
+                folio="31v", analysis_id="a1", claims=[claim("code", "X 3", "existing")]
+            ),
+            partial(
+                folio="1v", analysis_id="a2", claims=[claim("code", "X 3", "existing")]
+            ),
+        ]
+        line = partial(folio=None, claims=[claim("note", "n", "table")])
+        rows, decide = merge.merge([*stored, line], {}, keep_unreferenced=False)
+        self.assertEqual(
+            sorted(r.key for r in rows), ["xrf:3@1v", "xrf:3@31v", "xrf:3@?"]
+        )
+        pairs = [d for d in decide if d.kind == "ambiguous_pair"]
+        self.assertEqual(len(pairs), 1)
+        self.assertEqual(set(pairs[0].rows), {"xrf:3@1v", "xrf:3@31v", "xrf:3@?"})
+
+    def test_an_unreferenced_stored_analysis_is_dropped(self):
+        stored = partial(analysis_id="a1", claims=[claim("code", "X 3", "existing")])
+        rows, decide = merge.merge([stored], {})
+        self.assertEqual(rows, [])
+        self.assertEqual(decide, [])
+
+    def test_keep_unreferenced_keeps_it(self):
+        stored = partial(analysis_id="a1", claims=[claim("code", "X 3", "existing")])
+        rows, _ = merge.merge([stored], {}, keep_unreferenced=True)
+        self.assertEqual([r.origin for r in rows], ["existing"])
+
+    def test_a_stored_analysis_a_file_refers_to_is_kept(self):
+        stored = partial(analysis_id="a1", claims=[claim("code", "X 3", "existing")])
+        file = partial(claims=full(), item_ids=("i1",))
+        rows, _ = merge.merge([stored, file], {})
+        self.assertEqual([r.origin for r in rows], ["existing"])
+
+
+class UnexpectedValueTests(SimpleTestCase):
+    def test_a_numeric_folio_claim_does_not_break_the_sort(self):
+        rows, _ = merge.merge(
+            [
+                partial(
+                    family=None,
+                    number=None,
+                    folio=None,
+                    claims=[claim("folio", 12, "typed")],
+                ),
+                partial(folio="2r"),
+            ],
+            {},
+        )
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0].key.split("@")[1], "2r")
+
+    def test_a_date_that_is_not_a_day_counts_as_no_value(self):
+        for value in (
+            "12/02/2026",
+            5,
+            {"start": "2026-02-01", "end": 5},
+            {"candidates": [3]},
+        ):
+            rows, _ = merge.merge(
+                [
+                    partial(
+                        claims=[
+                            claim("date", value, "table"),
+                            claim("date", "2026-02-12", "header"),
+                        ]
+                    )
+                ],
+                {"date_start": "2026-02-10", "date_end": "2026-02-12"},
+            )
+            cell = rows[0].cells["date"]
+            self.assertEqual(cell["value"], "2026-02-12", value)
+            self.assertIs(cell["conflict"], False, value)
 
 
 class CellOfTests(SimpleTestCase):

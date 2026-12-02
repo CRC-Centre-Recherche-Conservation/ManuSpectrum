@@ -562,7 +562,10 @@ class AnalysisRow(models.Model):
     """One measurement of an analyses batch, to create or to complete.
 
     ``cells`` maps a field to ``{"value", "degree", "source", "conflict",
-    "claims"}``; ``written`` records what the writer created.
+    "claims"}``; ``anchors`` name what the row was built from (``item:<id>``,
+    ``analysis:<id>``, ``typed:<id>``, ``item:<id>#line:<n>``), so a rebuild
+    finds the row again whatever its key; ``written`` records what the writer
+    created.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)
@@ -574,6 +577,7 @@ class AnalysisRow(models.Model):
     key = models.CharField(max_length=96)
     origin = models.CharField(max_length=16, choices=_choices(ROW_ORIGINS))
     analysis_id = models.UUIDField(null=True, blank=True)
+    anchors = models.JSONField(default=list, blank=True)
     cells = models.JSONField(default=dict, blank=True)
     state = models.CharField(
         max_length=16, choices=_choices(ROW_STATES), default="draft"

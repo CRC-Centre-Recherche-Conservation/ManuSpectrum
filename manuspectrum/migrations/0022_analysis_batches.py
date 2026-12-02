@@ -75,6 +75,7 @@ class Migration(migrations.Migration):
                     ),
                 ),
                 ("analysis_id", models.UUIDField(blank=True, null=True)),
+                ("anchors", models.JSONField(blank=True, default=list)),
                 ("cells", models.JSONField(blank=True, default=dict)),
                 (
                     "state",

@@ -32,6 +32,7 @@ from manuspectrum.constants.analysis_batches import (
     SOURCES,
 )
 from manuspectrum.measurement_files import catalogue, decisions, intake
+from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import measurement_files as measurement_views
 from manuspectrum.views.measurement_files import (
@@ -41,7 +42,7 @@ from manuspectrum.views.measurement_files import (
     _uuid,
 )
 
-EDITABLE_STATES = ("collecting", "review")
+EDITABLE_STATES = rows.EDITABLE_STATES
 OPTION_KEYS = (
     "date_start",
     "date_end",
@@ -53,6 +54,7 @@ OPTION_KEYS = (
 SHOWN_OPTIONS = OPTION_KEYS + ("naming_rule_confirmed", "excluded_words", "pairs")
 REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
 DECISION_KEY_MAX = 200
+SETTING_KEY_MAX = 200
 _ISO_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -141,9 +143,7 @@ def _span_valid(options):
 
 def _update_options(run, compute):
     """Merge ``compute(locked options)`` into ``run.options`` under the run's row lock."""
-    with transaction.atomic():
-        locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-        rows.set_options(run, **compute(locked.options))
+    rows.set_options(run, compute)
 
 
 def _run(run):
@@ -155,6 +155,7 @@ def _run(run):
         "project_id": str(run.project_id) if run.project_id else None,
         "language": run.language,
         "options": {k: v for k, v in run.options.items() if k in SHOWN_OPTIONS},
+        "build_failed": bool(run.options.get("build_failed")),
     }
 
 
@@ -441,12 +442,11 @@ class BatchRowsView(BatchBase):
         data = _body(request)
         if data is None:
             return _error("bad_request", 400, run.language)
-        run.refresh_from_db(fields=["state"])
-        if run.state not in EDITABLE_STATES:
-            return self.busy(run)
         try:
             row = rows.add_row(run, data.get("kind", "point"))
-        except ValueError:
+        except ValueError as refused:
+            if str(refused) == "busy":
+                return self.busy(run)
             return _error("bad_request", 400, run.language)
         return _json({"row": _row(row, ())}, 201)
 
@@ -471,12 +471,13 @@ class BatchRowView(BatchBase):
             or "value" not in data
         ):
             return _error("bad_request", 400, run.language)
-        run.refresh_from_db(fields=["state"])
-        if run.state not in EDITABLE_STATES:
-            return self.busy(run)
         try:
             rows.set_cell(row, data["field"], data["value"])
+        except AnalysisRow.DoesNotExist:
+            return HttpResponseNotFound()
         except ValueError as refused:
+            if str(refused) == "busy":
+                return self.busy(run)
             return _error(str(refused), 400, run.language)
         items = _items_by_row(run, [row.id]).get(row.id, ())
         return _json({"row": _row(row, items)})
@@ -488,12 +489,14 @@ class BatchRowView(BatchBase):
         row = self.row_of(run, row_id)
         if row is None:
             return HttpResponseNotFound()
-        run.refresh_from_db(fields=["state"])
-        if run.state not in EDITABLE_STATES:
-            return self.busy(run)
-        if row.origin != rows.TYPED:
-            return _error("not_typed", 409, run.language)
-        row.delete()
+        try:
+            rows.delete_row(row)
+        except AnalysisRow.DoesNotExist:
+            return HttpResponseNotFound()
+        except ValueError as refused:
+            if str(refused) == "busy":
+                return self.busy(run)
+            return _error(str(refused), 409, run.language)
         response = HttpResponse(status=204)
         response["Cache-Control"] = "private, no-store"
         return response
@@ -525,22 +528,60 @@ def _add_word(options, word):
     return {"excluded_words": words}
 
 
+def _genre_value(value):
+    """``{"kind", "family"}`` of a genre decision, or ``None`` when it is not one the export reader understands."""
+    if (
+        isinstance(value, dict)
+        and set(value) == {"kind", "family"}
+        and value["kind"] in ("point", "imaging")
+        and (value["family"] is None or value["family"] in decisions.FAMILIES)
+    ):
+        return value
+    return None
+
+
+def _remember(user, kind, key, value):
+    """Store a setting; ``False`` when its folded key would not fit the column."""
+    if len(fold(str(key).strip())) > SETTING_KEY_MAX:
+        return False
+    settings_store.remember(user, kind, key, value)
+    return True
+
+
+def _is_genre(run, key):
+    """Whether the build asks about *key* as a genre (``detail.field == "genre"``)."""
+    return any(
+        d["kind"] == "unknown_word"
+        and d["key"] == key
+        and d["detail"].get("field") == "genre"
+        for d in run.options.get("to_decide", ())
+    )
+
+
 def _decide(run, user, kind, key, action, value):
-    """Apply one decision; returns ``False`` when the kind, action or value is invalid."""
+    """Apply one decision; returns ``False`` when the kind, action or value is invalid.
+
+    A genre is mapped to ``{"kind", "family"}``, any other word to a family.
+    """
+    text = value if isinstance(value, str) else None
     if kind == "naming_rule" and action == "confirm":
         _update_options(run, lambda o: {"naming_rule_confirmed": True})
-    elif kind == "unknown_column" and action == "map" and value in FIELDS:
-        settings_store.remember(user, "column", key, value)
+    elif kind == "unknown_column" and action == "map" and text in FIELDS:
+        return _remember(user, "column", key, text)
     elif kind == "unknown_column" and action == "ignore":
-        settings_store.remember(user, "column", key, IGNORED)
-    elif kind == "unknown_word" and action == "map" and value in decisions.FAMILIES:
-        settings_store.remember(user, "word", key, value)
+        return _remember(user, "column", key, IGNORED)
+    elif kind == "unknown_word" and action == "map" and _is_genre(run, key):
+        if _genre_value(value) is None:
+            return False
+        return _remember(user, "word", f"{rows.GENRE_PREFIX}{key}", value)
+    elif kind == "unknown_word" and action == "map" and text in decisions.FAMILIES:
+        return _remember(user, "word", key, text)
     elif kind == "unknown_word" and action == "exclude":
         _update_options(run, lambda o: _add_word(o, key))
-    elif kind == "conflict" and action == "keep" and key in FIELDS and value in SOURCES:
-        settings_store.remember(user, "priority", key, _priority_after(key, value))
+    elif kind == "conflict" and action == "keep" and key in FIELDS and text in SOURCES:
+        return _remember(user, "priority", key, _priority_after(key, text))
     elif kind == "ambiguous_pair" and action in ("join", "separate"):
-        entry = {"action": action, "value": value if action == "join" else None}
+        entry = {"action": action, "value": text if action == "join" else None}
         _update_options(run, lambda o: {"pairs": {**o.get("pairs", {}), key: entry}})
     else:
         return False
@@ -574,16 +615,18 @@ class BatchDecisionsView(BatchBase):
         if (
             not all(isinstance(v, str) and v for v in (kind, key, action))
             or len(key) > DECISION_KEY_MAX
-            or (value is not None and not isinstance(value, str))
+            or (value is not None and not isinstance(value, (str, dict)))
         ):
             return _error("bad_request", 400, run.language)
-        run.refresh_from_db(fields=["state"])
-        if run.state not in EDITABLE_STATES:
-            return self.busy(run)
         with transaction.atomic():
+            locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+            if locked.state not in EDITABLE_STATES:
+                return self.busy(run)
+            run.options = locked.options
             if not _decide(run, request.user, kind, key, action, value):
                 return _error("bad_request", 400, run.language)
-            run.refresh_from_db(fields=["options"])
+            rows.touch(run)
+            run.refresh_from_db(fields=["options", "state"])
             if run.state == "review":
                 rows.build_rows(run)
         return _json({"items": _to_decide(run)})

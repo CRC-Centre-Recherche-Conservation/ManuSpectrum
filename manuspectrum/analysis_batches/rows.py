@@ -2,20 +2,24 @@
 
 ``build_rows`` reads what the batch holds (measurements prepared by the
 measurement pipeline, tables, annotation exports, images, the analyses already
-stored), merges the partial records and replaces the run's ``AnalysisRow``s in
-one transaction. What a person typed survives a rebuild: typed claims are
-carried over by row key and typed rows are kept whole. What needs a decision
-goes to ``run.options["to_decide"]``.
+stored, the rows typed by hand), merges the partial records and writes the
+run's ``AnalysisRow``s in one transaction. A row is found again at a rebuild by
+its anchors (what it was read from), never by its key: it keeps its id, and
+what a person typed travels with it. What needs a decision goes to
+``run.options["to_decide"]``.
 """
 
 import dataclasses
+import datetime
 import json
 import logging
+import math
 import uuid
-from collections import defaultdict
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import CharField, Max, Value
+from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
 from manuspectrum.analysis_batches import merge, settings_store
@@ -27,7 +31,7 @@ from manuspectrum.analysis_batches.sources import (
     images,
     table,
 )
-from manuspectrum.analysis_batches.sources.base import Claim
+from manuspectrum.analysis_batches.sources.base import Claim, Partial, folio_key
 from manuspectrum.constants.analysis_batches import FIELDS, ROW_KINDS
 from manuspectrum.constants.measurement_files import COMMON_CODES
 from manuspectrum.measurement_files import matching, prepare, staging
@@ -43,26 +47,42 @@ from manuspectrum.models import (
 logger = logging.getLogger(__name__)
 
 TYPED = "typed"
+EDITABLE_STATES = ("collecting", "review")
 FREE_TEXT_SOURCES = ("table", "annotations")
 NAMING_EXAMPLES = 3
 UNREADABLE = "unreadable_table"
+TABLE_REASONS = ("table_too_long", "table_too_wide")
+GENRE_PREFIX = "genre:"
+TEXT_MAX = 200
+WORD_MAX = 100
+WORDS_MAX = 20
 _COMMON = {k.replace("-", "").casefold(): v for k, v in COMMON_CODES.items()}
 
 
-def set_options(run, **values):
-    """Merge *values* into ``run.options`` under the run's row lock; other keys are kept."""
+def set_options(run, update=None, **values):
+    """Merge into ``run.options`` under the run's row lock; other keys are kept.
+
+    *update* is a callable taking the locked options and returning the keys to
+    merge; *values* are merged after it. Refreshes ``run.updated_at``.
+    """
     with transaction.atomic():
         locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-        locked.options = {**locked.options, **values}
-        locked.save(update_fields=["options"])
+        merged = {**locked.options, **(update(locked.options) if update else {})}
+        locked.options = {**merged, **values}
+        locked.save(update_fields=["options", "updated_at"])
     run.options = locked.options
 
 
-def _fail(item):
+def touch(run):
+    """Record that a person worked on *run* (the purge counts from ``updated_at``)."""
+    MeasurementRun.objects.filter(pk=run.pk).update(updated_at=timezone.now())
+
+
+def _fail(item, reason=UNREADABLE):
     MeasurementItem.objects.filter(pk=item.pk).update(
-        state="failed", error=UNREADABLE, touched_at=timezone.now()
+        state="failed", error=reason, touched_at=timezone.now()
     )
-    item.state, item.error = "failed", UNREADABLE
+    item.state, item.error = "failed", reason
 
 
 def _family_of_word(word, words):
@@ -82,11 +102,12 @@ def _family_of_word(word, words):
     return key if key in FAMILIES else None
 
 
-def _translate_techniques(partials, words, unknown):
+def _translate_techniques(partials, words, excluded, unknown):
     """The partials with each free-text technique claim turned into a family.
 
     A word nobody recognises keeps its raw text, loses its value and is added
-    to *unknown* (``{folded word: word as written}``).
+    to *unknown* (``{folded word: word as written}``), unless the person
+    excluded it (*excluded*, folded words): it then keeps an empty value only.
     """
     result = []
     for partial in partials:
@@ -95,58 +116,116 @@ def _translate_techniques(partials, words, unknown):
             if claim.field == "technique" and claim.source in FREE_TEXT_SOURCES:
                 word = claim.value if isinstance(claim.value, str) else claim.raw
                 family = _family_of_word(word, words)
-                if family is None:
-                    unknown.setdefault(fold(str(word).strip()), str(word).strip())
+                key = fold(str(word).strip())
+                if family is None and key not in excluded:
+                    unknown.setdefault(key, str(word).strip())
                 claim = dataclasses.replace(claim, value=family)
             claims.append(claim)
         result.append(dataclasses.replace(partial, claims=tuple(claims)))
     return result
 
 
-def _carried_claims(old_rows):
-    """``{row key: [Claim]}`` of the typed claims in the cells of rows not typed whole."""
-    carried = defaultdict(list)
+def _typed_claims(row):
+    """``{field: Claim}``: the first typed claim of each field in the cells of *row*."""
+    found = {}
+    for field, cell in row.cells.items():
+        for claim in cell.get("claims", ()):
+            if claim.get("source") == TYPED:
+                found[field] = Claim(
+                    field,
+                    claim["value"],
+                    claim.get("raw", ""),
+                    TYPED,
+                    claim.get("locator") or TYPED,
+                )
+                break
+    return found
+
+
+def _typed_partial(row, claims, codes, shelfmark):
+    """A row typed by hand as a source: no claim yet, the family, number and page its typed code and folio name.
+
+    Without all three it keeps none, so it stays its own row.
+    """
+    code = (claims["code"].value if "code" in claims else None) or None
+    folio = claims["folio"].value if "folio" in claims else None
+    family = number = None
+    if isinstance(code, str):
+        reading = matching.read_name(code, "", shelfmark, codes)
+        family, number = reading.family, reading.number
+    folio = folio_key(folio) if isinstance(folio, str) else None
+    if not (family and number and folio):
+        family = number = None
+    return Partial(
+        code=code if isinstance(code, str) else None,
+        family=family,
+        number=number,
+        folio=folio,
+        kind=row.kind,
+        anchors=(f"{merge.TYPED_ANCHOR}{row.id}",),
+    )
+
+
+def _successors(rows, anchors_of_row, groups):
+    """``{row id: group key}``: the group sharing most anchors with each row.
+
+    Ties go to the group read first; a group may follow several rows.
+    """
+    group_anchors = [(key, set(merge.anchors_of(m))) for key, m in groups.items()]
+    found = {}
+    for row in rows:
+        mine = anchors_of_row[row.id]
+        best, best_count = None, 0
+        for key, theirs in group_anchors:
+            count = len(mine & theirs)
+            if count > best_count:
+                best, best_count = key, count
+        if best is not None:
+            found[row.id] = best
+    return found
+
+
+def _with_typed_rows(partials, old_rows, codes, shelfmark):
+    """``(partials, successors, anchors)``: the typed rows fed in, the typed claims carried.
+
+    A row of origin ``typed`` is a partial of its own. Every typed claim of an
+    old row is added to the first partial of the group that follows it (one
+    per field, the first row by position wins). A row holding typed claims
+    whose sources are gone becomes a typed row. ``successors`` maps a row id to
+    the key of its group (``merge.grouped`` keys), ``anchors`` a row id to its
+    anchors as the rebuild reads them.
+    """
+    typed_of = {row.id: _typed_claims(row) for row in old_rows}
+    anchors = {}
+    result = list(partials)
     for row in old_rows:
         if row.origin == TYPED:
+            anchors[row.id] = {f"{merge.TYPED_ANCHOR}{row.id}"}
+            result.append(_typed_partial(row, typed_of[row.id], codes, shelfmark))
+        else:
+            anchors[row.id] = set(row.anchors or ())
+    sources = {a for p in result for a in p.anchors}
+    for row in old_rows:
+        if row.origin != TYPED and typed_of[row.id] and not anchors[row.id] & sources:
+            anchors[row.id] = {f"{merge.TYPED_ANCHOR}{row.id}"}
+            result.append(_typed_partial(row, typed_of[row.id], codes, shelfmark))
+    groups = merge.grouped(result)
+    successors = _successors(old_rows, anchors, groups)
+    added = {}
+    for row in old_rows:
+        key = successors.get(row.id)
+        if key is None:
             continue
-        for field, cell in row.cells.items():
-            for claim in cell.get("claims", ()):
-                if claim.get("source") == TYPED:
-                    carried[row.key].append(
-                        Claim(field, claim["value"], claim["raw"], TYPED, TYPED)
-                    )
-    return carried
-
-
-def _with_typed_claims(partials, carried):
-    """*partials* with each carried claim added to a partial of the row it came from; a row that is gone drops them."""
-    groups = merge.grouped(partials)
-    result = list(partials)
-    for key, claims in carried.items():
-        members = groups.get(key)
-        if not members:
-            continue
-        at = next(i for i, p in enumerate(result) if p is members[0])
+        slot = added.setdefault(key, {})
+        for field, claim in typed_of[row.id].items():
+            slot.setdefault(field, claim)
+    for key, claims in added.items():
+        head = groups[key][0]
+        at = next(i for i, p in enumerate(result) if p is head)
         result[at] = dataclasses.replace(
-            result[at], claims=result[at].claims + tuple(claims)
+            head, claims=head.claims + tuple(claims.values())
         )
-    return result
-
-
-def _without_unreferenced_existing(partials):
-    """*partials* minus the groups made only of stored analyses.
-
-    A group is dropped when every claim of every partial comes from the
-    ``existing`` source and no partial holds a file.
-    """
-    dropped = set()
-    for members in merge.grouped(partials).values():
-        if all(
-            not p.item_ids and all(c.source == existing.SOURCE for c in p.claims)
-            for p in members
-        ):
-            dropped.update(id(p) for p in members)
-    return [p for p in partials if id(p) not in dropped]
+    return result, successors, anchors
 
 
 def _naming_rule(items, shelfmark, codes):
@@ -167,8 +246,34 @@ def _naming_rule(items, shelfmark, codes):
     return ToDecide("naming_rule", "files", (), {"examples": examples})
 
 
-def _read_sources(run, items, shelfmark, codes, known_columns):
-    """``(partials, to_decide, zones, ungrouped images)`` of every source; an unreadable file fails alone."""
+def _reason(error):
+    text = str(error) if isinstance(error, ValueError) else ""
+    return text if text in TABLE_REASONS else UNREADABLE
+
+
+def _anchored(item, partials):
+    """*partials* with each ``line:<n>`` anchor prefixed by its item: ``item:<id>#line:<n>``."""
+    return [
+        dataclasses.replace(p, anchors=tuple(f"item:{item.id}#{a}" for a in p.anchors))
+        for p in partials
+    ]
+
+
+def _genre_settings(words):
+    """``{folded genre: {"kind", "family"}}`` from the person's ``genre:<genre>`` word settings."""
+    return {
+        key[len(GENRE_PREFIX) :]: value
+        for key, value in words.items()
+        if key.startswith(GENRE_PREFIX) and isinstance(value, dict)
+    }
+
+
+def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded):
+    """``(partials, to_decide, zones, ungrouped images)`` of every source; an unreadable file fails alone.
+
+    A soft time limit and an ``OSError`` (staging unreachable) are not the
+    file's fault: they propagate and the item stays as it was.
+    """
     found = list(files.partials(items, shelfmark, codes))
     decide, zones = [], []
     for item in items:
@@ -177,7 +282,7 @@ def _read_sources(run, items, shelfmark, codes, known_columns):
         try:
             data = staging.read(run.id, item.staged_name)
             if item.nature == "table":
-                grid = table.read_table(data, item.source_name)
+                grid = table.read_table(data, item.source_name, known_columns)
                 mapping = table.map_columns(grid.headers, known_columns)
                 partials, unknown = table.partials(grid, mapping, shelfmark, codes)
                 decide.extend(
@@ -186,7 +291,7 @@ def _read_sources(run, items, shelfmark, codes, known_columns):
                 )
             else:
                 export = annotate_on.read_export(
-                    data, item.source_name, shelfmark, codes
+                    data, item.source_name, shelfmark, codes, genres
                 )
                 partials = list(export.partials)
                 zones.extend(
@@ -195,17 +300,20 @@ def _read_sources(run, items, shelfmark, codes, known_columns):
                 decide.extend(
                     ToDecide("unknown_word", g, (), {"field": "genre"})
                     for g in export.unknown_genres
+                    if fold(g.strip()) not in excluded
                 )
-        except Exception:
+        except (SoftTimeLimitExceeded, OSError):
+            raise
+        except Exception as error:
             logger.warning(
                 "analyses batch %s: source item %s unreadable",
                 run.id,
                 item.id,
                 exc_info=True,
             )
-            _fail(item)
+            _fail(item, _reason(error))
             continue
-        found.extend(partials)
+        found.extend(_anchored(item, partials))
     grouped, ungrouped = images.partials(items, shelfmark, codes)
     found.extend(grouped)
     return found, decide, zones, ungrouped
@@ -232,85 +340,194 @@ def _unknown_words_to_decide(unknown, drafts):
     return result
 
 
-def build_rows(run):
-    """Read the run's sources, merge them and replace the run's rows.
+def _distinct(decide):
+    result = []
+    for d in decide:
+        if d not in result:
+            result.append(d)
+    return result
 
-    May run several times on one run (also after the person added files or
-    typed in the table). Runs in the caller's transaction when there is one.
-    The run's options keep every key this function does not own. A stored
-    analysis becomes a row only when a deposit or a typed claim refers to it,
-    or when ``options["include_existing"]`` is true.
+
+def _as_uuid(value):
+    return uuid.UUID(str(value)) if value else None
+
+
+def _write_rows(run, drafts, old_rows, successors):
+    """Save *drafts*: each into the first row that followed it, else as a new row.
+
+    Rows nothing follows, and the later rows of a merge, are deleted first.
+    Rows whose key changes are first moved to ``tmp:<id>`` in one ``UPDATE`` so
+    the unique ``(run, key)`` constraint cannot trip while keys move between
+    rows. Returns ``{draft key: row id}``.
     """
-    with transaction.atomic():
-        locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-        run.options = locked.options
-        cards, shelfmark = prepare.load_snapshot(run)
-        codes = {
-            c.code: c.family for c in MeasurementNameCode.objects.filter(user=run.user)
-        }
-        known_columns = settings_store.load(run.user, "column")
-        words = settings_store.load(run.user, "word")
-        priority = settings_store.load(run.user, "priority")
-        items = list(run.items.order_by("relative_dir", "source_name", "id"))
-
-        partials, decide, zones, ungrouped = _read_sources(
-            run, items, shelfmark, codes, known_columns
-        )
-        partials.extend(existing.partials(cards, shelfmark, codes))
-        unknown = {}
-        partials = _translate_techniques(partials, words, unknown)
-
-        old_rows = list(AnalysisRow.objects.filter(run=run).order_by("position"))
-        partials = _with_typed_claims(partials, _carried_claims(old_rows))
-        if not run.options.get("include_existing"):
-            partials = _without_unreferenced_existing(partials)
-        drafts, merged = merge.merge(partials, run.options, priority)
-
-        pending = []
-        if not run.options.get("naming_rule_confirmed") and any(
-            i.nature == "measure" for i in items
-        ):
-            pending.append(_naming_rule(items, shelfmark, codes))
-        pending.extend(decide)
-        pending.extend(_unknown_words_to_decide(unknown, drafts))
-        pending.extend(merged)
-
-        AnalysisRow.objects.filter(run=run).delete()
-        created = [
-            AnalysisRow(
+    by_key = {d.key: d for d in drafts}
+    followers = {}
+    for row in old_rows:
+        key = successors.get(row.id)
+        key = merge.stored_key(key) if key is not None else None
+        if key in by_key:
+            followers.setdefault(key, []).append(row)
+    kept = {key: rows_[0] for key, rows_ in followers.items()}
+    doomed = {r.id for r in old_rows} - {r.id for r in kept.values()}
+    if doomed:
+        AnalysisRow.objects.filter(pk__in=doomed).delete()
+    now = timezone.now()
+    updated, created, moving, ids = [], [], [], {}
+    for position, draft in enumerate(drafts):
+        old = kept.get(draft.key)
+        state = _row_state(draft.cells, draft.analysis_id)
+        if old is None:
+            row = AnalysisRow(
                 run=run,
                 position=position,
                 kind=draft.kind,
                 key=draft.key,
                 origin=draft.origin,
                 analysis_id=draft.analysis_id,
+                anchors=list(draft.anchors),
                 cells=draft.cells,
-                state=_row_state(draft.cells, draft.analysis_id),
+                state=state,
             )
-            for position, draft in enumerate(drafts)
-        ]
-        created.extend(
-            AnalysisRow(
-                run=run,
-                position=len(drafts) + n,
-                kind=old.kind,
-                key=old.key,
-                origin=TYPED,
-                analysis_id=old.analysis_id,
-                cells=old.cells,
-                state=_row_state(old.cells, old.analysis_id),
-            )
-            for n, old in enumerate(o for o in old_rows if o.origin == TYPED)
+            created.append(row)
+            ids[draft.key] = row.id
+            continue
+        ids[draft.key] = old.id
+        if old.state not in ("draft", "ready"):
+            state = old.state
+        before = (
+            old.position,
+            old.kind,
+            old.key,
+            old.origin,
+            str(old.analysis_id) if old.analysis_id else None,
+            old.anchors,
+            old.cells,
+            old.state,
         )
-        AnalysisRow.objects.bulk_create(created)
+        after = (
+            position,
+            draft.kind,
+            draft.key,
+            draft.origin,
+            str(draft.analysis_id) if draft.analysis_id else None,
+            list(draft.anchors),
+            draft.cells,
+            state,
+        )
+        if before == after:
+            continue
+        if old.key != draft.key:
+            moving.append(old.id)
+        old.position, old.kind, old.key, old.origin = (
+            position,
+            draft.kind,
+            draft.key,
+            draft.origin,
+        )
+        old.analysis_id = _as_uuid(draft.analysis_id)
+        old.anchors, old.cells, old.state = list(draft.anchors), draft.cells, state
+        old.updated_at = now
+        updated.append(old)
+    if moving:
+        AnalysisRow.objects.filter(pk__in=moving).update(
+            key=Concat(Value("tmp:"), Cast("id", CharField()))
+        )
+    if updated:
+        AnalysisRow.objects.bulk_update(
+            updated,
+            [
+                "position",
+                "kind",
+                "key",
+                "origin",
+                "analysis_id",
+                "anchors",
+                "cells",
+                "state",
+                "updated_at",
+            ],
+        )
+    AnalysisRow.objects.bulk_create(created)
+    return ids
 
-        named = set()
-        for draft, row in zip(drafts, created):
-            ids = [i for i in draft.item_ids if i]
-            named.update(ids)
-            if ids:
-                MeasurementItem.objects.filter(run=run, pk__in=ids).update(row=row)
-        MeasurementItem.objects.filter(run=run).exclude(pk__in=named).update(row=None)
+
+def _link_items(items, drafts, row_ids):
+    """Point every item at its row (or none) with one ``UPDATE``."""
+    row_of = {}
+    for draft in drafts:
+        for item_id in draft.item_ids:
+            row_of[item_id] = row_ids[draft.key]
+    changed = []
+    for item in items:
+        wanted = row_of.get(str(item.id))
+        if item.row_id != wanted:
+            item.row_id = wanted
+            changed.append(item)
+    if changed:
+        MeasurementItem.objects.bulk_update(changed, ["row"])
+
+
+def build_rows(run, cards=None):
+    """Read the run's sources, merge them and write the run's rows.
+
+    May run several times on one run (also after the person added files or
+    typed in the table). Runs in the caller's transaction when there is one.
+    The run's options keep every key this function does not own. A stored
+    analysis becomes a row only when a deposit or a typed claim refers to it,
+    or when ``options["include_existing"]`` is true. *cards* are the stored
+    analyses the caller already holds (else read from the run's snapshot).
+    Rows are matched to the earlier ones by anchor: a row keeps its id and its
+    typed claims whatever its key becomes; a row with typed claims whose
+    sources are gone stays as a typed row; the others go. Sets
+    ``options["build_failed"]`` to false.
+    """
+    with transaction.atomic():
+        locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+        run.options = locked.options
+        snapshot, shelfmark = prepare.load_snapshot(run)
+        cards = snapshot if cards is None else cards
+        codes = {
+            c.code: c.family for c in MeasurementNameCode.objects.filter(user=run.user)
+        }
+        known_columns = settings_store.load(run.user, "column")
+        words = settings_store.load(run.user, "word")
+        priority = settings_store.load(run.user, "priority")
+        excluded = {fold(w.strip()) for w in run.options.get("excluded_words", ())}
+        items = list(run.items.order_by("relative_dir", "source_name", "id"))
+
+        partials, decide, zones, ungrouped = _read_sources(
+            run,
+            items,
+            shelfmark,
+            codes,
+            known_columns,
+            _genre_settings(words),
+            excluded,
+        )
+        partials.extend(existing.partials(cards, shelfmark, codes))
+        unknown = {}
+        partials = _translate_techniques(partials, words, excluded, unknown)
+
+        old_rows = list(AnalysisRow.objects.filter(run=run).order_by("position"))
+        partials, successors, _ = _with_typed_rows(partials, old_rows, codes, shelfmark)
+        drafts, merged = merge.merge(
+            partials,
+            run.options,
+            priority,
+            keep_unreferenced=bool(run.options.get("include_existing")),
+        )
+
+        pending = []
+        if not run.options.get("naming_rule_confirmed") and any(
+            i.nature == "measure" for i in items
+        ):
+            pending.append(_naming_rule(items, shelfmark, codes))
+        pending.extend(_distinct(decide))
+        pending.extend(_unknown_words_to_decide(unknown, drafts))
+        pending.extend(merged)
+
+        ids = _write_rows(run, drafts, old_rows, successors)
+        _link_items(items, drafts, ids)
 
         set_options(
             run,
@@ -320,6 +537,7 @@ def build_rows(run):
             ],
             component_zones=zones,
             ungrouped_images=ungrouped,
+            build_failed=False,
         )
 
 
@@ -338,22 +556,143 @@ def _raw(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
-def set_cell(row, field, value):
-    """Type *value* into one cell: a ``typed`` claim, which wins over the sources.
+def _text(value, limit=TEXT_MAX):
+    return isinstance(value, str) and len(value) <= limit
 
-    The cell is computed as ``merge`` computes it, and ``row.state`` follows
-    (a ``draft`` or ``ready`` row only). ``None`` removes the typed claim.
-    ``ValueError("unknown_field")`` for a field outside ``FIELDS``.
+
+def _day(value):
+    if not (isinstance(value, str) and merge._day(value)):
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _number(value):
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _clean_date(value):
+    if _day(value):
+        return value
+    if isinstance(value, dict) and set(value) == {"start", "end"}:
+        if (
+            _day(value["start"])
+            and _day(value["end"])
+            and value["start"] <= value["end"]
+        ):
+            return value
+    raise ValueError("bad_value")
+
+
+def _clean_position(value):
+    if not isinstance(value, dict):
+        raise ValueError("bad_value")
+    shape = value.get("shape")
+    keys = {"image", "width", "height", "shape", "x", "y"}
+    if shape == "rect":
+        keys |= {"w", "h"}
+    if (
+        shape not in ("point", "rect")
+        or set(value) != keys
+        or not _text(value["image"], 2000)
+        or not all(_number(value[k]) for k in keys - {"image", "shape"})
+    ):
+        raise ValueError("bad_value")
+    return value
+
+
+def _clean_instrument(value):
+    if (
+        isinstance(value, dict)
+        and set(value) == {"name", "serial"}
+        and all(v is None or _text(v) for v in value.values())
+    ):
+        return value
+    raise ValueError("bad_value")
+
+
+def _clean_word(value):
+    if _text(value, WORD_MAX):
+        return value
+    if (
+        isinstance(value, list)
+        and len(value) <= WORDS_MAX
+        and all(_text(v, WORD_MAX) for v in value)
+    ):
+        return value
+    raise ValueError("bad_value")
+
+
+def clean_value(field, value):
+    """*value* as the cell *field* stores it, or ``ValueError("bad_value")``.
+
+    ``folio`` is stored as the page key ``folio_key`` reads; ``date`` is an ISO
+    day or ``{"start", "end"}`` of ISO days in order; ``sample`` a bool;
+    ``technique`` a family; ``code``, ``note`` and ``point`` short texts;
+    ``word`` a short text or a short list of them; ``instrument`` and
+    ``position`` the shapes the sources write.
+    """
+    if field == "folio":
+        key = folio_key(value) if _text(value) else None
+        if key is None:
+            raise ValueError("bad_value")
+        return key
+    if field == "date":
+        return _clean_date(value)
+    if field == "sample":
+        if isinstance(value, bool):
+            return value
+    elif field == "technique":
+        if isinstance(value, str) and value in FAMILIES:
+            return value
+    elif field in ("code", "note", "point"):
+        if _text(value):
+            return value
+    elif field == "word":
+        return _clean_word(value)
+    elif field == "instrument":
+        return _clean_instrument(value)
+    elif field == "position":
+        return _clean_position(value)
+    raise ValueError("bad_value")
+
+
+def _editable_run(run_id):
+    """The run, locked; ``ValueError("busy")`` unless a person may edit it now."""
+    run = (
+        MeasurementRun.objects.select_for_update().select_related("user").get(pk=run_id)
+    )
+    if run.state not in EDITABLE_STATES:
+        raise ValueError("busy")
+    return run
+
+
+def set_cell(row, field, value):
+    """Type *value* into one cell: a ``typed`` claim.
+
+    A typed value wins over every source except a value already stored for a
+    recognised analysis (``existing`` ranks first). The cell is computed as
+    ``merge`` computes it, and ``row.state`` follows (a ``draft`` or ``ready``
+    row only). ``None`` removes the typed claim. Runs under the run's lock.
+    ``ValueError("unknown_field")`` for a field outside ``FIELDS``,
+    ``ValueError("bad_value")`` for a value the field does not take,
+    ``ValueError("busy")`` while the run is not ``collecting`` or ``review``;
+    ``AnalysisRow.DoesNotExist`` when the row is gone.
     """
     if field not in FIELDS:
         raise ValueError("unknown_field")
+    if value is not None:
+        value = clean_value(field, value)
     with transaction.atomic():
-        run = (
-            MeasurementRun.objects.select_for_update()
-            .select_related("user")
-            .get(pk=row.run_id)
-        )
-        current = AnalysisRow.objects.select_for_update().get(pk=row.pk)
+        run = _editable_run(row.run_id)
+        current = AnalysisRow.objects.select_for_update().get(pk=row.pk, run_id=run.pk)
         kept = [
             Claim(field, c["value"], c["raw"], c["source"], c["locator"], c["rule"])
             for c in (current.cells.get(field) or {}).get("claims", ())
@@ -373,6 +712,7 @@ def set_cell(row, field, value):
         if current.state in ("draft", "ready"):
             current.state = _row_state(cells, current.analysis_id)
         current.save(update_fields=["cells", "state", "updated_at"])
+        touch(run)
     row.cells, row.state = current.cells, current.state
 
 
@@ -380,23 +720,45 @@ def add_row(run, kind="point"):
     """A new row typed by the person, after the last one.
 
     Empty but for the campaign dates, which every row takes while no date is
-    stated.
+    stated. Runs under the run's lock (``ValueError("busy")`` unless the run is
+    ``collecting`` or ``review``).
     """
     if kind not in ROW_KINDS:
         raise ValueError("unknown_kind")
     with transaction.atomic():
-        locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+        locked = _editable_run(run.pk)
         cells = {}
         date = merge.cell_of("date", [], locked.options)
         if date["claims"]:
             cells["date"] = date
         last = AnalysisRow.objects.filter(run=run).aggregate(m=Max("position"))["m"]
-        return AnalysisRow.objects.create(
+        row_id = uuid.uuid4()
+        created = AnalysisRow.objects.create(
+            id=row_id,
             run=run,
             position=0 if last is None else last + 1,
             kind=kind,
-            key=f"typed:{uuid.uuid4()}",
+            key=f"{merge.TYPED_ANCHOR}{row_id}",
             origin=TYPED,
+            anchors=[f"{merge.TYPED_ANCHOR}{row_id}"],
             cells=cells,
             state="draft",
         )
+        touch(locked)
+        return created
+
+
+def delete_row(row):
+    """Delete a row typed by hand, under the run's lock.
+
+    ``ValueError("not_typed")`` for any other row, ``ValueError("busy")``
+    while the run is not ``collecting`` or ``review``;
+    ``AnalysisRow.DoesNotExist`` when the row is gone.
+    """
+    with transaction.atomic():
+        run = _editable_run(row.run_id)
+        current = AnalysisRow.objects.select_for_update().get(pk=row.pk, run_id=run.pk)
+        if current.origin != TYPED:
+            raise ValueError("not_typed")
+        current.delete()
+        touch(run)

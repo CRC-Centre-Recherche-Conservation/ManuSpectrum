@@ -2,6 +2,7 @@
 
 from manuspectrum.analysis_batches.sources.base import Claim, Partial, folio_key
 from manuspectrum.measurement_files import catalogue, matching
+from manuspectrum.permissions.memo import resource_permission_memo
 
 SOURCE = "existing"
 
@@ -11,12 +12,16 @@ def candidates(run, user):
 
     A card qualifies when it holds no project or the run's project; a run
     without a project sees only the cards with none. Raises
-    ``PermissionDenied`` like the catalogue.
+    ``PermissionDenied`` like the catalogue. Read under the permission memo:
+    a task has no request memo, and the guardian grants of the analyses are
+    then read in two queries, not two per analysis.
     """
     project = str(run.project_id) if run.project_id else None
+    with resource_permission_memo(user):
+        cards = catalogue.document_analyses(run.document_id, user)
     return [
         card
-        for card in catalogue.document_analyses(run.document_id, user)
+        for card in cards
         if card.editable and (not card.projects or project in card.projects)
     ]
 

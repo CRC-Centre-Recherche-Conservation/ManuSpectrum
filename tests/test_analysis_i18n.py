@@ -103,6 +103,7 @@ class AnalysisLabelTests(SimpleTestCase):
             "image_too_large",
             "table_too_large",
             "unreadable_table",
+            "bad_value",
         ):
             self.assertIn(code, found)
         labelled = {
@@ -110,6 +111,10 @@ class AnalysisLabelTests(SimpleTestCase):
         }
         missing = {c: f for c, f in found.items() if c not in labelled}
         self.assertEqual(missing, {}, "codes without a label")
+
+    def test_the_reasons_a_table_is_failed_for_are_labelled(self):
+        for reason in ("unreadable_table", "table_too_long", "table_too_wide"):
+            self.assertIn(reason, vocab.ERROR_LABELS)
 
     def test_every_label_has_a_french_translation(self):
         with translation.override("fr"):

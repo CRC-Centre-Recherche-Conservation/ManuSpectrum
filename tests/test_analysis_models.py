@@ -58,6 +58,7 @@ class AnalysisModelTests(TestCase):
         self.assertEqual(row.state, "draft")
         self.assertEqual(row.cells, {})
         self.assertEqual(row.written, {})
+        self.assertEqual(row.anchors, [])
         self.assertIsNone(row.analysis_id)
         self.assertEqual(row.error, "")
 

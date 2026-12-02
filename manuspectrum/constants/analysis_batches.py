@@ -76,6 +76,9 @@ ERROR_LABELS = {
     "unknown_kind": gettext_noop("This kind of row does not exist."),
     "wrong_kind": gettext_noop("This batch is not an analysis campaign."),
     "unreadable_table": gettext_noop("This table could not be read."),
+    "table_too_long": gettext_noop("This table has too many lines to be read."),
+    "table_too_wide": gettext_noop("This table has too many columns to be read."),
+    "bad_value": gettext_noop("This value does not fit this field."),
 }
 """Wording of the error reasons the analyses API answers beyond the measurement
 tables (``constants.measurement_files``)."""

@@ -1,5 +1,6 @@
 """Merge the partial records of every source into rows, keeping every claim."""
 
+import hashlib
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -15,9 +16,12 @@ from manuspectrum.constants.analysis_batches import (
 from manuspectrum.measurement_files.catalogue import fold
 
 MULTI_VALUED = ("word",)
-NEVER_CONFLICTING = ("position", "instrument")
+NEVER_CONFLICTING = ("code", "position", "instrument")
 CAMPAIGN_SOURCE = "campaign"
 CAMPAIGN_LOCATOR = "campaign"
+TYPED_ANCHOR = "typed:"
+KEY_MAX = 96
+_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 @dataclass(frozen=True)
@@ -28,6 +32,7 @@ class RowDraft:
     analysis_id: str | None
     cells: dict
     item_ids: tuple
+    anchors: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -53,23 +58,28 @@ def _present(value):
     return value is not None and value != "" and value != [] and value != {}
 
 
+def _day(value):
+    return isinstance(value, str) and _DAY.fullmatch(value) is not None
+
+
 def _span(value):
     """``(start, end)`` ISO days of a day or a range, else ``None``."""
-    if isinstance(value, str) and value:
+    if _day(value):
         return value, value
     if isinstance(value, Mapping) and "start" in value:
         start = value.get("start")
         end = value.get("end") or start
-        if start:
+        if _day(start) and _day(end):
             return start, end
     return None
 
 
 def _campaign_span(campaign):
     start = (campaign or {}).get("date_start")
-    if not start:
+    if not _day(start):
         return None
-    return start, (campaign.get("date_end") or start)
+    end = campaign.get("date_end")
+    return start, (end if _day(end) else start)
 
 
 def _resolved_date(claim, campaign):
@@ -83,8 +93,11 @@ def _resolved_date(claim, campaign):
         interval = _campaign_span(campaign)
         if interval is None:
             return None
+        candidates = value["candidates"]
         inside = [
-            c for c in value["candidates"] if c and interval[0] <= c <= interval[1]
+            c
+            for c in (candidates if isinstance(candidates, (list, tuple)) else ())
+            if _day(c) and interval[0] <= c <= interval[1]
         ]
         return ((inside[0], inside[0]), True) if len(inside) == 1 else None
     span = _span(value)
@@ -230,6 +243,46 @@ def is_ready(cells, existing=False):
     return all(_present((cells.get(f) or {}).get("value")) for f in REQUIRED_FIELDS)
 
 
+def stored_key(key):
+    """*key*, or a short digest of it when it would not fit ``AnalysisRow.key``."""
+    if len(key) <= KEY_MAX:
+        return key
+    return "long:" + hashlib.sha1(key.encode("utf-8")).hexdigest()
+
+
+def _is_typed(partial):
+    return bool(partial.anchors) and all(
+        a.startswith(TYPED_ANCHOR) for a in partial.anchors
+    )
+
+
+def _stored_only(partial):
+    return (
+        bool(partial.analysis_id)
+        and not partial.item_ids
+        and all(c.source == "existing" for c in partial.claims)
+    )
+
+
+def _keyless(partial, groups, running):
+    """``(key, running)`` of a partial lacking family or number: its first anchor, else a counter."""
+    folio = partial.folio or "?"
+    if partial.anchors:
+        anchor = partial.anchors[0]
+        base = anchor if anchor.startswith(TYPED_ANCHOR) else f"?:{anchor}@{folio}"
+        key, n = base, 1
+        while key in groups:
+            n += 1
+            key = f"{base}#{n}"
+        return key, running
+    running += 1
+    key = f"?:{running}@{folio}"
+    while key in groups:
+        running += 1
+        key = f"?:{running}@{folio}"
+    return key, running
+
+
 def _group(partials):
     """``(groups, ambiguous)``: ``{key: [partials]}`` in first-seen order."""
     groups = {}
@@ -238,13 +291,7 @@ def _group(partials):
     folioless = []
     for p in partials:
         if not p.family or not p.number:
-            key = f"?:{p.item_ids[0]}@?" if p.item_ids else None
-            if key is None or key in groups:
-                running += 1
-                key = f"?:{running}@{p.folio or '?'}"
-                while key in groups:
-                    running += 1
-                    key = f"?:{running}@{p.folio or '?'}"
+            key, running = _keyless(p, groups, running)
             groups[key] = [p]
         elif p.folio:
             groups.setdefault(row_key(p.family, p.number, p.folio), []).append(p)
@@ -268,7 +315,12 @@ def _group(partials):
 _FOLIO_SORT = re.compile(r"^(\d+)(.*)$")
 
 
+def _text(value):
+    return value if isinstance(value, str) else None
+
+
 def _natural(text):
+    text = _text(text)
     found = _FOLIO_SORT.match(text or "")
     if found:
         return (0, int(found.group(1)), found.group(2), "")
@@ -276,41 +328,56 @@ def _natural(text):
 
 
 def _sort_key(folio, family, number):
-    return (folio is None, _natural(folio), family or "", _natural(number))
+    folio = _text(folio)
+    return (folio is None, _natural(folio), _text(family) or "", _natural(number))
 
 
 def grouped(partials: Sequence[Partial]) -> dict:
-    """``{row key: [partials]}`` as ``merge`` groups them."""
+    """``{row key: [partials]}`` as ``merge`` groups them (before ``stored_key``)."""
     return _group(partials)[0]
+
+
+def anchors_of(members) -> tuple:
+    """The anchors of *members* in order, without duplicates."""
+    return tuple(dict.fromkeys(a for m in members for a in m.anchors))
 
 
 def merge(
     partials: Sequence[Partial],
     campaign: Mapping,
     priority: Mapping[str, Sequence[str]] | None = None,
+    *,
+    keep_unreferenced: bool = False,
 ):
     """``(rows, to_decide)`` from the partials of every source.
 
-    Partials with the same key are one row. A partial with family and number
-    but no folio joins the only row having them; with several it stays its own
-    row and an ``ambiguous_pair`` names the candidates. A partial lacking
-    family or number is always its own row. A row none of whose date claims
-    resolves (none, or only unsettled candidates) takes the campaign dates as
-    a claim of source ``campaign``; the unsettled claims stay listed. The winning claim of a
-    field is the first with a value in the field's priority; ``word`` keeps
-    every distinct value; a date claim of candidates counts only when the
-    campaign interval holds exactly one of them.
+    Partials are grouped once. Partials with the same key are one row. A
+    partial with family and number but no folio joins the only row having
+    them; with several it stays its own row and an ``ambiguous_pair`` names
+    the candidates. A partial lacking family or number is always its own row,
+    keyed by its first anchor (``typed:<id>`` for a typed row), else by a
+    running counter. A row made only of stored analyses nothing else refers
+    to is dropped unless *keep_unreferenced* or an ``ambiguous_pair`` names it.
+    A row none of whose date claims resolves (none, or only unsettled
+    candidates) takes the campaign dates as a claim of source ``campaign``;
+    the unsettled claims stay listed. The winning claim of a field is the
+    first with a value in the field's priority; ``word`` keeps every distinct
+    value; a date claim of candidates counts only when the campaign interval
+    holds exactly one of them. Keys longer than ``AnalysisRow.key`` are
+    replaced by ``stored_key``.
     """
     campaign = campaign or {}
     groups, ambiguous = _group(partials)
     to_decide = []
+    named = set()
     for names in ambiguous:
+        named.update(names)
         to_decide.append(
             ToDecide(
                 "ambiguous_pair",
                 " | ".join(names),
-                names,
-                {"candidates": list(names[:-1])},
+                tuple(stored_key(n) for n in names),
+                {"candidates": [stored_key(n) for n in names[:-1]]},
             )
         )
     sortable = []
@@ -318,21 +385,37 @@ def merge(
         ids = {m.analysis_id for m in members if m.analysis_id}
         analysis_id = next((m.analysis_id for m in members if m.analysis_id), None)
         if len(ids) > 1:
+            named.add(key)
             to_decide.append(
-                ToDecide("ambiguous_pair", key, (key,), {"analyses": sorted(ids)})
+                ToDecide(
+                    "ambiguous_pair", key, (stored_key(key),), {"analyses": sorted(ids)}
+                )
             )
+        if (
+            not keep_unreferenced
+            and key not in named
+            and all(_stored_only(m) for m in members)
+        ):
+            continue
         item_ids = tuple(dict.fromkeys(i for m in members for i in m.item_ids))
         cells = _cells(members, campaign, priority)
         folio = next((m.folio for m in members if m.folio), None)
         if folio is None:
             folio = (cells.get("folio") or {}).get("value")
+        if analysis_id:
+            origin = "existing"
+        elif all(_is_typed(m) for m in members):
+            origin = "typed"
+        else:
+            origin = "sources"
         draft = RowDraft(
-            key=key,
+            key=stored_key(key),
             kind="imaging" if any(m.kind == "imaging" for m in members) else "point",
-            origin="existing" if analysis_id else "sources",
+            origin=origin,
             analysis_id=analysis_id,
             cells=cells,
             item_ids=item_ids,
+            anchors=anchors_of(members),
         )
         head = members[0]
         sortable.append((_sort_key(folio, head.family, head.number), draft))

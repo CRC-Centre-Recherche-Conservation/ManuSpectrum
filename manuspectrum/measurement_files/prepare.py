@@ -581,6 +581,13 @@ def finish_run(run, cards=None):
         if run.kind == RUN_KIND:
             from manuspectrum.analysis_batches import rows
 
-            rows.build_rows(run)
+            try:
+                with transaction.atomic():
+                    rows.build_rows(run, cards)
+            except SoftTimeLimitExceeded:
+                raise
+            except Exception:
+                logger.exception("analyses batch %s: rows not built", run.id)
+                rows.set_options(run, build_failed=True)
         intake.transition(run.pk, "preparing", "review")
     run.refresh_from_db()

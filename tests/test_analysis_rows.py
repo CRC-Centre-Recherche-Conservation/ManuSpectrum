@@ -1,10 +1,15 @@
 import uuid
+from datetime import timedelta
 from unittest import mock
 
+from celery.exceptions import SoftTimeLimitExceeded
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from manuspectrum.analysis_batches import rows, settings_store
 from manuspectrum.analysis_batches.merge import ToDecide
+from manuspectrum.analysis_batches.sources import existing
 from manuspectrum.measurement_files import intake, prepare, staging
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from tests.explorer_fixtures import ExplorerCase
@@ -81,8 +86,8 @@ class RowsCase(ExplorerCase):
 
 
 class BuildTests(RowsCase):
-    def full_batch(self):
-        run = self.make_run()
+    def full_batch(self, state="preparing"):
+        run = self.make_run(state=state)
         first = self.measure(run, "X3_f12v.mca")
         self.measure(run, "X4_f12v.mca")
         self.table(run, ["X3;12v;rouge", "X4;12v;bleu"])
@@ -112,7 +117,7 @@ class BuildTests(RowsCase):
         self.assertEqual(before, after)
 
     def test_a_typed_cell_survives_a_rebuild(self):
-        run, _ = self.full_batch()
+        run, _ = self.full_batch("review")
         rows.build_rows(run)
         rows.set_cell(self.by_key(run)["xrf:3@12v"], "note", "checked by hand")
         rows.build_rows(run)
@@ -120,7 +125,7 @@ class BuildTests(RowsCase):
         self.assertEqual((cell["value"], cell["degree"]), ("checked by hand", "typed"))
 
     def test_a_typed_row_survives_a_rebuild(self):
-        run, _ = self.full_batch()
+        run, _ = self.full_batch("review")
         rows.build_rows(run)
         added = rows.add_row(run)
         rows.set_cell(added, "code", "Z9")
@@ -196,6 +201,18 @@ class BuildTests(RowsCase):
             found, [ToDecide("unknown_column", "Mystery", (), {"table": "points.csv"})]
         )
 
+    def test_the_same_unknown_column_of_two_identical_tables_is_asked_once(self):
+        run = self.make_run()
+        for folder in ("a", "b"):
+            item = self.table(
+                run, ["X3;12v;rouge;7"], headers="Code;Folio;Zone;Mystery"
+            )
+            item.relative_dir = folder
+            item.save()
+        rows.build_rows(run)
+        found = [d for d in rows.to_decide(run) if d.kind == "unknown_column"]
+        self.assertEqual(len(found), 1)
+
     def test_a_technique_word_of_the_table_is_translated_by_a_setting(self):
         settings_store.remember(self.editor, "word", "spectro X", "xrf")
         run = self.make_run()
@@ -266,7 +283,137 @@ class BuildTests(RowsCase):
         self.assertEqual(len(run.options["ungrouped_images"]), 1)
 
 
+class AnchorTests(RowsCase):
+    def make_run(self, **kw):
+        return super().make_run(**{"state": "review", **kw})
+
+    def test_a_row_keeps_its_id_across_a_rebuild(self):
+        run = self.make_run()
+        self.measure(run, "X3_f12v.mca")
+        self.table(run, ["X3;12v;rouge"])
+        rows.build_rows(run)
+        before = {r.key: r.id for r in self.rows_of(run)}
+        self.table(run, ["X3;12v;rouge", "X5;12v;bleu"], name="more.csv")
+        rows.build_rows(run)
+        after = {r.key: r.id for r in self.rows_of(run)}
+        self.assertEqual(after["xrf:3@12v"], before["xrf:3@12v"])
+        self.assertEqual(len(after), 2)
+
+    def test_typed_cells_follow_a_table_line_that_gains_its_file(self):
+        run = self.make_run()
+        self.table(run, ["X03;;rouge"])
+        rows.build_rows(run)
+        row = self.by_key(run)["xrf:3@?"]
+        rows.set_cell(row, "technique", "xrf")
+        rows.set_cell(row, "date", "2026-02-11")
+        self.measure(run, "S1_f12v_X03.mca")
+        rows.build_rows(run)
+        found = self.rows_of(run)
+        self.assertEqual([r.key for r in found], ["xrf:3@12v"])
+        self.assertEqual(found[0].id, row.id)
+        self.assertEqual(found[0].cells["date"]["value"], "2026-02-11")
+        self.assertEqual(found[0].cells["date"]["degree"], "typed")
+        self.assertEqual(found[0].cells["technique"]["degree"], "typed")
+        self.assertEqual(found[0].cells["word"]["value"], ["rouge"])
+
+    def test_typed_cells_do_not_move_when_a_table_is_added(self):
+        run = self.make_run()
+        self.export(
+            run,
+            [line(Name="1", Identifier="1v"), line(Name="2", Identifier="1v")],
+            name="b-export.csv",
+        )
+        rows.build_rows(run)
+        for found in self.rows_of(run):
+            rows.set_cell(found, "note", f"note of {found.cells['code']['value']}")
+        self.table(run, ["9;1v;rouge"], name="a-table.csv")
+        rows.build_rows(run)
+        notes = {
+            r.cells["code"]["value"]: r.cells["note"]["value"]
+            for r in self.rows_of(run)
+            if "note" in r.cells
+        }
+        self.assertEqual(notes, {"1": "note of 1", "2": "note of 2"})
+
+    def test_a_typed_cell_survives_its_source_leaving(self):
+        run = self.make_run()
+        item = self.measure(run, "X3_f12v.mca")
+        rows.build_rows(run)
+        row = self.by_key(run)["xrf:3@12v"]
+        rows.set_cell(row, "note", "kept by hand")
+        item.delete()
+        rows.build_rows(run)
+        found = self.rows_of(run)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].id, row.id)
+        self.assertEqual(found[0].origin, "typed")
+        self.assertEqual(found[0].key, f"typed:{row.id}")
+        self.assertEqual(found[0].cells["note"]["value"], "kept by hand")
+
+    def test_a_row_without_a_typed_cell_goes_with_its_source(self):
+        run = self.make_run()
+        item = self.measure(run, "X3_f12v.mca")
+        rows.build_rows(run)
+        item.delete()
+        rows.build_rows(run)
+        self.assertEqual(self.rows_of(run), [])
+
+    def test_a_typed_row_joins_the_file_that_arrives_later(self):
+        run = self.make_run()
+        added = rows.add_row(run)
+        rows.set_cell(added, "code", "X03")
+        rows.set_cell(added, "folio", "12v")
+        rows.set_cell(added, "note", "by hand")
+        item = self.measure(run, "S1_f12v_X03.mca")
+        rows.build_rows(run)
+        found = self.rows_of(run)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].key, "xrf:3@12v")
+        self.assertEqual(found[0].id, added.id)
+        self.assertEqual(found[0].cells["note"]["value"], "by hand")
+        item.refresh_from_db()
+        self.assertEqual(item.row_id, added.id)
+
+    def test_two_rows_merged_into_one_keep_the_first_id_and_its_typed_claim(self):
+        run = self.make_run()
+        self.measure(run, "X3_f1v.mca")
+        leaving = self.measure(run, "X3_f2r.mca")
+        self.table(run, ["X3;;rouge"])
+        rows.build_rows(run)
+        found = self.by_key(run)
+        self.assertEqual(len(found), 3)
+        rows.set_cell(found["xrf:3@1v"], "note", "on the page")
+        rows.set_cell(found["xrf:3@?"], "note", "on the line")
+        rows.set_cell(found["xrf:3@?"], "point", "spot 4")
+        leaving.delete()
+        rows.build_rows(run)
+        after = self.rows_of(run)
+        self.assertEqual([r.key for r in after], ["xrf:3@1v"])
+        self.assertEqual(after[0].id, found["xrf:3@1v"].id)
+        self.assertEqual(after[0].cells["note"]["value"], "on the page")
+        self.assertEqual(after[0].cells["point"]["value"], "spot 4")
+
+    def test_every_item_is_linked_with_one_statement(self):
+        run = self.make_run()
+        for n in range(1, 8):
+            self.measure(run, f"X{n}_f12v.mca")
+        with CaptureQueriesContext(connection) as captured:
+            rows.build_rows(run)
+        updates = [
+            q["sql"]
+            for q in captured.captured_queries
+            if q["sql"].startswith('UPDATE "ms_measurement_item"')
+        ]
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(
+            MeasurementItem.objects.filter(run=run, row__isnull=False).count(), 7
+        )
+
+
 class CellTests(RowsCase):
+    def make_run(self, **kw):
+        return super().make_run(**{"state": "review", **kw})
+
     def test_a_typed_value_replaces_the_earlier_one_and_none_removes_it(self):
         run = self.make_run()
         row = rows.add_row(run)
@@ -307,6 +454,242 @@ class CellTests(RowsCase):
         first, second = rows.add_row(run), rows.add_row(run, kind="imaging")
         self.assertEqual((first.position, second.position), (0, 1))
         self.assertEqual(second.kind, "imaging")
+
+
+class ValidationTests(RowsCase):
+    REFUSED = {
+        "folio": [12, "none", "", "x" * 201],
+        "date": [
+            "12/02/2026",
+            "2026-02-30",
+            5,
+            {"start": "2026-02-02", "end": "2026-02-01"},
+            {"start": "2026-02-01", "end": 5},
+            {"start": "2026-02-01"},
+        ],
+        "sample": ["yes", 1],
+        "technique": ["quantum", 3],
+        "code": ["x" * 201, 5],
+        "note": ["x" * 201, ["a"]],
+        "point": ["x" * 201, {}],
+        "word": [["w"] * 21, ["x" * 101], "x" * 101, 4, [1]],
+        "instrument": [{"name": 1, "serial": None}, {"name": "a"}, "Elio"],
+        "position": [
+            {"x": 1},
+            {"image": "i", "width": 1, "height": 1, "shape": "blob", "x": 1, "y": 1},
+            {"image": "i", "width": 1, "height": 1, "shape": "point", "x": 1, "y": "2"},
+            {
+                "image": "i",
+                "width": 1,
+                "height": 1,
+                "shape": "point",
+                "x": float("inf"),
+                "y": 1,
+            },
+            {"image": "i", "width": 1, "height": 1, "shape": "rect", "x": 1, "y": 1},
+            "here",
+        ],
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.row = rows.add_row(self.make_run(state="review"))
+
+    def test_a_value_the_field_does_not_take_is_refused(self):
+        for field, values in self.REFUSED.items():
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    with self.assertRaisesMessage(ValueError, "bad_value"):
+                        rows.set_cell(self.row, field, value)
+        self.row.refresh_from_db()
+        self.assertEqual(list(self.row.cells), ["date"])
+
+    def test_values_the_sources_write_are_accepted(self):
+        position = {
+            "image": "i",
+            "width": 10,
+            "height": 20,
+            "shape": "rect",
+            "x": 1,
+            "y": 2.5,
+            "w": 3,
+            "h": 4,
+        }
+        good = {
+            "folio": "F. 012 R",
+            "date": {"start": "2026-02-01", "end": "2026-02-28"},
+            "sample": True,
+            "technique": "xrf",
+            "code": "X3",
+            "note": "n",
+            "point": "p",
+            "word": ["a", "b"],
+            "instrument": {"name": "Elio", "serial": None},
+            "position": position,
+        }
+        for field, value in good.items():
+            rows.set_cell(self.row, field, value)
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.cells["folio"]["value"], "12r")
+        self.assertEqual(self.row.cells["position"]["value"], position)
+
+    def test_a_numeric_folio_in_stored_cells_does_not_break_a_rebuild(self):
+        run = self.make_run(state="review")
+        self.table(run, ["X03;;rouge"])
+        rows.build_rows(run)
+        stored = self.rows_of(run)[0]
+
+        def typed(value):
+            claim = {
+                "value": value,
+                "raw": str(value),
+                "source": "typed",
+                "locator": "typed",
+                "rule": "",
+            }
+            return {
+                "value": value,
+                "degree": "typed",
+                "source": "typed",
+                "conflict": False,
+                "claims": [claim],
+            }
+
+        stored.cells["folio"] = typed(12)
+        stored.cells["date"]["claims"].append(typed({"start": "2026-02-01", "end": 5}))
+        stored.save()
+        rows.build_rows(run)
+        self.assertEqual(len(self.rows_of(run)), 1)
+
+
+class LockTests(RowsCase):
+    def test_a_write_while_the_run_is_not_editable_is_busy(self):
+        run = self.make_run(state="review")
+        row = rows.add_row(run)
+        MeasurementRun.objects.filter(pk=run.pk).update(state="preparing")
+        for call in (
+            lambda: rows.set_cell(row, "note", "x"),
+            lambda: rows.add_row(run),
+            lambda: rows.delete_row(row),
+        ):
+            with self.assertRaisesMessage(ValueError, "busy"):
+                call()
+
+    def test_a_row_that_is_gone_raises_does_not_exist(self):
+        run = self.make_run(state="review")
+        row = rows.add_row(run)
+        AnalysisRow.objects.filter(pk=row.pk).delete()
+        with self.assertRaises(AnalysisRow.DoesNotExist):
+            rows.set_cell(row, "note", "x")
+        with self.assertRaises(AnalysisRow.DoesNotExist):
+            rows.delete_row(row)
+
+    def test_only_a_typed_row_is_deleted(self):
+        run = self.make_run(state="review")
+        self.measure(run, "X3_f12v.mca")
+        rows.build_rows(run)
+        with self.assertRaisesMessage(ValueError, "not_typed"):
+            rows.delete_row(self.rows_of(run)[0])
+        typed = rows.add_row(run)
+        rows.delete_row(typed)
+        self.assertFalse(AnalysisRow.objects.filter(pk=typed.pk).exists())
+
+    def test_typing_refreshes_the_batch_date(self):
+        run = self.make_run(state="review")
+        old = timezone.now() - timedelta(days=40)
+        for call in (
+            lambda r: rows.add_row(run),
+            lambda r: rows.set_cell(r, "note", "x"),
+            lambda r: rows.set_options(run, place=None),
+            lambda r: rows.set_options(run, lambda o: {"place": "p"}),
+            lambda r: rows.delete_row(r),
+        ):
+            row = AnalysisRow.objects.filter(run=run).first() or rows.add_row(run)
+            MeasurementRun.objects.filter(pk=run.pk).update(updated_at=old)
+            call(row)
+            run.refresh_from_db()
+            self.assertGreater(run.updated_at, old + timedelta(days=39))
+
+    def test_set_options_takes_a_callable_of_the_locked_options(self):
+        run = self.make_run(state="review", pairs={"a": 1})
+        rows.set_options(run, lambda o: {"pairs": {**o["pairs"], "b": 2}}, place="p")
+        run.refresh_from_db()
+        self.assertEqual(run.options["pairs"], {"a": 1, "b": 2})
+        self.assertEqual(run.options["place"], "p")
+        self.assertEqual(run.options["date_start"], "2026-02-10")
+
+
+class FailureTests(RowsCase):
+    def test_a_soft_time_limit_is_not_a_broken_table(self):
+        run = self.make_run()
+        self.measure(run, "X3_f12v.mca")
+        item = self.table(run, ["X3;12v;rouge"])
+        with mock.patch.object(
+            rows.table, "read_table", side_effect=SoftTimeLimitExceeded
+        ):
+            with self.assertRaises(SoftTimeLimitExceeded):
+                rows.build_rows(run)
+        item.refresh_from_db()
+        self.assertEqual(item.state, "prepared")
+
+    def test_an_unreachable_staging_is_not_a_broken_table(self):
+        run = self.make_run()
+        item = self.table(run, ["X3;12v;rouge"])
+        with mock.patch.object(rows.staging, "read", side_effect=OSError("gone")):
+            with self.assertRaises(OSError):
+                rows.build_rows(run)
+        item.refresh_from_db()
+        self.assertEqual(item.state, "prepared")
+
+    def test_a_table_too_long_or_too_wide_has_its_own_reason(self):
+        for reason in ("table_too_long", "table_too_wide"):
+            with self.subTest(reason=reason):
+                run = self.make_run()
+                item = self.table(run, ["X3;12v;rouge"])
+                with mock.patch.object(
+                    rows.table, "read_table", side_effect=ValueError(reason)
+                ):
+                    rows.build_rows(run)
+                item.refresh_from_db()
+                self.assertEqual((item.state, item.error), ("failed", reason))
+
+    def test_a_build_that_raises_leaves_the_run_in_review_with_its_old_rows(self):
+        run = self.make_run(state="review")
+        self.measure(run, "X3_f12v.mca")
+        rows.build_rows(run)
+        before = [(r.id, r.key, r.cells) for r in self.rows_of(run)]
+        intake.transition(run.pk, "review", "preparing")
+        with mock.patch.object(rows, "build_rows", side_effect=RuntimeError("boom")):
+            with self.assertLogs(prepare.logger, "ERROR") as logged:
+                prepare.finish_run(run, cards=[])
+        self.assertIn("rows not built", logged.output[0])
+        run.refresh_from_db()
+        self.assertEqual(run.state, "review")
+        self.assertIs(run.options["build_failed"], True)
+        self.assertEqual([(r.id, r.key, r.cells) for r in self.rows_of(run)], before)
+        intake.transition(run.pk, "review", "preparing")
+        prepare.finish_run(run, cards=[])
+        run.refresh_from_db()
+        self.assertIs(run.options["build_failed"], False)
+
+    def test_a_soft_time_limit_in_the_build_is_not_swallowed(self):
+        run = self.make_run()
+        self.measure(run, "X3_f12v.mca")
+        with mock.patch.object(rows, "build_rows", side_effect=SoftTimeLimitExceeded):
+            with self.assertRaises(SoftTimeLimitExceeded):
+                prepare.finish_run(run, cards=[])
+        run.refresh_from_db()
+        self.assertEqual(run.state, "preparing")
+
+    def test_a_key_longer_than_the_column_is_replaced_by_a_digest(self):
+        run = self.make_run()
+        self.table(run, [f"X{'7' * 120};12v;rouge"])
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        self.assertTrue(row.key.startswith("long:"))
+        self.assertLessEqual(len(row.key), 96)
+        rows.build_rows(run)
+        self.assertEqual(self.rows_of(run)[0].id, row.id)
 
 
 class HookTests(RowsCase):
@@ -388,6 +771,38 @@ class SnapshotTests(ExplorerCase):
         self.assertEqual(self.snapshot_names("files"), ["X3 a"])
 
 
+class CandidateQueryTests(ExplorerCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.documents = {}
+        for count in (5, 20):
+            document = cls.new_resource("document", f"Manuscript of {count}")
+            for n in range(count):
+                analysis = cls.new_resource("analysis", f"X{n + 1} a")
+                cls.tile(analysis, "component_observed", cls.refs(document))
+            cls.documents[count] = document
+
+    def guardian_queries(self, count):
+        run = MeasurementRun(
+            id=uuid.uuid4(),
+            user=self.editor,
+            document_id=self.documents[count].pk,
+            language="en",
+            kind="analyses",
+        )
+        with CaptureQueriesContext(connection) as captured:
+            found = existing.candidates(run, self.editor)
+        self.assertEqual(len(found), count)
+        return len([q for q in captured.captured_queries if "guardian_" in q["sql"]])
+
+    def test_the_guardian_queries_do_not_grow_with_the_analyses(self):
+        self.guardian_queries(5)
+        few, many = self.guardian_queries(5), self.guardian_queries(20)
+        self.assertEqual(few, many)
+        self.assertLessEqual(many, 4)
+
+
 class ExistingAnalysesTests(prepared.PrepareCase):
     """The document of ``PrepareCase`` holds nine analyses on ``f. 1r``."""
 
@@ -399,7 +814,7 @@ class ExistingAnalysesTests(prepared.PrepareCase):
             document_id=self.document.pk,
             language="en",
             kind="analyses",
-            state="preparing",
+            state="review",
             options=dict(CAMPAIGN),
         )
         MeasurementItem.objects.create(
@@ -428,6 +843,18 @@ class ExistingAnalysesTests(prepared.PrepareCase):
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0].origin, "existing")
         self.assertEqual(str(found[0].analysis_id), self.target("xrf7"))
+
+    def test_a_file_matched_to_a_stored_analysis_gives_a_ready_row(self):
+        self.tile(
+            self.targets["xrf7"],
+            "value_of_identifier",
+            self.string_value("X07"),
+            slug="analysis",
+        )
+        rows.build_rows(self.run)
+        (row,) = self.keys().values()
+        self.assertIs(row.cells["code"]["conflict"], False)
+        self.assertEqual(row.state, "ready")
 
     def test_include_existing_brings_every_candidate(self):
         self.set_options(include_existing=True)
