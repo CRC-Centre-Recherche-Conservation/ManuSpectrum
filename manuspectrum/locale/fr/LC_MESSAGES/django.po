@@ -8136,8 +8136,8 @@ msgid "Test results"
 msgstr "Résultats des tests"
 
 #: templates/views/pages/accessibility.htm
-msgid "The site has not yet been audited for compliance. A preliminary internal check, partial and without a compliance rate, was carried out on 2 December 2026 on the pages listed below. It does not replace an audit."
-msgstr "Le site n'a pas encore fait l'objet d'un audit de conformité. Une vérification préliminaire interne, partielle et sans taux de conformité, a été menée le 2 décembre 2026 sur les pages listées plus bas. Elle ne remplace pas un audit."
+msgid "The site has not yet been audited for compliance. A preliminary internal check, partial and without a compliance rate, was carried out on 2 December 2026 on the pages listed below. It covered neither the Data Lab comparison nor the administration pages, and no content was checked with a screen reader. It does not replace an audit."
+msgstr "Le site n'a pas encore fait l'objet d'un audit de conformité. Une vérification préliminaire interne, partielle et sans taux de conformité, a été menée le 2 décembre 2026 sur les pages listées plus bas. Elle n'a couvert ni la comparaison du Laboratoire des données, ni les pages d'administration, et aucun contenu n'a été vérifié avec un lecteur d'écran. Elle ne remplace pas un audit."
 
 #: templates/views/pages/accessibility.htm
 msgid "Non-accessible content"
@@ -8162,10 +8162,6 @@ msgstr "Fiche d'une ressource : le nom de la ressource et ses rubriques ne sont 
 #: templates/views/pages/accessibility.htm
 msgid "Sign in and forgotten password: some texts remain in English, some texts and buttons have too little contrast, the username field does not state its purpose, and the forgotten password page has neither a main region nor a level-one heading."
 msgstr "Connexion et mot de passe oublié : certains textes restent en anglais, certains textes et boutons sont trop peu contrastés, le champ de l'identifiant n'indique pas sa finalité, et la page du mot de passe oublié n'a ni zone principale ni titre de premier niveau."
-
-#: templates/views/pages/accessibility.htm
-msgid "Data Lab: the maps, charts and annotated images have not been checked with a screen reader."
-msgstr "Laboratoire des données : les cartes, les graphiques et les images annotées n'ont pas été vérifiés avec un lecteur d'écran."
 
 #: templates/views/pages/accessibility.htm
 msgid "Derogations for disproportionate burden"
@@ -8274,3 +8270,7 @@ msgstr "Accessibilité"
 #: templates/views/pages/legal.htm:51
 msgid "The accessibility statement of the platform:"
 msgstr "La déclaration d'accessibilité de la plateforme :"
+
+#: templates/index.htm:351
+msgid "Slides"
+msgstr "Diapositives"

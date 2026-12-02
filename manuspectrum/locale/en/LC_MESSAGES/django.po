@@ -7968,8 +7968,8 @@ msgid "Test results"
 msgstr "Test results"
 
 #: templates/views/pages/accessibility.htm
-msgid "The site has not yet been audited for compliance. A preliminary internal check, partial and without a compliance rate, was carried out on 2 December 2026 on the pages listed below. It does not replace an audit."
-msgstr "The site has not yet been audited for compliance. A preliminary internal check, partial and without a compliance rate, was carried out on 2 December 2026 on the pages listed below. It does not replace an audit."
+msgid "The site has not yet been audited for compliance. A preliminary internal check, partial and without a compliance rate, was carried out on 2 December 2026 on the pages listed below. It covered neither the Data Lab comparison nor the administration pages, and no content was checked with a screen reader. It does not replace an audit."
+msgstr "The site has not yet been audited for compliance. A preliminary internal check, partial and without a compliance rate, was carried out on 2 December 2026 on the pages listed below. It covered neither the Data Lab comparison nor the administration pages, and no content was checked with a screen reader. It does not replace an audit."
 
 #: templates/views/pages/accessibility.htm
 msgid "Non-accessible content"
@@ -7994,10 +7994,6 @@ msgstr "Resource page: the name of the resource and its sections are not heading
 #: templates/views/pages/accessibility.htm
 msgid "Sign in and forgotten password: some texts remain in English, some texts and buttons have too little contrast, the username field does not state its purpose, and the forgotten password page has neither a main region nor a level-one heading."
 msgstr "Sign in and forgotten password: some texts remain in English, some texts and buttons have too little contrast, the username field does not state its purpose, and the forgotten password page has neither a main region nor a level-one heading."
-
-#: templates/views/pages/accessibility.htm
-msgid "Data Lab: the maps, charts and annotated images have not been checked with a screen reader."
-msgstr "Data Lab: the maps, charts and annotated images have not been checked with a screen reader."
 
 #: templates/views/pages/accessibility.htm
 msgid "Derogations for disproportionate burden"
@@ -8106,3 +8102,7 @@ msgstr "Accessibility"
 #: templates/views/pages/legal.htm:51
 msgid "The accessibility statement of the platform:"
 msgstr "The accessibility statement of the platform:"
+
+#: templates/index.htm:351
+msgid "Slides"
+msgstr "Slides"
