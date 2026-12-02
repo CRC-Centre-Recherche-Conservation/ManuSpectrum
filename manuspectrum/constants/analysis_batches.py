@@ -19,6 +19,7 @@ FIELDS = (
     "note",
     "position",
     "instrument",
+    "file",
 )
 REQUIRED_FIELDS = ("code", "technique", "date")
 SOURCES = (
@@ -45,8 +46,10 @@ TO_DECIDE = (
     "unknown_word",
     "conflict",
     "ambiguous_pair",
+    "other_object",
+    "table_truncated",
 )
-IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff")
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
 DOCUMENT_SUFFIXES = (".pdf", ".ppt", ".pptx", ".doc", ".docx", ".odt", ".odp")
 TABLE_MAX_BYTES = 20 * 1024 * 1024
 TABLE_MAX_ROWS = 5000
@@ -60,6 +63,8 @@ TO_DECIDE_LABELS = {
     "unknown_word": gettext_noop("A word that is in none of our lists"),
     "conflict": gettext_noop("Two sources disagree"),
     "ambiguous_pair": gettext_noop("Several measurements could be the same"),
+    "other_object": gettext_noop("Files that name another object"),
+    "table_truncated": gettext_noop("A table was read only in part"),
 }
 """English wording of each ``TO_DECIDE`` kind (msgids, French in the catalogue)."""
 
@@ -138,6 +143,7 @@ FIELD_LABELS = {
     "note": gettext_noop("Note"),
     "position": gettext_noop("Position"),
     "instrument": gettext_noop("Instrument"),
+    "file": gettext_noop("File"),
 }
 """English short nouns for the table's columns and badges (msgids, French in
 the catalogue)."""

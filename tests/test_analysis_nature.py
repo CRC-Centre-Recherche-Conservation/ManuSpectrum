@@ -11,6 +11,10 @@ class NatureOfTests(SimpleTestCase):
     def test_a_tiff_is_an_image(self):
         self.assertEqual(nature_of("S1_map2-As.tif", "cartes", b"II*\x00"), "image")
 
+    def test_a_bitmap_is_an_image(self):
+        self.assertEqual(nature_of("S1_Front_M1.bmp", "", b"BM\x00\x00"), "image")
+        self.assertEqual(nature_of("map (Fe K12).BMP", "cartes", b""), "image")
+
     def test_an_xlsx_is_a_table(self):
         self.assertEqual(nature_of("mesures.xlsx", "", b"PK\x03\x04"), "table")
 

@@ -10470,3 +10470,11 @@ msgstr "Le tableau n'a pas pu être reconstruit à temps : retirez le plus grand
 #: constants/analysis_batches.py
 msgid "The table could not be rebuilt. What you see is the last table that was built."
 msgstr "Le tableau n'a pas pu être reconstruit. Ce que vous voyez est le dernier tableau construit."
+
+#: constants/analysis_batches.py
+msgid "Files that name another object"
+msgstr "Des fichiers désignent un autre objet"
+
+#: constants/analysis_batches.py
+msgid "A table was read only in part"
+msgstr "Un tableau n'a été lu qu'en partie"

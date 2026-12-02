@@ -104,7 +104,7 @@ class BuildTests(RowsCase):
         run, first = self.full_batch()
         rows.build_rows(run)
         found = self.rows_of(run)
-        self.assertEqual([r.key for r in found], ["xrf:3@12v", "xrf:4@12v"])
+        self.assertEqual([r.key for r in found], ["file:x3_f12v", "file:x4_f12v"])
         self.assertEqual(found[0].origin, "sources")
         self.assertEqual(found[0].cells["word"]["value"], ["rouge"])
         self.assertEqual(found[1].cells["word"]["value"], ["bleu"])
@@ -125,9 +125,9 @@ class BuildTests(RowsCase):
     def test_a_typed_cell_survives_a_rebuild(self):
         run, _ = self.full_batch("review")
         rows.build_rows(run)
-        rows.set_cell(self.by_key(run)["xrf:3@12v"], "note", "checked by hand")
+        rows.set_cell(self.by_key(run)["file:x3_f12v"], "note", "checked by hand")
         rows.build_rows(run)
-        cell = self.by_key(run)["xrf:3@12v"].cells["note"]
+        cell = self.by_key(run)["file:x3_f12v"].cells["note"]
         self.assertEqual((cell["value"], cell["degree"]), ("checked by hand", "typed"))
 
     def test_a_typed_row_survives_a_rebuild(self):
@@ -145,14 +145,14 @@ class BuildTests(RowsCase):
     def test_files_added_later_join_their_row(self):
         run, _ = self.full_batch()
         rows.build_rows(run)
-        later = self.measure(run, "X3_f12v_b.mca")
+        later = self.measure(run, "X3_f12v.txt")
         self.measure(run, "X5_f12v.mca")
         rows.build_rows(run)
         found = self.by_key(run)
         self.assertEqual(len(found), 3)
         later.refresh_from_db()
-        self.assertEqual(later.row_id, found["xrf:3@12v"].id)
-        self.assertEqual(run.items.filter(row=found["xrf:3@12v"]).count(), 2)
+        self.assertEqual(later.row_id, found["file:x3_f12v"].id)
+        self.assertEqual(run.items.filter(row=found["file:x3_f12v"]).count(), 2)
 
     def test_an_unreadable_table_fails_alone(self):
         run = self.make_run()
@@ -168,7 +168,7 @@ class BuildTests(RowsCase):
         self.assertEqual((bad.state, bad.error), ("failed", "unreadable_table"))
         self.assertEqual(good.state, "prepared")
         self.assertEqual(
-            self.by_key(run)["xrf:3@12v"].cells["word"]["value"], ["rouge"]
+            self.by_key(run)["file:x3_f12v"].cells["word"]["value"], ["rouge"]
         )
 
     def test_a_sheet_read_only_up_to_the_scan_is_told_to_the_person(self):
@@ -182,15 +182,16 @@ class BuildTests(RowsCase):
         self.staged(run, "stray.xlsx", out.getvalue(), "table")
         rows.build_rows(run)
         self.assertEqual([r.key for r in self.rows_of(run)], ["xrf:3@12v"])
-        found = [d for d in rows.to_decide(run) if d.kind == "unknown_column"]
+        decide = rows.to_decide(run)
+        self.assertEqual([d for d in decide if d.kind == "unknown_column"], [])
         self.assertEqual(
-            found,
+            [d for d in decide if d.kind == "table_truncated"],
             [
                 ToDecide(
-                    "unknown_column",
+                    "table_truncated",
                     "stray.xlsx",
                     (),
-                    {"table": "stray.xlsx", "truncated": TABLE_SCAN_ROWS},
+                    {"table": "stray.xlsx", "lines": TABLE_SCAN_ROWS},
                 )
             ],
         )
@@ -313,6 +314,135 @@ class BuildTests(RowsCase):
         self.assertEqual(len(run.options["ungrouped_images"]), 1)
 
 
+class FieldTrialTests(RowsCase):
+    def make_run(self, **kw):
+        return super().make_run(**{"state": "review", **kw})
+
+    def shelfmark(self, value):
+        return mock.patch.object(
+            rows.prepare, "load_snapshot", return_value=([], value)
+        )
+
+    def decide_of(self, run, kind):
+        return [d for d in rows.to_decide(run) if d.kind == kind]
+
+    def test_a_table_naming_its_files_joins_each_exactly(self):
+        run = self.make_run()
+        blue = self.measure(run, "blue_1_spectrum.spx")
+        green = self.measure(run, "green_1_spectrum.spx")
+        self.table(
+            run,
+            ["B;blue_1.txt;rouge", "G;green_1.txt;bleu"],
+            headers="Code;File;Zone",
+        )
+        rows.build_rows(run)
+        found = self.by_key(run)
+        self.assertEqual(sorted(found), ["file:blue_1", "file:green_1"])
+        self.assertEqual(found["file:blue_1"].cells["word"]["value"], ["rouge"])
+        self.assertEqual(found["file:green_1"].cells["word"]["value"], ["bleu"])
+        blue.refresh_from_db()
+        green.refresh_from_db()
+        self.assertEqual(blue.row_id, found["file:blue_1"].id)
+        self.assertEqual(green.row_id, found["file:green_1"].id)
+
+    def test_a_line_waits_for_its_file_and_keeps_its_row_when_it_comes(self):
+        run = self.make_run()
+        self.table(run, ["B;blue_1.txt;rouge"], headers="Code;File;Zone")
+        rows.build_rows(run)
+        (before,) = self.rows_of(run)
+        self.assertEqual(before.key, "file:blue_1")
+        rows.set_cell(before, "note", "by hand")
+        item = self.measure(run, "blue_1_spectrum.spx")
+        rows.build_rows(run)
+        (after,) = self.rows_of(run)
+        self.assertEqual((after.id, after.key), (before.id, "file:blue_1"))
+        self.assertEqual(after.cells["note"]["value"], "by hand")
+        item.refresh_from_db()
+        self.assertEqual(item.row_id, after.id)
+
+    def test_the_files_of_another_object_are_announced_and_not_read(self):
+        run = self.make_run()
+        self.measure(run, "AB12_f12v_X03.mca")
+        for name in ("Latin2088_f10r_X04.mca", "Latin2088_f11r_X05.mca"):
+            self.measure(run, name)
+        with self.shelfmark("AB 12"):
+            rows.build_rows(run)
+        self.assertEqual(len(self.rows_of(run)), 1)
+        (notice,) = self.decide_of(run, "other_object")
+        self.assertEqual(
+            (notice.key, notice.rows, notice.detail),
+            (
+                "files",
+                (),
+                {
+                    "count": 2,
+                    "examples": [
+                        "Latin2088_f10r_X04.mca",
+                        "Latin2088_f11r_X05.mca",
+                    ],
+                },
+            ),
+        )
+
+    def test_the_examples_of_another_object_are_three_at_most(self):
+        run = self.make_run()
+        self.measure(run, "AB12_f12v_X03.mca")
+        for n in range(5):
+            self.measure(run, f"Latin2088_f{n + 1}r_X0{n}.mca")
+        with self.shelfmark("AB 12"):
+            rows.build_rows(run)
+        (notice,) = self.decide_of(run, "other_object")
+        self.assertEqual(notice.detail["count"], 5)
+        self.assertEqual(len(notice.detail["examples"]), 3)
+
+    def test_keeping_the_files_of_another_object_reads_them_as_rows(self):
+        run = self.make_run(other_object="keep")
+        self.measure(run, "AB12_f12v_X03.mca")
+        self.measure(run, "Latin2088_f10r_X04.mca")
+        with self.shelfmark("AB 12"):
+            rows.build_rows(run)
+        self.assertEqual(len(self.rows_of(run)), 2)
+        self.assertEqual(self.decide_of(run, "other_object"), [])
+
+    def test_setting_the_files_of_another_object_aside_keeps_them_out_quietly(self):
+        run = self.make_run(other_object="set_aside")
+        self.measure(run, "AB12_f12v_X03.mca")
+        self.measure(run, "Latin2088_f10r_X04.mca")
+        with self.shelfmark("AB 12"):
+            rows.build_rows(run)
+        self.assertEqual(len(self.rows_of(run)), 1)
+        self.assertEqual(self.decide_of(run, "other_object"), [])
+
+    def test_a_batch_without_a_shelfmark_never_names_another_object(self):
+        run = self.make_run()
+        self.measure(run, "Latin2088_f10r_X04.mca")
+        with self.shelfmark(""):
+            rows.build_rows(run)
+        self.assertEqual(len(self.rows_of(run)), 1)
+        self.assertEqual(self.decide_of(run, "other_object"), [])
+
+    def test_the_naming_examples_are_read_measurements_of_distinct_shapes(self):
+        run = self.make_run()
+        readme = self.measure(run, "README notes.txt")
+        MeasurementItem.objects.filter(pk=readme.pk).update(outcome="not_measure")
+        for name in ("S_f1v_X1.mca", "T_f2v_X2.mca", "blue_1.spx", "U_f3v_X3.mca"):
+            self.measure(run, name)
+        rows.build_rows(run)
+        (rule,) = self.decide_of(run, "naming_rule")
+        self.assertEqual(
+            [e["name"] for e in rule.detail["examples"]],
+            ["S_f1v_X1.mca", "T_f2v_X2.mca", "blue_1.spx"],
+        )
+
+    def test_no_example_is_given_when_no_file_was_read_as_a_measurement(self):
+        run = self.make_run()
+        readme = self.measure(run, "README notes.txt")
+        MeasurementItem.objects.filter(pk=readme.pk).update(outcome="not_measure")
+        rows.build_rows(run)
+        (rule,) = self.decide_of(run, "naming_rule")
+        self.assertEqual(rule.detail["examples"], [])
+
+
 class AnchorTests(RowsCase):
     def make_run(self, **kw):
         return super().make_run(**{"state": "review", **kw})
@@ -326,7 +456,7 @@ class AnchorTests(RowsCase):
         self.table(run, ["X3;12v;rouge", "X5;12v;bleu"], name="more.csv")
         rows.build_rows(run)
         after = {r.key: r.id for r in self.rows_of(run)}
-        self.assertEqual(after["xrf:3@12v"], before["xrf:3@12v"])
+        self.assertEqual(after["file:x3_f12v"], before["file:x3_f12v"])
         self.assertEqual(len(after), 2)
 
     def test_typed_cells_follow_a_table_line_that_gains_its_file(self):
@@ -339,7 +469,7 @@ class AnchorTests(RowsCase):
         self.measure(run, "S1_f12v_X03.mca")
         rows.build_rows(run)
         found = self.rows_of(run)
-        self.assertEqual([r.key for r in found], ["xrf:3@12v"])
+        self.assertEqual([r.key for r in found], ["file:s1_f12v_x03"])
         self.assertEqual(found[0].id, row.id)
         self.assertEqual(found[0].cells["date"]["value"], "2026-02-11")
         self.assertEqual(found[0].cells["date"]["degree"], "typed")
@@ -376,7 +506,7 @@ class AnchorTests(RowsCase):
         run = self.make_run()
         item = self.measure(run, "X3_f12v.mca")
         rows.build_rows(run)
-        row = self.by_key(run)["xrf:3@12v"]
+        row = self.by_key(run)["file:x3_f12v"]
         rows.set_cell(row, "note", "kept by hand")
         item.delete()
         rows.build_rows(run)
@@ -405,7 +535,7 @@ class AnchorTests(RowsCase):
         rows.build_rows(run)
         found = self.rows_of(run)
         self.assertEqual(len(found), 1)
-        self.assertEqual(found[0].key, "xrf:3@12v")
+        self.assertEqual(found[0].key, "file:s1_f12v_x03")
         self.assertEqual(found[0].id, added.id)
         self.assertEqual(found[0].cells["note"]["value"], "by hand")
         item.refresh_from_db()
@@ -419,14 +549,14 @@ class AnchorTests(RowsCase):
         rows.build_rows(run)
         found = self.by_key(run)
         self.assertEqual(len(found), 3)
-        rows.set_cell(found["xrf:3@1v"], "note", "on the page")
+        rows.set_cell(found["file:x3_f1v"], "note", "on the page")
         rows.set_cell(found["xrf:3@?"], "note", "on the line")
         rows.set_cell(found["xrf:3@?"], "point", "spot 4")
         leaving.delete()
         rows.build_rows(run)
         after = self.rows_of(run)
-        self.assertEqual([r.key for r in after], ["xrf:3@1v"])
-        self.assertEqual(after[0].id, found["xrf:3@1v"].id)
+        self.assertEqual([r.key for r in after], ["file:x3_f1v"])
+        self.assertEqual(after[0].id, found["file:x3_f1v"].id)
         note = after[0].cells["note"]
         self.assertEqual(note["value"], "on the page")
         self.assertTrue(note["conflict"])
@@ -489,7 +619,7 @@ class AnchorTests(RowsCase):
         item = self.measure(run, "S1_f12v_X03.mca")
         rows.build_rows(run)
         found = self.rows_of(run)
-        self.assertEqual([r.key for r in found], ["xrf:3@12v"])
+        self.assertEqual([r.key for r in found], ["file:s1_f12v_x03"])
         self.assertEqual(found[0].id, added.id)
         self.assertEqual(found[0].cells["note"]["value"], "by hand")
         item.refresh_from_db()
@@ -507,6 +637,31 @@ class AnchorTests(RowsCase):
             [d.kind for d in rows.to_decide(run) if d.kind == "ambiguous_pair"],
             ["ambiguous_pair"],
         )
+
+    def test_files_that_differ_by_a_colour_are_not_merged_on_a_number(self):
+        run = self.make_run()
+        for name in ("blue_1_spectrum.spx", "green_1_spectrum.spx"):
+            self.measure(run, name)
+        rows.build_rows(run)
+        self.assertEqual(
+            [r.key for r in self.rows_of(run)], ["file:blue_1", "file:green_1"]
+        )
+        self.assertEqual(
+            [d for d in rows.to_decide(run) if d.kind == "ambiguous_pair"], []
+        )
+
+    def test_a_repeat_keeps_its_row_id_when_its_first_file_arrives_later(self):
+        run = self.make_run()
+        self.measure(run, "f12v_X3b.mca")
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        rows.set_cell(row, "note", "by hand")
+        self.measure(run, "f12v_X3.mca")
+        rows.build_rows(run)
+        (after,) = self.rows_of(run)
+        self.assertEqual((after.id, after.key), (row.id, "file:f12v_x3"))
+        self.assertEqual(after.cells["note"]["value"], "by hand")
+        self.assertEqual(run.items.filter(row=after).count(), 2)
 
     def test_every_item_is_linked_with_one_statement(self):
         run = self.make_run()
@@ -856,7 +1011,7 @@ class FailureTests(RowsCase):
             rows.build_rows(run)
         gone.refresh_from_db()
         self.assertEqual((gone.state, gone.error), ("failed", "staged_missing"))
-        self.assertEqual([r.key for r in self.rows_of(run)], ["xrf:3@12v"])
+        self.assertEqual([r.key for r in self.rows_of(run)], ["file:x3_f12v"])
 
     def test_a_key_longer_than_the_column_is_replaced_by_a_digest(self):
         run = self.make_run()

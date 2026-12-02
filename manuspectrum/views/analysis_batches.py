@@ -54,7 +54,12 @@ OPTION_KEYS = (
     "embargo",
     "include_existing",
 )
-SHOWN_OPTIONS = OPTION_KEYS + ("naming_rule_confirmed", "excluded_words", "pairs")
+SHOWN_OPTIONS = OPTION_KEYS + (
+    "naming_rule_confirmed",
+    "excluded_words",
+    "pairs",
+    "other_object",
+)
 REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
 DECISION_KEY_MAX = 200
 SETTING_KEY_MAX = 200
@@ -583,6 +588,12 @@ def _decide(run, user, kind, key, action, value):
     text = value if isinstance(value, str) else None
     if kind == "naming_rule" and action == "confirm":
         rows.set_options(run, lambda o: {"naming_rule_confirmed": True})
+    elif (
+        kind == "other_object"
+        and key == "files"
+        and action in rows.OTHER_OBJECT_CHOICES
+    ):
+        rows.set_options(run, lambda o: {"other_object": action})
     elif kind == "unknown_column" and action == "map" and text in FIELDS:
         return _remember(user, "column", key, text)
     elif kind == "unknown_column" and action == "ignore":
@@ -608,8 +619,11 @@ def _decide(run, user, kind, key, action, value):
 class BatchDecisionsView(BatchBase):
     """``POST {kind, key, action, value?}``: one decision, then the new to-decide list.
 
-    ``naming_rule``/``confirm``; ``unknown_column``/``map`` (a field) or
-    ``ignore``; ``unknown_word``/``map`` (a family) or ``exclude``;
+    ``naming_rule``/``confirm``; ``other_object``/``keep`` (the files that
+    name another object are read as rows) or ``set_aside`` (they stay out and
+    are no longer announced; recorded in ``options["other_object"]``);
+    ``unknown_column``/``map`` (a field) or ``ignore``; ``unknown_word``/``map``
+    (a family) or ``exclude``;
     ``conflict``/``keep`` (a source, put right after ``existing`` and ``typed``
     for that field);
     ``ambiguous_pair``/``join`` or ``separate`` (recorded in

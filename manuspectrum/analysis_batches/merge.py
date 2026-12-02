@@ -16,11 +16,12 @@ from manuspectrum.constants.analysis_batches import (
 from manuspectrum.measurement_files.catalogue import fold
 
 MULTI_VALUED = ("word",)
-NEVER_CONFLICTING = ("code", "position", "instrument")
+NEVER_CONFLICTING = ("code", "position", "instrument", "file")
 CAMPAIGN_SOURCE = "campaign"
 CAMPAIGN_LOCATOR = "campaign"
 TYPED_ANCHOR = "typed:"
 KEY_MAX = 96
+FILE_PREFIX = "file:"
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -284,33 +285,84 @@ def _keyless(partial, groups, running):
     return key, running
 
 
+def _identity(members):
+    """``(family, number, page)``: the first value each of *members* gives."""
+    return tuple(
+        next((v for v in (getattr(m, f) for m in members) if v), None)
+        for f in ("family", "number", "folio")
+    )
+
+
+def _file_rows(p, identities):
+    """The keys of the file rows *p* could be a line of: same family and number, same page or one of the two unread."""
+    return [
+        key
+        for key, (family, number, folio) in identities.items()
+        if family == p.family
+        and number == p.number
+        and (not p.folio or not folio or folio == p.folio)
+    ]
+
+
 def _group(partials):
-    """``(groups, ambiguous)``: ``{key: [partials]}`` in first-seen order."""
+    """``(groups, ambiguous)``: ``{key: [partials]}`` in first-seen order.
+
+    A partial with a stem is the row ``file:<stem>`` (a repeat's other stems
+    name the same row). A partial without stem, with a family and a number,
+    joins the only file row having them and its page, else the stem-less row of
+    its key; with several candidates it is its own row and an ambiguity names
+    them.
+    """
     groups = {}
     ambiguous = []
     running = 0
-    folioless = []
+    alias = {s: p.stem for p in partials if p.stem for s in p.stems}
+    late = []
     for p in partials:
-        if not p.family or not p.number:
+        if p.stem:
+            groups.setdefault(FILE_PREFIX + alias.get(p.stem, p.stem), []).append(p)
+        elif not p.family or not p.number:
             key, running = _keyless(p, groups, running)
             groups[key] = [p]
-        elif p.folio:
-            groups.setdefault(row_key(p.family, p.number, p.folio), []).append(p)
         else:
-            folioless.append(p)
-    for p in folioless:
+            late.append(p)
+    identities = {
+        key: _identity(members)
+        for key, members in groups.items()
+        if key.startswith(FILE_PREFIX)
+    }
+    identities = {k: v for k, v in identities.items() if v[0] and v[1]}
+    for p in late:
+        if not p.folio:
+            continue
+        found = _file_rows(p, identities)
+        if len(found) == 1:
+            groups[found[0]].append(p)
+            continue
+        own = row_key(p.family, p.number, p.folio)
+        groups.setdefault(own, []).append(p)
+        _note_ambiguity(ambiguous, found, own)
+    for p in late:
+        if p.folio:
+            continue
         prefix = f"{p.family}:{p.number}@"
-        found = [k for k in groups if k.startswith(prefix) and k != prefix + "?"]
+        found = _file_rows(p, identities) + [
+            k for k in groups if k.startswith(prefix) and k != prefix + "?"
+        ]
         if len(found) == 1:
             groups[found[0]].append(p)
             continue
         own = row_key(p.family, p.number, None)
         groups.setdefault(own, []).append(p)
-        if len(found) > 1:
-            names = tuple(found + [own])
-            if names not in [a[0] for a in ambiguous]:
-                ambiguous.append((names, own))
+        _note_ambiguity(ambiguous, found, own)
     return groups, [a[0] for a in ambiguous]
+
+
+def _note_ambiguity(ambiguous, found, own):
+    if len(found) > 1:
+        names = tuple(found + [own])
+        if names not in [a[0] for a in ambiguous]:
+            ambiguous.append((names, own))
 
 
 _FOLIO_SORT = re.compile(r"^(\d+)(.*)$")
@@ -352,10 +404,13 @@ def merge(
 ):
     """``(rows, to_decide)`` from the partials of every source.
 
-    Partials are grouped once. Partials with the same key are one row. A
-    partial with family and number but no folio joins the only row having
-    them; with several it stays its own row and an ``ambiguous_pair`` names
-    the candidates. A partial lacking family or number is always its own row,
+    Partials are grouped once. A partial with a stem is the row
+    ``file:<stem>``; a partial without stem and with family and number joins
+    the only file row having them and its page (compared only when both have
+    one), else the row of its ``row_key``, which other stem-less partials with
+    that key share; a partial without page joins the only row having its
+    family and number. With several candidates it stays its own row and an
+    ``ambiguous_pair`` names them. A partial lacking family or number is always its own row,
     keyed by its first anchor (``typed:<id>`` for a typed row), else by a
     running counter. A row made only of stored analyses nothing else refers
     to is dropped unless *keep_unreferenced* or an ``ambiguous_pair`` names it.

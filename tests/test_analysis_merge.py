@@ -34,13 +34,13 @@ class MergeTests(SimpleTestCase):
     def test_a_file_a_table_line_and_an_export_line_make_one_row(self):
         rows, decide = self.merged(
             [
-                partial(claims=full(), item_ids=("i1",)),
+                partial(claims=full(), item_ids=("i1",), stem="x3_f12v"),
                 partial(claims=[claim("note", "n", "table")]),
                 partial(claims=[claim("position", {"x": 1}, "annotations")]),
             ]
         )
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0].key, "xrf:3@12v")
+        self.assertEqual(rows[0].key, "file:x3_f12v")
         self.assertEqual(rows[0].item_ids, ("i1",))
         self.assertEqual(rows[0].cells["position"]["source"], "annotations")
         self.assertEqual(decide, [])
@@ -444,3 +444,134 @@ class GroupedTests(SimpleTestCase):
         found = merge.grouped([a, b, partial(number="4")])
         self.assertEqual(list(found), ["xrf:3@12v", "xrf:4@12v"])
         self.assertEqual(found["xrf:3@12v"], [a, b])
+
+    def test_a_file_is_grouped_under_its_stem(self):
+        a = partial(stem="blue_1", number="1", folio=None, family=None)
+        self.assertEqual(list(merge.grouped([a])), ["file:blue_1"])
+
+
+class FileRowTests(SimpleTestCase):
+    def file(self, stem, number="3", folio="12v", family="xrf", **kw):
+        return partial(
+            family=family,
+            number=number,
+            folio=folio,
+            stem=stem,
+            item_ids=(f"i-{stem}",),
+            anchors=(f"item:i-{stem}",),
+            claims=full(),
+            **kw,
+        )
+
+    def line(self, folio="12v", **kw):
+        return partial(folio=folio, claims=[claim("note", "n", "table")], **kw)
+
+    def test_files_with_one_number_and_different_stems_are_different_rows(self):
+        rows, decide = merge.merge(
+            [
+                self.file("blue_1", "1", None, None),
+                self.file("green_1", "1", None, None),
+                self.file("red_1", "1", None, None),
+            ],
+            {},
+        )
+        self.assertEqual(
+            [r.key for r in rows], ["file:blue_1", "file:green_1", "file:red_1"]
+        )
+        self.assertEqual(decide, [])
+
+    def test_files_of_the_same_family_number_and_page_stay_two_rows(self):
+        rows, _ = merge.merge([self.file("s1_x03_rouge"), self.file("s1_x03_bleu")], {})
+        self.assertEqual(len(rows), 2)
+
+    def test_a_line_with_family_number_and_page_joins_the_only_file_row(self):
+        rows, decide = merge.merge([self.file("s1_x03"), self.line()], {})
+        self.assertEqual([r.key for r in rows], ["file:s1_x03"])
+        self.assertEqual(rows[0].cells["note"]["value"], "n")
+        self.assertEqual(decide, [])
+
+    def test_a_line_with_a_page_joins_a_file_row_that_has_none(self):
+        rows, _ = merge.merge([self.file("x03", folio=None), self.line()], {})
+        self.assertEqual([r.key for r in rows], ["file:x03"])
+
+    def test_a_line_without_a_page_joins_the_only_file_row(self):
+        rows, decide = merge.merge([self.file("s1_x03"), self.line(folio=None)], {})
+        self.assertEqual([r.key for r in rows], ["file:s1_x03"])
+        self.assertEqual(decide, [])
+
+    def test_a_line_of_another_page_does_not_join_a_file_row(self):
+        rows, _ = merge.merge([self.file("s1_x03"), self.line(folio="5r")], {})
+        self.assertEqual(sorted(r.key for r in rows), ["file:s1_x03", "xrf:3@5r"])
+
+    def test_a_line_matching_several_file_rows_is_its_own_row_and_to_decide(self):
+        rows, decide = merge.merge(
+            [self.file("s1_x03_rouge"), self.file("s1_x03_bleu"), self.line()], {}
+        )
+        self.assertEqual(
+            sorted(r.key for r in rows),
+            ["file:s1_x03_bleu", "file:s1_x03_rouge", "xrf:3@12v"],
+        )
+        pairs = [d for d in decide if d.kind == "ambiguous_pair"]
+        self.assertEqual(len(pairs), 1)
+        self.assertEqual(
+            set(pairs[0].rows),
+            {"file:s1_x03_rouge", "file:s1_x03_bleu", "xrf:3@12v"},
+        )
+
+    def test_a_line_without_a_page_and_several_file_rows_is_to_decide(self):
+        rows, decide = merge.merge(
+            [
+                self.file("a_x03", folio="1v"),
+                self.file("b_x03", folio="2r"),
+                self.line(folio=None),
+            ],
+            {},
+        )
+        self.assertEqual(len(rows), 3)
+        pairs = [d for d in decide if d.kind == "ambiguous_pair"]
+        self.assertEqual(set(pairs[0].rows), {"file:a_x03", "file:b_x03", "xrf:3@?"})
+
+    def test_a_line_joins_by_stem_whatever_its_code_reads(self):
+        line = partial(family=None, number=None, folio=None, stem="blue_1")
+        for order in (1, -1):
+            rows, decide = merge.merge(
+                [self.file("blue_1", "1", None, None), line][::order], {}
+            )
+            self.assertEqual([r.key for r in rows], ["file:blue_1"])
+            self.assertEqual(decide, [])
+
+    def test_a_line_naming_a_file_not_yet_deposited_is_its_own_row(self):
+        line = partial(family=None, number=None, folio=None, stem="blue_1")
+        rows, _ = merge.merge([line], {})
+        self.assertEqual([r.key for r in rows], ["file:blue_1"])
+
+    def test_a_line_joins_a_repeat_by_any_of_its_stems(self):
+        rows, _ = merge.merge(
+            [
+                self.file("s1_x03", stems=("s1_x03", "s1_x03b")),
+                partial(family=None, number=None, folio=None, stem="s1_x03b"),
+            ],
+            {},
+        )
+        self.assertEqual([r.key for r in rows], ["file:s1_x03"])
+
+    def test_a_stemless_line_joins_the_file_row_a_stem_line_made(self):
+        named = partial(stem="blue_1", number="1", family="xrf", folio="12v")
+        rows, _ = merge.merge([named, self.line(number="1")], {})
+        self.assertEqual([r.key for r in rows], ["file:blue_1"])
+
+    def test_two_stemless_lines_still_join_by_family_number_and_page(self):
+        rows, _ = merge.merge([self.line(), self.line()], {})
+        self.assertEqual([r.key for r in rows], ["xrf:3@12v"])
+
+    def test_a_long_stem_is_bounded_and_stays_unique(self):
+        first, second = "a" * 150 + "1", "a" * 150 + "2"
+        rows, _ = merge.merge(
+            [self.file(first, "1", None, None), self.file(second, "2", None, None)],
+            {},
+        )
+        keys = [r.key for r in rows]
+        self.assertEqual(len(set(keys)), 2)
+        self.assertTrue(
+            all(k.startswith("long:") and len(k) <= merge.KEY_MAX for k in keys)
+        )

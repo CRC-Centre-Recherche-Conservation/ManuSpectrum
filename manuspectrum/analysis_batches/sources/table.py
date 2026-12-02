@@ -8,7 +8,12 @@ import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from manuspectrum.analysis_batches.sources.base import Claim, Partial, folio_key
+from manuspectrum.analysis_batches.sources.base import (
+    Claim,
+    Partial,
+    folio_key,
+    stem_of,
+)
 from manuspectrum.constants.analysis_batches import (
     FIELDS,
     TABLE_MAX_COLUMNS,
@@ -18,6 +23,9 @@ from manuspectrum.constants.analysis_batches import (
 )
 from manuspectrum.measurement_files import matching
 from manuspectrum.measurement_files.catalogue import fold
+
+IDENTIFYING = ("code", "file", "folio", "point")
+"""The fields one of which a table must have a column for, to list measurements."""
 
 BUILT_IN_COLUMNS = {
     **dict.fromkeys(
@@ -34,6 +42,21 @@ BUILT_IN_COLUMNS = {
     **dict.fromkeys(("point", "spot"), "point"),
     **dict.fromkeys(("note", "notes", "remarque", "comment", "commentaire"), "note"),
     **dict.fromkeys(("instrument", "appareil"), "instrument"),
+    **dict.fromkeys(
+        (
+            "fichier",
+            "file",
+            "filename",
+            "file name",
+            "nom du fichier",
+            "nom de fichier",
+            "spectrum",
+            "spectre",
+            "spectrum file",
+            "full file name",
+        ),
+        "file",
+    ),
 }
 IGNORED = "ignore"
 SAMPLE_TRUE = ("oui", "yes", "x", "1", "true")
@@ -43,6 +66,8 @@ HEADER_SEARCH_LINES = 50
 DELIMITER_PROBE_LINES = 20
 _FULL_DATE = re.compile(r"(\d{1,4})[/.\-](\d{1,2})[/.\-](\d{1,4})$")
 _MONTH = re.compile(r"(\d{1,2})[/.\-](\d{4})$")
+_COMPACT_DATE = re.compile(r"(\d{4})(\d{2})(\d{2})$")
+COMPACT_DATE_FIRST_YEAR = 1990
 
 
 @dataclass(frozen=True)
@@ -159,14 +184,21 @@ def _recognised(headers, known):
     return sum(1 for f in mapped if f in FIELDS)
 
 
+def _is_header(cells, known):
+    """At least one cell is placed as a field and at least two cells are filled."""
+    filled = sum(1 for c in cells if c.strip())
+    return filled >= 2 and _recognised(cells, known) >= 1
+
+
 def read_table(data, name, known=None):
     """First worksheet (values, not formulas) or delimited text as a ``Table``.
 
-    The header is the first non-empty line, unless a later one among the first
-    ``HEADER_SEARCH_LINES`` has at least two and more cells that ``map_columns``
-    places as fields (built-in or in *known*; an ignored header is not one) than
-    that first line. Lines above it are ignored and fully empty lines skipped,
-    but every row keeps its sheet line. A line of those searched wider than
+    The header is the first line, among the first ``HEADER_SEARCH_LINES``
+    non-empty ones, with at least one cell ``map_columns`` places as a field
+    (built-in or in *known*; an ignored header is not one) and at least two
+    non-empty cells; without such a line, the first non-empty line. Lines
+    above it are ignored and fully empty lines skipped, but every row keeps
+    its sheet line. A line of those searched wider than
     ``TABLE_MAX_COLUMNS`` is ``table_too_wide`` as soon as it is read; more
     than ``TABLE_MAX_ROWS`` data rows, a text with more than ``TABLE_SCAN_ROWS``
     non-empty lines or a workbook part larger than ``TABLE_PART_MAX_BYTES`` is
@@ -178,7 +210,7 @@ def read_table(data, name, known=None):
     grid = _grid_xlsx(data, flags) if xlsx else _grid_text(data)
     known = known or {}
     found = []
-    at = first = 0
+    at = None
     for line, values in grid:
         if not any(values):
             continue
@@ -186,17 +218,14 @@ def read_table(data, name, known=None):
             trimmed = _trimmed(values)
             if len(trimmed) > TABLE_MAX_COLUMNS:
                 raise ValueError("table_too_wide")
-            count = _recognised(trimmed, known)
-            if not found:
-                first = count
-            elif at == 0 and count >= 2 and count > first:
+            if at is None and _is_header(trimmed, known):
                 at = len(found)
         found.append((line, values))
     if not found:
         return Table(headers=(), rows=(), name=name, lines=(), header_line=1)
-    header_line, header = found[at]
+    header_line, header = found[at or 0]
     headers = _trimmed(header)
-    rows = found[at + 1 :]
+    rows = found[(at or 0) + 1 :]
     _check_length(len(rows))
     width = len(headers)
     return Table(
@@ -212,13 +241,18 @@ def read_table(data, name, known=None):
 def map_columns(headers, known):
     """``{header: field, ``IGNORED`` or ``None``}``; a remembered header wins over a built-in one.
 
+    A header written on several lines is also known by its first line.
+
     ``IGNORED`` is a header the person chose to leave out: it maps to no
     field and is not unknown. ``None`` is a header nobody has placed.
     """
     mapping = {}
     for header in headers:
         key = fold(header.strip())
-        field = known.get(key) or BUILT_IN_COLUMNS.get(key)
+        title = fold(header.strip().splitlines()[0].strip()) if header.strip() else ""
+        field = (
+            known.get(key) or BUILT_IN_COLUMNS.get(key) or BUILT_IN_COLUMNS.get(title)
+        )
         mapping[header] = field if field in FIELDS or field == IGNORED else None
     return mapping
 
@@ -243,9 +277,16 @@ def _date_value(text):
     """ISO date, month range, or ``None``.
 
     Day-first for ``/``, ``.`` and ``-`` with a four-digit year last (a table
-    typed in France); year-first is ISO.
+    typed in France); year-first is ISO. Eight digits are ``YYYYMMDD`` when
+    they are a valid day from 1990 to next year.
     """
     text = text.strip()
+    compact = _COMPACT_DATE.match(text)
+    if compact:
+        year = int(compact.group(1))
+        if COMPACT_DATE_FIRST_YEAR <= year <= date.today().year + 1:
+            return _iso(year, int(compact.group(2)), int(compact.group(3)))
+        return None
     month = _MONTH.match(text)
     if month and 1 <= int(month.group(1)) <= 12:
         m, y = int(month.group(1)), int(month.group(2))
@@ -281,15 +322,21 @@ def partials(table, mapping, shelfmark, codes):
     """``(partials, unknown headers)``: one ``Partial`` per data row.
 
     The code cell gives family, number and a folio; a mapped ``folio`` cell
-    that names a page wins over the folio read in the code. A row with no code
-    and no other value is skipped. An ignored header is neither a field nor
-    unknown. Locators and the ``line:<n>`` anchor use the sheet line of the row.
+    that names a page wins over the folio read in the code. A ``file`` cell
+    sets the stem of the partial (``base.stem_of``): the line joins the file
+    of that name exactly. A table gives partials only once one of its columns
+    is placed on an ``IDENTIFYING`` field (a code, a file, a page or a point);
+    then a row with no code keeps its other values and an empty row is
+    skipped. An ignored header is neither a field nor unknown. Locators and
+    the ``line:<n>`` anchor use the sheet line of the row.
     """
     _check_length(len(table.rows))
     mapped = [mapping.get(h) for h in table.headers]
     fields = [f if f in FIELDS else None for f in mapped]
     unknown = [h for h, f in zip(table.headers, mapped) if f is None and h.strip()]
     found = []
+    if not any(f in IDENTIFYING for f in fields):
+        return found, unknown
     lines = table.lines or tuple(range(2, len(table.rows) + 2))
     for number, row in zip(lines, table.rows):
         cells = [(i, f, c) for i, (f, c) in enumerate(zip(fields, row)) if f]
@@ -309,6 +356,7 @@ def partials(table, mapping, shelfmark, codes):
         column = next(
             (cl.value for cl in claims if cl.field == "folio" and cl.value), None
         )
+        named = next((c for _, f, c in cells if f == "file" and c), None)
         found.append(
             Partial(
                 code=code,
@@ -316,6 +364,7 @@ def partials(table, mapping, shelfmark, codes):
                 number=num,
                 folio=column or folio,
                 claims=tuple(claims),
+                stem=(stem_of(named) or None) if named else None,
                 anchors=(f"line:{number}",),
             )
         )

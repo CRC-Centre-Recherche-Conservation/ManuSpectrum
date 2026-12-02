@@ -254,9 +254,43 @@ class HeaderLineTests(SimpleTestCase):
         )
         self.assertEqual(read.header_line, 2)
 
-    def test_without_two_known_headers_the_first_line_is_the_header(self):
+    def test_without_a_known_header_the_first_line_is_the_header(self):
         t = table.read_table(csv_bytes(ROWS, headers=("a", "b", "c", "d")), "p.csv")
         self.assertEqual((t.header_line, t.headers[0]), (1, "a"))
+
+    def test_a_title_then_a_header_with_one_known_column_is_found(self):
+        data = self.sheet(
+            {
+                (1, 1): "Table S2 \u2014 measurements",
+                (6, 1): "Operator",
+                (6, 2): "Date",
+                (6, 3): "Remarks",
+                (7, 1): "Ana",
+                (7, 2): "12/02/2026",
+            }
+        )
+        t = table.read_table(data, "s2.xlsx")
+        self.assertEqual(
+            (t.header_line, t.headers), (6, ("Operator", "Date", "Remarks"))
+        )
+        self.assertEqual(t.lines, (7,))
+
+    def test_a_data_line_lower_down_never_replaces_a_header_with_a_known_column(self):
+        data = b"Ref.;Folio;Other\nA1;12v;a\nA2;13r;b\nPoint;Note;x\n"
+        read = table.read_table(data, "p.csv")
+        self.assertEqual((read.header_line, read.headers[0]), (1, "Ref."))
+        self.assertEqual(len(read.rows), 3)
+
+    def test_a_one_cell_line_is_never_the_header_even_with_a_known_word(self):
+        read = table.read_table(b"Notes\nPoint;Folio\nP1;12v\n", "p.csv")
+        self.assertEqual((read.header_line, read.headers), (2, ("Point", "Folio")))
+        read = table.read_table(b"Notes\nPoint;Other\nP1;a\n", "p.csv")
+        self.assertEqual((read.header_line, read.headers), (2, ("Point", "Other")))
+
+    def test_a_known_column_after_the_search_window_is_not_a_header(self):
+        lines = ["x;y"] * table.HEADER_SEARCH_LINES + ["Code;Zone", "X03;rouge"]
+        read = table.read_table("\n".join(lines).encode(), "p.csv")
+        self.assertEqual(read.header_line, 1)
 
     def test_blank_lines_do_not_shift_locators(self):
         data = self.sheet(
@@ -378,6 +412,24 @@ class PartialsTests(SimpleTestCase):
         claim = next(c for c in found[0].claims if c.field == "date")
         self.assertEqual((claim.value, claim.raw), ("2026-02-12", "12/02/2026"))
 
+    def test_a_compact_date_is_the_iso_day(self):
+        for text, want in (
+            ("20240322", "2024-03-22"),
+            ("12345678", None),
+            ("20241345", None),
+            ("18991231", None),
+            ("21000101", None),
+            ("2024032", None),
+        ):
+            found, _ = run([("X03", text)], headers=("Code", "Date"))
+            claim = next(c for c in found[0].claims if c.field == "date")
+            self.assertEqual(claim.value, want, text)
+
+    def test_a_compact_date_in_a_spreadsheet_number_cell(self):
+        found, _ = run([("X03", 20240322)], headers=("Code", "Date"))
+        claim = next(c for c in found[0].claims if c.field == "date")
+        self.assertEqual(claim.value, "2024-03-22")
+
     def test_an_unknown_column_is_reported_not_dropped(self):
         found, unknown = run(
             [("X03", "1", "Ana")], headers=("Code", "Folio", "Opérateur")
@@ -404,3 +456,64 @@ class PartialsTests(SimpleTestCase):
         claim = next(c for c in found[0].claims if c.field == "instrument")
         self.assertEqual(claim.value, {"name": "Elio", "serial": None})
         self.assertEqual(claim.raw, "Elio")
+
+
+class FileColumnTests(SimpleTestCase):
+    def test_every_file_header_maps_to_the_file_field(self):
+        names = (
+            "Fichier",
+            "File",
+            "filename",
+            "File name",
+            "Nom du fichier",
+            "Nom de fichier",
+            "Spectrum",
+            "Spectre",
+            "Spectrum file",
+        )
+        mapped = table.map_columns(names, {})
+        self.assertEqual(set(mapped.values()), {"file"})
+
+    def test_a_file_cell_sets_the_stem_and_keeps_the_code_reading(self):
+        found, _ = run(
+            [("X03", "12v", "asd/Blue_1_spectrum.spx")],
+            headers=("Code", "Folio", "File"),
+        )
+        (partial,) = found
+        self.assertEqual(partial.stem, "blue_1")
+        self.assertEqual(
+            (partial.family, partial.number, partial.folio), ("xrf", "3", "12v")
+        )
+        claim = next(c for c in partial.claims if c.field == "file")
+        self.assertEqual(claim.value, "asd/Blue_1_spectrum.spx")
+
+    def test_a_line_without_a_file_has_no_stem(self):
+        found, _ = run([("X03", "")], headers=("Code", "File"))
+        self.assertIsNone(found[0].stem)
+
+    def test_a_line_with_only_a_file_is_kept(self):
+        found, _ = run([("", "blue_1.spx")], headers=("Code", "File"))
+        self.assertEqual([p.stem for p in found], ["blue_1"])
+
+
+class IdentifyingCellTests(SimpleTestCase):
+    def test_a_table_with_no_identifying_column_lists_no_measurement(self):
+        found, _ = run(
+            [("2026-02-12", "dated to the tenth century"), ("2026-02-13", "")],
+            headers=("Date", "Note"),
+        )
+        self.assertEqual(found, [])
+
+    def test_a_table_with_only_a_page_column_lists_measurements(self):
+        found, _ = run([("12v", "2026-02-12")], headers=("Folio", "Date"))
+        self.assertEqual([p.folio for p in found], ["12v"])
+
+    def test_a_header_on_several_lines_is_known_by_its_first_line(self):
+        header = "Full file name\n(see the naming standard)"
+        mapping = table.map_columns((header, "Remarks"), {})
+        self.assertEqual(mapping[header], "file")
+
+    def test_a_remembered_header_on_several_lines_wins_over_its_first_line(self):
+        header = "Full file name\n(see the naming standard)"
+        known = {table.fold(header.strip()): "code"}
+        self.assertEqual(table.map_columns((header,), known)[header], "code")

@@ -752,6 +752,79 @@ class DecisionTests(ApiCase):
         )
 
 
+class FieldTrialDecisionTests(ApiCase):
+    def decide(self, run, kind, key, action, value=None):
+        body = {"kind": kind, "key": key, "action": action}
+        if value is not None:
+            body["value"] = value
+        return self.send("post", self.name("decisions", run), body)
+
+    def mixed(self, **options):
+        run = self.make_batch(state="review", **{**CAMPAIGN, **options})
+        for name in ("AB12_f12v_X03.mca", "Latin2088_f10r_X04.mca"):
+            self.measure(run, name)
+        return run
+
+    def shelfmark(self):
+        return mock.patch.object(
+            batch_rows.prepare, "load_snapshot", return_value=([], "AB 12")
+        )
+
+    def kinds(self, response):
+        return {i["kind"]: i for i in response.json()["items"]}
+
+    def test_the_files_of_another_object_are_listed_to_decide(self):
+        run = self.mixed()
+        with self.shelfmark():
+            batch_rows.build_rows(run)
+        body = self.client.get(self.name("to-decide", run)).json()
+        (notice,) = [i for i in body["items"] if i["kind"] == "other_object"]
+        self.assertEqual(notice["key"], "files")
+        self.assertEqual(notice["detail"]["count"], 1)
+        self.assertEqual(notice["detail"]["examples"], ["Latin2088_f10r_X04.mca"])
+
+    def test_keeping_the_files_of_another_object_reads_them_as_rows(self):
+        run = self.mixed()
+        with self.shelfmark():
+            batch_rows.build_rows(run)
+            response = self.decide(run, "other_object", "files", "keep")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("other_object", self.kinds(response))
+        run.refresh_from_db()
+        self.assertEqual(run.options["other_object"], "keep")
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 2)
+
+    def test_setting_the_files_of_another_object_aside_keeps_them_out(self):
+        run = self.mixed()
+        with self.shelfmark():
+            batch_rows.build_rows(run)
+            response = self.decide(run, "other_object", "files", "set_aside")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("other_object", self.kinds(response))
+        run.refresh_from_db()
+        self.assertEqual(run.options["other_object"], "set_aside")
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 1)
+        body = self.client.get(self.name("run", run)).json()
+        self.assertEqual(body["run"]["options"]["other_object"], "set_aside")
+
+    def test_an_other_object_decision_needs_its_key_and_an_action_of_its_own(self):
+        run = self.mixed()
+        with self.shelfmark():
+            batch_rows.build_rows(run)
+            for key, action in (("files", "map"), ("x", "keep"), ("files", "join")):
+                response = self.decide(run, "other_object", key, action)
+                self.assertEqual(response.status_code, 400, (key, action))
+        run.refresh_from_db()
+        self.assertNotIn("other_object", run.options)
+
+    def test_a_truncated_table_takes_no_decision(self):
+        run = self.mixed()
+        for action in ("keep", "ignore", "confirm"):
+            response = self.decide(run, "table_truncated", "big.xlsx", action)
+            self.assertEqual(response.status_code, 400, action)
+            self.assertEqual(response.json()["error"], "bad_request")
+
+
 class SettingsTests(ApiCase):
     def test_the_callers_settings_are_listed_and_forgotten(self):
         settings_store.remember(self.editor, "column", "Opérateur", "note")

@@ -55,6 +55,10 @@ TYPED = "typed"
 EDITABLE_STATES = ("collecting", "review")
 FREE_TEXT_SOURCES = ("table", "annotations")
 NAMING_EXAMPLES = 3
+NAMING_SCAN = 200
+OTHER_OBJECT_EXAMPLES = 3
+READ_OUTCOMES = files.READABLE_OUTCOMES
+OTHER_OBJECT_CHOICES = ("keep", "set_aside")
 UNREADABLE = "unreadable_table"
 TABLE_REASONS = ("table_too_long", "table_too_wide")
 GENRE_PREFIX = "genre:"
@@ -235,20 +239,42 @@ def _with_typed_rows(partials, old_rows, codes, shelfmark):
 
 
 def _naming_rule(items, shelfmark, codes):
-    measures = [i for i in items if i.nature == "measure"]
-    examples = []
-    for item in measures[:NAMING_EXAMPLES]:
+    """The naming-rule question, with up to three files read as measurements as examples.
+
+    Files that gave no reading (a note, a log) are never an example. In name
+    order, the first file of each distinct name shape (the sequence of token
+    meanings) is taken; the places left go to the first other files. At most
+    ``NAMING_SCAN`` files are read.
+    """
+    read = sorted(
+        (i for i in items if i.nature == "measure" and i.outcome in READ_OUTCOMES),
+        key=lambda i: (i.source_name, i.relative_dir, str(i.id)),
+    )[:NAMING_SCAN]
+    chosen, spare, shapes = [], [], set()
+    for item in read:
         reading = matching.read_name(
             item.source_name, item.relative_dir, shelfmark, codes
         )
-        examples.append(
-            {
-                "name": item.source_name,
-                "tokens": [
-                    {"piece": t.piece, "meaning": t.meaning} for t in reading.tokens
-                ],
-            }
-        )
+        shape = tuple(t.meaning for t in reading.tokens)
+        if shape in shapes:
+            spare.append((item, reading))
+            continue
+        shapes.add(shape)
+        chosen.append((item, reading))
+        if len(chosen) == NAMING_EXAMPLES:
+            break
+    order = {id(item): n for n, item in enumerate(read)}
+    chosen = chosen + spare[: NAMING_EXAMPLES - len(chosen)]
+    chosen.sort(key=lambda pair: order[id(pair[0])])
+    examples = [
+        {
+            "name": item.source_name,
+            "tokens": [
+                {"piece": t.piece, "meaning": t.meaning} for t in reading.tokens
+            ],
+        }
+        for item, reading in chosen
+    ]
     return ToDecide("naming_rule", "files", (), {"examples": examples})
 
 
@@ -281,8 +307,24 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
     time limit and any other ``OSError`` (staging unreachable) are not the
     file's fault: they propagate and the item stays as it was.
     """
-    found = list(files.partials(items, shelfmark, codes))
+    keep_other = run.options.get("other_object") == "keep"
+    read = files.read_files(items, shelfmark, codes, keep_other)
+    found = list(read.partials)
     decide, zones = [], []
+    if read.others and run.options.get("other_object") not in OTHER_OBJECT_CHOICES:
+        decide.append(
+            ToDecide(
+                "other_object",
+                "files",
+                (),
+                {
+                    "count": len(read.others),
+                    "examples": [i.source_name for i in read.others][
+                        :OTHER_OBJECT_EXAMPLES
+                    ],
+                },
+            )
+        )
     for item in items:
         if item.state != "prepared" or item.nature not in ("table", "annotations"):
             continue
@@ -299,13 +341,10 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
                 if grid.truncated:
                     decide.append(
                         ToDecide(
-                            "unknown_column",
+                            "table_truncated",
                             item.source_name,
                             (),
-                            {
-                                "table": item.source_name,
-                                "truncated": TABLE_SCAN_ROWS,
-                            },
+                            {"table": item.source_name, "lines": TABLE_SCAN_ROWS},
                         )
                     )
             else:
@@ -660,7 +699,7 @@ def clean_value(field, value):
 
     ``folio`` is stored as the page key ``folio_key`` reads; ``date`` is an ISO
     day or ``{"start", "end"}`` of ISO days in order; ``sample`` a bool;
-    ``technique`` a family; ``code``, ``note`` and ``point`` short texts;
+    ``technique`` a family; ``code``, ``file``, ``note`` and ``point`` short texts;
     ``word`` a short text or a short list of them; ``instrument`` and
     ``position`` the shapes the sources write.
     """
@@ -677,7 +716,7 @@ def clean_value(field, value):
     elif field == "technique":
         if isinstance(value, str) and value in FAMILIES:
             return value
-    elif field in ("code", "note", "point"):
+    elif field in ("code", "note", "point", "file"):
         if _text(value):
             return value
     elif field == "word":

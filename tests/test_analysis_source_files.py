@@ -4,6 +4,7 @@ from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase
 
 from manuspectrum.analysis_batches.sources import files
+from manuspectrum.analysis_batches.sources import base
 from manuspectrum.analysis_batches.sources.base import Claim, folio_key, row_key
 from manuspectrum.models import MeasurementItem, MeasurementRun
 
@@ -32,7 +33,31 @@ class FolioKeyTests(SimpleTestCase):
             self.assertEqual(folio_key(text), want, text)
 
 
-class FilesSourceTests(TestCase):
+class StemTests(SimpleTestCase):
+    def test_stem_of_drops_folders_extensions_and_the_spectrum_word(self):
+        for name, want in (
+            ("a.asd.txt", "a"),
+            ("asd/Blue_1_spectrum.spx", "blue_1"),
+            ("txt\\R\\blue_1-Spectrum.TXT", "blue_1"),
+            ("scan.0", "scan.0"),
+            ("scan.12.dpt", "scan.12"),
+            ("Green  Reflection 10-35-24.csv", "green reflection 10-35-24"),
+            ("Crème brûlée.csv", "creme brulee"),
+            ("spectrum.txt", "spectrum"),
+            ("Sample 1.2 test.csv", "sample 1.2 test"),
+        ):
+            self.assertEqual(base.stem_of(name), want, name)
+
+    def test_two_measurements_numbered_by_their_extension_keep_two_stems(self):
+        self.assertNotEqual(base.stem_of("scan.0"), base.stem_of("scan.1"))
+
+    def test_a_raw_file_and_its_exported_text_share_a_stem(self):
+        self.assertEqual(
+            base.stem_of("asd/blue_1.asd"), base.stem_of("txt/R/blue_1.asd.txt")
+        )
+
+
+class FilesCase(TestCase):
     def setUp(self):
         user = User.objects.create_user("src", password="x")
         self.run = MeasurementRun.objects.create(
@@ -57,8 +82,13 @@ class FilesSourceTests(TestCase):
         return MeasurementItem.objects.create(**values)
 
     def partials(self, *items):
-        return files.partials(items, "AB 12", CODES)
+        return files.partials(items, "", CODES)
 
+    def partials_of(self, shelfmark, *items):
+        return files.partials(items, shelfmark, CODES)
+
+
+class FilesSourceTests(FilesCase):
     def test_two_files_of_one_measure_are_one_partial(self):
         a = self.item("S1_f12v_X03.mca")
         b = self.item("S1_f12v_X03b.mca")
@@ -175,11 +205,10 @@ class FilesSourceTests(TestCase):
     def test_a_name_that_says_nothing_still_gives_a_partial(self):
         item = self.item("scan0001.asd")
         (partial,) = self.partials(item)
-        self.assertIsNone(partial.code)
+        self.assertEqual(partial.code, "scan0001")
+        self.assertEqual(partial.stem, "scan0001")
         self.assertEqual(partial.item_ids, (str(item.id),))
-        self.assertTrue(
-            row_key(partial.family, partial.number, partial.folio) == "?:?@?"
-        )
+        self.assertEqual((partial.family, partial.number, partial.folio), (None,) * 3)
 
     def test_items_outside_the_rule_are_skipped(self):
         items = [
@@ -190,3 +219,98 @@ class FilesSourceTests(TestCase):
         ]
         (partial,) = self.partials(*items)
         self.assertEqual(partial.number, "5")
+
+
+class StemPartialTests(FilesCase):
+    def test_a_partial_carries_the_stem_of_its_files(self):
+        (partial,) = self.partials(self.item("S1_f12v_X03.mca"))
+        self.assertEqual(partial.stem, "s1_f12v_x03")
+
+    def test_colour_and_rank_names_are_different_partials(self):
+        found = self.partials(
+            self.item("blue_1_spectrum.spx"),
+            self.item("green_1_spectrum.spx"),
+            self.item("red_1_spectrum.spx"),
+        )
+        self.assertEqual([p.stem for p in found], ["blue_1", "green_1", "red_1"])
+        self.assertTrue(all(p.number == "1" and p.folio is None for p in found))
+
+    def test_a_raw_file_and_its_text_export_are_one_partial(self):
+        raw = self.item("blue_1_spectrum.spx", relative_dir="asd")
+        text = self.item("blue_1_spectrum.spx.txt", relative_dir="txt/R")
+        log = self.item("blue_1_spectrum.txt", relative_dir="txt/log")
+        (partial,) = self.partials(raw, text, log)
+        self.assertEqual(partial.stem, "blue_1")
+        self.assertEqual(
+            set(partial.item_ids), {str(raw.id), str(text.id), str(log.id)}
+        )
+        self.assertEqual(
+            set(partial.anchors), {f"item:{i.id}" for i in (raw, text, log)}
+        )
+
+    def test_a_repeat_mark_joins_files_that_read_the_same_page_and_number(self):
+        a = self.item("S1_f12v_X03.mca")
+        b = self.item("S1_f12v_X03b.mca")
+        (partial,) = self.partials(a, b)
+        self.assertEqual(partial.stem, "s1_f12v_x03")
+        self.assertEqual(partial.stems, ("s1_f12v_x03", "s1_f12v_x03b"))
+
+    def test_other_words_keep_two_files_apart(self):
+        found = self.partials(
+            self.item("S1_f12v_X03_rouge.mca"), self.item("S1_f12v_X03_bleu.mca")
+        )
+        self.assertEqual(len(found), 2)
+
+    def test_a_repeat_needs_the_page(self):
+        found = self.partials(self.item("X03.mca"), self.item("X03b.mca"))
+        self.assertEqual(len(found), 2)
+
+    def test_a_separate_letter_is_not_a_repeat_mark(self):
+        found = self.partials(
+            self.item("S1_f12v_X03_a.mca"), self.item("S1_f12v_X03_b.mca")
+        )
+        self.assertEqual(len(found), 2)
+
+    def test_a_trailing_letter_glued_to_the_last_word_is_a_repeat_mark(self):
+        found = self.partials(
+            self.item("S1_f12v_X03_rouge.mca"), self.item("S1_f12v_X03_rougeb.mca")
+        )
+        self.assertEqual(len(found), 1)
+
+    def test_the_code_claim_ignores_the_folder_code(self):
+        (partial,) = self.partials(
+            self.item("F10_light green.asd", relative_dir="FORS", content_preset="fors")
+        )
+        code = [c.value for c in partial.claims if c.field == "code"]
+        self.assertEqual(code, ["F10"])
+
+    def test_the_code_claim_is_the_stem_as_written_without_a_code_token(self):
+        (partial,) = self.partials(self.item("Blue_1_spectrum.spx", relative_dir="asd"))
+        code = [c.value for c in partial.claims if c.field == "code"]
+        self.assertEqual(code, ["Blue_1"])
+        self.assertEqual(partial.code, "Blue_1")
+
+    def test_a_file_naming_another_shelfmark_gives_no_partial(self):
+        mine = self.item("AB12_f12v_X03.mca")
+        other = self.item("Latin2088_f10r_X04.mca")
+        found = self.partials_of("AB 12", mine, other)
+        self.assertEqual([p.item_ids for p in found], [(str(mine.id),)])
+
+    def test_the_files_of_another_object_are_listed_apart(self):
+        mine = self.item("AB12_f12v_X03.mca")
+        other = self.item("Latin2088_f10r_X04.mca")
+        read = files.read_files([mine, other], "AB 12", CODES)
+        self.assertEqual([i.id for i in read.others], [other.id])
+        kept = files.read_files([mine, other], "AB 12", CODES, keep_other=True)
+        self.assertEqual(kept.others, [])
+        self.assertEqual(len(kept.partials), 2)
+
+    def test_a_batch_that_never_names_the_document_sets_no_file_aside(self):
+        items = [self.item("S1_front_M1.mca"), self.item("S2_front_M1.mca")]
+        read = files.read_files(items, "AB 12", CODES)
+        self.assertEqual(read.others, [])
+        self.assertEqual(len(read.partials), 2)
+
+    def test_without_a_shelfmark_no_file_names_another_object(self):
+        found = self.partials(self.item("Latin2088_f10r_X04.mca"))
+        self.assertEqual(len(found), 1)
