@@ -50,6 +50,13 @@ from manuspectrum.views.measurement_files import (
 logger = logging.getLogger(__name__)
 
 EDITABLE_STATES = rows.EDITABLE_STATES
+FILES_PER_PAGE = measurement_views.ITEMS_PER_PAGE
+FILE_ACTIONS = {
+    "raw_only": "raw_only",
+    "display": "apply_display",
+    "aside": "set_aside",
+    "restore": "restore_proposal",
+}
 OPTION_KEYS = (
     "date_start",
     "date_end",
@@ -442,6 +449,117 @@ class BatchFilesView(BatchBase):
                 "counts": batch_intake.counts(run),
             }
         )
+
+    def get(self, request, run_id):
+        """Every file of the run, in a row or not, ordered and paged like the measurement review.
+
+        The files are the run's items by folder, name and id, then the
+        documents set aside at deposit (``options["set_aside"]``: named, never
+        staged, so without an id). ``converted`` is true for a file read from
+        a raw instrument format into a CSV, false for a CSV the lab deposited.
+        Allowed in any state.
+        """
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        try:
+            page = max(int(request.GET.get("page", 1)), 1)
+        except ValueError:
+            return _error("bad_request", 400, run.language)
+        found = run.items.order_by("relative_dir", "source_name", "id")
+        kept = found.count()
+        documents = list(run.options.get("set_aside", []))
+        total = kept + len(documents)
+        start = (page - 1) * FILES_PER_PAGE
+        shown = []
+        if start < kept:
+            shown = [_file(i) for i in found[start : start + FILES_PER_PAGE]]
+        room = FILES_PER_PAGE - len(shown)
+        first = max(start - kept, 0)
+        shown += [_document(name) for name in documents[first : first + room]]
+        return _json(
+            {
+                "files": shown,
+                "total": total,
+                "page": page,
+                "pages": max(-(-total // FILES_PER_PAGE), 1),
+            }
+        )
+
+
+def _document(name):
+    return {
+        "id": None,
+        "name": name,
+        "folder": "",
+        "nature": "document",
+        "outcome": "not_measure",
+        "reason": "document_set_aside",
+        "row": None,
+        "state": "refused",
+        "decision": "aside",
+        "display": "none",
+        "converted": False,
+    }
+
+
+def _file(item):
+    return {
+        "id": str(item.id),
+        "name": item.source_name,
+        "folder": item.relative_dir,
+        "nature": item.nature,
+        "outcome": item.outcome,
+        "reason": item.reason,
+        "row": str(item.row_id) if item.row_id else None,
+        "state": item.state,
+        "decision": item.decision,
+        "display": item.display_source,
+        "converted": item.outcome == "csv"
+        and not item.source_name.lower().endswith(".csv"),
+    }
+
+
+class BatchFileDecisionsView(BatchBase):
+    """``POST {items, action, config?}``: one decision on deposited files of a run in ``review``.
+
+    ``raw_only``, ``display`` (with ``config``), ``aside`` and ``restore`` are
+    the review's ``raw_only``, ``apply_display``, ``set_aside`` and
+    ``restore_proposal`` (``measurement_files.decisions.apply_action``, which
+    holds their rules). A file of another run is a bodyless 404. The answer is
+    ``{"changed", "skipped"}``.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = _body(request)
+        if data is None:
+            return _error("bad_request", 400, run.language)
+        action = FILE_ACTIONS.get(data.get("action"))
+        if action is None:
+            return _error("bad_action", 400, run.language)
+        if run.state != "review":
+            return self.busy(run)
+        params = {"config_id": data.get("config")} if action == "apply_display" else {}
+        try:
+            result = decisions.apply_action(run.pk, action, data.get("items"), params)
+        except decisions.ActionError as refused:
+            if refused.reason == "unknown_item":
+                return HttpResponseNotFound()
+            return _error(refused.reason, refused.status, run.language)
+        return _json(
+            {
+                "changed": result["changed"],
+                "skipped": _skipped_files(run, result["skipped"]),
+            }
+        )
+
+
+def _skipped_files(run, skipped):
+    with translation.override(run.language):
+        return [{**row, "label": _label(row["reason"])} for row in skipped]
 
 
 class BatchPrepareView(BatchBase):

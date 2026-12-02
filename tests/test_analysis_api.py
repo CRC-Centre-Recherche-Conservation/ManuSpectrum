@@ -1350,3 +1350,205 @@ class GuardTests(ApiCase):
             cache = response.headers["Cache-Control"]
             self.assertIn("private", cache, url)
             self.assertIn("no-store", cache, url)
+
+
+class DepositedFilesTests(ApiCase):
+    PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+
+    def deposit(self, run):
+        files = [
+            SimpleUploadedFile("X3_f12v.mca", b"spectrum", "application/octet-stream"),
+            SimpleUploadedFile("notes.pdf", b"%PDF-1.4", "application/pdf"),
+            SimpleUploadedFile("view.png", self.PNG, "image/png"),
+            SimpleUploadedFile("points.csv", TABLE.encode("utf-8"), "text/csv"),
+        ]
+        return self.post_files(run, files)
+
+    def listed(self, run, **query):
+        suffix = "&".join(f"{k}={v}" for k, v in query.items())
+        return self.client.get(
+            self.name("files", run) + (f"?{suffix}" if suffix else "")
+        )
+
+    def by_name(self, run):
+        return {f["name"]: f for f in self.listed(run).json()["files"]}
+
+    def decide(self, run, items, action, **extra):
+        return self.send(
+            "post",
+            self.name("file-decisions", run),
+            {"items": [str(i.id) for i in items], "action": action, **extra},
+        )
+
+    def reviewed_run(self, *names):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        return run, [self.measure(run, name) for name in names]
+
+    def test_every_deposited_file_is_listed_with_its_nature(self):
+        run = self.make_batch(**CAMPAIGN)
+        self.assertEqual(self.deposit(run).status_code, 200)
+        listed = self.by_name(run)
+        self.assertEqual(
+            {name: f["nature"] for name, f in listed.items()},
+            {
+                "X3_f12v.mca": "measure",
+                "notes.pdf": "document",
+                "view.png": "image",
+                "points.csv": "table",
+            },
+        )
+        self.assertEqual(listed["notes.pdf"]["reason"], "document_set_aside")
+        for entry in listed.values():
+            self.assertIsNone(entry["row"])
+            self.assertEqual(
+                set(entry),
+                {
+                    "id",
+                    "name",
+                    "folder",
+                    "nature",
+                    "outcome",
+                    "reason",
+                    "row",
+                    "state",
+                    "decision",
+                    "display",
+                    "converted",
+                },
+            )
+        self.assertIn("private", self.listed(run).headers["Cache-Control"])
+
+    def test_a_file_in_a_row_names_it_and_a_converted_file_says_so(self):
+        run = self.reviewed()
+        listed = self.by_name(run)
+        row_ids = {str(r.id) for r in AnalysisRow.objects.filter(run=run)}
+        for entry in listed.values():
+            self.assertIn(entry["row"], row_ids)
+            self.assertTrue(entry["converted"])
+        lab = self.measure(run, "lab.csv")
+        self.assertFalse(self.by_name(run)[lab.source_name]["converted"])
+
+    def test_a_document_set_aside_is_listed_after_the_files_and_paged_with_them(self):
+        run, _ = self.reviewed_run("a.mca", "b.mca")
+        run.options = {**run.options, "set_aside": ["report.pdf", "slides.pptx"]}
+        run.save(update_fields=["options"])
+        with mock.patch.object(batch_views, "FILES_PER_PAGE", 3):
+            first = self.listed(run).json()
+            second = self.listed(run, page=2).json()
+        self.assertEqual((first["total"], first["pages"]), (4, 2))
+        names = [f["name"] for f in first["files"] + second["files"]]
+        self.assertEqual(names, ["a.mca", "b.mca", "report.pdf", "slides.pptx"])
+        document = second["files"][0]
+        self.assertEqual(
+            (document["id"], document["nature"], document["reason"]),
+            (None, "document", "document_set_aside"),
+        )
+        self.assertEqual(document["decision"], "aside")
+
+    def test_the_list_is_paged_without_losing_a_file(self):
+        run, items = self.reviewed_run("a.mca", "b.mca", "c.mca", "d.mca")
+        with mock.patch.object(batch_views, "FILES_PER_PAGE", 2):
+            first = self.listed(run).json()
+            second = self.listed(run, page=2).json()
+        self.assertEqual((first["total"], first["pages"], first["page"]), (4, 2, 1))
+        names = [f["name"] for f in first["files"] + second["files"]]
+        self.assertEqual(names, ["a.mca", "b.mca", "c.mca", "d.mca"])
+        self.assertEqual(self.listed(run, page="x").status_code, 400)
+
+    def test_the_list_is_one_query_for_the_page_and_one_for_the_count(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        run, _ = self.reviewed_run("a.mca", "b.mca", "c.mca")
+        with CaptureQueriesContext(connection) as captured:
+            self.listed(run)
+        reads = [q["sql"] for q in captured if "ms_measurement_item" in q["sql"]]
+        self.assertEqual(len(reads), 2)
+        self.assertTrue(reads[0].startswith("SELECT COUNT"))
+
+    def test_a_run_of_another_user_has_no_file_list_and_no_decision(self):
+        run, items = self.reviewed_run("a.mca")
+        other = User.objects.create_user("third_editor", password="x")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        self.client.force_login(other)
+        self.assertEqual(self.listed(run).status_code, 404)
+        answer = self.decide(run, items, "aside")
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+
+    def test_a_file_set_aside_shows_it_and_restore_brings_it_back(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        answer = self.decide(run, [item], "aside")
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual((answer.json()["changed"], answer.json()["skipped"]), (1, []))
+        self.assertEqual(self.by_name(run)["X3_f12v.mca"]["decision"], "aside")
+        self.decide(run, [item], "restore")
+        self.assertNotEqual(self.by_name(run)["X3_f12v.mca"]["decision"], "aside")
+
+    def test_raw_only_keeps_a_convertible_raw_file_alone(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        self.assertEqual(self.decide(run, [item], "raw_only").status_code, 200)
+        entry = self.by_name(run)["X3_f12v.mca"]
+        self.assertEqual((entry["outcome"], entry["reason"]), ("raw_only", "kept_raw"))
+        self.assertFalse(entry["converted"])
+
+    def test_display_takes_a_known_configuration_only(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        from manuspectrum.models import RendererConfig
+
+        config = RendererConfig.objects.create(
+            rendererid=uuid.uuid4(), name="Custom XRF", config={}
+        )
+        self.assertEqual(
+            self.decide(run, [item], "display", config=str(config.pk)).status_code, 200
+        )
+        entry = self.by_name(run)["X3_f12v.mca"]
+        self.assertEqual(entry["display"], "chosen")
+        item.refresh_from_db()
+        self.assertEqual(item.display_config_id, config.pk)
+        unknown = self.decide(run, [item], "display", config=str(uuid.uuid4()))
+        self.assertEqual(unknown.status_code, 400)
+        self.assertEqual(unknown.json()["error"], "unknown_display")
+        self.assertEqual(self.decide(run, [item], "display").status_code, 400)
+
+    def test_a_decision_needs_a_run_in_review(self):
+        run = self.make_batch(**CAMPAIGN)
+        item = self.measure(run, "X3_f12v.mca")
+        answer = self.decide(run, [item], "aside")
+        self.assertEqual((answer.status_code, answer.json()["error"]), (409, "busy"))
+        item.refresh_from_db()
+        self.assertEqual(item.decision, "ready")
+
+    def test_a_file_of_another_run_is_a_bodyless_404(self):
+        run, _ = self.reviewed_run("a.mca")
+        _, [foreign] = self.reviewed_run("b.mca")
+        answer = self.decide(run, [foreign], "aside")
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+        foreign.refresh_from_db()
+        self.assertEqual(foreign.decision, "ready")
+        missing = self.send(
+            "post",
+            self.name("file-decisions", run),
+            {"items": [str(uuid.uuid4())], "action": "aside"},
+        )
+        self.assertEqual((missing.status_code, missing.content), (404, b""))
+
+    def test_an_unknown_action_is_refused(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        for action in ("nope", "assign", "set_aside", None):
+            answer = self.decide(run, [item], action)
+            self.assertEqual(
+                (answer.status_code, answer.json()["error"]), (400, "bad_action")
+            )
+
+    def test_the_selection_must_be_a_list_of_ids(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        for items in ([], "x", None, ["not-an-id"]):
+            answer = self.send(
+                "post",
+                self.name("file-decisions", run),
+                {"items": items, "action": "aside"},
+            )
+            self.assertEqual(answer.status_code, 400, items)
+        self.assertEqual(
+            self.send("post", self.name("file-decisions", run), []).status_code, 400
+        )

@@ -83,6 +83,7 @@ from manuspectrum.views.explorer.events_export import (
 from manuspectrum.views.analysis_batches import (
     BatchCreateView,
     BatchDecisionsView,
+    BatchFileDecisionsView,
     BatchFilesView,
     BatchOptionsView,
     BatchPlanView,
@@ -862,6 +863,11 @@ for _route, _view, _name in [
     ("runs/<uuid:run_id>", BatchView, "api-analysis-run"),
     ("runs/<uuid:run_id>/options", BatchOptionsView, "api-analysis-options"),
     ("runs/<uuid:run_id>/files", BatchFilesView, "api-analysis-files"),
+    (
+        "runs/<uuid:run_id>/files/decisions",
+        BatchFileDecisionsView,
+        "api-analysis-file-decisions",
+    ),
     ("runs/<uuid:run_id>/prepare", BatchPrepareView, "api-analysis-prepare"),
     ("runs/<uuid:run_id>/rows", BatchRowsView, "api-analysis-rows"),
     ("runs/<uuid:run_id>/rows/<uuid:row_id>", BatchRowView, "api-analysis-row"),

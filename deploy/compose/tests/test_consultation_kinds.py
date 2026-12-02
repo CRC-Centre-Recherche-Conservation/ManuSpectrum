@@ -138,6 +138,7 @@ for _name in (
     "run",
     "options",
     "files",
+    "file-decisions",
     "prepare",
     "rows",
     "row",
