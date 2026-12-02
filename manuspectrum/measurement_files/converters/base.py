@@ -14,6 +14,7 @@ from django.utils.translation import gettext_noop
 
 MAX_CHANNELS = 1_048_576
 MIN_ROWS = 2
+MAX_FACT_LENGTH = 1000
 
 UNREADABLE_CODES = frozenset(
     {
@@ -112,6 +113,13 @@ QUANTITY_KEYS = frozenset(
 WARNINGS = {
     "no_calibration": gettext_noop(
         "The file holds no energy calibration: the axis stays in channels."
+    ),
+    "calibration_unit_unknown": gettext_noop(
+        "The file gives calibration points without saying they are in keV: "
+        "the axis stays in channels."
+    ),
+    "calibration_unit_assumed": gettext_noop(
+        "The file does not state the unit of its calibration: the energies are taken as keV."
     ),
     "date_order_unknown": gettext_noop(
         "The date is given as written; its day/month order is unknown."

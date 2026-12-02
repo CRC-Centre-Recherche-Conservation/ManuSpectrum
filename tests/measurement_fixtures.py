@@ -44,6 +44,77 @@ def elio_mca(
     return (eol.join(lines) + eol).encode("ascii")
 
 
+def amptek_mca(
+    counts,
+    *,
+    points=((120, "6.0"), (210, "11.0")),
+    label="keV",
+    crlf=False,
+    status=True,
+    end=True,
+    data_marker=True,
+    tag="synthetic",
+    description="",
+    serial="0",
+    start="11/11/2031 11:11:11",
+    live="100.000000",
+    real="101.500000",
+    device="PX5",
+    status_serial="4242",
+    status_real="102.250000",
+    status_dead="1.250000",
+    status_extra="",
+):
+    """Amptek PMCA text spectrum with invented header values.
+
+    `points=None` omits the calibration block, `label=None` its LABEL line.
+    """
+    lines = [
+        "<<PMCA SPECTRUM>>",
+        f"TAG - {tag}",
+        f"DESCRIPTION - {description}",
+        "GAIN - 3",
+        "THRESHOLD - 0",
+        "LIVE_MODE - 0",
+        "PRESET_TIME - 0",
+        f"LIVE_TIME - {live}",
+        f"REAL_TIME - {real}",
+        f"START_TIME - {start}",
+        f"SERIAL_NUMBER - {serial}",
+    ]
+    if points is not None:
+        lines.append("<<CALIBRATION>>")
+        if label is not None:
+            lines.append(f"LABEL - {label}")
+        lines += [f"{channel} {energy}" for channel, energy in points]
+    lines += ["<<ROI>>", "10 20"]
+    if data_marker:
+        lines.append("<<DATA>>")
+    lines += [str(count) for count in counts]
+    if not end:
+        return (("\r\n" if crlf else "\n").join(lines) + "\n").encode("latin-1")
+    lines.append("<<END>>")
+    lines += ["<<DP5 CONFIGURATION>>", "TPEA=20.000", "<<DP5 CONFIGURATION END>>"]
+    if status:
+        lines += [
+            "<<DPP STATUS>>",
+            f"Device Type: {device}",
+            f"Serial Number: {status_serial}",
+        ]
+        if status_real is not None:
+            lines.append(f"Real Time: {status_real}")
+        if status_dead is not None:
+            lines.append(f"Dead Time: {status_dead}")
+        lines += [
+            "Temperature: 25.0 \xb0C",
+        ]
+        if status_extra:
+            lines.append(status_extra)
+        lines.append("<<DPP STATUS END>>")
+    eol = "\r\n" if crlf else "\n"
+    return (eol.join(lines) + eol).encode("latin-1")
+
+
 def expected(name: str) -> dict:
     """The oracle entry of a fixture, keyed by its path under `FIXTURES`."""
     return json.loads((FIXTURES / "expected.json").read_text())[name]

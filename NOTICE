@@ -77,6 +77,14 @@ Test data (measurement file fixtures)
   Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Line endings
            normalised to LF; content otherwise unchanged.
 
+  File:    tests/fixtures/measurement_files/padre_meddea/asic3_center.mca
+  Source:  https://github.com/PADRESat/padre_meddea
+           (padre_meddea/data/science/calibration/filters/
+           20241217_113050_25kV_40uA_Alwin1_0pt2mm_asic3_center.mca),
+           the PADRE MeDDEA project.
+  Licence: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Renamed;
+           content unchanged.
+
   File:    tests/fixtures/measurement_files/asdreader/soil.asd
   Source:  https://github.com/pierreroudier/asdreader (inst/extdata/soil.asd),
            author Pierre Roudier.
