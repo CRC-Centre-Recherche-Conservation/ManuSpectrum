@@ -1,0 +1,512 @@
+import { t, tv } from "../i18n";
+import { plural } from "../measurement-files/messages";
+import { badgeOf } from "../measurement-files/run-step";
+import { createdCounts } from "./messages";
+import { stepNameOf } from "../measurement-files/steps";
+import { whereTo } from "./run";
+
+const PREFIX = "ac";
+const CODES_SHOWN = 5;
+
+/** Rows listed before « and N more »: the list is cut to keep the page light. */
+export const ROWS_PAGE = 100;
+
+/** The step that settles each blocker; a code this table does not know goes to the table. */
+const BLOCKER_STEP = {
+    not_editable: "data",
+    not_creatable: "data",
+    other_project: "data",
+};
+
+const stepOf = (code) => stepNameOf(BLOCKER_STEP[code] || "table", PREFIX);
+
+const rowCode = (row) =>
+    (row && row.cells && row.cells.code && row.cells.code.value) || "";
+
+const codesOf = (rows) => {
+    const codes = new Map();
+    for (const row of rows || []) codes.set(row.id, rowCode(row));
+    return codes;
+};
+
+const rowsOf = (n) => plural(n, "acRowsCount", "{n} row", "{n} rows");
+
+/**
+ * The numbers of the dry run, from `counts` of `GET runs/<id>/plan`: the
+ * analyses to create and to complete (the primary lines), those left
+ * unchanged, the blocked rows (an alert while any), then the components,
+ * samples, positions and files the write adds.
+ */
+export const planMetrics = (counts) => {
+    const c = counts || {};
+    const line = (key, label, tone = "plain") => ({
+        key,
+        value: c[key] || 0,
+        label,
+        tone,
+    });
+    return [
+        line("create", t("acMetricCreate", "analyses to create"), "primary"),
+        line(
+            "complete",
+            t("acMetricComplete", "analyses to complete"),
+            "primary",
+        ),
+        line("nothing", t("acMetricNothing", "unchanged rows")),
+        line(
+            "blocked",
+            t("acMetricBlocked", "blocked rows"),
+            c.blocked > 0 ? "alert" : "plain",
+        ),
+        line("components", t("acMetricComponents", "components to create")),
+        line("samples", t("acMetricSamples", "samples to create")),
+        line("zones", t("acMetricZones", "positions to write")),
+        line("files", t("acMetricFiles", "files to attach")),
+    ];
+};
+
+/**
+ * The blockers of the plan grouped by code, `[{code, label, rows, count,
+ * codes, step}]` in order of appearance: `rows` the planned rows' ids,
+ * `codes` the lab codes of the first five (from `rows` of `GET
+ * runs/<id>/rows`), `label` the server's sentence (`labels.blockers`),
+ * `step` the name of the workflow step that settles it (the data step for
+ * what was read, the table step for cells and components).
+ */
+export const blockerGroups = (plan, rows) => {
+    const labels = (plan && plan.labels && plan.labels.blockers) || {};
+    const lab = codesOf(rows);
+    const groups = new Map();
+    for (const row of (plan && plan.rows) || []) {
+        for (const code of row.blockers || []) {
+            if (!groups.has(code)) {
+                groups.set(code, {
+                    code,
+                    label: labels[code] || code,
+                    rows: [],
+                    step: stepOf(code),
+                });
+            }
+            groups.get(code).rows.push(row.row);
+        }
+    }
+    return [...groups.values()].map((group) => ({
+        ...group,
+        count: group.rows.length,
+        codes: group.rows
+            .slice(0, CODES_SHOWN)
+            .map((id) => lab.get(id))
+            .filter(Boolean),
+    }));
+};
+
+/**
+ * The warnings of the plan, `[{code, label, detail}]`: each row warning once
+ * with the number of rows that carry it, then the run's own: `spots_close`
+ * with its number of pairs, `names_shared` with the names that are shared.
+ * `label` is the server's sentence (`labels.warnings`); `detail` is text.
+ */
+export const warningLines = (plan) => {
+    const labels = (plan && plan.labels && plan.labels.warnings) || {};
+    const label = (code) => labels[code] || code;
+    const counts = new Map();
+    for (const row of (plan && plan.rows) || []) {
+        for (const code of row.warnings || []) {
+            counts.set(code, (counts.get(code) || 0) + 1);
+        }
+    }
+    const lines = [...counts].map(([code, n]) => ({
+        code,
+        label: label(code),
+        detail: rowsOf(n),
+    }));
+    const shared = [];
+    let close = 0;
+    for (const warning of (plan && plan.warnings) || []) {
+        if (warning.code === "names_shared") shared.push(warning.name);
+        else if (warning.code === "spots_close") close += 1;
+    }
+    if (close > 0) {
+        lines.push({
+            code: "spots_close",
+            label: label("spots_close"),
+            detail: plural(close, "acPairs", "{n} pair", "{n} pairs"),
+        });
+    }
+    if (shared.length > 0) {
+        lines.push({
+            code: "names_shared",
+            label: label("names_shared"),
+            detail: shared.join(", "),
+        });
+    }
+    return lines;
+};
+
+const FIELD_LABELS = {
+    date: ["acFieldDateStart", "Start date"],
+    date_end: ["acFieldDateEnd", "End date"],
+    operators: ["acFieldOperators", "Operators"],
+    place: ["acFieldPlace", "Place"],
+};
+
+const valueText = (value) =>
+    Array.isArray(value)
+        ? plural(value.length, "acSelected", "{n} item", "{n} items")
+        : String(value ?? "");
+
+/**
+ * The differences between what a row would write and what its Analysis
+ * holds, `[{row, code, field, label, stored, yours}]` by position; `rows` is
+ * `GET runs/<id>/rows` and gives the lab code of each row. A list (operators,
+ * place) is shown as its size: no route names its members.
+ */
+export const differenceRows = (plan, rows) => {
+    const codes = codesOf(rows);
+    const out = [];
+    for (const planned of (plan && plan.rows) || []) {
+        for (const difference of planned.differences || []) {
+            const entry = FIELD_LABELS[difference.field];
+            out.push({
+                row: planned.row,
+                code: codes.get(planned.row) || "",
+                field: difference.field,
+                label: entry ? t(entry[0], entry[1]) : difference.field,
+                stored: valueText(difference.stored),
+                yours: valueText(difference.yours),
+            });
+        }
+    }
+    return out;
+};
+
+const INTENTS = {
+    create: ["acIntentCreate", "will be created", "mf-b-ready", "fa-plus"],
+    complete: [
+        "acIntentComplete",
+        "will be completed",
+        "mf-badge-running",
+        "fa-pencil",
+    ],
+    nothing: ["acIntentNothing", "left unchanged", "mf-badge", "fa-minus"],
+    blocked: ["acIntentBlocked", "blocked", "mf-b-failed", "fa-ban"],
+};
+
+const STATE_CLASS = {
+    written: "mf-badge-written",
+    failed: "mf-badge-failed",
+    running: "mf-badge-running",
+};
+
+const nameOf = (name, language) =>
+    name ? name[language] || name.en || "" : "";
+
+/**
+ * One line per row, by position: `{id, code, name, state, badge: {css, icon,
+ * label}, detail}`. Before the write a ready row carries the plan's
+ * `action` (will be created, completed, unchanged, blocked); a written or
+ * failed row carries its own state, a failed one its reason in `detail`;
+ * without a plan (writing, written) a waiting row says so. `name` is the
+ * Analysis a row creates, in the run's language.
+ */
+export const rowLines = (plan, rows, run) => {
+    const language = (run && run.language) || "en";
+    const planned = new Map(
+        ((plan && plan.rows) || []).map((found) => [found.row, found]),
+    );
+    return (rows || []).map((row) => {
+        const found = planned.get(row.id);
+        const own = row.state === "written" || row.state === "failed";
+        let badge;
+        if (found && !own) {
+            const [key, fallback, css, icon] =
+                INTENTS[found.action] || INTENTS.nothing;
+            badge = { css, icon, label: t(key, fallback) };
+        } else {
+            const shown = badgeOf(row.state);
+            badge = {
+                css: STATE_CLASS[shown.kind] || "mf-badge",
+                icon: shown.icon,
+                label: shown.label,
+            };
+        }
+        return {
+            id: row.id,
+            code: rowCode(row),
+            name: nameOf(found && found.name, language),
+            state: row.state,
+            badge,
+            detail: row.state === "failed" && row.error ? row.error.label : "",
+        };
+    });
+};
+
+/**
+ * The files an Analysis already holds that the person has neither added nor
+ * set aside, from the files of the run (`GET runs/<id>/files`): `{ids,
+ * count, names}`, or null when there is none. The server's own rule for
+ * `held` once written: cause `already_provided`, decision still `pending`,
+ * not answered « add ».
+ */
+export const heldQuestion = (files) => {
+    const held = (files || []).filter(
+        (file) =>
+            file.cause &&
+            file.cause.code === "already_provided" &&
+            file.decision === "pending" &&
+            !file.added,
+    );
+    return held.length
+        ? {
+              ids: held.map((file) => file.id),
+              count: held.length,
+              names: held.map((file) => file.name),
+          }
+        : null;
+};
+
+/** The question's sentence for `n` files. */
+export const heldText = (n) =>
+    plural(
+        n,
+        "acHeldQuestion",
+        "{n} file is already on its analysis. Add it anyway, or leave it?",
+        "{n} files are already on their analysis. Add them anyway, or leave them?",
+    );
+
+/** The light record kept in the workflow history when the write is accepted. */
+export const announced = (counts) => {
+    const c = counts || {};
+    return {
+        create: c.create || 0,
+        complete: c.complete || 0,
+        components: c.components || 0,
+        samples: c.samples || 0,
+        files: c.files || 0,
+    };
+};
+
+const COMPARED = [
+    ["create", "created", "acCompareCreated", "analyses created"],
+    ["complete", "completed", "acCompareCompleted", "analyses completed"],
+    ["components", "components", "acCompareComponents", "components created"],
+    ["samples", "samples", "acCompareSamples", "samples created"],
+    ["files", "files", "acCompareFiles", "files attached"],
+];
+
+/**
+ * The lines « announced / written », `[{key, label, announced, written,
+ * same, text}]`: what the dry run announced (`announced`, the history value)
+ * against what the write did (`report` of `GET runs/<id>/report`: `created`,
+ * `completed`, `files`, `failed`, `held`, `resources`). Files left out
+ * because the Analysis already held them, and failures, are lines of their
+ * own once they are not zero.
+ */
+export const compare = (before, report) => {
+    const made = createdCounts(report && report.resources);
+    const written = {
+        created: (report && report.created) || 0,
+        completed: (report && report.completed) || 0,
+        components: made.components,
+        samples: made.samples,
+        files: (report && report.files) || 0,
+    };
+    const lines = COMPARED.map(([key, field, msg, fallback]) => {
+        const was = (before && before[key]) || 0;
+        const now = written[field];
+        return {
+            key,
+            label: t(msg, fallback),
+            announced: was,
+            written: now,
+            same: was === now,
+            text: tv(
+                "acCompareLine",
+                "{announced} announced, {written} written",
+                {
+                    announced: was,
+                    written: now,
+                },
+            ),
+        };
+    });
+    const extra = (key, n, msg, fallback) =>
+        n > 0
+            ? [
+                  {
+                      key,
+                      label: t(msg, fallback),
+                      announced: null,
+                      written: n,
+                      same: false,
+                      text: String(n),
+                  },
+              ]
+            : [];
+    return [
+        ...lines,
+        ...extra(
+            "held",
+            (report && report.held) || 0,
+            "acCompareHeld",
+            "files left out (already on their analysis)",
+        ),
+        ...extra(
+            "failed",
+            (report && report.failed) || 0,
+            "acCompareFailed",
+            "failed",
+        ),
+    ];
+};
+
+/**
+ * Whether « Create » is allowed: the dry run holds a row to create or
+ * complete, or a row is already written (a stopped campaign is finished by
+ * writing again). `{ok}` or `{ok: false, reason: "nothing"}`.
+ */
+export const canCreate = (counts) => {
+    const c = counts || {};
+    return c.create > 0 || c.complete > 0 || c.written > 0
+        ? { ok: true }
+        : { ok: false, reason: "nothing" };
+};
+
+export const nothingText = () =>
+    t(
+        "acCreateNothing",
+        "Nothing to create: no ready row would create or complete an analysis.",
+    );
+
+/** A run back in `review` that already holds written rows: a stopped one, finished by `write` again. */
+export const isStopped = (phase, progress) =>
+    phase === "review" && progress.done > 0;
+
+export const createLabel = (stopped) =>
+    stopped ? t("acResume", "Resume") : t("acCreate", "Create");
+
+/** The line of the status bar for the phase, the write phase (`rows` or `files`) and a pending stop. */
+export const statusTitle = ({
+    phase,
+    stopped,
+    stopRequested,
+    writing,
+    failed,
+}) => {
+    if (phase === "writing") {
+        if (stopRequested) {
+            return t("acCreateStopping", "Stopping after the current row…");
+        }
+        return writing === "files"
+            ? t("acCreateWritingFiles", "Writing the files…")
+            : t("acCreateWritingRows", "Writing the analyses…");
+    }
+    if (phase === "written") {
+        return failed
+            ? t("acCreateWrittenFailed", "Writing ended with failures")
+            : t("acCreateWritten", "Everything is written");
+    }
+    return stopped
+        ? t("acCreateStopped", "Writing stopped")
+        : t("acCreateDryRun", "Dry run: nothing is written yet");
+};
+
+/** « N of M analyses » for the bar, from `writeProgress`. */
+export const progressLine = (progress) =>
+    plural(
+        progress.total,
+        "acWriteProgress",
+        "{done} of {n} analysis",
+        "{done} of {n} analyses",
+        { done: progress.done },
+    );
+
+/** The note of a stopped run: how many rows are written of those to write. */
+export const stoppedNote = (progress) =>
+    progress.failed === 0 && progress.done < progress.total
+        ? tv(
+              "acStoppedNote",
+              "The campaign was stopped: {done} of {total} rows written.",
+              { done: progress.done, total: progress.total },
+          )
+        : "";
+
+/** The fixed sentence on who sees the analyses once created, by `options.embargo`. */
+export const visibilityText = (options) =>
+    options && options.embargo
+        ? t(
+              "acVisibilityEmbargo",
+              "The analyses and samples created are hidden from visitors while under embargo: they do not appear in the Data Lab. The components created are not restricted. Limit: the images of chemical imaging have no access control, so their address stays readable by anyone who knows it.",
+          )
+        : t(
+              "acVisibilityDraft",
+              "The analyses created are drafts. A draft is not hidden: it is visible to everyone, marked « unpublished ». Names, positions and files appear in the Data Lab as soon as they are created.",
+          );
+
+const STATE_SENTENCES = {
+    collecting: ["acStateCollecting", "No file is read yet."],
+    preparing: ["acStatePreparing", "The files are being read."],
+    no_rows: ["acStateNoRows", "The campaign holds no row yet."],
+    undoing: ["acStateUndoing", "This campaign is being deleted."],
+    undone: ["acStateUndone", "This campaign has been deleted."],
+};
+
+/**
+ * What a run that cannot be checked says, `{text, step}` (`step` the workflow
+ * step to go to, null when none helps), or null when the step can be shown:
+ * the stored numbers stand in for a dry run the server would refuse. A run
+ * `gone` says nothing here (the error alert does).
+ */
+export const stateNote = (run) => {
+    if (run && run.state === "undoing") {
+        const [key, fallback] = STATE_SENTENCES.undoing;
+        return { text: t(key, fallback), step: null };
+    }
+    const where = whereTo(run, "create");
+    const sentence = where && STATE_SENTENCES[where.key];
+    if (!sentence) return null;
+    return {
+        text: t(sentence[0], sentence[1]),
+        step: stepNameOf(where.step, PREFIX),
+    };
+};
+
+/** « Go to the « Your data » step », the label of a button that moves to *title*. */
+export const goToText = (title) =>
+    tv("acGoTo", "Go to the « {step} » step", { step: title });
+
+const STEP_TITLES = {
+    document: ["mfStepDocument", "Document"],
+    data: ["acStepData", "Your data"],
+    table: ["acStepTable", "The table"],
+    create: ["acStepCreate", "Check and create"],
+    summary: ["mfStepSummary", "Summary"],
+};
+
+/** The label of a button that moves to the workflow step *name* (`<prefix>-table`). */
+export const goToLabel = (name) => {
+    const entry = STEP_TITLES[name.slice(PREFIX.length + 1)];
+    return goToText(entry ? t(entry[0], entry[1]) : name);
+};
+
+/** The history value of the step: the run, what the dry run announced, the client's start time. */
+export const createValue = (runId, before, startedAt) => ({
+    run_id: runId,
+    announced: before || null,
+    started_at: startedAt || null,
+});
+
+/** The announced numbers a history value holds, null when a tab closed before it was saved. */
+export const announcedOf = (saved) => (saved && saved.announced) || null;
+
+/** The help line on the positions the dry run cannot check: their image is read when the campaign is written. */
+export const uncheckedText = (n) =>
+    plural(
+        n,
+        "acZonesUnchecked",
+        "{n} position is checked on its image only when the campaign is written.",
+        "{n} positions are checked on their image only when the campaign is written.",
+    );
+
+/** « and N more », the button that lists the next rows. */
+export const moreText = (n) => tv("mfAndMore", "and {n} more", { n });

@@ -12,7 +12,7 @@ import ko from "knockout";
 import arches from "arches";
 import { createApi } from "utils/measurement-files/api";
 import { errorText, recapLines } from "utils/measurement-files/messages";
-import { createRunPoller } from "utils/measurement-files/poll";
+import { createWriteDriver } from "utils/measurement-files/write-driver";
 import { countByFormat } from "utils/measurement-files/recognised";
 import { conflictHint } from "utils/measurement-files/review-step";
 import { stepNameOf } from "utils/measurement-files/steps";
@@ -24,7 +24,6 @@ import {
     executeLabel,
     failureLine,
     formatLines,
-    isBusy,
     isResume,
     progressView,
     railText,
@@ -175,39 +174,16 @@ const viewModel = function (params) {
         persistValue(form, runValue(runId, startedAt));
     };
 
-    const poller = createRunPoller({
+    const driver = createWriteDriver({
         store,
-        onUpdate: (run) => {
-            pollError(null);
-            applyRun(run);
-        },
-        onGone: fail,
-        onError: (error) => pollError(errorText(error)),
-        isDone: (run) => !isBusy(phaseOf(run)),
-    });
-
-    const failure = async (error) => {
-        if (error && error.reason === "gone") {
-            fail(error);
-            return;
-        }
-        try {
-            applyRun(await store.run({ fresh: true }));
-        } catch {
-            /* the refusal below is shown whatever the re-read says */
-        }
-        const hint = conflictHint(error, self.phase());
-        setError(hint.text, hint.step);
-        if (self.phase() === "writing") poller.start();
-    };
-
-    const send = async (call, { restart }) => {
-        if (self.busy()) return;
-        self.busy(true);
-        setError(null);
-        try {
-            const answer = await call(runId);
-            store.forgetRun();
+        current: () => self.phase(),
+        busy: self.busy,
+        applyRun,
+        setError,
+        hint: conflictHint,
+        fail,
+        pollError,
+        accepted: (answer, restart) => {
             if (phaseOf(answer)) self.phase(phaseOf(answer));
             self.stopRequested(Boolean(answer.stop_requested));
             if (restart) {
@@ -218,16 +194,11 @@ const viewModel = function (params) {
                 );
             }
             updateComplete();
-            if (self.phase() === "writing") {
-                self.now(Date.now());
-                poller.start();
-            }
-        } catch (error) {
-            await failure(error);
-        } finally {
-            self.busy(false);
-        }
-    };
+            if (self.phase() === "writing") self.now(Date.now());
+        },
+    });
+    const poller = driver.poller;
+    const send = driver.send;
 
     this.execute = () => {
         if (!self.can().ok) return undefined;

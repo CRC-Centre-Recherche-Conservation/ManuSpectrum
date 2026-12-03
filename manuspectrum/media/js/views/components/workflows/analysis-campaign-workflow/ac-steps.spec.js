@@ -24,21 +24,15 @@ vi.mock(
     async () => ({ default: await tpl("table") }),
 );
 vi.mock(
-    "templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm",
-    async () => ({ default: await tpl("create") }),
-);
-vi.mock(
     "templates/views/components/workflows/analysis-campaign-workflow/ac-summary-step.htm",
     async () => ({ default: await tpl("summary") }),
 );
 
 import "./ac-table-step";
-import "./ac-create-step";
 import "./ac-summary-step";
 
 const HEADINGS = {
     table: "The table",
-    create: "Check and create",
     summary: "Summary",
 };
 

@@ -10925,7 +10925,7 @@ msgstr "Champ…"
 
 #: templates/javascript.htm
 msgid "Sample"
-msgstr "Prélèvement"
+msgstr "Échantillon"
 
 #: templates/javascript.htm
 msgid "Zone word"
@@ -10954,8 +10954,6 @@ msgstr "Oublier {name}"
 #: templates/javascript.htm
 msgid "Single point"
 msgstr "Mesure ponctuelle"
-
-
 
 #: templates/javascript.htm
 msgid "Go to « Check and create »"
@@ -11025,10 +11023,6 @@ msgstr "{n} fichiers écartés"
 msgid "{n} file set aside"
 msgstr "{n} fichier écarté"
 
-
-
-
-
 #: templates/javascript.htm
 msgid "{n} readable spectra"
 msgstr "{n} spectres lisibles"
@@ -11064,7 +11058,6 @@ msgstr "{n} mesure trouvée"
 #: templates/javascript.htm
 msgid "Annotate-On export"
 msgstr "Export Annotate-On"
-
 
 #: templates/javascript.htm
 msgid "Measurement"
@@ -11294,7 +11287,6 @@ msgstr "« {table} » n'a aucune colonne qui nomme une mesure : il en faut une p
 msgid "« {table} » was read only up to line {lines}"
 msgstr "« {table} » n'a été lu que jusqu'à la ligne {lines}"
 
-
 #: templates/javascript.htm
 msgid "Which technique of the list is « {family} »?"
 msgstr "Quelle technique de la liste est « {family} » ?"
@@ -11442,3 +11434,277 @@ msgstr "{n} images"
 #: templates/javascript.htm
 msgid "{n} picture"
 msgstr "{n} image"
+
+# analysis campaign: check and create step
+
+#: templates/javascript.htm
+msgid "analyses to create"
+msgstr "analyses à créer"
+
+#: templates/javascript.htm
+msgid "analyses to complete"
+msgstr "analyses à compléter"
+
+#: templates/javascript.htm
+msgid "unchanged rows"
+msgstr "lignes inchangées"
+
+#: templates/javascript.htm
+msgid "blocked rows"
+msgstr "lignes bloquées"
+
+#: templates/javascript.htm
+msgid "components to create"
+msgstr "composants à créer"
+
+#: templates/javascript.htm
+msgid "samples to create"
+msgstr "échantillons à créer"
+
+#: templates/javascript.htm
+msgid "positions to write"
+msgstr "positions à écrire"
+
+#: templates/javascript.htm
+msgid "files to attach"
+msgstr "fichiers à joindre"
+
+#: templates/javascript.htm
+msgid "{n} rows"
+msgstr "{n} lignes"
+
+#: templates/javascript.htm
+msgid "{n} row"
+msgstr "{n} ligne"
+
+#: templates/javascript.htm
+msgid "{n} pairs"
+msgstr "{n} paires"
+
+#: templates/javascript.htm
+msgid "{n} pair"
+msgstr "{n} paire"
+
+#: templates/javascript.htm
+msgid "{n} items"
+msgstr "{n} éléments"
+
+#: templates/javascript.htm
+msgid "{n} item"
+msgstr "{n} élément"
+
+#: templates/javascript.htm
+msgid "Start date"
+msgstr "Date de début"
+
+#: templates/javascript.htm
+msgid "End date"
+msgstr "Date de fin"
+
+#: templates/javascript.htm
+msgid "Place"
+msgstr "Lieu"
+
+#: templates/javascript.htm
+msgid "will be created"
+msgstr "sera créée"
+
+#: templates/javascript.htm
+msgid "will be completed"
+msgstr "sera complétée"
+
+#: templates/javascript.htm
+msgid "left unchanged"
+msgstr "inchangée"
+
+#: templates/javascript.htm
+msgid "blocked"
+msgstr "bloquée"
+
+#: templates/javascript.htm
+msgid "{n} files are already on their analysis. Add them anyway, or leave them?"
+msgstr "{n} fichiers sont déjà sur leur analyse. Les ajouter quand même, ou les laisser ?"
+
+#: templates/javascript.htm
+msgid "{n} file is already on its analysis. Add it anyway, or leave it?"
+msgstr "{n} fichier est déjà sur son analyse. L'ajouter quand même, ou le laisser ?"
+
+#: templates/javascript.htm
+msgid "analyses created"
+msgstr "analyses créées"
+
+#: templates/javascript.htm
+msgid "analyses completed"
+msgstr "analyses complétées"
+
+#: templates/javascript.htm
+msgid "components created"
+msgstr "composants créés"
+
+#: templates/javascript.htm
+msgid "samples created"
+msgstr "échantillons créés"
+
+#: templates/javascript.htm
+msgid "files attached"
+msgstr "fichiers joints"
+
+#: templates/javascript.htm
+msgid "files left out (already on their analysis)"
+msgstr "fichiers laissés de côté (déjà sur leur analyse)"
+
+#: templates/javascript.htm
+msgid "failed"
+msgstr "en échec"
+
+#: templates/javascript.htm
+msgid "{announced} announced, {written} written"
+msgstr "{announced} annoncés, {written} écrits"
+
+#: templates/javascript.htm
+msgid "Nothing to create: no ready row would create or complete an analysis."
+msgstr "Rien à créer : aucune ligne prête ne créerait ni ne compléterait d'analyse."
+
+#: templates/javascript.htm
+msgid "Resume"
+msgstr "Reprendre"
+
+#: templates/javascript.htm
+msgid "Stopping after the current row…"
+msgstr "Arrêt après la ligne en cours…"
+
+#: templates/javascript.htm
+msgid "Writing the files…"
+msgstr "Écriture des fichiers…"
+
+#: templates/javascript.htm
+msgid "Writing the analyses…"
+msgstr "Écriture des analyses…"
+
+#: templates/javascript.htm
+msgid "Writing ended with failures"
+msgstr "L'écriture s'est terminée avec des échecs"
+
+#: templates/javascript.htm
+msgid "Everything is written"
+msgstr "Tout est écrit"
+
+#: templates/javascript.htm
+msgid "Writing stopped"
+msgstr "Écriture arrêtée"
+
+#: templates/javascript.htm
+msgid "Dry run: nothing is written yet"
+msgstr "Essai à blanc : rien n'est encore écrit"
+
+#: templates/javascript.htm
+msgid "{done} of {n} analyses"
+msgstr "{done} sur {n} analyses"
+
+#: templates/javascript.htm
+msgid "{done} of {n} analysis"
+msgstr "{done} sur {n} analyse"
+
+#: templates/javascript.htm
+msgid "The campaign was stopped: {done} of {total} rows written."
+msgstr "La campagne a été arrêtée : {done} lignes écrites sur {total}."
+
+#: templates/javascript.htm
+msgid "The analyses and samples created are hidden from visitors while under embargo: they do not appear in the Data Lab. The components created are not restricted. Limit: the images of chemical imaging have no access control, so their address stays readable by anyone who knows it."
+msgstr "Les analyses et les échantillons créés sont cachés aux visiteurs tant qu'ils sont sous embargo : ils n'apparaissent pas dans le Laboratoire des données. Les composants créés ne sont pas restreints. Limite : les images d'imagerie chimique n'ont pas de contrôle d'accès ; leur adresse reste lisible par qui la connaît."
+
+#: templates/javascript.htm
+msgid "The analyses created are drafts. A draft is not hidden: it is visible to everyone, marked « unpublished ». Names, positions and files appear in the Data Lab as soon as they are created."
+msgstr "Les analyses créées sont des brouillons. Un brouillon n'est pas caché : il est visible de tous, marqué « non publié ». Les noms, les positions et les fichiers paraissent dans le Laboratoire des données dès la création."
+
+#: templates/javascript.htm
+msgid "No file is read yet."
+msgstr "Aucun fichier n'est encore lu."
+
+#: templates/javascript.htm
+msgid "The files are being read."
+msgstr "Les fichiers sont en cours de lecture."
+
+#: templates/javascript.htm
+msgid "The campaign holds no row yet."
+msgstr "La campagne ne contient encore aucune ligne."
+
+#: templates/javascript.htm
+msgid "This campaign is being deleted."
+msgstr "Cette campagne est en cours de suppression."
+
+#: templates/javascript.htm
+msgid "This campaign has been deleted."
+msgstr "Cette campagne a été supprimée."
+
+#: templates/javascript.htm
+msgid "Go to the « {step} » step"
+msgstr "Aller à l'étape « {step} »"
+
+#: templates/javascript.htm
+msgid "{n} positions are checked on their image only when the campaign is written."
+msgstr "{n} positions ne sont vérifiées sur leur image qu'à l'écriture de la campagne."
+
+#: templates/javascript.htm
+msgid "{n} position is checked on its image only when the campaign is written."
+msgstr "{n} position n'est vérifiée sur son image qu'à l'écriture de la campagne."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "0 values replaced"
+msgstr "0 valeur remplacée"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "What will be created"
+msgstr "Ce qui sera créé"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Blocked: these rows are not written"
+msgstr "Bloquées : ces lignes ne seront pas écrites"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Warnings: these rows are written anyway"
+msgstr "Avertissements : ces lignes seront écrites quand même"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Differences with the database"
+msgstr "Différences avec la base"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "shown, never written"
+msgstr "montrées, jamais écrites"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Row"
+msgstr "Ligne"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "In the database"
+msgstr "En base"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "In your data"
+msgstr "Dans vos données"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "kept as in the database"
+msgstr "gardée telle qu'en base"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Add them anyway"
+msgstr "Les ajouter quand même"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Leave them"
+msgstr "Les laisser"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Stop after the current row"
+msgstr "Arrêter après la ligne en cours"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Announced and written"
+msgstr "Annoncé et écrit"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "The rows"
+msgstr "Les lignes"
