@@ -4,6 +4,7 @@ import 'dropzone';
 import uuid from 'uuid';
 import 'bindings/select2-query';
 import 'bindings/dropzone';
+import 'views/components/iiif-viewer';
 import WidgetViewModel from 'viewmodels/widget';
 import arches from 'arches';
 import { iiifManifestUrl } from 'utils/manifest-link';
