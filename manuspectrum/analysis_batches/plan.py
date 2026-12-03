@@ -27,7 +27,6 @@ from arches.app.models.models import NodeGroup, TileModel
 from arches.app.utils.permission_backend import (
     get_createable_resource_models,
     get_nodegroups_by_perm,
-    user_can_read_resource,
 )
 
 from manuspectrum.analysis_batches import geometry, names, targets
@@ -38,15 +37,15 @@ from manuspectrum.constants.analysis_batches import (
 )
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif import units
-from manuspectrum.iiif.facts import names_of
+from manuspectrum.iiif.facts import names_of, refs
+from manuspectrum.iiif.frames import same_geometry
 from manuspectrum.measurement_files import catalogue, prepare
-from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.models import AnalysisRow, MeasurementItem
-from manuspectrum.permissions import memo as permission_memo
 from manuspectrum.permissions.memo import resource_permission_memo
 from manuspectrum.utils.public_visibility import readable_nodegroup_ids
 from manuspectrum.utils.role_links import graph_id_of, node_links, role_node
 from manuspectrum.utils.roles import ROLES
+from manuspectrum.utils.values import present
 
 CLOSE_SPOTS = 0.01
 MAX_CLOSE_PAIRS = 100
@@ -104,7 +103,6 @@ SETTLED_STATES = ("written", "undone", "kept")
 """Row states the planner leaves alone: the row has been written, or written and then undone or kept."""
 JOURNALED_STATES = ("written", "kept")
 """Row states whose journal names resources that still exist."""
-_EMPTY = (None, "", [], {})
 
 
 def journal_counts(run):
@@ -233,10 +231,6 @@ class Context:
     write_memo: object = None
 
 
-def _present(value):
-    return value not in _EMPTY
-
-
 def _cell(row, name):
     return (row.cells.get(name) or {}).get("value")
 
@@ -263,18 +257,6 @@ def _day_of(stored):
     return stored[:10] if isinstance(stored, str) else ""
 
 
-def _ids(value):
-    """The resource ids a stored resource-instance value holds, in order."""
-    items = value if isinstance(value, list) else [value]
-    found = []
-    for item in items:
-        if isinstance(item, Mapping):
-            item = item.get("resourceId") or item.get("resourceid")
-        if isinstance(item, str) and item:
-            found.append(item)
-    return found
-
-
 def _per_language(language_map):
     """``{"en", "fr"}`` of a language map: the language's text, else the one with no language, else the first."""
     spare = next((texts[0] for texts in language_map.values() if texts), "")
@@ -296,23 +278,13 @@ def _stored(ctx, analysis, role):
 
 
 def _stored_values(ctx, analysis, role):
-    return [value for _, value in _stored(ctx, analysis, role) if _present(value)]
+    return [value for _, value in _stored(ctx, analysis, role) if present(value)]
 
 
 def _frames_known(rows, canvases):
     """``{service: Frame | None}`` from the kept image descriptions of the services the rows' positions name; nothing is requested."""
     found = {}
-    for row in rows:
-        position = _cell(row, "position")
-        if not isinstance(position, Mapping):
-            continue
-        try:
-            canvas = geometry.canvas_for(position, canvases)
-        except (geometry.Unplaced, KeyError, TypeError):
-            continue
-        service = canvas["image"]["service"]
-        if service in found:
-            continue
+    for service in geometry.services_of(rows, canvases):
         info = units.known_info(service)
         frame = None
         if info is not None:
@@ -359,12 +331,7 @@ def context(run, frames=None):
     groups = {str(n.nodegroup_id) for n in nodes.values() if n and n.nodegroup_id}
     parents = _group_parents(groups)
     wanted = groups | {p for p in parents.values() if p}
-    tiles = defaultdict(lambda: defaultdict(list))
-    if analyses:
-        for tile in TileModel.objects.filter(
-            resourceinstance_id__in=analyses, nodegroup_id__in=wanted
-        ).order_by("sortorder", "tileid"):
-            tiles[str(tile.resourceinstance_id)][str(tile.nodegroup_id)].append(tile)
+    tiles = read_tiles(analyses, wanted)
     ctx = Context(
         run=run,
         user=user,
@@ -396,6 +363,17 @@ def context(run, frames=None):
     _seed_spots(ctx)
     _seed_written(ctx)
     return ctx
+
+
+def read_tiles(analyses, groups):
+    """``{analysis id: {nodegroup id: [tile]}}``: the stored tiles of *analyses* in *groups*, in sort order."""
+    tiles = defaultdict(lambda: defaultdict(list))
+    if analyses:
+        for tile in TileModel.objects.filter(
+            resourceinstance_id__in=analyses, nodegroup_id__in=groups
+        ).order_by("sortorder", "tileid"):
+            tiles[str(tile.resourceinstance_id)][str(tile.nodegroup_id)].append(tile)
+    return tiles
 
 
 def _group_parents(groups):
@@ -437,11 +415,7 @@ def _document_samples(user, document, component_ids, nodes):
     if not found:
         return set()
     with resource_permission_memo(user):
-        rows = catalogue._permission_rows(list(found))
-        permission_memo.prefetch(rows.values())
-        return {
-            pk for pk, row in rows.items() if user_can_read_resource(user, resource=row)
-        }
+        return set(catalogue.readable_rows(user, list(found)))
 
 
 def _seed_spots(ctx):
@@ -567,7 +541,7 @@ def _blockers(ctx, row, existing):
     if not existing:
         date = _span(_cell(row, "date"))
         if not all(
-            _present(_cell(row, f)) and (f != "date" or date) for f in REQUIRED_FIELDS
+            present(_cell(row, f)) and (f != "date" or date) for f in REQUIRED_FIELDS
         ):
             found.append(BLOCK_REQUIRED_MISSING)
     if row.key in ctx.undecided:
@@ -615,7 +589,7 @@ def _refused(ctx, ops):
 def spot_key(row):
     """``"<folio or ->|<folded point>"``: the spot a row's point names, or ``None`` without a point."""
     point = _text(_cell(row, "point"))
-    return f"{_cell(row, 'folio') or '-'}|{fold(point)}" if point else None
+    return targets.folio_text_key(_cell(row, "folio"), point) if point else None
 
 
 def _spot(ctx, draft, folio_text):
@@ -880,7 +854,7 @@ def _build_existing(ctx, draft):
     assumed = (row.cells.get("date") or {}).get("degree") == "assumed"
 
     observed_target = next(
-        iter(_ids(next(iter(stored("component_observed")), None))), None
+        iter(refs(next(iter(stored("component_observed")), None))), None
     )
     for tile, value in _stored(ctx, analysis, "an_name")[:1]:
         texts = {
@@ -916,7 +890,7 @@ def _build_existing(ctx, draft):
         ]
         if features:
             if feature is not None and not any(
-                f.get("geometry") == feature["geometry"] for f in features
+                same_geometry(f.get("geometry"), feature["geometry"]) for f in features
             ):
                 draft.warn(WARN_ZONE_DIFFERS)
         elif observed:
@@ -939,7 +913,7 @@ def _build_existing(ctx, draft):
         else:
             tile, value = dates[0]
             empty = {}
-            if not _present(value):
+            if not present(value):
                 empty["start"] = start
             elif _day_of(value) != start:
                 plan.differences.append(
@@ -947,7 +921,7 @@ def _build_existing(ctx, draft):
                 )
             if end and ctx.nodes["end"] is not None:
                 held = (tile.data or {}).get(str(ctx.nodes["end"].nodeid))
-                if not _present(held):
+                if not present(held):
                     empty["end"] = end
                 elif _day_of(held) != end:
                     plan.differences.append(
@@ -1016,7 +990,7 @@ def _differences(ctx, plan, analysis):
         wanted = ctx.options.get(option)
         if not wanted:
             continue
-        held = [i for value in _stored_values(ctx, analysis, role) for i in _ids(value)]
+        held = [i for value in _stored_values(ctx, analysis, role) for i in refs(value)]
         yours = [str(i) for i in (wanted if isinstance(wanted, list) else [wanted])]
         if held and set(held) != set(yours):
             plan.differences.append(

@@ -124,7 +124,8 @@ def clean_relative_dir(raw) -> str:
     return "/".join(parts)[:RELATIVE_DIR_MAX]
 
 
-def _not_measure(name, relative_dir) -> bool:
+def is_not_measure(name, relative_dir) -> bool:
+    """Whether a file name or its folder marks a system file, never a measurement."""
     segments = [s.lower() for s in relative_dir.split("/")]
     return (
         name.lower() in IGNORED_NAMES or name.startswith("._") or "__macosx" in segments
@@ -211,7 +212,7 @@ def stage_upload(
     size = 0
     nature = "measure"
     if admit is None:
-        if _not_measure(name, relative_dir):
+        if is_not_measure(name, relative_dir):
             return Rejection(name, "not_measure")
         if not type_allowed(name):
             return Rejection(name, "type_not_allowed")

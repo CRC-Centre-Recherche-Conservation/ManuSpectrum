@@ -2,11 +2,20 @@
 
 import re
 from dataclasses import dataclass
+from datetime import date
 
 from django.conf import settings
 
 from manuspectrum.constants.analysis_batches import DOCUMENT_SUFFIXES, IMAGE_SUFFIXES
 from manuspectrum.measurement_files.catalogue import fold
+
+
+def iso_day(year, month, day):
+    """The ISO text of a calendar day, or ``None`` when it does not exist."""
+    try:
+        return date(year, month, day).isoformat()
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True)

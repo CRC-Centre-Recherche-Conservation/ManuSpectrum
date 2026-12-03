@@ -15,6 +15,7 @@ from manuspectrum.constants.analysis_batches import (
 )
 from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.utils.dates import valid_day
+from manuspectrum.utils.values import present
 
 MULTI_VALUED = ("word",)
 NEVER_CONFLICTING = ("code", "position", "instrument", "file")
@@ -53,10 +54,6 @@ def degree_of(claim):
     if claim.rule:
         return "deduced"
     return "read"
-
-
-def _present(value):
-    return value is not None and value != "" and value != [] and value != {}
 
 
 def _span(value):
@@ -162,10 +159,10 @@ def _word_cell(claims, priority):
     ordered = _ordered(claims, "word", priority)
     seen, values = set(), []
     for c in ordered:
-        if _present(c.value) and normal(c.value) not in seen:
+        if present(c.value) and normal(c.value) not in seen:
             seen.add(normal(c.value))
             values.append(c.value)
-    first = next((c for c in ordered if _present(c.value)), None)
+    first = next((c for c in ordered if present(c.value)), None)
     if first is None:
         return _cell(None, None, None, False, ordered)
     return _cell(first, values, degree_of(first), False, ordered)
@@ -173,7 +170,7 @@ def _word_cell(claims, priority):
 
 def _plain_cell(field, claims, priority):
     ordered = _ordered(claims, field, priority)
-    valued = [c for c in ordered if _present(c.value)]
+    valued = [c for c in ordered if present(c.value)]
     if not valued:
         return _cell(None, None, None, False, ordered)
     winner = valued[0]
@@ -238,7 +235,7 @@ def is_ready(cells, existing=False):
         return False
     if existing:
         return True
-    return all(_present((cells.get(f) or {}).get("value")) for f in REQUIRED_FIELDS)
+    return all(present((cells.get(f) or {}).get("value")) for f in REQUIRED_FIELDS)
 
 
 def stored_key(key):
@@ -580,7 +577,7 @@ def merge(
         for r in involved:
             cell = r.cells[field]
             for c in cell["claims"]:
-                if _present(c["value"]) and (
+                if present(c["value"]) and (
                     c["source"] != cell["source"]
                     or normal(c["value"]) != normal(cell["value"])
                 ):

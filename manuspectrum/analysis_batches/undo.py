@@ -4,7 +4,7 @@
 ``manuspectrum.analysis_undo``; each call does one bounded chunk, in this order:
 
 1. the files, by the measurement code as it is (``measurement_files.undo``);
-   its ``_undo_items`` undoes a chunk of items without ending the run, which
+   its ``undo_items`` undoes a chunk of items without ending the run, which
    ``undo_run`` of that module would;
 2. the rows in state ``written``, last written first: one transaction per row,
    under the lock order of the write (run, row, the resources the row touches
@@ -34,8 +34,8 @@ A doubt keeps. Three rules, each outcome recorded in the journal of the row
   recorded before the fill) while the tile still has the digest recorded after
   it, else kept (``kept_modified``).
 
-The restriction of an embargoed resource is removed with ``remove_perm`` in the
-savepoint of its delete; its ``Embargo`` row follows the resource (cascade).
+The grants of the visitor on an embargoed resource are removed
+(``embargo.remove_visitor_grants``) in the savepoint of its delete; its ``Embargo`` row follows the resource (cascade).
 ``written["undone"]`` is ``{"outcome": "removed"|"kept", "kept": [{"kind",
 "reason", "resource"|"tile": id}], "removed": {"resources": [ids], "tiles": n,
 "fills": n}}``. A row whose undo raises is rolled back, logged, and left with
@@ -49,13 +49,12 @@ from dataclasses import dataclass
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.db import transaction
-from django.db.models import BooleanField, F, Func, Q, TextField, Value
+from django.db.models import BooleanField, F, Func, TextField, Value
 from django.db.models.functions import Cast
 from django.utils import timezone, translation
 from django.utils.translation import gettext
 
 from arches.app.models.models import (
-    EditLog,
     Node,
     ResourceInstance,
     ResourceXResource,
@@ -64,24 +63,26 @@ from arches.app.models.models import (
 from arches.app.models.resource import Resource
 from arches.app.models.tile import Tile
 from arches.app.utils.permission_backend import (
-    get_nodegroups_by_perm,
-    remove_perm,
     user_can_delete_resource,
     user_can_edit_resource,
 )
 
 from manuspectrum.accounts import creation, embargo
 from manuspectrum.analysis_batches import plan, writer
-from manuspectrum.constants.analysis_batches import RUN_KIND, UNDO_REASONS
-from manuspectrum.iiif import frames
+from manuspectrum.analysis_batches.intake import check_kind
+from manuspectrum.constants.analysis_batches import UNDO_REASONS
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import undo as files_undo
-from manuspectrum.measurement_files.writer import digest, user_may_work
+from manuspectrum.measurement_files.writer import (
+    digest,
+    permitted_nodegroups,
+    save_tile,
+    user_may_work,
+)
 from manuspectrum.models import AnalysisRow, MeasurementRun
 from manuspectrum.observability import metrics
-from manuspectrum.utils.edit_log import attribute, user_fields
+from manuspectrum.utils.edit_log import attribute_resource
 from manuspectrum.utils.public_visibility import (
-    anonymous_user,
     draft_state_id_set,
     hidden_resource_ids,
 )
@@ -140,14 +141,9 @@ def reset_failed(run):
 
 def _may(run, resource, permission, nodegroup_id):
     """Whether the run's user may edit *resource* and holds *permission* on the nodegroup (read through the permission framework once per call)."""
-    memo = run.__dict__.setdefault("_ms_permitted", {})
-    if permission not in memo:
-        memo[permission] = {
-            str(pk) for pk in get_nodegroups_by_perm(run.user, permission)
-        }
-    return str(nodegroup_id) in memo[permission] and user_can_edit_resource(
-        run.user, resource=resource
-    )
+    return str(nodegroup_id) in permitted_nodegroups(
+        run, permission
+    ) and user_can_edit_resource(run.user, resource=resource)
 
 
 def _locked_tile(tile_id):
@@ -157,16 +153,7 @@ def _locked_tile(tile_id):
 def _restore(run, tile, old, tx):
     """Save *old* back into *tile* the way the writer saves: validated, no user, trusted writes."""
     tile.data = copy.deepcopy(old)
-    tile.validate([])
-    with frames.trusted_writes():
-        tile.save(index=False, transaction_id=tx)
-    attribute(tx, tile.tileid, run.user, "tile edit")
-
-
-def _delete_tile(run, tile, tx):
-    tile_id = tile.tileid
-    tile.delete(index=False, transaction_id=tx)
-    attribute(tx, tile_id, run.user, "tile delete")
+    save_tile(tile, tx, run.user, "tile edit", trusted=True)
 
 
 CITING_DATATYPES = ("resource-instance", "resource-instance-list")
@@ -235,16 +222,6 @@ def _verdict(instance, facts, drafts):
     return None
 
 
-def _attribute_delete(resource_id, tx, user):
-    """Name *user* on the resource-level ``delete`` row Arches wrote without one."""
-    EditLog.objects.filter(
-        Q(userid="") | Q(userid__isnull=True),
-        resourceinstanceid=str(resource_id),
-        transactionid=tx,
-        edittype="delete",
-    ).update(**user_fields(user))
-
-
 def _delete_resource(run, instance, tx, restricted, attempted):
     """Delete *instance* through Arches; returns whether it went.
 
@@ -260,9 +237,9 @@ def _delete_resource(run, instance, tx, restricted, attempted):
     attempted.append(str(instance.pk))
     with transaction.atomic():
         if restricted:
-            remove_perm(embargo.NO_ACCESS, anonymous_user(), resource)
+            embargo.remove_visitor_grants(instance)
         resource.delete(index=True, transaction_id=tx)
-        _attribute_delete(instance.pk, tx, run.user)
+        attribute_resource(tx, instance.pk, run.user, "delete")
     return True
 
 
@@ -285,7 +262,7 @@ def _row_undo(run, row, facts, drafts, tx, attempted, touched):
     own = {m["id"] for m in made}
     fills, tiles = journal.get("fills", []), journal.get("tiles", [])
     wanted = own | {t["resource"] for t in tiles} | {f["resource"] for f in fills}
-    held = writer._lock(wanted)
+    held = writer.lock_resources(wanted)
     removed = {"resources": [], "tiles": 0, "fills": 0}
     kept = []
     for fill in reversed(fills):
@@ -317,7 +294,7 @@ def _row_undo(run, row, facts, drafts, tx, attempted, touched):
         elif TileModel.objects.filter(parenttile_id=tile.pk).exists():
             reason = KEPT_MODIFIED
         else:
-            _delete_tile(run, tile, tx)
+            files_undo.delete_tile(run, tile, tx)
             removed["tiles"] += 1
             touched.add(added["resource"])
             continue
@@ -371,11 +348,11 @@ def _undo_row(run, row_id, facts, drafts, touched):
             _row_undo(run, row, facts, drafts, tx, attempted, done)
         touched.update(done)
     except SoftTimeLimitExceeded:
-        writer._index(attempted)
+        writer.index_resources(attempted)
         raise
     except Exception:
         logger.exception("analysis undo: a row failed")
-        writer._index(attempted)
+        writer.index_resources(attempted)
         _fail_row(row_id)
 
 
@@ -437,7 +414,7 @@ def _undo_resource(run, row_id, resource_id, facts, drafts):
             )
             if row is None or resource_id in _settled(row.written):
                 return
-            instance = writer._lock({resource_id}).get(resource_id)
+            instance = writer.lock_resources({resource_id}).get(resource_id)
             if instance is None:
                 return
             model = facts.made[resource_id][0]
@@ -450,11 +427,11 @@ def _undo_resource(run, row_id, resource_id, facts, drafts):
             _record(row, model, resource_id, reason)
             row.save(update_fields=["state", "written", "updated_at"])
     except SoftTimeLimitExceeded:
-        writer._index(attempted)
+        writer.index_resources(attempted)
         raise
     except Exception:
         logger.exception("analysis undo: a resource failed")
-        writer._index(attempted)
+        writer.index_resources(attempted)
         _fail_row(row_id)
 
 
@@ -505,7 +482,7 @@ def _undo_files(run, chunk, touched):
     """
     if not files_undo.roots_left(run):
         return None
-    more = files_undo._undo_items(run, chunk, touched)
+    more = files_undo.undo_items(run, chunk, touched)
     return intake.WAIT if more == intake.WAIT else True
 
 
@@ -532,7 +509,7 @@ def _undo_rows(run, chunk):
         for row_id in ids:
             _undo_row(run, row_id, facts, drafts, touched)
     finally:
-        writer._index(touched)
+        writer.index_resources(touched)
     return bool(ids)
 
 
@@ -561,10 +538,10 @@ def _step(run, chunk):
     try:
         more = _undo_files(run, chunk, touched)
     finally:
-        writer._index(touched)
+        writer.index_resources(touched)
     if more:
         return more
-    files_undo._settle_partners(run)
+    files_undo.settle_partners(run)
     if files_undo.failed_items(run).exists():
         return False
     if _undo_rows(run, chunk):
@@ -591,13 +568,12 @@ def undo_run(run, *, chunk=None):
     remove its tiles). The heartbeat is set at the start and the
     end of the call. A run of another kind raises ``ValueError("wrong_kind")``.
     """
-    if run.kind != RUN_KIND:
-        raise ValueError("wrong_kind")
+    check_kind(run)
     run.refresh_from_db()
     run._ms_permitted = {}
     if run.state != "undoing":
         return False
-    with writer._chunk_lock(f"ms-analysis-undo:{run.pk}") as held:
+    with writer.chunk_lock(f"ms-analysis-undo:{run.pk}") as held:
         if not held:
             return intake.WAIT
         intake.beat(run.pk)

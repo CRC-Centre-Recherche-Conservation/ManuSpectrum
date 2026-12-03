@@ -284,7 +284,9 @@ class IndexTests(WriteRunCase):
 
     def test_the_records_of_a_chunk_killed_before_its_index_pass_are_indexed_next(self):
         self.started(2)
-        with mock.patch.object(writer, "_index", side_effect=RuntimeError("killed")):
+        with mock.patch.object(
+            writer, "index_resources", side_effect=RuntimeError("killed")
+        ):
             with self.commit_at_once():
                 with self.assertRaises(RuntimeError):
                     writer.write_run(self.run)
@@ -416,7 +418,7 @@ class StopAndTimeLimitTests(WriteRunCase):
         with self.commit_at_once():
             writer.write_run(self.run)
         self.assertEqual(self.states(), ["written"] * 2)
-        with mock.patch.object(files_writer, "_stop_requested", return_value=True):
+        with mock.patch.object(files_writer, "stop_requested", return_value=True):
             with self.commit_at_once():
                 writer.write_run(self.run)
         self.run.refresh_from_db()
@@ -686,7 +688,7 @@ class NoticeTests(WriteRunCase):
         run = self.started(1)
         item = self.deposit(self.rows[0], "big.csv")
         with mock.patch.object(
-            files_writer, "_plan", side_effect=files_writer._Refused("too_large")
+            files_writer, "_plan", side_effect=files_writer.Refused("too_large")
         ):
             message = self.message_after()
         self.assertEqual(

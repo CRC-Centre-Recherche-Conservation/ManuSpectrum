@@ -225,10 +225,7 @@ class Context:
     def codes(self):
         """The user's dictionary, read once per action (``reset_codes`` after it changed)."""
         if self._codes is None:
-            self._codes = {
-                c.code: c.family
-                for c in MeasurementNameCode.objects.filter(user=self.run.user)
-            }
+            self._codes = matching.user_codes(self.run.user)
         return self._codes
 
     def keyed(self):

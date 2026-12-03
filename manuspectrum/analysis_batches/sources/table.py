@@ -12,9 +12,11 @@ from manuspectrum.analysis_batches.sources.base import (
     Claim,
     Partial,
     folio_key,
+    iso_day,
     stem_of,
 )
 from manuspectrum.constants.analysis_batches import (
+    DELIMITERS,
     FIELDS,
     TABLE_MAX_COLUMNS,
     TABLE_MAX_ROWS,
@@ -22,6 +24,7 @@ from manuspectrum.constants.analysis_batches import (
     TABLE_SCAN_ROWS,
 )
 from manuspectrum.measurement_files import matching
+from manuspectrum.measurement_files.converters import decode_text
 from manuspectrum.measurement_files.catalogue import fold
 
 IDENTIFYING = ("code", "file", "folio", "point")
@@ -59,7 +62,6 @@ BUILT_IN_COLUMNS = {
 IGNORED = "ignore"
 SAMPLE_TRUE = ("oui", "yes", "x", "1", "true")
 SAMPLE_FALSE = ("", "non", "no", "0")
-DELIMITERS = (";", "\t", ",")
 HEADER_SEARCH_LINES = 50
 DELIMITER_PROBE_LINES = 20
 _FULL_DATE = re.compile(r"(\d{1,4})[/.\-](\d{1,2})[/.\-](\d{1,4})$")
@@ -155,10 +157,7 @@ def _delimiter(content):
 
 def _grid_text(data):
     """``(line, cells)`` of a delimited text; only non-empty lines count against ``TABLE_SCAN_ROWS``."""
-    try:
-        content = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        content = data.decode("cp1252", errors="replace")
+    content = decode_text(data, errors="replace")
     reader = csv.reader(io.StringIO(content), delimiter=_delimiter(content))
     kept = 0
     for line, values in enumerate(reader, start=1):
@@ -270,22 +269,6 @@ def map_columns(headers, known):
     return mapping
 
 
-def _letter(index):
-    letters = ""
-    index += 1
-    while index:
-        index, rest = divmod(index - 1, 26)
-        letters = chr(65 + rest) + letters
-    return letters
-
-
-def _iso(year, month, day):
-    try:
-        return date(year, month, day).isoformat()
-    except ValueError:
-        return None
-
-
 def _date_value(text):
     """ISO date, month range, or ``None``.
 
@@ -298,7 +281,7 @@ def _date_value(text):
     if compact:
         year = int(compact.group(1))
         if COMPACT_DATE_FIRST_YEAR <= year <= date.today().year + 1:
-            return _iso(year, int(compact.group(2)), int(compact.group(3)))
+            return iso_day(year, int(compact.group(2)), int(compact.group(3)))
         return None
     month = _MONTH.match(text)
     if month and 1 <= int(month.group(1)) <= 12:
@@ -310,9 +293,9 @@ def _date_value(text):
         return None
     a, b, c = full.groups()
     if len(a) == 4:
-        return _iso(int(a), int(b), int(c))
+        return iso_day(int(a), int(b), int(c))
     if len(c) == 4:
-        return _iso(int(c), int(b), int(a))
+        return iso_day(int(c), int(b), int(a))
     return None
 
 
@@ -344,6 +327,8 @@ def partials(table, mapping, shelfmark, codes):
     skipped. An ignored header is neither a field nor unknown. Locators and
     the ``line:<n>`` anchor use the sheet line of the row.
     """
+    from openpyxl.utils import get_column_letter
+
     _check_length(len(table.rows))
     mapped = [mapping.get(h) for h in table.headers]
     fields = [f if f in FIELDS else None for f in mapped]
@@ -357,7 +342,7 @@ def partials(table, mapping, shelfmark, codes):
         if not any(c for _, _, c in cells):
             continue
         claims = [
-            _claim(f, c, f"{table.name}!{_letter(i)}{number}")
+            _claim(f, c, f"{table.name}!{get_column_letter(i + 1)}{number}")
             for i, f, c in cells
             if c or f == "sample"
         ]

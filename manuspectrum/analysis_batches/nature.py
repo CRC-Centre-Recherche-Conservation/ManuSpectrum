@@ -1,6 +1,7 @@
 """The nature of a deposited file, from its name, folder and first bytes."""
 
 from manuspectrum.constants.analysis_batches import (
+    DELIMITERS,
     DOCUMENT_SUFFIXES,
     IMAGE_SUFFIXES,
 )
@@ -9,7 +10,6 @@ from manuspectrum.measurement_files.converters import registry
 
 ANNOTATE_ON_MARKERS = ("All_points_x_y", "Coordinates")
 TEXT_SUFFIXES = (".csv", ".txt", ".tsv")
-DELIMITERS = (";", "\t", ",")
 MIN_TABLE_COLUMNS = 3
 
 
@@ -26,7 +26,7 @@ def nature_of(name: str, relative_dir: str, head: bytes) -> str:
     nor a number is a ``table``. Anything else is a ``measure``: the converters
     and the measurement pipeline decide down to unsupported or unreadable.
     """
-    if intake._not_measure(name, relative_dir):
+    if intake.is_not_measure(name, relative_dir):
         return "ignored"
     suffix = _suffix(name)
     if suffix in DOCUMENT_SUFFIXES:

@@ -11,8 +11,6 @@ from collections import defaultdict
 
 from django.db.models import Q
 
-from arches.app.models.models import Node
-from arches.app.utils.permission_backend import user_can_read_resource
 from arches.extensions.controlled_lists.models import ListItem
 
 from manuspectrum.analysis_batches import settings_store
@@ -22,9 +20,7 @@ from manuspectrum.iiif.facts import names_of
 from manuspectrum.measurement_files import catalogue, matching
 from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.measurement_files.decisions import FAMILIES
-from manuspectrum.permissions import memo as permission_memo
 from manuspectrum.utils.public_visibility import readable_nodegroup_ids
-from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
 from manuspectrum.utils.uuids import as_uuid
 from manuspectrum.views.summary_service import GraphIndex
@@ -46,6 +42,11 @@ def _value(cells, field):
     return (cells.get(field) or {}).get("value")
 
 
+def folio_text_key(folio, text):
+    """``"<folio or ->|<folded text>"``: the key of a Component group or of a spot."""
+    return f"{folio or '-'}|{fold(text)}"
+
+
 def component_key(folio, word):
     """``"<folio or ->|<folded word>"``: the group of rows that target one Component.
 
@@ -53,18 +54,14 @@ def component_key(folio, word):
     words uses the first.
     """
     text = _word(word)
-    if not text:
-        return None
-    return f"{folio or '-'}|{fold(text)}"
+    return folio_text_key(folio, text) if text else None
 
 
 def _list_id(role):
     """The controlled list the reference node of *role* points to, or ``None``."""
-    node = role_node(*ROLES[role])
-    if node is None:
-        return None
-    config = Node.objects.filter(pk=node.nodeid).values_list("config", flat=True)
-    return ((config.first() or {}).get("controlledList")) or None
+    slug, alias = ROLES[role]
+    index = GraphIndex.for_slug(slug)
+    return index.lists.get(alias) if index else None
 
 
 def items_of(role):
@@ -258,13 +255,10 @@ def _readable(user, ids, models):
     wanted = [i for i in dict.fromkeys(_canonical(i) for i in ids) if i]
     if not wanted:
         return set()
-    rows = catalogue._permission_rows(wanted)
-    permission_memo.prefetch(rows.values())
     return {
         pk
-        for pk, row in rows.items()
+        for pk, row in catalogue.readable_rows(user, wanted).items()
         if GraphIndex.slug_of(row.graph_id) in models
-        and user_can_read_resource(user, resource=row)
     }
 
 

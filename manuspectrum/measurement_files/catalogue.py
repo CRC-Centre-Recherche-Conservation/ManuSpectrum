@@ -152,6 +152,17 @@ def _permission_rows(ids, **filters):
     }
 
 
+def readable_rows(user, ids, **filters):
+    """``{id: ResourceInstance}`` of the resources among *ids* (and *filters*) that *user* reads, through the permission framework with one prefetch."""
+    rows = _permission_rows(ids, **filters)
+    permission_memo.prefetch(rows.values())
+    return {
+        pk: row
+        for pk, row in rows.items()
+        if user_can_read_resource(user, resource=row)
+    }
+
+
 def _readable_document(document_id, user):
     row = (
         ResourceInstance.objects.filter(pk=document_id)
@@ -248,9 +259,8 @@ def document_analyses(document_id, user, project_id=None):
         else None
     )
     ids = [a for a in observed if in_project is None or a in in_project]
-    rows = _permission_rows(ids)
-    permission_memo.prefetch(rows.values())
-    ids = [a for a in rows if user_can_read_resource(user, resource=rows[a])]
+    rows = readable_rows(user, ids)
+    ids = list(rows)
     if not ids:
         return []
 
@@ -411,13 +421,8 @@ def _other_projects(document_id, user, project_id):
     if project_id is None and len(studying) < 2:
         return []
     others = [p for p in studying if p != str(project_id)]
-    rows = _permission_rows(others)
-    permission_memo.prefetch(rows.values())
-    others = [
-        p
-        for p in others
-        if p in rows and user_can_read_resource(user, resource=rows[p])
-    ]
+    reads = readable_rows(user, others)
+    others = [p for p in others if p in reads]
     if not others:
         return []
     components = {

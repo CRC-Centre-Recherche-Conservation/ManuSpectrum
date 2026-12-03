@@ -68,6 +68,7 @@ TABLE_MAX_ROWS = 5000
 TABLE_MAX_COLUMNS = 200
 TABLE_SCAN_ROWS = 20000
 TABLE_PART_MAX_BYTES = 50 * 1024 * 1024
+DELIMITERS = (";", "\t", ",")
 
 TO_DECIDE_LABELS = {
     "naming_rule": gettext_noop("How your files are named"),

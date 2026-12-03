@@ -21,6 +21,18 @@ def user_fields(user):
     }
 
 
+def _attribute_rows(transaction_id, user, edittype, **key):
+    from arches.app.models.models import EditLog
+    from django.db.models import Q
+
+    rows = EditLog.objects.filter(
+        Q(userid="") | Q(userid__isnull=True), transactionid=transaction_id, **key
+    )
+    if edittype is not None:
+        rows = rows.filter(edittype=edittype)
+    return rows.update(**user_fields(user))
+
+
 def attribute(transaction_id, tile_id, user, edittype=None):
     """Name *user* on the unattributed ``EditLog`` rows of one tile.
 
@@ -29,14 +41,11 @@ def attribute(transaction_id, tile_id, user, edittype=None):
     when given. Returns the number of rows updated. Call it inside the
     transaction of the save or delete.
     """
-    from arches.app.models.models import EditLog
-    from django.db.models import Q
+    return _attribute_rows(transaction_id, user, edittype, tileinstanceid=str(tile_id))
 
-    rows = EditLog.objects.filter(
-        Q(userid="") | Q(userid__isnull=True),
-        transactionid=transaction_id,
-        tileinstanceid=str(tile_id),
+
+def attribute_resource(transaction_id, resource_id, user, edittype=None):
+    """``attribute`` for the resource-level rows (``"delete"``…) of one resource."""
+    return _attribute_rows(
+        transaction_id, user, edittype, resourceinstanceid=str(resource_id)
     )
-    if edittype is not None:
-        rows = rows.filter(edittype=edittype)
-    return rows.update(**user_fields(user))

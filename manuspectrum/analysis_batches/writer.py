@@ -48,8 +48,6 @@ later chunk, a retry or another context finds the resource again
 import copy
 import logging
 import uuid
-from collections import defaultdict
-from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
@@ -76,17 +74,23 @@ from arches.extensions.controlled_lists.models import ListItem
 
 from manuspectrum.accounts import embargo
 from manuspectrum.analysis_batches import geometry, plan
+from manuspectrum.analysis_batches.intake import check_kind
 from manuspectrum.analysis_batches.sources.files import READABLE_OUTCOMES
-from manuspectrum.constants.analysis_batches import RUN_KIND
-from manuspectrum.iiif import frame_writes, frames
+from manuspectrum.iiif import frame_writes
 from manuspectrum.measurement_files import intake
 from manuspectrum.measurement_files import writer as files_writer
-from manuspectrum.measurement_files.writer import digest
+from manuspectrum.measurement_files.writer import (
+    Refused,
+    digest,
+    pause,
+    save_tile,
+    stop_requested,
+)
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
 from manuspectrum.utils import bulk_tiles
-from manuspectrum.utils.edit_log import attribute
 from manuspectrum.utils.public_visibility import anonymous_user
+from manuspectrum.utils.values import present
 
 logger = logging.getLogger(__name__)
 
@@ -106,15 +110,6 @@ ALREADY_PROVIDED = "already_provided"
 EMBARGOED_MODELS = ("analysis", "sample")
 NOTE_SORTORDER = 1
 _NODE_OF_KEY = {"target": "component_observed"}
-_EMPTY = (None, "", [], {})
-
-
-class _Refused(Exception):
-    """The row cannot be written; *code* is its ``error``."""
-
-    def __init__(self, code):
-        super().__init__(code)
-        self.code = code
 
 
 @dataclass
@@ -174,7 +169,7 @@ def _list_item(ctx, item_id):
             found = None
         value = found.build_tile_value() if found is not None else None
         if not value or not value.get("labels"):
-            raise _Refused("list_item_missing")
+            raise Refused("list_item_missing")
         memo.items[item_id] = value
     return memo.items[item_id]
 
@@ -243,7 +238,7 @@ def tile_data(ctx, op, resolve):
 def _blank(value):
     if isinstance(value, dict) and value.get("type") == "FeatureCollection":
         return not value.get("features")
-    return value in _EMPTY
+    return not present(value)
 
 
 def _fill_value(current, new):
@@ -263,12 +258,8 @@ def _fill_value(current, new):
 
 
 def _persist(run, tile, edit_type):
-    """Save *tile* through Arches and name the run's user on its edit-log row; returns the digest of the stored data."""
-    tile.validate([])
-    with frames.trusted_writes():
-        tile.save(index=False, transaction_id=run.transaction_id)
-    attribute(run.transaction_id, tile.tileid, run.user, edit_type)
-    return digest(TileModel.objects.get(pk=tile.tileid).data)
+    """Save *tile* through Arches, trusted for the zones it carries; returns the digest of the stored data."""
+    return save_tile(tile, run.transaction_id, run.user, edit_type, trusted=True)
 
 
 def _save_tile(run, tile, journal, role):
@@ -534,7 +525,7 @@ def _stored_ids(ctx, row, ops):
     return found
 
 
-def _lock(ids):
+def lock_resources(ids):
     """``{id: ResourceInstance}`` of the stored *ids* that exist, locked in id order."""
     rows = (
         ResourceInstance.objects.select_for_update(of=("self",), no_key=True)
@@ -549,22 +540,16 @@ def _lock_all(row, ids, held):
     """Lock *ids* (those not in *held*), refuse when one is gone; the recognised analysis is ``analysis_missing``, any other ``target_missing``."""
     wanted = set(ids) - set(held)
     if wanted:
-        held.update(_lock(wanted))
+        held.update(lock_resources(wanted))
     for stored in sorted(ids):
         if stored not in held:
             analysis = row.analysis_id is not None and stored == str(row.analysis_id)
-            raise _Refused("analysis_missing" if analysis else "target_missing")
+            raise Refused("analysis_missing" if analysis else "target_missing")
 
 
 def _reload_tiles(ctx, analysis):
     """Replace the context's stored tiles of *analysis* by a fresh read (the caller holds its lock)."""
-    wanted = set(ctx.parents)
-    fresh = defaultdict(list)
-    for tile in TileModel.objects.filter(
-        resourceinstance_id=analysis, nodegroup_id__in=wanted
-    ).order_by("sortorder", "tileid"):
-        fresh[str(tile.nodegroup_id)].append(tile)
-    ctx.tiles[analysis] = fresh
+    ctx.tiles[analysis] = plan.read_tiles([analysis], set(ctx.parents))[analysis]
 
 
 def _create_resource(run, ctx, op, journal, key, bulk):
@@ -723,11 +708,11 @@ def _refuse_hidden(run, row, stored):
     the Document ``target_missing``. The hidden set is read once per chunk
     (``measurement_files.writer._hidden``).
     """
-    hidden = files_writer._hidden(run)
+    hidden = files_writer.hidden_ids(run)
     if row.analysis_id and str(row.analysis_id) in hidden:
-        raise _Refused("not_editable")
+        raise Refused("not_editable")
     if str(run.document_id) in hidden or hidden.intersection(stored):
-        raise _Refused("target_missing")
+        raise Refused("target_missing")
 
 
 def _write_locked(run, ctx, row):
@@ -736,17 +721,17 @@ def _write_locked(run, ctx, row):
     preview = plan.plan_row(ctx, row)
     _restore(ctx, before)
     if preview.action == "blocked":
-        raise _Refused(_refusal(preview.blockers))
+        raise Refused(_refusal(preview.blockers))
     held = {}
     _lock_all(row, _stored_ids(ctx, row, preview.ops), held)
     if row.analysis_id:
         analysis = str(row.analysis_id)
         if not user_can_edit_resource(run.user, resource=held[analysis]):
-            raise _Refused("not_editable")
+            raise Refused("not_editable")
         _reload_tiles(ctx, analysis)
     fresh = plan.plan_row(ctx, row)
     if fresh.action == "blocked":
-        raise _Refused(_refusal(fresh.blockers))
+        raise Refused(_refusal(fresh.blockers))
     stored = _stored_ids(ctx, row, fresh.ops)
     _lock_all(row, stored, held)
     _refuse_hidden(run, row, stored)
@@ -796,7 +781,7 @@ def write_row(run, row_id, ctx, touched):
         except SoftTimeLimitExceeded:
             _restore(ctx, claims)
             raise
-        except _Refused as refused:
+        except Refused as refused:
             error = refused.code
         except Exception:
             logger.exception("analysis write: a row failed")
@@ -823,19 +808,8 @@ def write_row(run, row_id, ctx, touched):
         return RowResult(str(row.pk), "failed", error)
 
 
-def _stop_requested(run):
-    return MeasurementRun.objects.filter(pk=run.pk, stop_requested=True).exists()
-
-
-def _pause(run):
-    """Put a stopped run back to ``review``, what is written kept."""
-    intake.transition(run.pk, "writing", "review", stop_requested=False)
-    run.refresh_from_db()
-    return False
-
-
 @contextmanager
-def _chunk_lock(key):
+def chunk_lock(key):
     """Hold the PostgreSQL session advisory lock *key* for the block; yields whether it was taken.
 
     A worker that dies releases it with its connection. The write holds one
@@ -882,19 +856,11 @@ def _read_frames(run, rows):
     match names no service and is not read.
     """
     manifest_url, canvases = geometry.document_canvases(run.document_id)
-    services = {}
-    for row in rows:
-        position = (row.cells.get("position") or {}).get("value")
-        if not isinstance(position, Mapping):
-            continue
-        try:
-            services[geometry.canvas_for(position, canvases)["image"]["service"]] = 1
-        except (geometry.Unplaced, KeyError, TypeError):
-            continue
-    return geometry.frames_for(list(services), manifest_url) if services else {}
+    services = geometry.services_of(rows, canvases)
+    return geometry.frames_for(services, manifest_url) if services else {}
 
 
-def _index(touched):
+def index_resources(touched):
     """Index each resource of *touched* once through Arches; returns the ids that are done (indexed, or gone), a failure being logged and left out."""
     done = set()
     for resource_id in sorted(touched):
@@ -947,7 +913,7 @@ def _index_pending(run):
     touched = set()
     for row in rows:
         touched |= _touched(row.written or {})
-    _mark_indexed(rows, _index(touched))
+    _mark_indexed(rows, index_resources(touched))
 
 
 def _write_rows(run, ctx, rows):
@@ -957,15 +923,15 @@ def _write_rows(run, ctx, rows):
     stopped = False
     try:
         for index, row in enumerate(rows):
-            if index and _stop_requested(run):
+            if index and stop_requested(run):
                 stopped = True
                 break
             if write_row(run, row.pk, ctx, touched).state == "written":
                 wrote.append(row.pk)
     finally:
-        done = _index(touched)
+        done = index_resources(touched)
         _mark_indexed(AnalysisRow.objects.filter(pk__in=wrote, state="written"), done)
-    return _pause(run) if stopped else True
+    return pause(run) if stopped else True
 
 
 def _hand_files(run):
@@ -1028,13 +994,13 @@ def _fail_rows(rows, error):
 def _write_phase(run, chunk):
     """One call of the write phase: rows while some are ``ready``, else the hand-over and the files.
 
-    A stop request always puts the run back to ``review`` (``_pause``),
+    A stop request always puts the run back to ``review`` (``pause``),
     whatever rows or files are left; writing it again takes up what remains.
     A call that goes on first indexes the records of written rows not yet
     marked ``indexed`` (``_index_pending``).
     """
-    if _stop_requested(run):
-        return _pause(run)
+    if stop_requested(run):
+        return pause(run)
     _index_pending(run)
     rows = _ready_rows(run, chunk or ROW_CHUNK)
     if rows and not files_writer.user_may_work(run):
@@ -1072,13 +1038,12 @@ def write_run(run, *, chunk=None):
     account that is disabled or no longer in « Resource Editor » fails every
     ``ready`` row with ``not_editable`` and the call goes on to the files.
     """
-    if run.kind != RUN_KIND:
-        raise ValueError("wrong_kind")
+    check_kind(run)
     run.refresh_from_db()
     run._ms_permitted = {}
     if run.state != "writing":
         return False
-    with _chunk_lock(write_key(run)) as held:
+    with chunk_lock(write_key(run)) as held:
         if not held:
             return intake.WAIT
         intake.beat(run.pk)

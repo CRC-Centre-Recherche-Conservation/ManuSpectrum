@@ -2,12 +2,12 @@
 
 import re
 from dataclasses import dataclass, field
-from datetime import date
 
 from manuspectrum.analysis_batches.sources.base import (
     Claim,
     Partial,
     folio_key,
+    iso_day,
     plain_stem_of,
     stem_of,
 )
@@ -26,13 +26,6 @@ DAY_MONTH_READ = "day and month order read from the values"
 DAY_MONTH_UNKNOWN = "day and month order unknown"
 
 
-def _valid(year, month, day):
-    try:
-        return date(year, month, day).isoformat()
-    except ValueError:
-        return None
-
-
 def _read_date(text):
     """``(value, rule)`` of an acquisition stamp, or ``None``.
 
@@ -44,13 +37,13 @@ def _read_date(text):
         return None
     first, second, third = found.groups()
     if len(first) == 4:
-        iso = _valid(int(first), int(second), int(third))
+        iso = iso_day(int(first), int(second), int(third))
         return (iso, "") if iso else None
     if len(third) != 4:
         return None
     year = int(third)
-    day_first = _valid(year, int(second), int(first))
-    month_first = _valid(year, int(first), int(second))
+    day_first = iso_day(year, int(second), int(first))
+    month_first = iso_day(year, int(first), int(second))
     if day_first and month_first and day_first != month_first:
         return {"candidates": [day_first, month_first]}, DAY_MONTH_UNKNOWN
     if day_first and month_first:

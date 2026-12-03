@@ -52,7 +52,7 @@ from manuspectrum.measurement_files.converters import (
 from manuspectrum.measurement_files.converters.metadata import describe
 from manuspectrum.measurement_files import intake
 from manuspectrum.measurement_files.intake import CLAIM_STALE
-from manuspectrum.models import MeasurementItem, MeasurementNameCode, MeasurementRun
+from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
 from manuspectrum.utils.public_visibility import (
     hidden_resource_ids,
@@ -583,9 +583,7 @@ def prepare_run(run, *, chunk=None):
 def _prepare_chunk(run, chunk):
     cards, shelfmark = load_snapshot(run)
     may_read = stored_guard(run)
-    codes = {
-        c.code: c.family for c in MeasurementNameCode.objects.filter(user=run.user)
-    }
+    codes = matching.user_codes(run.user)
     keyed = matching.keyed_cards(cards, codes, shelfmark)
     items = claim(run, ("queued",), chunk or PREPARE_CHUNK)
     hashes = {}

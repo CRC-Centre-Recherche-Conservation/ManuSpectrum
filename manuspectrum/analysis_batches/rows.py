@@ -43,14 +43,12 @@ from manuspectrum.constants.analysis_batches import (
     ROW_KINDS,
     TABLE_SCAN_ROWS,
 )
-from manuspectrum.constants.measurement_files import COMMON_CODES
 from manuspectrum.measurement_files import matching, prepare, staging
 from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.measurement_files.decisions import FAMILIES
 from manuspectrum.models import (
     AnalysisRow,
     MeasurementItem,
-    MeasurementNameCode,
     MeasurementRun,
 )
 from manuspectrum.utils.dates import valid_day
@@ -76,7 +74,7 @@ GENRE_PREFIX = "genre:"
 TEXT_MAX = 200
 WORD_MAX = 100
 WORDS_MAX = 20
-_COMMON = {k.replace("-", "").casefold(): v for k, v in COMMON_CODES.items()}
+_COMMON = matching.common_codes()
 
 
 def set_options(run, update=None, **values):
@@ -633,9 +631,7 @@ def build_rows(run, cards=None):
         run.options = locked.options
         snapshot, shelfmark = prepare.load_snapshot(run)
         cards = snapshot if cards is None else cards
-        codes = {
-            c.code: c.family for c in MeasurementNameCode.objects.filter(user=run.user)
-        }
+        codes = matching.user_codes(run.user)
         known_columns = settings_store.load(run.user, "column")
         words = settings_store.load(run.user, "word")
         priority = settings_store.load(run.user, "priority")

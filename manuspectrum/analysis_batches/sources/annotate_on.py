@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from manuspectrum.analysis_batches.sources.base import Claim, Partial, folio_key
 from manuspectrum.constants.analysis_batches import TABLE_MAX_ROWS
 from manuspectrum.measurement_files import matching
+from manuspectrum.measurement_files.converters import decode_text
 from manuspectrum.measurement_files.catalogue import fold
 
 SOURCE = "annotations"
@@ -48,13 +49,6 @@ class Export:
     partials: tuple[Partial, ...] = ()
     component_zones: tuple[dict, ...] = ()
     unknown_genres: tuple[str, ...] = ()
-
-
-def _decode(data):
-    try:
-        return data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return data.decode("cp1252")
 
 
 def _number(text):
@@ -230,7 +224,7 @@ def read_export(data, name, shelfmark, codes, genres=None):
     family or None}``: a genre found there is read as that kind and family and
     is not reported unknown.
     """
-    rows = list(csv.reader(io.StringIO(_decode(data)), delimiter=";"))
+    rows = list(csv.reader(io.StringIO(decode_text(data)), delimiter=";"))
     if not rows or "Name" not in [h.strip() for h in rows[0]]:
         raise ValueError("not_an_export")
     columns = {}

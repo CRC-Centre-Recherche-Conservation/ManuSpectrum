@@ -881,7 +881,7 @@ class TileDataTests(WriteCase):
 
     def test_a_missing_list_item_is_a_refusal(self):
         ctx = self.ctx(self.writing())
-        with self.assertRaises(writer._Refused) as caught:
+        with self.assertRaises(writer.Refused) as caught:
             writer.tile_data(
                 ctx,
                 self.op(resource="r", values={"technique": str(uuid.uuid4())}),

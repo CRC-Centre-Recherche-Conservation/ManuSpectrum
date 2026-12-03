@@ -74,6 +74,7 @@ from manuspectrum.utils.public_visibility import (
 )
 from manuspectrum.utils.role_links import graph_id_of, node_links, role_node
 from manuspectrum.utils.roles import ROLES
+from manuspectrum.utils.values import EMPTY
 from manuspectrum.views.explorer.values import dataset_of, rewrite_legacy_url
 from manuspectrum.views.summary_service import GraphIndex, _date, _resource_id
 
@@ -93,7 +94,6 @@ ANALYSIS_KEYS = (
     "component_observed",
 )
 FILE_KINDS = (("files", "measurement"), ("micro", "micro-imaging"))
-_EMPTY = (None, "", [], {})
 _SPACES = re.compile(r"\s+")
 BACK_OFFICE_ITEM = "/plugins/controlled-list-manager/item/"
 
@@ -283,12 +283,12 @@ def _tiles(resource_ids, keys, readable):
         data = data or {}
         for key, node in by_group[str(nodegroup_id)]:
             value = data.get(node.nodeid)
-            if value not in _EMPTY:
+            if value not in EMPTY:
                 found[str(rid)][key].append((str(tile_id), value, data))
     return found
 
 
-def _refs(value):
+def refs(value):
     """Resource ids of a resource-instance value (one reference or a list)."""
     items = value if isinstance(value, list) else [value]
     return [r for r in (_resource_id(item) for item in items) if r]
@@ -381,7 +381,7 @@ def _subject(resource_id, reader, visible):
         parents = [
             d
             for _, value, _ in tiles[rid]["item_visual_is_part_of_document"]
-            for d in _refs(value)
+            for d in refs(value)
             if d in visible.documents
         ]
         if not parents:
@@ -597,7 +597,7 @@ def _observed_subjects(kind, resource_id, reader, visible):
     rid = str(resource_id)
     documents = set()
     for _, value, _ in _tiles([rid], [link], readable_nodegroup_ids(reader))[rid][link]:
-        for target in _refs(value):
+        for target in refs(value):
             subject = _subject(target, reader, visible)
             if subject is not None and subject[1] not in documents:
                 documents.add(subject[1])
@@ -830,7 +830,7 @@ class CharacterizationZones:
                 {
                     r
                     for _, value, _ in links.get("object_observed", ())
-                    for r in _refs(value)
+                    for r in refs(value)
                     if r in visible.components
                 }
             )
@@ -998,7 +998,7 @@ def _build(
             "component_observed",
         ):
             for _, value, _ in values[aid].get(key, ()):
-                people.update(_refs(value))
+                people.update(refs(value))
     shown = shown_ids(people | {subject_id, document}, reader)
     cited = {a for c in characterization_ids for a in visible.evidence.get(c, ())}
     name_of = names_of(
@@ -1037,12 +1037,10 @@ def _build(
                 )
             )
 
-        def refs(key, keep=lambda r: r in shown):
-            return [
-                r for _, value, _ in v.get(key, ()) for r in _refs(value) if keep(r)
-            ]
+        def shown_refs(key, keep=lambda r: r in shown):
+            return [r for _, value, _ in v.get(key, ()) for r in refs(value) if keep(r)]
 
-        observed = refs("component_observed")
+        observed = shown_refs("component_observed")
         start = next(
             (_date(x) for _, x, _ in v.get("start", ()) if isinstance(x, str)), ""
         )
@@ -1064,13 +1062,13 @@ def _build(
                 dates=lang.none(
                     " – ".join(dict.fromkeys(d for d in (start, end) if d))
                 ),
-                operators=_one([report_link(r) for r in refs("operators")]),
-                instrument=_one([report_link(r) for r in refs("instrument")]),
+                operators=_one([report_link(r) for r in shown_refs("operators")]),
+                instrument=_one([report_link(r) for r in shown_refs("instrument")]),
                 conditions=_conditions(v, statement_type),
                 projects=_one(
                     [
                         report_link(r)
-                        for r in refs(
+                        for r in shown_refs(
                             "analysis_by_project",
                             lambda r: r in shown and r in visible.projects,
                         )
@@ -1144,7 +1142,7 @@ def analysis_aggregate(analysis_ids, reader, version=None):
                 techniques.setdefault(key, concept)
         for _, value, _ in v.get("analysis_by_project", ()):
             projects.update(
-                r for r in _refs(value) if r in visible.projects and r not in hidden
+                r for r in refs(value) if r in visible.projects and r not in hidden
             )
         starts += [_date(x) for _, x, _ in v.get("start", ()) if isinstance(x, str)]
         ends += [_date(x) for _, x, _ in v.get("end", ()) if isinstance(x, str)]

@@ -10,6 +10,7 @@ placed. Nothing here writes a tile: a zone written in bulk carries no stamp.
 
 import re
 import uuid
+from typing import Mapping
 
 from arches.app.models.models import TileModel
 
@@ -101,6 +102,20 @@ def canvas_for(position, canvases):
                 raise Unplaced("zone_without_service")
             return canvas
     raise Unplaced("zone_not_in_document")
+
+
+def services_of(rows, canvases):
+    """The distinct image services the *rows*' positions name, in row order; a position no canvas matches names none."""
+    found = {}
+    for row in rows:
+        position = (row.cells.get("position") or {}).get("value")
+        if not isinstance(position, Mapping):
+            continue
+        try:
+            found[canvas_for(position, canvases)["image"]["service"]] = 1
+        except (Unplaced, KeyError, TypeError):
+            continue
+    return list(found)
 
 
 def frames_for(services, manifest_url):

@@ -11,13 +11,13 @@ document is never staged: its name is kept in ``run.options["set_aside"]``.
 from functools import partial
 
 from django.conf import settings
-from django.db import transaction
 from django.db.models import Count
 
+from manuspectrum.analysis_batches import rows
 from manuspectrum.analysis_batches.nature import nature_of
 from manuspectrum.constants.analysis_batches import RUN_KIND, TABLE_MAX_BYTES
 from manuspectrum.measurement_files import intake, staging
-from manuspectrum.models import MeasurementItem, MeasurementRun
+from manuspectrum.models import MeasurementItem
 
 SET_ASIDE_MAX = 200
 COUNTED_NATURES = ("measure", "image", "table", "annotations")
@@ -53,7 +53,8 @@ def admit(name, relative_dir, head, size, *, measure_limit=None):
     return nature, limit
 
 
-def _check_kind(run):
+def check_kind(run):
+    """Refuse a run that is not a campaign deposit: ``ValueError("wrong_kind")``."""
     if run.kind != RUN_KIND:
         raise ValueError("wrong_kind")
 
@@ -67,13 +68,13 @@ def _set_aside(run, rejections):
     ]
     if not names:
         return
-    with transaction.atomic():
-        locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-        kept = list(locked.options.get("set_aside", []))
+
+    def merged(options):
+        kept = list(options.get("set_aside", []))
         kept.extend(names[: max(SET_ASIDE_MAX - len(kept), 0)])
-        locked.options = {**locked.options, "set_aside": kept}
-        locked.save(update_fields=["options"])
-    run.options = locked.options
+        return {"set_aside": kept}
+
+    rows.set_options(run, merged)
 
 
 def _size_of(stream):
@@ -93,7 +94,7 @@ def accept(run, name, relative_dir, stream, *, declared_size=None):
     The size of a seekable stream is its declared size, so an oversized image
     or table is refused by its own code before any byte is staged.
     """
-    _check_kind(run)
+    check_kind(run)
     if declared_size is None:
         declared_size = _size_of(stream)
     result = intake.accept_upload(
@@ -114,7 +115,7 @@ def expand(run, stream):
 
     Raises ``intake.ZipRefused`` as ``intake.expand_zip`` does.
     """
-    _check_kind(run)
+    check_kind(run)
     limit = intake.max_file_bytes()
     results = intake.expand_zip(
         run, stream, limit=limit, admit=partial(admit, measure_limit=limit)

@@ -806,7 +806,7 @@ class ExistingAnalysisTests(PlanCase):
         self.assertEqual(fill.values["zone"]["properties"]["msFrame"], "read")
         self.assertNotIn("target", fill.values)
 
-    def zoned(self):
+    def zoned(self, coordinates=(18.985768, -37.9625)):
         analysis = self.new_resource("analysis", "X07 - f12v")
         self.tile(analysis, "component_observed", self.refs(self.document))
         self.tile(
@@ -820,7 +820,7 @@ class ExistingAnalysisTests(PlanCase):
                         "type": "Feature",
                         "geometry": {
                             "type": "Point",
-                            "coordinates": [18.985768, -37.9625],
+                            "coordinates": list(coordinates),
                         },
                         "properties": {"canvas": SERVICE},
                     }
@@ -841,6 +841,13 @@ class ExistingAnalysisTests(PlanCase):
         row = self.existing_row(run, self.zoned(), position=position(100, 200))
         found = plan.plan_row(plan.context(run, frames={SERVICE: FRAME}), row)
         self.assertFalse(found.ops_for("observed"))
+        self.assertNotIn("zone_differs", found.warnings)
+
+    def test_a_stored_zone_equal_to_the_table_at_six_decimals_is_silent(self):
+        run = self.run_of()
+        stored = self.zoned((18.985768004, -37.962500003))
+        row = self.existing_row(run, stored, position=position(100, 200))
+        found = plan.plan_row(plan.context(run, frames={SERVICE: FRAME}), row)
         self.assertNotIn("zone_differs", found.warnings)
 
     def test_the_campaign_fills_what_the_stored_analysis_lacks(self):

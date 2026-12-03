@@ -67,6 +67,14 @@ class ReadTableTests(SimpleTestCase):
         t = table.read_table(csv_bytes(ROWS, delimiter=","), "p.csv")
         self.assertEqual(t.headers, HEADERS)
 
+    def test_a_tab_separated_table_saved_as_utf16_with_a_bom_keeps_its_accents(self):
+        text = csv_bytes(ROWS, delimiter="\t").decode()
+        data = text.encode("utf-16")
+        self.assertTrue(data.startswith((b"\xff\xfe", b"\xfe\xff")))
+        t = table.read_table(data, "p.txt")
+        self.assertEqual(t.headers, HEADERS)
+        self.assertEqual(t.rows[0], ("X03", "12v", "rouge", "oui"))
+
     def test_a_formula_cell_gives_its_value_not_its_text(self):
         book = Workbook()
         sheet = book.active

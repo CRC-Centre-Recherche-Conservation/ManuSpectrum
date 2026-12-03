@@ -1584,7 +1584,7 @@ def _error_literals():
     root = __import__("pathlib").Path(writer.__file__).parent
     found = set(writer.WRITE_ERRORS) | set(prepare.TIMEOUT_ERRORS.values())
     found.add(undo.UNDO_FAILED)
-    pattern = re.compile(r"(?:error\s*=\s*|_Refused\(|\"failed\",\s*)\"([a-z_]+)\"")
+    pattern = re.compile(r"(?:error\s*=\s*|Refused\(|\"failed\",\s*)\"([a-z_]+)\"")
     for name in SOURCES:
         found |= set(pattern.findall((root / name).read_text()))
     found -= {"", "failed"}

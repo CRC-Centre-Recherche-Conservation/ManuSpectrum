@@ -7,11 +7,13 @@ A reader takes the bytes of a file and returns a `Reading`; it raises
 are never read into a `Fact`.
 """
 
+import codecs
 import math
 from dataclasses import dataclass
 
 from django.utils.translation import gettext_noop
 
+UTF16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 MAX_CHANNELS = 1_048_576
 MIN_ROWS = 2
 MAX_FACT_LENGTH = 1000
@@ -219,3 +221,17 @@ class UnsupportedFormat(Exception):
     def __init__(self, format: str | None):
         super().__init__(format)
         self.format = format
+
+
+def decode_text(data: bytes, errors: str = "strict") -> str:
+    """Text of *data*: UTF-16 when it starts with a BOM, else UTF-8 (BOM dropped), else cp1252.
+
+    Raises ``UnicodeDecodeError`` on a byte the chosen codec refuses unless
+    *errors* says otherwise; the UTF-8 attempt is always strict.
+    """
+    if data.startswith(UTF16_BOMS):
+        return data.decode("utf-16", errors=errors)
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors=errors)
