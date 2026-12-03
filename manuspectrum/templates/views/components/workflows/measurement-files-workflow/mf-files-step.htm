@@ -1,7 +1,7 @@
 {% load i18n %}
 
 <div class="mf-step mf-files" data-bind="css: { 'mf-files-both': a() && b() }">
-    <div class="mf-col" data-bind="css: { 'mf-col-wide': a() && b() }">
+    <div class="mf-col">
         <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error, text: error"></div>
 
         <!-- ko ifnot: readOnly -->
@@ -38,10 +38,21 @@
             </div>
             <!-- /ko -->
             <!-- ko ifnot: sending -->
-            <p class="mf-intake-count" data-bind="text: railText"></p>
+            <p class="mf-intake-count" data-bind="text: intakeText"></p>
             <!-- /ko -->
             <p class="help-block mf-read-help" data-bind="visible: canRead">{% trans "Saving this step, at the bottom of the page, reads the files on the server and opens « Review »." %}</p>
         </div>
+
+        <!-- ko if: unsent -->
+        <div class="mf-note mf-refused mf-unsent" role="alert" data-bind="foreach: unsentLines">
+            <p class="mf-unsent-line">
+                <!-- ko if: stopped --><strong>{% trans "Sending stopped." %}</strong><!-- /ko -->
+                <span data-bind="text: text"></span>
+                {% trans "These files were not sent:" %}
+                <span class="mf-mono" data-bind="text: names"></span>
+            </p>
+        </div>
+        <!-- /ko -->
 
         <div class="mf-files-cols" data-bind="visible: !readOnly()">
             <!-- ko if: a -->

@@ -156,11 +156,39 @@ describe("mf-deposit mounted alone on a model of the factory", () => {
         api.uploadFiles.mockRejectedValueOnce(
             new ApiError(409, "run_not_collecting"),
         );
-        const el = await mount(model);
         await model.send([entry("a.txt"), entry("b.txt")]);
         await settle();
         expect(host.onStopped).toHaveBeenCalledWith("run_not_collecting");
-        expect(el.querySelector(".mf-refused").textContent).toContain("a.txt");
+        expect(model.unsentLines()).toHaveLength(1);
+        expect(model.unsentLines()[0]).toMatchObject({ stopped: true });
+        expect(model.unsentLines()[0].names).toContain("a.txt");
+        model.dispose();
+    });
+
+    it("holds a batch until the host is ready, then sends it once", async () => {
+        const ready = ko.observable(false);
+        const api = { uploadFiles: vi.fn(async () => ({ accepted: [] })) };
+        const model = createDeposit({
+            api,
+            runId: "r5",
+            phase: ko.observable("collecting"),
+            received: () => 0,
+            busy: ko.observable(false),
+            error: ko.observable(null),
+            onError: vi.fn(),
+            onSent: vi.fn(async () => {}),
+            onStopped: vi.fn(async () => {}),
+            ready,
+        });
+        model.setLimits(LIMITS);
+        model.send([entry("a.txt")]);
+        expect(model.collecting()).toBe(true);
+        expect(model.locked()).toBe(true);
+        expect(api.uploadFiles).not.toHaveBeenCalled();
+        ready(true);
+        await settle();
+        expect(api.uploadFiles).toHaveBeenCalledOnce();
+        expect(model.collecting()).toBe(false);
         model.dispose();
     });
 

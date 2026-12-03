@@ -146,7 +146,7 @@ const viewModel = function (params) {
     self.failure = ko.pureComputed(() => buildFailure(self.run()));
     self.receivedText = ko.pureComputed(() => receivedLine(self.run()));
     const reading = ko.pureComputed(() => readingProgress(self.run()));
-    self.readingText = ko.pureComputed(() =>
+    self.serverReadingText = ko.pureComputed(() =>
         reading() ? reading().text : readingLine(self.run()),
     );
     self.readingPercent = ko.pureComputed(() =>
@@ -387,6 +387,8 @@ const viewModel = function (params) {
         phase: () => depositPhase(self.phase()),
         received: () => ((self.run() && self.run().counts) || {}).total || 0,
         busy: self.busy,
+        ready: self.ready,
+        form,
         error: actionError,
         onError: (error) => fail(error),
         onSent: async () => {
@@ -402,7 +404,11 @@ const viewModel = function (params) {
     self.hasStored = ko.observable(true);
     self.canRead = ko.pureComputed(
         () =>
-            self.ready() && self.editable() && !self.busy() && !self.sending(),
+            self.ready() &&
+            self.editable() &&
+            !self.busy() &&
+            !self.sending() &&
+            !self.collecting(),
     );
 
     const poller = createRunPoller({

@@ -13,6 +13,19 @@ export const heldOn = (form, key, make) => {
     return form[key];
 };
 
+const drops = new WeakMap();
+
+/**
+ * `{ owner }` of *form*: the step instance that began the last drop. A step
+ * that was left reports the late files of its drop only while it is still the
+ * owner. Kept here, not on Arches' form object.
+ */
+export const dropOwnership = (form) => {
+    if (!form) return { owner: null };
+    if (!drops.has(form)) drops.set(form, { owner: null });
+    return drops.get(form);
+};
+
 const saves = new WeakMap();
 
 /**

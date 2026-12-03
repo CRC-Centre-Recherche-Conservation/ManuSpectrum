@@ -9,7 +9,9 @@ import {
     groupRows,
     initialCollapsed,
     rowView,
+    tableTokens,
     tokenView,
+    tokensTitle,
 } from "./review-table";
 
 const row = (extra) => ({
@@ -153,6 +155,7 @@ describe("bulkState", () => {
         expect(bulkState([row()]).display).toBe(true);
         expect(bulkState([row({ decision: "ready" })]).validate).toBe(false);
         expect(bulkState([row()]).validate).toBe(true);
+        expect(bulkState([row({ analysis: null })]).validate).toBe(false);
     });
 
     it("restore when the analysis differs from the proposal", () => {
@@ -175,6 +178,52 @@ describe("bulkState", () => {
             restore: false,
         });
         expect(bulkState([row()], "writing").assign).toBe(false);
+    });
+});
+
+describe("tableTokens", () => {
+    const token = (piece, meaning, source) => ({ piece, meaning, source });
+    const tokens = [
+        token("1", "number", "folder"),
+        token("tout", "word", "folder"),
+        token("FORS", "code", "folder"),
+        token("labo", "word", "dictionary"),
+        token("essai", "word", "name"),
+        token("f2r", "folio", "name"),
+    ];
+
+    it("leaves out the words of the folders and those the dictionary ignores", () => {
+        expect(tableTokens(tokens).map((t) => t.piece)).toEqual([
+            "1",
+            "FORS",
+            "essai",
+            "f2r",
+        ]);
+        expect(tableTokens(undefined)).toEqual([]);
+    });
+
+    it("the tooltip keeps every piece", () => {
+        expect(tokensTitle(tokens)).toBe("1 tout FORS labo essai f2r");
+        expect(tokensTitle([])).toBeNull();
+    });
+
+    it("every meaning the server gives has its wording", () => {
+        for (const meaning of [
+            "shelfmark",
+            "folio",
+            "scans",
+            "number",
+            "colour",
+            "alert",
+            "word",
+            "code",
+            "unknown_code",
+            "sequence",
+        ]) {
+            expect(
+                tokenView(token("3", meaning, "name")).meaning[0],
+            ).not.toBeNull();
+        }
     });
 });
 

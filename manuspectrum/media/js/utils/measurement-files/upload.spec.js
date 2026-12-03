@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "./api";
 import {
-    entriesFromDrop,
     entriesFromInput,
+    entryOfDropped,
     planChunks,
     sendChunks,
 } from "./upload";
@@ -36,70 +36,39 @@ describe("entriesFromInput", () => {
         const file = { name: "a.asd", webkitRelativePath: "" };
         expect(entriesFromInput([file])[0].relativeDir).toBe("");
     });
-});
 
-const fileEntry = (name) => ({
-    isFile: true,
-    isDirectory: false,
-    name,
-    file: (ok) => ok({ name, size: 1 }),
-});
-const dirEntry = (name, batches) => ({
-    isFile: false,
-    isDirectory: true,
-    name,
-    createReader: () => {
-        const queue = [...batches];
-        return { readEntries: (ok) => ok(queue.shift() || []) };
-    },
-});
-const item = (value) => ({ webkitGetAsEntry: () => value });
-
-describe("entriesFromDrop", () => {
-    it("takes every entry before the first await", async () => {
-        const list = [
-            item(fileEntry("a.csv")),
-            item(fileEntry("b.csv")),
-            item(fileEntry("c.csv")),
+    it("skips a hidden file of a folder, as a drop does", () => {
+        const files = [
+            { name: ".DS_Store", webkitRelativePath: "MS/.DS_Store" },
+            { name: "a.asd", webkitRelativePath: "MS/a.asd" },
         ];
-        const promise = entriesFromDrop(list);
-        list.length = 0;
-        const out = await promise;
-        expect(out.map((e) => e.file.name)).toEqual([
-            "a.csv",
-            "b.csv",
-            "c.csv",
+        expect(entriesFromInput(files).map((e) => e.file.name)).toEqual([
+            "a.asd",
         ]);
     });
 
-    it("reads a directory until readEntries returns []", async () => {
-        const batch = (n, from) =>
-            Array.from({ length: n }, (_, i) => fileEntry(`x${from + i}.0`));
-        const out = await entriesFromDrop([
-            item(
-                dirEntry("campagne", [
-                    batch(100, 0),
-                    batch(100, 100),
-                    batch(37, 200),
-                ]),
-            ),
-        ]);
-        expect(out).toHaveLength(237);
-        expect(out.every((e) => e.relativeDir === "campagne")).toBe(true);
+    it("keeps a hidden file that has no relative path", () => {
+        const file = { name: ".hidden.asd", webkitRelativePath: "" };
+        expect(entriesFromInput([file])).toHaveLength(1);
+    });
+});
+
+describe("entryOfDropped", () => {
+    it("takes the folder part of the path Dropzone gives a file read in a folder", () => {
+        const file = { name: "x.0", fullPath: "campagne/f1/x.0" };
+        expect(entryOfDropped(file)).toEqual({
+            file,
+            relativeDir: "campagne/f1",
+        });
     });
 
-    it("joins nested paths with a slash", async () => {
-        const out = await entriesFromDrop([
-            item(
-                dirEntry("campagne", [[dirEntry("f1", [[fileEntry("x.0")]])]]),
-            ),
-        ]);
-        expect(out[0].relativeDir).toBe("campagne/f1");
-    });
-
-    it("leaves a root file with an empty directory", async () => {
-        const out = await entriesFromDrop([item(fileEntry("r.csv"))]);
-        expect(out[0].relativeDir).toBe("");
+    it("leaves a file dropped at the root with an empty folder", () => {
+        const file = { name: "r.csv" };
+        expect(entryOfDropped(file).relativeDir).toBe("");
+        expect(entryOfDropped({ name: "r.csv", fullPath: "r.csv" })).toEqual({
+            file: { name: "r.csv", fullPath: "r.csv" },
+            relativeDir: "",
+        });
     });
 });
 
@@ -272,6 +241,105 @@ describe("sendChunks", () => {
         expect(api.uploadFiles.mock.calls[0][1]).toEqual([
             { file: { name: "a.0", size: 1 }, path: "m/f1" },
         ]);
+    });
+
+    describe("a network failure caused by a file the browser cannot read", () => {
+        const readable = (name) => ({
+            name,
+            size: 1,
+            slice: () => ({ arrayBuffer: async () => new ArrayBuffer(1) }),
+        });
+        const refused = (name) => ({
+            name,
+            size: 1,
+            slice: () => ({
+                arrayBuffer: async () => {
+                    throw new DOMException("denied", "NotReadableError");
+                },
+            }),
+        });
+        const net = () => new ApiError(0, "network");
+        const row = (file) => ({ file, relativeDir: "" });
+
+        it("sets the unreadable file apart and sends the rest of the packet once more", async () => {
+            const api = {
+                uploadFiles: vi
+                    .fn()
+                    .mockRejectedValueOnce(net())
+                    .mockResolvedValueOnce(answer(["good"])),
+            };
+            const out = await sendChunks(api, "r", [
+                [row(readable("good.mca")), row(refused("bad.mca"))],
+            ]);
+            expect(api.uploadFiles).toHaveBeenCalledTimes(2);
+            expect(
+                api.uploadFiles.mock.calls[1][1].map((f) => f.file.name),
+            ).toEqual(["good.mca"]);
+            expect(out.unreadable).toEqual(["bad.mca"]);
+            expect(out.accepted).toHaveLength(1);
+            expect(out.stopped).toBeNull();
+        });
+
+        it("goes on with the next packet when every file of one is unreadable", async () => {
+            const api = {
+                uploadFiles: vi
+                    .fn()
+                    .mockRejectedValueOnce(net())
+                    .mockResolvedValueOnce(answer(["b"])),
+            };
+            const out = await sendChunks(api, "r", [
+                [row(refused("x.mca"))],
+                [row(readable("b.mca"))],
+            ]);
+            expect(api.uploadFiles).toHaveBeenCalledTimes(2);
+            expect(out.unreadable).toEqual(["x.mca"]);
+            expect(out.stopped).toBeNull();
+        });
+
+        it("keeps a second network failure as a stop and does not list the unreadable file twice", async () => {
+            const api = {
+                uploadFiles: vi.fn().mockRejectedValue(net()),
+            };
+            const out = await sendChunks(api, "r", [
+                [row(readable("good.mca")), row(refused("bad.mca"))],
+                [row(readable("next.mca"))],
+            ]);
+            expect(api.uploadFiles).toHaveBeenCalledTimes(2);
+            expect(out.stopped).toBe("network");
+            expect(out.unreadable).toEqual(["bad.mca"]);
+            expect(out.unsent).toEqual(["good.mca", "next.mca"]);
+        });
+
+        it("changes nothing when every file can be read", async () => {
+            const api = { uploadFiles: vi.fn().mockRejectedValue(net()) };
+            const out = await sendChunks(api, "r", [[row(readable("a.mca"))]]);
+            expect(api.uploadFiles).toHaveBeenCalledTimes(1);
+            expect(out.stopped).toBe("network");
+            expect(out.unreadable).toEqual([]);
+            expect(out.unsent).toEqual(["a.mca"]);
+        });
+
+        it("takes a file that cannot be sliced as readable", async () => {
+            const api = { uploadFiles: vi.fn().mockRejectedValue(net()) };
+            const out = await sendChunks(api, "r", [[entry("a.0")]]);
+            expect(api.uploadFiles).toHaveBeenCalledTimes(1);
+            expect(out.unreadable).toEqual([]);
+        });
+
+        it("does not probe after any other failure", async () => {
+            const slice = vi.fn();
+            const api = {
+                uploadFiles: vi
+                    .fn()
+                    .mockRejectedValue(
+                        new ApiError(400, "paths_mismatch", "x"),
+                    ),
+            };
+            await sendChunks(api, "r", [
+                [{ file: { name: "a", size: 1, slice }, relativeDir: "" }],
+            ]);
+            expect(slice).not.toHaveBeenCalled();
+        });
     });
 
     it("stops on a network failure", async () => {

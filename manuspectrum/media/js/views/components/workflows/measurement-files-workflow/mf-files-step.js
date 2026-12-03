@@ -2,15 +2,19 @@
  * Measurement files workflow, step 2 (Files).
  *
  * Drop zone and pickers (A), the received files by folder with their refusals,
- * stored raw files to convert (B) and the send progress. The Arches footer « Save and Continue » starts the read: while
- * files wait the step is dirty, and `form.save` posts `prepare`. Output: the
+ * stored raw files to convert (B) and the send progress. The Arches footer
+ * « Save and Continue » starts the read: while files wait the step is dirty,
+ * and `form.save` posts `prepare`. Output: the
  * history value `{run_id, files}`, saved when the read starts. The read itself
  * and « What was recognised » are shown by step 3. Decisions live in
  * `utils/measurement-files/`.
+ *
+ * The deposit (drop, pickers, sending, refusals, what was not sent) is the
+ * shared `mf-deposit`; this step adds the stored files and the read.
  */
 import ko from "knockout";
 import arches from "arches";
-import { t } from "utils/i18n";
+import { t, tv } from "utils/i18n";
 import { createApi } from "utils/measurement-files/api";
 import {
     filesValue,
@@ -37,7 +41,6 @@ import {
     whileSaving,
 } from "utils/measurement-files/step-state";
 import { phaseNote } from "utils/measurement-files/review-step";
-import {} from "utils/measurement-files/upload";
 import "views/components/workflows/measurement-files-workflow/mf-state-binding";
 import { createDeposit } from "views/components/workflows/measurement-files-workflow/mf-deposit";
 import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm";
@@ -70,6 +73,8 @@ const viewModel = function (params) {
         phase: self.phase,
         received: () => self.uploads().length,
         busy: self.busy,
+        ready: self.ready,
+        form,
         error: actionError,
         onError: (error) => fail(error),
         onSent: () => refreshUploads(),
@@ -97,6 +102,7 @@ const viewModel = function (params) {
     this.canRead = ko.pureComputed(
         () =>
             self.ready() &&
+            !self.collecting() &&
             readable({
                 phase: self.phase(),
                 received: self.uploads().length,
@@ -105,7 +111,12 @@ const viewModel = function (params) {
                 busy: self.busy(),
             }),
     );
-    this.showRail = ko.pureComputed(() => self.sending() || self.canRead());
+    this.showRail = ko.pureComputed(
+        () => self.sending() || self.collecting() || self.canRead(),
+    );
+    this.intakeText = ko.pureComputed(() =>
+        self.collecting() ? self.readingText : self.railText(),
+    );
     this.folders = ko.pureComputed(() => foldersOf(self.uploads()));
     this.selectedCount = ko.pureComputed(() => self.selected().size);
     this.railText = ko.pureComputed(() => {
@@ -133,6 +144,12 @@ const viewModel = function (params) {
             "{n} file checked",
             "{n} files checked",
         ),
+    );
+    this.selectedText = ko.pureComputed(() =>
+        tv("mfSelectedCount", "{n} / {total} selected", {
+            n: totals().selected,
+            total: totals().count,
+        }),
     );
     const byId = ko.pureComputed(
         () => new Map(self.uploads().map((item) => [item.id, item])),

@@ -1397,6 +1397,31 @@ class ReadingTests(ReviewCase):
         pending = [r["pending"] for r in rows]
         self.assertEqual(pending, sorted(pending, reverse=True))
 
+    def near_name(self, **fields):
+        return MeasurementItem.objects.create(
+            run=self.run,
+            origin="upload",
+            source_name="X10.mca",
+            sha256=uuid.uuid4().hex + uuid.uuid4().hex,
+            size=1,
+            state="prepared",
+            outcome="csv",
+            cause="near_name",
+            **fields,
+        )
+
+    def near_name_actions(self):
+        rows = {r["cause"]: r for r in self.client.get(self.url("causes")).json()}
+        return rows["near_name"]["actions"]
+
+    def test_a_cause_offers_to_validate_only_what_has_an_analysis(self):
+        self.reviewed()
+        self.near_name(decision="pending")
+        self.near_name(decision="ready", chosen_analysis_id=uuid.uuid4())
+        self.assertEqual(self.near_name_actions(), ["assign"])
+        self.near_name(decision="pending", proposed_analysis_id=uuid.uuid4())
+        self.assertEqual(self.near_name_actions(), ["validate", "assign"])
+
     def test_a_settled_cause_stays_listed_and_undo_makes_it_pending_again(self):
         first = self.upload("X10_f1r.mca", elio_mca(counts(1)))
         second = self.upload("X10_f1r_bis.mca", elio_mca(counts(2)))

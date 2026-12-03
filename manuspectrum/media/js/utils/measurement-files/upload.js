@@ -1,3 +1,8 @@
+/**
+ * Sending side of the Files step: entries from the folder picker or from
+ * Dropzone, request planning against the run's limits, chunked sending.
+ * Collecting a drop belongs to Dropzone (`mf-files-step.js`).
+ */
 import { ApiError } from "./api";
 import { tooLargeText } from "./messages";
 
@@ -13,54 +18,30 @@ const dirOf = (path) => {
     return at < 0 ? "" : path.slice(0, at);
 };
 
+/**
+ * Entries of the folder picker. A file with a relative path whose name starts
+ * with `.` is skipped, as Dropzone skips the hidden files it reads in a
+ * dropped folder; a file without a relative path is kept whatever its name.
+ */
 export const entriesFromInput = (fileList) =>
-    Array.from(fileList || [], (file) => ({
-        file,
-        relativeDir: dirOf(file.webkitRelativePath || ""),
-    }));
-
-const fileOf = (entry) =>
-    new Promise((resolve, reject) => entry.file(resolve, reject));
-
-const readAll = async (reader) => {
-    const found = [];
-    for (;;) {
-        const batch = await new Promise((resolve, reject) =>
-            reader.readEntries(resolve, reject),
-        );
-        if (!batch.length) return found;
-        found.push(...batch);
-    }
-};
-
-const walk = async (entry, dir, out) => {
-    if (entry.isFile) {
-        out.push({ file: await fileOf(entry), relativeDir: dir });
-    } else if (entry.isDirectory) {
-        const here = dir ? `${dir}/${entry.name}` : entry.name;
-        for (const child of await readAll(entry.createReader())) {
-            await walk(child, here, out);
-        }
-    }
-};
+    Array.from(fileList || [])
+        .filter(
+            (file) => !(file.webkitRelativePath && file.name.startsWith(".")),
+        )
+        .map((file) => ({
+            file,
+            relativeDir: dirOf(file.webkitRelativePath || ""),
+        }));
 
 /**
- * Entries of a drop. Every `webkitGetAsEntry()` is taken before the first
- * `await`: the browser empties the item list once the event handler returns.
+ * Entry of a file Dropzone has collected from a drop. `fullPath`, set for a
+ * file read in a dropped folder (`folder/sub/name`), is the only place the
+ * folder is kept; a file dropped at the root has none or its bare name.
  */
-export const entriesFromDrop = async (items) => {
-    const roots = [];
-    for (const item of Array.from(items || [])) {
-        const entry =
-            typeof item.webkitGetAsEntry === "function"
-                ? item.webkitGetAsEntry()
-                : null;
-        if (entry) roots.push(entry);
-    }
-    const out = [];
-    for (const root of roots) await walk(root, "", out);
-    return out;
-};
+export const entryOfDropped = (file) => ({
+    file,
+    relativeDir: dirOf(file.fullPath || ""),
+});
 
 /**
  * Splits entries into requests. The server compares `Content-Length`, which
@@ -135,6 +116,27 @@ export const planChunks = (entries, limits) => {
     return { chunks, refused };
 };
 
+/** The entries of a chunk whose first byte the browser cannot read. */
+const splitReadable = async (chunk) => {
+    const good = [];
+    const bad = [];
+    for (const entry of chunk) {
+        const { file } = entry;
+        try {
+            if (typeof file.slice === "function") {
+                const head = file.slice(0, 1);
+                if (typeof head.arrayBuffer === "function") {
+                    await head.arrayBuffer();
+                }
+            }
+            good.push(entry);
+        } catch {
+            bad.push(entry);
+        }
+    }
+    return { good, bad };
+};
+
 /**
  * Sends the chunks one after the other. A chunk the server refuses as a
  * whole for its size (`request_too_large`) or as a bad ZIP (`zip_*`) is
@@ -144,6 +146,11 @@ export const planChunks = (entries, limits) => {
  * `step_left`) and the names not sent are listed in `unsent`. `shouldStop()` is
  * asked before each chunk: true stops with `step_left` (the step that sends
  * was left, nobody follows the upload any more).
+ *
+ * A `network` failure may come from a file the browser refuses to read (its
+ * bytes, not the server): the first byte of each file of that chunk is read
+ * once, the files that cannot be read are listed in `unreadable` and left out,
+ * and the rest of the chunk is sent once more.
  */
 export const sendChunks = async (
     api,
@@ -151,34 +158,53 @@ export const sendChunks = async (
     chunks,
     { onProgress, shouldStop = () => false } = {},
 ) => {
-    const totalFiles = chunks.reduce((n, chunk) => n + chunk.length, 0);
+    const plan = [...chunks];
+    const totalFiles = plan.reduce((n, chunk) => n + chunk.length, 0);
     const accepted = [];
     const rejected = [];
+    const unreadable = [];
     let sentFiles = 0;
     let stopped = null;
     let stoppedError = null;
     let done = 0;
-    for (; done < chunks.length; done += 1) {
+    const attempt = async (chunk) => {
+        const zip = chunk.length === 1 && isZip(chunk[0]);
+        const options = chunk.alone ? { zip, alone: true } : { zip };
+        try {
+            return {
+                answer: await api.uploadFiles(
+                    runId,
+                    chunk.map(({ file, relativeDir }) => ({
+                        file,
+                        path: relativeDir,
+                    })),
+                    options,
+                ),
+            };
+        } catch (error) {
+            if (!(error instanceof ApiError)) throw error;
+            return { error };
+        }
+    };
+    for (; done < plan.length; done += 1) {
         if (shouldStop()) {
             stopped = "step_left";
             break;
         }
-        const chunk = chunks[done];
-        const zip = chunk.length === 1 && isZip(chunk[0]);
-        const options = chunk.alone ? { zip, alone: true } : { zip };
-        try {
-            const answer = await api.uploadFiles(
-                runId,
-                chunk.map(({ file, relativeDir }) => ({
-                    file,
-                    path: relativeDir,
-                })),
-                options,
-            );
-            accepted.push(...(answer.accepted || []));
-            rejected.push(...(answer.rejected || []));
-        } catch (error) {
-            if (!(error instanceof ApiError)) throw error;
+        let chunk = plan[done];
+        const planned = chunk.length;
+        let outcome = await attempt(chunk);
+        if (outcome.error && outcome.error.reason === "network") {
+            const { good, bad } = await splitReadable(chunk);
+            if (bad.length) {
+                unreadable.push(...bad.map(({ file }) => file.name));
+                chunk = good;
+                plan[done] = good;
+                outcome = good.length ? await attempt(good) : { answer: {} };
+            }
+        }
+        if (outcome.error) {
+            const { error } = outcome;
             const reason = error.reason;
             if (reason === "request_too_large" || reason.startsWith("zip_")) {
                 for (const { file } of chunk) {
@@ -193,19 +219,22 @@ export const sendChunks = async (
                 stoppedError = error;
                 break;
             }
+        } else {
+            accepted.push(...(outcome.answer.accepted || []));
+            rejected.push(...(outcome.answer.rejected || []));
         }
-        sentFiles += chunk.length;
+        sentFiles += planned;
         if (onProgress) {
             onProgress({
                 sentFiles,
                 totalFiles,
                 chunksDone: done + 1,
-                chunks: chunks.length,
+                chunks: plan.length,
             });
         }
     }
     const unsent = stopped
-        ? chunks.slice(done).flatMap((c) => c.map((e) => e.file.name))
+        ? plan.slice(done).flatMap((c) => c.map((e) => e.file.name))
         : [];
-    return { accepted, rejected, unsent, stopped, stoppedError };
+    return { accepted, rejected, unreadable, unsent, stopped, stoppedError };
 };

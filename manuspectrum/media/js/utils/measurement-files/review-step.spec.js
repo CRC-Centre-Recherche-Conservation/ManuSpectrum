@@ -37,6 +37,8 @@ import {
     toggleFold,
     toggleSelection,
     tabTarget,
+    causeOptions,
+    rowReason,
     tokenTitle,
     visibleGroups,
     analysisLabel,
@@ -657,5 +659,31 @@ describe("analysisTitle", () => {
         expect(analysisTitle({ id: "a", label: "X 7" })).toBe("X 7");
         expect(analysisTitle({ id: "a" })).toBe("a");
         expect(analysisTitle(null)).toBe("No analysis");
+    });
+});
+
+describe("the « Reason » menu and the reason of a row", () => {
+    it("lists every cause with its files, after « All »", () => {
+        expect(
+            causeOptions([
+                { cause: "not_measure", pending: 0, settled: 2 },
+                { cause: "near_name", pending: 1, settled: 1 },
+            ]),
+        ).toEqual([
+            { cause: "", text: "All" },
+            { cause: "not_measure", text: "Not a measurement (2)" },
+            { cause: "near_name", text: "Near name (2)" },
+        ]);
+    });
+
+    it("says why a file is set aside or waits, not what its state says already", () => {
+        const row = (cause) => ({ cause });
+        expect(rowReason(row("not_measure"), "aside")).toBe(
+            "Not a measurement",
+        );
+        expect(rowReason(row("near_name"), "decide")).toBe("Near name");
+        expect(rowReason(row("no_analysis"), "none")).toBe("");
+        expect(rowReason(row("same_target"), "ready")).toBe("");
+        expect(rowReason(row(""), "aside")).toBe("");
     });
 });

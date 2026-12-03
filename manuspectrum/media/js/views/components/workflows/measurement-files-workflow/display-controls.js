@@ -26,7 +26,8 @@ import { XY_RENDERER_ID } from "views/components/plugins/importer-configuration"
  * Returns the observables the templates bind (`configs`, `displayAvailable`,
  * `menu`, `createPanel`, `openPreview`) and `loadConfigs()`,
  * `chooseDisplay(rows, event)`, `openCreate(rows, name)`,
- * `togglePreview(row)`, `previewParams(row, canChange)` and `clearPreviews()`.
+ * `togglePreview(row)`, `closePreview(row, event)`,
+ * `previewParams(row, canChange)` and `clearPreviews()`.
  */
 export const createDisplayControls = ({
     perform,
@@ -103,6 +104,15 @@ export const createDisplayControls = ({
 
     self.togglePreview = (row) =>
         self.openPreview(self.openPreview() === row.id ? null : row.id);
+
+    /** The Close button goes with the preview: the focus returns to the row's eye. */
+    self.closePreview = (row, event) => {
+        const eye = event.target
+            .closest("tr")
+            .previousElementSibling?.querySelector(".mf-eye");
+        self.openPreview(null);
+        eye?.focus();
+    };
 
     const previewAnswer = (id) => {
         if (!previews.has(id)) {

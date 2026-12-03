@@ -24,6 +24,18 @@
         <!-- ko if: depositOpen -->
         <div class="mf-block">
             <!-- ko component: { name: 'mf-deposit', params: { model: $data } } --><!-- /ko -->
+
+            <!-- ko if: unsent -->
+            <div class="mf-note" role="alert" data-bind="foreach: unsentLines">
+                <p class="mf-unsent-line">
+                    <!-- ko if: stopped --><strong>{% trans "Sending stopped." %}</strong><!-- /ko -->
+                    <span data-bind="text: text"></span>
+                    {% trans "These files were not sent:" %}
+                    <span class="mf-mono" data-bind="text: names"></span>
+                </p>
+            </div>
+            <!-- /ko -->
+
             <p class="help-block">{% trans "Measurement files, the lab's table, an Annotate-On export, imaging maps: everything goes in the same place." %}</p>
 
             <div class="d-flex flex-wrap align-items-center gap-10" data-bind="visible: readButton">
@@ -36,7 +48,7 @@
 
         <!-- ko if: view() === 'reading' -->
         <div class="mf-reading" role="status">
-            <strong data-bind="text: readingText"></strong>
+            <strong data-bind="text: serverReadingText"></strong>
             <div class="progress">
                 <div class="progress-bar progress-bar-striped active" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-bind="css: { 'ac-bar-full': readingIndeterminate }, attr: { 'aria-valuenow': readingPercent }, style: { width: readingWidth }"></div>
             </div>
@@ -127,7 +139,7 @@
             </div>
             <!-- /ko -->
             <!-- ko ifnot: pending -->
-            <div class="mf-causes-doneline d-flex flex-wrap align-items-center gap-8" role="status">
+            <div class="ac-notices-done d-flex flex-wrap align-items-center gap-8" role="status">
                 <i class="fa fa-check" aria-hidden="true"></i> {% trans "Every cause is settled." %}
             </div>
             <!-- /ko -->

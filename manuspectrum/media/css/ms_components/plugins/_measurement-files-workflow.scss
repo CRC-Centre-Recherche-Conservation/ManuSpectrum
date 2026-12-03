@@ -69,7 +69,7 @@ $mf-mono: Menlo, Consolas, monospace;
 // One centred column and one rhythm for steps 1, 2, 4 and 5: 24px between
 // sections (a hidden alert at the top does not count as a section).
 .mf-col {
-    max-width: 760px;
+    max-width: 1400px;
     margin: 0 auto;
     padding: 8px 0 32px;
 
@@ -114,6 +114,10 @@ mf-review-step,
     color: $mf-warn-ink;
 }
 
+.mf-unsent-line {
+    margin: 0;
+}
+
 .mf-tag {
     display: inline-block;
     padding: 0 5px;
@@ -125,8 +129,7 @@ mf-review-step,
     white-space: nowrap;
 }
 
-// Thin stacked Bootstrap progress bars; the grey part is the « set aside » or
-// « no file » share.
+// Thin stacked Bootstrap progress bars; the grey part is the « set aside » share.
 .progress {
     &.mf-bar,
     &.mf-segbar,
@@ -135,10 +138,6 @@ mf-review-step,
         margin: 0;
         background: $mf-hair;
         box-shadow: none;
-    }
-
-    &.mf-bar {
-        margin-top: 8px;
     }
 
     &.mf-segbar {
@@ -201,6 +200,34 @@ mf-review-step,
     color: $mf-muted;
 }
 
+.mf-pickers {
+    display: grid;
+    gap: 24px 28px;
+    align-items: start;
+
+    .form-group {
+        margin-bottom: 0;
+    }
+}
+
+// Project and Document side by side when the step is wide enough.
+@container mf-step (min-width: 800px) {
+    .mf-pickers {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+}
+
+.mf-document {
+    label.control-label {
+        display: block;
+    }
+
+    .form-group .select2-container {
+        width: 100% !important;
+        max-width: none !important;
+    }
+}
+
 .mf-state-card {
     border: 1px solid $mf-hair;
     border-radius: 8px;
@@ -231,46 +258,67 @@ mf-review-step,
     margin-left: 4px;
 }
 
-.mf-state-row {
-    display: grid;
-    grid-template-columns: 24px 40px 1fr;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 0;
+.mf-state-summary {
+    margin: 0 0 8px;
 }
 
-.mf-dot {
-    width: 22px;
-    height: 22px;
-    border: 1px solid;
+.mf-state-parts {
+    gap: 4px 20px;
+}
+
+.mf-key {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
     border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 11px;
 }
 
-.mf-dot-ok {
-    @include mf-pill($mf-success-bg, $mf-success, $mf-success-line);
+.mf-key-complete {
+    background-color: $mf-success;
 }
 
-.mf-dot-half {
-    @include mf-pill($mf-warn, $mf-warn-ink, $mf-warn-line);
+.mf-key-raw {
+    background-color: #e0a100;
 }
 
-.mf-dot-none {
-    @include mf-pill(#f1f3f5, $mf-muted, $mf-hair);
+.mf-key-csv {
+    background-color: $mf-accent;
 }
 
-.mf-dot-csv {
-    @include mf-pill($mf-accent-light, $mf-accent, $mf-accent-line);
+.mf-key-none {
+    background-color: $mf-hair;
+    border: 1px solid $mf-aside;
 }
 
 .mf-tech {
     margin-top: 12px;
 
-    th {
-        white-space: nowrap;
+    .table {
+        margin-bottom: 0;
+    }
+
+    th:first-child {
+        width: 40%;
+    }
+
+    td:first-child {
+        hyphens: auto;
+        overflow-wrap: anywhere;
+    }
+
+    th.text-right {
+        width: 10%;
+    }
+
+    .mf-tech-stored {
+        padding-left: 20px;
+    }
+
+    @media (max-width: 480px) {
+        .mf-tech-stored {
+            padding-left: 5px;
+        }
     }
 }
 
@@ -496,10 +544,6 @@ mf-review-step,
 
 // Both sources side by side when the step is wide enough.
 @container mf-step (min-width: 1100px) {
-    .mf-col-wide {
-        max-width: 1120px;
-    }
-
     .mf-files-both .mf-files-cols {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -589,7 +633,7 @@ mf-review-step,
     }
 }
 
-// Causes: always on screen; the list scrolls, the head and the foot stay.
+// Causes, while some are left: the list scrolls, the head and the foot stay.
 .mf-causes {
     display: flex;
     flex-direction: column;
@@ -599,25 +643,14 @@ mf-review-step,
     border: 1px solid $mf-warn-line;
     border-radius: 4px;
     background: #fffdf5;
-
-    &.is-done {
-        border-color: $mf-border;
-        background: #fff;
-    }
 }
 
-.mf-causes-head,
-.mf-causes-doneline {
+.mf-causes-head {
     flex: none;
     padding: 7px 12px;
     border-bottom: 1px solid $mf-warn-line;
     color: $mf-warn-ink;
     font-size: 13px;
-}
-
-.mf-causes-doneline {
-    border-bottom: 0;
-    color: $mf-success;
 }
 
 .mf-causes-toggle {
@@ -686,11 +719,30 @@ select.mf-code-select {
     border-top: 1px solid $mf-warn-line;
     background: #fffaeb;
     font-size: 12px;
+}
 
-    .is-done & {
-        background: none;
-        border-top-color: $mf-border;
+// What the causes block leaves once every cause is settled: the right end of
+// the tools line.
+.mf-done {
+    margin-left: auto;
+    min-width: 0;
+    font-size: 12px;
+
+    .mf-last-action {
+        flex: 0 1 auto;
     }
+}
+
+.mf-done-line {
+    color: $mf-success;
+}
+
+.mf-why {
+    display: block;
+    overflow: hidden;
+    color: $mf-muted;
+    font-size: 11px;
+    text-overflow: ellipsis;
 }
 
 .mf-last-action {
@@ -1048,9 +1100,8 @@ select.mf-code-select {
 
 .mf-how {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 3px;
-    overflow: hidden;
 }
 
 .mf-p {
@@ -1413,10 +1464,23 @@ select.mf-code-select {
             grid-column: 2;
         }
 
+        // A settled cause has no toggle before its title.
+        .mf-crow-title:first-child,
+        .mf-crow-title:first-child + .mf-crow-acts {
+            grid-column: 1 / -1;
+            margin-left: 6px;
+        }
+
         .mf-crow-detail {
             padding-left: 34px;
         }
     }
+}
+
+.mf-pv-foot {
+    display: none;
+    margin-top: 10px;
+    text-align: right;
 }
 
 // Too small for three regions: one scroll for the whole step.
@@ -1441,7 +1505,7 @@ select.mf-code-select {
         display: inline-block;
     }
 
-    .mf-causes:not(.is-done):not(.is-open) {
+    .mf-causes:not(.is-open) {
         .mf-causes-head {
             border-bottom: 0;
         }
@@ -1467,6 +1531,17 @@ select.mf-code-select {
         flex: none;
         overflow-x: auto;
         overflow-y: hidden;
+    }
+
+    .mf-pv-foot {
+        display: block;
+    }
+}
+
+// Too short for pinned tools: they would hide the table.
+@container mf-review (max-height: 319px) {
+    .mf-tools {
+        position: static;
     }
 }
 
@@ -1635,6 +1710,22 @@ select.mf-code-select {
 .mf-review-table.table .mf-detail > td {
     padding: 10px 12px;
     background: $mf-faint-2;
+}
+
+// Under the head of the table, so that « Close » stays in view while the table
+// scrolls; `.mf-pv-foot` stands in for it where the whole step scrolls.
+.mf-pv-head {
+    position: sticky;
+    top: 34px;
+    z-index: 1;
+    margin: -10px -12px 10px;
+    padding: 6px 12px;
+    border-bottom: 1px solid $mf-hair;
+    background: $mf-faint-2;
+}
+
+.mf-pv-close {
+    margin-left: auto;
 }
 
 .mf-pv-loading {

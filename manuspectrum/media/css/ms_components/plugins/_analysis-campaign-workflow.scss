@@ -23,6 +23,18 @@
 // « To decide » lists every notice of the campaign: the list grows with them.
 .mf-causes.ac-notices {
     max-height: none;
+
+    &.is-done {
+        border-color: $mf-border;
+        background: #fff;
+    }
+}
+
+.ac-notices-done {
+    flex: none;
+    padding: 7px 12px;
+    color: $mf-success;
+    font-size: 13px;
 }
 
 .ac-header-line {

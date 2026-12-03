@@ -13,6 +13,7 @@ const button = (action, label, extra = {}) => ({
 });
 
 const mint = { style: "mint" };
+const CHOOSE_ANALYSIS = ["mfActionChooseAnalysis", "Choose an analysis…"];
 const pickAnalysis = (label) => button("assign", label, { kind: "analysis" });
 const pickDisplay = () =>
     button("apply_display", ["mfActionChooseDisplay", "Choose a display…"], {
@@ -116,14 +117,14 @@ export const CAUSE_UI = {
     other_shelfmark: {
         type: type("mfCauseOtherShelfmark", "Other shelfmark"),
         buttons: [
-            pickAnalysis(["mfActionChooseAnalysis", "Choose an analysis…"]),
+            pickAnalysis(CHOOSE_ANALYSIS),
             button("set_aside", SET_ASIDE),
         ],
     },
     no_analysis: {
         type: type("mfCauseNoAnalysis", "No analysis"),
         buttons: [
-            pickAnalysis(["mfActionChooseAnalysis", "Choose an analysis…"]),
+            pickAnalysis(CHOOSE_ANALYSIS),
             button("set_aside", SET_ASIDE),
         ],
     },
@@ -166,6 +167,7 @@ const ASSIGN_AT_ANY_COUNT = new Set(["format_vs_technique", "no_analysis"]);
  * pending}`): those of `CAUSE_UI` whose action the server lists. A cause-wide
  * `assign` stays for one pending file, or for the two causes where choosing
  * for all is the usual move; otherwise the analysis is chosen file by file.
+ * « Choose another analysis… » needs a proposal to differ from.
  */
 export const causeButtons = (causeRow) => {
     const ui = CAUSE_UI[causeRow.cause];
@@ -179,7 +181,14 @@ export const causeButtons = (causeRow) => {
                 causeRow.pending === 1 ||
                 ASSIGN_AT_ANY_COUNT.has(causeRow.cause),
         )
-        .map((b) => ({ ...b, params: { ...b.params } }));
+        .map((b) => ({ ...b, params: { ...b.params } }))
+        .map((b) =>
+            b.action === "assign" &&
+            causeRow.cause === "near_name" &&
+            !allowed.has("validate")
+                ? { ...b, label: CHOOSE_ANALYSIS }
+                : b,
+        );
 };
 
 /**

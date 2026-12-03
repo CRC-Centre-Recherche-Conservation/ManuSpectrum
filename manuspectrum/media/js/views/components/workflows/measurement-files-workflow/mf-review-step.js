@@ -50,11 +50,14 @@ import {
     groupRows,
     initialCollapsed,
     rowView,
+    tableTokens,
+    tokensTitle,
 } from "utils/measurement-files/review-table";
 import {
     afterText,
     analysisLabel,
     analysisTitle,
+    causeOptions,
     causeRowView,
     chipLabel,
     codeChoices,
@@ -76,6 +79,7 @@ import {
     saveOutcome,
     savedMark,
     setAsideAllLabel,
+    rowReason,
     settledRowView,
     statusLabel,
     toggleFold,
@@ -96,9 +100,9 @@ import {
     reviewBar,
     reviewDirty,
     stepComplete,
+    toDecideCount,
 } from "utils/measurement-files/run-state";
 import { pathOf } from "utils/measurement-files/paths";
-import { frameIsSingleScroll } from "utils/measurement-files/review-layout";
 import {
     createSerial,
     persistValue,
@@ -137,7 +141,6 @@ const viewModel = function (params) {
     let disposed = false;
     let analysesStale = false;
     let autoOpened = false;
-    let recognisedDecided = false;
 
     this.complete = form?.complete || ko.observable(false);
     this.ready = ko.observable(false);
@@ -230,6 +233,9 @@ const viewModel = function (params) {
         };
     });
     this.hasCauses = ko.pureComputed(() => self.causeLines().shown.length > 0);
+    this.nothingLeft = ko.pureComputed(
+        () => self.bar().total > 0 && !toDecideCount(self.review()),
+    );
     this.pendingCauses = ko.pureComputed(
         () => self.causes().filter((c) => c.pending > 0).length,
     );
@@ -354,8 +360,18 @@ const viewModel = function (params) {
     this.canPreview = canPreview;
     this.buttonLabel = (button) => t(button.label[0], button.label[1]);
     this.statusLabel = statusLabel;
+    this.reasonOf = (row) => rowReason(row, self.view(row).status);
+    this.causeOptions = ko.pureComputed(() => causeOptions(self.causes()));
+    this.causeChoice = ko.pureComputed({
+        read: () => self.cause(),
+        write: (value) => {
+            if ((value || "") !== self.cause()) showCause(value || "");
+        },
+    });
     this.sameFormatText = sameFormatText;
     this.tokenTitle = tokenTitle;
+    this.tableTokens = tableTokens;
+    this.tokensTitle = tokensTitle;
     this.analysisLabel = analysisLabel;
     this.familyCaption = t("mfFamilyCaption", "Family…");
     this.analysisTitle = analysisTitle;
@@ -471,6 +487,10 @@ const viewModel = function (params) {
     };
 
     const showCauses = (causes) => {
+        // The filter goes with its last file.
+        const dropped =
+            self.cause() && !causes.some((c) => c.cause === self.cause());
+        if (dropped) self.cause("");
         self.causes(causes);
         if (
             !autoOpened &&
@@ -479,6 +499,7 @@ const viewModel = function (params) {
             autoOpened = true;
             self.openCauses(toggleFold(self.openCauses(), "unknown_codes"));
         }
+        return dropped;
     };
 
     const loadAll = async ({ fresh = false } = {}) => {
@@ -495,12 +516,11 @@ const viewModel = function (params) {
         if (!mine() || disposed) return;
         applyRun(run);
         self.analyses(analyses);
-        showCauses(causes);
+        if (showCauses(causes)) await loadTable();
         await Promise.all([...self.openCauses()].map(loadDetail));
         self.collapsed(initialCollapsed(self.groups()));
         syncValue();
         updateComplete();
-        decideRecognised();
     };
 
     /** Reads the unfiltered table the step already asks for: no extra request on a first visit. */
@@ -519,20 +539,6 @@ const viewModel = function (params) {
         if (open && !self.recognised()) {
             loadRecognised().catch((error) => setError(errorText(error)));
         }
-    };
-
-    /**
-     * Open on a first visit (nothing saved, no decision yet), folded
-     * afterwards and in the single-scroll layout, where it would push the
-     * table off the first screen.
-     */
-    const decideRecognised = () => {
-        if (recognisedDecided || !self.shown()) return;
-        recognisedDecided = true;
-        const saved = Boolean(form && form.savedData && form.savedData());
-        showRecognised(
-            !saved && !self.last() && !frameIsSingleScroll(self.frameId),
-        );
     };
 
     this.toggleRecognised = () => showRecognised(!self.recognisedOpen());
@@ -596,13 +602,25 @@ const viewModel = function (params) {
             /* the refusal below is shown whatever the re-read says */
         }
         const refined = conflictHint(error, self.phase());
-        setError(refined.text, refined.step);
+        // Not a failure: a short message, gone by itself.
+        const unchanged = Boolean(error) && error.reason === "nothing_changed";
+        setError(unchanged ? null : refined.text, refined.step);
         await reload();
+        if (unchanged) showToast(refined.text, false);
         return refined.text;
     };
 
     const toaster = createToaster((value) => self.toast(value), TOAST_MS);
     const showToast = (text, undoable) => toaster.show({ text, undoable });
+
+    // A batch gone from the server leaves nothing behind its error.
+    this.canDismiss = ko.pureComputed(
+        () => Boolean(actionError()) && actionError() !== errorText("gone"),
+    );
+    this.dismissError = () => {
+        setError(null);
+        keepFocus();
+    };
 
     const serial = createSerial();
     const performNow = async (action, ids, actionParams, scope = {}) => {
@@ -635,6 +653,17 @@ const viewModel = function (params) {
     const perform = (action, ids, actionParams = {}, scope = {}) =>
         serial.run(() => performNow(action, ids, actionParams, scope));
 
+    // A button that goes or is disabled drops the focus: back to « Cancel », else to the search.
+    const keepFocus = () => {
+        if (document.activeElement !== document.body) return;
+        const frame = document.getElementById(self.frameId);
+        const line = frame?.querySelector(".mf-last-action");
+        const cancel =
+            line && line.style.display !== "none"
+                ? line.querySelector("button")
+                : null;
+        (cancel || frame?.querySelector(".mf-searchbox input"))?.focus();
+    };
     this.undoLast = () =>
         serial.run(async () => {
             if (self.closed() || !self.last()) return;
@@ -649,6 +678,7 @@ const viewModel = function (params) {
             } finally {
                 self.busy(false);
             }
+            keepFocus();
         });
 
     this.dismissToast = toaster.dismiss;
@@ -718,6 +748,7 @@ const viewModel = function (params) {
     this.bulkDisplay = (data, event) =>
         self.chooseDisplay(self.selectedRows(), event);
     this.togglePreview = display.togglePreview;
+    this.closePreview = display.closePreview;
     this.previewParams = (row) =>
         display.previewParams(row, self.canChoose(row));
 
@@ -770,14 +801,17 @@ const viewModel = function (params) {
         if (next.has(view.cause)) withBusy(() => loadDetail(view.cause));
     };
 
-    this.seeCause = (view) => {
-        self.cause(view.cause);
+    // Every file of the cause, whatever the state shown before.
+    const showCause = (cause) => {
+        self.cause(cause);
+        if (cause) {
+            self.chip("all");
+            self.setMode("file");
+        }
         reloadTable();
     };
-    this.clearCause = () => {
-        self.cause("");
-        reloadTable();
-    };
+    this.seeCause = (view) => showCause(view.cause);
+    this.clearCause = () => showCause("");
     this.setChip = (key) => {
         self.chip(key);
         reloadTable();
