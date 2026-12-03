@@ -5,14 +5,14 @@ from types import SimpleNamespace
 from unittest import mock
 
 from celery.exceptions import SoftTimeLimitExceeded
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, transaction
 from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from openpyxl import Workbook
 
 from manuspectrum.analysis_batches import rows, settings_store
-from manuspectrum.analysis_batches.merge import ToDecide
+from manuspectrum.analysis_batches.merge import RowDraft, ToDecide
 from manuspectrum.analysis_batches.sources import existing
 from manuspectrum.analysis_batches.sources.base import Partial
 from manuspectrum.constants.analysis_batches import TABLE_SCAN_ROWS
@@ -1189,6 +1189,63 @@ class LockTests(RowsCase):
         rows.delete_row(typed)
         self.assertFalse(AnalysisRow.objects.filter(pk=typed.pk).exists())
 
+    def journalled(self, run, state="written", **extra):
+        row = rows.add_row(run)
+        AnalysisRow.objects.filter(pk=row.pk).update(
+            state=state,
+            written={"action": "create", "analysis": str(uuid.uuid4())},
+            **extra,
+        )
+        return AnalysisRow.objects.get(pk=row.pk)
+
+    def test_a_row_that_holds_a_journal_is_neither_edited_nor_deleted(self):
+        run = self.make_run(state="review")
+        for state in ("written", "kept", "undone"):
+            row = self.journalled(run, state)
+            for call in (
+                lambda: rows.set_cell(row, "note", "x"),
+                lambda: rows.delete_row(row),
+            ):
+                with self.assertRaisesMessage(ValueError, "busy"):
+                    call()
+            self.assertEqual(AnalysisRow.objects.get(pk=row.pk).state, state)
+
+    def test_a_rebuild_leaves_a_journalled_row_and_gives_its_key_to_no_other(self):
+        run = self.make_run(state="review")
+        first = self.journalled(run, key="file:x3_f12v", position=0)
+        other = rows.add_row(run)
+        before = AnalysisRow.objects.filter(pk=first.pk).values().get()
+        draft = RowDraft(
+            key="file:x3_f12v",
+            kind="point",
+            origin="sources",
+            analysis_id=None,
+            cells={"note": {"value": "new", "claims": []}},
+            item_ids=(),
+            anchors=(f"typed:{other.id}",),
+        )
+        with transaction.atomic():
+            ids = rows._write_rows(
+                run,
+                [draft],
+                list(AnalysisRow.objects.filter(run=run).order_by("position")),
+                {other.id: "file:x3_f12v"},
+            )
+        self.assertEqual(ids, {"file:x3_f12v": first.id})
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 1)
+        after = AnalysisRow.objects.filter(pk=first.pk).values().get()
+        self.assertEqual(after, before)
+
+    def test_a_journalled_row_is_never_doomed_by_a_rebuild_that_forgets_it(self):
+        run = self.make_run(state="review")
+        first = self.journalled(run, key="file:x3_f12v", position=0)
+        before = AnalysisRow.objects.filter(pk=first.pk).values().get()
+        with transaction.atomic():
+            ids = rows._write_rows(run, [], [first], {})
+        self.assertEqual(ids, {})
+        self.assertTrue(AnalysisRow.objects.filter(pk=first.pk).exists())
+        self.assertEqual(AnalysisRow.objects.filter(pk=first.pk).values().get(), before)
+
     def test_typing_refreshes_the_batch_date(self):
         run = self.make_run(state="review")
         old = timezone.now() - timedelta(days=40)
@@ -1496,6 +1553,22 @@ class ExistingAnalysesTests(prepared.PrepareCase):
         found = self.keys()
         self.assertEqual(len(found), len(self.targets) + 0)
         self.assertEqual({r.origin for r in found.values()}, {"existing"})
+
+    def test_a_written_row_of_a_recognised_analysis_survives_include_existing_off(self):
+        self.set_options(include_existing=True)
+        rows.build_rows(self.run)
+        row = next(
+            r for r in self.keys().values() if str(r.analysis_id) == self.target("xrf8")
+        )
+        AnalysisRow.objects.filter(pk=row.pk).update(
+            state="written",
+            written={"action": "complete", "analysis": str(row.analysis_id)},
+        )
+        before = AnalysisRow.objects.filter(pk=row.pk).values().get()
+        self.set_options(include_existing=False)
+        rows.build_rows(self.run)
+        self.assertTrue(AnalysisRow.objects.filter(pk=row.pk).exists())
+        self.assertEqual(AnalysisRow.objects.filter(pk=row.pk).values().get(), before)
 
     def test_a_typed_cell_keeps_an_existing_row_after_a_rebuild(self):
         self.set_options(include_existing=True)

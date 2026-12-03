@@ -59,6 +59,8 @@ logger = logging.getLogger(__name__)
 
 TYPED = "typed"
 EDITABLE_STATES = ("collecting", "review")
+FIXED_STATES = ("written", "kept", "undone")
+"""Row states that hold a journal: such a row is never edited, deleted, re-keyed or rebuilt."""
 FREE_TEXT_SOURCES = ("table", "annotations")
 NAMING_EXAMPLES = 3
 NAMING_SCAN = 200
@@ -480,10 +482,14 @@ def _as_uuid(value):
 def _write_rows(run, drafts, old_rows, successors):
     """Save *drafts*: each into the first row that followed it, else as a new row.
 
-    Rows nothing follows, and the later rows of a merge, are deleted first.
-    Rows whose key changes are first moved to ``tmp:<id>`` in one ``UPDATE`` so
-    the unique ``(run, key)`` constraint cannot trip while keys move between
-    rows. Returns ``{draft key: row id}``.
+    A row in ``FIXED_STATES`` is the only record of what the writer did: it is
+    never deleted, re-keyed or edited, whatever the rebuild reads. A draft
+    that would take its key or its ``analysis_id``, or that it followed, is
+    that row (nothing is created beside it) and no other row takes either.
+    The other rows nothing follows, and the later rows of a merge, are
+    deleted first. Rows whose key changes are first moved to ``tmp:<id>`` in
+    one ``UPDATE`` so the unique ``(run, key)`` constraint cannot trip while
+    keys move between rows. Returns ``{draft key: row id}``.
     """
     by_key = {d.key: d for d in drafts}
     followers = {}
@@ -492,14 +498,33 @@ def _write_rows(run, drafts, old_rows, successors):
         key = merge.stored_key(key) if key is not None else None
         if key in by_key:
             followers.setdefault(key, []).append(row)
-    kept = {key: rows_[0] for key, rows_ in followers.items()}
-    doomed = {r.id for r in old_rows} - {r.id for r in kept.values()}
+    fixed = [r for r in old_rows if r.state in FIXED_STATES]
+    fixed_by_key = {r.key: r for r in fixed}
+    fixed_by_analysis = {str(r.analysis_id): r for r in fixed if r.analysis_id}
+    kept, absorbed = {}, set()
+    for draft in drafts:
+        holder = (
+            fixed_by_key.get(draft.key)
+            or next((r for r in followers.get(draft.key, ()) if r in fixed), None)
+            or fixed_by_analysis.get(str(draft.analysis_id))
+        )
+        if holder is not None:
+            kept[draft.key] = holder
+            absorbed.add(draft.key)
+        elif draft.key in followers:
+            kept[draft.key] = followers[draft.key][0]
+    doomed = {r.id for r in old_rows if r.state not in FIXED_STATES} - {
+        r.id for r in kept.values()
+    }
     if doomed:
         AnalysisRow.objects.filter(pk__in=doomed).delete()
     now = timezone.now()
     updated, created, moving, ids = [], [], [], {}
     for position, draft in enumerate(drafts):
         old = kept.get(draft.key)
+        if draft.key in absorbed:
+            ids[draft.key] = old.id
+            continue
         state = _row_state(draft.cells, draft.analysis_id)
         if old is None:
             row = AnalysisRow(
@@ -841,7 +866,8 @@ def set_cell(row, field, value):
     row only). ``None`` removes the typed claim. Runs under the run's lock.
     ``ValueError("unknown_field")`` for a field outside ``FIELDS``,
     ``ValueError("bad_value")`` for a value the field does not take,
-    ``ValueError("busy")`` while the run is not ``collecting`` or ``review``;
+    ``ValueError("busy")`` while the run is not ``collecting`` or ``review``
+    or the row holds a journal (``FIXED_STATES``);
     ``AnalysisRow.DoesNotExist`` when the row is gone.
     """
     if field not in FIELDS:
@@ -851,6 +877,8 @@ def set_cell(row, field, value):
     with transaction.atomic():
         run = _editable_run(row.run_id)
         current = AnalysisRow.objects.select_for_update().get(pk=row.pk, run_id=run.pk)
+        if current.state in FIXED_STATES:
+            raise ValueError("busy")
         kept = [
             Claim(field, c["value"], c["raw"], c["source"], c["locator"], c["rule"])
             for c in (current.cells.get(field) or {}).get("claims", ())
@@ -914,12 +942,15 @@ def delete_row(row):
     """Delete a row typed by hand, under the run's lock.
 
     ``ValueError("not_typed")`` for any other row, ``ValueError("busy")``
-    while the run is not ``collecting`` or ``review``;
+    while the run is not ``collecting`` or ``review`` or when the row holds a
+    journal (``FIXED_STATES``);
     ``AnalysisRow.DoesNotExist`` when the row is gone.
     """
     with transaction.atomic():
         run = _editable_run(row.run_id)
         current = AnalysisRow.objects.select_for_update().get(pk=row.pk, run_id=run.pk)
+        if current.state in FIXED_STATES:
+            raise ValueError("busy")
         if current.origin != TYPED:
             raise ValueError("not_typed")
         current.delete()

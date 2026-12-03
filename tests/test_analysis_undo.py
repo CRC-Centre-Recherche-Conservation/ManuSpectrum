@@ -31,7 +31,7 @@ from arches.app.utils.permission_backend import assign_perm
 
 from manuspectrum import tasks
 from manuspectrum.accounts.embargo import NO_ACCESS
-from manuspectrum.analysis_batches import undo, writer
+from manuspectrum.analysis_batches import rows, undo, writer
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import undo as files_undo
 from manuspectrum.measurement_files import writer as files_writer
@@ -160,6 +160,71 @@ class UndoCase(WriteRunCase):
             str(t.pk): plain(copy.deepcopy(t.data))
             for t in TileModel.objects.filter(resourceinstance=resource)
         }
+
+
+class StoppedCampaignTests(UndoCase):
+    def stop_after(self, count):
+        real = writer.write_row
+        seen = []
+
+        def stopping(run, row_id, ctx, touched):
+            result = real(run, row_id, ctx, touched)
+            seen.append(row_id)
+            if len(seen) == count:
+                MeasurementRun.objects.filter(pk=run.pk).update(stop_requested=True)
+            return result
+
+        with mock.patch.object(writer, "write_row", stopping):
+            with self.commit_at_once():
+                writer.write_run(self.run)
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "review")
+
+    def write_again(self):
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="writing")
+        self.run.refresh_from_db()
+        self.drive()
+
+    def test_a_row_written_before_a_stop_cannot_be_deleted_and_the_undo_removes_it(
+        self,
+    ):
+        self.started(2)
+        self.stop_after(1)
+        first = self.rows[0]
+        analysis = self.row_now(first).written["analysis"]
+        with self.assertRaisesMessage(ValueError, "busy"):
+            rows.delete_row(first)
+        self.assertTrue(AnalysisRow.objects.filter(pk=first.pk).exists())
+        self.write_again()
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertFalse(self.exists(analysis))
+        self.assertEqual(set(self.row_states()), {"undone"})
+
+    def test_a_rebuild_after_a_stop_keeps_the_written_rows_and_the_undo_removes_all(
+        self,
+    ):
+        self.started(3)
+        self.stop_after(2)
+        journals = {
+            r.pk: AnalysisRow.objects.filter(pk=r.pk).values("key", "written").get()
+            for r in self.rows[:2]
+        }
+        rows.build_rows(self.run)
+        for pk, journal in journals.items():
+            self.assertEqual(
+                AnalysisRow.objects.filter(pk=pk).values("key", "written").get(),
+                journal,
+            )
+        self.write_again()
+        written = AnalysisRow.objects.filter(run=self.run, state="written")
+        self.assertEqual(len(written), 2)
+        self.assertTrue(all(r.written.get("analysis") for r in written))
+        made = self.made("analysis")
+        self.assertEqual(len(made), len(set(made)))
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertFalse(ResourceInstance.objects.filter(pk__in=made).exists())
 
 
 class UntouchedCampaignTests(UndoCase):
