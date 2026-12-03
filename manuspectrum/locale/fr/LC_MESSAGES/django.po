@@ -9173,6 +9173,10 @@ msgid "Files are still being sent. Leave anyway?"
 msgstr "Des fichiers sont encore en cours d'envoi. Quitter quand même ?"
 
 #: templates/javascript.htm
+msgid "{n} / {total} selected"
+msgstr "{n} / {total} sélectionnés"
+
+#: templates/javascript.htm
 msgid "Set aside: a raw file gets one CSV, our conversion is written."
 msgstr "Mis de côté : un brut = un CSV, notre conversion est écrite."
 

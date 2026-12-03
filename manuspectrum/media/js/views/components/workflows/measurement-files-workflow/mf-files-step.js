@@ -167,6 +167,12 @@ const viewModel = function (params) {
             "{n} files checked",
         ),
     );
+    this.selectedText = ko.pureComputed(() =>
+        tv("mfSelectedCount", "{n} / {total} selected", {
+            n: totals().selected,
+            total: totals().count,
+        }),
+    );
     this.announcement = ko.pureComputed(() =>
         sendAnnouncement(self.progress()),
     );
