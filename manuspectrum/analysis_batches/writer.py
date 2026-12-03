@@ -35,7 +35,8 @@ row stays ``ready``.
      "tiles": [{"id", "resource", "role"}],
      "fills": [{"tile", "resource", "old": tile data before}],
      "digests": {tile id: digest of the data stored after the write},
-     "embargo": [resource ids], "spot": {"key", "identifier"} or None}
+     "embargo": [resource ids], "spot": {"key", "identifier"} or None,
+     "whole_document": the row creates an Analysis observing the Document itself}
 
 ``key`` is what the plan's placeholder ``new:<model>:<key>`` carries, so a
 later chunk, a retry or another context finds the resource again
@@ -668,6 +669,8 @@ def _execute(run, ctx, row, fresh):
         "digests": {},
         "embargo": [],
         "spot": _spot_of(row, fresh.ops) if fresh.action != "nothing" else None,
+        "whole_document": fresh.action == "create"
+        and plan.WARN_TARGETS_DOCUMENT in fresh.warnings,
     }
     ops = list(fresh.ops)
     reused = set()

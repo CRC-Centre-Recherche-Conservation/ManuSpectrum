@@ -255,6 +255,15 @@ class NewRowTests(WriteCase):
         )
         self.assertEqual(written["embargo"], [])
 
+    def test_the_journal_says_whether_the_row_targeted_the_whole_document(self):
+        run = self.writing(components=self.create_component())
+        whole = self.new_row(run)
+        placed = self.new_row(run, word="lettrine", code="X04")
+        self.write(run, whole)
+        self.write(run, placed)
+        self.assertIs(self.row_now(whole).written["whole_document"], True)
+        self.assertIs(self.row_now(placed).written["whole_document"], False)
+
     def test_the_relation_rows_exist(self):
         run = self.writing(components=self.create_component())
         row = self.new_row(run, word="lettrine", point="blue 1", sample=True)

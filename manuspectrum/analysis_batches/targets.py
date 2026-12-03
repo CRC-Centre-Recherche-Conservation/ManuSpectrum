@@ -66,6 +66,16 @@ def component_key(folio, word):
     return folio_text_key(folio, text) if text else None
 
 
+def group_of(cells, analysis_id=None):
+    """The Component group key of a row to create from its *cells*; ``None`` for a row on a stored Analysis or without a word.
+
+    The one rule behind the ``component`` notice, the decision and the row.
+    """
+    if analysis_id:
+        return None
+    return component_key(_value(cells, "folio"), _value(cells, "word"))
+
+
 def _reached(role):
     """The graph ids the reference node of *role* may point at, in configuration order."""
     slug, alias = ROLES[role]
@@ -236,7 +246,7 @@ def to_decide(cells_of_rows, options, user, keys=None, document_id=None, languag
         if isinstance(family, str) and family in FAMILIES:
             families.setdefault(family, position)
         folio = _value(cells, "folio")
-        key = component_key(folio, _value(cells, "word"))
+        key = group_of(cells)
         if key is not None:
             group = groups.setdefault(
                 key,

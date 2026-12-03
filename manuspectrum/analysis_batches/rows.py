@@ -710,6 +710,60 @@ def build_rows(run, cards=None):
         )
 
 
+NOTICE_FIELDS = ("technique", "folio", "word")
+"""The fields a typed edit may change the ``technique`` and ``component`` notices through: the family and the group key."""
+
+
+def refresh_notices(run):
+    """Rebuild the ``technique`` and ``component`` notices of *run* from its rows as they stand, the other notices untouched.
+
+    Reads the rows to create (no stored Analysis, none written, undone or
+    kept) and applies the rule ``build_rows`` applies to them; reads no source.
+    """
+    found = list(
+        AnalysisRow.objects.filter(run=run, analysis_id__isnull=True)
+        .exclude(state__in=FIXED_STATES)
+        .order_by("position", "id")
+    )
+    fresh = targets.to_decide(
+        [r.cells for r in found],
+        run.options,
+        run.user,
+        keys=[r.key for r in found],
+        document_id=run.document_id,
+        language=run.language,
+    )
+    kept = [
+        d
+        for d in run.options.get("to_decide", ())
+        if d["kind"] not in ("technique", "component")
+    ]
+    set_options(
+        run,
+        to_decide=[
+            *kept,
+            *(
+                {"kind": d.kind, "key": d.key, "rows": list(d.rows), "detail": d.detail}
+                for d in fresh
+            ),
+        ],
+    )
+
+
+def component_groups(run):
+    """``{group key: {"rows": [row keys], "fixed": bool}}`` of the rows to create that name a Component; *fixed* when a row of the group is written, undone or kept."""
+    groups = {}
+    query = AnalysisRow.objects.filter(run=run, analysis_id__isnull=True)
+    for row in query.order_by("position", "id"):
+        key = targets.group_of(row.cells)
+        if key is None:
+            continue
+        group = groups.setdefault(key, {"rows": [], "fixed": False})
+        group["rows"].append(row.key)
+        group["fixed"] = group["fixed"] or row.state in FIXED_STATES
+    return groups
+
+
 def to_decide(run):
     """What ``build_rows`` left to decide, as ``ToDecide`` objects."""
     run.refresh_from_db(fields=["options"])

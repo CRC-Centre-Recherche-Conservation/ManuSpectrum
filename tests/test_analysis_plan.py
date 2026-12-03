@@ -1323,6 +1323,18 @@ class WrittenRowTests(PlanCase):
                 (found.action, found.ops, found.blockers), ("nothing", [], []), state
             )
 
+    def test_the_journal_counts_the_created_analyses_that_targeted_the_document(self):
+        run = self.run_of()
+        self.journal(self.new_row(run), whole_document=True)
+        self.journal(self.new_row(run), whole_document=True)
+        self.journal(self.new_row(run), whole_document=False)
+        self.journal(self.new_row(run))
+        self.journal(self.new_row(run), action="complete", whole_document=True)
+        self.journal(self.new_row(run), state="undone", whole_document=True)
+        counts = plan.journal_counts(run)
+        self.assertEqual(counts["whole_document"], 2)
+        self.assertEqual(counts["created"], 4)
+
     def test_the_counts_say_how_many_rows_are_written(self):
         run = self.run_of()
         self.journal(self.new_row(run))

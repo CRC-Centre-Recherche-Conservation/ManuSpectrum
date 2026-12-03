@@ -22,6 +22,7 @@ from arches.app.models.resource import Resource
 from arches.app.utils.permission_backend import assign_perm
 
 from manuspectrum.analysis_batches import rows as batch_rows
+from manuspectrum.analysis_batches import undo as batch_undo
 from manuspectrum.analysis_batches import settings_store, writer
 from manuspectrum.analysis_batches import targets as batch_targets
 from manuspectrum.constants import analysis_batches as batch_constants
@@ -31,7 +32,12 @@ from manuspectrum.constants.analysis_batches import (
     MAX_TYPED_ROWS,
 )
 from manuspectrum.measurement_files import intake, matching, prepare, staging
-from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
+from manuspectrum.models import (
+    AnalysisRow,
+    MeasurementDecision,
+    MeasurementItem,
+    MeasurementRun,
+)
 from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS, XY_PRESETS
 from manuspectrum.views import analysis_batches as batch_views
 from manuspectrum.views import measurement_files as measurement_views
@@ -154,6 +160,38 @@ class RunTests(ApiCase):
     def test_options_of_a_new_run_are_validated(self):
         response, _ = self.create(options={"nope": 1})
         self.assertEqual(response.status_code, 400)
+
+    def test_a_preparing_run_says_how_far_the_reading_is(self):
+        run = self.make_batch(state="preparing")
+        for state in ("queued", "queued", "claimed", "prepared", "failed"):
+            item = self.measure(run, f"{uuid.uuid4().hex}.mca")
+            MeasurementItem.objects.filter(pk=item.pk).update(state=state)
+        body = self.client.get(self.name("run", run)).json()
+        progress = body["progress"]
+        self.assertEqual(progress, measurement_views._counts(run))
+        self.assertEqual(
+            (progress["queued"], progress["claimed"], progress["prepared"]), (2, 1, 1)
+        )
+        self.assertEqual((progress["failed"], progress["total"]), (1, 5))
+
+    def test_the_progress_is_null_outside_the_preparation(self):
+        for state in ("collecting", "review"):
+            run = self.make_batch(state=state)
+            body = self.client.get(self.name("run", run)).json()
+            self.assertIsNone(body["progress"], state)
+
+    def test_the_progress_costs_one_query_whatever_the_files(self):
+        run = self.make_batch(state="preparing")
+        self.measure(run, "a.mca")
+        self.client.get(self.name("run", run))
+        with CaptureQueriesContext(connection) as one:
+            self.client.get(self.name("run", run))
+        for n in range(6):
+            item = self.measure(run, f"more{n}.mca")
+            MeasurementItem.objects.filter(pk=item.pk).update(state="queued")
+        with CaptureQueriesContext(connection) as seven:
+            self.client.get(self.name("run", run))
+        self.assertEqual(len(seven), len(one))
 
     def test_the_run_answers_its_counts_rows_and_pending_decisions(self):
         run = self.reviewed()
@@ -379,6 +417,40 @@ class FilesTests(ApiCase):
         refused = self.client.post(self.name("prepare", run))
         self.assertEqual(refused.status_code, 409)
         self.assertEqual(refused.json()["error"], "busy")
+
+
+class EmptyCampaignTests(ApiCase):
+    def prepare(self, run):
+        with mock.patch.object(intake, "current_app"):
+            with self.captureOnCommitCallbacks(execute=True):
+                return self.client.post(self.name("prepare", run))
+
+    def test_preparing_a_run_with_no_file_reaches_review_with_no_row(self):
+        run = self.make_batch(**CAMPAIGN)
+        self.assertEqual(self.prepare(run).status_code, 202)
+        while prepare.prepare_run(run):
+            pass
+        run.refresh_from_db()
+        self.assertEqual(run.state, "review")
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 0)
+
+    def test_a_typed_row_is_added_to_a_collecting_run_with_no_file(self):
+        run = self.make_batch(**CAMPAIGN)
+        answer = self.client.post(
+            self.name("rows", run), "{}", content_type="application/json"
+        )
+        self.assertEqual(answer.status_code, 201)
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 1)
+
+    def test_a_typed_row_survives_the_preparation_of_an_empty_run(self):
+        run = self.make_batch(**CAMPAIGN)
+        self.client.post(self.name("rows", run), "{}", content_type="application/json")
+        self.prepare(run)
+        while prepare.prepare_run(run):
+            pass
+        run.refresh_from_db()
+        self.assertEqual(run.state, "review")
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 1)
 
 
 class RowsTests(ApiCase):
@@ -1020,6 +1092,200 @@ class TargetChoiceTests(ApiCase):
         response = self.decide(run, "component", "9z|unknown", "document")
         self.assertEqual(response.status_code, 400)
 
+    def typed_row(self, run, word, folio="12v", code="X9", **extra):
+        row = batch_rows.add_row(run)
+        for field, value in (
+            ("code", code),
+            ("technique", "xrf"),
+            ("word", word),
+            *(([("folio", folio)] if folio else [])),
+            *extra.items(),
+        ):
+            batch_rows.set_cell(row, field, value)
+        batch_rows.build_rows(run)
+        return row
+
+    def rows_of(self, run):
+        return {
+            r["id"]: r for r in self.client.get(self.name("rows", run)).json()["rows"]
+        }
+
+    def notices(self, run, kind="component"):
+        items = self.client.get(self.name("to-decide", run)).json()["items"]
+        return {i["key"]: i for i in items if i["kind"] == kind}
+
+    def test_a_row_carries_the_key_of_the_notice_that_lists_it(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        accented = self.typed_row(run, "Étoile Ornée")
+        bare = self.typed_row(run, "Lettrine", folio=None, code="X8")
+        rows = self.rows_of(run)
+        notices = self.notices(run)
+        for row in (accented, bare):
+            group = rows[str(row.id)]["group"]
+            self.assertIsNotNone(group)
+            self.assertEqual(notices[group]["rows"], [rows[str(row.id)]["key"]])
+        self.assertTrue(rows[str(bare.id)]["group"].startswith("-|"))
+        self.assertNotEqual(rows[str(accented.id)]["group"], "12v|Étoile Ornée")
+
+    def test_a_row_without_a_word_or_on_a_stored_analysis_has_no_group(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        row = batch_rows.add_row(run)
+        stored = AnalysisRow.objects.create(
+            run=run,
+            position=5,
+            key="existing",
+            origin="existing",
+            analysis_id=uuid.uuid4(),
+            cells={
+                "word": {"value": "Lettrine", "degree": "typed", "source": "typed"},
+                "folio": {"value": "12v", "degree": "typed", "source": "typed"},
+            },
+            state="ready",
+        )
+        rows = self.rows_of(run)
+        self.assertIsNone(rows[str(row.id)]["group"])
+        self.assertIsNone(rows[str(stored.id)]["group"])
+
+    def test_the_answers_that_return_rows_carry_the_group(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        row = self.typed_row(run, "Lettrine")
+        one = self.client.get(f"{self.name('rows', run)}?row={row.id}").json()
+        self.assertEqual(one["rows"][0]["group"], "12v|lettrine")
+        many = self.send(
+            "patch",
+            self.name("rows", run),
+            {"rows": [str(row.id)], "field": "word", "value": "Ornement"},
+        ).json()
+        self.assertEqual(many["rows"][0]["group"], "12v|ornement")
+        single = self.send(
+            "patch",
+            self.name("row", run, row_id=row.id),
+            {"field": "word", "value": "Lettrine"},
+        ).json()
+        self.assertEqual(single["row"]["group"], "12v|lettrine")
+
+    def test_typing_a_new_word_gives_the_new_group_its_notice(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        row = self.typed_row(run, "Lettrine")
+        self.assertEqual(set(self.notices(run)), {"12v|lettrine"})
+        self.send(
+            "patch",
+            self.name("row", run, row_id=row.id),
+            {"field": "word", "value": "Ornement"},
+        )
+        self.assertEqual(set(self.notices(run)), {"12v|ornement"})
+        self.send(
+            "patch",
+            self.name("rows", run),
+            {"rows": [str(row.id)], "field": "word", "value": "Lettrine"},
+        )
+        self.assertEqual(set(self.notices(run)), {"12v|lettrine"})
+        self.send(
+            "patch",
+            self.name("row", run, row_id=row.id),
+            {"field": "folio", "value": "13r"},
+        )
+        self.assertEqual(set(self.notices(run)), {"13r|lettrine"})
+
+    def test_typing_a_technique_family_changes_the_technique_notice(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        row = self.typed_row(run, "Lettrine")
+        self.assertEqual(set(self.notices(run, "technique")), {"xrf"})
+        self.send(
+            "patch",
+            self.name("row", run, row_id=row.id),
+            {"field": "technique", "value": "xrd"},
+        )
+        self.assertEqual(set(self.notices(run, "technique")), {"xrd"})
+
+    def test_an_edit_that_cannot_change_the_notices_rebuilds_nothing(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        row = self.typed_row(run, "Lettrine")
+        with mock.patch.object(
+            batch_rows, "refresh_notices", wraps=batch_rows.refresh_notices
+        ) as refresh:
+            for field, value in (("date", "2026-02-11"), ("note", "x"), ("code", "X7")):
+                answer = self.send(
+                    "patch",
+                    self.name("row", run, row_id=row.id),
+                    {"field": field, "value": value},
+                )
+                self.assertEqual(answer.status_code, 200, field)
+            self.assertEqual(refresh.call_count, 0)
+            self.send(
+                "patch",
+                self.name("row", run, row_id=row.id),
+                {"field": "word", "value": "Ornement"},
+            )
+            self.assertEqual(refresh.call_count, 1)
+
+    def test_a_decided_group_is_listed_and_can_be_decided_again(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        row = self.typed_row(run, "Lettrine")
+        key = "12v|lettrine"
+        created = {
+            "name": {"en": "Initial", "fr": "Lettrine"},
+            "type": self.type_item,
+            "colour": self.colour_item,
+        }
+        for action, value, stored in (
+            (
+                "existing",
+                str(self.comp1.pk),
+                {"action": "existing", "component": str(self.comp1.pk)},
+            ),
+            ("create", created, {"action": "create", **created}),
+            ("document", None, {"action": "document"}),
+        ):
+            answer = self.decide(run, "component", key, action, value)
+            self.assertEqual(answer.status_code, 200, action)
+            self.assertNotIn(key, self.notices(run))
+            body = self.client.get(self.name("to-decide", run)).json()
+            self.assertEqual(
+                body["decided"],
+                [
+                    {
+                        "key": key,
+                        "rows": [self.rows_of(run)[str(row.id)]["key"]],
+                        "decision": stored,
+                    }
+                ],
+                action,
+            )
+
+    def test_a_group_with_a_written_row_cannot_be_decided_again(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        row = self.typed_row(run, "Lettrine")
+        self.decide(run, "component", "12v|lettrine", "document")
+        AnalysisRow.objects.filter(pk=row.pk).update(state="written")
+        answer = self.decide(
+            run, "component", "12v|lettrine", "existing", str(self.comp1.pk)
+        )
+        self.assertEqual((answer.status_code, answer.json()["error"]), (409, "busy"))
+        run.refresh_from_db()
+        self.assertEqual(
+            run.options["components"]["12v|lettrine"], {"action": "document"}
+        )
+        self.assertEqual(
+            self.client.get(self.name("to-decide", run)).json()["decided"], []
+        )
+
+    def test_a_group_nobody_holds_is_not_decided_again(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        self.typed_row(run, "Lettrine")
+        self.decide(run, "component", "12v|lettrine", "document")
+        answer = self.decide(run, "component", "9z|unknown", "document")
+        self.assertEqual(answer.status_code, 400)
+
+    def test_deciding_a_group_again_is_refused_to_another_user(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        self.typed_row(run, "Lettrine")
+        other = User.objects.create_user("group_other", password="x")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        self.client.force_login(other)
+        answer = self.decide(run, "component", "12v|lettrine", "document")
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+
     def test_the_typed_rows_of_a_campaign_are_bounded(self):
         run = self.make_batch(state="review")
         AnalysisRow.objects.bulk_create(
@@ -1348,6 +1614,99 @@ class PlanTests(ApiCase):
         self.assertEqual(row["blockers"], [])
         self.assertIn("targets_document", row["warnings"])
         self.assertEqual(row["row"], str(AnalysisRow.objects.get(run=run).pk))
+
+    def stored_with(self, alias, people, slug="analysis"):
+        stored = self.new_resource("analysis", "X05 - f12v")
+        self.tile(stored, "component_observed", self.refs(self.document))
+        self.tile(stored, alias, self.refs(*people), slug=slug)
+        return stored
+
+    def named(self, name, language="en", slug="person"):
+        found = self.new_resource(slug, name)
+        ResourceInstance.objects.filter(pk=found.pk).update(
+            descriptors={language: {"name": name}}
+        )
+        return found
+
+    def existing_run(self, stored, **options):
+        run = self.make_batch(
+            state="review",
+            techniques={"xrf": XRF_ITEMS[0]},
+            **{**CAMPAIGN, **options},
+        )
+        for position, analysis in enumerate(stored):
+            AnalysisRow.objects.create(
+                run=run,
+                position=position,
+                key=f"existing-{position}",
+                origin="existing",
+                analysis_id=analysis.pk,
+                cells={
+                    "technique": {
+                        "value": "xrf",
+                        "degree": "typed",
+                        "source": "typed",
+                        "conflict": False,
+                        "claims": [],
+                    }
+                },
+                state="ready",
+            )
+        return run
+
+    def difference_of(self, body, field):
+        return [
+            d for row in body["rows"] for d in row["differences"] if d["field"] == field
+        ]
+
+    def test_a_difference_on_operators_carries_the_names_beside_the_ids(self):
+        ana, bob, cleo = (self.named(n) for n in ("Ana Lyst", "Bob Chem", "Cleo Phys"))
+        run = self.existing_run(
+            [self.stored_with("performed_by_actor", [ana, bob])],
+            operators=[str(cleo.pk)],
+        )
+        (found,) = self.difference_of(self.plan(run).json(), "operators")
+        self.assertEqual(found["stored"], sorted([str(ana.pk), str(bob.pk)]))
+        by_id = {str(ana.pk): "Ana Lyst", str(bob.pk): "Bob Chem"}
+        self.assertEqual(found["stored_names"], [by_id[i] for i in found["stored"]])
+        self.assertEqual(found["yours"], [str(cleo.pk)])
+        self.assertEqual(found["yours_names"], ["Cleo Phys"])
+
+    def test_the_names_are_read_in_the_language_of_the_run(self):
+        ana = self.named("Ana Lyst", language="fr")
+        cleo = self.named("Cleo Phys", language="fr")
+        run = self.existing_run(
+            [self.stored_with("performed_by_actor", [ana])], operators=[str(cleo.pk)]
+        )
+        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
+        (found,) = self.difference_of(self.plan(run).json(), "operators")
+        self.assertEqual(
+            (found["stored_names"], found["yours_names"]), (["Ana Lyst"], ["Cleo Phys"])
+        )
+
+    def test_the_name_of_a_record_the_user_may_not_read_is_blank(self):
+        ana, cleo = self.named("Ana Lyst"), self.named("Cleo Phys")
+        secret = self.named("Secret Person")
+        assign_perm("no_access_to_resourceinstance", self.editor, secret)
+        run = self.existing_run(
+            [self.stored_with("performed_by_actor", [ana, secret])],
+            operators=[str(cleo.pk)],
+        )
+        (found,) = self.difference_of(self.plan(run).json(), "operators")
+        by_id = {str(ana.pk): "Ana Lyst", str(secret.pk): ""}
+        self.assertEqual(found["stored_names"], [by_id[i] for i in found["stored"]])
+        self.assertIn("", found["stored_names"])
+
+    def test_the_names_of_the_whole_plan_are_read_in_one_query(self):
+        ana, cleo = self.named("Ana Lyst"), self.named("Cleo Phys")
+        run = self.existing_run(
+            [self.stored_with("performed_by_actor", [ana]) for _ in range(4)],
+            operators=[str(cleo.pk)],
+        )
+        with mock.patch.object(batch_undo, "_names", wraps=batch_undo._names) as names:
+            body = self.plan(run).json()
+        self.assertEqual(len(self.difference_of(body, "operators")), 4)
+        self.assertEqual(names.call_count, 1)
 
     def test_a_blocked_row_names_its_blocker_in_the_language_of_the_run(self):
         run = self.typed_run()
@@ -2205,15 +2564,61 @@ class UndoRouteTests(ApiCase):
             ["ready", "written"],
         )
 
-    def test_a_run_in_review_with_no_written_row_is_still_busy_for_undo(self):
-        run = self.written(state="review")
-        self.row(run, 1, state="ready")
-        answer, send = self.call("undo", run)
-        self.assertEqual((answer.status_code, answer.json()["error"]), (409, "busy"))
+    def staged(self, run):
+        item = self.measure(run, "f.csv")
+        staging.store(run.id, item.id, b"x,y\n1,2\n", prepare.CONVERTED_SUFFIX)
+        MeasurementDecision.objects.create(
+            run=run, action="set_aside", before={"items": [str(item.id)]}
+        )
+        return item
+
+    def assert_discarded(self, run, send):
+        run.refresh_from_db()
+        self.assertEqual(run.state, "undone")
+        self.assertFalse((staging.root() / str(run.id)).exists())
+        self.assertEqual(run.items.count(), 0)
+        self.assertEqual(run.decisions.count(), 0)
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 0)
         send.assert_not_called()
 
-    def test_a_run_that_is_not_written_is_busy(self):
-        for state in ("collecting", "review", "writing", "preparing"):
+    def test_a_collecting_run_with_files_is_discarded_at_once(self):
+        run = self.written(state="collecting")
+        self.staged(run)
+        answer, send = self.call("undo", run)
+        self.assertEqual(
+            (answer.status_code, answer.json()), (200, {"state": "undone"})
+        )
+        self.assert_discarded(run, send)
+
+    def test_a_review_run_with_no_written_row_is_discarded_at_once(self):
+        run = self.written(state="review")
+        self.staged(run)
+        self.row(run, 1, state="ready")
+        self.row(run, 2, state="draft")
+        answer, send = self.call("undo", run)
+        self.assertEqual(
+            (answer.status_code, answer.json()), (200, {"state": "undone"})
+        )
+        self.assert_discarded(run, send)
+
+    def test_a_review_run_with_a_written_file_takes_the_task(self):
+        run = self.written(state="review")
+        item = self.staged(run)
+        MeasurementItem.objects.filter(pk=item.pk).update(state="written")
+        answer, send = self.call("undo", run)
+        self.assertEqual((answer.status_code, answer.json()["state"]), (202, "undoing"))
+        send.assert_called_once_with(intake.ANALYSIS_UNDO_TASK, run.id)
+        self.assertEqual(run.items.count(), 1)
+
+    def test_a_review_run_with_a_written_row_still_takes_the_task(self):
+        run = self.written(state="review")
+        self.row(run, 1)
+        answer, send = self.call("undo", run)
+        self.assertEqual((answer.status_code, answer.json()["state"]), (202, "undoing"))
+        send.assert_called_once_with(intake.ANALYSIS_UNDO_TASK, run.id)
+
+    def test_a_run_that_is_preparing_or_writing_is_busy_for_undo(self):
+        for state in ("writing", "preparing"):
             run = self.written(state=state)
             answer, send = self.call("undo", run)
             self.assertEqual(
@@ -2222,6 +2627,23 @@ class UndoRouteTests(ApiCase):
             send.assert_not_called()
             run.refresh_from_db()
             self.assertEqual(run.state, state)
+
+    def test_a_discarded_run_answers_undo_again_and_its_reads(self):
+        run = self.written(state="collecting")
+        self.call("undo", run)
+        answer, send = self.call("undo", run)
+        self.assertEqual(
+            (answer.status_code, answer.json()), (200, {"state": "undone"})
+        )
+        send.assert_not_called()
+        shown = self.client.get(self.name("run", run))
+        self.assertEqual(
+            (shown.status_code, shown.json()["run"]["state"]), (200, "undone")
+        )
+        report, _ = self.call("report", run, "get")
+        self.assertEqual(report.status_code, 200)
+        self.assertEqual(report.json()["state"], "undone")
+        self.assertEqual(report.json()["report"]["removed"]["analyses"], 0)
 
     def test_undo_while_undoing_puts_the_failed_rows_and_files_back(self):
         run = self.written(state="undoing")
@@ -2299,10 +2721,20 @@ class UndoRouteTests(ApiCase):
                     "files": 2,
                     "failed": 1,
                     "held": 0,
+                    "whole_document": 0,
                     "resources": [],
                 },
             },
         )
+
+    def test_the_report_says_how_many_created_analyses_target_the_document(self):
+        run = self.written()
+        self.row(run, 1, action="create", whole_document=True)
+        self.row(run, 2, action="create", whole_document=False)
+        self.row(run, 3, action="create")
+        self.row(run, 4, action="complete", whole_document=True)
+        answer, _ = self.call("report", run, "get")
+        self.assertEqual(answer.json()["report"]["whole_document"], 1)
 
     def test_the_report_counts_a_file_held_back_until_the_person_says_add(self):
         run = self.written()
@@ -3064,6 +3496,49 @@ class KeepFileTests(ApiCase):
         self.assertEqual(self.kept(run), [])
         batch_rows.build_rows(run)
         self.assertEqual(len(self.keys(run)), 1)
+
+    def test_keeping_a_file_rebuilds_the_rows_in_the_same_request(self):
+        run, blank, _ = self.blank()
+        self.assertEqual(len(self.keys(run)), 1)
+        self.assertEqual(self.decide(run, [blank], "keep").status_code, 200)
+        self.assertEqual(len(self.keys(run)), 2)
+
+    def test_setting_a_kept_file_aside_takes_its_row_away_in_the_same_request(self):
+        run, blank, _ = self.blank()
+        self.decide(run, [blank], "keep")
+        self.assertEqual(len(self.keys(run)), 2)
+        self.assertEqual(self.decide(run, [blank], "aside").status_code, 200)
+        self.assertEqual(len(self.keys(run)), 1)
+
+    def builds(self, run, items, action):
+        with mock.patch.object(
+            batch_rows, "build_rows", wraps=batch_rows.build_rows
+        ) as build:
+            answer = self.decide(run, items, action)
+        return answer, build.call_count
+
+    def test_a_decision_that_changed_something_rebuilds_once(self):
+        run, blank, _ = self.blank()
+        answer, count = self.builds(run, [blank], "keep")
+        self.assertEqual((answer.status_code, count), (200, 1))
+        answer, count = self.builds(run, [blank], "restore")
+        self.assertEqual((answer.status_code, count), (200, 1))
+
+    def test_a_refused_or_unchanged_decision_rebuilds_nothing(self):
+        run, blank, other = self.blank()
+        self.decide(run, [blank], "keep")
+        answer, count = self.builds(run, [blank], "keep")
+        self.assertEqual((answer.status_code, count), (422, 0))
+        answer, count = self.builds(run, [other], "aside")
+        self.assertEqual((answer.status_code, count), (200, 0))
+        answer, count = self.builds(run, [other], "raw_only")
+        self.assertEqual(count, 0)
+        answer, count = self.builds(run, [other], "display")
+        self.assertEqual((answer.status_code, count), (400, 0))
+        collecting = self.make_batch(**CAMPAIGN)
+        item = self.measure(collecting, "S1_f12v_X03_blank.mca")
+        answer, count = self.builds(collecting, [item], "keep")
+        self.assertEqual((answer.status_code, count), (409, 0))
 
     def test_keeping_twice_changes_nothing_the_second_time(self):
         run, blank, _ = self.blank()

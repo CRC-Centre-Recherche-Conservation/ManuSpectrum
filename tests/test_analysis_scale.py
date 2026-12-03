@@ -14,6 +14,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 from openpyxl import Workbook
 
 from manuspectrum.analysis_batches import intake as batch_intake
@@ -33,6 +34,8 @@ BOUNDS = {
     "9 POST decisions (naming_rule)": 60,
     "10a PATCH options (include_existing)": 60,
     "11 PATCH options (date change)": 60,
+    "13 POST file decision (keep)": 40,
+    "14 PATCH row (word)": 30,
 }
 BUILD_BOUND = 40
 ANALYSES = 80
@@ -338,6 +341,35 @@ class ScaleMeasure(prepared.PrepareCase):
                 "patch",
                 self.url("options", run),
                 {"date_start": "2026-03-01", "date_end": "2026-03-05"},
+            ),
+        )
+        blank = MeasurementItem.objects.create(
+            run=run,
+            origin="upload",
+            source_name="S1_f12v_X03_blank.mca",
+            sha256="b" * 64,
+            size=1,
+            nature="measure",
+            state="prepared",
+            outcome="csv",
+            decision="ready",
+            cause="name_alert",
+            touched_at=timezone.now(),
+        )
+        self.record(
+            "13 POST file decision (keep)",
+            lambda: self.send(
+                "post",
+                self.url("file-decisions", run),
+                {"items": [str(blank.id)], "action": "keep"},
+            ),
+        )
+        self.record(
+            "14 PATCH row (word)",
+            lambda: self.send(
+                "patch",
+                self.url("row", run, row_id=row_id),
+                {"field": "word", "value": "Lettrine"},
             ),
         )
         self.record("12 GET settings", lambda: self.client.get(self.url("settings")))

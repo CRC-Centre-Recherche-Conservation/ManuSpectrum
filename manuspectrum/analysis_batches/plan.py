@@ -108,7 +108,7 @@ JOURNALED_STATES = ("written", "kept")
 
 
 def journal_counts(run):
-    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held"}``.
+    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held", "whole_document"}``.
 
     A ``written`` row counts by the ``action`` of its journal, a ``written``
     file by the files it holds, a ``failed`` row or file as failed. ``held``
@@ -116,14 +116,27 @@ def journal_counts(run):
     ``prepared`` file of a ``written`` row with the cause ``already_provided``
     that the person neither set aside nor answered « add » (``decision``
     ``ready`` or its id in ``options["added_files"]``). The one rule behind
-    the campaign report; the notice sent to its owner names the other four.
+    the campaign report; the notice sent to its owner names the first four.
+    ``whole_document`` counts the created Analyses whose row targeted the
+    Document itself (the journal's ``whole_document``; an older journal
+    without the key counts 0).
     """
-    out = {"created": 0, "completed": 0, "files": 0, "failed": 0, "held": 0}
+    out = {
+        "created": 0,
+        "completed": 0,
+        "files": 0,
+        "failed": 0,
+        "held": 0,
+        "whole_document": 0,
+    }
     for state, written in run.rows.values_list("state", "written"):
         out["failed"] += state == "failed"
         if state == "written":
             action = (written or {}).get("action")
             out["created"] += action == "create"
+            out["whole_document"] += action == "create" and bool(
+                (written or {}).get("whole_document")
+            )
             out["completed"] += action == "complete"
     for state, written in run.items.values_list("state", "written"):
         out["failed"] += state == "failed"

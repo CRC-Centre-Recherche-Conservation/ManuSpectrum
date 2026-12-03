@@ -592,6 +592,13 @@ def _names(ids, language):
         }
 
 
+def readable_names(ids, run, hidden=None):
+    """``{resource id: name}`` for *ids*, in the run's language, without the resources in ``hidden_resource_ids`` of the run's user (read when *hidden* is ``None``)."""
+    if hidden is None:
+        hidden = hidden_resource_ids(run.user)
+    return {k: v for k, v in _names(ids, run.language).items() if k not in hidden}
+
+
 def report(run):
     """What the undo did: ``{"removed": counts, "kept": [entries], "failed": n}``.
 
@@ -646,13 +653,11 @@ def report(run):
                     "reason": undone["outcome"],
                 }
             )
-    names = _names({e["of"] for e in entries if e["of"]}, run.language)
+    names = {}
     if entries:
         hidden = hidden_resource_ids(run.user)
-        if str(run.document_id) in hidden:
-            names = {}
-        else:
-            names = {k: v for k, v in names.items() if k not in hidden}
+        if str(run.document_id) not in hidden:
+            names = readable_names({e["of"] for e in entries if e["of"]}, run, hidden)
     with translation.override(run.language):
         kept = [
             {

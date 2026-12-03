@@ -255,6 +255,7 @@ def _row(row, items, claims=False, language=None):
         "state": row.state,
         "error": _row_error(row, language),
         "analysis_id": str(row.analysis_id) if row.analysis_id else None,
+        "group": targets.group_of(row.cells, row.analysis_id),
         "cells": {f: _cell(c, claims) for f, c in row.cells.items()},
         "files": [
             {
@@ -383,6 +384,9 @@ class BatchCreateView(BatchBase):
 class BatchView(BatchBase):
     """State, options, counts per nature, rows ``{total, ready}`` and the number of decisions pending.
 
+    ``progress`` is the measurement run answer's ``counts`` (files per state
+    and ``total``) while the run is ``preparing``, ``null`` otherwise.
+
     ``?with=limits`` adds ``limits``: the measurement bounds
     (``measurement_views.limits()``) plus ``image_bytes`` (a lone image) and
     ``table_bytes``. Other ``with`` values are ignored.
@@ -402,6 +406,9 @@ class BatchView(BatchBase):
             "counts": batch_intake.counts(run),
             "rows": {"total": len(states), "ready": states.count("ready")},
             "to_decide": len(run.options.get("to_decide", ())),
+            "progress": (
+                measurement_views._counts(run) if run.state == "preparing" else None
+            ),
         }
         if "limits" in request.GET.get("with", "").split(","):
             payload["limits"] = {
@@ -714,8 +721,11 @@ class BatchFileDecisionsView(BatchBase):
     ``{"changed", "skipped"}``.
 
     ``keep`` puts back a file the name reader set aside for an alert word: its
-    id goes to ``options["kept_files"]`` and the next build reads it as a
-    measurement; ``aside`` and ``restore`` forget it. A file that is no
+    id goes to ``options["kept_files"]`` and the rows are rebuilt in the same
+    request; ``aside`` and ``restore`` forget it. The rows are also rebuilt
+    after a ``restore`` that changed a file (it reads the name again and may
+    change the Analysis proposed) and after an ``aside`` of a kept file; the
+    other actions change nothing the rows read. A file that is no
     measurement is skipped as ``not_measure``, one not ``prepared`` as
     ``not_prepared``; nothing kept is 422 ``nothing_changed``.
 
@@ -739,21 +749,47 @@ class BatchFileDecisionsView(BatchBase):
             return _error("bad_action", 400, run.language)
         if run.state != "review":
             return self.busy(run)
+        try:
+            with transaction.atomic():
+                try:
+                    rows.editable_run(run.pk)
+                except ValueError:
+                    return self.busy(run)
+                run.refresh_from_db(fields=["options"])
+                response, rebuild = self._decide(run, data, action)
+                if rebuild:
+                    rows.build_rows(run)
+        except OSError:
+            return self.storage_unavailable(run)
+        return response
+
+    def _decide(self, run, data, action):
+        """``(response, rebuild)``: the answer, and whether it changed what the rows are made of."""
         if action == "keep":
-            return self._keep(run, data.get("items"))
+            response = self._keep(run, data.get("items"))
+            return response, response.status_code == 200
         params = {"config_id": data.get("config")} if action == "apply_display" else {}
+        kept = {str(i) for i in run.options.get("kept_files") or ()}
         try:
             result = decisions.apply_action(run.pk, action, data.get("items"), params)
         except decisions.ActionError as refused:
             if refused.reason == "unknown_item":
-                return HttpResponseNotFound()
-            return _error(refused.reason, refused.status, run.language)
+                return HttpResponseNotFound(), False
+            return _error(refused.reason, refused.status, run.language), False
         _remember_added(run, action, data["items"])
-        return _json(
-            {
-                "changed": result["changed"],
-                "skipped": _skipped_files(run, result["skipped"]),
-            }
+        named = {str(uuid.UUID(str(i))) for i in data["items"]}
+        rebuild = bool(result["changed"]) and (
+            action == "restore_proposal"
+            or (action == "set_aside" and bool(kept & named))
+        )
+        return (
+            _json(
+                {
+                    "changed": result["changed"],
+                    "skipped": _skipped_files(run, result["skipped"]),
+                }
+            ),
+            rebuild,
         )
 
     def _keep(self, run, item_ids):
@@ -845,6 +881,9 @@ class BatchPrepareView(BatchBase):
 class BatchRowsView(BatchBase):
     """``GET``: the rows by position, cells without their claims.
 
+    Every row carries ``group``: the key of its Component group
+    (``targets.group_of``, the key of the ``component`` notice and of the
+    decision), ``null`` for a row on a stored Analysis or without a word.
     ``?row=<id>&claims=1`` returns that row alone with every claim of its
     cells (404 for a row of another run). ``POST {kind?}`` adds a typed row.
     ``PATCH {rows: [ids, at most 500], field, value}`` types one value into
@@ -905,7 +944,11 @@ class BatchRowsView(BatchBase):
         ):
             return _error("bad_request", 400, run.language)
         try:
-            found = rows.set_cells(run, data.get("rows"), data["field"], data["value"])
+            with transaction.atomic():
+                found = rows.set_cells(
+                    run, data.get("rows"), data["field"], data["value"]
+                )
+                _refresh_notices(run, data["field"])
         except AnalysisRow.DoesNotExist:
             return HttpResponseNotFound()
         except ValueError as refused:
@@ -920,6 +963,13 @@ class BatchRowsView(BatchBase):
                 ]
             }
         )
+
+
+def _refresh_notices(run, field):
+    """After a typed edit of *field* on a run in ``review``: rebuild the notices it can change (``rows.NOTICE_FIELDS``)."""
+    if field in rows.NOTICE_FIELDS and run.state == "review":
+        run.refresh_from_db(fields=["options"])
+        rows.refresh_notices(run)
 
 
 class BatchRowView(BatchBase):
@@ -943,7 +993,9 @@ class BatchRowView(BatchBase):
         ):
             return _error("bad_request", 400, run.language)
         try:
-            rows.set_cell(row, data["field"], data["value"])
+            with transaction.atomic():
+                rows.set_cell(row, data["field"], data["value"])
+                _refresh_notices(run, data["field"])
         except AnalysisRow.DoesNotExist:
             return HttpResponseNotFound()
         except ValueError as refused:
@@ -973,39 +1025,87 @@ class BatchRowView(BatchBase):
         return response
 
 
+def _decided(run):
+    """``[{"key", "rows", "decision"}]``: the Component groups already decided that a person may still change (no row of the group written), in the shape of a ``component`` notice with the stored choice in place of ``detail``."""
+    choices = run.options.get("components") or {}
+    return [
+        {"key": key, "rows": group["rows"], "decision": choices[key]}
+        for key, group in rows.component_groups(run).items()
+        if key in choices and not group["fixed"]
+    ]
+
+
 class BatchToDecideView(BatchBase):
-    """``GET``: what the last build left to decide, ``{items: [{kind, key, rows, detail}]}``."""
+    """``GET``: what the last build left to decide, ``{items: [{kind, key, rows, detail}], decided: [{key, rows, decision}]}``.
+
+    ``decided`` lists the Component groups that hold a stored choice and no
+    written row: they have no notice, and ``POST decisions`` changes them.
+    """
 
     def get(self, request, run_id):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        return _json({"items": _to_decide(run)})
+        return _json({"items": _to_decide(run), "decided": _decided(run)})
 
 
 def _unique(found):
     return list(dict.fromkeys(found))
 
 
-def _planned_row(found):
+NAMED_DIFFERENCES = ("operators", "place")
+
+
+def _named(differences, names):
+    """*differences* with ``stored_names`` and ``yours_names`` beside the ids of the ones on a list of records (parallel to ``stored`` and ``yours``)."""
+    return [
+        (
+            {
+                **d,
+                "stored_names": [names.get(i, "") for i in d["stored"]],
+                "yours_names": [names.get(i, "") for i in d["yours"]],
+            }
+            if d["field"] in NAMED_DIFFERENCES
+            else d
+        )
+        for d in differences
+    ]
+
+
+def _planned_row(found, names):
     return {
         "row": found.row_id,
         "analysis_id": found.analysis_id,
         "name": found.name,
         "action": found.action,
         "blockers": found.blockers,
-        "differences": found.differences,
+        "differences": _named(found.differences, names),
         "warnings": found.warnings,
         "creates": _unique(op.model for op in found.ops if op.kind == "resource"),
         "tiles": _unique(op.role for op in found.ops if op.kind != "resource"),
     }
 
 
+def _difference_names(run, plans):
+    """``{id: name}`` of the records the plan's list differences hold: one query for the whole plan, ``""`` (absent) for a record the run's user may not read."""
+    ids = {
+        i
+        for found in plans
+        for d in found.differences
+        if d["field"] in NAMED_DIFFERENCES
+        for i in (*d["stored"], *d["yours"])
+    }
+    return batch_undo.readable_names(ids, run) if ids else {}
+
+
 class BatchPlanView(BatchBase):
     """``GET``: the dry run, what the campaign would create, complete, leave alone or refuse.
 
     ``{counts, warnings, rows: [{row, analysis_id, name, action, blockers,
-    differences, warnings, creates, tiles}], labels: {blockers, warnings}}``;
+    differences, warnings, creates, tiles}], labels: {blockers, warnings}}``; a
+    difference on ``operators`` or ``place`` also holds ``stored_names`` and
+    ``yours_names``, the names parallel to ``stored`` and ``yours`` (``""`` for
+    a record the user may not read);
     the labels are the sentences of the codes the answer holds, in the run's
     language. ``name`` is the ``{en, fr}`` name an Analysis to create will get
     (``null`` for a row that does not create). Only while the run is in review (409 ``busy`` otherwise).
@@ -1023,7 +1123,8 @@ class BatchPlanView(BatchBase):
             result = plan.plan_run(run)
         except PermissionDenied:
             return _error("document_unavailable", 404, run.language)
-        rows = [_planned_row(found) for found in result.rows]
+        names = _difference_names(run, result.rows)
+        rows = [_planned_row(found, names) for found in result.rows]
         blockers = _unique(code for r in rows for code in r["blockers"])
         warnings = _unique(
             [code for r in rows for code in r["warnings"]]
@@ -1042,6 +1143,11 @@ class BatchPlanView(BatchBase):
                 "labels": labels,
             }
         )
+
+
+def _holds_written(run):
+    """Whether a row or a file of *run* is ``written``."""
+    return _written_rows(run) or run.items.filter(state="written").exists()
 
 
 def _written_rows(run):
@@ -1151,9 +1257,11 @@ class BatchUndoView(BatchBase):
     """``POST``: remove what the campaign added and nobody changed (« Supprimer ce lot »).
 
     A ``written`` run, or a stopped one in ``review`` with at least one
-    ``written`` row, goes to ``undoing`` and the task does the rest (202, the
-    run; the rows not written stay as they are); any other state but
-    ``undoing`` and ``undone`` is 409 ``busy``. A run
+    ``written`` row or file, goes to ``undoing`` and the task does the rest
+    (202, the run; the rows not written stay as they are). A run in
+    ``collecting`` or ``review`` with nothing written loses its staging,
+    decisions, items and rows and is ``undone`` at once (200, no task);
+    ``preparing`` and ``writing`` are 409 ``busy``. A run
     already ``undoing`` puts its failed rows and files back and sends the task
     again (202 with ``retried``), or is left alone when none failed; a run
     already ``undone`` is a no-op (200). The report is ``GET report``.
@@ -1169,9 +1277,9 @@ class BatchUndoView(BatchBase):
                 return _json({"state": "undone"})
             if locked.state == "undoing":
                 return self._retry(locked)
-            if locked.state != "written" and not (
-                locked.state == "review" and _written_rows(locked)
-            ):
+            if locked.state in rows.EDITABLE_STATES and not _holds_written(locked):
+                return self._discard(locked)
+            if locked.state != "written" and locked.state != "review":
                 return self.busy(run)
             intake.transition(
                 locked.pk,
@@ -1186,6 +1294,26 @@ class BatchUndoView(BatchBase):
             )
         run.refresh_from_db()
         return _json(_run(run), 202)
+
+    @staticmethod
+    def _discard(locked):
+        """A run in ``collecting`` or ``review`` that wrote nothing: staging, decisions, items and rows go, the run is ``undone``, no task is sent.
+
+        Locks in the order of the write and the undo: the run, then its items,
+        then its rows.
+        """
+        staging.remove_run(locked.id)
+        locked.decisions.all().delete()
+        locked.items.all().delete()
+        locked.rows.all().delete()
+        intake.transition(
+            locked.pk,
+            locked.state,
+            "undone",
+            stop_requested=False,
+            finished_at=timezone.now(),
+        )
+        return _json({"state": "undone"})
 
     @staticmethod
     def _retry(locked):
@@ -1482,8 +1610,11 @@ def _decide(run, user, kind, key, action, value):
         )
         return _remember(user, "technique", key, text)
     elif kind == "component" and action in ("existing", "create", "document"):
-        if _pending(run, kind, key) is None:
+        group = rows.component_groups(run).get(key)
+        if _pending(run, kind, key) is None and group is None:
             return False
+        if group and group["fixed"]:
+            raise ValueError("busy")
         entry = _component_entry(run, action, value)
         rows.set_options(
             run, lambda o: {"components": {**o.get("components", {}), key: entry}}
@@ -1517,7 +1648,9 @@ class BatchDecisionsView(BatchBase):
     ``options["techniques"]``);
     ``component``/``existing`` (value: a Component of the Document),
     ``create`` (value: ``{name: {en, fr}, type, colour}``) or ``document``,
-    each needing its pending notice, in ``options["components"]``. ``map``,
+    each needing its pending notice or, to change it, a decided group (a row to
+    create names it) none of whose rows is written (409 ``busy`` otherwise);
+    in ``options["components"]``. ``map``,
     ``ignore``, ``keep`` and ``choose`` are remembered in the person's settings. A run in ``review``
     rebuilds its rows after the decision.
     """
@@ -1549,6 +1682,8 @@ class BatchDecisionsView(BatchBase):
                 try:
                     decided = _decide(run, request.user, kind, key, action, value)
                 except ValueError as refused:
+                    if str(refused) == "busy":
+                        return self.busy(run)
                     if str(refused) not in ("bad_value", "too_many"):
                         raise
                     return _error(str(refused), 400, run.language)
@@ -1560,7 +1695,7 @@ class BatchDecisionsView(BatchBase):
                     rows.build_rows(run)
         except OSError:
             return self.storage_unavailable(run)
-        return _json({"items": _to_decide(run)})
+        return _json({"items": _to_decide(run), "decided": _decided(run)})
 
 
 class TechniquesView(BatchBase):
