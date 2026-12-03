@@ -546,6 +546,41 @@ class FilesPhaseTests(WriteRunCase):
         self.assertEqual((item.state, item.decision), ("written", "ready"))
         self.assertEqual(self.file_tiles(stored.pk).count(), before + 1)
 
+    def test_the_answer_add_survives_a_row_that_fails_once_and_is_retried(self):
+        stored, item = self.completed(decision="ready")
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            options={**self.run.options, "added_files": [str(item.pk)]}
+        )
+        before = self.file_tiles(stored.pk).count()
+        real = writer._write_locked
+        calls = []
+
+        def once(*args):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("first write fails")
+            return real(*args)
+
+        with mock.patch.object(writer, "_write_locked", once):
+            with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
+                self.drive()
+            self.assertEqual(self.states(), ["failed"])
+            item.refresh_from_db()
+            self.assertEqual((item.state, item.decision), ("prepared", "pending"))
+            AnalysisRow.objects.filter(run=self.run).update(state="ready", error="")
+            MeasurementRun.objects.filter(pk=self.run.pk).update(state="writing")
+            self.drive()
+        item.refresh_from_db()
+        self.assertEqual((item.state, item.decision), ("written", "ready"))
+        self.assertEqual(self.file_tiles(stored.pk).count(), before + 1)
+
+    def test_a_file_the_person_did_not_answer_stays_held_after_a_retry(self):
+        stored, item = self.completed()
+        self.drive()
+        self.assertEqual(self.states(), ["written"])
+        item.refresh_from_db()
+        self.assertEqual((item.state, item.decision), ("prepared", "pending"))
+
     def test_only_the_readable_outcomes_are_handed_over(self):
         self.started(1)
         raw = self.deposit(self.rows[0], "raw.mca", outcome="raw_only")
@@ -637,6 +672,15 @@ class NoticeTests(WriteRunCase):
             self.message_after("fr"),
             "Campagne d'analyses - créées : 2, complétées : 1, fichiers : 2, en échec : 1.",
         )
+
+    def test_a_file_held_back_changes_neither_the_sentence_nor_its_numbers(self):
+        self.started(1)
+        self.deposit(self.rows[0], "held.csv", cause="already_provided")
+        self.assertEqual(
+            self.message_after(),
+            "Analysis campaign - created: 1, completed: 0, files: 0, failed: 0.",
+        )
+        self.assertEqual(plan.journal_counts(self.run)["held"], 1)
 
     def test_a_failed_file_counts_as_failed(self):
         run = self.started(1)

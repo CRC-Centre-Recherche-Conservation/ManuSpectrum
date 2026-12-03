@@ -154,6 +154,7 @@ SETS = (
     "embargo",
     "embargo_events",
     "documents",
+    "pairing",
 )
 
 
@@ -176,10 +177,12 @@ def labels_of(run):
     for row in rows:
         for made in (row.written or {}).get("resources", []):
             labels[made["id"]] = f"{made['model']}:{made['key']}"
+        if row.written and row.written.get("action") == "complete":
+            labels[str(row.analysis_id)] = f"stored:{row.key}"
     seen = collections.Counter()
     for row in rows:
         for entry in (row.written or {}).get("tiles", []):
-            owner = labels.get(entry["resource"], f"stored:{entry['resource']}")
+            owner = labels.get(entry["resource"], f"other:{entry['resource']}")
             rank = seen[(owner, entry["role"])]
             seen[(owner, entry["role"])] += 1
             labels[entry["id"]] = f"tile:{owner}/{entry['role']}#{rank}"
@@ -279,6 +282,8 @@ class BulkCase(UndoCase):
         options = {
             "components": self.create_component(),
             "operators": [str(self.operator_person.pk)],
+            "place": str(self.lyon.pk),
+            "instruments": {"xrf": str(self.instrument.pk)},
         }
         if embargo:
             options["embargo"] = True
@@ -310,7 +315,52 @@ class BulkCase(UndoCase):
             folio="12v",
             position=position(),
         )
+        later = self.new_resource("analysis", "X07 - f12v")
+        self.tile(later, "component_observed", self.refs(self.document))
+        self.row(
+            run,
+            key="r7",
+            analysis_id=later.pk,
+            technique="xrf",
+            code="X07",
+            folio="12v",
+            sample=True,
+        )
         return run
+
+    def pairing(self, every, labels):
+        """Each resource-instance value a tile of *every* stores, with the ``resource_x_resource`` row its ``resourceXresourceId`` names; every id must name one."""
+        relations = {
+            str(r.resourcexid): r
+            for r in ResourceXResource.objects.filter(from_resource_id__in=every)
+        }
+        found = []
+        for tile in TileModel.objects.filter(resourceinstance_id__in=every):
+            for node, value in tile.data.items():
+                for item in value if isinstance(value, list) else []:
+                    if not (isinstance(item, dict) and "resourceXresourceId" in item):
+                        continue
+                    relation = relations.get(item["resourceXresourceId"])
+                    self.assertIsNotNone(relation, f"relation of {item} in {tile.pk}")
+                    found.append(
+                        json.dumps(
+                            {
+                                "tile": labels.get(str(tile.pk), "extra"),
+                                "owner": str(tile.resourceinstance_id),
+                                "node": node,
+                                "to": item["resourceId"],
+                                "relation": [
+                                    str(relation.from_resource_id),
+                                    str(relation.to_resource_id),
+                                    str(relation.node_id),
+                                    str(relation.tile_id),
+                                ],
+                            },
+                            sort_keys=True,
+                        )
+                    )
+        self.assertTrue(found, "the campaign stores resource-instance values")
+        return sorted(found)
 
     def snapshot(self, run):
         """What the written campaign left, with created ids replaced by labels; ``(sections, raw uuids found)``."""
@@ -322,12 +372,12 @@ class BulkCase(UndoCase):
             for made in (row.written or {}).get("resources", [])
         }
         stored = {
-            str(row.analysis_id)
+            str(row.analysis_id): f"stored:{row.key}"
             for row in rows
             if row.written and row.written["action"] == "complete"
         }
-        every = set(created) | stored
-        labels = {**labels, **{pk: f"stored:{pk}" for pk in stored}}
+        every = set(created) | set(stored)
+        labels = {**labels, **stored}
         out = {}
 
         out["resources"] = {
@@ -405,8 +455,9 @@ class BulkCase(UndoCase):
         out["journals"] = journals
         out["row_states"] = {r.key: (r.state, r.error) for r in rows}
         out["documents"] = {
-            labels[pk]: document_of(pk) for pk in sorted(created, key=created.get)
+            labels[pk]: document_of(pk) for pk in sorted(every, key=labels.get)
         }
+        out["pairing"] = self.pairing(every, labels)
         out = scrub(out, labels)
         return out, set(UUID.findall(json.dumps(out)))
 
@@ -466,7 +517,7 @@ class BulkCase(UndoCase):
             )
             states = AnalysisRow.objects.filter(run=run).values_list("state", "error")
             self.assertEqual(
-                sorted(states), [("written", "")] * 6, "every row is written"
+                sorted(states), [("written", "")] * 7, "every row is written"
             )
             snapshot, found = self.snapshot(run)
             outcomes = self.outcomes(run)
@@ -522,6 +573,52 @@ class IdentityTests(BulkCase):
         merged = self.same(reference, bulk)
         self.assertTrue(merged["grants"] and merged["embargo"])
         self.named(merged)
+
+
+class DescriptorTests(BulkCase):
+    """A name or a description that reads another record of the row is what ``Tile.save`` leaves, whichever tiles of the record went in bulk."""
+
+    def after(self, bulk, triggering=None):
+        """``{label: (descriptors, document)}`` of the records a Sample-asking row creates, written with the switch at *bulk*; the pass is rolled back."""
+        with transaction.atomic():
+            with override_settings(ANALYSIS_BATCH_BULK_WRITE=bulk):
+                if triggering is not None:
+                    FunctionXGraph.objects.create(
+                        graph=self.graphs["analysis"],
+                        function=Function.objects.get(classname="XYTechniqueConfig"),
+                        config={"triggering_nodegroups": triggering},
+                    )
+                self.counter = 0
+                run = self.writing(components=self.create_component())
+                self.new_row(run, key="r1", code="X01", word="lettrine", sample=True)
+                self.drive(run)
+            self.assertEqual(run.state, "written")
+            labels = labels_of(run)
+            found = {
+                labels[made["id"]]: (
+                    ResourceInstance.objects.get(pk=made["id"]).descriptors,
+                    document_of(made["id"]),
+                )
+                for row in AnalysisRow.objects.filter(run=run)
+                for made in row.written["resources"]
+            }
+            transaction.set_rollback(True)
+        return scrub(json.loads(json.dumps(found, default=str)), labels)
+
+    def test_every_tile_of_the_analysis_on_tile_save_and_its_sample_in_bulk(self):
+        reference = self.after(False, triggering=[])
+        bulk = self.after(True, triggering=[])
+        self.assertIn("Sample", reference["analysis:r1"][0]["en"]["description"])
+        self.assertEqual(
+            reference["analysis:r1"][0], bulk["analysis:r1"][0], "descriptors"
+        )
+        self.assertEqual(
+            differences(
+                json.loads(UUID.sub(EPHEMERAL, json.dumps(reference))),
+                json.loads(UUID.sub(EPHEMERAL, json.dumps(bulk))),
+            ),
+            [],
+        )
 
 
 class Spied(BulkCase):
@@ -764,6 +861,35 @@ class FailureTests(Spied):
             writer.bulk_tiles, "save_descriptors", side_effect=ValueError("late")
         ):
             self.drive(run)
+        row.refresh_from_db()
+        self.assertEqual((row.state, row.error), ("failed", "write_failed"))
+        self.assertEqual(self.counts(), before)
+
+    def test_a_tile_whose_graph_gives_no_node_table_fails_the_row_as_tile_save_would(
+        self,
+    ):
+        run, row = self.row_and_counts()
+        before = self.counts()
+        with mock.patch.object(writer.bulk_tiles, "nodes_by_id", return_value={}):
+            with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
+                self.drive(run)
+        row.refresh_from_db()
+        self.assertEqual((row.state, row.error), ("failed", "write_failed"))
+        self.assertEqual(self.counts(), before)
+
+    def test_a_key_of_the_tile_data_missing_from_the_node_table_fails_the_row(self):
+        run, row = self.row_and_counts()
+        before = self.counts()
+        real = writer.bulk_tiles.nodes_by_id
+
+        def without_one(graph):
+            nodes = real(graph)
+            nodes.pop(str(self.nodes[("analysis", "label_of_name")].nodeid), None)
+            return nodes
+
+        with mock.patch.object(writer.bulk_tiles, "nodes_by_id", without_one):
+            with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
+                self.drive(run)
         row.refresh_from_db()
         self.assertEqual((row.state, row.error), ("failed", "write_failed"))
         self.assertEqual(self.counts(), before)

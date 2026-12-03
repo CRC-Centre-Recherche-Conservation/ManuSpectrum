@@ -1523,6 +1523,57 @@ class DepositedFilesTests(ApiCase):
         self.assertEqual(entry["decision"], "ready")
         self.assertEqual(entry["cause"]["code"], "already_provided")
 
+    def held_file(self, run, name="X3_f12v.mca"):
+        item = MeasurementItem.objects.get(run=run, source_name=name)
+        held = uuid.uuid4()
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            cause="already_provided",
+            decision="pending",
+            display_source="chosen",
+            proposed_analysis_id=held,
+        )
+        return item, mock.patch.object(
+            prepare,
+            "load_snapshot",
+            return_value=([SimpleNamespace(id=str(held), editable=True)], ""),
+        )
+
+    def added(self, run):
+        run.refresh_from_db()
+        return run.options.get("added_files")
+
+    def test_add_records_the_file_on_the_run_and_aside_then_restore_forgets_it(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        item, snapshot = self.held_file(run)
+        with snapshot:
+            self.assertEqual(self.decide(run, [item], "add").status_code, 200)
+            self.assertEqual(self.added(run), [str(item.id)])
+            self.assertEqual(self.decide(run, [item], "aside").status_code, 200)
+            self.assertEqual(self.added(run), [])
+            self.assertEqual(self.decide(run, [item], "add").status_code, 200)
+            self.assertEqual(self.added(run), [str(item.id)])
+        self.assertEqual(self.decide(run, [item], "restore").status_code, 200)
+        self.assertEqual(self.added(run), [])
+
+    def test_an_item_of_another_run_is_never_recorded(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        other, [foreign] = self.reviewed_run("Y4_f12v.mca")
+        foreign, snapshot = self.held_file(other, "Y4_f12v.mca")
+        with snapshot:
+            answer = self.send(
+                "post",
+                self.name("file-decisions", run),
+                {"items": [str(foreign.id)], "action": "add"},
+            )
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+        self.assertFalse(self.added(run))
+        self.assertFalse(self.added(other))
+
+    def test_an_add_that_decides_nothing_records_nothing(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        self.decide(run, [item], "add")
+        self.assertFalse(self.added(run))
+
     def test_a_file_without_a_cause_shows_none(self):
         run, _ = self.reviewed_run("X3_f12v.mca")
         self.assertIsNone(self.by_name(run)["X3_f12v.mca"]["cause"])
@@ -1935,9 +1986,37 @@ class UndoRouteTests(ApiCase):
             answer.json(),
             {
                 "state": "written",
-                "report": {"created": 2, "completed": 1, "files": 2, "failed": 1},
+                "report": {
+                    "created": 2,
+                    "completed": 1,
+                    "files": 2,
+                    "failed": 1,
+                    "held": 0,
+                },
             },
         )
+
+    def test_the_report_counts_a_file_held_back_until_the_person_says_add(self):
+        run = self.written()
+        row = self.row(run, 1, action="complete")
+        item = self.measure(run, "held.csv")
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            row=row, cause="already_provided", decision="pending"
+        )
+        answer, _ = self.call("report", run, "get")
+        self.assertEqual(answer.json()["report"]["held"], 1)
+        MeasurementRun.objects.filter(pk=run.pk).update(
+            options={"added_files": [str(item.pk)]}
+        )
+        answer, _ = self.call("report", run, "get")
+        self.assertEqual(answer.json()["report"]["held"], 0)
+        MeasurementRun.objects.filter(pk=run.pk).update(options={})
+        MeasurementItem.objects.filter(pk=item.pk).update(decision="ready")
+        answer, _ = self.call("report", run, "get")
+        self.assertEqual(answer.json()["report"]["held"], 0)
+        MeasurementItem.objects.filter(pk=item.pk).update(decision="aside")
+        answer, _ = self.call("report", run, "get")
+        self.assertEqual(answer.json()["report"]["held"], 0)
 
     def test_the_report_is_refused_before_the_write(self):
         for state in ("collecting", "review", "writing"):

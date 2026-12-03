@@ -108,13 +108,17 @@ _EMPTY = (None, "", [], {})
 
 
 def journal_counts(run):
-    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed"}``.
+    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held"}``.
 
     A ``written`` row counts by the ``action`` of its journal, a ``written``
-    file by the files it holds, a ``failed`` row or file as failed. The one
-    rule behind the campaign report and the notice sent to its owner.
+    file by the files it holds, a ``failed`` row or file as failed. ``held``
+    counts the files left out because the Analysis already holds one: a
+    ``prepared`` file of a ``written`` row with the cause ``already_provided``
+    that the person neither set aside nor answered « add » (``decision``
+    ``ready`` or its id in ``options["added_files"]``). The one rule behind
+    the campaign report; the notice sent to its owner names the other four.
     """
-    out = {"created": 0, "completed": 0, "files": 0, "failed": 0}
+    out = {"created": 0, "completed": 0, "files": 0, "failed": 0, "held": 0}
     for state, written in run.rows.values_list("state", "written"):
         out["failed"] += state == "failed"
         if state == "written":
@@ -125,6 +129,17 @@ def journal_counts(run):
         out["failed"] += state == "failed"
         if state == "written":
             out["files"] += len((written or {}).get("files", []))
+    added = {str(i) for i in run.options.get("added_files") or ()}
+    out["held"] = (
+        run.items.filter(
+            state="prepared",
+            cause="already_provided",
+            decision="pending",
+            row__state="written",
+        )
+        .exclude(pk__in=added)
+        .count()
+    )
     return out
 
 

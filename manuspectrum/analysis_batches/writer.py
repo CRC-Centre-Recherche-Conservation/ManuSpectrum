@@ -372,12 +372,19 @@ def _stage_tile(ctx, bulk, tile):
     ``validate``, the datatypes' ``pre_tile_save``, ``check_for_missing_nodes``,
     ``check_for_constraint_violation`` and ``populate_missing_nodes``, in the
     order of ``Tile.save`` (a refusal raises as it does there).
+
+    Raises ``ValueError`` when the tile's serialized graph gives no node table
+    or a key of ``tile.data`` is not a node of it: ``Tile.save`` fails on such
+    a tile (it reads each node of ``tile.data`` in the serialized graph).
     """
     memo = _memo(ctx)
     memo.factory = memo.factory or DataTypeFactory()
     graph_id = bulk.made[str(tile.resourceinstance_id)][0]
     if graph_id not in memo.nodes:
         memo.nodes[graph_id] = bulk_tiles.nodes_by_id(tile.serialized_graph)
+    nodes = memo.nodes[graph_id]
+    if not nodes or any(str(key) not in nodes for key in tile.data):
+        raise ValueError("node_not_in_serialized_graph")
     tile.validate([])
     bulk_tiles.run_hook([tile], memo.nodes[graph_id], memo.factory, "pre_tile_save")
     tile.check_for_missing_nodes()
@@ -423,7 +430,17 @@ def _insert_staged(ctx, bulk):
 
 
 def _finish_bulk(run, ctx, bulk, journal):
-    """End of a row's bulk write: insert what is staged, refresh the descriptors of the created resources once (in creation order, so a Sample is named before the Analysis that cites it), then write the ``tile create`` edit-log rows with the run's user and transaction id and read the digests back.
+    """End of a row's bulk write: insert what is staged, refresh the descriptors, then write the ``tile create`` edit-log rows with the run's user and transaction id and read the digests back.
+
+    A row that inserted at least one tile in bulk refreshes the descriptors of
+    every record it wrote to, once, at the end: first the records it created,
+    in creation order (a Sample is named before the Analysis that cites it),
+    whether or not they received bulk tiles, then the stored records it added
+    a tile to or filled, in journal order, each once (the row holds their
+    lock). Each tile ``Tile.save`` wrote refreshed its own record as it went,
+    before the later records of the row were named: a name or description
+    that reads another record is only right after this pass. A row that
+    inserted nothing in bulk is left as ``Tile.save`` left it.
 
     ``Tile.save`` writes no ``note`` on the rows of a tile it is not told is a
     resource creation, and the rows here carry none either.
@@ -431,20 +448,27 @@ def _finish_bulk(run, ctx, bulk, journal):
     _insert_staged(ctx, bulk)
     if not bulk.inserted:
         return
+    stored = []
+    for entry in [*journal["tiles"], *journal["fills"]]:
+        resource = entry["resource"]
+        if resource not in bulk.made and resource not in stored:
+            stored.append(resource)
     fresh = Resource.objects.select_related("graph__publication").in_bulk(
-        list(bulk.inserted)
+        [*bulk.made, *stored]
     )
     fresh = {str(pk): resource for pk, resource in fresh.items()}
-    resources = [fresh[pk] for pk in bulk.made if pk in fresh]
-    bulk_tiles.save_descriptors(resources)
-    for resource in resources:
-        bulk_tiles.write_edit_log(
-            bulk.inserted[str(resource.pk)],
-            resource,
-            run.user,
-            run.transaction_id,
-            note=None,
-        )
+    bulk_tiles.save_descriptors(
+        [fresh[pk] for pk in [*bulk.made, *stored] if pk in fresh]
+    )
+    for pk in bulk.made:
+        if pk in bulk.inserted:
+            bulk_tiles.write_edit_log(
+                bulk.inserted[pk],
+                fresh[pk],
+                run.user,
+                run.transaction_id,
+                note=None,
+            )
     ids = [tile.tileid for tiles in bulk.inserted.values() for tile in tiles]
     for tile_id, data in TileModel.objects.filter(pk__in=ids).values_list(
         "tileid", "data"
@@ -953,11 +977,16 @@ def _hand_files(run):
     other ``prepared`` file that was ``ready`` (its row failed, was never
     ready, or it has none) goes back to ``pending``. A file the Analysis
     already holds (cause ``already_provided``) is a question: it is handed
-    over only once the person has decided to add it (``decision`` ``ready``,
-    set by the review's ``add_anyway``) and stays ``pending`` before that.
+    over only once the person has decided to add it, and stays ``pending``
+    before that. The answer « add » is kept where the hand-over cannot erase
+    it, ``options["added_files"]`` (item ids, written by the decisions view
+    and read here from the locked run): an ``already_provided`` file is
+    decided when its ``decision`` is ``ready`` or its id is in that list (the
+    answer of a row that failed once and is retried).
     """
     with transaction.atomic():
-        MeasurementRun.objects.select_for_update().filter(pk=run.pk).first()
+        locked = MeasurementRun.objects.select_for_update().filter(pk=run.pk).first()
+        added = set((locked.options if locked else run.options).get("added_files", ()))
         analyses = {
             row_id: (written or {}).get("analysis")
             for row_id, written in AnalysisRow.objects.filter(
@@ -970,7 +999,11 @@ def _hand_files(run):
         for item in items.exclude(decision="aside"):
             analysis = analyses.get(item.row_id)
             if analysis and item.outcome in READABLE_OUTCOMES:
-                if item.cause == ALREADY_PROVIDED and item.decision != "ready":
+                if (
+                    item.cause == ALREADY_PROVIDED
+                    and item.decision != "ready"
+                    and str(item.id) not in added
+                ):
                     continue
                 if (str(item.chosen_analysis_id), item.decision) != (analysis, "ready"):
                     item.chosen_analysis_id, item.decision = analysis, "ready"

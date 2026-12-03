@@ -1065,9 +1065,11 @@ class CoreWidgetTemplateTests(unittest.TestCase):
 
 
 TILE_SAVE_SHA256 = {
-    "save": "4a3c7d1f611ee5112710f9a19cc98ec359dda5100a84c54609eb735ce13a686f",
-    "_getFunctionClassInstances": "1968d277e7217ab39975a5c6dbe832097d418542801311c4038195e991dd39ee",
-    "datatype_post_save_actions": "31e0233b5353f56276ff0ca4b57c90ab71a5f4f55deb095580b78fa1c0837b92",
+    "Tile.save": "4a3c7d1f611ee5112710f9a19cc98ec359dda5100a84c54609eb735ce13a686f",
+    "Tile._getFunctionClassInstances": "1968d277e7217ab39975a5c6dbe832097d418542801311c4038195e991dd39ee",
+    "Tile.datatype_post_save_actions": "31e0233b5353f56276ff0ca4b57c90ab71a5f4f55deb095580b78fa1c0837b92",
+    "Tile.save_edit": "febb9d3527d06957e726f0020aa324ca6df096ae158dfec319cf3f13d4719767",
+    "TileModel.save": "4d055ec1e7f4d669a4c77e8c0fb08e0fdf765836107888c1fbc135e575b53a1a",
 }
 
 
@@ -1076,28 +1078,35 @@ class TileSaveContractTests(unittest.TestCase):
 
     ``utils/bulk_tiles.py`` and ``analysis_batches/writer.py`` (``_bulk_tile``,
     ``_stage_tile``, ``_insert_staged``, ``_finish_bulk``) copy the order of
-    ``Tile.save`` for a tile saved without user and request, and the rule of
-    ``Tile._getFunctionClassInstances`` that keeps a tile on ``Tile.save``.
+    ``Tile.save`` for a tile saved without user and request, the rule of
+    ``Tile._getFunctionClassInstances`` that keeps a tile on ``Tile.save``,
+    and replace two bodies of its insert: ``TileModel.save`` (missing nodes,
+    sort order) and ``Tile.save_edit`` (the edit-log row).
     """
 
     def test_the_methods_the_bulk_write_replays_are_unchanged(self):
+        from arches.app.models.models import TileModel
         from arches.app.models.tile import Tile
 
-        found = {
-            name: hashlib.sha256(
-                textwrap.dedent(inspect.getsource(getattr(Tile, name))).encode()
+        owners = {"Tile": Tile, "TileModel": TileModel}
+        found = {}
+        for qualified in TILE_SAVE_SHA256:
+            owner, name = qualified.split(".")
+            found[qualified] = hashlib.sha256(
+                textwrap.dedent(
+                    inspect.getsource(getattr(owners[owner], name))
+                ).encode()
             ).hexdigest()
-            for name in TILE_SAVE_SHA256
-        }
         moved = sorted(name for name in found if found[name] != TILE_SAVE_SHA256[name])
         self.assertEqual(
             moved,
             [],
-            f"Arches' Tile.{', Tile.'.join(moved)} changed: re-read the contract "
+            f"Arches' {', '.join(moved)} changed: re-read the contract "
             "of manuspectrum/utils/bulk_tiles.py and the campaign writer's bulk "
             "path (analysis_batches/writer.py) against the new source (the steps "
-            "run before the insert, what runs after it, the graph and global "
-            "functions that keep a tile on Tile.save, the edit-log row and the "
+            "run before the insert, the insert itself and the edit-log row, what "
+            "runs after it, the graph and global "
+            "functions that keep a tile on Tile.save, and the "
             "descriptor refresh), run tests.test_analysis_bulk_write with "
             "ANALYSIS_BATCH_BULK_WRITE both ways, then update TILE_SAVE_SHA256 "
             f"with {found}.",

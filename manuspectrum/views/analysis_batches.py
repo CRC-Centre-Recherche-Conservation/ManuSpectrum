@@ -11,6 +11,7 @@ Nothing here writes an Arches resource.
 import datetime
 import logging
 import re
+import uuid
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
@@ -592,6 +593,13 @@ class BatchFileDecisionsView(BatchBase):
     is written only once the person has said ``add``) (``measurement_files.decisions.apply_action``, which
     holds their rules). A file of another run is a bodyless 404. The answer is
     ``{"changed", "skipped"}``.
+
+    The answer « add » is also kept on the run, in ``options["added_files"]``
+    (a list of item ids, all items of this run): ``add`` records the items
+    left ``ready`` with the cause ``already_provided``, ``aside`` and
+    ``restore`` forget the items they name. The writer's hand-over reads that
+    list, so the answer outlives a row that fails and is retried
+    (``writer._hand_files``).
     """
 
     def post(self, request, run_id):
@@ -613,12 +621,41 @@ class BatchFileDecisionsView(BatchBase):
             if refused.reason == "unknown_item":
                 return HttpResponseNotFound()
             return _error(refused.reason, refused.status, run.language)
+        _remember_added(run, action, data["items"])
         return _json(
             {
                 "changed": result["changed"],
                 "skipped": _skipped_files(run, result["skipped"]),
             }
         )
+
+
+def _remember_added(run, action, item_ids):
+    """Keep ``options["added_files"]`` in step with the answer just applied to *item_ids* (items of *run*, already checked by ``apply_action``)."""
+    if action not in ("add_anyway", "set_aside", "restore_proposal"):
+        return
+    named = {str(uuid.UUID(str(i))) for i in item_ids}
+    if action == "add_anyway":
+        named = {
+            str(pk)
+            for pk in MeasurementItem.objects.filter(
+                run=run,
+                pk__in=named,
+                state="prepared",
+                decision="ready",
+                cause=batch_writer.ALREADY_PROVIDED,
+            ).values_list("pk", flat=True)
+        }
+
+    def update(options):
+        kept = {str(i) for i in options.get("added_files") or ()}
+        return {
+            "added_files": sorted(
+                kept | named if action == "add_anyway" else kept - named
+            )
+        }
+
+    rows.set_options(run, update)
 
 
 def _skipped_files(run, skipped):
