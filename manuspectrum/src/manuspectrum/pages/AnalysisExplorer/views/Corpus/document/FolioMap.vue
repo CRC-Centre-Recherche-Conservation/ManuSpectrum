@@ -620,7 +620,12 @@ function drawComponentZones(): L.GeoJSON {
         onEachFeature: (feature, layer) => {
             const id = String(feature.properties.id);
             const component = props.components.find((entry) => entry.id === id);
-            if (component) layer.bindTooltip(component.name.value);
+            if (component) {
+                const name = document.createElement("span");
+                name.textContent = component.name.value;
+                if (component.name.lang) name.lang = component.name.lang;
+                layer.bindTooltip(name);
+            }
             layer.on("click", () => emit("select", { kind: "component", id }));
             layer.on("add", () => {
                 (layer as L.Path)

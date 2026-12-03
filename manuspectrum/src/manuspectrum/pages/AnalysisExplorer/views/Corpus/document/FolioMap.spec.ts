@@ -495,6 +495,24 @@ describe("FolioMap", () => {
             wrapper.unmount();
         });
 
+        it("shows the name of a component as text in its tooltip, never as markup", async () => {
+            const markup = '<img src="x" class="injected">';
+            const wrapper = mountFolio({
+                components: [
+                    documentComponent(1, {
+                        name: label(markup),
+                        zones: [documentComponent(1).zones[0]],
+                    }),
+                ],
+            });
+            await flushPromises();
+            await wrapper.get("path.folio-component-zone").trigger("mouseover");
+            const tooltip = wrapper.get(".leaflet-tooltip");
+            expect(tooltip.text()).toBe(markup);
+            expect(wrapper.find("img.injected").exists()).toBe(false);
+            wrapper.unmount();
+        });
+
         it("leaves the keyboard to the list: its outline is no button and is hidden from assistive technology", async () => {
             const wrapper = mountFolio({ components: outlined() });
             await flushPromises();
