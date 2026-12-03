@@ -318,6 +318,29 @@ accounts anonymised in the month.
   runs it. This holds for the three daily passes.
 - Alerts: `AccountRetentionFailures`, `AccountRetentionStale`.
 
+## Shared records
+
+Documents, components, places, persons and groups are shared records: everyone sees them, and who may
+edit them follows the group rights of the model. They carry no per-record permission, of any kind
+(`No Access`, view, change, delete), and no account is an exception, a superuser included.
+`SHARED_RECORD_GRAPH_SLUGS` in `settings.py` lists the models (graph slugs).
+
+- **Refused.** In the record's « Manage Permissions » tab, an « Apply » that asks for any permission on a
+  shared record is refused whole: a middleware answers 403 before Arches' view runs, the tab shows the reason
+  as a red alert, nothing is removed and nothing is stored. `assign_perm` refuses a grant on one shared
+  record and leaves shared records out of a list or QuerySet; a `pre_save` receiver refuses any other
+  single-row write. A new account is not given `No Access` on shared records.
+- **Never refused.** Removing a grant.
+- **Older grants.** A `No Access` grant, or a grant without view, written before the rule, or by
+  `bulk_create` or SQL (which no receiver sees), keeps hiding the record from the user, or the members of
+  the user group, it names until it is lifted. System check `manuspectrum.W006`, shown by `migrate` and `check --database default`, counts
+  such records and names the first five. Lift each grant in the record's « Manage Permissions » tab
+  (untick every box, then « Apply ») or with Arches' `remove_perm`; nothing is removed automatically.
+- **The tab's alert** comes from a project copy of Arches' tab script
+  (`media/js/views/resource/permissions-manager.js`); a test fails at an Arches upgrade when the core
+  file changed and says what to redo.
+- **Terms of use.** Rule 6 states that these records cannot be restricted.
+
 ## Restrictions (embargoes)
 
 A restriction is an Arches permission; the **Embargo** record in the admin carries its end
