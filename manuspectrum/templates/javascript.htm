@@ -477,6 +477,13 @@
     ac-undo-files='{% trans "{n} files removed" as acUndoFiles %} "{{ acUndoFiles|escapejs }}"'
     ac-undo-kept-one='{% trans "{n} item kept: {list}" as acUndoKeptOne %} "{{ acUndoKeptOne|escapejs }}"'
     ac-undo-kept='{% trans "{n} items kept: {list}" as acUndoKept %} "{{ acUndoKept|escapejs }}"'
+    ac-span-error='{% trans "The end date is before the start date." as acSpanError %} "{{ acSpanError|escapejs }}"'
+    ac-document-locked='{% trans "The document can no longer change: files have been dropped. « Delete » erases this batch." as acDocumentLocked %} "{{ acDocumentLocked|escapejs }}"'
+    ac-image-views-one='{% trans "Document image: {n} view" as acImageViewsOne %} "{{ acImageViewsOne|escapejs }}"'
+    ac-image-views='{% trans "Document image: {n} views" as acImageViews %} "{{ acImageViews|escapejs }}"'
+    ac-image-none='{% trans "This document has no image: the measurements will be created without a position." as acImageNone %} "{{ acImageNone|escapejs }}"'
+    ac-embargo='{% trans "Create under embargo" as acEmbargo %} "{{ acEmbargo|escapejs }}"'
+    ac-embargo-sentence='{% trans "The analyses and samples created are restricted by the site's embargo: its duration, notices and lifting apply, with no date to enter. Components are not restricted. Imaging images have no access control: under embargo, their address stays readable by anyone who knows it." as acEmbargoSentence %} "{{ acEmbargoSentence|escapejs }}"'
 
     {% comment %} File licences — catalogue of the licence picker and notice (utils/file-license.js). {% endcomment %}
     license-catalogue='{% license_catalogue_json %}'

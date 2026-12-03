@@ -1,13 +1,240 @@
 /**
- * Analysis campaign workflow, step "Document": the shell the step's task fills.
- * Takes the workflow's params and keeps nothing to dispose.
+ * Analysis campaign workflow, step "Document".
+ *
+ * The shared Document and Project pickers (`mf-document-picker`, any readable
+ * Document, no status card), the image line of the Document and the campaign's
+ * dates, operators, place and embargo. The run is created at the first save
+ * and moved or updated afterwards. Output: the history value
+ * `{run_id, document_id, document_name, project_id}`, read by the next steps as
+ * `params.documentStep`. Decisions live in `utils/analysis-campaign/document`.
+ *
+ * Operators and place are Arches' `resource-instance-select`, the dates its
+ * `datepicker` binding and the embargo its `simple-switch`.
  */
 import ko from "knockout";
+import arches from "arches";
+import "bindings/datepicker";
+import "bindings/select2-query";
+import "views/components/simple-switch";
+import ResourceInstanceSelectViewModel from "viewmodels/resource-instance-select";
+import { createCampaignApi } from "utils/analysis-campaign/api";
+import {
+    DATE_FORMAT,
+    formOf,
+    loadImageText,
+    optionsOf,
+    saveDocument,
+    spanError,
+} from "utils/analysis-campaign/document";
+import { editable, lockOf } from "utils/analysis-campaign/run";
+import { createLatest } from "utils/measurement-files/document-step";
+import { phase } from "utils/measurement-files/run-state";
+import { heldOn } from "utils/measurement-files/step-state";
+import { t } from "utils/i18n";
+import { createDocumentHost } from "views/components/workflows/measurement-files-workflow/document-host";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm";
 
+let instances = 0;
+
+const readFields = (store) =>
+    store.memo(store.keys.fields, () => store.api.fields());
+
+const resourcePicker = ({ graphids, multiple, value, locked }) => {
+    const picker = {};
+    ResourceInstanceSelectViewModel.apply(picker, [
+        {
+            graphids,
+            value,
+            config: ko.observable({}),
+            allowInstanceCreation: true,
+            displayOntologyTable: false,
+            renderContext: "workflow",
+            multiple,
+            onlyManageResourceIds: true,
+            form: { locked },
+        },
+    ]);
+    return picker;
+};
+
 const viewModel = function (params) {
-    this.params = params;
-    this.dispose = () => {};
+    const self = this;
+    const form = params.form;
+    instances += 1;
+
+    // The campaign form outlives the component: Arches rebuilds it around a save.
+    const held = heldOn(form, "msCampaignOptions", () => ({
+        dateStart: ko.observable(null),
+        dateEnd: ko.observable(null),
+        operators: ko.observable([]),
+        place: ko.observable(null),
+        embargo: ko.observable(false),
+    }));
+    Object.assign(self, held);
+
+    self.placeSelectId = `campaign-place-select-${instances}`;
+    self.operatorsSelectId = `campaign-operators-select-${instances}`;
+    self.dateStartId = `campaign-date-start-${instances}`;
+    self.dateEndId = `campaign-date-end-${instances}`;
+    self.dateFormat = DATE_FORMAT;
+    self.optionsLocked = ko.observable(false);
+    self.fieldsReady = ko.observable(false);
+    self.imageText = ko.observable(null);
+    self.initialFields = { place: null, operators: [] };
+    self.placePicker = null;
+    self.operatorsPicker = null;
+    self.spanError = ko.pureComputed(() =>
+        spanError(self.dateStart(), self.dateEnd()),
+    );
+    self.embargoConfig = {
+        label: t("acEmbargo", "Create under embargo"),
+        subtitle: t(
+            "acEmbargoSentence",
+            "The analyses and samples created are restricted by the site's embargo: its duration, notices and lifting apply, with no date to enter. Components are not restricted. Imaging images have no access control: under embargo, their address stays readable by anyone who knows it.",
+        ),
+    };
+
+    const pickers = ko.observable(null);
+    self.activeNewResourceInstance = ko.pureComputed(() => {
+        const built = pickers();
+        return (
+            (built &&
+                (built.place.newResourceInstance?.() ||
+                    built.operators.newResourceInstance?.())) ||
+            null
+        );
+    });
+    self.graphNameOf = (graphid) =>
+        pickers()?.operators.graphLookup?.[graphid]?.name || "";
+
+    let applying = false;
+    let disposed = false;
+    const subscriptions = [];
+
+    const applyForm = (state) => {
+        applying = true;
+        held.dateStart(state.dateStart);
+        held.dateEnd(state.dateEnd);
+        held.operators(state.operators);
+        held.place(state.place);
+        held.embargo(state.embargo);
+        applying = false;
+    };
+
+    const watchOptions = () => {
+        for (const option of Object.values(held)) {
+            subscriptions.push(
+                option.subscribe(() => {
+                    if (!applying) form?.dirty?.(true);
+                }),
+            );
+        }
+    };
+
+    const optionsNow = () =>
+        optionsOf({
+            dateStart: self.dateStart(),
+            dateEnd: self.dateEnd(),
+            operators: self.operators(),
+            place: self.place(),
+            embargo: self.embargo(),
+        });
+
+    const host = createDocumentHost(self, {
+        params,
+        makeApi: () =>
+            createCampaignApi({
+                transactionReverseUrl: arches.urls.transaction_reverse,
+            }),
+        pickerOptions: (store) => ({
+            holding: "any",
+            withStatus: false,
+            fields: () => readFields(store),
+        }),
+        save: ({ api, workflowId, draft }) =>
+            saveDocument({ api, workflowId, draft, options: optionsNow() }),
+        lockOf: (runOrError) => ({
+            locked: lockOf(runOrError).document,
+            gone: phase(runOrError) === "gone",
+        }),
+        onRun: (run) => {
+            applyForm(formOf(run.options));
+            self.optionsLocked(!editable(run));
+        },
+        onSaved: () => host.store.forgetRun(),
+        onLoaded: () => load(),
+    });
+
+    const buildFields = async () => {
+        let fields = {};
+        try {
+            fields = (await readFields(host.store)) || {};
+        } catch {
+            fields = {};
+        }
+        const idsOf = (field) => fields[field]?.graphids || [];
+        const unusable = (ids) =>
+            ko.pureComputed(() => self.optionsLocked() || ids.length === 0);
+        const operatorIds = [...self.operators()];
+        const placeId = self.place();
+        const [place, ...operators] = await Promise.all(
+            [placeId, ...operatorIds].map((id) =>
+                id ? host.picker.projectNameOf(id) : null,
+            ),
+        );
+        if (disposed) return;
+        self.initialFields = {
+            place: placeId ? { id: placeId, name: place } : null,
+            operators: operatorIds.map((id, i) => ({ id, name: operators[i] })),
+        };
+        self.placePicker = resourcePicker({
+            graphids: idsOf("place"),
+            multiple: false,
+            value: self.place,
+            locked: unusable(idsOf("place")),
+        });
+        self.operatorsPicker = resourcePicker({
+            graphids: idsOf("operators"),
+            multiple: true,
+            value: self.operators,
+            locked: unusable(idsOf("operators")),
+        });
+        pickers({ place: self.placePicker, operators: self.operatorsPicker });
+        self.fieldsReady(true);
+    };
+
+    const next = createLatest();
+    const loadImage = async () => {
+        const isLatest = next();
+        const documentId = self.documentId();
+        if (!documentId) {
+            self.imageText(null);
+            return;
+        }
+        const text = await loadImageText({
+            store: host.store,
+            documentId,
+            language: arches.activeLanguage,
+        });
+        if (isLatest() && !disposed) self.imageText(text);
+    };
+
+    const load = async () => {
+        await buildFields();
+        if (disposed) return;
+        watchOptions();
+        subscriptions.push(self.documentId.subscribe(loadImage));
+        await loadImage();
+    };
+
+    const disposeHost = self.dispose;
+    self.dispose = () => {
+        disposeHost();
+        disposed = true;
+        subscriptions.forEach((subscription) => subscription.dispose());
+        self.spanError.dispose();
+        self.activeNewResourceInstance.dispose();
+    };
 };
 
 ko.components.register("ac-document-step", {

@@ -150,6 +150,16 @@ describe("mf-document-picker mounted alone on a model of the factory", () => {
         });
     });
 
+    it("asks no status and shows no card without withStatus", async () => {
+        const { model, api } = build({ withStatus: false });
+        await model.loaded;
+        model.documentId("d1");
+        await model.loadStatus();
+        expect(api.documentStatus).not.toHaveBeenCalled();
+        expect(model.status()).toBeNull();
+        expect(model.statusBusy()).toBe(false);
+    });
+
     it("does not dispose the model it renders", async () => {
         const { model } = build();
         model.dispose = vi.fn();

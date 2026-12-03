@@ -10780,3 +10780,63 @@ msgstr "{n} éléments gardés : {list}"
 #: accounts/workflows.py
 msgid "Create the analyses of a campaign"
 msgstr "Créer les analyses d'une campagne"
+
+#: templates/javascript.htm
+msgid "The end date is before the start date."
+msgstr "La date de fin précède la date de début."
+
+#: templates/javascript.htm
+msgid "Document image: {n} view"
+msgstr "Image du document : {n} vue"
+
+#: templates/javascript.htm
+msgid "Document image: {n} views"
+msgstr "Image du document : {n} vues"
+
+#: templates/javascript.htm
+msgid "This document has no image: the measurements will be created without a position."
+msgstr "Ce document n'a pas d'image : les mesures seront créées sans position."
+
+#: templates/javascript.htm
+msgid "Create under embargo"
+msgstr "Créer sous embargo"
+
+#: templates/javascript.htm
+msgid "The analyses and samples created are restricted by the site's embargo: its duration, notices and lifting apply, with no date to enter. Components are not restricted. Imaging images have no access control: under embargo, their address stays readable by anyone who knows it."
+msgstr "Les analyses et les échantillons créés sont restreints par l'embargo du site : sa durée, ses préavis et sa levée s'appliquent, sans date à saisir. Les composants ne sont pas restreints. Les images d'imagerie n'ont pas de contrôle d'accès : sous embargo, leur adresse reste lisible par qui la connaît."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "The document and the campaign"
+msgstr "Le document et la campagne"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "What applies to every measurement is said here, once."
+msgstr "Ce qui vaut pour toutes les mesures se dit ici, une seule fois."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "The campaign"
+msgstr "La campagne"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "optional: what is missing will be read from your files"
+msgstr "facultatif : ce qui manque sera lu dans vos fichiers"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "Place of the measurements"
+msgstr "Lieu des mesures"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "Measured from"
+msgstr "Du"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "Measured until"
+msgstr "Au"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "The date of each measurement is read from its file when it holds one; otherwise it is the campaign's."
+msgstr "La date de chaque mesure est lue dans son fichier quand elle y est ; sinon c'est celle de la campagne."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "The campaign details can no longer change at this stage."
+msgstr "Les réglages de la campagne ne peuvent plus changer à ce stade."

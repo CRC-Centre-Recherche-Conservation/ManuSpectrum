@@ -1,5 +1,78 @@
 {% load i18n %}
 
-<div>
-    <h3>{% trans "Document" %}</h3>
+<div class="mf-col">
+    <div class="d-flex align-items-center gap-12">
+        <div class="mf-head-icon"><i class="fa fa-table" aria-hidden="true"></i></div>
+        <div>
+            <h3 class="mf-head-title">{% trans "The document and the campaign" %}</h3>
+            <p class="mf-head-sub">{% trans "What applies to every measurement is said here, once." %}</p>
+        </div>
+    </div>
+
+    <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: runError, text: runError"></div>
+
+    <!-- ko component: { name: 'mf-document-picker', params: { model: $data } } --><!-- /ko -->
+
+    <p class="help-block" role="status" data-bind="visible: imageText, text: imageText"></p>
+
+    <!-- ko if: fieldsReady -->
+    <div>
+        <div class="mf-section-head d-flex align-items-center gap-12">
+            <h4>{% trans "The campaign" %}</h4>
+            <span class="mf-count">{% trans "optional: what is missing will be read from your files" %}</span>
+        </div>
+
+        <div class="form-group">
+            <label class="control-label" data-bind="attr: { for: placeSelectId }">{% trans "Place of the measurements" %}</label>
+            <select class="form-control"
+                data-bind="select2Query: { select2Config: placePicker.select2Config }, attr: { id: placeSelectId }">
+                <!-- ko with: initialFields.place -->
+                <option selected data-bind="value: id, text: name"></option>
+                <!-- /ko -->
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label class="control-label" data-bind="attr: { for: operatorsSelectId }">{% trans "Operators" %}</label>
+            <select class="form-control" multiple
+                data-bind="select2Query: { select2Config: operatorsPicker.select2Config }, attr: { id: operatorsSelectId }">
+                <!-- ko foreach: initialFields.operators -->
+                <option selected data-bind="value: id, text: name"></option>
+                <!-- /ko -->
+            </select>
+        </div>
+
+        <div class="d-flex gap-12">
+            <div class="form-group flex-1">
+                <label class="control-label" data-bind="attr: { for: dateStartId }">{% trans "Measured from" %}</label>
+                <input type="text" class="form-control" autocomplete="off"
+                    data-bind="datepicker: { format: dateFormat, viewMode: 'days', minDate: false, maxDate: false }, value: dateStart, disable: optionsLocked, attr: { id: dateStartId }">
+            </div>
+            <div class="form-group flex-1">
+                <label class="control-label" data-bind="attr: { for: dateEndId }">{% trans "Measured until" %}</label>
+                <input type="text" class="form-control" autocomplete="off"
+                    data-bind="datepicker: { format: dateFormat, viewMode: 'days', minDate: false, maxDate: false }, value: dateEnd, disable: optionsLocked, attr: { id: dateEndId }">
+            </div>
+        </div>
+        <p class="help-block text-danger" role="alert" data-bind="visible: spanError, text: spanError"></p>
+
+        <div class="form-group" data-bind="component: { name: 'views/components/simple-switch', params: { value: embargo, config: embargoConfig } }"></div>
+
+        <p class="help-block">{% trans "The date of each measurement is read from its file when it holds one; otherwise it is the campaign's." %}</p>
+        <p class="mf-note" data-bind="visible: optionsLocked">{% trans "The campaign details can no longer change at this stage." %}</p>
+    </div>
+    <!-- /ko -->
+</div>
+
+<!-- Creation panel of the Arches resource-instance-select pickers (operators, place) -->
+<div class="create-resource-instance-card-component rr-table-pop" id="resource-creator-panel"
+     data-bind="style: { transform: activeNewResourceInstance() ? 'translate(0,0)' : 'translate(100%,0)' }">
+    <!-- ko if: activeNewResourceInstance -->
+    <!-- ko with: activeNewResourceInstance -->
+    <!-- ko component: {
+        name: 'related-instance-creator',
+        params: { ...$data, graphName: $parent.graphNameOf(graphid) }
+    } --><!-- /ko -->
+    <!-- /ko -->
+    <!-- /ko -->
 </div>

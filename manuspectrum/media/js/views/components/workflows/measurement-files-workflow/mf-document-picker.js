@@ -38,12 +38,23 @@ const ensureOption = (selectId, id, text) => {
     }
 };
 
+const lookupName = async (id) => {
+    try {
+        const hit = await resourceUtils.lookupResourceInstanceData(id, {});
+        return hit?._source?.displayname || null;
+    } catch {
+        return null;
+    }
+};
+
 /**
  * @param {object} options
  * @param {object} options.api client with `fields`, `documents`, `documentStatus`
  * @param {object} options.store run store (`memo`): the status is asked once per Document
  * @param {string} [options.holding] `documents` filter; nothing sent when absent
  * @param {Function} [options.fields] resolves to the `fields` answer (default `api.fields()`)
+ * @param {boolean} [options.withStatus=true] `false` asks no status and shows no card; the name of a
+ *   Document chosen without one (`?document=`) is then read from its search entry
  *
  * Returns the members the markup binds: `ready`, `locked`, `documentId`,
  * `documentName`, `projectId`, `projectName`, `moreHint`, `status`,
@@ -60,6 +71,7 @@ export const createDocumentPicker = ({
     store,
     holding,
     fields = () => api.fields(),
+    withStatus = true,
 }) => {
     const self = {};
     const next = createLatest();
@@ -153,6 +165,16 @@ export const createDocumentPicker = ({
             self.statusBusy(false);
             return;
         }
+        if (!withStatus) {
+            self.status(null);
+            self.statusBusy(false);
+            if (!self.documentName()) {
+                const name = await lookupName(documentId);
+                if (name && isLatest() && !self.documentName())
+                    self.documentName(name);
+            }
+            return;
+        }
         self.statusBusy(true);
         try {
             const answer = await store.memo(
@@ -180,14 +202,7 @@ export const createDocumentPicker = ({
         }
     };
 
-    self.projectNameOf = async (id) => {
-        try {
-            const hit = await resourceUtils.lookupResourceInstanceData(id, {});
-            return hit?._source?.displayname || id;
-        } catch {
-            return id;
-        }
-    };
+    self.projectNameOf = async (id) => (await lookupName(id)) || id;
 
     self.watch = () => {
         self.documentId.subscribe((id) => {
