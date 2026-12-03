@@ -31,6 +31,10 @@ measurement_migration = importlib.import_module(
     "manuspectrum.migrations.0021_measurement_files_workflow"
 )
 
+campaign_migration = importlib.import_module(
+    "manuspectrum.migrations.0024_analysis_campaign_workflow"
+)
+
 json_importer_migration = importlib.import_module(
     "manuspectrum.migrations.0018_arches_json_importer_access"
 )
@@ -43,6 +47,7 @@ PLUGIN_GROUPS = {
     "create-project-workflow": {"Resource Editor"},
     "import-biblissima-workflow": {"Resource Editor"},
     "measurement-files-workflow": {"Resource Editor"},
+    "analysis-campaign-workflow": {"Resource Editor"},
     "bulk-data-manager": {"Resource Editor"},
     "image-service-manager": {
         "Guest",
@@ -322,3 +327,52 @@ class MeasurementWorkflowGrantTests(TestCase):
         ):
             with self.assertRaises(RuntimeError):
                 self.run_migration()
+
+
+class CampaignWorkflowGrantTests(TestCase):
+    SLUG = "analysis-campaign-workflow"
+
+    def plugin(self):
+        return Plugin.objects.get(slug=self.SLUG)
+
+    def run_migration(self):
+        campaign_migration.register(apps, SCHEMA_EDITOR)
+
+    def test_the_plugin_is_shown_to_resource_editor_only(self):
+        self.assertEqual(
+            granted_groups(self.plugin(), "view_plugin"), {"Resource Editor"}
+        )
+
+    def test_running_twice_adds_nothing(self):
+        before = all_grants()
+        self.run_migration()
+        self.run_migration()
+        self.assertEqual(all_grants(), before)
+
+    def test_it_registers_a_plugin_that_is_absent_then_grants_it(self):
+        Plugin.objects.filter(slug=self.SLUG).delete()
+        self.run_migration()
+        self.assertEqual(
+            granted_groups(self.plugin(), "view_plugin"), {"Resource Editor"}
+        )
+
+    def test_it_grants_a_group_that_lost_its_row(self):
+        GroupObjectPermission.objects.filter(
+            permission__codename="view_plugin", object_pk=str(self.plugin().pk)
+        ).delete()
+        self.run_migration()
+        self.assertEqual(
+            granted_groups(self.plugin(), "view_plugin"), {"Resource Editor"}
+        )
+
+    def test_a_plugin_that_cannot_be_registered_is_an_error(self):
+        Plugin.objects.filter(slug=self.SLUG).delete()
+        with mock.patch.object(campaign_migration.workflow_plugins, "register_plugins"):
+            with self.assertRaises(RuntimeError):
+                self.run_migration()
+
+    def test_it_follows_the_batch_choices_migration(self):
+        self.assertIn(
+            ("manuspectrum", "0023_analysis_batch_choices"),
+            campaign_migration.Migration.dependencies,
+        )

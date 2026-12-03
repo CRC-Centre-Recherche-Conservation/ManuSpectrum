@@ -1,0 +1,23 @@
+{
+    "pluginid": "4063bed5-134e-4bec-89df-b3d65084d42b",
+    "name": {
+        "en": "Analysis campaign",
+        "fr": "Campagne d'analyses"
+    },
+    "icon": "fa fa-table",
+    "component": "views/components/plugins/analysis-campaign-workflow",
+    "componentname": "analysis-campaign-workflow",
+    "config": {
+        "show": false,
+        "is_workflow": true,
+        "thumbnailBackgroundColor": "#5b7fb5",
+        "thumbnailCircleColor": "#8fa9d1",
+        "description": {
+            "en": "Create the analyses of a campaign on a document from the lab's files and tables",
+            "fr": "Créer les analyses d'une campagne sur un document à partir des fichiers et des tableaux du labo"
+        }
+    },
+    "slug": "analysis-campaign-workflow",
+    "sortorder": 1,
+    "helptemplate": "analysis-campaign-workflow-help"
+}

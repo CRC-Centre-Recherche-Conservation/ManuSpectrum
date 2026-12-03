@@ -3,6 +3,8 @@ from django.conf import settings
 from django.core.exceptions import DisallowedHost
 from django.urls import translate_url
 
+from manuspectrum.constants.analysis_batches import TABLE_MAX_BYTES
+
 register = template.Library()
 
 
@@ -70,3 +72,22 @@ def contact_email():
         or getattr(settings, "DEFAULT_FROM_EMAIL", "")
         or ""
     )
+
+
+@register.simple_tag
+def lab_batch_limits():
+    """The bounds of a lab batch, as the server applies them.
+
+    ``run_files`` files and ``run_mb`` MB for one batch, ``zip_mb`` for a lone
+    ZIP, ``image_mb`` for one image, ``table_mb`` for a table or an Annotate-On
+    export; ``days`` is how long an untouched batch keeps its deposit.
+    """
+    megabyte = 1024 * 1024
+    return {
+        "run_files": settings.MEASUREMENT_MAX_RUN_FILES,
+        "run_mb": settings.MEASUREMENT_MAX_RUN_BYTES // megabyte,
+        "zip_mb": settings.MEASUREMENT_MAX_ZIP_BYTES // megabyte,
+        "image_mb": settings.ANALYSIS_IMAGE_MAX_BYTES // megabyte,
+        "table_mb": TABLE_MAX_BYTES // megabyte,
+        "days": settings.MEASUREMENT_STAGING_DAYS,
+    }

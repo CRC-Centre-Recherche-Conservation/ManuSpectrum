@@ -1,0 +1,276 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocked = vi.hoisted(() => ({
+    default: { activeLanguage: "en", translations: {} },
+}));
+vi.mock("arches", () => mocked);
+
+import { ApiError } from "../measurement-files/api";
+import { deleteBatch } from "../measurement-files/delete-batch";
+import {
+    campaignRead,
+    createdCounts,
+    deleteWarning,
+    undoReportLines,
+} from "./messages";
+
+beforeEach(() => {
+    mocked.default.activeLanguage = "en";
+    mocked.default.translations = {};
+});
+
+const made = (model, action = "created") => ({ model, action, id: model });
+
+describe("createdCounts", () => {
+    it("counts the resources the campaign created, by model", () => {
+        expect(
+            createdCounts([
+                made("analysis"),
+                made("analysis"),
+                made("sample"),
+                made("component"),
+                made("component"),
+                made("component"),
+                made("analysis", "completed"),
+            ]),
+        ).toEqual({ analyses: 2, samples: 1, components: 3 });
+    });
+
+    it("is zero for nothing", () => {
+        expect(createdCounts(undefined)).toEqual({
+            analyses: 0,
+            samples: 0,
+            components: 0,
+        });
+    });
+});
+
+describe("deleteWarning", () => {
+    it("says nothing is written before the first row is written", () => {
+        for (const run of [
+            { state: "collecting" },
+            { state: "review", rows: { ready: 4 } },
+            undefined,
+        ]) {
+            expect(deleteWarning(run)).toBe(
+                "Nothing is written yet: « Delete » abandons this campaign and empties its deposit.",
+            );
+        }
+    });
+
+    it("names what a written campaign created", () => {
+        const run = {
+            state: "written",
+            rows: { written: 3 },
+            created: { analyses: 3, samples: 1, components: 2 },
+        };
+        expect(deleteWarning(run)).toBe(
+            "« Delete » removes what this campaign created and nobody changed since: 3 analyses, 1 sample, 2 components. What changed is kept and listed.",
+        );
+    });
+
+    it("reads the singular and the catalogue", () => {
+        mocked.default.activeLanguage = "fr";
+        mocked.default.translations = {
+            acDeleteWritten: "retire {analyses} / {samples} / {components}",
+            mfAnalysesOne: "{n} analyse",
+            acSamplesOne: "{n} échantillon",
+            acComponentsOne: "{n} composant",
+        };
+        expect(
+            deleteWarning({
+                state: "written",
+                rows: { written: 1 },
+                created: { analyses: 0, samples: 1, components: 0 },
+            }),
+        ).toBe("retire 0 analyse / 1 échantillon / 0 composant");
+    });
+
+    it("counts the written rows of a stopped campaign whose resources are not listed", () => {
+        expect(
+            deleteWarning({ state: "review", rows: { written: 2, ready: 5 } }),
+        ).toBe(
+            "« Delete » removes what this campaign created and nobody changed since: 2 analyses written so far, with their samples and components. What changed is kept and listed.",
+        );
+    });
+});
+
+describe("undoReportLines", () => {
+    it("has one line per non-zero count and names what was kept", () => {
+        const lines = undoReportLines({
+            removed: {
+                analyses: 3,
+                samples: 1,
+                components: 0,
+                tiles: 2,
+                fills: 1,
+                files: 4,
+            },
+            kept: [
+                {
+                    kind: "resource",
+                    name: "Analysis A",
+                    label: "Changed since: kept.",
+                },
+                { kind: "tile", name: "", label: "Published since: kept." },
+            ],
+            failed: 1,
+        });
+        expect(lines).toEqual([
+            "3 analyses removed",
+            "1 sample removed",
+            "3 additions to existing records removed",
+            "4 files removed",
+            "2 items kept: Analysis A (Changed since: kept.), Published since: kept.",
+            "1 addition could not be removed",
+        ]);
+    });
+
+    it("is empty for an empty report", () => {
+        expect(undoReportLines({ removed: {}, kept: [], failed: 0 })).toEqual(
+            [],
+        );
+        expect(undoReportLines({})).toEqual([]);
+    });
+});
+
+const answerOf = (report) => ({ state: "undone", report });
+
+describe("campaignRead", () => {
+    const fakeApi = (overrides = {}) => ({
+        run: vi.fn(async () => ({ state: "review", rows: { written: 0 } })),
+        report: vi.fn(async () =>
+            answerOf({ removed: {}, kept: [], failed: 0 }),
+        ),
+        ...overrides,
+    });
+
+    it("hands a written run the counts of its report", async () => {
+        const api = fakeApi({
+            run: vi.fn(async () => ({
+                state: "written",
+                rows: { written: 1 },
+            })),
+            report: vi.fn(async () => ({
+                state: "written",
+                report: { resources: [made("analysis"), made("sample")] },
+            })),
+        });
+        const run = await campaignRead.run(api, "r1");
+        expect(run.created).toEqual({ analyses: 1, samples: 1, components: 0 });
+        expect(api.report).toHaveBeenCalledWith("r1");
+    });
+
+    it("does not ask for the report of a run that is not written", async () => {
+        const api = fakeApi();
+        await campaignRead.run(api, "r1");
+        expect(api.report).not.toHaveBeenCalled();
+    });
+
+    it("keeps the run when the report cannot be read, and lets a vanished run through", async () => {
+        const written = { state: "written", rows: { written: 1 } };
+        const api = fakeApi({
+            run: vi.fn(async () => written),
+            report: vi.fn(async () => {
+                throw new ApiError(409, "busy");
+            }),
+        });
+        expect(await campaignRead.run(api, "r1")).toEqual(written);
+        api.run = vi.fn(async () => {
+            throw new ApiError(404, "gone");
+        });
+        await expect(campaignRead.run(api, "r1")).rejects.toMatchObject({
+            reason: "gone",
+        });
+    });
+
+    it("reads the report while undoing or undone, and none before", async () => {
+        const report = { removed: { analyses: 1 }, kept: [], failed: 0 };
+        const api = fakeApi({ report: vi.fn(async () => answerOf(report)) });
+        expect(await campaignRead.report(api, "r1", { state: "undoing" })).toBe(
+            report,
+        );
+        expect(await campaignRead.report(api, "r1", { state: "undone" })).toBe(
+            report,
+        );
+        api.report.mockClear();
+        expect(await campaignRead.report(api, "r1", { state: "review" })).toBe(
+            null,
+        );
+        expect(api.report).not.toHaveBeenCalled();
+    });
+
+    it("takes a report that is not ready for none and throws the other failures", async () => {
+        const api = fakeApi({
+            report: vi.fn(async () => {
+                throw new ApiError(409, "busy");
+            }),
+        });
+        expect(await campaignRead.report(api, "r1", { state: "undoing" })).toBe(
+            null,
+        );
+        api.report = vi.fn(async () => {
+            throw new ApiError(404, "gone");
+        });
+        await expect(
+            campaignRead.report(api, "r1", { state: "undoing" }),
+        ).rejects.toMatchObject({ reason: "gone" });
+    });
+
+    it("shows lines only when something was kept, and flags failures", () => {
+        expect(
+            campaignRead.lines({
+                removed: { analyses: 2 },
+                kept: [],
+                failed: 0,
+            }),
+        ).toEqual([]);
+        expect(campaignRead.lines(null)).toEqual([]);
+        expect(
+            campaignRead.lines({
+                removed: {},
+                kept: [{ kind: "tile", name: "A", label: "x" }],
+                failed: 0,
+            }),
+        ).toHaveLength(1);
+        expect(campaignRead.failed({ failed: 2 })).toBe(true);
+        expect(campaignRead.failed({ failed: 0 })).toBe(false);
+        expect(campaignRead.failed(null)).toBe(false);
+    });
+
+    it("drives the shared delete sequence from a written run to the history", async () => {
+        const report = {
+            removed: { analyses: 1 },
+            kept: [{ kind: "tile", name: "A", label: "Changed since: kept." }],
+            failed: 0,
+        };
+        const api = {
+            run: vi.fn(async () => ({
+                state: "written",
+                rows: { written: 1 },
+            })),
+            report: vi.fn(async (id) => ({
+                state: "undone",
+                report: id === "r1" && report,
+            })),
+            undo: vi.fn(async () => ({ state: "undone" })),
+            forgetWorkflow: vi.fn(async () => {}),
+        };
+        const confirm = vi.fn(async () => true);
+        const onReport = vi.fn(async () => {});
+        const outcome = await deleteBatch({
+            api,
+            runId: "r1",
+            confirm,
+            onReport,
+            read: campaignRead,
+        });
+        expect(outcome).toEqual({ leave: true });
+        expect(confirm.mock.calls[0][0]).toContain("« Delete » removes what");
+        expect(onReport).toHaveBeenCalledWith([
+            "1 analysis removed",
+            "1 item kept: A (Changed since: kept.)",
+        ]);
+        expect(api.forgetWorkflow).toHaveBeenCalledWith("r1");
+    });
+});

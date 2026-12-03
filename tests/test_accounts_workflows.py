@@ -296,6 +296,23 @@ class MeasurementWorkflowTests(PassCase):
         self.assertEqual([m for m in mail.outbox if m.to != SUMMARY], [])
 
 
+class CampaignWorkflowTests(PassCase):
+    NAME = "analysis-campaign-workflow"
+
+    def test_it_is_a_cleaned_kind_with_a_label(self):
+        self.assertIn(self.NAME, workflows.KINDS)
+        self.assertIn(self.NAME, workflows.KIND_LABELS)
+
+    def test_an_abandoned_run_loses_its_history_and_nothing_else(self):
+        workflow = self.begin(idle=100, name=self.NAME)
+        existing = self.made(uuid.uuid4(), self.creator, state=ACTIVE, idle=400)
+        self.go(NOW)
+        report = self.go(NOW + timedelta(days=7))
+        self.assertEqual(report.cleaned, [str(workflow)])
+        self.assertFalse(WorkflowHistory.objects.filter(pk=workflow).exists())
+        self.assertTrue(self.exists(existing))
+
+
 class CleanupTests(PassCase):
     def clean(self, idle=100, **made):
         workflow = self.begin(idle=idle)

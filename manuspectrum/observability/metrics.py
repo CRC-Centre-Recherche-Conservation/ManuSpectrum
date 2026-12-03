@@ -206,6 +206,7 @@ WORKFLOW_KINDS = (
     "create-project-workflow",
     "import-biblissima-workflow",
     "measurement-files-workflow",
+    "analysis-campaign-workflow",
 )
 WORKFLOW_STATES = ("open", "stale")
 WORKFLOW_CLEANUP_OUTCOMES = ("cleaned", "kept_resources", "failed")

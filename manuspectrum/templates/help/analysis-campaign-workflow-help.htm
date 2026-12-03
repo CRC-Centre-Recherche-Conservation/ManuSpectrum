@@ -1,0 +1,103 @@
+{% load i18n manuspectrum_settings %}
+{% lab_batch_limits as limits %}
+
+<div class="ep-help-content">
+    <div>
+        <h4>{% trans "Analysis campaign" %}</h4>
+
+        <p>
+            {% blocktrans trimmed %}
+                This workflow creates the analyses of a campaign on one
+                document from the files and the tables of your lab. It only
+                adds: nothing that already exists is replaced, and a field that
+                is already filled is never touched.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                The five steps: choose the document (and a project); drop your
+                data; check the table, one row per analysis; check what will be
+                created, then create it; read the summary.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                You may drop measurement files, a table (xlsx, csv, tsv), an
+                Annotate-On export and images, alone, in a folder or in a ZIP.
+                Reports and slides are left aside and listed.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                A row is recognised by the base name of its file. A code your
+                lab uses can be taught once: it is kept in your personal
+                dictionary and applies to your next campaigns.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                In a table, the header line is the first non-empty line unless
+                you name another. Each column is matched to what it fills by
+                its name; the ones that are not recognised are asked, and
+                columns you do not need are left out.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                The component of an analysis is an existing component of the
+                document, a component created with the campaign, or the whole
+                document.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                What is created is a draft. Only a reviewer can publish it, with
+                « Publish » on the summary; until then it is visible as not
+                published.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                You may put the analyses and samples under embargo when you
+                create them: the duration, the notices and the lifting are those
+                of the site's embargo.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                A record the campaign created is deleted by « Delete » unless
+                something was added to it since, someone published it, or
+                another record refers to it. A value the campaign added to an
+                existing record is removed if nobody changed it. A field the
+                campaign filled in an existing record is emptied again if it
+                still holds what the campaign wrote. What changed since is kept
+                and listed.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed with files=limits.run_files run_mb=limits.run_mb zip_mb=limits.zip_mb image_mb=limits.image_mb table_mb=limits.table_mb days=limits.days %}
+                Sizes: each file is limited by the file card of the analysis; a
+                campaign holds at most {{ files }} files and {{ run_mb }} MB; a
+                ZIP alone may reach {{ zip_mb }} MB, an image {{ image_mb }} MB,
+                a table or an Annotate-On export {{ table_mb }} MB. Files that
+                were not written are kept for {{ days }} days.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                You may close the page while the campaign works: a notification
+                in the bell tells you when it is done.
+            {% endblocktrans %}
+        </p>
+    </div>
+</div>

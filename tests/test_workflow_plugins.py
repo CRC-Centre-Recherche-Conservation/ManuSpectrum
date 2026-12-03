@@ -29,8 +29,8 @@ class WorkflowPluginsTests(TestCase):
             ("models", "9558_add_plugin_help"), migration.Migration.dependencies
         )
 
-    def test_four_workflow_files(self):
-        self.assertEqual(len(WORKFLOWS), 4)
+    def test_five_workflow_files(self):
+        self.assertEqual(len(WORKFLOWS), 5)
 
     def test_plugins_registered_with_json_ids_slugs_names(self):
         for d in details():
@@ -47,7 +47,7 @@ class WorkflowPluginsTests(TestCase):
             Plugin.objects.filter(
                 pluginid__in=[d["pluginid"] for d in details()]
             ).count(),
-            4,
+            5,
         )
 
     def test_running_twice_changes_nothing(self):
@@ -95,3 +95,41 @@ class MeasurementFilesWorkflowTests(TestCase):
         self.assertEqual(config["thumbnailBackgroundColor"], "#4a9d8c")
         self.assertEqual(config["thumbnailCircleColor"], "#7ebdb0")
         self.assertEqual(set(config["description"]), {"en", "fr"})
+
+
+class AnalysisCampaignWorkflowTests(TestCase):
+    PLUGIN_ID = "4063bed5-134e-4bec-89df-b3d65084d42b"
+
+    def plugin(self):
+        return Plugin.objects.get(pluginid=self.PLUGIN_ID)
+
+    def test_it_is_registered_with_its_fixed_id_slug_and_component(self):
+        plugin = self.plugin()
+        self.assertEqual(plugin.slug, "analysis-campaign-workflow")
+        self.assertEqual(plugin.componentname, "analysis-campaign-workflow")
+        self.assertEqual(
+            plugin.component, "views/components/plugins/analysis-campaign-workflow"
+        )
+        self.assertEqual(plugin.icon, "fa fa-table")
+        self.assertEqual(plugin.sortorder, 1)
+        self.assertEqual(plugin.helptemplate, "analysis-campaign-workflow-help")
+
+    def test_it_is_named_in_english_and_french(self):
+        self.assertEqual(
+            self.plugin().name.serialize(use_raw_i18n_json=True),
+            {"en": "Analysis campaign", "fr": "Campagne d'analyses"},
+        )
+
+    def test_it_is_a_workflow_card_that_is_not_a_page_of_its_own(self):
+        config = self.plugin().config
+        self.assertIs(config["is_workflow"], True)
+        self.assertIs(config["show"], False)
+        self.assertEqual(config["thumbnailBackgroundColor"], "#5b7fb5")
+        self.assertEqual(config["thumbnailCircleColor"], "#8fa9d1")
+        self.assertEqual(
+            config["description"],
+            {
+                "en": "Create the analyses of a campaign on a document from the lab's files and tables",
+                "fr": "Créer les analyses d'une campagne sur un document à partir des fichiers et des tableaux du labo",
+            },
+        )
