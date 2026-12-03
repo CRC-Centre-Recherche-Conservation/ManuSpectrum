@@ -76,6 +76,20 @@ def pin_language(test, language="en"):
     test.addCleanup(override.__exit__, None, None, None)
 
 
+class KnockoutCommentTests(SimpleTestCase):
+    def test_every_template_closes_the_ko_comments_it_opens(self):
+        root = Path(settings.APP_ROOT) / "templates"
+        templates = sorted(root.rglob("*.htm"))
+        self.assertTrue(templates)
+        for path in templates:
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(template=str(path.relative_to(root))):
+                self.assertEqual(
+                    len(re.findall(r"<!--\s*ko\s", text)),
+                    len(re.findall(r"<!--\s*/ko\s*-->", text)),
+                )
+
+
 class TemplateRoutingTests(SimpleTestCase):
     def setUp(self):
         pin_language(self)
