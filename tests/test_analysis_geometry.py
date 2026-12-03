@@ -312,12 +312,20 @@ class SavedZoneTests(reg.AnnotationFixtures):
 
 
 class SourceTests(SimpleTestCase):
-    def test_no_module_of_the_package_writes_tiles_in_bulk(self):
+    def test_only_the_writer_inserts_tiles_in_bulk_and_in_one_place(self):
         root = Path(geometry.__file__).parent
         for path in root.rglob("*.py"):
             source = path.read_text()
             with self.subTest(path=path.name):
-                for line in source.splitlines():
-                    if "bulk_create" in line:
-                        self.assertIn("AnalysisRow", line)
-                self.assertIsNone(re.search(r"\bTileModel\(", source))
+                calls = [
+                    line.strip()
+                    for line in source.splitlines()
+                    if "bulk_create(" in line and "AnalysisRow" not in line
+                ]
+                built = re.findall(r"\bTileModel\(", source)
+                if path.name == "writer.py":
+                    self.assertEqual(calls, ["TileModel.objects.bulk_create("])
+                    self.assertEqual(len(built), 1)
+                else:
+                    self.assertEqual(calls, [])
+                    self.assertEqual(built, [])

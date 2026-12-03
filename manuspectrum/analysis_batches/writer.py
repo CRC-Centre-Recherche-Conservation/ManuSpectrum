@@ -384,7 +384,7 @@ def _stage_tile(ctx, bulk, tile):
         memo.nodes[graph_id] = bulk_tiles.nodes_by_id(tile.serialized_graph)
     nodes = memo.nodes[graph_id]
     if not nodes or any(str(key) not in nodes for key in tile.data):
-        raise ValueError("node_not_in_serialized_graph")
+        raise ValueError("a node of the tile is not in the serialized graph")
     tile.validate([])
     bulk_tiles.run_hook([tile], memo.nodes[graph_id], memo.factory, "pre_tile_save")
     tile.check_for_missing_nodes()
