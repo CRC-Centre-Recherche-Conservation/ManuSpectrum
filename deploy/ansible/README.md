@@ -104,6 +104,12 @@ Docker (`baseline_docker_key_fingerprint`) before it is installed.
 `ssh_permit_root_login` (`no` or `prohibit-password`, required) is both what
 apply writes and what verify expects from `sshd -T`: use `prohibit-password` on
 a host whose administrator keeps a root key.
+`ssh_password_authentication` works the same way; keep it at `no`. Apply installs
+the keys of `admin_users` before it sets sshd and creates those accounts without a
+password, so `yes` would open no way in. On a host in `verify` mode where
+cloud-init allows passwords (`50-cloud-init.conf`), keep a session open, write
+`PasswordAuthentication no` to `/etc/ssh/sshd_config.d/00-no-password.conf` (sshd
+keeps the first value it reads), run `sshd -t`, reload ssh and test a new sign-in.
 `vm.max_map_count` is only verified, never written. sshd is checked with
 `sshd -t` and reloaded, never restarted.
 

@@ -1757,6 +1757,37 @@ class RepositoryRulesTests(unittest.TestCase):
                         self.assertEqual(result.returncode, 2)
                         self.assertIn(message, result.stderr)
 
+    def test_cert_init_and_cert_renew_pass_the_certificate_key_flags(self):
+        key = "--key-type ecdsa --elliptic-curve secp384r1"
+        self.assertIn(f"CERTBOT_KEY := {key}", (DEPLOY_DIR / "Makefile").read_text())
+        for target in ("cert-init", "cert-renew"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp)
+                env = (COMPOSE_DIR / ".env.example").read_text()
+                env = re.sub(r"(?m)^CERT_MODE=.*$", "CERT_MODE=acme", env)
+                env = re.sub(r"(?m)^CERTS_DIR=.*$", f"CERTS_DIR={tmp}", env)
+                env = re.sub(
+                    r"(?m)^ACME_EMAIL=.*$", "ACME_EMAIL=ops@manuspectrum.test", env
+                )
+                (tmp / "env").write_text(env)
+                result = subprocess.run(
+                    [
+                        "make",
+                        "-C",
+                        str(DEPLOY_DIR),
+                        target,
+                        f"ENV_FILE={tmp}/env",
+                        "COMPOSE=true",
+                        "CERTBOT=echo certbot",
+                        "CERTBOT_ARGS=--force-renewal",
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertIn(key, result.stdout, result.stderr)
+                if target == "cert-init":
+                    self.assertIn(f"{key} --force-renewal", result.stdout)
+
     def test_acme_server_defaults_to_the_staging_directory(self):
         env = (COMPOSE_DIR / ".env.example").read_text()
         self.assertRegex(

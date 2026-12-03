@@ -666,6 +666,10 @@ Rows marked **(CI too)** repeat a CI check on purpose.
   `docker run --rm -ti drwetter/testssl.sh --add-ca ca.crt manuspectrum.test` from a machine with
   Docker (no external checker reaches a private network): no protocol below TLS 1.2, no weak
   cipher, HSTS present.
+- [ ] (workstation with openssl >= 3.5) `openssl s_client -groups SecP384r1MLKEM1024 -connect <vm>:443 -servername manuspectrum.test </dev/null 2>/dev/null | grep -i 'TLS1.3 group'`
+  → `Negotiated TLS1.3 group: SecP384r1MLKEM1024` (hybrid post-quantum key exchange; OpenSSL's defaults do not offer this group), and
+  without `-groups` a group with `MLKEM` in its name. The access log's `tls_group` records it (4.8).
+  - On failure: `snippets/tls.conf` is not included by the default 443 server (nginx takes the groups from it).
 - [ ] *(service account)* *(CI too)* `deploy/compose/smoke.sh edge` → only `ok:` lines.
   - On failure: the failing line names the rule (publishers, redirect, headers, querysets, files,
     IIIF, rate, forged headers, access log, timeouts).
@@ -875,7 +879,7 @@ change shows within a minute (reload after waiting). Browser in a private window
 - [ ] (host or VM, admin with read rights on `$LOG`, or the service account) The access log is JSON,
   one object per line: `tail -n 3 $LOG/access.log | python3 -c 'import json,sys; [print(sorted(json.loads(l))) for l in sys.stdin]'`
   → each list holds `bytes`, `host`, `method`, `protocol`, `referer`, `remote_addr`, `request_id`,
-  `request_time`, `status`, `time`, `tls`, `upstream_status`, `upstream_time`, `uri`, `user_agent`;
+  `request_time`, `status`, `time`, `tls`, `tls_group`, `upstream_status`, `upstream_time`, `uri`, `user_agent`;
   `remote_addr` is the workstation's address, not the bridge.
 - [ ] No query string, no personal data: `grep -cE '\?|password=|token=|@[A-Za-z0-9.-]+\.[a-z]{2,}' $LOG/access.log` → `0`
   (`password=` and not `password`: static files such as `password_reset.js` legitimately carry the word).

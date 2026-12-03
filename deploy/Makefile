@@ -268,6 +268,8 @@ certs-local: ## CERT_MODE=local: make the rehearsal CA and a certificate for DOM
 # Certbot arguments of cert-init, e.g. CERTBOT_ARGS=--force-renewal to replace a
 # staging certificate by a production one after changing ACME_SERVER.
 CERTBOT_ARGS ?=
+# Key of the served certificate; a P-256 lineage moves to it at its next renewal.
+CERTBOT_KEY := --key-type ecdsa --elliptic-curve secp384r1
 CERTBOT := $(COMPOSE) --profile acme run --rm --no-deps -T certbot
 CERT_FILE = $(call envval,CERTS_DIR)/live/fullchain.pem
 
@@ -282,7 +284,7 @@ cert-init: ## CERT_MODE=acme: placeholder certificate, nginx up, first certifica
 	domains=""; for n in $$names; do domains="$$domains -d $$n"; done && \
 	$(CERTBOT) certonly --webroot -w /certs/acme-webroot --cert-name manuspectrum $$domains \
 		--email "$(call envval,ACME_EMAIL)" --agree-tos --no-eff-email --non-interactive \
-		--server "$(call envval,ACME_SERVER)" --deploy-hook /hooks/deploy-hook.sh $(CERTBOT_ARGS) && \
+		--server "$(call envval,ACME_SERVER)" --deploy-hook /hooks/deploy-hook.sh $(CERTBOT_KEY) $(CERTBOT_ARGS) && \
 	$(MAKE) --no-print-directory nginx-reload
 
 # The deploy hook rewrites live/fullchain.pem only when a certificate was
@@ -292,7 +294,7 @@ cert-init: ## CERT_MODE=acme: placeholder certificate, nginx up, first certifica
 cert-renew: ## CERT_MODE=acme: renew the certificate when due, reload nginx if it changed
 	@[ "$(call envval,CERT_MODE)" = acme ] || { echo "CERT_MODE is not acme in $(ENV_FILE)" >&2; exit 1; }
 	@before=$$(cksum < "$(CERT_FILE)" 2>/dev/null || true); \
-	rc=0; $(CERTBOT) renew --non-interactive || rc=$$?; \
+	rc=0; $(CERTBOT) renew --non-interactive $(CERTBOT_KEY) || rc=$$?; \
 	after=$$(cksum < "$(CERT_FILE)" 2>/dev/null || true); \
 	if [ "$$before" != "$$after" ]; then $(MAKE) --no-print-directory nginx-reload || { [ "$$rc" -ne 0 ] || rc=1; }; else echo "certificate unchanged"; fi; \
 	exit $$rc
