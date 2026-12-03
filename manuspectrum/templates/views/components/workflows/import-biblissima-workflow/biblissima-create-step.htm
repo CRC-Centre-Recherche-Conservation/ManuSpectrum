@@ -450,6 +450,12 @@
                             <i class="fa fa-pencil"></i> {% trans "Edit selection" %}
                         </button>
                     </div>
+                    <!-- ko if: errorMessage -->
+                    <p class="bbma-dep-create-hint text-danger">
+                        <i class="fa fa-exclamation-circle"></i>
+                        <span data-bind="text: errorMessage"></span>
+                    </p>
+                    <!-- /ko -->
                     <!-- /ko -->
 
                     <!-- Suggestions list (existing Arches resources that look like a match) -->

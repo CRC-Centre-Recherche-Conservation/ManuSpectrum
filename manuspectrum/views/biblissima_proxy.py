@@ -87,6 +87,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.exceptions import MaxRetryError, ReadTimeoutError
 from urllib3.util.retry import Retry
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.http import JsonResponse
 from django.utils.cache import patch_cache_control
 from django.utils.decorators import method_decorator
@@ -98,6 +99,7 @@ from arches.app.models.models import ResourceInstance
 from arches.app.models.models import TileModel
 from arches.app.models.tile import Tile
 from arches.extensions.controlled_lists.models import ListItem
+from arches.app.utils import permission_backend
 from arches.app.utils.decorators import group_required
 
 from manuspectrum.accounts.workflows import (
@@ -2437,6 +2439,42 @@ class ProjectError(DependencyError):
     """The project of a create request does not exist or is not a resource id."""
 
 
+def _can_edit(user, resource_id):
+    """Whether Arches' per-record edit rule lets *user* edit the record.
+
+    Delegates to ``permission_backend.user_can_edit_resource``, which holds
+    the rule (superuser, lifecycle state, explicit grants, then group and
+    model rights). An id that names no record, or is not a uuid, answers
+    False.
+    """
+    try:
+        row = (
+            ResourceInstance.objects.select_related("resource_instance_lifecycle_state")
+            .filter(pk=resource_id)
+            .first()
+        )
+    except (ValueError, ValidationError):
+        return False
+    if row is None:
+        return False
+    return bool(permission_backend.user_can_edit_resource(user, resource=row))
+
+
+def _canonical_uuid(value):
+    """The canonical string of a uuid given as a JSON string, else ``None``."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
+
+
+def _can_read(user, resource_id):
+    """Whether Arches' per-record read rule lets *user* read the record."""
+    return bool(permission_backend.user_can_read_resource(user, resourceid=resource_id))
+
+
 def _dependency_error_message(exc):
     """The translated message a user gets for a ``DependencyError``."""
     if isinstance(exc, ProjectError):
@@ -2587,7 +2625,9 @@ class BiblissimaCheckDuplicatesView(View):
     """Find potential duplicate resources in Arches using flexible matching.
 
     For each item, runs multiple search strategies and returns ranked suggestions.
-    The user decides whether a match is a true duplicate or not.
+    The user decides whether a match is a true duplicate or not. Only the
+    models the import creates (``BiblissimaCreateResourceView.GRAPH_IDS``)
+    are searched.
     """
 
     def post(self, request):
@@ -2609,6 +2649,11 @@ class BiblissimaCheckDuplicatesView(View):
                 status=400,
             )
         graph_id = body.get("graphId", DOCUMENT_GRAPH_ID)
+        if (
+            not isinstance(graph_id, str)
+            or graph_id not in BiblissimaCreateResourceView.GRAPH_IDS.values()
+        ):
+            return JsonResponse({"error": "Unsupported graphId"}, status=400)
 
         if not items:
             return JsonResponse({"results": []})
@@ -3647,8 +3692,11 @@ class BiblissimaCreateResourceView(View):
     The created resource's own tiles are bulk-inserted, not saved through
     ``Tile.save()``: Arches provisional edits do not apply to them, a Resource
     Editor's write is authoritative at once, and their edit log names the
-    requesting user. The project link (``_link_to_project``,
-    ``_link_to_project_batch``) and ``BiblissimaAddAltNameView`` save through
+    requesting user. A project named by a create request must be one the
+    requesting user may edit (Arches' per-record edit rule); otherwise the
+    request fails as if the project did not exist. The project link
+    (``_link_to_project``, ``_link_to_project_batch``) and
+    ``BiblissimaAddAltNameView`` save through
     ``Tile.save()`` without a user, so provisional edits do not apply there
     either; ``_attribute_tile_save`` then names the requesting user on the
     edit-log rows those saves wrote. The endpoints are restricted to
@@ -3868,8 +3916,13 @@ class BiblissimaCreateResourceView(View):
                     f"Project {project_id!r} is not a valid resource id; "
                     "cannot link."
                 )
-            if project_id.strip() and project_id.strip() not in valid_dep_ids:
+            project_id = project_id.strip()
+            if project_id and project_id not in valid_dep_ids:
                 raise ProjectError(f"Project {project_id} does not exist; cannot link.")
+            if project_id and not _can_edit(user, project_id):
+                raise ProjectError(
+                    f"Project {project_id} is not editable; cannot link."
+                )
 
         created_deps = {"places": {}, "persons": {}, "groups": {}}
         resource_instance = ResourceInstance(graph_id=graph_id)
@@ -5599,8 +5652,10 @@ class BiblissimaCreateAllView(BiblissimaCreateResourceView):
 
     Two passes, best effort
     -----------------------
-    * **Pass 1 — per item, no transaction.** Dependency and project existence
-      checks (``_assert_deps_exist``), tile building, then ``_stage_tiles``:
+    * **Pass 1 — per item, no transaction.** Dependency checks
+      (``_assert_deps_exist``), project checks (the project must exist and be
+      editable by the requesting user, once per distinct project), tile
+      building, then ``_stage_tiles``:
       validation and ``pre_tile_save``, which fetches IIIF manifests over
       HTTP. A failing item is reported ``"failed"`` and its staged tiles are
       dropped from the shared buffer (``del self._tile_buffer[start:]``).
@@ -5703,6 +5758,7 @@ class BiblissimaCreateAllView(BiblissimaCreateResourceView):
         out_of_budget = 0
         # survivors: list of (client_id, rid, item_tiles, project_id)
         survivors = []
+        project_editable = {}
 
         # ---- Pass 1 — per item, NO transaction held --------------------------
         # Build + validate + run pre_tile_save (the per-host throttled IIIF manifest
@@ -5743,9 +5799,16 @@ class BiblissimaCreateAllView(BiblissimaCreateResourceView):
                                 f"Project {proj!r} is not a valid resource "
                                 "id; cannot link."
                             )
-                        if proj.strip() and proj.strip() not in valid_dep_ids:
+                        proj = proj.strip()
+                        if proj and proj not in valid_dep_ids:
                             raise ProjectError(
                                 f"Project {proj} does not exist; cannot link."
+                            )
+                        if proj and proj not in project_editable:
+                            project_editable[proj] = _can_edit(request.user, proj)
+                        if proj and not project_editable[proj]:
+                            raise ProjectError(
+                                f"Project {proj} is not editable; cannot link."
                             )
 
                     # Generate the rid up front (no DB write) so tiles can reference
@@ -5780,7 +5843,7 @@ class BiblissimaCreateAllView(BiblissimaCreateResourceView):
                 )
                 continue
 
-            survivors.append((client_id, rid, item_tiles, deps.get("project")))
+            survivors.append((client_id, rid, item_tiles, proj or None))
             results.append(
                 {"clientId": client_id, "status": "created", "resourceId": str(rid)}
             )
@@ -5880,7 +5943,9 @@ class BiblissimaAddAltNameView(View):
 
     A Place given ``biblissimaQid`` also receives the GeoNames identifier and
     point it lacks (``_enrich_existing_place``), whether or not the name was
-    already present; the answer lists them under ``placeGeo``.
+    already present; the answer lists them under ``placeGeo``. The requesting
+    user must be allowed to edit that resource (Arches' per-record edit rule),
+    else the answer is a 403.
     """
 
     def post(self, request):
@@ -5897,10 +5962,19 @@ class BiblissimaAddAltNameView(View):
         graph_id = body.get("graphId", "")
         label = body.get("label", "").strip()
 
-        if not resource_id or not label or graph_id not in DEP_NAME_CONFIG:
+        if (
+            not isinstance(resource_id, str)
+            or not resource_id
+            or not label
+            or graph_id not in DEP_NAME_CONFIG
+        ):
             return JsonResponse(
                 {"error": "Missing resourceId, label, or invalid graphId"}, status=400
             )
+
+        resource_id = _canonical_uuid(resource_id) or resource_id
+        if not _can_edit(request.user, resource_id):
+            return JsonResponse({"error": "Forbidden"}, status=403)
 
         name_conf = DEP_NAME_CONFIG[graph_id]
         creator = BiblissimaCreateResourceView()
@@ -6015,6 +6089,11 @@ class BiblissimaLinkToProjectView(View):
     were matched in Arches or manually picked, where the create-resource path
     is not invoked. Created Documents are linked through their dependencies
     payload directly. The dedup happens inside _link_to_project (cf. Task 1.7).
+
+    ``resourceId`` and ``projectId`` must be uuid strings. The requesting
+    user must be allowed to edit the project and to read the resource
+    (Arches' per-record rules), else the answer is a 403 and nothing is
+    written; a project that does not exist is refused like an uneditable one.
     """
 
     def post(self, request):
@@ -6035,11 +6114,15 @@ class BiblissimaLinkToProjectView(View):
                 status=400,
             )
 
-        try:
-            uuid.UUID(str(resource_id))
-            uuid.UUID(str(project_id))
-        except (ValueError, AttributeError):
+        resource_id = _canonical_uuid(resource_id)
+        project_id = _canonical_uuid(project_id)
+        if resource_id is None or project_id is None:
             return JsonResponse({"error": "Invalid UUID"}, status=400)
+
+        if not _can_edit(request.user, project_id) or not _can_read(
+            request.user, resource_id
+        ):
+            return JsonResponse({"error": "Forbidden"}, status=403)
 
         # Reuse the helper on BiblissimaCreateResourceView so the dedup logic
         # stays in a single place. An ad-hoc link gets a transaction id of its own.

@@ -130,6 +130,9 @@ the Arches JSON importer) are the reference:
 | Exports: branch Excel, tile Excel | `Resource Exporter` |
 | Deletion | superusers only |
 
+- The Biblissima API routes that write into an existing record (link to a project, add an alternative name, create
+  inside a project) also apply Arches' per-record rules: edit on the project or record written, read on the record
+  linked; what the user may not edit or read is refused. The duplicate check searches only the models the import creates.
 - A person combines groups: a modeller or an administrator who also produces data is given
   `Resource Editor` too, as Arches reserves resource editing to that group; the export modules
   appear to a member of both `Resource Editor` (who opens the bulk data manager) and
