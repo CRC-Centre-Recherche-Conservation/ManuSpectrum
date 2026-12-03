@@ -13,7 +13,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.contrib.auth.models import Group, User
 from django.core.cache import caches
 from django.db import connection
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 
 from arches.app.models.models import (
@@ -642,6 +642,7 @@ class RefusalTests(WriteCase):
         result = self.write(run, row)
         self.assertEqual((result.state, result.error), ("failed", "not_ready"))
 
+    @override_settings(ANALYSIS_BATCH_BULK_WRITE=False)
     def test_a_failed_row_leaves_no_resource_and_no_tile(self):
         run = self.writing(components=self.create_component())
         row = self.new_row(run, word="lettrine", sample=True, point="blue 1")
@@ -679,6 +680,7 @@ class RefusalTests(WriteCase):
         self.assertEqual(ctx.planned_components, set())
         self.assertEqual(ctx.planned_spots, {})
 
+    @override_settings(ANALYSIS_BATCH_BULK_WRITE=False)
     def test_a_failed_row_does_not_stop_the_next_one_from_planning_its_component(self):
         run = self.writing(components=self.create_component())
         first = self.new_row(run, word="lettrine")
@@ -700,6 +702,7 @@ class RefusalTests(WriteCase):
         models = [r["model"] for r in self.row_now(second).written["resources"]]
         self.assertEqual(models, ["component", "analysis"])
 
+    @override_settings(ANALYSIS_BATCH_BULK_WRITE=False)
     def test_the_time_limit_rolls_the_row_back_and_leaves_it_ready(self):
         run = self.writing()
         row = self.new_row(run)

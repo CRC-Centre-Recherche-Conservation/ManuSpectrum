@@ -20,8 +20,10 @@ import copy
 import fnmatch
 import hashlib
 import importlib.metadata
+import inspect
 import json
 import re
+import textwrap
 import tomllib
 import unittest
 from pathlib import Path
@@ -1059,4 +1061,44 @@ class CoreWidgetTemplateTests(unittest.TestCase):
             "Arches' widget viewmodels changed: re-check "
             "manuspectrum/templates/views/components/widgets/text.htm and rich-text.htm "
             "(they read languages, currentLanguage and displayValue).",
+        )
+
+
+TILE_SAVE_SHA256 = {
+    "save": "4a3c7d1f611ee5112710f9a19cc98ec359dda5100a84c54609eb735ce13a686f",
+    "_getFunctionClassInstances": "1968d277e7217ab39975a5c6dbe832097d418542801311c4038195e991dd39ee",
+    "datatype_post_save_actions": "31e0233b5353f56276ff0ca4b57c90ab71a5f4f55deb095580b78fa1c0837b92",
+}
+
+
+class TileSaveContractTests(unittest.TestCase):
+    """The bulk write of the analyses campaign replays what ``Tile.save`` does.
+
+    ``utils/bulk_tiles.py`` and ``analysis_batches/writer.py`` (``_bulk_tile``,
+    ``_stage_tile``, ``_insert_staged``, ``_finish_bulk``) copy the order of
+    ``Tile.save`` for a tile saved without user and request, and the rule of
+    ``Tile._getFunctionClassInstances`` that keeps a tile on ``Tile.save``.
+    """
+
+    def test_the_methods_the_bulk_write_replays_are_unchanged(self):
+        from arches.app.models.tile import Tile
+
+        found = {
+            name: hashlib.sha256(
+                textwrap.dedent(inspect.getsource(getattr(Tile, name))).encode()
+            ).hexdigest()
+            for name in TILE_SAVE_SHA256
+        }
+        moved = sorted(name for name in found if found[name] != TILE_SAVE_SHA256[name])
+        self.assertEqual(
+            moved,
+            [],
+            f"Arches' Tile.{', Tile.'.join(moved)} changed: re-read the contract "
+            "of manuspectrum/utils/bulk_tiles.py and the campaign writer's bulk "
+            "path (analysis_batches/writer.py) against the new source (the steps "
+            "run before the insert, what runs after it, the graph and global "
+            "functions that keep a tile on Tile.save, the edit-log row and the "
+            "descriptor refresh), run tests.test_analysis_bulk_write with "
+            "ANALYSIS_BATCH_BULK_WRITE both ways, then update TILE_SAVE_SHA256 "
+            f"with {found}.",
         )

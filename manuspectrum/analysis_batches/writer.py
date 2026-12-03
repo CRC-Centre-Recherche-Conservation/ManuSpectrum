@@ -18,6 +18,11 @@ under those locks, the stored tiles of the recognised analysis having been
 read again, and that fresh plan is what runs: a field another run filled in
 the meantime is left as it is.
 
+The tiles of a resource the row creates are inserted in bulk when nothing
+Arches runs on a single tile save could act on them (``_bulk_tile``,
+``ANALYSIS_BATCH_BULK_WRITE``); every other tile, including each tile added
+to a stored resource, goes through ``Tile.save``.
+
 A refusal or an unexpected failure rolls back everything the row wrote (a
 savepoint), leaves the row ``failed`` with a short ``error`` and lets the
 other rows go on. ``SoftTimeLimitExceeded`` rolls back too and is raised: the
@@ -49,12 +54,21 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from celery.exceptions import SoftTimeLimitExceeded
+from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.db import connection, transaction
 from django.db.models import F, Func, JSONField, Value
 
 from arches.app.datatypes.datatypes import DataTypeFactory
-from arches.app.models.models import Node, ResourceInstance, TileModel
+from arches.app.models.models import (
+    ConstraintModel,
+    Function,
+    FunctionXGraph,
+    Node,
+    NodeGroup,
+    ResourceInstance,
+    TileModel,
+)
 from arches.app.models.resource import Resource
 from arches.app.models.tile import Tile
 from arches.app.utils.permission_backend import assign_perm, user_can_edit_resource
@@ -64,12 +78,13 @@ from manuspectrum.accounts import embargo
 from manuspectrum.analysis_batches import geometry, plan
 from manuspectrum.analysis_batches.sources.files import READABLE_OUTCOMES
 from manuspectrum.constants.analysis_batches import RUN_KIND
-from manuspectrum.iiif import frames
+from manuspectrum.iiif import frame_writes, frames
 from manuspectrum.measurement_files import intake
 from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.writer import digest
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
+from manuspectrum.utils import bulk_tiles
 from manuspectrum.utils.edit_log import attribute
 from manuspectrum.utils.public_visibility import anonymous_user
 
@@ -111,11 +126,16 @@ class RowResult:
 
 @dataclass
 class _Memo:
-    """What one chunk reads once: the tile values of list items, the nodes of a nodegroup, the datatype factory."""
+    """What one chunk reads once: the tile values of list items, the nodes of a nodegroup, the datatype factory, and what decides whether a tile may go in bulk (the graph functions per graph, a global function, the constraint and file facts per nodegroup, the nodes per graph)."""
 
     items: dict = field(default_factory=dict)
     groups: dict = field(default_factory=dict)
     factory: object = None
+    functions: dict = field(default_factory=dict)
+    global_function: object = None
+    facts: dict = field(default_factory=dict)
+    nodes: dict = field(default_factory=dict)
+    nodegroups: dict = field(default_factory=dict)
 
 
 def _memo(ctx):
@@ -263,6 +283,175 @@ def _save_tile(run, tile, journal, role):
     )
 
 
+@dataclass
+class _Bulk:
+    """What one row inserts in bulk: the resources it created, the tiles staged for the next insert (parents first) and, per resource, the tiles inserted whose edit-log rows are written last."""
+
+    made: dict = field(default_factory=dict)
+    staged: list = field(default_factory=list)
+    inserted: dict = field(default_factory=dict)
+
+
+def _graph_functions(ctx, graph_id):
+    """The ``triggering_nodegroups`` of each graph function Arches could run on a tile of *graph_id*, read once per chunk.
+
+    The rule of ``Tile._getFunctionClassInstances``: a ``FunctionXGraph`` of
+    the graph that is not of type ``primarydescriptors``.
+    """
+    memo = _memo(ctx)
+    if graph_id not in memo.functions:
+        memo.functions[graph_id] = [
+            (config or {}).get("triggering_nodegroups")
+            for config in FunctionXGraph.objects.filter(graph_id=graph_id)
+            .exclude(function__functiontype="primarydescriptors")
+            .values_list("config", flat=True)
+        ]
+    return memo.functions[graph_id]
+
+
+def _function_runs(ctx, graph_id, group):
+    """Whether a graph function (one triggered by *group* or by every nodegroup) or a global function runs on a tile of *group*."""
+    memo = _memo(ctx)
+    if memo.global_function is None:
+        memo.global_function = Function.objects.filter(functiontype="global").exists()
+    if memo.global_function:
+        return True
+    return any(
+        isinstance(triggers, list) and (triggers == [] or group in triggers)
+        for triggers in _graph_functions(ctx, graph_id)
+    )
+
+
+def _group_facts(ctx, group):
+    """``(constrained, holds_files)`` of *group*: its card carries a unique constraint, one of its nodes is a file list. Read once per chunk."""
+    memo = _memo(ctx)
+    if group not in memo.facts:
+        memo.facts[group] = (
+            ConstraintModel.objects.filter(card__nodegroup_id=group).exists(),
+            Node.objects.filter(nodegroup_id=group, datatype="file-list").exists(),
+        )
+    return memo.facts[group]
+
+
+def _nodegroup_row(ctx, group):
+    """The ``NodeGroup`` of *group*, read once per chunk: a tile built with it does not fetch it again for each check ``Tile`` runs."""
+    memo = _memo(ctx)
+    if group not in memo.nodegroups:
+        memo.nodegroups[group] = NodeGroup.objects.get(pk=group)
+    return memo.nodegroups[group]
+
+
+def _bulk_tile(ctx, bulk, tile):
+    """Whether the new *tile* is inserted in bulk rather than saved by ``Tile.save``.
+
+    Only a tile of a resource this row created, on which nothing runs that a
+    bulk insert skips: no graph function and no global function triggered by
+    its nodegroup (``_function_runs``), no unique constraint on its card (the
+    check reads the tiles already stored, and a bulk insert has stored none of
+    its siblings), no file list, no annotation or geometry zone (the tile
+    ``pre_save`` receiver of ``iiif.frame_writes`` acts on those).
+    """
+    if not getattr(settings, "ANALYSIS_BATCH_BULK_WRITE", True):
+        return False
+    graph_id = bulk.made.get(str(tile.resourceinstance_id), (None,))[0]
+    if graph_id is None:
+        return False
+    group = str(tile.nodegroup_id)
+    constrained, holds_files = _group_facts(ctx, group)
+    return not (
+        constrained
+        or holds_files
+        or _function_runs(ctx, graph_id, group)
+        or frame_writes.holders(tile)
+    )
+
+
+def _stage_tile(ctx, bulk, tile):
+    """Run on *tile*, through Arches, what ``Tile.save`` runs before its insert, then hold it for ``_insert_staged``.
+
+    ``validate``, the datatypes' ``pre_tile_save``, ``check_for_missing_nodes``,
+    ``check_for_constraint_violation`` and ``populate_missing_nodes``, in the
+    order of ``Tile.save`` (a refusal raises as it does there).
+    """
+    memo = _memo(ctx)
+    memo.factory = memo.factory or DataTypeFactory()
+    graph_id = bulk.made[str(tile.resourceinstance_id)][0]
+    if graph_id not in memo.nodes:
+        memo.nodes[graph_id] = bulk_tiles.nodes_by_id(tile.serialized_graph)
+    tile.validate([])
+    bulk_tiles.run_hook([tile], memo.nodes[graph_id], memo.factory, "pre_tile_save")
+    tile.check_for_missing_nodes()
+    tile.check_for_constraint_violation()
+    tile.populate_missing_nodes()
+    bulk.staged.append(tile)
+
+
+def _insert_staged(ctx, bulk):
+    """Insert the staged tiles with one ``bulk_create`` (parents first) and run their ``post_tile_save`` hooks, each tile after the whole insert.
+
+    The hooks give the resource-instance datatype its ``resource_x_resource``
+    rows. A ``Tile.save`` of the row's other tiles, a descriptor refresh or
+    the end of the row waits for this insert: call it first.
+    """
+    if not bulk.staged:
+        return
+    staged, bulk.staged = bulk.staged, []
+    TileModel.objects.bulk_create(
+        [
+            TileModel(
+                tileid=tile.tileid,
+                resourceinstance_id=tile.resourceinstance_id,
+                nodegroup_id=tile.nodegroup_id,
+                parenttile_id=tile.parenttile_id,
+                data=tile.data,
+                sortorder=tile.sortorder,
+                provisionaledits=tile.provisionaledits,
+            )
+            for tile in staged
+        ]
+    )
+    memo = _memo(ctx)
+    for tile in staged:
+        resource = str(tile.resourceinstance_id)
+        bulk.inserted.setdefault(resource, []).append(tile)
+        bulk_tiles.run_hook(
+            [tile],
+            memo.nodes[bulk.made[resource][0]],
+            memo.factory,
+            "post_tile_save",
+        )
+
+
+def _finish_bulk(run, ctx, bulk, journal):
+    """End of a row's bulk write: insert what is staged, refresh the descriptors of the created resources once (in creation order, so a Sample is named before the Analysis that cites it), then write the ``tile create`` edit-log rows with the run's user and transaction id and read the digests back.
+
+    ``Tile.save`` writes no ``note`` on the rows of a tile it is not told is a
+    resource creation, and the rows here carry none either.
+    """
+    _insert_staged(ctx, bulk)
+    if not bulk.inserted:
+        return
+    fresh = Resource.objects.select_related("graph__publication").in_bulk(
+        list(bulk.inserted)
+    )
+    fresh = {str(pk): resource for pk, resource in fresh.items()}
+    resources = [fresh[pk] for pk in bulk.made if pk in fresh]
+    bulk_tiles.save_descriptors(resources)
+    for resource in resources:
+        bulk_tiles.write_edit_log(
+            bulk.inserted[str(resource.pk)],
+            resource,
+            run.user,
+            run.transaction_id,
+            note=None,
+        )
+    ids = [tile.tileid for tiles in bulk.inserted.values() for tile in tiles]
+    for tile_id, data in TileModel.objects.filter(pk__in=ids).values_list(
+        "tileid", "data"
+    ):
+        journal["digests"][str(tile_id)] = digest(data)
+
+
 def created(run, model, key):
     """The id of the resource of *model* a row of *run* already wrote for *key* (a Component group, a spot or a row), or ``None``."""
     journals = AnalysisRow.objects.filter(
@@ -354,10 +543,11 @@ def _reload_tiles(ctx, analysis):
     ctx.tiles[analysis] = fresh
 
 
-def _create_resource(run, ctx, op, journal, key):
+def _create_resource(run, ctx, op, journal, key, bulk):
     resource = Resource(graph_id=ctx.graphs[op.model], principaluser_id=run.user.id)
     resource.save(user=run.user, index=False, transaction_id=run.transaction_id)
     stored = str(resource.pk)
+    bulk.made[stored] = (str(ctx.graphs[op.model]), resource)
     ctx.resolved[op.resource] = stored
     journal["resources"].append({"id": stored, "model": op.model, "key": key})
     if op.model == "analysis":
@@ -383,24 +573,38 @@ def _parent_tile(ctx, resource, group, placed):
     )
 
 
-def _add_tile(run, ctx, op, journal, resolve, placed):
+def _add_tile(run, ctx, op, journal, resolve, placed, bulk):
     """Add the tile *op* describes and journal it.
 
     A tile of a nested card hangs under the tile of its parent nodegroup on
     the same resource (``_parent_tile``; the ops are ordered parents first);
     *placed* records the tile this row added per ``(resource, nodegroup)``.
+    A tile that goes in bulk (``_bulk_tile``) is staged and inserted with the
+    others (``_insert_staged``); any other tile first waits for the staged
+    ones, so its parent and its siblings are stored, then is saved.
     """
     group = _nodegroup(ctx, op)
     resource = resolve(op.resource)
+    held = bulk.made.get(resource)
     tile = Tile(
         tileid=uuid.uuid4(),
-        resourceinstance_id=resource,
-        nodegroup_id=group,
+        **(
+            {"resourceinstance": held[1], "nodegroup": _nodegroup_row(ctx, group)}
+            if held
+            else {"resourceinstance_id": resource, "nodegroup_id": group}
+        ),
         parenttile_id=_parent_tile(ctx, resource, group, placed),
         data=tile_data(ctx, op, resolve),
         sortorder=NOTE_SORTORDER if op.role == "note" else 0,
     )
-    _save_tile(run, tile, journal, op.role)
+    if _bulk_tile(ctx, bulk, tile):
+        _stage_tile(ctx, bulk, tile)
+        journal["tiles"].append(
+            {"id": str(tile.tileid), "resource": resource, "role": op.role}
+        )
+    else:
+        _insert_staged(ctx, bulk)
+        _save_tile(run, tile, journal, op.role)
     placed.setdefault((resource, group), str(tile.tileid))
 
 
@@ -476,14 +680,15 @@ def _execute(run, ctx, row, fresh):
     def resolve(reference):
         return ctx.resolved[reference] if _placeholder(reference) else reference
 
-    placed = {}
+    placed, bulk = {}, _Bulk()
     for op in sorted(ops, key=lambda op: _depth(ctx, op)):
         if op.kind == "resource":
-            _create_resource(run, ctx, op, journal, op.resource.split(":", 2)[2])
+            _create_resource(run, ctx, op, journal, op.resource.split(":", 2)[2], bulk)
         elif op.kind == "tile":
-            _add_tile(run, ctx, op, journal, resolve, placed)
+            _add_tile(run, ctx, op, journal, resolve, placed, bulk)
         else:
             _fill_tile(run, ctx, op, journal, resolve)
+    _finish_bulk(run, ctx, bulk, journal)
     return journal
 
 

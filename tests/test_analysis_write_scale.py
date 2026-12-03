@@ -12,6 +12,7 @@ Usage:
 """
 
 import collections
+import json
 import os
 import re
 import statistics
@@ -21,6 +22,7 @@ import tracemalloc
 from unittest import mock
 
 from django.db import connection
+from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
@@ -41,7 +43,7 @@ PAGES = 15
 EXTRA_COMPONENTS = 3
 SMALL = 20
 
-BOUNDS = {  # the maximum measured over the campaign plus at most 15 %, by call
+TILE_SAVE_BOUNDS = {  # ANALYSIS_BATCH_BULK_WRITE off: the maximum measured over the campaign plus at most 15 %, by call
     "plan (GET, 20 rows)": 50,
     "plan (GET, 142 rows)": 50,
     "write_row, new row, no zone": 280,
@@ -51,6 +53,20 @@ BOUNDS = {  # the maximum measured over the campaign plus at most 15 %, by call
     "write_row, completed row": 80,
     "write_row, first row of a created group": 570,
     "write_run, one chunk of 5 rows": 1950,
+    "undo, one created row": 54,
+    "undo, one completed row": 75,
+    "publish, 5 created resources": 90,
+}
+BULK_BOUNDS = {  # ANALYSIS_BATCH_BULK_WRITE on, same rule
+    "plan (GET, 20 rows)": 50,
+    "plan (GET, 142 rows)": 50,
+    "write_row, new row, no zone": 63,
+    "write_row, new row with a zone": 134,
+    "write_row, new row with a sample": 96,
+    "write_row, new row with a sample and a zone": 209,
+    "write_row, completed row": 80,
+    "write_row, first row of a created group": 271,
+    "write_run, one chunk of 5 rows": 769,
     "undo, one created row": 54,
     "undo, one completed row": 75,
     "publish, 5 created resources": 90,
@@ -74,6 +90,11 @@ def shapes(queries):
 
 
 class CampaignScale(UndoCase):
+    """The campaign written with the tiles of created resources in bulk (``ANALYSIS_BATCH_BULK_WRITE`` on); ``CampaignScaleTileSave`` repeats it with the switch off."""
+
+    BULK = True
+    BOUNDS = BULK_BOUNDS
+
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
@@ -94,6 +115,7 @@ class CampaignScale(UndoCase):
 
     def setUp(self):
         super().setUp()
+        self.enterContext(override_settings(ANALYSIS_BATCH_BULK_WRITE=self.BULK))
         self.client.force_login(self.user)
         log = collections.deque(connection.queries_log, maxlen=10**6)
         saved = connection.queries_log
@@ -368,7 +390,7 @@ class CampaignScale(UndoCase):
                 "plan counts": counts,
             },
         )
-        for name, bound in BOUNDS.items():
+        for name, bound in self.BOUNDS.items():
             self.assertLessEqual(found[name], bound, name)
         self.assertEqual(found["plan (GET, 20 rows)"], found["plan (GET, 142 rows)"])
 
@@ -388,83 +410,130 @@ class CampaignScale(UndoCase):
         self.assertTrue(counts[0] > 0 and run.state == "writing")
 
     def report(self, **data):
+        """Write this mode's measures next to ``ANALYSIS_SCALE_REPORT`` (``<name>.bulk.json`` or ``<name>.tile-save.json``); once both exist, render the Markdown report."""
         path = os.environ.get("ANALYSIS_SCALE_REPORT")
         if not path:
             return
-        commit = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            capture_output=True,
-            text=True,
-            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        ).stdout.strip()
-        found = data["found"]
-        out = [
-            "# Writing an analyses campaign, measures at scale",
-            "",
-            f"Commit: {commit}. Images not read, index mocked (`Resource.index`); queries are those of the database.",
-            "",
-            "## The campaign",
-            "",
-            *[f"- {key}: {value}" for key, value in data["facts"].items()],
-            "",
-            "## Wall time and memory",
-            "",
-            "| step | ms |",
-            "|---|---|",
-            *[f"| {k} | {v:.0f} |" for k, v in data["timings"].items() if v],
-            "",
-            "| step | tracemalloc peak (MiB) |",
-            "|---|---|",
-            *[
-                f"| {k} | {v / 2**20:.1f} |"
-                for k, v in data["peaks"].items()
-                if v is not None
-            ],
-            "",
-            "## Queries",
-            "",
-            "| call | rows measured | min | median | max | pinned bound |",
-            "|---|---|---|---|---|---|",
-        ]
         series = {**data["by_kind"], **data["undone"]}
-        for name, bound in BOUNDS.items():
-            counts = series.get(name)
-            if counts:
-                out.append(
-                    f"| {name} | {len(counts)} | {min(counts)} | "
-                    f"{statistics.median(counts):.0f} | {max(counts)} | {bound} |"
-                )
-            else:
-                out.append(
-                    f"| {name} | 1 | {found[name]} | {found[name]} | {found[name]} | {bound} |"
-                )
-        rows = data["row_chunks"]
+        record = {
+            "bounds": self.BOUNDS,
+            "found": data["found"],
+            "series": {k: list(v) for k, v in series.items()},
+            "timings": data["timings"],
+            "peaks": data["peaks"],
+            "facts": data["facts"],
+            "row_chunks": data["row_chunks"],
+            "file_chunks": data["file_chunks"],
+            "breakdowns": {
+                label: [[n, c] for n, c in breakdown.most_common(15)]
+                for label, (breakdown, _) in data["firsts"].items()
+            },
+            "repeated": {
+                label: [[n[:300], c] for n, c in repeated.most_common(8)]
+                for label, (_, repeated) in data["firsts"].items()
+            },
+            "plan_cold": data["cold"],
+        }
+        stem = path[: -len(".md")] if path.endswith(".md") else path
+        mode = "bulk" if self.BULK else "tile-save"
+        with open(f"{stem}.{mode}.json", "w", encoding="utf-8") as handle:
+            json.dump(record, handle, indent=1)
+        if all(os.path.exists(f"{stem}.{m}.json") for m in ("bulk", "tile-save")):
+            render_report(path, stem)
+
+
+def render_report(path, stem):
+    """The Markdown report from the two JSON records (``tile-save`` is the reference, ``bulk`` the new path)."""
+    commit = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    ).stdout.strip()
+    ref, new = (
+        json.load(open(f"{stem}.{mode}.json", encoding="utf-8"))
+        for mode in ("tile-save", "bulk")
+    )
+
+    def cells(record, name):
+        counts = record["series"].get(name)
+        if counts:
+            return f"{min(counts)} / {statistics.median(counts):.0f} / {max(counts)}"
+        return str(record["found"][name])
+
+    out = [
+        "# Writing an analyses campaign, tiles in bulk or by Tile.save",
+        "",
+        f"Commit: {commit} plus the working tree. Images not read, index mocked "
+        "(`Resource.index`); queries are those of the database. `Tile.save` is "
+        "`ANALYSIS_BATCH_BULK_WRITE` off, bulk is on. Same campaign, same fixtures.",
+        "",
+        "## The campaign",
+        "",
+        *[f"- {key}: {value}" for key, value in new["facts"].items()],
+        "",
+        "## Wall time and memory",
+        "",
+        "| step | Tile.save, ms | bulk, ms |",
+        "|---|---|---|",
+        *[
+            f"| {k} | {ref['timings'].get(k) or 0:.0f} | {new['timings'].get(k) or 0:.0f} |"
+            for k in new["timings"]
+        ],
+        "",
+        "| step | Tile.save, tracemalloc peak (MiB) | bulk (MiB) |",
+        "|---|---|---|",
+        *[
+            f"| {k} | {(ref['peaks'].get(k) or 0) / 2**20:.1f} | {(v or 0) / 2**20:.1f} |"
+            for k, v in new["peaks"].items()
+        ],
+        "",
+        "## Queries (min / median / max over the campaign's calls of that kind)",
+        "",
+        "| call | Tile.save | bulk | pinned bound, Tile.save | pinned bound, bulk |",
+        "|---|---|---|---|---|",
+        *[
+            f"| {name} | {cells(ref, name)} | {cells(new, name)} | "
+            f"{ref['bounds'][name]} | {new['bounds'][name]} |"
+            for name in new["bounds"]
+        ],
+        "",
+        f"Row chunks, bulk: {len(new['row_chunks'])} calls of `write_run`, queries each: {new['row_chunks']}.",
+        f"Row chunks, Tile.save: {ref['row_chunks']}.",
+        f"File-phase calls, bulk: {new['file_chunks']}.",
+        "",
+    ]
+    for label in (
+        "write_row, new row, no zone",
+        "write_row, new row with a zone",
+    ):
+        if label not in new["breakdowns"]:
+            continue
+        rows = new["breakdowns"][label]
         out += [
-            "",
-            f"Row chunks: {len(rows)} calls of `write_run`, queries each: {rows}.",
-            f"File-phase calls: {len(data['file_chunks'])}, queries each: {data['file_chunks']}.",
-            "",
-            "## Queries of one new row with a zone, by statement (top 15)",
+            f"## Queries of one row, bulk: {label[len('write_row, '):]} (top 15 by statement)",
             "",
             "| count | statement |",
             "|---|---|",
+            *[f"| {c} | {n} |" for n, c in rows],
+            "",
+            f"Top 15 total: {sum(c for _, c in rows)}; the row's total is its maximum above.",
+            "",
         ]
-        label = "write_row, new row with a zone"
-        breakdown, repeated = data["firsts"].get(label) or next(
-            iter(data["firsts"].values())
-        )
-        out += [f"| {count} | {name} |" for name, count in breakdown.most_common(15)]
-        out.append(f"\nTotal for that row: {sum(breakdown.values())}.")
-        out += [
-            "",
-            "## The statements it repeats most (parameters folded)",
-            "",
-            *[
-                f"- {count} x `{statement[:300]}`"
-                for statement, count in repeated.most_common(8)
-            ],
-            "",
-            f"Plan, first call then warm: {data['cold']}.",
-        ]
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write("\n".join(out) + "\n")
+    label = "write_row, new row, no zone"
+    out += [
+        "## The statements the bulk row repeats most (parameters folded)",
+        "",
+        *[f"- {c} x `{n}`" for n, c in new["repeated"].get(label, [])],
+        "",
+        f"Plan, first call then warm: bulk {new['plan_cold']}, Tile.save {ref['plan_cold']}.",
+    ]
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(out) + "\n")
+
+
+class CampaignScaleTileSave(CampaignScale):
+    """The same campaign with ``ANALYSIS_BATCH_BULK_WRITE`` off: the reference."""
+
+    BULK = False
+    BOUNDS = TILE_SAVE_BOUNDS
