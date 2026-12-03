@@ -34,6 +34,10 @@ from manuspectrum.accounts.retention import send_deactivation_notice
 from manuspectrum.iiif import frame_writes
 from manuspectrum.iiif.tokens import revoke
 from manuspectrum.models import SiteNotice
+from manuspectrum.permissions.shared_records import (
+    SharedRecordPermission,
+    is_shared_pk,
+)
 from manuspectrum.utils import manifest_registry
 from manuspectrum.utils.budget import upstream_budget
 from manuspectrum.utils.public_visibility import ANONYMOUS_USERNAME, forget_visibility
@@ -57,6 +61,24 @@ def drop_summary_graph_slugs(sender, instance, **kwargs):
 def refresh_site_notice(sender, instance, **kwargs):
     """Store the fresh announcement payload and rewrite its snapshot once the write commits."""
     transaction.on_commit(site_notice.refresh)
+
+
+@receiver(pre_save, sender=UserObjectPermission)
+@receiver(pre_save, sender=GroupObjectPermission)
+def refuse_grant_on_shared_record(sender, instance, raw=False, **kwargs):
+    """Refuse a new object grant on a shared record (``permissions.shared_records``).
+
+    Covers a single-object, single-identity write: ``guardian.shortcuts.assign_perm``
+    with one record and one identity, ``objects.create`` and ``save()``.
+    Guardian's list and QuerySet forms, ``bulk_create`` and raw SQL send no
+    signal, and a ``raw`` save (fixtures) is skipped; the system check reports
+    what they leave.
+    """
+    if raw or not instance._state.adding or not instance.content_type_id:
+        return
+    content_type = ContentType.objects.get_for_id(instance.content_type_id)
+    if content_type.model == "resourceinstance" and is_shared_pk(instance.object_pk):
+        raise SharedRecordPermission()
 
 
 @receiver([post_save, post_delete], sender=UserObjectPermission)

@@ -1199,3 +1199,89 @@ class CoreTwoFactorLoginTemplateTests(unittest.TestCase):
         self.assertIn('{% extends "base.htm" %}', source, recheck)
         self.assertNotIn("{% block title %}", source, recheck)
         self.assertIn("{% block title %}", (templates / "base-root.htm").read_text())
+
+
+class PermissionsManagerShadowTests(unittest.TestCase):
+    """The shadow of the permission tab is Arches' file plus one failure handler."""
+
+    RELATIVE = "media/js/views/resource/permissions-manager.js"
+    FAILURE_HANDLER = (
+        "                }).fail(function (response) {\n"
+        "                    self.alert(\n"
+        "                        new JsonErrorAlertViewModel(\n"
+        '                            "ep-alert-red",\n'
+        "                            response.responseJSON,\n"
+        "                        ),\n"
+        "                    );\n"
+    )
+    EDITS = (
+        (FAILURE_HANDLER, ""),
+        (
+            'import JsonErrorAlertViewModel from "viewmodels/alert-json";',
+            'import AlertViewModel from "viewmodels/alert";',
+        ),
+        (
+            "                            return;\n",
+            "                            return\n",
+        ),
+    )
+
+    def test_shadow_differs_from_the_core_file_by_the_listed_edits_only(self):
+        core = (Path(arches.__file__).parent / "app" / self.RELATIVE).read_text()
+        shadow = (ROOT / "manuspectrum" / self.RELATIVE).read_text()
+        header, _, body = shadow.partition(" */\n")
+        self.assertTrue(header.startswith("/**\n * Shadow of arches/app/"))
+        for ours, theirs in self.EDITS:
+            self.assertEqual(body.count(ours), 1, ours)
+            body = body.replace(ours, theirs)
+        self.assertEqual(
+            body,
+            core,
+            "Arches changed views/resource/permissions-manager.js: copy the new "
+            "core file over manuspectrum/" + self.RELATIVE + ", keep the header, "
+            "apply the edits it lists again, and drop the shadow if the core now "
+            "shows a failed save by itself",
+        )
+
+
+class PermissionTabPayloadTests(unittest.TestCase):
+    RECHECK = "re-check manuspectrum/permissions/middleware.py at an Arches upgrade"
+
+    def test_core_apply_permissions_reads_the_keys_the_middleware_reads(self):
+        source = (Path(arches.__file__).parent / "app/views/resource.py").read_text()
+        body = source.partition("def apply_permissions(")[2].partition("\n    def ")[0]
+        view = source.partition("class ResourcePermissionDataView(")
+        self.assertIn(
+            '@method_decorator(group_required("Resource Editor"), name="dispatch")',
+            view[0][-200:],
+            f"ResourcePermissionDataView lost group_required: {self.RECHECK}",
+        )
+        post = view[2].partition("    def post(")[2].partition("\n    def ")[0]
+        self.assertIn(
+            "JSONDeserializer().deserialize(request.body)",
+            post,
+            f"post no longer parses request.body: {self.RECHECK}",
+        )
+        for snippet in (
+            'data["selectedInstances"]',
+            'instance["resourceinstanceid"]',
+            'data["selectedIdentities"]',
+            'identity["selectedPermissions"]',
+        ):
+            self.assertIn(snippet, body, f"{snippet}: {self.RECHECK}")
+        for call in ("apb.remove_perm(", "apb.assign_perm("):
+            self.assertIn(call, body, f"{call}: {self.RECHECK}")
+        self.assertLess(
+            body.index("apb.remove_perm("),
+            body.index("apb.assign_perm("),
+            f"apply_permissions no longer removes before it assigns: {self.RECHECK}",
+        )
+
+    def test_core_names_the_permission_tab_route(self):
+        source = (Path(arches.__file__).parent / "urls.py").read_text()
+        self.assertRegex(
+            source,
+            r'r"\^resource/permissions\$",\s+ResourcePermissionDataView\.as_view\(\),\s+'
+            r'name="resource_permission_data"',
+            self.RECHECK,
+        )

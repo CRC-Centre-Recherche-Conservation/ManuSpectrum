@@ -8058,6 +8058,18 @@ msgstr ""
 "Déduite de la technique d'analyse et des colonnes du fichier. Modifiez-la "
 "ici si elle est erronée."
 
+#: permissions/shared_records.py:35
+msgid "Permissions not saved"
+msgstr "Autorisations non enregistrées"
+
+#: permissions/shared_records.py:36
+msgid ""
+"Records of this model are shared: everyone sees them, and permissions "
+"cannot be set on a single record."
+msgstr ""
+"Les fiches de ce modèle sont partagées : tout le monde les voit, et les "
+"autorisations ne se règlent pas fiche par fiche."
+
 #: templates/views/components/cards/file-renderers/afs-reader.htm:47
 #: templates/views/components/widgets/file-xy.htm:125
 #: utils/xy_transforms.py:43

@@ -36,6 +36,10 @@ SEARCH_COMPONENT_LOCATIONS.append("manuspectrum.search_components")
 # Resolved under manuspectrum/permissions/ (see the module docstring).
 PERMISSION_FRAMEWORK = "default_allow.ManuSpectrumDefaultAllowPermissionFramework"
 
+# Resource models whose records carry no per-record permission: everyone sees
+# them (permissions/shared_records.py; the terms of use, rule 6, name them).
+SHARED_RECORD_GRAPH_SLUGS = ("document", "component", "group", "person", "place")
+
 LOCALE_PATHS.insert(0, os.path.join(APP_ROOT, "locale"))
 
 FILE_TYPE_CHECKING = "lenient"
@@ -273,6 +277,7 @@ MIDDLEWARE = [
     "manuspectrum.accounts.lockout.TwoFactorLoginMiddleware",
     "manuspectrum.accounts.activation.TermsAcceptanceMiddleware",
     "manuspectrum.accounts.twofactor.RequireTwoFactorMiddleware",
+    "manuspectrum.permissions.middleware.SharedRecordPermissionMiddleware",
     # "silk.middleware.SilkyMiddleware",
 ]
 

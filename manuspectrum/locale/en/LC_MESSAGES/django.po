@@ -7892,6 +7892,18 @@ msgstr ""
 "Deduced from the analysis technique and the file's columns. Change it here "
 "if it is wrong."
 
+#: permissions/shared_records.py:35
+msgid "Permissions not saved"
+msgstr "Permissions not saved"
+
+#: permissions/shared_records.py:36
+msgid ""
+"Records of this model are shared: everyone sees them, and permissions "
+"cannot be set on a single record."
+msgstr ""
+"Records of this model are shared: everyone sees them, and permissions "
+"cannot be set on a single record."
+
 #: templates/views/components/cards/file-renderers/afs-reader.htm:47
 #: templates/views/components/widgets/file-xy.htm:125
 #: utils/xy_transforms.py:43
