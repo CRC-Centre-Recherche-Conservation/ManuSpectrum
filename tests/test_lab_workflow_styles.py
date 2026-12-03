@@ -3,10 +3,11 @@
 A class starting with ``mf-``, ``bbma-`` or ``ac-`` that a template of either
 workflow puts in a ``class`` attribute or a Knockout binding, or that one of
 their scripts names in a string, is defined by a partial of ``ms_components/``;
-a string ending in ``-`` stands for the family built from it. An ``ac-`` class a
+a string ending in ``-`` stands for the family built from it, and a string
+holding a ``/`` is a module path or an address, not a class. An ``ac-`` class a
 partial defines is used by the campaign. ``MEASUREMENT_HOOKS`` names what the
-measurement workflow uses without a rule of its own (hooks, binding and module
-names): it may only shrink.
+measurement workflow uses without a rule of its own (hooks and ids): it may
+only shrink.
 """
 
 import re
@@ -66,13 +67,11 @@ MEASUREMENT_HOOKS = frozenset(
         "mf-review-frame-",
         "mf-refusal-names-",
         "mf-recognised-",
-        "mf-files-in-",
         "mf-causes-list-",
         "mf-cell-eye",
         "mf-clear-selected",
         "mf-closed",
         "mf-create-title-",
-        "mf-dialog-binding",
         "mf-dict-link",
         "mf-disp-raw",
         "mf-dmenu-list-",
@@ -90,7 +89,6 @@ MEASUREMENT_HOOKS = frozenset(
         "mf-launched",
         "mf-limits",
         "mf-linkbtn",
-        "mf-modal-binding",
         "mf-no-stored",
         "mf-overlays",
         "mf-picker-title-",
@@ -107,11 +105,9 @@ MEASUREMENT_HOOKS = frozenset(
         "mf-run",
         "mf-run-warn",
         "mf-st",
-        "mf-state-binding",
         "mf-state-rows",
         "mf-state-what",
         "mf-step",
-        "mf-step-errors",
         "mf-sum-copy",
         "mf-summary",
         "mf-tech-table",
@@ -145,7 +141,8 @@ def used_in(workflow):
     used = set()
     for path in files(WORKFLOWS[workflow]["scripts"]):
         for literal in STRING.findall(path.read_text(encoding="utf-8")):
-            used |= names_in(literal)
+            if "/" not in literal:
+                used |= names_in(literal)
     for path in files(WORKFLOWS[workflow]["templates"]):
         text = path.read_text(encoding="utf-8")
         for value in CLASS_ATTRIBUTE.findall(text):
