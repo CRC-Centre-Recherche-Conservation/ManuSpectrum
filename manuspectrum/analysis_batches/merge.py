@@ -479,6 +479,22 @@ def anchors_of(members) -> tuple:
     return tuple(dict.fromkeys(a for m in members for a in m.anchors))
 
 
+def _choices(sources):
+    """``[{"source", "value", "rows"}]``: per source, its most frequent value and the number of rows it speaks for.
+
+    *sources* is ``{source: ({normal value: [count, value]}, {row keys})}`` in
+    claim order; a tie keeps the value met first.
+    """
+    return [
+        {
+            "source": source,
+            "value": max(values.values(), key=lambda counted: counted[0])[1],
+            "rows": len(rows),
+        }
+        for source, (values, rows) in sources.items()
+    ]
+
+
 def merge(
     partials: Sequence[Partial],
     campaign: Mapping,
@@ -574,12 +590,18 @@ def merge(
         if not involved:
             continue
         pairs = []
+        sources = {}
         for r in involved:
             cell = r.cells[field]
             for c in cell["claims"]:
-                if present(c["value"]) and (
-                    c["source"] != cell["source"]
-                    or normal(c["value"]) != normal(cell["value"])
+                if not present(c["value"]):
+                    continue
+                held = sources.setdefault(c["source"], ({}, set()))
+                held[1].add(r.key)
+                counted = held[0].setdefault(normal(c["value"]), [0, c["value"]])
+                counted[0] += 1
+                if c["source"] != cell["source"] or normal(c["value"]) != normal(
+                    cell["value"]
                 ):
                     pair = [cell["value"], c["value"]]
                     if pair not in pairs:
@@ -589,7 +611,7 @@ def merge(
                 "conflict",
                 field,
                 tuple(r.key for r in involved),
-                {"values": pairs},
+                {"values": pairs, "choices": _choices(sources)},
             )
         )
     return rows, to_decide

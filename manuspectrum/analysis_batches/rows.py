@@ -304,7 +304,8 @@ def other_object_choice(options):
     )
 
 
-def _reason(error):
+def failure_of(error):
+    """The ``TABLE_REASONS`` code of a table that could not be read, else ``UNREADABLE``."""
     text = str(error) if isinstance(error, ValueError) else ""
     return text if text in TABLE_REASONS else UNREADABLE
 
@@ -342,6 +343,7 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
         kept,
         aside,
         same_name if same_name in SAME_NAME_CHOICES else None,
+        frozenset(str(i) for i in run.options.get("kept_files") or ()),
     )
     found = list(read.partials)
     decide, zones = [], []
@@ -381,8 +383,12 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
         try:
             data = staging.read(run.id, item.staged_name)
             if item.nature == "table":
-                grid = table.read_table(data, item.source_name, known_columns)
-                mapping = table.map_columns(grid.headers, known_columns)
+                grid, mapping = table.read(
+                    data,
+                    item.source_name,
+                    known_columns,
+                    (run.options.get("table_headers") or {}).get(item.source_name),
+                )
                 partials, unknown = table.partials(grid, mapping, shelfmark, codes)
                 decide.extend(
                     ToDecide("unknown_column", h, (), {"table": item.source_name})
@@ -437,7 +443,7 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
                 item.id,
                 exc_info=True,
             )
-            _fail(item, _reason(error))
+            _fail(item, failure_of(error))
             continue
         found.extend(_anchored(item, partials))
     grouped, ungrouped = images.partials(items, shelfmark, codes)
@@ -679,6 +685,7 @@ def build_rows(run, cards=None):
                 run.user,
                 keys=[d.key for d in created],
                 document_id=run.document_id,
+                language=run.language,
             )
         )
 

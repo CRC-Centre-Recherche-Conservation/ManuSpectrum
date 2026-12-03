@@ -289,12 +289,15 @@ def _shared_names(group):
     ]
 
 
-def read_files(items, shelfmark, codes, kept=(), set_aside=(), same_name=None):
+def read_files(
+    items, shelfmark, codes, kept=(), set_aside=(), same_name=None, alert_kept=()
+):
     """The ``FilesRead`` of the prepared measurements of *items*.
 
     Only items of nature ``measure``, state ``prepared`` and outcome in
     ``READABLE_OUTCOMES`` are read. A file whose name carries an alert word
-    gives no partial. A file whose name reads another object than the document
+    gives no partial unless its id is in *alert_kept* (the person put it
+    back). A file whose name reads another object than the document
     (``_names_other``) is read as a row when its id is in *kept*, left out
     silently when in *set_aside*, else listed in ``others`` and given no
     partial; this only happens when some file of the batch names the
@@ -332,7 +335,7 @@ def read_files(items, shelfmark, codes, kept=(), set_aside=(), same_name=None):
     ]
     named = any(_names_document(reading) for _, _, reading in read)
     for rank, item, reading in read:
-        if reading.alerts:
+        if reading.alerts and str(item.id) not in alert_kept:
             continue
         if named and _names_other(reading):
             if str(item.id) in set_aside:

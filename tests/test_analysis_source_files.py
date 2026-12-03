@@ -324,6 +324,12 @@ class StemPartialTests(FilesCase):
         self.assertEqual(kept.others, [])
         self.assertEqual(len(kept.partials), 2)
 
+    def test_a_file_with_an_alert_word_gives_no_partial_unless_kept(self):
+        blank = self.item("S1_f12v_X03_blank.mca")
+        self.assertEqual(self.partials(blank), [])
+        found = files.read_files([blank], "", CODES, alert_kept={str(blank.id)})
+        self.assertEqual([p.item_ids for p in found.partials], [(str(blank.id),)])
+
     def test_a_batch_that_never_names_the_document_sets_no_file_aside(self):
         items = [self.item("S1_front_M1.mca"), self.item("S2_front_M1.mca")]
         read = files.read_files(items, "AB 12", CODES)

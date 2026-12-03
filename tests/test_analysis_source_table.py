@@ -335,6 +335,70 @@ class HeaderLineTests(SimpleTestCase):
         self.assertEqual((t.header_line, t.lines), (3, (4,)))
 
 
+class ChosenHeaderTests(SimpleTestCase):
+    TEXT = "Campagne mars;;\nCode;Zone;Reste\nX03;rouge;a\nX04;bleu;b\n"
+
+    def test_a_chosen_line_is_the_header_in_place_of_the_detected_one(self):
+        found = table.read_table(self.TEXT.encode(), "p.csv", header_line=3)
+        self.assertEqual((found.header_line, found.headers), (3, ("X03", "rouge", "a")))
+        self.assertEqual(found.rows, (("X04", "bleu", "b"),))
+        self.assertEqual(found.lines, (4,))
+
+    def test_without_a_chosen_line_the_detection_stays(self):
+        found = table.read_table(self.TEXT.encode(), "p.csv")
+        self.assertEqual((found.header_line, found.headers[0]), (2, "Code"))
+
+    def test_a_chosen_line_that_holds_nothing_leaves_the_detection(self):
+        found = table.read_table(self.TEXT.encode(), "p.csv", header_line=9)
+        self.assertEqual(found.header_line, 2)
+
+    def test_the_table_keeps_its_first_eight_lines_whatever_the_header(self):
+        lines = "\n".join(f"L{n};x" for n in range(1, 12))
+        found = table.read_table(lines.encode(), "p.csv", header_line=4)
+        self.assertEqual([n for n, _ in found.preview], [1, 2, 3, 4, 5, 6, 7, 8])
+        self.assertEqual(found.preview[3][1], ("L4", "x"))
+
+    def test_read_gives_the_table_and_the_mapping_the_build_uses(self):
+        found, mapping = table.read(self.TEXT.encode(), "p.csv", {}, header_line=2)
+        self.assertEqual(found.header_line, 2)
+        self.assertEqual(mapping, {"Code": "code", "Zone": "word", "Reste": None})
+
+    def test_the_summary_shows_lines_columns_and_what_is_recognised(self):
+        found, mapping = table.read(self.TEXT.encode(), "p.csv", {"reste": "ignore"})
+        shown = table.summary(found, mapping)
+        self.assertEqual(shown["header_line"], 2)
+        self.assertEqual(shown["line_numbers"], [1, 2, 3, 4])
+        self.assertEqual(shown["lines"][1], ["Code", "Zone", "Reste"])
+        self.assertEqual(
+            shown["columns"],
+            [
+                {"header": "Code", "key": "Code", "field": "code", "ignored": False},
+                {"header": "Zone", "key": "Zone", "field": "word", "ignored": False},
+                {"header": "Reste", "key": "Reste", "field": None, "ignored": True},
+            ],
+        )
+        self.assertEqual((shown["recognised"], shown["total"]), (2, 3))
+
+    def test_the_summary_cuts_cells_and_lines(self):
+        long = "x" * 200
+        data = "\n".join(f"Code;{long}" for _ in range(12)).encode()
+        found, mapping = table.read(data, "p.csv", {})
+        shown = table.summary(found, mapping)
+        self.assertEqual(len(shown["lines"]), table.SUMMARY_LINES)
+        self.assertEqual(len(shown["lines"][0][1]), table.SUMMARY_CELL_MAX)
+
+    def test_a_column_carries_the_whole_header_a_decision_names(self):
+        named, endless = "h" * 120, "e" * 201
+        found, mapping = table.read(
+            f"Code;{named};{endless}\nA1;x;y".encode(), "p.csv", {}
+        )
+        columns = table.summary(found, mapping)["columns"]
+        self.assertEqual(
+            [(len(c["header"]), c["key"]) for c in columns],
+            [(4, "Code"), (80, named), (80, None)],
+        )
+
+
 class MapColumnsTests(TestCase):
     def test_a_remembered_name_wins_for_the_first_line_of_a_long_header(self):
         header = "Code labo\n(interne)"

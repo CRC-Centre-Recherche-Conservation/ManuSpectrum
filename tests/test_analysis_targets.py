@@ -197,7 +197,13 @@ class ToDecideTests(TargetsCase):
         )
         self.assertEqual(
             found.detail["proposals"],
-            [{"component": str(self.comp1.pk), "reason": "name"}],
+            [
+                {
+                    "component": str(self.comp1.pk),
+                    "reason": "name",
+                    "name": "f. 1r",
+                }
+            ],
         )
 
     def test_an_export_zone_of_the_page_and_word_marks_the_proposal(self):

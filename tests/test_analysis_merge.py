@@ -128,6 +128,47 @@ class MergeTests(SimpleTestCase):
         self.assertEqual(conflict.rows, ("xrf:3@12v",))
         self.assertEqual(conflict.detail["values"], [["first note", "second note"]])
 
+    def test_a_conflict_lists_one_choice_per_source_with_its_row_count(self):
+        month = {"start": "2026-02-01", "end": "2026-02-28"}
+        _, decide = self.merged(
+            [
+                partial(
+                    number=n,
+                    claims=[
+                        claim("date", "2026-03-05", "header"),
+                        claim("date", month, "table"),
+                    ],
+                )
+                for n in ("1", "2")
+            ]
+        )
+        (conflict,) = [d for d in decide if d.kind == "conflict"]
+        self.assertEqual(
+            conflict.detail["choices"],
+            [
+                {"source": "header", "value": "2026-03-05", "rows": 2},
+                {"source": "table", "value": month, "rows": 2},
+            ],
+        )
+        self.assertEqual(conflict.detail["values"], [["2026-03-05", month]])
+
+    def test_the_value_shown_for_a_source_is_its_most_frequent_one(self):
+        _, decide = self.merged(
+            [
+                partial(
+                    number=n,
+                    claims=[claim("note", "from name", "name")]
+                    + [claim("note", text, "table")],
+                )
+                for n, text in (("1", "a"), ("2", "b"), ("3", "b"))
+            ]
+        )
+        (conflict,) = [d for d in decide if d.kind == "conflict"]
+        by_source = {c["source"]: c for c in conflict.detail["choices"]}
+        self.assertEqual(by_source["table"]["value"], "b")
+        self.assertEqual(by_source["table"]["rows"], 3)
+        self.assertEqual(by_source["name"]["rows"], 3)
+
     def test_an_existing_value_wins_and_a_different_source_value_is_a_conflict(self):
         rows, _ = self.merged(
             [

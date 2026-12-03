@@ -16,6 +16,7 @@ from arches.extensions.controlled_lists.models import ListItem
 from manuspectrum.analysis_batches import settings_store
 from manuspectrum.analysis_batches.merge import ToDecide
 from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
+from manuspectrum.iiif import language as lang
 from manuspectrum.iiif.facts import names_of
 from manuspectrum.measurement_files import catalogue, matching
 from manuspectrum.measurement_files.catalogue import fold
@@ -120,16 +121,23 @@ def items_of(role):
     )
 
 
+def labelled(items):
+    """``[{"id", "labels": {"en", "fr"}}]`` of an ``items_of`` mapping, in its order."""
+    return [{"id": item, "labels": labels} for item, labels in items.items()]
+
+
 def _candidates(items, family):
     """The items of *items* whose preset is *family*'s; every item when none is."""
     wanted = matching.family_of(family)
-    chosen = [
-        {"id": item, "labels": labels}
-        for item, labels in items.items()
-        if TECHNIQUE_PRESETS.get(item)
-        and matching.family_of(TECHNIQUE_PRESETS[item]) == wanted
-    ]
-    return chosen or [{"id": item, "labels": labels} for item, labels in items.items()]
+    chosen = labelled(
+        {
+            item: labels
+            for item, labels in items.items()
+            if TECHNIQUE_PRESETS.get(item)
+            and matching.family_of(TECHNIQUE_PRESETS[item]) == wanted
+        }
+    )
+    return chosen or labelled(items)
 
 
 def technique_candidates(family):
@@ -164,8 +172,8 @@ def _component_choice(entry, types):
     return False
 
 
-def _component_parts(document_id, user):
-    """``[(component id, {folded first part of each of its names})]`` for the Document's Components."""
+def _component_parts(document_id, user, language):
+    """``[(component id, {folded first part of each of its names}, name in *language*)]`` for the Document's Components."""
     ids = catalogue.document_components(document_id)
     if not ids:
         return []
@@ -178,6 +186,7 @@ def _component_parts(document_id, user):
                 for text in texts
                 if text
             },
+            lang.text_in(names, language),
         )
         for component, names in names_of(ids, readable_nodegroup_ids(user)).items()
     ]
@@ -196,14 +205,18 @@ def _proposals(parts, folio, word, zones):
         for z in zones
     )
     found = [
-        {"component": component, "reason": "zone" if confirmed else "name"}
-        for component, names in parts
+        {
+            "component": component,
+            "reason": "zone" if confirmed else "name",
+            "name": name,
+        }
+        for component, names, name in parts
         if any(p and (wanted in p or p in wanted) for p in names)
     ]
     return sorted(found, key=lambda p: p["component"])
 
 
-def to_decide(cells_of_rows, options, user, keys=None, document_id=None):
+def to_decide(cells_of_rows, options, user, keys=None, document_id=None, language="en"):
     """The ``technique`` and ``component`` notices the rows still need.
 
     *cells_of_rows* are the cells of the rows to create (``{field: cell}``),
@@ -212,7 +225,7 @@ def to_decide(cells_of_rows, options, user, keys=None, document_id=None):
     group key (``component_key``) with no usable choice in
     ``options["components"]``. A remembered technique is proposed in the
     notice, never applied. With *document_id*, the Components of the Document
-    whose name fits the word are proposed.
+    whose name fits the word are proposed, each with its name in *language*.
     """
     chosen = options.get("techniques") or {}
     components = options.get("components") or {}
@@ -239,7 +252,9 @@ def to_decide(cells_of_rows, options, user, keys=None, document_id=None):
     items = items_of("technique") if families else {}
     remembered = settings_store.load(user, "technique") if families else {}
     types = items_of("comp_type") if groups else {}
-    parts = _component_parts(document_id, user) if document_id and groups else []
+    parts = (
+        _component_parts(document_id, user, language) if document_id and groups else []
+    )
     for family in families:
         if chosen.get(family) in items:
             continue

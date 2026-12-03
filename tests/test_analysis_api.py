@@ -14,20 +14,23 @@ from django.db import connection
 from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.translation import gettext
 
 from arches.app.models.models import Node, NodeGroup, ResourceInstance, TileModel
 from arches.app.models.resource import Resource
+from arches.app.utils.permission_backend import assign_perm
 
 from manuspectrum.analysis_batches import rows as batch_rows
 from manuspectrum.analysis_batches import settings_store, writer
+from manuspectrum.analysis_batches import targets as batch_targets
 from manuspectrum.constants import analysis_batches as batch_constants
 from manuspectrum.constants.analysis_batches import (
     MAX_EXCLUDED_WORDS,
     MAX_PAIRS,
     MAX_TYPED_ROWS,
 )
-from manuspectrum.measurement_files import intake, prepare
+from manuspectrum.measurement_files import intake, prepare, staging
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import analysis_batches as batch_views
 from tests.explorer_fixtures import ACTIVE, DRAFT
@@ -568,7 +571,9 @@ class DecisionTests(ApiCase):
         found = {(i["kind"], i["key"]) for i in body["items"]}
         self.assertIn(("naming_rule", "files"), found)
         self.assertIn(("unknown_column", "Opérateur"), found)
-        self.assertEqual(set(body["items"][0]), {"kind", "key", "rows", "detail"})
+        self.assertEqual(
+            set(body["items"][0]), {"kind", "key", "rows", "detail", "label"}
+        )
 
     def test_the_naming_rule_is_confirmed(self):
         run = self.tabled()
@@ -2529,3 +2534,416 @@ class FieldsTests(ApiCase):
     def test_the_view_module_holds_no_graph_id(self):
         source = Path(batch_views.__file__).read_text()
         self.assertEqual(UUID_LITERAL.findall(source), [])
+
+
+class LabelTests(ApiCase):
+    def listed(self, language):
+        run = self.make_batch(
+            state="review",
+            to_decide=[
+                {"kind": kind, "key": "k", "rows": [], "detail": {}}
+                for kind in batch_constants.TO_DECIDE
+            ],
+        )
+        run.language = language
+        run.save(update_fields=["language"])
+        return run, self.client.get(self.name("to-decide", run)).json()["items"]
+
+    def test_every_item_to_decide_carries_its_sentence_in_the_runs_language(self):
+        run, items = self.listed("fr")
+        self.assertEqual(len(items), len(batch_constants.TO_DECIDE))
+        with translation.override("fr"):
+            for item in items:
+                msgid = batch_constants.TO_DECIDE_LABELS[item["kind"]]
+                self.assertEqual(item["label"], gettext(msgid), item["kind"])
+                self.assertNotEqual(item["label"], msgid, item["kind"])
+
+    def test_the_sentence_is_english_for_an_english_run(self):
+        _, items = self.listed("en")
+        for item in items:
+            self.assertEqual(
+                item["label"], batch_constants.TO_DECIDE_LABELS[item["kind"]]
+            )
+
+    def test_a_decision_answers_the_items_with_their_label(self):
+        run = self.make_batch(
+            state="collecting",
+            to_decide=[
+                {"kind": "naming_rule", "key": "files", "rows": [], "detail": {}}
+            ],
+        )
+        run.language = "fr"
+        run.save(update_fields=["language"])
+        other = {"kind": "same_name", "key": "files", "rows": [], "detail": {}}
+        MeasurementRun.objects.filter(pk=run.pk).update(
+            options={**run.options, "to_decide": [*run.options["to_decide"], other]}
+        )
+        response = self.send(
+            "post",
+            self.name("decisions", run),
+            {"kind": "same_name", "key": "files", "action": "join"},
+        )
+        self.assertEqual(response.status_code, 200)
+        for item in response.json()["items"]:
+            self.assertTrue(item["label"])
+            self.assertNotEqual(
+                item["label"], batch_constants.TO_DECIDE_LABELS[item["kind"]]
+            )
+
+
+class TableRouteTests(ApiCase):
+    SHEET = "Campagne de mars;;\nCode;Zone;Autre\nCode2;Folio;Zone\nX3;12v;rouge\n"
+
+    def sheeted(self, text=SHEET, name="points.csv"):
+        run = self.make_batch(state="collecting", **CAMPAIGN)
+        self.post_files(run, SimpleUploadedFile("S1_f12v_X03.mca", b"alpha"))
+        self.table_upload(run, text, name)
+        return self.prepared_from(run)
+
+    def tables(self, run):
+        return self.client.get(self.name("tables", run))
+
+    def decide(self, run, key, value):
+        return self.send(
+            "post",
+            self.name("decisions", run),
+            {"kind": "table_header", "key": key, "action": "set", "value": value},
+        )
+
+    def unknown(self, run):
+        body = self.client.get(self.name("to-decide", run)).json()
+        return sorted(i["key"] for i in body["items"] if i["kind"] == "unknown_column")
+
+    def test_a_table_shows_its_detected_header_and_what_is_recognised(self):
+        run = self.sheeted()
+        response = self.tables(run)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        (shown,) = response.json()["tables"]
+        self.assertEqual((shown["name"], shown["header_line"]), ("points.csv", 2))
+        self.assertEqual((shown["recognised"], shown["total"]), (2, 3))
+        self.assertEqual(
+            [(c["header"], c["field"]) for c in shown["columns"]],
+            [("Code", "code"), ("Zone", "word"), ("Autre", None)],
+        )
+        self.assertEqual(shown["lines"][0], ["Campagne de mars"])
+        self.assertEqual(shown["lines"][2], ["Code2", "Folio", "Zone"])
+        self.assertTrue(shown["item"])
+
+    def test_a_chosen_header_line_changes_the_columns_and_the_rows(self):
+        run = self.sheeted()
+        before = self.client.get(self.name("rows", run)).json()["rows"]
+        self.assertEqual(len(before), 2)
+        self.assertEqual(self.unknown(run), ["Autre"])
+        response = self.decide(run, "points.csv", "3")
+        self.assertEqual(response.status_code, 200)
+        (shown,) = self.tables(run).json()["tables"]
+        self.assertEqual(shown["header_line"], 3)
+        self.assertEqual(
+            [(c["header"], c["field"]) for c in shown["columns"]],
+            [("Code2", None), ("Folio", "folio"), ("Zone", "word")],
+        )
+        self.assertEqual(self.unknown(run), ["Code2"])
+        after = self.client.get(self.name("rows", run)).json()["rows"]
+        self.assertEqual(len(after), 1)
+        self.assertEqual(after[0]["cells"]["folio"]["value"], "12v")
+        run.refresh_from_db()
+        self.assertEqual(run.options["table_headers"], {"points.csv": 3})
+        shown_run = self.client.get(self.name("run", run)).json()["run"]
+        self.assertEqual(shown_run["options"]["table_headers"], {"points.csv": 3})
+
+    def test_the_chosen_line_survives_a_new_read(self):
+        run = self.sheeted()
+        self.decide(run, "points.csv", "3")
+        run = self.prepared_from(run)
+        (shown,) = self.tables(run).json()["tables"]
+        self.assertEqual(shown["header_line"], 3)
+        self.assertEqual(len(self.client.get(self.name("rows", run)).json()["rows"]), 1)
+
+    def test_a_line_outside_the_first_twenty_or_a_table_that_is_not_there_is_a_bad_value(
+        self,
+    ):
+        run = self.sheeted()
+        for key, value in (
+            ("points.csv", "21"),
+            ("points.csv", "0"),
+            ("points.csv", "two"),
+            ("points.csv", "-1"),
+            ("other.csv", "2"),
+            ("X3_f12v_X03.mca", "2"),
+        ):
+            response = self.decide(run, key, value)
+            self.assertEqual((response.status_code, key, value), (400, key, value))
+            self.assertEqual(response.json()["error"], "bad_value")
+        run.refresh_from_db()
+        self.assertNotIn("table_headers", run.options)
+
+    def test_the_table_cells_are_cut_and_the_lines_are_eight_at_most(self):
+        lines = "Code;Zone;Folio\n" + "\n".join(
+            f"X{n};{'x' * 200};12v" for n in range(11)
+        )
+        run = self.sheeted(lines)
+        (shown,) = self.tables(run).json()["tables"]
+        self.assertEqual(len(shown["lines"]), 8)
+        self.assertEqual(len(shown["lines"][1][1]), 80)
+
+    def test_a_run_without_a_table_lists_none_and_another_users_run_is_a_404(self):
+        run = self.make_batch(state="review")
+        self.assertEqual(self.tables(run).json(), {"tables": []})
+        other = User.objects.create_user("table_other", password="x")
+        foreign = self.make_batch(user=other)
+        response = self.tables(foreign)
+        self.assertEqual((response.status_code, response.content), (404, b""))
+
+    def test_a_storage_that_cannot_be_read_answers_503(self):
+        run = self.sheeted()
+        with mock.patch.object(staging, "read", side_effect=OSError("gone")):
+            response = self.tables(run)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["error"], "storage_unavailable")
+
+    def test_a_table_gone_from_the_staging_is_listed_with_its_reason(self):
+        run = self.sheeted()
+        with mock.patch.object(staging, "read", side_effect=FileNotFoundError("x")):
+            (shown,) = self.tables(run).json()["tables"]
+        self.assertEqual(shown["error"], "staged_missing")
+        self.assertEqual((shown["lines"], shown["columns"]), ([], []))
+
+    def test_the_queries_do_not_grow_with_the_tables(self):
+        run = self.sheeted()
+        self.tables(run)
+        with CaptureQueriesContext(connection) as one:
+            self.tables(run)
+        for n in range(4):
+            self.table_upload(run, self.SHEET + f"X{n};1{n}v;bleu\n", f"more{n}.csv")
+        run = self.prepared_from(run)
+        with CaptureQueriesContext(connection) as five:
+            body = self.tables(run).json()
+        self.assertEqual(len(body["tables"]), 5)
+        self.assertEqual(len(five), len(one))
+
+
+class KeepFileTests(ApiCase):
+    def decide(self, run, items, action):
+        return self.send(
+            "post",
+            self.name("file-decisions", run),
+            {"items": [str(i.id) for i in items], "action": action},
+        )
+
+    def kept(self, run):
+        run.refresh_from_db()
+        return run.options.get("kept_files")
+
+    def blank(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        blank = self.measure(run, "S1_f12v_X03_blank.mca", cause="name_alert")
+        other = self.measure(run, "S1_f12v_X04.mca")
+        batch_rows.build_rows(run)
+        return run, blank, other
+
+    def keys(self, run):
+        return sorted(AnalysisRow.objects.filter(run=run).values_list("key", flat=True))
+
+    def test_a_file_set_aside_for_an_alert_word_is_read_once_kept(self):
+        run, blank, _ = self.blank()
+        self.assertEqual(len(self.keys(run)), 1)
+        response = self.decide(run, [blank], "keep")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["changed"], 1)
+        self.assertEqual(response.json()["skipped"], [])
+        self.assertEqual(self.kept(run), [str(blank.id)])
+        batch_rows.build_rows(run)
+        self.assertEqual(len(self.keys(run)), 2)
+        batch_rows.build_rows(run)
+        self.assertEqual(len(self.keys(run)), 2)
+        self.assertEqual(self.kept(run), [str(blank.id)])
+
+    def test_aside_puts_the_file_back(self):
+        run, blank, _ = self.blank()
+        self.decide(run, [blank], "keep")
+        self.assertEqual(self.decide(run, [blank], "aside").status_code, 200)
+        self.assertEqual(self.kept(run), [])
+        batch_rows.build_rows(run)
+        self.assertEqual(len(self.keys(run)), 1)
+
+    def test_keeping_twice_changes_nothing_the_second_time(self):
+        run, blank, _ = self.blank()
+        self.decide(run, [blank], "keep")
+        again = self.decide(run, [blank], "keep")
+        self.assertEqual(
+            (again.status_code, again.json()["error"]), (422, "nothing_changed")
+        )
+        self.assertEqual(self.kept(run), [str(blank.id)])
+
+    def test_a_file_that_is_no_measurement_is_refused_with_the_code_of_its_nature(self):
+        run, blank, _ = self.blank()
+        image = MeasurementItem.objects.create(
+            run=run,
+            origin="upload",
+            source_name="view.png",
+            sha256=uuid.uuid4().hex * 2,
+            size=1,
+            nature="image",
+            state="prepared",
+            touched_at=timezone.now(),
+        )
+        response = self.decide(run, [blank, image], "keep")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["changed"], 1)
+        (skipped,) = response.json()["skipped"]
+        self.assertEqual(
+            (skipped["id"], skipped["reason"]), (str(image.id), "not_measure")
+        )
+        self.assertTrue(skipped["label"])
+        self.assertEqual(self.kept(run), [str(blank.id)])
+
+    def test_a_selection_of_no_measurement_alone_is_nothing_changed(self):
+        run, _, _ = self.blank()
+        image = MeasurementItem.objects.create(
+            run=run,
+            origin="upload",
+            source_name="view.png",
+            sha256=uuid.uuid4().hex * 2,
+            size=1,
+            nature="image",
+            state="prepared",
+            touched_at=timezone.now(),
+        )
+        answer = self.decide(run, [image], "keep")
+        self.assertEqual(
+            (answer.status_code, answer.json()["error"]), (422, "nothing_changed")
+        )
+        self.assertFalse(self.kept(run))
+
+    def test_a_file_of_another_run_is_a_bodyless_404_and_keeping_needs_a_review(self):
+        run, _, _ = self.blank()
+        _, foreign, _ = self.blank()
+        answer = self.decide(run, [foreign], "keep")
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+        self.assertFalse(self.kept(run))
+        collecting = self.make_batch(**CAMPAIGN)
+        item = self.measure(collecting, "S1_f12v_X03_blank.mca")
+        answer = self.decide(collecting, [item], "keep")
+        self.assertEqual((answer.status_code, answer.json()["error"]), (409, "busy"))
+
+    def test_the_selection_must_be_a_list_of_ids(self):
+        run, _, _ = self.blank()
+        for items in ([], "x", None, ["not-an-id"]):
+            answer = self.send(
+                "post",
+                self.name("file-decisions", run),
+                {"items": items, "action": "keep"},
+            )
+            self.assertEqual(answer.status_code, 400, items)
+
+
+class TargetsRouteTests(ApiCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        make_lists(cls)
+        add_plan_nodes(cls)
+        cls.sample = cls.new_resource("sample", "Sample of the page")
+        cls.tile(
+            cls.sample,
+            "sampling_taking_from_object",
+            cls.refs(cls.comp1),
+            slug="sample",
+        )
+
+    def targets(self, run):
+        return self.client.get(self.name("targets", run))
+
+    def test_the_components_and_samples_of_the_document_come_with_their_names(self):
+        run = self.make_batch(state="review")
+        response = self.targets(run)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        body = response.json()
+        self.assertEqual(
+            sorted(body["components"], key=lambda c: c["name"]),
+            [
+                {"id": str(self.comp1.pk), "name": "f. 1r"},
+                {"id": str(self.comp2.pk), "name": "f. 2v"},
+            ],
+        )
+        self.assertEqual(
+            body["samples"], [{"id": str(self.sample.pk), "name": "Sample of the page"}]
+        )
+
+    def test_the_type_and_colour_lists_are_the_ones_that_validate_a_choice(self):
+        body = self.targets(self.make_batch(state="review")).json()
+        for key, role in (("component_types", "comp_type"), ("colours", "comp_colour")):
+            self.assertEqual(
+                body[key],
+                [
+                    {"id": item, "labels": labels}
+                    for item, labels in batch_targets.items_of(role).items()
+                ],
+            )
+        self.assertEqual([c["id"] for c in body["component_types"]], [self.type_item])
+        self.assertEqual(body["colours"][0]["labels"], {"en": "Blue", "fr": "Bleu"})
+
+    def test_a_component_or_sample_the_user_may_not_read_is_left_out(self):
+        hidden = self.new_resource("component", "Hidden part")
+        self.tile(hidden, "item_visual_is_part_of_document", self.refs(self.document))
+        hidden_sample = self.new_resource("sample", "Hidden sample")
+        self.tile(
+            hidden_sample,
+            "sampling_taking_from_object",
+            self.refs(self.document),
+            slug="sample",
+        )
+        for resource in (hidden, hidden_sample):
+            assign_perm("no_access_to_resourceinstance", self.editor, resource)
+        body = self.targets(self.make_batch(state="review")).json()
+        self.assertEqual(
+            {c["id"] for c in body["components"]},
+            {str(self.comp1.pk), str(self.comp2.pk)},
+        )
+        self.assertEqual([s["id"] for s in body["samples"]], [str(self.sample.pk)])
+
+    def test_any_state_answers_and_another_users_run_is_a_404(self):
+        for state in ("collecting", "preparing", "written"):
+            self.assertEqual(
+                self.targets(self.make_batch(state=state)).status_code, 200
+            )
+        other = User.objects.create_user("targets_other", password="x")
+        response = self.targets(self.make_batch(user=other))
+        self.assertEqual((response.status_code, response.content), (404, b""))
+
+    def test_the_queries_do_not_grow_with_the_components_and_samples(self):
+        run = self.make_batch(state="review")
+        self.targets(run)
+        with CaptureQueriesContext(connection) as small:
+            self.targets(run)
+        for n in range(6):
+            part = self.new_resource("component", f"Part {n}")
+            self.tile(part, "item_visual_is_part_of_document", self.refs(self.document))
+            made = self.new_resource("sample", f"Sample {n}")
+            self.tile(
+                made, "sampling_taking_from_object", self.refs(part), slug="sample"
+            )
+        with CaptureQueriesContext(connection) as large:
+            body = self.targets(run).json()
+        self.assertEqual((len(body["components"]), len(body["samples"])), (8, 7))
+        self.assertEqual(len(large), len(small))
+
+    def test_a_proposal_of_the_component_notice_names_its_component(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        row = batch_rows.add_row(run)
+        for field, value in (
+            ("code", "X3"),
+            ("technique", "xrf"),
+            ("folio", "12v"),
+            ("word", "f. 1r"),
+        ):
+            batch_rows.set_cell(row, field, value)
+        batch_rows.build_rows(run)
+        items = self.client.get(self.name("to-decide", run)).json()["items"]
+        (notice,) = [i for i in items if i["kind"] == "component"]
+        self.assertEqual(
+            notice["detail"]["proposals"],
+            [{"component": str(self.comp1.pk), "reason": "name", "name": "f. 1r"}],
+        )

@@ -358,7 +358,7 @@ def context(run, frames=None):
         undecided=_undecided(options),
         parents=parents,
         readable=readable,
-        samples=_document_samples(user, document, component_ids, nodes),
+        samples=document_samples(user, document, component_ids, nodes["sample_from"]),
     )
     _seed_spots(ctx)
     _seed_written(ctx)
@@ -406,9 +406,12 @@ def op_group(ctx, op):
     return groups.pop()
 
 
-def _document_samples(user, document, component_ids, nodes):
-    """Ids of the Samples taken from the Document or one of its Components that *user* reads (two queries)."""
-    node = nodes["sample_from"]
+def document_samples(user, document, component_ids, node=None):
+    """Ids of the Samples taken from the Document or one of its Components that *user* reads (two queries).
+
+    *node* is the node of the ``sample_from`` role (resolved when omitted).
+    """
+    node = node or role_node(*ROLES["sample_from"])
     if node is None:
         return set()
     found = {source for source, _ in node_links(node, [document, *component_ids])}

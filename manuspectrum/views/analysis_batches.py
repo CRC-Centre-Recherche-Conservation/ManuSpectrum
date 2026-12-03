@@ -28,9 +28,11 @@ from manuspectrum.analysis_batches import publish as batch_publish
 from manuspectrum.analysis_batches import undo as batch_undo
 from manuspectrum.analysis_batches import writer as batch_writer
 from manuspectrum.analysis_batches.nature import nature_of
+from manuspectrum.analysis_batches.sources import table
 from manuspectrum.analysis_batches.sources.table import IGNORED
 from manuspectrum.constants import measurement_files as measurement_constants
 from manuspectrum.constants.analysis_batches import (
+    DECISION_KEY_MAX,
     DEFAULT_PRIORITY,
     ERROR_LABELS,
     FIELD_PRIORITY,
@@ -44,14 +46,20 @@ from manuspectrum.constants.analysis_batches import (
     RUN_KIND,
     SETTING_KINDS,
     SOURCES,
+    TABLE_HEADER_MAX_LINE,
     TABLE_MAX_BYTES,
+    TO_DECIDE_LABELS,
 )
-from manuspectrum.measurement_files import catalogue, decisions, intake
+from manuspectrum.iiif import language as lang
+from manuspectrum.iiif.facts import names_of
+from manuspectrum.measurement_files import catalogue, decisions, intake, staging
 from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import measurement_files as measurement_views
+from manuspectrum.permissions.memo import resource_permission_memo
 from manuspectrum.utils.dates import valid_day
+from manuspectrum.utils.public_visibility import readable_nodegroup_ids
 from manuspectrum.utils.uuids import as_uuid
 from manuspectrum.views.measurement_files import (
     RunBase,
@@ -72,6 +80,7 @@ FILE_ACTIONS = {
     "aside": "set_aside",
     "restore": "restore_proposal",
     "add": "add_anyway",
+    "keep": "keep",
 }
 OPTION_KEYS = (
     "date_start",
@@ -90,9 +99,9 @@ SHOWN_OPTIONS = OPTION_KEYS + (
     "components",
     "other_object",
     "same_name",
+    "table_headers",
 )
 REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
-DECISION_KEY_MAX = 200
 SETTING_KEY_MAX = 200
 
 
@@ -258,10 +267,18 @@ def _items_by_row(run, row_ids=None):
 
 
 def _to_decide(run):
-    return [
-        {"kind": d.kind, "key": d.key, "rows": list(d.rows), "detail": d.detail}
-        for d in rows.to_decide(run)
-    ]
+    """The items the last build left to decide, each with ``label``, the sentence of its kind in the run's language."""
+    with translation.override(run.language):
+        return [
+            {
+                "kind": d.kind,
+                "key": d.key,
+                "rows": list(d.rows),
+                "detail": d.detail,
+                "label": gettext(TO_DECIDE_LABELS[d.kind]),
+            }
+            for d in rows.to_decide(run)
+        ]
 
 
 class BatchBase(RunBase):
@@ -578,6 +595,12 @@ class BatchFileDecisionsView(BatchBase):
     holds their rules). A file of another run is a bodyless 404. The answer is
     ``{"changed", "skipped"}``.
 
+    ``keep`` puts back a file the name reader set aside for an alert word: its
+    id goes to ``options["kept_files"]`` and the next build reads it as a
+    measurement; ``aside`` and ``restore`` forget it. A file that is no
+    measurement is skipped as ``not_measure``, one not ``prepared`` as
+    ``not_prepared``; nothing kept is 422 ``nothing_changed``.
+
     The answer « add » is also kept on the run, in ``options["added_files"]``
     (a list of item ids, all items of this run): ``add`` records the items
     left ``ready`` with the cause ``already_provided``, ``aside`` and
@@ -598,6 +621,8 @@ class BatchFileDecisionsView(BatchBase):
             return _error("bad_action", 400, run.language)
         if run.state != "review":
             return self.busy(run)
+        if action == "keep":
+            return self._keep(run, data.get("items"))
         params = {"config_id": data.get("config")} if action == "apply_display" else {}
         try:
             result = decisions.apply_action(run.pk, action, data.get("items"), params)
@@ -613,9 +638,45 @@ class BatchFileDecisionsView(BatchBase):
             }
         )
 
+    def _keep(self, run, item_ids):
+        if (
+            not isinstance(item_ids, list)
+            or not item_ids
+            or any(as_uuid(i) is None for i in item_ids)
+        ):
+            return _error("bad_request", 400, run.language)
+        wanted = {as_uuid(i) for i in item_ids}
+        found = list(MeasurementItem.objects.filter(run=run, pk__in=wanted))
+        if len(found) != len(wanted):
+            return HttpResponseNotFound()
+        skipped, named = [], []
+        for item in sorted(found, key=lambda i: str(i.pk)):
+            if item.nature != "measure":
+                skipped.append({"id": str(item.pk), "reason": "not_measure"})
+            elif item.state != "prepared":
+                skipped.append({"id": str(item.pk), "reason": "not_prepared"})
+            else:
+                named.append(str(item.pk))
+        added = []
+
+        def update(options):
+            held = {str(i) for i in options.get("kept_files") or ()}
+            added.extend(i for i in named if i not in held)
+            return {"kept_files": sorted(held | set(named))}
+
+        if not named:
+            return _error("nothing_changed", 422, run.language)
+        rows.set_options(run, update)
+        if not added:
+            return _error("nothing_changed", 422, run.language)
+        return _json({"changed": len(added), "skipped": _skipped_files(run, skipped)})
+
 
 def _remember_added(run, action, item_ids):
-    """Keep ``options["added_files"]`` in step with the answer just applied to *item_ids* (items of *run*, already checked by ``apply_action``)."""
+    """Keep ``options["added_files"]`` and ``options["kept_files"]`` in step with the answer just applied to *item_ids* (items of *run*, already checked by ``apply_action``).
+
+    ``aside`` and ``restore`` forget a file put back with ``keep``.
+    """
     if action not in ("add_anyway", "set_aside", "restore_proposal"):
         return
     named = {str(uuid.UUID(str(i))) for i in item_ids}
@@ -633,11 +694,15 @@ def _remember_added(run, action, item_ids):
 
     def update(options):
         kept = {str(i) for i in options.get("added_files") or ()}
-        return {
+        found = {
             "added_files": sorted(
                 kept | named if action == "add_anyway" else kept - named
             )
         }
+        if action != "add_anyway":
+            put_back = {str(i) for i in options.get("kept_files") or ()}
+            found["kept_files"] = sorted(put_back - named)
+        return found
 
     rows.set_options(run, update)
 
@@ -1085,6 +1150,25 @@ def _component_entry(run, action, value):
     }
 
 
+def _header_line(run, key, value):
+    """The ``options["table_headers"]`` after choosing sheet line *value* as the header of the table file *key*.
+
+    ``ValueError("bad_value")`` unless *key* names a table of the run and
+    *value* is a whole line number from 1 to ``TABLE_HEADER_MAX_LINE``.
+    """
+    if (
+        not isinstance(value, str)
+        or not value.isascii()
+        or not value.isdigit()
+        or not 1 <= int(value) <= TABLE_HEADER_MAX_LINE
+        or not run.items.filter(nature="table", source_name=key).exists()
+    ):
+        raise ValueError("bad_value")
+    return {
+        "table_headers": {**(run.options.get("table_headers") or {}), key: int(value)}
+    }
+
+
 def _genre_value(value):
     """``{"kind", "family"}`` of a genre decision, or ``None`` when it is not one the export reader understands."""
     if (
@@ -1140,8 +1224,8 @@ def _decide(run, user, kind, key, action, value):
     """Apply one decision; returns ``False`` when the kind or action is unknown.
 
     A genre is mapped to ``{"kind", "family"}``, any other word to a family.
-    ``ValueError("bad_value")`` for a technique or component value that does not
-    fit, ``ValueError("too_many")`` past a bound of the campaign.
+    ``ValueError("bad_value")`` for a technique, component or table header value
+    that does not fit, ``ValueError("too_many")`` past a bound of the campaign.
     """
     text = value if isinstance(value, str) else None
     if kind == "naming_rule" and action == "confirm":
@@ -1165,6 +1249,9 @@ def _decide(run, user, kind, key, action, value):
         if _pending(run, kind, key) is None:
             return False
         rows.set_options(run, lambda o: {"same_name": action})
+    elif kind == "table_header" and action == "set":
+        update = _header_line(run, key, value)
+        rows.set_options(run, lambda o: update)
     elif kind == "unknown_column" and action == "map" and text in FIELDS:
         return _remember(user, "column", key, text)
     elif kind == "unknown_column" and action == "ignore":
@@ -1212,6 +1299,9 @@ class BatchDecisionsView(BatchBase):
     files of one name in several folders are one measurement) or ``separate``
     (one per folder), recorded in ``options["same_name"]`` and also needing its
     pending notice;
+    ``table_header``/``set`` (key: a table file name, value: the sheet line,
+    1 to ``TABLE_HEADER_MAX_LINE``, that is its header, in
+    ``options["table_headers"]``);
     ``unknown_column``/``map`` (a field) or ``ignore``; ``unknown_word``/``map``
     (a family) or ``exclude``;
     ``conflict``/``keep`` (a source, put right after ``existing`` and ``typed``
@@ -1276,6 +1366,100 @@ class TechniquesView(BatchBase):
         if family not in decisions.FAMILIES:
             return _error("bad_request", 400)
         return _json({"items": targets.technique_candidates(family)})
+
+
+class BatchTablesView(BatchBase):
+    """``GET``: ``{tables: [{item, name, error?, header_line, lines, line_numbers, columns, recognised, total}]}``, the deposited tables as the build reads them.
+
+    Each table is read from its staged file by ``sources.table.read`` with the
+    run's chosen header lines and the person's column settings, the same call
+    the build makes, and shown by ``table.summary``. A table that cannot be
+    read has an ``error`` code and no lines. Any run state; 503
+    ``storage_unavailable`` when the staging cannot be read.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        known = settings_store.load(request.user, "column")
+        headers = run.options.get("table_headers") or {}
+        listed = []
+        items = run.items.filter(nature="table", state__in=("prepared", "failed"))
+        for item in items.order_by("relative_dir", "source_name", "id"):
+            entry = {"item": str(item.pk), "name": item.source_name}
+            try:
+                if item.state == "failed":
+                    raise ValueError(item.error)
+                data = staging.read(run.id, item.staged_name)
+                found, mapping = table.read(
+                    data, item.source_name, known, headers.get(item.source_name)
+                )
+                entry.update(table.summary(found, mapping))
+            except FileNotFoundError:
+                entry.update(_unread("staged_missing"))
+            except OSError:
+                return self.storage_unavailable(run)
+            except Exception as error:
+                entry.update(_unread(rows.failure_of(error)))
+            listed.append(entry)
+        return _json({"tables": listed})
+
+
+def _unread(reason):
+    return {
+        "error": reason,
+        "header_line": None,
+        "line_numbers": [],
+        "lines": [],
+        "columns": [],
+        "recognised": 0,
+        "total": 0,
+    }
+
+
+class BatchTargetsView(BatchBase):
+    """``GET``: what the campaign may point its rows at, in the run's language.
+
+    ``{components: [{id, name}], samples: [{id, name}], component_types:
+    [{id, labels}], colours: [{id, labels}]}``: the Components of the run's
+    Document and the Samples taken from it or from them that the user reads
+    (``catalogue.readable_rows``, ``plan.document_samples``), named by one
+    descriptor read, then the two lists a new Component is chosen from
+    (``targets.items_of``). Any run state.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        user, document = request.user, str(run.document_id)
+        stored = catalogue.document_components(document)
+        with resource_permission_memo(user):
+            parts = catalogue.readable_rows(user, stored) if stored else {}
+            samples = plan.document_samples(user, document, stored)
+        names = names_of([*parts, *samples], readable_nodegroup_ids(user))
+
+        def listed(ids):
+            return sorted(
+                (
+                    {
+                        "id": str(i),
+                        "name": lang.text_in(names.get(str(i), {}), run.language),
+                    }
+                    for i in ids
+                ),
+                key=lambda entry: (entry["name"].casefold(), entry["id"]),
+            )
+
+        return _json(
+            {
+                "components": listed(parts),
+                "samples": listed(samples),
+                "component_types": targets.labelled(targets.items_of("comp_type")),
+                "colours": targets.labelled(targets.items_of("comp_colour")),
+            }
+        )
 
 
 class BatchFieldsView(BatchBase):

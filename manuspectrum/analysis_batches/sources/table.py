@@ -16,6 +16,7 @@ from manuspectrum.analysis_batches.sources.base import (
     stem_of,
 )
 from manuspectrum.constants.analysis_batches import (
+    DECISION_KEY_MAX,
     DELIMITERS,
     FIELDS,
     TABLE_MAX_COLUMNS,
@@ -63,6 +64,8 @@ IGNORED = "ignore"
 SAMPLE_TRUE = ("oui", "yes", "x", "1", "true")
 SAMPLE_FALSE = ("", "non", "no", "0")
 HEADER_SEARCH_LINES = 50
+SUMMARY_LINES = 8
+SUMMARY_CELL_MAX = 80
 DELIMITER_PROBE_LINES = 20
 _FULL_DATE = re.compile(r"(\d{1,4})[/.\-](\d{1,2})[/.\-](\d{1,4})$")
 _MONTH = re.compile(r"(\d{1,2})[/.\-](\d{4})$")
@@ -76,8 +79,10 @@ class Table:
     """Header, data rows and where they sit in the sheet.
 
     ``lines[i]`` is the 1-based sheet line of ``rows[i]`` (empty lines count);
-    ``header_line`` is the sheet line of ``headers``. ``truncated`` is true when
-    a sheet declared more lines than ``TABLE_SCAN_ROWS`` and only those were read.
+    ``header_line`` is the sheet line of ``headers``. ``preview`` is the first
+    ``SUMMARY_LINES`` non-empty lines of the sheet, ``(sheet line, cells)``,
+    whatever the header. ``truncated`` is true when a sheet declared more lines
+    than ``TABLE_SCAN_ROWS`` and only those were read.
     """
 
     headers: tuple[str, ...]
@@ -86,6 +91,7 @@ class Table:
     lines: tuple[int, ...] = ()
     header_line: int = 1
     truncated: bool = False
+    preview: tuple = ()
 
 
 def _text(cell):
@@ -198,15 +204,16 @@ def _is_header(cells, known):
     )
 
 
-def read_table(data, name, known=None):
+def read_table(data, name, known=None, header_line=None):
     """First worksheet (values, not formulas) or delimited text as a ``Table``.
 
     The header is the first line, among the first ``HEADER_SEARCH_LINES``
     non-empty ones, with at least one cell ``map_columns`` places as a field
     (built-in or in *known*; an ignored header is not one), at least two
     non-empty cells and none that reads as a date or a number; without such a
-    line, the first non-empty line. Lines
-    above it are ignored and fully empty lines skipped, but every row keeps
+    line, the first non-empty line. A *header_line* (the sheet line the person
+    named) replaces that detection when the sheet has a non-empty line there.
+    Lines above the header are ignored and fully empty lines skipped, but every row keeps
     its sheet line. A line of those searched wider than
     ``TABLE_MAX_COLUMNS`` is ``table_too_wide`` as soon as it is read; more
     than ``TABLE_MAX_ROWS`` data rows, a text with more than ``TABLE_SCAN_ROWS``
@@ -219,10 +226,12 @@ def read_table(data, name, known=None):
     grid = _grid_xlsx(data, flags) if xlsx else _grid_text(data)
     known = known or {}
     found = []
-    at = None
+    at = chosen = None
     for line, values in grid:
         if not any(values):
             continue
+        if line == header_line:
+            chosen = len(found)
         if len(found) < HEADER_SEARCH_LINES:
             trimmed = _trimmed(values)
             if len(trimmed) > TABLE_MAX_COLUMNS:
@@ -232,6 +241,7 @@ def read_table(data, name, known=None):
         found.append((line, values))
     if not found:
         return Table(headers=(), rows=(), name=name, lines=(), header_line=1)
+    at = chosen if chosen is not None else at
     header_line, header = found[at or 0]
     headers = _trimmed(header)
     rows = found[(at or 0) + 1 :]
@@ -244,7 +254,53 @@ def read_table(data, name, known=None):
         lines=tuple(line for line, _ in rows),
         header_line=header_line,
         truncated=flags["truncated"],
+        preview=tuple((n, _trimmed(v)) for n, v in found[:SUMMARY_LINES]),
     )
+
+
+def read(data, name, known, header_line=None):
+    """``(Table, column mapping)``: the one reading the campaign build and the table route share.
+
+    The header is *header_line* when the person chose one, else the detected
+    line; the mapping is ``map_columns`` of its headers over *known*.
+    """
+    found = read_table(data, name, known, header_line)
+    return found, map_columns(found.headers, known or {})
+
+
+def summary(found, mapping):
+    """What the table screen shows of a ``read`` table.
+
+    ``header_line``, the first ``SUMMARY_LINES`` sheet lines (cells cut at
+    ``SUMMARY_CELL_MAX`` characters, at most ``TABLE_MAX_COLUMNS`` columns) with
+    their sheet numbers in ``line_numbers``, one entry per column with the
+    field it is placed on (``None`` when none, ``ignored`` when the person left
+    it out) and its ``key``, the whole header a decision names (``None`` when
+    it is longer than a decision key may be), how many columns are
+    ``recognised`` out of the ``total`` of named ones.
+    """
+    columns = []
+    for header in found.headers[:TABLE_MAX_COLUMNS]:
+        field = mapping.get(header)
+        columns.append(
+            {
+                "header": header[:SUMMARY_CELL_MAX],
+                "key": header if len(header) <= DECISION_KEY_MAX else None,
+                "field": field if field in FIELDS else None,
+                "ignored": field == IGNORED,
+            }
+        )
+    return {
+        "header_line": found.header_line,
+        "line_numbers": [n for n, _ in found.preview],
+        "lines": [
+            [c[:SUMMARY_CELL_MAX] for c in cells[:TABLE_MAX_COLUMNS]]
+            for _, cells in found.preview
+        ],
+        "columns": columns,
+        "recognised": sum(1 for c in columns if c["field"]),
+        "total": sum(1 for h in found.headers if h.strip()),
+    }
 
 
 def map_columns(headers, known):
