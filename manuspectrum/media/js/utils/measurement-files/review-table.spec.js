@@ -103,6 +103,11 @@ describe("rowView", () => {
         );
         expect(status({ cause: "no_analysis" })).toBe("none");
         expect(status({ cause: "near_name" })).toBe("decide");
+        expect(status({ cause: "to_confirm", analysis: { id: "a1" } })).toBe(
+            "decide",
+        );
+        expect(chipKeep("decide")({ cause: "to_confirm" })).toBe(true);
+        expect(chipKeep("none")({ cause: "to_confirm" })).toBe(false);
     });
 
     it("why prefers the error, then the cause, then the reason", () => {
@@ -121,6 +126,17 @@ describe("rowView", () => {
         expect(rowView(row({ state: "written" }), "review").locked).toBe(true);
         expect(rowView(row(), "writing").locked).toBe(true);
         expect(rowView(row(), "review").locked).toBe(false);
+    });
+
+    it("fixedCell when the analysis of the row cannot be chosen", () => {
+        expect(rowView(row({ assignable: false }), "review").fixedCell).toBe(
+            true,
+        );
+        expect(rowView(row({ assignable: true }), "review").fixedCell).toBe(
+            false,
+        );
+        expect(rowView(row(), "review").fixedCell).toBe(false);
+        expect(rowView(row(), "writing").fixedCell).toBe(true);
     });
 
     it("fixedAnalysis for a stored file, sameFormat for already_provided", () => {

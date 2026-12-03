@@ -22,7 +22,12 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext
 from django.views import View
 
+from arches.app.models.models import GraphModel
 from arches.app.utils.decorators import group_required
+from arches.app.utils.permission_backend import (
+    get_createable_resource_types,
+    user_is_resource_reviewer,
+)
 
 from manuspectrum.constants.measurement_files import (
     CAUSES,
@@ -38,6 +43,7 @@ from manuspectrum.measurement_files import prepare, staging, undo, writer
 from manuspectrum.measurement_files.catalogue import analysis_state
 from manuspectrum.measurement_files.converters.base import UNREADABLE_LABELS
 from manuspectrum.permissions.memo import resource_permission_memo
+from manuspectrum.utils.role_links import graph_id_of
 from manuspectrum.models import (
     MeasurementItem,
     MeasurementNameCode,
@@ -76,9 +82,22 @@ def _uuid(value):
         return None
 
 
+def _no_constant(name):
+    raise ValueError(name)
+
+
+def _finite(text):
+    number = float(text)
+    if number != number or number in (float("inf"), float("-inf")):
+        raise ValueError(text)
+    return number
+
+
 def _body(request):
     try:
-        data = json.loads(request.body or b"{}")
+        data = json.loads(
+            request.body or b"{}", parse_constant=_no_constant, parse_float=_finite
+        )
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
@@ -808,6 +827,7 @@ def _review_item(item, cards, names):
         "state": item.state,
         "decision": item.decision,
         "cause": item.cause,
+        "assignable": decisions.assignable(item),
         "cause_label": gettext(CAUSES[item.cause]) if item.cause in CAUSES else "",
         "reason": item.reason,
         "reason_label": _reason_label(item),
@@ -1048,6 +1068,29 @@ def _analysis_totals(run):
     return _totals_of(cards, _incoming(run))
 
 
+def _creation(run):
+    """``{graph_id, name}`` of the Analysis model when the run's user may create one, else None.
+
+    Only a run in ``review`` offers it; the name is the model's, in the run's
+    language. Two rights are Arches': creating (Resource Editor and the write
+    right on the model, ``get_createable_resource_types``) and reviewing
+    (``user_is_resource_reviewer``), since the edits of a user who does not
+    review are provisional and the catalogue reads none of them.
+    """
+    if run.state != "review" or not user_is_resource_reviewer(run.user):
+        return None
+    graph_id = graph_id_of("analysis")
+    if graph_id is None:
+        return None
+    if str(graph_id) not in {str(g) for g in get_createable_resource_types(run.user)}:
+        return None
+    graph = GraphModel.objects.filter(pk=graph_id).first()
+    if graph is None:
+        return None
+    with translation.override(run.language):
+        return {"graph_id": str(graph_id), "name": str(graph.name)}
+
+
 class RunAnalysesView(RunBase):
     """The analysis picker and the per-analysis view, read from the run's catalogue snapshot (never the database).
 
@@ -1065,7 +1108,11 @@ class RunAnalysesView(RunBase):
     failed write adding nothing.
     ``totals`` counts every card of the snapshot, whatever ``q``,
     ``technique`` and ``folio`` say, so the rows can sum to less than
-    ``analyses``.
+    ``analyses``. ``create`` is ``_creation(run)``, left out (``None``) when ``q`` searches; ``project`` says whether the run is
+    scoped to a Project. ``refresh`` names an
+    Analysis made during the review: when the snapshot lacks it, the snapshot
+    is dropped and read again once, so an Analysis linked to the Document (and
+    Project) is listed.
     """
 
     def get(self, request, run_id):
@@ -1073,6 +1120,16 @@ class RunAnalysesView(RunBase):
         if run is None:
             return HttpResponseNotFound()
         cards, shelfmark = prepare.load_snapshot(run)
+        fresh = _uuid(request.GET.get("refresh"))
+        if (
+            fresh
+            and run.state == "review"
+            and str(fresh) not in {card.id for card in cards}
+        ):
+            (staging.root() / str(run.id) / prepare.CATALOGUE_FILE).unlink(
+                missing_ok=True
+            )
+            cards, shelfmark = prepare.load_snapshot(run)
         codes = {c.code: c.family for c in run.user.measurement_name_codes.all()}
         item = None
         if request.GET.get("item"):
@@ -1149,7 +1206,15 @@ class RunAnalysesView(RunBase):
                         ),
                     }
                 )
-        return _json({"analyses": out, "hidden": hidden, "totals": totals})
+        return _json(
+            {
+                "analyses": out,
+                "hidden": hidden,
+                "totals": totals,
+                "create": None if request.GET.get("q") else _creation(run),
+                "project": bool(run.project_id),
+            }
+        )
 
 
 class RunDecisionsView(RunBase):
@@ -1157,8 +1222,15 @@ class RunDecisionsView(RunBase):
 
     Exactly one of ``item_ids``, ``cause`` and ``all_pending`` selects the
     items; ``validate_codes`` takes none. The answer carries what the review
-    screen shows (``review``, ``causes``, ``totals``).
+    screen shows (``review``, ``causes``, ``totals``). ``GET`` lists the
+    choices made (``decisions.list_decisions``), newest first.
     """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        return _json(decisions.list_decisions(run))
 
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -1191,15 +1263,56 @@ class RunDecisionsView(RunBase):
 
 
 class RunUndoView(RunBase):
+    """``POST [{decision | all, last}]``: undo the newest decision, remove one, or remove all.
+
+    ``decision`` is the id of the one to remove alone
+    (``decisions.remove_decision``), ``all`` true removes every decision of
+    the run; at most one of them. ``last`` is the id of the newest decision the
+    client saw. The answer is the decision answer plus ``undone`` (the action
+    of the decision removed), ``undone_count`` (rows deleted, the removed one
+    included) and ``dropped`` (later decisions that no longer applied and were
+    deleted) and ``asked_again`` (files a replayed answer no longer applies to).
+    """
+
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
+        data = _body(request) if request.content_type == "application/json" else {}
+        if data is None or not set(data) <= {"decision", "all", "last"}:
+            return _error("bad_request", 400, run.language)
+        one, last = data.get("decision"), data.get("last")
+        for value in (one, last):
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int)
+            ):
+                return _error("bad_request", 400, run.language)
+        everything = data.get("all")
+        if (everything is not None and everything is not True) or (
+            everything and one is not None
+        ):
+            return _error("bad_request", 400, run.language)
         try:
-            action = decisions.undo_last(run.pk)
+            if one is not None:
+                action, count, dropped, asked = decisions.remove_decision(
+                    run.pk, one, last
+                )
+            else:
+                action, count = decisions.undo_decisions(
+                    run.pk, everything=bool(everything), last=last
+                )
+                dropped = asked = 0
         except decisions.ActionError as refused:
             return _error(refused.reason, refused.status, run.language)
-        return _json({**_decision_answer(run, 0, []), "undone": action})
+        return _json(
+            {
+                **_decision_answer(run, 0, []),
+                "undone": action,
+                "undone_count": count,
+                "dropped": dropped,
+                "asked_again": asked,
+            }
+        )
 
 
 def _skipped(run, skipped):

@@ -109,25 +109,24 @@ describe("reviewBar", () => {
 
 describe("nextHint", () => {
     it("asks to decide, counting files without an analysis", () => {
-        expect(
-            nextHint({ to_decide: 2, no_analysis: 1 }, false, false),
-        ).toEqual({
+        expect(nextHint({ to_decide: 2, no_analysis: 1 }, false)).toEqual({
             kind: "decide",
             n: 3,
             noAnalysis: 1,
         });
     });
 
-    it("asks to save, or says nothing", () => {
-        const done = { to_decide: 0, no_analysis: 0 };
-        expect(nextHint(done, true, false)).toEqual({ kind: "save" });
-        expect(nextHint(done, false, false)).toBeNull();
+    it("says the review is complete, or nothing before a file is read", () => {
+        const done = { ready: 1, to_decide: 0, no_analysis: 0, aside: 2 };
+        expect(nextHint(done, false)).toEqual({ kind: "done" });
+        expect(nextHint({ ...done, ready: 0 }, false)).toEqual({
+            kind: "done",
+        });
+        expect(nextHint({}, false)).toBeNull();
     });
 
     it("says nothing in a read-only review", () => {
-        expect(
-            nextHint({ to_decide: 2, no_analysis: 1 }, true, true),
-        ).toBeNull();
+        expect(nextHint({ to_decide: 2, no_analysis: 1 }, true)).toBeNull();
     });
 });
 

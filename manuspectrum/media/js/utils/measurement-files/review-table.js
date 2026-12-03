@@ -68,7 +68,8 @@ export const initialCollapsed = (groups) =>
  * What a row shows. `status` is one of `written`, `failed`, `ready`, `aside`,
  * `none` (pending, no analysis) or `decide`; `why` the first of the error, the
  * cause and the reason labels; `locked` when nothing can change it (phase not
- * `review`, or written); `fixedAnalysis` for a file already stored;
+ * `review`, or written); `fixedCell` when its analysis cannot be chosen (locked,
+ * or not `assignable`); `fixedAnalysis` for a file already stored;
  * `sameFormat` for a file of a format the Analysis already holds.
  */
 export const rowView = (row, phase) => {
@@ -78,10 +79,12 @@ export const rowView = (row, phase) => {
     else if (row.decision === "ready") status = "ready";
     else if (row.decision === "aside") status = "aside";
     else status = row.cause === "no_analysis" ? "none" : "decide";
+    const locked = phase !== "review" || row.state === "written";
     return {
         status,
         why: row.error_label || row.cause_label || row.reason_label || "",
-        locked: phase !== "review" || row.state === "written",
+        locked,
+        fixedCell: locked || row.assignable === false,
         fixedAnalysis: row.origin === "stored",
         sameFormat: row.cause === "already_provided",
     };

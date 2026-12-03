@@ -41,7 +41,7 @@ from manuspectrum.constants.xy_presets import (
     TECHNIQUE_PRESETS,
     XY_PRESETS,
 )
-from manuspectrum.measurement_files import intake, prepare, staging, writer
+from manuspectrum.measurement_files import intake, prepare, staging, undo, writer
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.tasks import measurement_write_task
 from tests.explorer_fixtures import ExplorerCase
@@ -544,6 +544,31 @@ class KindTests(WriterCase):
         self.write()
         self.assertEqual(list(self.by_name(self.target)), ["X7_f1r.mca"])
         self.assertEqual(self.fresh(item).state, "written")
+
+    def test_an_unread_file_kept_is_written_as_it_is_and_its_undo_removes_it(self):
+        unread = b"OMNI-like \xff\xfe\x00 stream"
+        item = self.make_item(
+            self.target,
+            "notes.spa",
+            raw=unread,
+            outcome="raw_only",
+            reason="kept_raw",
+            display=("none", None),
+        )
+        self.write()
+        entries = self.by_name(self.target)
+        self.assertEqual(list(entries), ["notes.spa"])
+        self.assertEqual(
+            File.objects.get(pk=entries["notes.spa"]["file_id"]).path.read(), unread
+        )
+        self.assertEqual(len(self.fresh(item).written["tiles"]), 1)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="undoing")
+        self.run.refresh_from_db()
+        with self.captureOnCommitCallbacks(execute=True):
+            while undo.undo_run(self.run):
+                pass
+        self.assertEqual(self.entries(self.target), [])
+        self.assertEqual(self.fresh(item).state, "removed")
 
     def test_a_lone_csv_is_written_as_is_without_description_or_link(self):
         data = b"x,y\n1,2\n2,3\n"

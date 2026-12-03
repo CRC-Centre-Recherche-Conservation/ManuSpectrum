@@ -1061,7 +1061,7 @@ MEASUREMENT_STAGING_DAYS = 30
 SPECTRUM_PREVIEW_TIERS = (200, 4096)
 
 # Explorer (spec v3). Raw instrument formats are downloads only, never drawn.
-RAW_INSTRUMENT_EXTENSIONS = (".mca", ".asd", ".spc", ".spa", ".spx", ".mzxml")
+RAW_INSTRUMENT_EXTENSIONS = (".mca", ".asd", ".spc", ".spa", ".spx", ".mzxml", ".wdf")
 # A stored URL whose host is one of these is rewritten to PUBLIC_SERVER_ADDRESS.
 EXPLORER_LEGACY_HOSTS = ()
 EXPLORER_ITEMS_MAX = 30

@@ -5,7 +5,7 @@
         <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error, text: error"></div>
 
         <!-- ko ifnot: readOnly -->
-        <!-- ko if: hasStored -->
+        <!-- ko if: ready -->
         <div class="mf-switcher" role="group" aria-label="{% trans 'What you want to do' %}">
             <button type="button" class="mf-opt" data-bind="css: { 'mf-opt-on': a }, attr: { 'aria-pressed': a() ? 'true' : 'false' }, click: function() { toggle('a'); }">
                 <span class="mf-tick"><i class="fa fa-check" aria-hidden="true"></i></span>
@@ -13,11 +13,11 @@
                 <span class="mf-opt-title">{% trans "Drop files" %}</span>
                 <small>{% trans "A folder or a ZIP of a campaign" %}</small>
             </button>
-            <button type="button" class="mf-opt" data-bind="css: { 'mf-opt-on': b }, attr: { 'aria-pressed': b() ? 'true' : 'false' }, click: function() { toggle('b'); }">
+            <button type="button" class="mf-opt" data-bind="css: { 'mf-opt-on': b }, disable: !hasStored(), attr: { 'aria-pressed': b() ? 'true' : 'false' }, click: function() { toggle('b'); }">
                 <span class="mf-tick"><i class="fa fa-check" aria-hidden="true"></i></span>
                 <i class="fa fa-refresh mf-opt-icon" aria-hidden="true"></i>
                 <span class="mf-opt-title">{% trans "Convert the files already stored" %}</span>
-                <small data-bind="text: storedSummary"></small>
+                <small data-bind="text: hasStored() ? storedSummary() : noStoredText"></small>
             </button>
         </div>
         <!-- /ko -->
@@ -91,10 +91,6 @@
                 <input type="file" class="hidden" accept=".zip" data-bind="attr: { id: zipInputId }, event: { change: onPicked }" />
 
                 <p class="mf-zip help-block" role="status" data-bind="visible: zipText, text: zipText"></p>
-
-                <!-- ko if: state() === 'empty' && ready() && !hasStored() -->
-                <p class="mf-no-stored help-block">{% trans "No raw file without a CSV on this document" %}</p>
-                <!-- /ko -->
 
                 <!-- ko if: refusalView().total && state() !== 'sending' -->
                 <div class="mf-refusals well well-sm" data-bind="with: refusalView">

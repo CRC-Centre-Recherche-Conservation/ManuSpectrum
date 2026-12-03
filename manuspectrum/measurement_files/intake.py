@@ -10,6 +10,7 @@ folders of its members become ``relative_dir``.
 """
 
 import hashlib
+import io
 import logging
 import lzma
 import re
@@ -19,6 +20,7 @@ import zlib
 from dataclasses import dataclass
 from datetime import timedelta
 
+import filetype
 from celery import current_app
 from django.conf import settings
 from django.core.cache import cache
@@ -139,10 +141,47 @@ def type_allowed(name) -> bool:
 
     The text after the last dot, lower-cased, is one of ``settings.FILE_TYPES``
     (instrument PCs write ``X.SPA`` and ``X.CSV``; only case variants of listed
-    types pass), or *name* is an OPUS numbered file (``.0``, ``.12``...), the
-    rule of ``spectrum_preview.is_opus_numbered``.
+    types pass). ``0`` there stands for every OPUS numbered file (``.0``,
+    ``.12``...), the rule of ``spectrum_preview.is_opus_numbered``.
     """
-    return name.split(".")[-1].lower() in settings.FILE_TYPES or is_opus_numbered(name)
+    allowed = settings.FILE_TYPES
+    return name.split(".")[-1].lower() in allowed or (
+        "0" in allowed and is_opus_numbered(name)
+    )
+
+
+def _archive_allowed(data, name) -> bool:
+    """Whether every member of a ZIP archive has an allowed name; nothing is decompressed.
+
+    An Office workbook is a ZIP of XML parts, judged by its own extension.
+    """
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            members = [i.filename for i in archive.infolist() if not i.is_dir()]
+    except (zipfile.BadZipFile, ValueError, NotImplementedError):
+        return False
+    if name.lower().endswith(".xlsx") and "[Content_Types].xml" in members:
+        return True
+    return all(type_allowed(member.rsplit("/", 1)[-1]) for member in members)
+
+
+def content_allowed(data, name) -> bool:
+    """Whether the bytes *data* of a file called *name* are of a type the site accepts.
+
+    The rule of Arches' ``FileValidator`` (``FILE_TYPE_CHECKING``): a known
+    signature must be of a type of ``settings.FILE_TYPES`` whatever the name
+    says; bytes without one (instrument exports, text) are judged by the
+    extension alone. The validator itself is not called: it decompresses every
+    member of an archive, without a bound.
+    """
+    if not settings.FILE_TYPE_CHECKING:
+        return True
+    kind = filetype.guess(data)
+    if kind is None:
+        return True
+    if kind.extension not in settings.FILE_TYPES:
+        return False
+    return kind.extension != "zip" or _archive_allowed(data, name)
 
 
 def _insert(run, item):
@@ -174,7 +213,8 @@ def stage_upload(run, name, relative_dir, stream, *, limit, declared_size=None):
     """Stage one uploaded file of *run*; returns an unsaved item or a ``Rejection``.
 
     Reasons: ``not_measure``, ``type_not_allowed`` (extension outside
-    ``settings.FILE_TYPES``), ``too_large``. *limit* is the per-file limit,
+    ``settings.FILE_TYPES``), ``too_large``, ``content_not_allowed`` (bytes of
+    a type outside it). *limit* is the per-file limit,
     read once by the caller; ``declared_size`` (a ZIP member's
     central-directory size) refuses an oversized file before any byte is read.
     The bytes are hashed while they are read, then written with
@@ -203,6 +243,9 @@ def stage_upload(run, name, relative_dir, stream, *, limit, declared_size=None):
             return Rejection(name, "too_large")
         digest.update(chunk)
         chunks.append(chunk)
+    data = b"".join(chunks)
+    if not content_allowed(data, name):
+        return Rejection(name, "content_not_allowed")
     item = MeasurementItem(
         run=run,
         origin="upload",
@@ -214,7 +257,7 @@ def stage_upload(run, name, relative_dir, stream, *, limit, declared_size=None):
     )
     suffix = _suffix(name)
     item.staged_name = f"{item.id}-{suffix}"
-    staging.store(run.id, item.id, b"".join(chunks), suffix)
+    staging.store(run.id, item.id, data, suffix)
     return item
 
 

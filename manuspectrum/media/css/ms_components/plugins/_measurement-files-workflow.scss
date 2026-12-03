@@ -324,7 +324,7 @@ mf-review-step,
 
 // ---- Step 2: Files ----
 
-// Source cards, only when option B is possible.
+// Source cards; the second one is disabled when no stored file can be converted.
 .mf-switcher {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -347,7 +347,18 @@ mf-review-step,
     }
 
     &:disabled {
-        opacity: 0.6;
+        border-style: dashed;
+        background: $mf-bg;
+        color: $mf-ink;
+        cursor: not-allowed;
+
+        small {
+            color: $mf-muted;
+        }
+
+        .mf-tick {
+            visibility: hidden;
+        }
     }
 }
 
@@ -575,6 +586,7 @@ mf-review-step,
 
 .mf-status {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
 
     .mf-note,
@@ -653,11 +665,6 @@ mf-review-step,
     font-size: 13px;
 }
 
-.mf-causes-toggle {
-    display: none;
-    margin-left: auto;
-}
-
 .mf-causes-list {
     flex: 1 1 auto;
     min-height: 0;
@@ -709,8 +716,169 @@ select.mf-code-select {
     margin: 6px 12px 8px;
 }
 
-.mf-settled {
-    padding: 6px 12px 8px;
+.mf-causes.is-calm {
+    border-color: $mf-hair;
+    background: #fff;
+
+    .mf-causes-head {
+        border-bottom-color: $mf-hair;
+        color: $mf-ink;
+    }
+
+    .mf-causes-foot {
+        border-top-color: $mf-hair;
+        background: #fafafa;
+    }
+}
+
+// The side panel: two tabs, the collapse button at the end of the head.
+.mf-tabs {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 2px;
+}
+
+.mf-tab {
+    padding: 4px 8px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: inherit;
+    font-size: 13px;
+    white-space: nowrap;
+
+    &[aria-selected="true"] {
+        border-bottom-color: currentColor;
+        font-weight: 700;
+    }
+
+    &.is-warn {
+        color: $mf-warn-ink;
+    }
+}
+
+.mf-collapse {
+    flex: none;
+    margin-left: auto;
+}
+
+// The panel under the head: one scroll for the tab shown.
+.mf-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+}
+
+.mf-panel-settle {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    scrollbar-gutter: auto;
+
+    .mf-causes-list {
+        flex: 1 1 auto;
+    }
+}
+
+.mf-panel-decisions {
+    padding: 0 12px 8px;
+}
+
+.mf-panel-empty {
+    margin: 8px 12px;
+    font-size: 12.5px;
+}
+
+.mf-panel-decisions .mf-panel-empty {
+    margin-left: 0;
+}
+
+.mf-panel-foot {
+    margin-top: 8px;
+}
+
+// The collapsed panel: a rail of buttons, icon and count.
+.mf-causes-rail {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 4px;
+    border: 1px solid $mf-hair;
+    border-radius: 4px;
+    background: #fff;
+}
+
+.mf-rail-btn {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px solid $mf-hair;
+    border-radius: 4px;
+    background: #fff;
+    color: $mf-ink;
+    font-size: 11px;
+    line-height: 1.1;
+
+    &.is-warn {
+        border-color: $mf-warn-line;
+        background: #fffaeb;
+        color: $mf-warn-ink;
+        font-weight: 700;
+    }
+}
+
+.mf-rail-n {
+    font-variant-numeric: tabular-nums;
+}
+
+.mf-choices-lines {
+    margin: 0;
+}
+
+.mf-choice {
+    padding: 5px 0;
+    border-bottom: 1px solid $mf-hair;
+    font-size: 12.5px;
+}
+
+.mf-choice-head {
+    justify-content: space-between;
+}
+
+.mf-choice-what {
+    flex: 1 1 60%;
+    min-width: 0;
+    font-weight: 600;
+}
+
+.mf-choice-back {
+    flex: none;
+}
+
+.mf-choice-sub {
+    margin-top: 2px;
+    font-size: 11.5px;
+    overflow-wrap: anywhere;
+}
+
+.mf-choice-names {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+
+.mf-choices-more {
+    margin: 6px 0 4px;
 }
 
 .mf-causes-foot {
@@ -721,20 +889,12 @@ select.mf-code-select {
     font-size: 12px;
 }
 
-// What the causes block leaves once every cause is settled: the right end of
+// The dictionary link when the causes block is not shown: the right end of
 // the tools line.
 .mf-done {
     margin-left: auto;
     min-width: 0;
     font-size: 12px;
-
-    .mf-last-action {
-        flex: 0 1 auto;
-    }
-}
-
-.mf-done-line {
-    color: $mf-success;
 }
 
 .mf-why {
@@ -743,10 +903,6 @@ select.mf-code-select {
     color: $mf-muted;
     font-size: 11px;
     text-overflow: ellipsis;
-}
-
-.mf-last-action {
-    flex: 1 1 240px;
 }
 
 // Tools: one line, then the chips or the bulk bar at the same height.
@@ -1154,10 +1310,13 @@ select.mf-code-select {
 }
 
 .mf-next {
+    flex: 0 1 auto;
+    min-width: 0;
     margin-left: auto;
     padding: 2px 10px;
     border-radius: 12px;
     font-size: 12.5px;
+    white-space: normal;
 }
 
 .mf-badge,
@@ -1447,10 +1606,29 @@ select.mf-code-select {
             grid-area: main;
         }
 
-        > .mf-causes {
+        > .mf-causes,
+        > .mf-causes-rail {
             grid-area: causes;
             align-self: start;
             max-height: 100%;
+        }
+
+        &.is-collapsed {
+            grid-template-columns: 44px minmax(0, 1fr);
+        }
+
+        // Wide: the rail is a vertical column; below it is one line above the table.
+        .mf-causes-rail {
+            flex-direction: column;
+            flex-wrap: nowrap;
+            align-items: stretch;
+        }
+
+        .mf-rail-btn {
+            flex-direction: column;
+            gap: 2px;
+            min-height: 36px;
+            padding: 4px 2px;
         }
 
         .mf-crow-head {
@@ -1464,16 +1642,15 @@ select.mf-code-select {
             grid-column: 2;
         }
 
-        // A settled cause has no toggle before its title.
-        .mf-crow-title:first-child,
-        .mf-crow-title:first-child + .mf-crow-acts {
-            grid-column: 1 / -1;
-            margin-left: 6px;
-        }
-
         .mf-crow-detail {
             padding-left: 34px;
         }
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .mf-review.has-causes {
+        transition: grid-template-columns 0.15s ease;
     }
 }
 
@@ -1492,28 +1669,15 @@ select.mf-code-select {
         overflow-y: auto;
     }
 
-    .mf-review > .mf-causes {
+    .mf-review > .mf-causes,
+    .mf-review > .mf-causes-rail {
         max-height: none;
         align-self: stretch;
     }
 
-    .mf-causes-list {
+    .mf-panel,
+    .mf-panel-settle .mf-causes-list {
         overflow: visible;
-    }
-
-    .mf-causes-toggle {
-        display: inline-block;
-    }
-
-    .mf-causes:not(.is-open) {
-        .mf-causes-head {
-            border-bottom: 0;
-        }
-
-        .mf-causes-list,
-        .mf-causes-foot {
-            display: none;
-        }
     }
 
     .mf-main {
