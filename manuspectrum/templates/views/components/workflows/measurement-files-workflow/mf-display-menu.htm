@@ -33,7 +33,7 @@
         </div>
         <p class="mf-dm-error text-danger text-sm" role="alert" data-bind="visible: error, text: error"></p>
         <div class="mf-dm-foot">
-            <button type="button" data-bind="enable: !applying(), click: reset"><i class="fa fa-undo" aria-hidden="true"></i> {% trans "Restore the technique's display" %}</button>
+            <button type="button" data-bind="visible: canRestore, enable: !applying(), click: reset"><i class="fa fa-undo" aria-hidden="true"></i> {% trans "Restore the technique's display" %}</button>
             <button type="button" data-bind="enable: !applying(), click: create"><i class="fa fa-flask" aria-hidden="true"></i> {% trans "Create a display…" %}</button>
         </div>
     </div>

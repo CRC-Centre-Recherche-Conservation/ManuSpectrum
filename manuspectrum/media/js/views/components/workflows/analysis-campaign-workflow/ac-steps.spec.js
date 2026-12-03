@@ -20,10 +20,6 @@ vi.mock("arches", () => ({
     default: { activeLanguage: "en", translations: {}, urls: {} },
 }));
 vi.mock(
-    "templates/views/components/workflows/analysis-campaign-workflow/ac-data-step.htm",
-    async () => ({ default: await tpl("data") }),
-);
-vi.mock(
     "templates/views/components/workflows/analysis-campaign-workflow/ac-table-step.htm",
     async () => ({ default: await tpl("table") }),
 );
@@ -36,13 +32,11 @@ vi.mock(
     async () => ({ default: await tpl("summary") }),
 );
 
-import "./ac-data-step";
 import "./ac-table-step";
 import "./ac-create-step";
 import "./ac-summary-step";
 
 const HEADINGS = {
-    data: "Your data",
     table: "The table",
     create: "Check and create",
     summary: "Summary",

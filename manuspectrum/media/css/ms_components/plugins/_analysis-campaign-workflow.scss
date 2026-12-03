@@ -6,3 +6,25 @@
 // rules of the measurement workflow under their own names. A rule goes here
 // only for what none of them covers, every class prefixed `ac-` and used by a
 // campaign template or script.
+
+// A name, a header or a cell that comes from a file is one long word at times.
+.ac-wrap {
+    overflow-wrap: anywhere;
+}
+
+.ac-cell {
+    max-width: 220px;
+}
+
+.ac-bar-full {
+    width: 100%;
+}
+
+// « To decide » lists every notice of the campaign: the list grows with them.
+.mf-causes.ac-notices {
+    max-height: none;
+}
+
+.ac-header-line {
+    background: $mf-accent-light;
+}

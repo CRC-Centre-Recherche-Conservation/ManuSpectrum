@@ -1,0 +1,27 @@
+{% load i18n %}
+
+<dialog class="mf-modal" aria-labelledby="ac-settings-title" data-bind="mfModal: close, modalOpener: opener">
+    <div class="modal-header">
+        <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: close"><span aria-hidden="true">&times;</span></button>
+        <h4 class="modal-title" id="ac-settings-title">{% trans "Your settings" %}</h4>
+    </div>
+
+    <div class="modal-body mf-codes-body">
+        <p class="help-block">{% trans "What you taught the workflow is applied to your next campaigns. What depends on a document (folios, components) is never kept." %}</p>
+        <p class="mf-note" role="alert" data-bind="visible: error, text: error"></p>
+        <p class="text-muted" role="status" data-bind="visible: view().empty && !loading()">{% trans "Nothing is kept yet." %}</p>
+
+        <!-- ko foreach: view().groups -->
+        <h5 class="mf-subhead" data-bind="text: title"></h5>
+        <table class="table table-condensed mf-codes-table">
+            <tbody data-bind="foreach: rows">
+                <tr>
+                    <td class="mf-mono ac-wrap" data-bind="text: name"></td>
+                    <td class="ac-wrap" data-bind="text: value"></td>
+                    <td><button type="button" class="btn btn-link btn-xs" data-bind="enable: !$component.locked(), click: $component.forget, attr: { 'aria-label': $component.forgetLabel($data) }">{% trans "Forget" %}</button></td>
+                </tr>
+            </tbody>
+        </table>
+        <!-- /ko -->
+    </div>
+</dialog>

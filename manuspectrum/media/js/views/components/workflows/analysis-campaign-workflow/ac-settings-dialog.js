@@ -1,0 +1,100 @@
+/**
+ * Analysis campaign workflow: « Your settings », the choices a person taught
+ * the campaign (column meanings, words of the lab, the order of the sources,
+ * techniques chosen), one line each, each one forgettable.
+ *
+ * Params: `api` (`settings`, `forgetSetting`, `techniques`), `store` (the run
+ * store: the settings are read once and again after a change), `readOnly`
+ * (observable, true while the run cannot change), `onClose`.
+ */
+import ko from "knockout";
+import { tv } from "utils/i18n";
+import { errorText } from "utils/measurement-files/messages";
+import {
+    settingsView,
+    techniqueFamilies,
+} from "utils/analysis-campaign/settings";
+import "views/components/workflows/measurement-files-workflow/mf-modal-binding";
+import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-settings-dialog.htm";
+
+const viewModel = function (params) {
+    const self = this;
+    const { api, store } = params;
+    let disposed = false;
+
+    self.view = ko.observable(settingsView(null));
+    self.loading = ko.observable(true);
+    self.busy = ko.observable(false);
+    self.error = ko.observable(null);
+    self.opener = params.opener;
+    self.locked = ko.pureComputed(() => self.busy());
+    self.forgetLabel = (row) =>
+        tv("acForget", "Forget {name}", { name: row.name });
+
+    const labelsOf = async (answer) => {
+        const labels = {};
+        await Promise.all(
+            techniqueFamilies(answer).map(async (family) => {
+                const found = await api.techniques(family);
+                labels[family] = Object.fromEntries(
+                    (found.items || []).map((item) => [
+                        item.id,
+                        (item.labels && (item.labels.en || item.labels.fr)) ||
+                            item.id,
+                    ]),
+                );
+            }),
+        );
+        return labels;
+    };
+
+    const load = async () => {
+        try {
+            const answer = await store.memo(store.keys.settings, () =>
+                api.settings(),
+            );
+            let labels = {};
+            try {
+                labels = await labelsOf(answer);
+            } catch {
+                labels = {};
+            }
+            if (!disposed) {
+                self.view(settingsView(answer, labels));
+                self.error(null);
+            }
+        } catch (error) {
+            if (!disposed) self.error(errorText(error));
+        } finally {
+            if (!disposed) self.loading(false);
+        }
+    };
+
+    self.forget = async (row) => {
+        if (self.locked()) return;
+        self.busy(true);
+        self.error(null);
+        try {
+            await api.forgetSetting(row.kind, row.key);
+        } catch (error) {
+            self.error(errorText(error));
+        }
+        store.drop(store.keys.settings);
+        await load();
+        self.busy(false);
+    };
+
+    self.close = () => params.onClose();
+    self.dispose = () => {
+        disposed = true;
+    };
+
+    load();
+};
+
+ko.components.register("ac-settings-dialog", {
+    viewModel: viewModel,
+    template: template,
+});
+
+export default viewModel;

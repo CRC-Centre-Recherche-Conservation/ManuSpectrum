@@ -10840,3 +10840,605 @@ msgstr "La date de chaque mesure est lue dans son fichier quand elle y est ; sin
 #: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
 msgid "The campaign details can no longer change at this stage."
 msgstr "Les réglages de la campagne ne peuvent plus changer à ce stade."
+
+# analysis campaign: data step
+
+#: templates/javascript.htm
+msgid "Put back"
+msgstr "Remettre"
+
+#: templates/javascript.htm
+msgid "Ask for its addition"
+msgstr "Demander l'ajout"
+
+#: templates/javascript.htm
+msgid "Associate"
+msgstr "Associer"
+
+#: templates/javascript.htm
+msgid "The reading failed: read the files again."
+msgstr "La lecture a échoué : lisez à nouveau les fichiers."
+
+#: templates/javascript.htm
+msgid "The files are being read: wait for the end."
+msgstr "Les fichiers sont en cours de lecture : attendez la fin."
+
+#: templates/javascript.htm
+msgid "Choose"
+msgstr "Choisir"
+
+#: templates/javascript.htm
+msgid "The campaign is being removed: this step can no longer change."
+msgstr "La campagne est en cours de suppression : cette étape ne peut plus changer."
+
+#: templates/javascript.htm
+msgid "This campaign has been removed."
+msgstr "Cette campagne a été supprimée."
+
+#: templates/javascript.htm
+msgid "The campaign is being created: this step can no longer change."
+msgstr "La campagne est en cours de création : cette étape ne peut plus changer."
+
+#: templates/javascript.htm
+msgid "The campaign has been created: this step can no longer change."
+msgstr "La campagne a été créée : cette étape ne peut plus changer."
+
+#: templates/javascript.htm
+msgid "Not recognised: place on…"
+msgstr "Non reconnue : placer sur…"
+
+#: templates/javascript.htm
+msgid "Field of the column"
+msgstr "Champ de la colonne"
+
+#: templates/javascript.htm
+msgid "Leave this column out"
+msgstr "Laisser cette colonne de côté"
+
+#: templates/javascript.htm
+msgid "Column « {header} » of {table}"
+msgstr "Colonne « {header} » de {table}"
+
+#: templates/javascript.htm
+msgid "That's right"
+msgstr "C'est bien ça"
+
+#: templates/javascript.htm
+msgid "Correct"
+msgstr "Corriger"
+
+#: templates/javascript.htm
+msgid "Different measurements"
+msgstr "Mesures différentes"
+
+#: templates/javascript.htm
+msgid "Set these rows aside"
+msgstr "Écarter ces lignes"
+
+#: templates/javascript.htm
+msgid "Technique family"
+msgstr "Famille de technique"
+
+#: templates/javascript.htm
+msgid "Field…"
+msgstr "Champ…"
+
+#: templates/javascript.htm
+msgid "Sample"
+msgstr "Prélèvement"
+
+#: templates/javascript.htm
+msgid "Zone word"
+msgstr "Mot de zone"
+
+#: templates/javascript.htm
+msgid "Preview {name}"
+msgstr "Aperçu de {name}"
+
+#: templates/javascript.htm
+msgid "{n} files read"
+msgstr "{n} fichiers lus"
+
+#: templates/javascript.htm
+msgid "{n} file read"
+msgstr "{n} fichier lu"
+
+#: templates/javascript.htm
+msgid "In no row"
+msgstr "Non rangés"
+
+#: templates/javascript.htm
+msgid "Forget {name}"
+msgstr "Oublier {name}"
+
+#: templates/javascript.htm
+msgid "Single point"
+msgstr "Mesure ponctuelle"
+
+
+
+#: templates/javascript.htm
+msgid "Go to « Check and create »"
+msgstr "Aller à « Vérifier et créer »"
+
+#: templates/javascript.htm
+msgid "Go to « Document »"
+msgstr "Aller à « Document »"
+
+#: templates/javascript.htm
+msgid "Take line {n} as the header"
+msgstr "Prendre la ligne {n} comme ligne d'en-têtes"
+
+#: templates/javascript.htm
+msgid "Ignore"
+msgstr "Ignorer"
+
+#: templates/javascript.htm
+msgid "Take up the existing analyses of this document"
+msgstr "Reprendre les analyses de ce document"
+
+#: templates/javascript.htm
+msgid "The analyses already recorded on this document join the table, to be completed or placed."
+msgstr "Les analyses déjà enregistrées sur ce document rejoignent le tableau, pour être complétées ou placées."
+
+#: templates/javascript.htm
+msgid "One measurement"
+msgstr "Une seule mesure"
+
+#: templates/javascript.htm
+msgid "Keep {source} ({value})"
+msgstr "Garder {source} ({value})"
+
+#: templates/javascript.htm
+msgid "Keep them"
+msgstr "Les garder"
+
+#: templates/javascript.htm
+msgid "These answers are kept in your settings: next time you will only have to read them again."
+msgstr "Ces réponses sont gardées dans vos réglages : la prochaine fois, vous n'aurez qu'à les relire."
+
+#: templates/javascript.htm
+msgid "Kind of measurement…"
+msgstr "Genre de mesure…"
+
+#: templates/javascript.htm
+msgid "Kind of measurement"
+msgstr "Genre de mesure"
+
+#: templates/javascript.htm
+msgid "left out"
+msgstr "laissée de côté"
+
+#: templates/javascript.htm
+msgid "{n} Annotate-On exports"
+msgstr "{n} exports Annotate-On"
+
+#: templates/javascript.htm
+msgid "{n} Annotate-On export"
+msgstr "{n} export Annotate-On"
+
+#: templates/javascript.htm
+msgid "{n} files set aside"
+msgstr "{n} fichiers écartés"
+
+#: templates/javascript.htm
+msgid "{n} file set aside"
+msgstr "{n} fichier écarté"
+
+
+
+
+
+#: templates/javascript.htm
+msgid "{n} readable spectra"
+msgstr "{n} spectres lisibles"
+
+#: templates/javascript.htm
+msgid "{n} readable spectrum"
+msgstr "{n} spectre lisible"
+
+#: templates/javascript.htm
+msgid "{n} tables"
+msgstr "{n} tableaux"
+
+#: templates/javascript.htm
+msgid "{n} table"
+msgstr "{n} tableau"
+
+#: templates/javascript.htm
+msgid "{n} files in no row"
+msgstr "{n} fichiers non rangés"
+
+#: templates/javascript.htm
+msgid "{n} file in no row"
+msgstr "{n} fichier non rangé"
+
+#: templates/javascript.htm
+msgid "{n} measurements found"
+msgstr "{n} mesures trouvées"
+
+#: templates/javascript.htm
+msgid "{n} measurement found"
+msgstr "{n} mesure trouvée"
+
+#: templates/javascript.htm
+msgid "Annotate-On export"
+msgstr "Export Annotate-On"
+
+
+#: templates/javascript.htm
+msgid "Measurement"
+msgstr "Mesure"
+
+#: templates/javascript.htm
+msgid "{n} new files are waiting to be read."
+msgstr "{n} nouveaux fichiers attendent d'être lus."
+
+#: templates/javascript.htm
+msgid "{n} new file is waiting to be read."
+msgstr "{n} nouveau fichier attend d'être lu."
+
+#: templates/javascript.htm
+msgid "No"
+msgstr "Non"
+
+#: templates/javascript.htm
+msgid "Nothing to decide"
+msgstr "Rien à trancher"
+
+#: templates/javascript.htm
+msgid "Show {n} more points"
+msgstr "Afficher {n} points de plus"
+
+#: templates/javascript.htm
+msgid "Show {n} more point"
+msgstr "Afficher {n} point de plus"
+
+#: templates/javascript.htm
+msgid "{n} files seem to belong to another object: {names}"
+msgstr "{n} fichiers semblent concerner un autre objet : {names}"
+
+#: templates/javascript.htm
+msgid "{n} file seems to belong to another object: {names}"
+msgstr "{n} fichier semble concerner un autre objet : {names}"
+
+#: templates/javascript.htm
+msgid "Page {page} of {pages}"
+msgstr "Page {page} sur {pages}"
+
+#: templates/javascript.htm
+msgid "{n} analyses already stored have this name"
+msgstr "{n} analyses déjà enregistrées portent ce nom"
+
+#: templates/javascript.htm
+msgid "{n} analysis already stored has this name"
+msgstr "{n} analyse déjà enregistrée porte ce nom"
+
+#: templates/javascript.htm
+msgid "Could be one measurement: {names}"
+msgstr "Pourrait être une seule mesure : {names}"
+
+#: templates/javascript.htm
+msgid "Read the files again"
+msgstr "Lire à nouveau les fichiers"
+
+#: templates/javascript.htm
+msgid "Read the files"
+msgstr "Lire les fichiers"
+
+#: templates/javascript.htm
+msgid "Read the files first: this step is complete once the campaign holds a measurement."
+msgstr "Lisez d'abord les fichiers : cette étape est terminée quand la campagne contient une mesure."
+
+#: templates/javascript.htm
+msgid "Read the new files"
+msgstr "Lire les nouveaux fichiers"
+
+#: templates/javascript.htm
+msgid "Reading {n} files on the server…"
+msgstr "Lecture de {n} fichiers sur le serveur…"
+
+#: templates/javascript.htm
+msgid "Reading {n} file on the server…"
+msgstr "Lecture de {n} fichier sur le serveur…"
+
+#: templates/javascript.htm
+msgid "{n} files received"
+msgstr "{n} fichiers reçus"
+
+#: templates/javascript.htm
+msgid "{n} file received"
+msgstr "{n} fichier reçu"
+
+#: templates/javascript.htm
+msgid "Please add the word « {word} » to the genre lists of the site: it appears in our campaign data and matches no term of the existing lists."
+msgstr "Merci d'ajouter le mot « {word} » aux listes de genres du site : il figure dans les données de notre campagne et ne correspond à aucun terme des listes existantes."
+
+#: templates/javascript.htm
+msgid "Please add the word « {word} » to the technique lists of the site: it appears in our campaign data and matches no term of the existing lists."
+msgstr "Merci d'ajouter le mot « {word} » aux listes de techniques du site : il figure dans les données de notre campagne et ne correspond à aucun terme des listes existantes."
+
+#: templates/javascript.htm
+msgid "{n} imaging acquisitions"
+msgstr "{n} acquisitions d'imagerie"
+
+#: templates/javascript.htm
+msgid "{n} imaging acquisition"
+msgstr "{n} acquisition d'imagerie"
+
+#: templates/javascript.htm
+msgid "{recognised} columns recognised out of {total}"
+msgstr "{recognised} colonnes reconnues sur {total}"
+
+#: templates/javascript.htm
+msgid "left aside: not read, not kept"
+msgstr "laissés de côté : non lus, non gardés"
+
+#: templates/javascript.htm
+msgid "{n} measurements"
+msgstr "{n} mesures"
+
+#: templates/javascript.htm
+msgid "{n} measurement"
+msgstr "{n} mesure"
+
+#: templates/javascript.htm
+msgid "joined to their measurement, not read"
+msgstr "joints à leur mesure, non lus"
+
+#: templates/javascript.htm
+msgid "{n} with a repeat"
+msgstr "{n} avec une reprise"
+
+#: templates/javascript.htm
+msgid "to join by hand in the table, or to leave"
+msgstr "à joindre à la main dans le tableau, ou à laisser"
+
+#: templates/javascript.htm
+msgid "Same measurement"
+msgstr "Même mesure"
+
+#: templates/javascript.htm
+msgid "{n} names appear in several folders"
+msgstr "{n} noms apparaissent dans plusieurs dossiers"
+
+#: templates/javascript.htm
+msgid "{n} name appears in several folders"
+msgstr "{n} nom apparaît dans plusieurs dossiers"
+
+#: templates/javascript.htm
+msgid "One per folder"
+msgstr "Une par dossier"
+
+#: templates/javascript.htm
+msgid "Column meanings"
+msgstr "Sens des colonnes"
+
+#: templates/javascript.htm
+msgid "Order of the sources"
+msgstr "Ordre des sources"
+
+#: templates/javascript.htm
+msgid "Techniques chosen"
+msgstr "Techniques choisies"
+
+#: templates/javascript.htm
+msgid "Words of the lab"
+msgstr "Mots du labo"
+
+#: templates/javascript.htm
+msgid "the Annotate-On export"
+msgstr "l'export Annotate-On"
+
+#: templates/javascript.htm
+msgid "the campaign"
+msgstr "la campagne"
+
+#: templates/javascript.htm
+msgid "the stored analysis"
+msgstr "l'analyse déjà enregistrée"
+
+#: templates/javascript.htm
+msgid "the file headers"
+msgstr "les en-têtes des fichiers"
+
+#: templates/javascript.htm
+msgid "the images"
+msgstr "les images"
+
+#: templates/javascript.htm
+msgid "the file names"
+msgstr "les noms de fichiers"
+
+#: templates/javascript.htm
+msgid "the table"
+msgstr "le tableau"
+
+#: templates/javascript.htm
+msgid "what you typed"
+msgstr "ce que vous avez saisi"
+
+#: templates/javascript.htm
+msgid "Set aside: its name carries an alert word"
+msgstr "Mis de côté : son nom contient un mot d'alerte"
+
+#: templates/javascript.htm
+msgid "already in the analysis"
+msgstr "déjà dans l'analyse"
+
+#: templates/javascript.htm
+msgid "converted"
+msgstr "converti"
+
+#: templates/javascript.htm
+msgid "CSV"
+msgstr "CSV"
+
+#: templates/javascript.htm
+msgid "put back"
+msgstr "remis"
+
+#: templates/javascript.htm
+msgid "unreadable"
+msgstr "illisible"
+
+#: templates/javascript.htm
+msgid "not supported"
+msgstr "non pris en charge"
+
+#: templates/javascript.htm
+msgid "« {table} » has no column that names a measurement: expected one of {needs}"
+msgstr "« {table} » n'a aucune colonne qui nomme une mesure : il en faut une parmi {needs}"
+
+#: templates/javascript.htm
+msgid "« {table} » was read only up to line {lines}"
+msgstr "« {table} » n'a été lu que jusqu'à la ligne {lines}"
+
+
+#: templates/javascript.htm
+msgid "Which technique of the list is « {family} »?"
+msgstr "Quelle technique de la liste est « {family} » ?"
+
+#: templates/javascript.htm
+msgid "Technique of the list"
+msgstr "Technique de la liste"
+
+#: templates/javascript.htm
+msgid "{n} points to decide"
+msgstr "{n} points à trancher"
+
+#: templates/javascript.htm
+msgid "{n} point to decide"
+msgstr "{n} point à trancher"
+
+#: templates/javascript.htm
+msgid "« {word} »: a genre of your Annotate-On export"
+msgstr "« {word} » : un genre de votre export Annotate-On"
+
+#: templates/javascript.htm
+msgid "« {word} » · {n} rows"
+msgstr "« {word} » · {n} lignes"
+
+#: templates/javascript.htm
+msgid "« {word} » · {n} row"
+msgstr "« {word} » · {n} ligne"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Drop what you have, as it is. The workflow sorts it and shows you what it understood."
+msgstr "Déposez ce que vous avez, dans l'état où c'est. Le workflow trie et vous montre ce qu'il a compris."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Measurement files, the lab's table, an Annotate-On export, imaging maps: everything goes in the same place."
+msgstr "Fichiers de mesure, tableau du labo, export Annotate-On, cartes d'imagerie : tout va au même endroit."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Files…"
+msgstr "Fichiers…"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "No measurement was found in these files: add files, or add a measurement by hand."
+msgstr "Aucune mesure n'a été trouvée dans ces fichiers : ajoutez des fichiers, ou ajoutez une mesure à la main."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "What the workflow understood"
+msgstr "Ce que le workflow a compris"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "see the list"
+msgstr "voir la liste"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Your tables"
+msgstr "Vos tableaux"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Header line"
+msgstr "Ligne d'en-têtes"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Choose the line that holds the column titles."
+msgstr "Choisissez la ligne qui porte les titres des colonnes."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Copy this text for the contact of the site. The platform sends nothing: these rows stay to decide until the word is associated or set aside."
+msgstr "Copiez ce texte pour le contact du site. La plateforme n'envoie rien : ces lignes restent à trancher tant que le mot n'est ni associé ni écarté."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Your settings"
+msgstr "Vos réglages"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "What you taught the workflow is applied to your next campaigns. What depends on a document (folios, components) is never kept."
+msgstr "Ce que vous avez appris au workflow s'applique à vos prochaines campagnes. Ce qui dépend d'un document (folios, composants) n'est jamais gardé."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Nothing is kept yet."
+msgstr "Rien n'est encore gardé."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Forget"
+msgstr "Oublier"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Add a measurement"
+msgstr "Ajouter une mesure"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Type a measurement by hand: it joins the table."
+msgstr "Saisissez une mesure à la main : elle rejoint le tableau."
+
+#: templates/javascript.htm
+msgid "Lab code"
+msgstr "Code du labo"
+
+#: templates/javascript.htm
+msgid "Folio or view"
+msgstr "Folio ou vue"
+
+#: templates/javascript.htm
+msgid "Measured on"
+msgstr "Mesuré le"
+
+#: templates/javascript.htm
+msgid "Instrument used"
+msgstr "Instrument utilisé"
+
+#: templates/javascript.htm
+msgid "Picture"
+msgstr "Image"
+
+#: templates/javascript.htm
+msgid "{n} rows disagree on {field}"
+msgstr "{n} lignes sont en désaccord sur {field}"
+
+#: templates/javascript.htm
+msgid "{n} row disagrees on {field}"
+msgstr "{n} ligne est en désaccord sur {field}"
+
+#: templates/javascript.htm
+msgid "Choose a technique…"
+msgstr "Choisir une technique…"
+
+#: templates/javascript.htm
+msgid "Genre: « {word} »"
+msgstr "Genre : « {word} »"
+
+#: templates/javascript.htm
+msgid "{kind}, {family}"
+msgstr "{kind} · {family}"
+
+#: templates/javascript.htm
+msgid "{n} documents dropped"
+msgstr "{n} documents"
+
+#: templates/javascript.htm
+msgid "{n} document dropped"
+msgstr "{n} document"
+
+#: templates/javascript.htm
+msgid "{n} pictures"
+msgstr "{n} images"
+
+#: templates/javascript.htm
+msgid "{n} picture"
+msgstr "{n} image"
