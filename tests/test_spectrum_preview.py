@@ -285,7 +285,7 @@ class SupportedExtensionTests(SimpleTestCase):
 
 class RawInstrumentTests(SimpleTestCase):
     def test_is_raw_instrument(self):
-        for name in ("x.0", "x.12", "X.SPX", "a.mzXML", "x.spc.0", "b.mca"):
+        for name in ("x.0", "x.12", "X.SPX", "a.mzXML", "x.spc.0", "b.mca", "r.WDF"):
             self.assertTrue(is_raw_instrument(name), name)
         for name in ("x.csv", "x.0.csv", "x", "x.txt", "x.0a", "x."):
             self.assertFalse(is_raw_instrument(name), name)

@@ -32,6 +32,25 @@ ITEM_STATES = (
     "kept",
 )
 
+# The image and document types of ``FILE_TYPES``: a batch never puts one among
+# the measurement files of an Analysis.
+DOCUMENT_EXTENSIONS = frozenset(
+    {
+        ".bmp",
+        ".gif",
+        ".jpeg",
+        ".jpg",
+        ".png",
+        ".psd",
+        ".tif",
+        ".tiff",
+        ".md",
+        ".pdf",
+        ".rtf",
+        ".xlsx",
+    }
+)
+
 # Codes read in a file name, French and English, for the families that have an
 # XY preset. A code with a hyphen is read as one token ("FT-IR" is "FTIR").
 # "MS" is not here: it is the usual start of a manuscript shelfmark.
@@ -70,6 +89,7 @@ CAUSES = {
         "The file name contains a word that suggests a test or a reference."
     ),
     "near_name": gettext_noop("Several analyses have a similar name."),
+    "to_confirm": gettext_noop("The name is close to one analysis: to be confirmed."),
     "format_vs_technique": gettext_noop(
         "The file format does not match the technique of the analysis."
     ),
@@ -111,6 +131,7 @@ REASON_LABELS = {
     "x_not_ascending": gettext_noop("The first column does not strictly increase."),
     "too_few_rows": gettext_noop("The CSV has too few rows."),
     "no_reader": gettext_noop("No reader is available for this file."),
+    "document_content": gettext_noop("This file holds an image or a document."),
     "no_series": gettext_noop("No series could be read from this file."),
     "kept_raw": gettext_noop("Only the raw file is kept."),
 }
@@ -148,6 +169,9 @@ REFUSAL_LABELS = {
     "not_editable": gettext_noop("You cannot edit this analysis."),
     "missing": gettext_noop("The file is missing on the server."),
     "type_not_allowed": gettext_noop("This file type is not accepted."),
+    "content_not_allowed": gettext_noop(
+        "The content of this file is of a type that is not accepted."
+    ),
     "encrypted": gettext_noop("The archive entry is encrypted."),
     "unreadable": gettext_noop("The file cannot be read."),
     "not_prepared": gettext_noop("Not prepared yet."),
@@ -184,6 +208,16 @@ REFUSAL_LABELS = {
     "nothing_to_undo": gettext_noop("Nothing to undo."),
     "written": gettext_noop(
         "The batch is already written: decisions can no longer change."
+    ),
+    "journal_changed": gettext_noop(
+        "These decisions changed elsewhere. The list has been refreshed."
+    ),
+    "unknown_decision": gettext_noop("Unknown decision."),
+    "asked_again": gettext_noop(
+        "The file is not in the state this answer was given for."
+    ),
+    "old_decision": gettext_noop(
+        "This decision is too old to be removed alone. You can remove all the decisions."
     ),
     "nothing_changed": gettext_noop("Nothing changed."),
     "bad_code": gettext_noop("This code is not valid."),
