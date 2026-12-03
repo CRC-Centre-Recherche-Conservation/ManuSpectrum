@@ -2231,13 +2231,13 @@ msgstr "Légal"
 
 #: templates/includes/ms_footer.htm:39 templates/views/pages/legal.htm:3
 #: templates/views/pages/legal.htm:4 templates/views/pages/legal.htm:7
-#: templates/views/pages/privacy.htm:151 templates/views/pages/terms.htm:87
+#: templates/views/pages/privacy.htm:151 templates/views/pages/terms.htm:88
 msgid "Legal notice"
 msgstr "Mentions légales"
 
 #: templates/includes/ms_footer.htm:40 templates/views/pages/privacy.htm:3
 #: templates/views/pages/privacy.htm:4 templates/views/pages/privacy.htm:7
-#: templates/views/pages/terms.htm:87
+#: templates/views/pages/terms.htm:88
 msgid "Privacy policy"
 msgstr "Politique de confidentialité"
 
@@ -7022,11 +7022,19 @@ msgstr[1] ""
 "lendemain de la date de fin. Une restriction sans date de fin n'est pas "
 "levée toute seule, et l'équipe en tient la liste."
 
-#: templates/views/pages/terms.htm:74
+#: templates/views/pages/terms.htm:73
+msgid ""
+"Documents, components, places, persons and groups are shared records: "
+"everyone can see them and they cannot be restricted."
+msgstr ""
+"Les documents, composants, lieux, personnes et groupes sont des fiches "
+"partagées : tout le monde les voit et elles ne peuvent pas être restreintes."
+
+#: templates/views/pages/terms.htm:75
 msgid "7. Unfinished workflows are cleaned"
 msgstr "7. Les workflows inachevés sont nettoyés"
 
-#: templates/views/pages/terms.htm:75
+#: templates/views/pages/terms.htm:76
 #, python-format
 msgid ""
 "A workflow left untouched for %(days)s days is cleaned. We write to you "
@@ -7039,11 +7047,11 @@ msgstr ""
 "workflow a lui-même créé, et seulement tant que c'est un brouillon, inchangé"
 " ailleurs et lié à rien. Les workflows terminés ne sont jamais touchés."
 
-#: templates/views/pages/terms.htm:81
+#: templates/views/pages/terms.htm:82
 msgid "8. Misuse"
 msgstr "8. Mauvais usage"
 
-#: templates/views/pages/terms.htm:82
+#: templates/views/pages/terms.htm:83
 msgid ""
 "The team may suspend an account that misuses the platform (false "
 "descriptions on purpose, files you have no right to, attempts to get around "
@@ -7053,11 +7061,11 @@ msgstr ""
 "volontairement fausses, fichiers sans droits, tentatives de contourner les "
 "limites d'accès). Nous vous disons pourquoi."
 
-#: templates/views/pages/terms.htm:84
+#: templates/views/pages/terms.htm:85
 msgid "9. These terms can change"
 msgstr "9. Ces conditions peuvent changer"
 
-#: templates/views/pages/terms.htm:85
+#: templates/views/pages/terms.htm:86
 msgid ""
 "When the terms change, the version above changes too, and you accept the new"
 " version the next time you sign in."
@@ -7065,11 +7073,11 @@ msgstr ""
 "Quand les conditions changent, la version ci-dessus change aussi, et vous "
 "acceptez la nouvelle version à votre prochaine connexion."
 
-#: templates/views/pages/terms.htm:87
+#: templates/views/pages/terms.htm:88
 msgid "Questions about these terms or about your data:"
 msgstr "Questions sur ces conditions ou sur vos données :"
 
-#: templates/views/pages/terms.htm:87
+#: templates/views/pages/terms.htm:88
 msgid "contact the team"
 msgstr "contactez l'équipe"
 
