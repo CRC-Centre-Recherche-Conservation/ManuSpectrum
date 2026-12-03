@@ -9177,6 +9177,14 @@ msgid "{n} / {total} selected"
 msgstr "{n} / {total} sélectionnés"
 
 #: templates/javascript.htm
+msgid "Reading the dropped files…"
+msgstr "Lecture des fichiers glissés…"
+
+#: templates/javascript.htm
+msgid "Some files could not be read on your computer."
+msgstr "Certains fichiers n'ont pas pu être lus sur votre ordinateur."
+
+#: templates/javascript.htm
 msgid "Set aside: a raw file gets one CSV, our conversion is written."
 msgstr "Mis de côté : un brut = un CSV, notre conversion est écrite."
 

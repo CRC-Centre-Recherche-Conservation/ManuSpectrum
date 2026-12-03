@@ -7,6 +7,14 @@
  * history value `{run_id, files}`, saved when the read starts. The read itself
  * and « What was recognised » are shown by step 3. Decisions live in
  * `utils/measurement-files/`.
+ *
+ * A drop is collected by Dropzone (through the `dropzone` binding, on one
+ * wrapper that outlives the state blocks) and never uploaded by it:
+ * `utils/measurement-files/drop-collector.js` says when the read of a drop is
+ * over and gives its files at once. They join the files of the folder picker
+ * in one held batch, sent when no read, send or save runs and the limits are
+ * known. What can no longer be sent (run not collecting, step left, limits
+ * missing) or could not be read is listed in `unsent`, which lives on the form.
  */
 import ko from "knockout";
 import arches from "arches";
@@ -34,25 +42,31 @@ import {
     zipLine,
 } from "utils/measurement-files/files-step";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
-import { errorText, plural } from "utils/measurement-files/messages";
+import {
+    errorText,
+    plural,
+    unreadableText,
+} from "utils/measurement-files/messages";
 import {
     phase as phaseOf,
     stepComplete,
 } from "utils/measurement-files/run-state";
 import { KEYS, storeFor } from "utils/measurement-files/run-store";
 import {
+    dropOwnership,
     heldOn,
     persistValue,
     whileSaving,
 } from "utils/measurement-files/step-state";
 import { phaseNote } from "utils/measurement-files/review-step";
+import { createDropCollector } from "utils/measurement-files/drop-collector";
 import {
-    entriesFromDrop,
     entriesFromInput,
     isZip,
     planChunks,
     sendChunks,
 } from "utils/measurement-files/upload";
+import "bindings/dropzone";
 import "views/components/workflows/measurement-files-workflow/mf-state-binding";
 import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm";
 
@@ -79,6 +93,7 @@ const viewModel = function (params) {
     this.dragging = ko.observable(false);
     this.sending = ko.observable(false);
     this.busy = ko.observable(false);
+    this.collecting = ko.observable(false);
     this.progress = ko.observable(null);
     this.refusals = ko.observableArray([]);
     // Kept on the form: a send stopped by leaving the step reports to the next instance.
@@ -105,15 +120,17 @@ const viewModel = function (params) {
     );
     this.closedNote = ko.pureComputed(() => phaseNote(self.phase()));
     this.hasStored = ko.pureComputed(() => self.groups().length > 0);
-    this.locked = ko.pureComputed(
+    const refusing = ko.pureComputed(
         () => self.sending() || self.busy() || self.readOnly(),
     );
+    this.locked = ko.pureComputed(() => refusing() || self.collecting());
     this.count = ko.pureComputed(() =>
         readCount(self.uploads().length, self.groups()),
     );
     this.canRead = ko.pureComputed(
         () =>
             self.ready() &&
+            !self.collecting() &&
             readable({
                 phase: self.phase(),
                 received: self.uploads().length,
@@ -129,7 +146,13 @@ const viewModel = function (params) {
             received: self.uploads().length,
         }),
     );
-    this.showRail = ko.pureComputed(() => self.sending() || self.canRead());
+    this.showRail = ko.pureComputed(
+        () => self.sending() || self.collecting() || self.canRead(),
+    );
+    this.readingText = t("mfReadingDropped", "Reading the dropped files…");
+    this.intakeText = ko.pureComputed(() =>
+        self.collecting() ? self.readingText : self.railText(),
+    );
     this.refusalView = ko.pureComputed(() => refusalSummary(self.refusals()));
     this.folders = ko.pureComputed(() => foldersOf(self.uploads()));
     this.selectedCount = ko.pureComputed(() => self.selected().size);
@@ -174,19 +197,27 @@ const viewModel = function (params) {
         }),
     );
     this.announcement = ko.pureComputed(() =>
-        sendAnnouncement(self.progress()),
+        self.collecting() && !self.sending()
+            ? self.readingText
+            : sendAnnouncement(self.progress()),
     );
     this.sendText = ko.pureComputed(() =>
         self.progress() ? sendLine(self.progress()) : "",
     );
-    this.unsentNames = ko.pureComputed(() => {
-        const names = self.unsent() ? self.unsent().names : [];
-        const rest = names.length - UNSENT_SHOWN;
-        return (
-            names.slice(0, UNSENT_SHOWN).join(", ") +
-            (rest > 0 ? ` ${tv("mfAndMore", "and {n} more", { n: rest })}` : "")
-        );
-    });
+    this.unsentLines = ko.pureComputed(() =>
+        (self.unsent() || []).map(({ stopped, text, names }) => {
+            const rest = names.length - UNSENT_SHOWN;
+            return {
+                stopped,
+                text,
+                names:
+                    names.slice(0, UNSENT_SHOWN).join(", ") +
+                    (rest > 0
+                        ? ` ${tv("mfAndMore", "and {n} more", { n: rest })}`
+                        : ""),
+            };
+        }),
+    );
     const byId = ko.pureComputed(
         () => new Map(self.uploads().map((item) => [item.id, item])),
     );
@@ -214,10 +245,6 @@ const viewModel = function (params) {
     this.uploadNow = ko.pureComputed(() =>
         parseInt(uploadPercent(self.progress()), 10),
     );
-    this.unsentText = ko.pureComputed(() => {
-        const u = self.unsent();
-        return u ? u.text : "";
-    });
 
     this.groupLabel = (group) =>
         plural(
@@ -371,15 +398,32 @@ const viewModel = function (params) {
         }
     };
 
-    this.send = async (entries) => {
-        if (!entries.length || self.locked()) return;
-        if (!limits) {
-            actionError(errorText("network"));
-            return;
-        }
-        actionError(null);
+    /**
+     * `unsent` is a list of parts `{ stopped, text, names }`, one per reason;
+     * names of a reason already listed join its part.
+     */
+    const addUnsent = (text, names, stopped = false) => {
+        const parts = self.unsent() || [];
+        const same = parts.find(
+            (p) => p.text === text && p.stopped === stopped,
+        );
+        self.unsent(
+            same
+                ? parts.map((p) =>
+                      p === same ? { ...p, names: [...p.names, ...names] } : p,
+                  )
+                : [...parts, { stopped, text, names }],
+        );
+    };
+    const notSent = (entries, reason, stopped = false) =>
+        addUnsent(
+            errorText(reason),
+            entries.map((entry) => entry.file.name),
+            stopped,
+        );
+
+    const sendEntries = async (entries) => {
         self.zipText("");
-        self.unsent(null);
         self.progress({
             sentFiles: 0,
             totalFiles: entries.length,
@@ -387,7 +431,6 @@ const viewModel = function (params) {
             chunks: 0,
         });
         self.sending(true);
-        guard.set(true);
         try {
             const plan = planChunks(entries, limits);
             const refused = [...plan.refused];
@@ -405,14 +448,18 @@ const viewModel = function (params) {
                     shouldStop: () => disposed,
                 });
                 refused.push(...result.rejected);
+                if (result.unreadable.length) {
+                    addUnsent(unreadableText(), result.unreadable);
+                }
                 if (entries.length === 1 && isZip(entries[0])) {
                     extracted = result.accepted.length;
                 }
                 if (result.stopped) {
-                    self.unsent({
-                        text: errorText(result.stoppedError || result.stopped),
-                        names: result.unsent,
-                    });
+                    addUnsent(
+                        errorText(result.stoppedError || result.stopped),
+                        result.unsent,
+                        true,
+                    );
                     if (result.stopped === "run_not_collecting") {
                         setPhase(phaseOf(await store.run({ fresh: true })));
                     }
@@ -425,43 +472,116 @@ const viewModel = function (params) {
             fail(error);
         } finally {
             self.progress(null);
+            // Last: a batch held back starts its own send from here.
             self.sending(false);
-            guard.set(false);
         }
     };
 
-    this.onDragOver = (data, event) => {
-        event.preventDefault();
-        if (!self.locked()) self.dragging(true);
-        return false;
+    // The form keeps who began the last drop: a step that was left only
+    // reports the late files of a drop nobody else has replaced.
+    const drops = dropOwnership(form);
+    const me = {};
+    let held = [];
+
+    /**
+     * Sends the held batch once no read, send or save runs and the limits are
+     * known (their ends call it again). `collecting` is released after
+     * `sendEntries` has set `sending`, so the step is never ready in between.
+     */
+    const tryFlush = () => {
+        if (disposed || !held.length) return undefined;
+        if (collector.reading() || !self.ready()) return undefined;
+        if (self.sending() || self.busy()) return undefined;
+        const entries = held;
+        held = [];
+        if (self.readOnly()) {
+            notSent(entries, "run_not_collecting");
+            self.collecting(false);
+            return undefined;
+        }
+        if (!limits) {
+            actionError(errorText("network"));
+            notSent(entries, "network");
+            self.collecting(false);
+            return undefined;
+        }
+        const sending = sendEntries(entries);
+        self.collecting(false);
+        return sending;
     };
-    this.onDragLeave = () => {
-        self.dragging(false);
-        return true;
+
+    const receive = (entries) => {
+        if (disposed) {
+            if (drops.owner === me) notSent(entries, "step_left", true);
+            return undefined;
+        }
+        held.push(...entries);
+        self.collecting(true);
+        return tryFlush();
     };
-    this.onDrop = async (data, event) => {
-        event.preventDefault();
-        self.dragging(false);
-        if (self.locked()) return false;
-        const transfer = event.dataTransfer;
-        // The browser protects the DataTransfer once the handler yields.
-        const dropped = Array.from((transfer && transfer.files) || []);
-        let entries = await entriesFromDrop(transfer && transfer.items);
-        if (!entries.length) entries = entriesFromInput(dropped);
-        await self.send(entries);
-        return false;
+
+    const collector = createDropCollector({
+        onReading: (on) => {
+            if (on) {
+                self.collecting(true);
+                if (!disposed) drops.owner = me;
+            } else if (held.length) tryFlush();
+            else self.collecting(false);
+        },
+        onStart: () => {
+            if (disposed) return;
+            actionError(null);
+            self.unsent(null);
+        },
+        onBatch: receive,
+        onUnreadable: (names) => {
+            if (!disposed || drops.owner === me)
+                addUnsent(unreadableText(), names);
+        },
+        onDragging: (on) => self.dragging(on),
+    });
+
+    const resume = (on) => {
+        if (!on) tryFlush();
     };
+    const watchers = [
+        self.sending.subscribe(resume),
+        self.busy.subscribe(resume),
+        self.ready.subscribe((on) => on && tryFlush()),
+        refusing.subscribe((on) => collector.setRefusing(on)),
+    ];
+    const guardWatch = ko.computed(() =>
+        guard.set(self.sending() || self.collecting()),
+    );
+
+    this.dropOptions = {
+        url: "/not-used",
+        autoProcessQueue: false,
+        autoQueue: false,
+        clickable: false,
+        previewsContainer: false,
+        createImageThumbnails: false,
+        maxFilesize: null,
+        init: function () {
+            collector.attach(this);
+        },
+    };
+    collector.setRefusing(refusing());
     this.pick = (inputId) => {
         const input = document.getElementById(inputId);
         if (input && !self.locked()) input.click();
     };
     this.pickFolder = () => self.pick(self.folderInputId);
     this.pickZip = () => self.pick(self.zipInputId);
-    this.onPicked = async (data, event) => {
+    this.onPicked = (data, event) => {
         const input = event.target;
         const entries = entriesFromInput(input.files);
         input.value = "";
-        await self.send(entries);
+        if (!entries.length) return undefined;
+        drops.owner = me;
+        actionError(null);
+        self.unsent(null);
+        return receive(entries);
     };
 
     this.removeSelected = async () => {
@@ -541,6 +661,10 @@ const viewModel = function (params) {
 
     this.dispose = () => {
         disposed = true;
+        watchers.forEach((watcher) => watcher.dispose());
+        guardWatch.dispose();
+        if (held.length) notSent(held, "step_left", true);
+        held = [];
         dirtyLink?.dispose();
         guard.dispose();
         window.removeEventListener("dragover", keepBrowserOnPage);
