@@ -736,27 +736,13 @@ def _stop_requested(run):
 
 
 def _analysis_message(run):
-    """The bell notice of an analyses campaign, counted from the journals of its rows and files."""
-    created = completed = failed = files = 0
-    for state, written in run.rows.values_list("state", "written"):
-        failed += state == "failed"
-        if state == "written":
-            action = (written or {}).get("action")
-            created += action == "create"
-            completed += action == "complete"
-    for state, written in run.items.values_list("state", "written"):
-        failed += state == "failed"
-        if state == "written":
-            files += len((written or {}).get("files", []))
+    """The bell notice of an analyses campaign, counted from the journals of its rows and files (``plan.journal_counts``)."""
+    from manuspectrum.analysis_batches.plan import journal_counts
+
     with translation.override(run.language):
         return gettext(
             "Analysis campaign - created: %(created)d, completed: %(completed)d, files: %(files)d, failed: %(failed)d."
-        ) % {
-            "created": created,
-            "completed": completed,
-            "files": files,
-            "failed": failed,
-        }
+        ) % journal_counts(run)
 
 
 def _message(run):

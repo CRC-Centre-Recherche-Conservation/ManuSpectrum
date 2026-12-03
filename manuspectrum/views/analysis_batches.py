@@ -28,6 +28,7 @@ from manuspectrum.analysis_batches import publish as batch_publish
 from manuspectrum.analysis_batches import undo as batch_undo
 from manuspectrum.analysis_batches import writer as batch_writer
 from manuspectrum.analysis_batches.sources.table import IGNORED
+from manuspectrum.constants import measurement_files as measurement_constants
 from manuspectrum.constants.analysis_batches import (
     DEFAULT_PRIORITY,
     ERROR_LABELS,
@@ -64,6 +65,7 @@ FILE_ACTIONS = {
     "display": "apply_display",
     "aside": "set_aside",
     "restore": "restore_proposal",
+    "add": "add_anyway",
 }
 OPTION_KEYS = (
     "date_start",
@@ -505,8 +507,9 @@ class BatchFilesView(BatchBase):
         The files are the run's items by folder, name and id, then the
         documents set aside at deposit (``options["set_aside"]``: named, never
         staged, so without an id). ``converted`` is true for a file read from
-        a raw instrument format into a CSV, false for a CSV the lab deposited.
-        Allowed in any state.
+        a raw instrument format into a CSV, false for a CSV the lab deposited;
+        ``cause`` is what holds the file back (``{"code", "label"}``, the label
+        in the run's language) or ``null``. Allowed in any state.
         """
         run = self.own_run(request, run_id)
         if run is None:
@@ -522,7 +525,8 @@ class BatchFilesView(BatchBase):
         start = (page - 1) * FILES_PER_PAGE
         shown = []
         if start < kept:
-            shown = [_file(i) for i in found[start : start + FILES_PER_PAGE]]
+            with translation.override(run.language):
+                shown = [_file(i) for i in found[start : start + FILES_PER_PAGE]]
         room = FILES_PER_PAGE - len(shown)
         first = max(start - kept, 0)
         shown += [_document(name) for name in documents[first : first + room]]
@@ -547,9 +551,18 @@ def _document(name):
         "row": None,
         "state": "refused",
         "decision": "aside",
+        "cause": None,
         "display": "none",
         "converted": False,
     }
+
+
+def _cause(code):
+    """``{"code", "label"}`` of the cause that holds a file back (the label in the active language), or ``None``."""
+    if not code:
+        return None
+    table = measurement_constants.CAUSES
+    return {"code": code, "label": gettext(table[code]) if code in table else ""}
 
 
 def _file(item):
@@ -563,6 +576,7 @@ def _file(item):
         "row": str(item.row_id) if item.row_id else None,
         "state": item.state,
         "decision": item.decision,
+        "cause": _cause(item.cause),
         "display": item.display_source,
         "converted": item.outcome == "csv"
         and not item.source_name.lower().endswith(".csv"),
@@ -572,9 +586,10 @@ def _file(item):
 class BatchFileDecisionsView(BatchBase):
     """``POST {items, action, config?}``: one decision on deposited files of a run in ``review``.
 
-    ``raw_only``, ``display`` (with ``config``), ``aside`` and ``restore`` are
-    the review's ``raw_only``, ``apply_display``, ``set_aside`` and
-    ``restore_proposal`` (``measurement_files.decisions.apply_action``, which
+    ``raw_only``, ``display`` (with ``config``), ``aside``, ``restore`` and
+    ``add`` are the review's ``raw_only``, ``apply_display``, ``set_aside``,
+    ``restore_proposal`` and ``add_anyway`` (a file the Analysis already holds
+    is written only once the person has said ``add``) (``measurement_files.decisions.apply_action``, which
     holds their rules). A file of another run is a bodyless 404. The answer is
     ``{"changed", "skipped"}``.
     """
@@ -791,6 +806,11 @@ class BatchPlanView(BatchBase):
         )
 
 
+def _written_rows(run):
+    """Whether a row of *run* is ``written``: the campaign then has its files and its end step to reach."""
+    return AnalysisRow.objects.filter(run=run, state="written").exists()
+
+
 def _ready_to_write(run, result):
     """Whether a row that is ``ready`` would create or complete an Analysis."""
     ready = {
@@ -809,8 +829,10 @@ class BatchWriteView(BatchBase):
     """``POST``: write the campaign, rows then files; the answer is the run (202).
 
     409 ``busy`` unless the run is in ``review`` (a second call finds it
-    ``writing``), 409 ``nothing_to_write`` when no ready row would create or
-    complete an Analysis. The dry run is the plan's, with no network.
+    ``writing``), 409 ``nothing_to_write`` unless a ready row would create or
+    complete an Analysis or a row is ``written`` (a stopped campaign is always
+    finished by writing again: its files and its end step remain). The dry run
+    is the plan's, with no network.
     """
 
     def post(self, request, run_id):
@@ -823,7 +845,7 @@ class BatchWriteView(BatchBase):
             result = plan.plan_run(run)
         except PermissionDenied:
             return _error("document_unavailable", 404, run.language)
-        if not _ready_to_write(run, result):
+        if not (_ready_to_write(run, result) or _written_rows(run)):
             return _error("nothing_to_write", 409, run.language)
         with transaction.atomic():
             moved = intake.transition(
@@ -910,8 +932,10 @@ class BatchRetryView(BatchBase):
 class BatchUndoView(BatchBase):
     """``POST``: remove what the campaign added and nobody changed (« Supprimer ce lot »).
 
-    A ``written`` run goes to ``undoing`` and the task does the rest (202, the
-    run); any other state but ``undoing`` and ``undone`` is 409 ``busy``. A run
+    A ``written`` run, or a stopped one in ``review`` with at least one
+    ``written`` row, goes to ``undoing`` and the task does the rest (202, the
+    run; the rows not written stay as they are); any other state but
+    ``undoing`` and ``undone`` is 409 ``busy``. A run
     already ``undoing`` puts its failed rows and files back and sends the task
     again (202 with ``retried``), or is left alone when none failed; a run
     already ``undone`` is a no-op (200). The report is ``GET report``.
@@ -927,11 +951,13 @@ class BatchUndoView(BatchBase):
                 return _json({"state": "undone"})
             if locked.state == "undoing":
                 return self._retry(locked)
-            if locked.state != "written":
+            if locked.state != "written" and not (
+                locked.state == "review" and _written_rows(locked)
+            ):
                 return self.busy(run)
             intake.transition(
                 locked.pk,
-                "written",
+                ("written", "review"),
                 "undoing",
                 stop_requested=False,
                 finished_at=None,
@@ -976,22 +1002,6 @@ class BatchPublishView(BatchBase):
         return _json(counts)
 
 
-def _written_report(run):
-    """What the write did, counted from the journals: ``{"created", "completed", "files", "failed"}``."""
-    out = {"created": 0, "completed": 0, "files": 0, "failed": 0}
-    for state, written in run.rows.values_list("state", "written"):
-        out["failed"] += state == "failed"
-        if state == "written":
-            action = (written or {}).get("action")
-            out["created"] += action == "create"
-            out["completed"] += action == "complete"
-    for state, written in run.items.values_list("state", "written"):
-        out["failed"] += state == "failed"
-        if state == "written":
-            out["files"] += len((written or {}).get("files", []))
-    return out
-
-
 class BatchReportView(BatchBase):
     """``GET``: the report of the campaign.
 
@@ -1007,7 +1017,7 @@ class BatchReportView(BatchBase):
         if run.state in ("undoing", "undone"):
             return _json({"state": run.state, "report": batch_undo.report(run)})
         if run.state == "written":
-            return _json({"state": run.state, "report": _written_report(run)})
+            return _json({"state": run.state, "report": plan.journal_counts(run)})
         return self.busy(run)
 
 

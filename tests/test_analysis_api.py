@@ -1,6 +1,7 @@
 from datetime import timedelta
 import json
 import uuid
+from types import SimpleNamespace
 from unittest import mock
 
 from django.contrib.auth.models import Group, User
@@ -1417,6 +1418,7 @@ class DepositedFilesTests(ApiCase):
                     "row",
                     "state",
                     "decision",
+                    "cause",
                     "display",
                     "converted",
                 },
@@ -1495,6 +1497,35 @@ class DepositedFilesTests(ApiCase):
         entry = self.by_name(run)["X3_f12v.mca"]
         self.assertEqual((entry["outcome"], entry["reason"]), ("raw_only", "kept_raw"))
         self.assertFalse(entry["converted"])
+
+    def test_a_file_the_analysis_already_holds_shows_its_cause_and_add_decides_it(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        held = uuid.uuid4()
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            cause="already_provided",
+            decision="pending",
+            display_source="chosen",
+            proposed_analysis_id=held,
+        )
+        entry = self.by_name(run)["X3_f12v.mca"]
+        self.assertEqual(
+            entry["cause"],
+            {
+                "code": "already_provided",
+                "label": "This file is already provided on the analysis.",
+            },
+        )
+        card = SimpleNamespace(id=str(held))
+        with mock.patch.object(prepare, "load_snapshot", return_value=([card], "")):
+            answer = self.decide(run, [item], "add")
+        self.assertEqual((answer.status_code, answer.json()["changed"]), (200, 1))
+        entry = self.by_name(run)["X3_f12v.mca"]
+        self.assertEqual(entry["decision"], "ready")
+        self.assertEqual(entry["cause"]["code"], "already_provided")
+
+    def test_a_file_without_a_cause_shows_none(self):
+        run, _ = self.reviewed_run("X3_f12v.mca")
+        self.assertIsNone(self.by_name(run)["X3_f12v.mca"]["cause"])
 
     def test_display_takes_a_known_configuration_only(self):
         run, [item] = self.reviewed_run("X3_f12v.mca")
@@ -1632,6 +1663,16 @@ class WriteRouteTests(ApiCase):
         AnalysisRow.objects.filter(run=run).update(state="failed", error="write_failed")
         answer, _ = self.call("write", run)
         self.assertEqual(answer.json()["error"], "nothing_to_write")
+
+    def test_a_stopped_run_whose_rows_are_all_written_can_be_written_again(self):
+        run = self.typed_run()
+        AnalysisRow.objects.filter(run=run).update(
+            state="written", written={"action": "create", "analysis": None}
+        )
+        answer, send = self.call("write", run)
+        self.assertEqual(answer.status_code, 202)
+        self.assertEqual(answer.json()["state"], "writing")
+        send.assert_called_once_with(intake.ANALYSIS_WRITE_TASK, run.id)
 
     def test_the_run_payload_counts_rows_and_names_the_phase(self):
         run = self.typed_run()
@@ -1791,6 +1832,26 @@ class UndoRouteTests(ApiCase):
         self.assertEqual(
             (answer.status_code, answer.json()), (200, {"state": "undone"})
         )
+        send.assert_not_called()
+
+    def test_a_stopped_run_with_a_written_row_can_be_undone_from_review(self):
+        run = self.written(state="review")
+        self.row(run, 1, action="create")
+        self.row(run, 2, state="ready")
+        answer, send = self.call("undo", run)
+        self.assertEqual(answer.status_code, 202)
+        self.assertEqual(answer.json()["state"], "undoing")
+        send.assert_called_once_with(intake.ANALYSIS_UNDO_TASK, run.id)
+        self.assertEqual(
+            sorted(AnalysisRow.objects.filter(run=run).values_list("state", flat=True)),
+            ["ready", "written"],
+        )
+
+    def test_a_run_in_review_with_no_written_row_is_still_busy_for_undo(self):
+        run = self.written(state="review")
+        self.row(run, 1, state="ready")
+        answer, send = self.call("undo", run)
+        self.assertEqual((answer.status_code, answer.json()["error"]), (409, "busy"))
         send.assert_not_called()
 
     def test_a_run_that_is_not_written_is_busy(self):

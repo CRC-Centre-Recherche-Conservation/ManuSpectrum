@@ -23,7 +23,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Mapping
 
-from arches.app.models.models import TileModel
+from arches.app.models.models import NodeGroup, TileModel
 from arches.app.utils.permission_backend import (
     get_createable_resource_models,
     get_nodegroups_by_perm,
@@ -107,12 +107,35 @@ JOURNALED_STATES = ("written", "kept")
 _EMPTY = (None, "", [], {})
 
 
+def journal_counts(run):
+    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed"}``.
+
+    A ``written`` row counts by the ``action`` of its journal, a ``written``
+    file by the files it holds, a ``failed`` row or file as failed. The one
+    rule behind the campaign report and the notice sent to its owner.
+    """
+    out = {"created": 0, "completed": 0, "files": 0, "failed": 0}
+    for state, written in run.rows.values_list("state", "written"):
+        out["failed"] += state == "failed"
+        if state == "written":
+            action = (written or {}).get("action")
+            out["created"] += action == "create"
+            out["completed"] += action == "complete"
+    for state, written in run.items.values_list("state", "written"):
+        out["failed"] += state == "failed"
+        if state == "written":
+            out["files"] += len((written or {}).get("files", []))
+    return out
+
+
 @dataclass(frozen=True)
 class Op:
     """One operation: ``resource`` (create a resource of ``model``), ``tile`` (add a tile of the card ``role``) or ``fill`` (set the empty nodes of the stored tile ``tile``).
 
     ``resource`` is a stored id or a placeholder ``new:<model>:<key>``;
-    ``values`` are keyed by role name in plain form.
+    ``values`` are keyed by role name in plain form. ``group`` names the
+    nodegroup of a ``tile`` op that has no values: the blank parent tile
+    (role ``parent``) of a nested card the row writes into.
     """
 
     kind: str
@@ -121,6 +144,7 @@ class Op:
     resource: str
     tile: str | None = None
     values: dict = field(default_factory=dict)
+    group: str | None = None
 
 
 @dataclass
@@ -184,6 +208,8 @@ class Context:
     frames: dict
     dry: bool
     undecided: set
+    parents: dict
+    readable: frozenset
     samples: set = field(default_factory=set)
     planned_components: set = field(default_factory=set)
     planned_samples: set = field(default_factory=set)
@@ -310,13 +336,14 @@ def context(run, frames=None):
     rows = list(AnalysisRow.objects.filter(run=run).order_by("position", "id"))
     nodes = {role: role_node(*ROLES[role]) for role in WRITTEN_ROLES}
     component_ids = catalogue.document_components(document)
-    found = (
-        names_of(component_ids, readable_nodegroup_ids(user)) if component_ids else {}
-    )
+    readable = readable_nodegroup_ids(user)
+    found = names_of(component_ids, readable) if component_ids else {}
     manifest_url, canvases = geometry.document_canvases(document)
     _, shelfmark = prepare.load_snapshot(run)
     analyses = {str(r.analysis_id) for r in rows if r.analysis_id}
-    wanted = {str(n.nodegroup_id) for n in nodes.values() if n and n.nodegroup_id}
+    groups = {str(n.nodegroup_id) for n in nodes.values() if n and n.nodegroup_id}
+    parents = _group_parents(groups)
+    wanted = groups | {p for p in parents.values() if p}
     tiles = defaultdict(lambda: defaultdict(list))
     if analyses:
         for tile in TileModel.objects.filter(
@@ -347,11 +374,43 @@ def context(run, frames=None):
         frames=_frames_known(rows, canvases) if frames is None else frames,
         dry=frames is None,
         undecided=_undecided(options),
+        parents=parents,
+        readable=readable,
         samples=_document_samples(user, document, component_ids, nodes),
     )
     _seed_spots(ctx)
     _seed_written(ctx)
     return ctx
+
+
+def _group_parents(groups):
+    """``{nodegroup id: parent nodegroup id or None}`` for *groups* and every ancestor, read from the graph (one query per level)."""
+    found, pending = {}, set(groups)
+    while pending:
+        level = {
+            str(pk): (str(parent) if parent else None)
+            for pk, parent in NodeGroup.objects.filter(pk__in=pending).values_list(
+                "pk", "parentnodegroup_id"
+            )
+        }
+        found.update(level)
+        pending = {p for p in level.values() if p and p not in found}
+    return found
+
+
+def op_group(ctx, op):
+    """The nodegroup a ``tile`` or ``fill`` op writes: its ``group``, else the one its values share; ``ValueError`` when they span several or a node is unknown."""
+    if op.group:
+        return op.group
+    groups = set()
+    for key in op.values:
+        node = ctx.nodes.get("component_observed" if key == "target" else key)
+        if node is None:
+            raise ValueError(f"no node for {key}")
+        groups.add(str(node.nodegroup_id))
+    if len(groups) != 1:
+        raise ValueError("an operation writes more than one nodegroup")
+    return groups.pop()
 
 
 def _document_samples(user, document, component_ids, nodes):
@@ -421,6 +480,16 @@ class _Draft:
         self.taken = []
 
     def op(self, kind, model, role, resource, values=None, tile=None):
+        """Add an op to the row's plan.
+
+        A row holds at most one ``fill`` per stored tile (its values are the
+        tile's empty nodes together): the undo restores one ``old`` against
+        one digest per tile.
+        """
+        if kind == "fill" and any(
+            op.kind == "fill" and op.tile == tile for op in self.plan.ops
+        ):
+            raise ValueError("two fills name the same stored tile")
         self.plan.ops.append(Op(kind, model, role, resource, tile, values or {}))
 
     def warn(self, code):
@@ -523,6 +592,8 @@ def _refused(ctx, ops):
             node = ctx.nodes.get("component_observed" if key == "target" else key)
             if node is None or str(node.nodegroup_id) not in ctx.writable:
                 found.append(BLOCK_NOT_EDITABLE)
+        if op.group and op.group not in ctx.writable:
+            found.append(BLOCK_NOT_EDITABLE)
     return list(dict.fromkeys(found))
 
 
@@ -852,15 +923,9 @@ def _build_existing(ctx, draft):
             draft.op("tile", "analysis", "date", analysis, _date_values(span))
         else:
             tile, value = dates[0]
+            empty = {}
             if not _present(value):
-                draft.op(
-                    "fill",
-                    "analysis",
-                    "date",
-                    analysis,
-                    {"start": start},
-                    tile=str(tile.pk),
-                )
+                empty["start"] = start
             elif _day_of(value) != start:
                 plan.differences.append(
                     {"field": "date", "stored": _day_of(value), "yours": start}
@@ -868,18 +933,13 @@ def _build_existing(ctx, draft):
             if end and ctx.nodes["end"] is not None:
                 held = (tile.data or {}).get(str(ctx.nodes["end"].nodeid))
                 if not _present(held):
-                    draft.op(
-                        "fill",
-                        "analysis",
-                        "date",
-                        analysis,
-                        {"end": end},
-                        tile=str(tile.pk),
-                    )
+                    empty["end"] = end
                 elif _day_of(held) != end:
                     plan.differences.append(
                         {"field": "date_end", "stored": _day_of(held), "yours": end}
                     )
+            if empty:
+                draft.op("fill", "analysis", "date", analysis, empty, tile=str(tile.pk))
 
     def missing(role):
         key = {
@@ -949,6 +1009,58 @@ def _differences(ctx, plan, analysis):
             )
 
 
+def _with_parents(ctx, ops):
+    """*ops* with a blank parent ``tile`` op before the first child of every nested card whose parent tile the row neither writes nor finds stored.
+
+    A tile of a nodegroup with a parent nodegroup hangs under a tile of that
+    parent on the same resource: one the row writes (the writer saves parents
+    first), else the stored one, else the blank one this adds (Arches'
+    ``Tile.get_blank_tile_from_nodegroup_id`` shape: every node ``None``).
+    """
+
+    def group_of(op):
+        try:
+            return op_group(ctx, op)
+        except ValueError:
+            return None
+
+    written = {
+        (op.resource, group_of(op)) for op in ops if op.kind == "tile" and op.values
+    }
+    out = []
+    for op in ops:
+        if op.kind == "tile" and op.values:
+            chain, group = [], ctx.parents.get(group_of(op))
+            while group:
+                chain.append(group)
+                group = ctx.parents.get(group)
+            for parent in reversed(chain):
+                key = (op.resource, parent)
+                if key in written or ctx.tiles.get(op.resource, {}).get(parent):
+                    continue
+                written.add(key)
+                out.append(Op("tile", op.model, "parent", op.resource, group=parent))
+        out.append(op)
+    return out
+
+
+_DIFFERENCE_ROLES = {
+    "date": "start",
+    "date_end": "end",
+    "operators": "operators",
+    "place": "an_place",
+}
+
+
+def _readable_differences(ctx, differences):
+    """*differences* limited to the fields whose nodegroup the user may read: a difference shows a stored value."""
+    return [
+        d
+        for d in differences
+        if str(ctx.nodes[_DIFFERENCE_ROLES[d["field"]]].nodegroup_id) in ctx.readable
+    ]
+
+
 def plan_row(ctx, row):
     """The ``RowPlan`` of *row*; reads nothing.
 
@@ -968,6 +1080,8 @@ def plan_row(ctx, row):
     draft = _Draft(ctx, row)
     if not blockers:
         (_build_existing if existing else _build_new)(ctx, draft)
+        draft.plan.ops = _with_parents(ctx, draft.plan.ops)
+        draft.plan.differences = _readable_differences(ctx, draft.plan.differences)
         blockers = _refused(ctx, draft.plan.ops)
     if blockers:
         return RowPlan(

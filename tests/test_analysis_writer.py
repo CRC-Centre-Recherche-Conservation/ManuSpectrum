@@ -974,3 +974,96 @@ class ConcurrencyTests(TransactionTestCase):
         )
         journals = [AnalysisRow.objects.get(pk=r.pk).written for r in rows]
         self.assertEqual(sorted(len(j["tiles"]) for j in journals), [0, 1])
+
+
+class NestedCardTests(WriteCase):
+    def reparent(self, child, parent):
+        NodeGroup.objects.filter(pk=self.nodes[child].nodegroup_id).update(
+            parentnodegroup_id=self.nodes[parent].nodegroup_id
+        )
+
+    def test_the_taking_date_of_a_created_sample_hangs_under_its_taking_tile(self):
+        run = self.writing()
+        row = self.new_row(run, point="blue 1", sample=True)
+        self.write(run, row)
+        sample = next(
+            r["id"]
+            for r in self.row_now(row).written["resources"]
+            if r["model"] == "sample"
+        )
+        (taking,) = self.tiles_of(
+            sample, "location_in_object_of_sampling_taking", "sample"
+        )
+        (date,) = self.tiles_of(sample, "date_start_of_of_sample_taking", "sample")
+        self.assertEqual(
+            (str(date.parenttile_id), taking.parenttile_id),
+            (str(taking.pk), None),
+        )
+
+    def test_a_tile_added_to_a_stored_resource_hangs_under_its_stored_parent(self):
+        self.reparent(
+            ("analysis", "analysis_start_date"), ("analysis", "component_observed")
+        )
+        stored = self.new_resource("analysis", "X07 - f12v")
+        (parent,) = [self.tile(stored, "component_observed", self.refs(self.document))]
+        run = self.writing()
+        row = self.row(
+            run,
+            analysis_id=stored.pk,
+            technique="xrf",
+            code="X07",
+            folio="12v",
+            date="2026-02-12",
+        )
+        self.write(run, row)
+        (date,) = self.tiles_of(stored, "analysis_start_date")
+        self.assertEqual(str(date.parenttile_id), str(parent.pk))
+        written = self.row_now(row).written
+        self.assertEqual([t["role"] for t in written["tiles"]], ["date"])
+
+    def test_a_missing_parent_is_a_blank_tile_the_row_journals_and_the_plan_shows(
+        self,
+    ):
+        group = NodeGroup.objects.create(nodegroupid=uuid.uuid4(), cardinality="1")
+        node = Node.objects.create(
+            nodeid=uuid.uuid4(),
+            graph=self.graphs["sample"],
+            nodegroup=group,
+            name="wrapper",
+            alias="wrapper",
+            datatype="string",
+            istopnode=False,
+        )
+        NodeGroup.objects.filter(
+            pk=self.nodes[("sample", "date_start_of_of_sample_taking")].nodegroup_id
+        ).update(parentnodegroup_id=group.pk)
+        CardModel.objects.create(
+            cardid=uuid.uuid4(),
+            name="wrapper",
+            graph=self.graphs["sample"],
+            nodegroup=group,
+            active=True,
+            visible=True,
+        )
+        publish_graph(self.graphs["sample"])
+        run = self.writing()
+        row = self.new_row(run, point="blue 1", sample=True)
+        shown = plan.plan_row(self.ctx(run), row)
+        self.assertEqual(
+            [op.role for op in shown.ops if op.model == "sample" and op.kind == "tile"],
+            ["name", "taking", "parent", "taking_date"],
+        )
+        self.write(run, row)
+        written = self.row_now(row).written
+        sample = next(r["id"] for r in written["resources"] if r["model"] == "sample")
+        (blank,) = TileModel.objects.filter(
+            resourceinstance_id=sample, nodegroup_id=group.pk
+        )
+        self.assertEqual(blank.data, {str(node.pk): None})
+        self.assertIn(
+            {"id": str(blank.pk), "resource": sample, "role": "parent"},
+            written["tiles"],
+        )
+        self.assertIn(str(blank.pk), written["digests"])
+        (date,) = self.tiles_of(sample, "date_start_of_of_sample_taking", "sample")
+        self.assertEqual(str(date.parenttile_id), str(blank.pk))

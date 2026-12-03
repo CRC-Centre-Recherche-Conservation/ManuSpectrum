@@ -51,6 +51,7 @@ from dataclasses import dataclass, field
 from celery.exceptions import SoftTimeLimitExceeded
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.db import connection, transaction
+from django.db.models import F, Func, JSONField, Value
 
 from arches.app.datatypes.datatypes import DataTypeFactory
 from arches.app.models.models import Node, ResourceInstance, TileModel
@@ -86,6 +87,7 @@ ROW_ERRORS = (
 """``error`` codes of a row the writer refused or could not write."""
 
 ROW_CHUNK = 5
+ALREADY_PROVIDED = "already_provided"
 EMBARGOED_MODELS = ("analysis", "sample")
 NOTE_SORTORDER = 1
 _NODE_OF_KEY = {"target": "component_observed"}
@@ -138,11 +140,8 @@ def _node(ctx, key):
 
 
 def _nodegroup(ctx, op):
-    """The nodegroup the keys of *op* share."""
-    groups = {str(_node(ctx, key).nodegroup_id) for key in op.values}
-    if len(groups) != 1:
-        raise ValueError("an operation writes more than one nodegroup")
-    return groups.pop()
+    """The nodegroup *op* writes (``plan.op_group``)."""
+    return plan.op_group(ctx, op)
 
 
 def _list_item(ctx, item_id):
@@ -346,11 +345,7 @@ def _lock_all(row, ids, held):
 
 def _reload_tiles(ctx, analysis):
     """Replace the context's stored tiles of *analysis* by a fresh read (the caller holds its lock)."""
-    wanted = {
-        str(node.nodegroup_id)
-        for node in ctx.nodes.values()
-        if node is not None and node.nodegroup_id
-    }
+    wanted = set(ctx.parents)
     fresh = defaultdict(list)
     for tile in TileModel.objects.filter(
         resourceinstance_id=analysis, nodegroup_id__in=wanted
@@ -373,16 +368,40 @@ def _create_resource(run, ctx, op, journal, key):
         journal["embargo"].append(stored)
 
 
-def _add_tile(run, ctx, op, journal, resolve):
-    data = tile_data(ctx, op, resolve)
+def _parent_tile(ctx, resource, group, placed):
+    """The id of the tile *group*'s parent nodegroup holds on *resource*: the one this row wrote, else the stored one (first by sort order), else ``None``."""
+    parent = ctx.parents.get(group)
+    if parent is None:
+        return None
+    if (resource, parent) in placed:
+        return placed[(resource, parent)]
+    return (
+        TileModel.objects.filter(resourceinstance_id=resource, nodegroup_id=parent)
+        .order_by("sortorder", "tileid")
+        .values_list("tileid", flat=True)
+        .first()
+    )
+
+
+def _add_tile(run, ctx, op, journal, resolve, placed):
+    """Add the tile *op* describes and journal it.
+
+    A tile of a nested card hangs under the tile of its parent nodegroup on
+    the same resource (``_parent_tile``; the ops are ordered parents first);
+    *placed* records the tile this row added per ``(resource, nodegroup)``.
+    """
+    group = _nodegroup(ctx, op)
+    resource = resolve(op.resource)
     tile = Tile(
         tileid=uuid.uuid4(),
-        resourceinstance_id=resolve(op.resource),
-        nodegroup_id=_nodegroup(ctx, op),
-        data=data,
+        resourceinstance_id=resource,
+        nodegroup_id=group,
+        parenttile_id=_parent_tile(ctx, resource, group, placed),
+        data=tile_data(ctx, op, resolve),
         sortorder=NOTE_SORTORDER if op.role == "note" else 0,
     )
     _save_tile(run, tile, journal, op.role)
+    placed.setdefault((resource, group), str(tile.tileid))
 
 
 def _fill_tile(run, ctx, op, journal, resolve):
@@ -422,8 +441,18 @@ def _spot_of(row, ops):
     return None
 
 
+def _depth(ctx, op):
+    """How many ancestors the nodegroup of a ``tile`` op has (0 for any other op): the sort key that puts parents before children."""
+    if op.kind != "tile":
+        return 0
+    depth, group = 0, ctx.parents.get(_nodegroup(ctx, op))
+    while group:
+        depth, group = depth + 1, ctx.parents.get(group)
+    return depth
+
+
 def _execute(run, ctx, row, fresh):
-    """Run the ops of *fresh* in order; returns the journal."""
+    """Run the ops of *fresh* in order, parents of nested cards first; returns the journal."""
     journal = {
         "action": fresh.action,
         "analysis": str(row.analysis_id) if row.analysis_id else None,
@@ -447,11 +476,12 @@ def _execute(run, ctx, row, fresh):
     def resolve(reference):
         return ctx.resolved[reference] if _placeholder(reference) else reference
 
-    for op in ops:
+    placed = {}
+    for op in sorted(ops, key=lambda op: _depth(ctx, op)):
         if op.kind == "resource":
             _create_resource(run, ctx, op, journal, op.resource.split(":", 2)[2])
         elif op.kind == "tile":
-            _add_tile(run, ctx, op, journal, resolve)
+            _add_tile(run, ctx, op, journal, resolve, placed)
         else:
             _fill_tile(run, ctx, op, journal, resolve)
     return journal
@@ -576,16 +606,14 @@ def _pause(run):
 
 
 @contextmanager
-def _chunk_lock(run):
-    """Hold the run's chunk lock for the block; yields whether it was taken.
+def _chunk_lock(key):
+    """Hold the PostgreSQL session advisory lock *key* for the block; yields whether it was taken.
 
-    A PostgreSQL session advisory lock on the run: one call of ``write_run``
-    works on a run at a time, whatever redelivers or re-sends the task, and a
-    worker that dies releases it with its connection. The contexts of two
-    chunks of one run would otherwise number the spots of a Component group
-    from different pasts.
+    A worker that dies releases it with its connection. The write holds one
+    per Document (``write_key``), the undo one per run: a lock is what makes
+    the chunks it names run one at a time, whatever redelivers or re-sends a
+    task.
     """
-    key = f"ms-analysis-write:{run.pk}"
     with connection.cursor() as cursor:
         cursor.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", [key])
         held = cursor.fetchone()[0]
@@ -597,6 +625,16 @@ def _chunk_lock(run):
                 cursor.execute(
                     "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", [key]
                 )
+
+
+def write_key(run):
+    """The chunk lock key of *run*'s writes: its Document (every run has one).
+
+    Spots are numbered from the identifiers the Document holds when a chunk's
+    context is built; two campaigns on one Document write one chunk at a
+    time, each building its context after the other's commit.
+    """
+    return f"ms-analysis-write:doc:{run.document_id}"
 
 
 def _ready_rows(run, count):
@@ -628,30 +666,76 @@ def _read_frames(run, rows):
 
 
 def _index(touched):
-    """Index each resource of *touched* once through Arches; a resource that is gone is skipped, a failure is logged."""
+    """Index each resource of *touched* once through Arches; returns the ids that are done (indexed, or gone), a failure being logged and left out."""
+    done = set()
     for resource_id in sorted(touched):
         try:
             Resource.objects.get(pk=resource_id).index()
         except ObjectDoesNotExist:
-            continue
+            pass
         except SoftTimeLimitExceeded:
             raise
         except Exception:
             logger.exception("analysis write: indexing failed")
+            continue
+        done.add(resource_id)
+    return done
+
+
+def _mark_indexed(rows, done):
+    """Set ``"indexed": true`` in the journal of each of *rows* (``AnalysisRow`` with their journal loaded) whose resources are all in *done*; one statement."""
+    ids = [
+        row.pk
+        for row in rows
+        if row.written is not None and _touched(row.written) <= done
+    ]
+    if ids:
+        AnalysisRow.objects.filter(pk__in=ids).update(
+            written=Func(
+                F("written"),
+                Value({"indexed": True}, output_field=JSONField()),
+                arg_joiner=" || ",
+                template="%(expressions)s",
+                output_field=JSONField(),
+            )
+        )
+
+
+def _index_pending(run):
+    """Index the records of ``written`` rows whose journal lacks ``indexed`` (at most ``ROW_CHUNK`` rows).
+
+    Called at the start of every chunk and at the hand-over: a chunk killed
+    between a row's commit and its index pass leaves its rows unmarked, and
+    the next call indexes them first.
+    """
+    rows = list(
+        AnalysisRow.objects.filter(run=run, state="written")
+        .exclude(written__has_key="indexed")
+        .order_by("position", "id")[:ROW_CHUNK]
+    )
+    if not rows:
+        return
+    touched = set()
+    for row in rows:
+        touched |= _touched(row.written or {})
+    _mark_indexed(rows, _index(touched))
 
 
 def _write_rows(run, ctx, rows):
-    """Write *rows* in order on one context, the stop flag read between rows; the touched resources are indexed whatever happens."""
+    """Write *rows* in order on one context, the stop flag read between rows; the touched resources are indexed whatever happens, and the rows whose records all are indexed are marked."""
     touched = set()
+    wrote = []
     stopped = False
     try:
         for index, row in enumerate(rows):
             if index and _stop_requested(run):
                 stopped = True
                 break
-            write_row(run, row.pk, ctx, touched)
+            if write_row(run, row.pk, ctx, touched).state == "written":
+                wrote.append(row.pk)
     finally:
-        _index(touched)
+        done = _index(touched)
+        _mark_indexed(AnalysisRow.objects.filter(pk__in=wrote, state="written"), done)
     return _pause(run) if stopped else True
 
 
@@ -662,7 +746,10 @@ def _hand_files(run):
     row is ``written``, whose journal names an Analysis and whose outcome is
     readable, and which is not set aside, is ``ready`` for that Analysis; any
     other ``prepared`` file that was ``ready`` (its row failed, was never
-    ready, or it has none) goes back to ``pending``.
+    ready, or it has none) goes back to ``pending``. A file the Analysis
+    already holds (cause ``already_provided``) is a question: it is handed
+    over only once the person has decided to add it (``decision`` ``ready``,
+    set by the review's ``add_anyway``) and stays ``pending`` before that.
     """
     with transaction.atomic():
         MeasurementRun.objects.select_for_update().filter(pk=run.pk).first()
@@ -678,6 +765,8 @@ def _hand_files(run):
         for item in items.exclude(decision="aside"):
             analysis = analyses.get(item.row_id)
             if analysis and item.outcome in READABLE_OUTCOMES:
+                if item.cause == ALREADY_PROVIDED and item.decision != "ready":
+                    continue
                 if (str(item.chosen_analysis_id), item.decision) != (analysis, "ready"):
                     item.chosen_analysis_id, item.decision = analysis, "ready"
                     item.save(update_fields=["chosen_analysis_id", "decision"])
@@ -687,15 +776,28 @@ def _hand_files(run):
 
 
 def _fail_rows(rows, error):
-    """Fail the ``ready`` *rows* (a list of rows or a queryset of them) with *error* in one statement."""
+    """Fail the ``ready`` *rows* (a list of rows or a queryset of them) with *error* in one statement.
+
+    Each row failed counts ``metrics.analysis_row("failed")`` once, after commit.
+    """
     if not hasattr(rows, "update"):
         rows = AnalysisRow.objects.filter(pk__in=[r.pk for r in rows])
-    rows.filter(state="ready").update(state="failed", error=error)
+    failed = rows.filter(state="ready").update(state="failed", error=error)
+    for _ in range(failed):
+        transaction.on_commit(lambda: metrics.analysis_row("failed"))
 
 
 def _write_phase(run, chunk):
+    """One call of the write phase: rows while some are ``ready``, else the hand-over and the files.
+
+    A stop request always puts the run back to ``review`` (``_pause``),
+    whatever rows or files are left; writing it again takes up what remains.
+    A call that goes on first indexes the records of written rows not yet
+    marked ``indexed`` (``_index_pending``).
+    """
     if _stop_requested(run):
         return _pause(run)
+    _index_pending(run)
     rows = _ready_rows(run, chunk or ROW_CHUNK)
     if rows and not files_writer.user_may_work(run):
         _fail_rows(AnalysisRow.objects.filter(run=run, state="ready"), "not_editable")
@@ -717,7 +819,7 @@ def write_run(run, *, chunk=None):
     Same contract as ``measurement_files.writer.write_run``: ``False`` when the
     run is not ``writing``, when a stop was requested (the run goes back to
     ``review``, what is written kept) or at the end; ``intake.WAIT`` (truthy)
-    when another call holds the run; otherwise truthy. While rows are
+    when another call holds the run's Document (``write_key``); otherwise truthy. While rows are
     ``ready``, one call takes the first ``chunk`` (``ROW_CHUNK``) of them by
     position, reads the images they name before any transaction, writes each on
     one context and indexes what was touched; it answers truthy even after the
@@ -738,7 +840,7 @@ def write_run(run, *, chunk=None):
     run._ms_permitted = {}
     if run.state != "writing":
         return False
-    with _chunk_lock(run) as held:
+    with _chunk_lock(write_key(run)) as held:
         if not held:
             return intake.WAIT
         intake.beat(run.pk)

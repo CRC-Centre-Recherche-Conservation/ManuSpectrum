@@ -97,7 +97,9 @@ class WriteRunCase(WriteCase):
             if row.written.get("analysis")
         ]
 
-    def deposit(self, row, name="spectrum.csv", outcome="csv", decision="pending"):
+    def deposit(
+        self, row, name="spectrum.csv", outcome="csv", decision="pending", cause=""
+    ):
         raw = CSV + name.encode()
         item = MeasurementItem(
             run=row.run,
@@ -109,6 +111,7 @@ class WriteRunCase(WriteCase):
             nature="measure",
             state="prepared",
             decision=decision,
+            cause=cause,
             display_source="none",
             row=row,
         )
@@ -269,6 +272,46 @@ class IndexTests(WriteRunCase):
         self.assertEqual(sorted(map(str, indexed)), sorted(created))
         self.assertEqual(len(indexed), len(set(indexed)))
 
+    def test_a_written_row_is_marked_indexed_once_its_resources_are(self):
+        self.started(2)
+        self.drive()
+        self.assertTrue(
+            all(
+                row.written["indexed"] is True
+                for row in AnalysisRow.objects.filter(run=self.run)
+            )
+        )
+
+    def test_the_records_of_a_chunk_killed_before_its_index_pass_are_indexed_next(self):
+        self.started(2)
+        with mock.patch.object(writer, "_index", side_effect=RuntimeError("killed")):
+            with self.commit_at_once():
+                with self.assertRaises(RuntimeError):
+                    writer.write_run(self.run)
+        found = AnalysisRow.objects.filter(run=self.run)
+        self.assertEqual(self.states(), ["written"] * 2)
+        self.assertEqual(self.index.call_count, 0)
+        self.assertFalse(any("indexed" in row.written for row in found))
+        self.drive()
+        created = {made["id"] for row in found for made in row.written["resources"]}
+        indexed = [str(call.args[0].pk) for call in self.index.call_args_list]
+        self.assertEqual(sorted(indexed), sorted(created))
+        self.assertTrue(
+            all(
+                row.written["indexed"] is True
+                for row in AnalysisRow.objects.filter(run=self.run)
+            )
+        )
+
+    def test_a_failed_index_leaves_the_row_unmarked_for_the_next_call(self):
+        self.started(1)
+        self.index.side_effect = RuntimeError("elasticsearch is down")
+        with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
+            with self.commit_at_once():
+                writer.write_run(self.run)
+        row = AnalysisRow.objects.get(run=self.run)
+        self.assertNotIn("indexed", row.written)
+
     def test_an_index_failure_does_not_fail_the_chunk(self):
         self.started(2)
         self.index.side_effect = RuntimeError("elasticsearch is down")
@@ -322,6 +365,66 @@ class StopAndTimeLimitTests(WriteRunCase):
         self.run.refresh_from_db()
         self.assertEqual((self.run.state, self.run.stop_requested), ("review", False))
         self.assertEqual(self.states(), ["ready"] * 3)
+
+    def test_a_stop_asked_after_the_last_row_pauses_and_a_new_write_ends_the_run(self):
+        self.started(2)
+        item = self.deposit(self.rows[0])
+        real = writer.write_row
+        seen = []
+
+        def stopping(run, row_id, ctx, touched):
+            result = real(run, row_id, ctx, touched)
+            seen.append(row_id)
+            if len(seen) == 2:
+                MeasurementRun.objects.filter(pk=run.pk).update(stop_requested=True)
+            return result
+
+        with mock.patch.object(writer, "write_row", stopping):
+            with self.commit_at_once():
+                writer.write_run(self.run)
+        with self.commit_at_once():
+            self.assertFalse(writer.write_run(self.run))
+        self.run.refresh_from_db()
+        self.assertEqual(self.states(), ["written"] * 2)
+        self.assertEqual((self.run.state, self.run.stop_requested), ("review", False))
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="writing")
+        self.drive()
+        item.refresh_from_db()
+        self.assertEqual(self.states(), ["written"] * 2)
+        self.assertEqual(
+            (self.run.state, self.run.stop_requested, item.state),
+            ("written", False, "written"),
+        )
+
+    def test_a_stop_asked_in_the_files_phase_pauses_before_any_file_is_written(self):
+        self.started(2)
+        item = self.deposit(self.rows[0])
+        with self.commit_at_once():
+            writer.write_run(self.run)
+        self.assertEqual(self.states(), ["written"] * 2)
+        MeasurementRun.objects.filter(pk=self.run.pk).update(stop_requested=True)
+        with self.commit_at_once():
+            self.assertFalse(writer.write_run(self.run))
+        self.run.refresh_from_db()
+        item.refresh_from_db()
+        self.assertEqual((self.run.state, self.run.stop_requested), ("review", False))
+        self.assertNotEqual(item.state, "written")
+
+    def test_a_run_stopped_in_the_files_phase_is_finished_by_a_new_write(self):
+        self.started(2)
+        item = self.deposit(self.rows[0])
+        with self.commit_at_once():
+            writer.write_run(self.run)
+        self.assertEqual(self.states(), ["written"] * 2)
+        with mock.patch.object(files_writer, "_stop_requested", return_value=True):
+            with self.commit_at_once():
+                writer.write_run(self.run)
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.state, "review")
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="writing")
+        self.drive()
+        item.refresh_from_db()
+        self.assertEqual((self.run.state, item.state), ("written", "written"))
 
     def test_a_row_rolled_back_by_the_time_limit_is_written_by_the_next_chunk(self):
         self.started(5)
@@ -403,6 +506,45 @@ class FilesPhaseTests(WriteRunCase):
             for entry in next(v for v in tile.data.values() if v)
         ]
         self.assertEqual(names, ["taken.csv"])
+
+    def completed(self, **item_fields):
+        stored = self.new_resource("analysis", "X05 - f12v")
+        self.tile(stored, "component_observed", self.refs(self.document))
+        self.tile(stored, "analysis_start_date", "2025-11-03")
+        run = self.writing()
+        self.run = run
+        row = self.row(
+            run,
+            analysis_id=stored.pk,
+            technique="xrf",
+            code="X05",
+            folio="12v",
+        )
+        item = self.deposit(row, "held.csv", cause="already_provided")
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            proposed_analysis_id=stored.pk, **item_fields
+        )
+        return stored, item
+
+    def test_a_file_the_analysis_already_holds_is_not_written_until_added(self):
+        stored, item = self.completed()
+        before = self.file_tiles(stored.pk).count()
+        self.drive()
+        item.refresh_from_db()
+        self.assertEqual(
+            (item.state, item.decision, item.chosen_analysis_id),
+            ("prepared", "pending", None),
+        )
+        self.assertEqual(self.file_tiles(stored.pk).count(), before)
+        self.assertEqual(self.run.state, "written")
+
+    def test_a_file_the_person_decided_to_add_is_written(self):
+        stored, item = self.completed(decision="ready")
+        before = self.file_tiles(stored.pk).count()
+        self.drive()
+        item.refresh_from_db()
+        self.assertEqual((item.state, item.decision), ("written", "ready"))
+        self.assertEqual(self.file_tiles(stored.pk).count(), before + 1)
 
     def test_only_the_readable_outcomes_are_handed_over(self):
         self.started(1)
@@ -625,3 +767,54 @@ class TwoWorkersTests(TransactionTestCase):
         self.assertEqual(len(set(identifiers)), 12, identifiers)
         run.refresh_from_db()
         self.assertEqual(run.state, "written")
+
+
+class OneDocumentTests(TransactionTestCase):
+    serialized_rollback = True
+
+    def setUp(self):
+        WriteRunCase.setUpTestData()
+        self.case = WriteRunCase("setUp")
+        self.case.setUp()
+        self.addCleanup(self.case.doCleanups)
+
+    def test_two_campaigns_on_one_document_write_one_chunk_at_a_time(self):
+        case = self.case
+        first = case.started(1)
+        second = case.writing()
+        case.new_row(second, code="Y01", point="q9")
+        inside, release = threading.Event(), threading.Event()
+        real = writer.write_row
+
+        def holding(run, row_id, ctx, touched):
+            if run.pk == first.pk:
+                inside.set()
+                release.wait(10)
+            return real(run, row_id, ctx, touched)
+
+        def go_first():
+            try:
+                while writer.write_run(first):
+                    pass
+            finally:
+                connection.close()
+
+        with mock.patch.object(writer, "write_row", holding):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                running = pool.submit(go_first)
+                self.assertTrue(inside.wait(10))
+                self.assertEqual(writer.write_run(second), intake.WAIT)
+                release.set()
+                running.result()
+            while writer.write_run(second):
+                pass
+        identifiers = [
+            row.written["spot"]["identifier"]
+            for row in AnalysisRow.objects.filter(run__in=[first, second])
+        ]
+        self.assertEqual(len(identifiers), 2)
+        self.assertEqual(len(set(identifiers)), 2, identifiers)
+        self.assertEqual(
+            {r.state for r in AnalysisRow.objects.filter(run__in=[first, second])},
+            {"written"},
+        )

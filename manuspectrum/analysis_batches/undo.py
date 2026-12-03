@@ -45,17 +45,18 @@ retries it.
 
 import copy
 import logging
-from contextlib import contextmanager
 from dataclasses import dataclass
 
 from celery.exceptions import SoftTimeLimitExceeded
-from django.db import connection, transaction
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import BooleanField, F, Func, Q, TextField, Value
+from django.db.models.functions import Cast
 from django.utils import timezone, translation
 from django.utils.translation import gettext
 
 from arches.app.models.models import (
     EditLog,
+    Node,
     ResourceInstance,
     ResourceXResource,
     TileModel,
@@ -70,7 +71,7 @@ from arches.app.utils.permission_backend import (
 )
 
 from manuspectrum.accounts import creation, embargo
-from manuspectrum.analysis_batches import writer
+from manuspectrum.analysis_batches import plan, writer
 from manuspectrum.constants.analysis_batches import RUN_KIND, UNDO_REASONS
 from manuspectrum.iiif import frames
 from manuspectrum.measurement_files import intake, staging
@@ -89,7 +90,8 @@ logger = logging.getLogger(__name__)
 
 UNDO_FAILED = "undo_failed"
 UNDO_CHUNK = writer.ROW_CHUNK
-SETTLED_STATES = ("undone", "kept")
+UNDONE_STATES = ("undone", "kept")
+"""Row states the undo has dealt with (removed, or kept after a doubt)."""
 MODELS_AFTER_ROWS = ("sample", "component")
 PLURALS = {"analysis": "analyses", "sample": "samples", "component": "components"}
 KEPT_PUBLISHED = "kept_published"
@@ -113,7 +115,7 @@ class _Facts:
 def _facts(run):
     expected, made = {}, {}
     rows = AnalysisRow.objects.filter(
-        run=run, state__in=("written", *SETTLED_STATES)
+        run=run, state__in=plan.SETTLED_STATES
     ).values_list("pk", "written")
     for row_id, journal in rows:
         journal = journal or {}
@@ -167,15 +169,52 @@ def _delete_tile(run, tile, tx):
     attribute(tx, tile_id, run.user, "tile delete")
 
 
+CITING_DATATYPES = ("resource-instance", "resource-instance-list")
+CITES = "$.*.resourceId ? (@ == $id)"
+
+
+class _Cites(Func):
+    """``jsonb_path_exists(tiledata, CITES, {"id": <resource id>})``: whether a value of the tile holds that resource id."""
+
+    function = "jsonb_path_exists"
+    output_field = BooleanField()
+
+    def __init__(self, resource_id):
+        path = Func(Value(CITES), function="", template="(%(expressions)s)::jsonpath")
+        variables = Func(
+            Value("id"),
+            Cast(Value(str(resource_id)), TextField()),
+            function="jsonb_build_object",
+        )
+        super().__init__(F("data"), path, variables)
+
+
 def _linked(instance):
-    """Whether another existing resource refers to *instance* through a relation row."""
+    """Whether another existing resource refers to *instance*.
+
+    Two sources, either is enough: a relation row from another existing
+    resource, and a tile of another resource, in the nodegroup of a
+    resource-instance or resource-instance-list node, with a value whose
+    ``resourceId`` is the id of *instance*. The tile source answers for a
+    citation whose relation row is missing; it is one query, one pass over
+    the tiles of those nodegroups, with the id passed as a bound parameter to
+    ``jsonb_path_exists``.
+    """
     sources = (
         ResourceXResource.objects.filter(to_resource_id=instance.pk)
         .exclude(from_resource_id=instance.pk)
         .exclude(from_resource_id__isnull=True)
         .values_list("from_resource_id", flat=True)
     )
-    return ResourceInstance.objects.filter(pk__in=list(sources)).exists()
+    if ResourceInstance.objects.filter(pk__in=list(sources)).exists():
+        return True
+    citing = Node.objects.filter(datatype__in=CITING_DATATYPES)
+    return (
+        TileModel.objects.filter(nodegroup_id__in=citing.values("nodegroup_id"))
+        .exclude(resourceinstance_id=instance.pk)
+        .filter(_Cites(instance.pk))
+        .exists()
+    )
 
 
 def _verdict(instance, facts, drafts):
@@ -232,7 +271,14 @@ def _kept(kind, reason, **ids):
 
 
 def _row_undo(run, row, facts, drafts, tx, attempted, touched):
-    """Undo what the written *row* holds (filled fields, added tiles, its Analysis); returns nothing, the row is updated."""
+    """Undo what the written *row* holds (filled fields, added tiles, its Analysis); returns nothing, the row is updated.
+
+    Tiles added to a stored resource are taken last first, so a child the
+    row added goes before the parent tile it hangs under. A tile under which
+    another tile still hangs when its turn comes (a child changed since, one
+    someone added) is kept as ``kept_modified``: deleting it would delete
+    them with it.
+    """
     journal = row.written or {}
     digests = journal.get("digests") or {}
     made = journal.get("resources", [])
@@ -268,6 +314,8 @@ def _row_undo(run, row, facts, drafts, tx, attempted, touched):
             reason = KEPT_MODIFIED
         elif not _may(run, resource, "models.delete_nodegroup", tile.nodegroup_id):
             reason = NOT_EDITABLE
+        elif TileModel.objects.filter(parenttile_id=tile.pk).exists():
+            reason = KEPT_MODIFIED
         else:
             _delete_tile(run, tile, tx)
             removed["tiles"] += 1
@@ -346,7 +394,7 @@ def _settled(journal):
 def _pending(run, model):
     """``[(row id, resource id)]`` of the resources of *model* a settled row created that still exist and are undecided, last row first."""
     found = []
-    rows = AnalysisRow.objects.filter(run=run, state__in=SETTLED_STATES, error="")
+    rows = AnalysisRow.objects.filter(run=run, state__in=UNDONE_STATES, error="")
     for row_id, journal in rows.order_by("-position").values_list("pk", "written"):
         settled = _settled(journal)
         found.extend(
@@ -384,7 +432,7 @@ def _undo_resource(run, row_id, resource_id, facts, drafts):
             MeasurementRun.objects.select_for_update().filter(pk=run.pk).first()
             row = (
                 AnalysisRow.objects.select_for_update()
-                .filter(pk=row_id, run=run, state__in=SETTLED_STATES)
+                .filter(pk=row_id, run=run, state__in=UNDONE_STATES)
                 .first()
             )
             if row is None or resource_id in _settled(row.written):
@@ -447,23 +495,6 @@ def _finish(run):
         metrics.measurement_run("undone")
         notify_completion(_message(run), run.user)
     return True
-
-
-@contextmanager
-def _chunk_lock(run):
-    """Hold the run's undo lock for the block; yields whether it was taken (a PostgreSQL session advisory lock, freed with the connection)."""
-    key = f"ms-analysis-undo:{run.pk}"
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", [key])
-        held = cursor.fetchone()[0]
-    try:
-        yield held
-    finally:
-        if held:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", [key]
-                )
 
 
 def _undo_files(run, chunk, touched):
@@ -556,8 +587,8 @@ def undo_run(run, *, chunk=None):
     the files' chunk moved none, ``False`` when the run is not ``undoing``, at
     the end, or when only failed items or rows are left (the run stays
     ``undoing`` until a new ``POST undo`` puts them back). The files go first;
-    rows and resources wait for a failed file, whose tiles would otherwise be
-    kept for a cause that may pass. The heartbeat is set at the start and the
+    rows and resources wait while a file's undo has failed (a retry may still
+    remove its tiles). The heartbeat is set at the start and the
     end of the call. A run of another kind raises ``ValueError("wrong_kind")``.
     """
     if run.kind != RUN_KIND:
@@ -566,7 +597,7 @@ def undo_run(run, *, chunk=None):
     run._ms_permitted = {}
     if run.state != "undoing":
         return False
-    with _chunk_lock(run) as held:
+    with writer._chunk_lock(f"ms-analysis-undo:{run.pk}") as held:
         if not held:
             return intake.WAIT
         intake.beat(run.pk)

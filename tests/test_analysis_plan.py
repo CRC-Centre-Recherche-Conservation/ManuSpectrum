@@ -119,6 +119,12 @@ def add_plan_nodes(cls):
             datatype=datatype,
             istopnode=False,
         )
+    date = cls.nodes[("sample", "date_start_of_of_sample_taking")]
+    NodeGroup.objects.filter(pk=date.nodegroup_id).update(
+        parentnodegroup_id=cls.nodes[
+            ("sample", "location_in_object_of_sampling_taking")
+        ].nodegroup_id
+    )
 
 
 class PlanCase(TargetsCase):
@@ -679,6 +685,17 @@ class ExistingAnalysisTests(PlanCase):
         )
         self.assertFalse([op for op in found.ops if op.role == "date"])
 
+    def test_a_difference_on_a_card_the_user_may_not_read_is_not_shown(self):
+        row = self.existing_row(self.run_of(), date="2026-02-12")
+        date_group = str(self.nodes[("analysis", "analysis_start_date")].nodegroup_id)
+        everything = {str(n.nodegroup_id) for n in Node.objects.all() if n.nodegroup_id}
+        with mock.patch.object(
+            plan, "readable_nodegroup_ids", return_value=everything - {date_group}
+        ):
+            found = self.plan_of(row)
+        self.assertEqual(found.differences, [])
+        self.assertEqual([d["field"] for d in self.plan_of(row).differences], ["date"])
+
     def test_a_date_that_agrees_is_neither_a_difference_nor_an_op(self):
         found = self.plan_of(self.existing_row(self.run_of(), date="2025-11-03"))
         self.assertEqual(found.differences, [])
@@ -693,6 +710,32 @@ class ExistingAnalysisTests(PlanCase):
         (fill,) = found.ops_for("date")
         self.assertEqual((fill.kind, fill.values), ("fill", {"end": "2025-11-30"}))
         self.assertTrue(fill.tile)
+
+    def test_both_dates_of_one_empty_tile_are_one_fill(self):
+        empty = self.new_resource("analysis", "X09 - f12v")
+        self.tile(empty, "component_observed", self.refs(self.document))
+        tile = self.tile_values(
+            empty, "analysis", analysis_start_date=None, analysis_end_date=None
+        )
+        found = self.plan_of(
+            self.existing_row(
+                self.run_of(),
+                empty,
+                date={"start": "2026-02-01", "end": "2026-02-28"},
+            )
+        )
+        (fill,) = found.ops_for("date")
+        self.assertEqual(
+            (fill.kind, fill.tile, fill.values),
+            ("fill", str(tile.pk), {"start": "2026-02-01", "end": "2026-02-28"}),
+        )
+
+    def test_no_two_fills_of_a_row_name_the_same_stored_tile(self):
+        row = self.existing_row(self.run_of(), self.stored, date="2026-02-12")
+        draft = plan._Draft(None, row)
+        draft.op("fill", "analysis", "date", "a", {"start": "x"}, tile="t1")
+        with self.assertRaisesMessage(ValueError, "same stored tile"):
+            draft.op("fill", "analysis", "date", "a", {"end": "y"}, tile="t1")
 
     def test_a_missing_date_card_gets_a_tile(self):
         analysis = self.spot_holder

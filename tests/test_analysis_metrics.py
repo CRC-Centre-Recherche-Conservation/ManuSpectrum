@@ -7,6 +7,9 @@ Usage:
 import uuid
 from unittest import mock
 
+from django.contrib.auth.models import Group
+from django.core.cache import caches
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.test import SimpleTestCase
 from prometheus_client import REGISTRY
@@ -145,6 +148,27 @@ class WriteCountTests(WriteRunCase):
             with self.assertLogs("manuspectrum.observability.metrics", "WARNING"):
                 result = self.write(run, row)
         self.assertEqual(result.state, "written")
+
+
+class BulkFailureCountTests(WriteRunCase):
+    def test_rows_failed_for_lost_rights_count_failed_once_each(self):
+        self.started(3)
+        self.user.groups.remove(Group.objects.get(name="Resource Editor"))
+        caches["user_permission"].clear()
+        with moved("failed") as failed, moved("created") as created:
+            self.drive()
+        self.assertEqual(self.states(), ["failed"] * 3)
+        self.assertEqual((failed.value, created.value), (3, 0))
+
+    def test_rows_failed_for_an_unreadable_document_count_failed(self):
+        self.started(2)
+        with (
+            mock.patch.object(writer.plan, "context", side_effect=PermissionDenied),
+            moved("failed") as failed,
+        ):
+            self.drive()
+        self.assertEqual(self.states(), ["failed"] * 2)
+        self.assertEqual(failed.value, 2)
 
 
 class UndoCountTests(UndoCase):

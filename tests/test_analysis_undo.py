@@ -20,7 +20,10 @@ from guardian.models import UserObjectPermission
 
 from arches.app.models.models import (
     EditLog,
+    CardModel,
     File,
+    Node,
+    NodeGroup,
     ResourceInstance,
     ResourceXResource,
     TileModel,
@@ -40,6 +43,7 @@ from manuspectrum.models import AnalysisRow, Embargo, MeasurementItem, Measureme
 from manuspectrum.utils.public_visibility import anonymous_user, draft_state_id_set
 from tests.explorer_fixtures import ACTIVE
 from tests.test_analysis_plan import position
+from tests.test_measurement_writer import publish_graph
 from tests.test_analysis_write_run import WriteRunCase
 
 
@@ -201,6 +205,16 @@ class StoppedCampaignTests(UndoCase):
         self.assertFalse(self.exists(analysis))
         self.assertEqual(set(self.row_states()), {"undone"})
 
+    def test_a_stopped_run_is_undone_from_review_and_its_other_rows_stay(self):
+        self.started(5)
+        self.stop_after(2)
+        made = self.made("analysis")
+        self.assertEqual(len(made), 2)
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertFalse(ResourceInstance.objects.filter(pk__in=made).exists())
+        self.assertEqual(self.row_states(), ["undone"] * 2 + ["ready"] * 3)
+
     def test_a_rebuild_after_a_stop_keeps_the_written_rows_and_the_undo_removes_all(
         self,
     ):
@@ -228,6 +242,19 @@ class StoppedCampaignTests(UndoCase):
 
 
 class UntouchedCampaignTests(UndoCase):
+    def test_a_sample_with_its_nested_date_tile_is_removed_whole(self):
+        self.campaign()
+        (sample,) = self.made("sample")
+        nested = TileModel.objects.filter(
+            resourceinstance_id=sample, parenttile__isnull=False
+        )
+        self.assertEqual(nested.count(), 1)
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertFalse(self.exists(sample))
+        self.assertFalse(TileModel.objects.filter(resourceinstance_id=sample).exists())
+        self.assertEqual(self.kept(), [])
+
     def test_an_untouched_campaign_leaves_nothing(self):
         stored = self.stored_analysis()
         before = self.snapshot(stored)
@@ -446,6 +473,59 @@ class KeptTests(UndoCase):
         self.assertFalse(ResourceInstance.objects.filter(pk__in=gone).exists())
         self.assertEqual(self.row_now(self.rows[1]).state, "kept")
         self.assertEqual(self.row_now(self.rows[2]).state, "undone")
+
+    def test_a_citation_whose_relation_row_is_missing_still_keeps_the_analysis(self):
+        self.campaign()
+        analysis = self.made("analysis")[0]
+        interpretation = self.new_resource("characterization", "Azurite, blue ground")
+        cited = self.tile(
+            interpretation,
+            "object_observed",
+            self.refs(ResourceInstance.objects.get(pk=analysis)),
+            slug="characterization",
+        )
+        self.assertFalse(ResourceXResource.objects.filter(tile=cited).exists())
+        before = copy.deepcopy(TileModel.objects.get(pk=cited.pk).data)
+        self.undo()
+        self.assertTrue(self.exists(analysis))
+        self.assertIn(("analysis", analysis, "kept_linked"), self.kept())
+        self.assertEqual(TileModel.objects.get(pk=cited.pk).data, before)
+
+    def test_a_citation_in_a_resource_instance_list_node_keeps_the_analysis(self):
+        self.campaign()
+        analysis = self.made("analysis")[0]
+        interpretation = self.new_resource("characterization", "Azurite, blue ground")
+        node = self.nodes[("characterization", "object_observed")]
+        Node.objects.filter(pk=node.pk).update(datatype="resource-instance-list")
+        self.tile(
+            interpretation,
+            "object_observed",
+            self.refs(ResourceInstance.objects.get(pk=analysis)),
+            slug="characterization",
+        )
+        self.undo()
+        self.assertTrue(self.exists(analysis))
+        self.assertIn(("analysis", analysis, "kept_linked"), self.kept())
+
+    def test_a_tile_of_the_analysis_itself_naming_its_id_is_not_a_citation(self):
+        self.campaign()
+        analysis = self.made("analysis")[0]
+        row = AnalysisRow.objects.get(run=self.run, position=self.rows[0].position)
+        own = self.tile(
+            ResourceInstance.objects.get(pk=analysis),
+            "instrument",
+            self.refs(ResourceInstance.objects.get(pk=analysis)),
+        )
+        journal = row.written
+        journal["tiles"].append(
+            {"id": str(own.pk), "resource": analysis, "role": "instrument"}
+        )
+        journal["digests"][str(own.pk)] = digest(TileModel.objects.get(pk=own.pk).data)
+        row.written = journal
+        row.save(update_fields=["written"])
+        self.undo()
+        self.assertFalse(self.exists(analysis))
+        self.assertEqual(self.row_now(self.rows[0]).state, "undone")
 
     def test_an_analysis_cited_by_an_interpretation_is_kept(self):
         self.campaign()
@@ -773,6 +853,37 @@ class StoredResourceTests(UndoCase):
         self.assertEqual(self.run.state, "undone")
         self.assertEqual(undo.report(self.run)["kept"][0]["name"], "X05 - f12v")
 
+    def test_a_month_filled_into_an_empty_date_tile_is_undone_whole(self):
+        stored = self.new_resource("analysis", "X05 - f12v")
+        self.tile(stored, "component_observed", self.refs(self.document))
+        date = self.tile_values(
+            stored, "analysis", analysis_start_date=None, analysis_end_date=None
+        )
+        run = self.writing()
+        self.run = run
+        row = self.row(
+            run,
+            analysis_id=stored.pk,
+            technique="xrf",
+            code="X05",
+            folio="12v",
+            date={"start": "2026-02-01", "end": "2026-02-28"},
+        )
+        self.drive()
+        written = self.row_now(row).written
+        self.assertEqual([f["tile"] for f in written["fills"]].count(str(date.pk)), 1)
+        filled = TileModel.objects.get(pk=date.pk).data
+        self.assertEqual(
+            sorted(v for v in filled.values() if v), ["2026-02-01", "2026-02-28"]
+        )
+        self.undo()
+        self.assertEqual(self.kept(), [])
+        self.assertEqual(self.run.state, "undone")
+        self.assertEqual(self.row_now(row).state, "undone")
+        self.assertEqual(
+            {v for v in TileModel.objects.get(pk=date.pk).data.values()}, {None}
+        )
+
     def test_a_tile_added_to_a_stored_analysis_is_deleted_while_unchanged(self):
         stored = self.stored_analysis()
         run = self.writing()
@@ -861,6 +972,89 @@ class StoredResourceTests(UndoCase):
         self.undo()
         indexed = [call.args[0].pk for call in self.index.call_args_list]
         self.assertEqual(indexed, [stored.pk])
+
+
+class AddedParentTileTests(UndoCase):
+    def written_under_a_blank_parent(self):
+        group = NodeGroup.objects.create(nodegroupid=uuid.uuid4(), cardinality="1")
+        Node.objects.create(
+            nodeid=uuid.uuid4(),
+            graph=self.graphs["analysis"],
+            nodegroup=group,
+            name="wrapper",
+            alias="wrapper",
+            datatype="string",
+            istopnode=False,
+        )
+        CardModel.objects.create(
+            cardid=uuid.uuid4(),
+            name="wrapper",
+            graph=self.graphs["analysis"],
+            nodegroup=group,
+            active=True,
+            visible=True,
+        )
+        NodeGroup.objects.filter(
+            pk=self.nodes[("analysis", "analysis_start_date")].nodegroup_id
+        ).update(parentnodegroup_id=group.pk)
+        publish_graph(self.graphs["analysis"])
+        stored = self.stored_analysis()
+        TileModel.objects.filter(
+            pk=self.tile_of(stored, "analysis_start_date").pk
+        ).delete()
+        run = self.writing()
+        self.run = run
+        row = self.row(
+            run,
+            analysis_id=stored.pk,
+            technique="xrf",
+            code="X05",
+            folio="12v",
+            date="2026-02-12",
+        )
+        self.drive()
+        self.assertEqual(self.run.state, "written")
+        added = {t["role"]: t["id"] for t in self.row_now(row).written["tiles"]}
+        self.assertEqual(sorted(added), ["date", "parent"])
+        child = TileModel.objects.get(pk=added["date"])
+        self.assertEqual(str(child.parenttile_id), added["parent"])
+        return row, stored, added
+
+    def test_a_child_changed_since_is_kept_with_the_parent_tile_it_hangs_under(self):
+        row, stored, added = self.written_under_a_blank_parent()
+        child = TileModel.objects.get(pk=added["date"])
+        self.edit(child, "analysis_start_date", "2030-01-01")
+        self.undo()
+        self.assertTrue(TileModel.objects.filter(pk=added["date"]).exists())
+        self.assertTrue(TileModel.objects.filter(pk=added["parent"]).exists())
+        self.assertIn(("tile", added["date"], "kept_modified"), self.kept())
+        self.assertIn(("tile", added["parent"], "kept_modified"), self.kept())
+        self.assertEqual(self.row_now(row).state, "kept")
+
+    def test_a_tile_someone_added_under_the_parent_tile_keeps_it_and_stays(self):
+        row, stored, added = self.written_under_a_blank_parent()
+        child = TileModel.objects.get(pk=added["date"])
+        foreign = TileModel.objects.create(
+            tileid=uuid.uuid4(),
+            resourceinstance_id=stored.pk,
+            nodegroup_id=child.nodegroup_id,
+            parenttile_id=added["parent"],
+            data=copy.deepcopy(child.data),
+        )
+        self.undo()
+        self.assertFalse(TileModel.objects.filter(pk=added["date"]).exists())
+        self.assertTrue(TileModel.objects.filter(pk=added["parent"]).exists())
+        self.assertTrue(TileModel.objects.filter(pk=foreign.pk).exists())
+        self.assertIn(("tile", added["parent"], "kept_modified"), self.kept())
+        self.assertEqual(self.row_now(row).state, "kept")
+
+    def test_an_untouched_child_and_its_parent_tile_are_removed(self):
+        row, stored, added = self.written_under_a_blank_parent()
+        self.undo()
+        self.assertFalse(
+            TileModel.objects.filter(pk__in=[added["date"], added["parent"]]).exists()
+        )
+        self.assertEqual(self.row_now(row).state, "undone")
 
 
 class FilesTests(UndoCase):

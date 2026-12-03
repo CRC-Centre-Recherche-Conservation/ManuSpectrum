@@ -23,19 +23,19 @@ from arches.app.models.models import ResourceInstance
 from arches.app.models.resource import Resource
 from arches.app.utils.permission_backend import user_is_resource_reviewer
 
+from manuspectrum.analysis_batches import plan
 from manuspectrum.models import AnalysisRow
 from manuspectrum.utils.public_visibility import draft_state_id_set
 
 logger = logging.getLogger(__name__)
 
 ORDER = ("component", "sample", "analysis")
-JOURNALED_STATES = ("written", "kept")
 
 
 def _created(run):
     """``[(resource id, model)]`` the run's journals name, Components first, then Samples, then Analyses (one query)."""
     found = []
-    rows = AnalysisRow.objects.filter(run=run, state__in=JOURNALED_STATES)
+    rows = AnalysisRow.objects.filter(run=run, state__in=plan.JOURNALED_STATES)
     for journal in rows.order_by("position", "id").values_list("written", flat=True):
         found.extend(
             (made["id"], made["model"]) for made in (journal or {}).get("resources", [])
