@@ -158,19 +158,29 @@ def _settle(item):
         prepare.settle(item)
 
 
-def _ask_about_raw(item):
+def _ask_about_raw(item, answered=False):
     """Give a file that cannot be written as it stands the cause that asks what to do with it.
 
     An unconverted file that is not part of a pair is ``unreadable_raw``; a file
     whose CSV is too large to store is ``too_large``. Nothing changes when the
-    item is set aside, paired, or already carries a cause.
+    item is set aside, paired, or already carries a cause. With *answered*, a
+    file that carries the cause of an answer (``already_provided``,
+    ``same_target``) is asked about the raw file too: an unreadable one whether
+    it is ``ready`` or not, a too large one only when ``ready``, which sends it
+    back to ``pending``.
     """
-    if item.decision == "aside" or item.cause or item.paired_item_id:
+    if item.decision == "aside" or item.paired_item_id:
+        return
+    if item.cause and not answered:
         return
     if item.outcome in prepare.UNCONVERTED:
         item.cause = "unreadable_raw"
+        item.decision = "pending"
     elif item.outcome == "raw_only" and item.reason == "too_large":
+        if answered and item.decision != "ready":
+            return
         item.cause = "too_large"
+        item.decision = "pending"
 
 
 def _decide(item, resolves):
@@ -192,38 +202,96 @@ def _reopen(item):
         item.decision = "pending"
 
 
-def _run_wide_causes(ctx, item):
-    """``already_provided`` and ``same_target`` for an item that just got an Analysis.
+def _is_raw_of_pair(item):
+    return bool(item.paired_item_id) and not prepare._is_csv_name(item.source_name)
 
-    Peers uploaded to the same Analysis that are not decided yet are flagged
-    ``same_target`` with it.
+
+def _run_wide_causes(ctx, item):
+    """``already_provided`` and ``same_target`` for a file that just got an Analysis.
+
+    A pair is judged through its CSV: ``already_provided`` is asked when the
+    Analysis holds the format of either member, and a live pair counts as a
+    rival like any file (the groups of ``prepare.finish_run``: not set aside,
+    the raw side of a pair left out, stored files included). The uploads of
+    the group that are not decided yet are flagged ``same_target`` with it.
     """
+    partner = ctx.by_pk.get(str(item.paired_item_id)) if item.paired_item_id else None
+    if partner is not None and _is_raw_of_pair(item):
+        _sync_partner(ctx, item)
+        item, partner = partner, item
     target = effective_analysis(item)
     if not target or item.cause not in prepare.SOFT_CAUSES:
         return
     card = ctx.cards.get(str(target))
-    if prepare._already_provided(item, card):
+    if any(prepare._already_provided(m, card) for m in (item, partner) if m):
         item.cause = "already_provided"
-        return
-    if item.origin != "upload":
-        return
-    peers = [
-        other
-        for other in ctx.items()
-        if other.pk != item.pk
-        and other.origin == "upload"
-        and other.decision != "aside"
-        and not other.paired_item_id
-        and str(effective_analysis(other)) == str(target)
-    ]
-    if not peers:
-        return
-    item.cause = "same_target"
-    for peer in peers:
-        if peer.cause in prepare.SOFT_CAUSES:
-            ctx.mark(peer)
-            peer.cause = "same_target"
-            prepare.settle(peer)
+    else:
+        rivals = [
+            other
+            for other in ctx.items()
+            if other.pk != item.pk
+            and other.decision != "aside"
+            and not _is_raw_of_pair(other)
+            and str(effective_analysis(other)) == str(target)
+        ]
+        if rivals and item.origin == "upload":
+            item.cause = "same_target"
+        for rival in rivals:
+            uploads = item.origin == "upload" or rival.origin == "upload"
+            if (
+                uploads
+                and rival.origin == "upload"
+                and rival.cause in prepare.SOFT_CAUSES
+            ):
+                ctx.mark(rival)
+                rival.cause = "same_target"
+                prepare.settle(rival)
+                if rival.paired_item_id:
+                    _sync_partner(ctx, rival)
+    if partner is not None:
+        _sync_partner(ctx, item)
+
+
+def _ask_unasked(ctx):
+    """The gate of every action: a ``ready`` file with no answer on record is asked what was not asked.
+
+    For each item the action marked (and the ones this marks in turn), until
+    nothing changes, except a file that was already live on the same Analysis with
+    a soft cause before the action (it has been through these questions): a ``ready`` file with a soft cause goes through
+    ``_run_wide_causes`` and the raw question again, and goes back to ``pending``
+    when one of them asks. What it
+    changes is marked in the same context, so it belongs to the decision's
+    ``before`` and an undo puts it back.
+    """
+    changed = True
+    while changed:
+        changed = False
+        for pk in list(ctx.originals):
+            item = ctx.by_pk.get(pk)
+            if (
+                item is None
+                or item.decision != "ready"
+                or item.cause not in prepare.SOFT_CAUSES
+            ):
+                continue
+            was = ctx.originals[pk]
+            if (
+                was["decision"] != "aside"
+                and was["cause"] in prepare.SOFT_CAUSES
+                and (was["chosen_analysis_id"] or was["proposed_analysis_id"])
+                and str(was["chosen_analysis_id"] or was["proposed_analysis_id"])
+                == str(effective_analysis(item))
+            ):
+                continue
+            snapshot = _snapshot(item)
+            _run_wide_causes(ctx, item)
+            _ask_about_raw(item)
+            if item.cause not in prepare.SOFT_CAUSES:
+                item.decision = "pending"
+            if item.paired_item_id:
+                _sync_partner(ctx, item)
+            if _snapshot(item) != snapshot:
+                changed = True
 
 
 class Context:
@@ -243,6 +311,7 @@ class Context:
             if item.state == "prepared":
                 self.by_pk[str(item.pk)] = item
         self.originals = {}
+        self.handled = set()
         self.hashes = {}
         self._codes = self._keyed = None
 
@@ -299,6 +368,20 @@ def assignable(item) -> bool:
 
 
 def _assign(ctx, item, params):
+    """Give a file, or a pair through its CSV, the Analysis of *params*."""
+    partner = ctx.by_pk.get(str(item.paired_item_id)) if item.paired_item_id else None
+    if partner is not None and _is_raw_of_pair(item):
+        item, partner = partner, item
+    if partner is not None:
+        ctx.mark(item)
+        ctx.mark(partner)
+        ctx.handled.update({str(item.pk), str(partner.pk)})
+    _assign_one(ctx, item, params)
+    if partner is not None:
+        _sync_partner(ctx, item)
+
+
+def _assign_one(ctx, item, params):
     if item.origin == "stored":
         raise Skip("fixed_analysis")
     if "analysis_id" not in params:
@@ -331,33 +414,26 @@ def _assign(ctx, item, params):
 def _confirm(ctx, item):
     """Validate a ``to_confirm`` file, or a pair through its CSV whichever member comes first.
 
-    The cause is cleared on the file (and its partner); ``already_provided`` is
-    asked for both members of a pair, then ``_run_wide_causes``, the
-    unreadable or too large raw cause, the decision and the display question.
+    The cause is cleared on the file and its partner, which the loop then leaves
+    alone (``ctx.handled``); the questions that depend on the other files are
+    asked by the gate at the end of the action.
     """
     partner = ctx.by_pk.get(str(item.paired_item_id)) if item.paired_item_id else None
     if partner is not None and _is_raw_of_pair(item):
         item, partner = partner, item
     ctx.mark(item)
+    ctx.handled.add(str(item.pk))
     if partner is not None:
         ctx.mark(partner)
+        ctx.handled.add(str(partner.pk))
     item.cause = ""
     _reopen(item)
-    card = ctx.card(item)
-    members = [item] + ([partner] if partner is not None else [])
-    if any(prepare._already_provided(m, card) for m in members):
-        item.cause = "already_provided"
-    else:
-        _run_wide_causes(ctx, item)
+    _run_wide_causes(ctx, item)
     _ask_about_raw(item)
     _settle(item)
     _display_followup(ctx, item)
     if partner is not None:
         _sync_partner(ctx, item)
-
-
-def _is_raw_of_pair(item):
-    return bool(item.paired_item_id) and not prepare._is_csv_name(item.source_name)
 
 
 def _validate(ctx, item, params):
@@ -413,11 +489,23 @@ def _display_followup(ctx, item):
         item.cause, item.decision = cause, "pending"
 
 
+def _answered_display(ctx, item):
+    """The display question after an answer; for the raw side of a pair it is asked on the CSV."""
+    partner = ctx.by_pk.get(str(item.paired_item_id)) if item.paired_item_id else None
+    if partner is not None and _is_raw_of_pair(item):
+        _sync_partner(ctx, item)
+        _display_followup(ctx, partner)
+        _sync_partner(ctx, partner)
+        return
+    _display_followup(ctx, item)
+
+
 def _add_anyway(ctx, item, params):
     if item.cause != "already_provided":
         raise Skip("not_already_provided")
     _decide(item, {"already_provided"})
-    _display_followup(ctx, item)
+    _answered_display(ctx, item)
+    _ask_about_raw(item, answered=True)
 
 
 def _keep_replicas(ctx, item, params):
@@ -426,7 +514,8 @@ def _keep_replicas(ctx, item, params):
     if not effective_analysis(item):
         raise Skip("no_analysis")
     _decide(item, REPLICA_CAUSES)
-    _display_followup(ctx, item)
+    _answered_display(ctx, item)
+    _ask_about_raw(item, answered=True)
 
 
 def _raw_only(ctx, item, params):
@@ -434,8 +523,13 @@ def _raw_only(ctx, item, params):
         raise Skip("paired")
     if item.origin == "stored":
         raise Skip("nothing_to_write")
+    was = item.cause
     item.outcome, item.reason = "raw_only", KEPT_RAW
     item.display_config_id, item.display_source = None, "none"
+    if was in ("too_large", "unreadable_raw"):
+        item.cause = ""
+        _run_wide_causes(ctx, item)
+        item.cause = item.cause or was
     _decide(item, RAW_CLEARED_CAUSES)
 
 
@@ -476,11 +570,13 @@ def _sync_partner(ctx, item):
     if partner is None:
         return
     ctx.mark(partner)
+    retargeted = effective_analysis(partner) != effective_analysis(item)
     partner.chosen_analysis_id = item.chosen_analysis_id
     partner.proposed_analysis_id = item.proposed_analysis_id
     partner.cause, partner.decision = item.cause, item.decision
     if partner.outcome == "csv":
-        prepare.apply_target(partner, ctx.card(partner))
+        if retargeted:
+            prepare.apply_target(partner, ctx.card(partner))
         if partner.cause != item.cause:
             item.cause = partner.cause
             prepare.settle(item)
@@ -615,6 +711,10 @@ PARAM_TEXT_MAX = 64
 def _text(value):
     if not isinstance(value, str) or len(value) > PARAM_TEXT_MAX or "\x00" in value:
         raise ActionError("bad_request")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ActionError("bad_request")
     return value
 
 
@@ -671,11 +771,13 @@ def _run_action(
     """
     skipped = []
     before_codes, written_codes = {}, {}
+    codes_changed = False
     selected = None
     params = _clean_params(action, params)
     if action == "validate_codes":
         ctx = Context(run)
         before_codes, written_codes, params = _validate_codes(ctx, params, skip_codes)
+        codes_changed = any(before_codes[c] != written_codes[c] for c in before_codes)
     else:
         if not isinstance(item_ids, list) or not item_ids:
             raise ActionError("bad_request")
@@ -702,6 +804,8 @@ def _run_action(
         ctx = Context(run, found)
         for item in sorted(found, key=lambda i: str(i.pk)):
             item_id = str(item.pk)
+            if item_id in ctx.handled:
+                continue
             if item.state != "prepared":
                 skipped.append({"id": item_id, "reason": "not_prepared"})
                 continue
@@ -736,8 +840,9 @@ def _run_action(
             elif item.paired_item_id:
                 _sync_partner(ctx, item)
         params = recorded
+    _ask_unasked(ctx)
     changed = ctx.changed()
-    if not changed and not before_codes:
+    if not changed and not codes_changed:
         raise ActionError("nothing_changed", 422)
     for _, item in changed:
         item.save(update_fields=list(FIELDS))
@@ -817,7 +922,9 @@ def _undo_span(run, span):
 
     Each item goes back to its ``before`` in the earliest decision that holds
     it; the dictionary is restored newest first. Returns the codes (lower case)
-    that were left alone because they changed elsewhere.
+    that were left alone because they changed elsewhere. A code is judged once,
+    on the newest decision of the span that holds it: left alone there, the older
+    decisions do not touch it; restored there, an older mismatch changes nothing.
     """
     values = {}
     for decision in reversed(span):
@@ -828,12 +935,19 @@ def _undo_span(run, span):
         for field, value in values[str(item.pk)].items():
             setattr(item, field, value)
     MeasurementItem.objects.bulk_update(items, list(FIELDS))
-    elsewhere = set()
+    elsewhere, judged = set(), {}
     for decision in span:
         wrote = decision.before.get("codes_written")
         for code, family in decision.before.get("codes", {}).items():
+            key = code.casefold()
+            if judged.get(key):
+                continue
             if _restore_code(run, code, family, wrote):
-                elsewhere.add(code.casefold())
+                if key not in judged:
+                    elsewhere.add(key)
+                judged[key] = True
+            else:
+                judged.setdefault(key, False)
     return elsewhere
 
 
@@ -891,7 +1005,8 @@ def remove_decision(run_id, decision_id, last=None):
     undo and the replay. *count* is the number of rows deleted, the removed one
     included, *asked_again* the number of files a replayed answer no longer
     applies to. Refusals as for ``undo_decisions``, plus ``unknown_decision`` (404)
-    and ``old_decision`` (409: a later decision recorded nothing to run it again).
+    ``old_decision`` (409: a later decision recorded nothing to run it again) and
+    ``cannot_replay`` (409: a later decision is refused when run again).
     """
     with transaction.atomic():
         run = _lock(run_id)
@@ -919,13 +1034,18 @@ def remove_decision(run_id, decision_id, last=None):
                         decision.before.get("items", {}),
                         asked,
                     )
-            except ActionError:
+            except ActionError as refused:
+                if refused.reason != "nothing_changed":
+                    raise ActionError("cannot_replay", 409)
                 dropped.append(decision.pk)
                 continue
             decision.before = entry
             decision.save(update_fields=["before"])
         MeasurementDecision.objects.filter(pk__in=dropped).delete()
-    return target.action, 1 + len(dropped), len(dropped), len(set(asked))
+    pending = MeasurementItem.objects.filter(
+        run_id=run_id, pk__in=set(asked), decision="pending"
+    ).count()
+    return target.action, 1 + len(dropped), len(dropped), pending
 
 
 LIST_LIMIT = 100

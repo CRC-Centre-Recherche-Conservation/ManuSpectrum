@@ -86,9 +86,18 @@ def _no_constant(name):
     raise ValueError(name)
 
 
+def _finite(text):
+    number = float(text)
+    if number != number or number in (float("inf"), float("-inf")):
+        raise ValueError(text)
+    return number
+
+
 def _body(request):
     try:
-        data = json.loads(request.body or b"{}", parse_constant=_no_constant)
+        data = json.loads(
+            request.body or b"{}", parse_constant=_no_constant, parse_float=_finite
+        )
     except ValueError:
         return None
     return data if isinstance(data, dict) else None

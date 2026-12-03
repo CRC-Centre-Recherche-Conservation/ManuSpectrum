@@ -216,6 +216,9 @@ REFUSAL_LABELS = {
     "asked_again": gettext_noop(
         "The file is not in the state this answer was given for."
     ),
+    "cannot_replay": gettext_noop(
+        "A later decision can no longer be done again. You can remove all the decisions."
+    ),
     "old_decision": gettext_noop(
         "This decision is too old to be removed alone. You can remove all the decisions."
     ),

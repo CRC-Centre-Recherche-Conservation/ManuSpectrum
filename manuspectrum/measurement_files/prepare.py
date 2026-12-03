@@ -680,9 +680,14 @@ def finish_run(run, cards=None):
                 drop_hidden_target(item)
         _pair_csv_files(items, by_id)
         live = [i for i in items if i.decision != "aside"]
+        by_pk = {i.pk: i for i in items}
         for item in live:
             if item.proposed_analysis_id and item.cause in SOFT_CAUSES:
-                if _already_provided(item, by_id.get(str(item.proposed_analysis_id))):
+                card = by_id.get(str(item.proposed_analysis_id))
+                partner = by_pk.get(item.paired_item_id)
+                if _already_provided(item, card) or (
+                    partner is not None and _already_provided(partner, card)
+                ):
                     item.cause = "already_provided"
         groups = defaultdict(list)
         for item in live:

@@ -10463,3 +10463,7 @@ msgstr "{n} fichiers sont à décider de nouveau"
 #: constants/measurement_files.py
 msgid "The file is not in the state this answer was given for."
 msgstr "Le fichier n'est plus dans l'état pour lequel cette réponse a été donnée."
+
+#: constants/measurement_files.py
+msgid "A later decision can no longer be done again. You can remove all the decisions."
+msgstr "Une décision suivante ne peut plus être refaite. Vous pouvez retirer toutes les décisions."
