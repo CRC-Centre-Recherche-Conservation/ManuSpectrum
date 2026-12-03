@@ -734,6 +734,12 @@ All from the workstation, name resolved to the VM. Codes are the whole expectati
     `9 / p95` per second, which keeps ~11 of the 20 threads free. When it differs from the current
     `20r/s` in `snippets/ratelimit.conf`, change it there and the « rate x service time » line of the
     `iiifannotations` comment in `snippets/edge-rules.conf`, then run `test_edge.sh` again.
+- [ ] *(service account)* Annotation batches: open five large manuscripts at once from one address, in the reports of
+  their Documents. From the nginx JSON access log, record the `upstream_time` p50 and p95 of
+  `/iiifannotations/batch`.
+  - Expected: no `429` on that path, and an `upstream_time` p95 under 0.6 s. Above it, lower the
+    `annotations_batch_site` rate in `snippets/ratelimit.conf` to about `3 / p95` per second, and the figures of the
+    location's comment in `snippets/edge-rules.conf`, then run `test_edge.sh` again.
 - [ ] Mirador on one large manuscript (4.5): `grep -c '"status":429' $LOG/access.log` → `0` after the visit.
 
 ### 4.4 Error pages

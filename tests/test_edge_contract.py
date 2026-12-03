@@ -337,11 +337,12 @@ class EdgeContractTests(SimpleTestCase):
             self.assertIn("$request_method != POST", batch)
             self.assertRegex(batch, r"client_max_body_size \d+k;")
             self.assertRegex(
-                batch, r"limit_req zone=annotations_batch burst=\d+ nodelay;"
+                batch, r"limit_req zone=annotations_batch burst=\d+ delay=\d+;"
             )
             self.assertRegex(
-                batch, r"limit_req zone=annotations_batch_site burst=\d+ nodelay;"
+                batch, r"limit_req zone=annotations_batch_site burst=\d+ delay=\d+;"
             )
+            self.assertNotIn("nodelay", batch)
         zones = (NGINX_DIR / "snippets/ratelimit.conf").read_text()
         self.assertIn("zone=annotations_batch:", zones)
         self.assertIn("zone=annotations_batch_site:", zones)

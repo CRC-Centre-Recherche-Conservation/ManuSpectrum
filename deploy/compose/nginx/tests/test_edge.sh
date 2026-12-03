@@ -489,10 +489,10 @@ get_many() { # get_many COUNT PATH [PARALLEL=40] [MAX-TIME=30] : the statuses of
   curl -sS -Z --parallel-max "${3:-40}" --max-time "${4:-30}" --resolve "$HOST:$HTTPS_PORT:127.0.0.1" --cacert "$CERTS/ca/ca.crt" \
     -w '%{http_code}\n' "${urls[@]}"
 }
-get_post_many() { # get_post_many COUNT PATH : the statuses of COUNT small POSTs sent in parallel
+get_post_many() { # get_post_many COUNT PATH [PARALLEL=25] [MAX-TIME=30] : the statuses of COUNT small POSTs sent in parallel
   local urls=() i
   for ((i = 0; i < $1; i++)); do urls+=(-o /dev/null "https://$HOST:$HTTPS_PORT$2"); done
-  curl -sS -Z --parallel-max 25 --max-time 30 --resolve "$HOST:$HTTPS_PORT:127.0.0.1" --cacert "$CERTS/ca/ca.crt" \
+  curl -sS -Z --parallel-max "${3:-25}" --max-time "${4:-30}" --resolve "$HOST:$HTTPS_PORT:127.0.0.1" --cacert "$CERTS/ca/ca.crt" \
     -X POST -d '{}' -w '%{http_code}\n' "${urls[@]}"
 }
 # location_block FILE-SECTION PATTERN < nginx -T : the text of one location
@@ -734,6 +734,26 @@ assert not any(r["uri"] in ("/_errors/429.html", "/_errors/50x.html") for r in r
     bash -c 'grep -q "limit_req zone=annotations burst=600;" <<<"$1" && grep -q "limit_req zone=annotations_site burst=1200;" <<<"$1" && ! grep -q nodelay <<<"$1"' _ "$block"
   check "annotations: the safety connection bound stays above the viewer's peak of 120" \
     bash -c 'n="$(sed -n "s/.*limit_conn annotations_conn \([0-9]*\);.*/\1/p" <<<"$1")"; [ "${n:-0}" -ge 150 ]' _ "$block"
+  # The batch route queues behind 2 r/s per address (the first 10 pass at once).
+  sleep 8
+  equals "a small POST to the batch route: 200" 200 "$(code /fr/iiifannotations/batch -X POST -d '{}')"
+  equals "a GET to the batch route: 405" 405 "$(code /fr/iiifannotations/batch)"
+  equals "a POST over 256 KB to the batch route: 413" 413 \
+    "$(head -c 270000 /dev/zero | tr '\0' 'a' >"$TMP/big-body"; code /fr/iiifannotations/batch -X POST --data-binary "@$TMP/big-body")"
+  sleep 5
+  (for _ in $(seq 20); do get /fr/ -o /dev/null -w '%{http_code} %{time_total}\n'; sleep 0.5; done >"$side") &
+  began="$(date +%s.%N)"
+  out="$(get_post_many 40 /fr/iiifannotations/batch 40 60)"
+  elapsed="$(python3 -I -c 'import sys; print(float(sys.argv[1]) - float(sys.argv[2]))' "$(date +%s.%N)" "$began")"
+  wait
+  equals "40 batch POSTs sent at once: all answer 200" "40" "$(grep -c '^200$' <<<"$out")"
+  check "the batch POSTs are queued (40 at 2 r/s, the first 10 at once, take at least 10 s; took $elapsed)" \
+    python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= 10 else 1)' "$elapsed"
+  check "ordinary calls made during the batch queue are 200" \
+    bash -c '[ "$(wc -l <"$1")" -ge 10 ] && ! awk "\$1 != 200 {bad=1} END {exit !bad}" "$1"' _ "$side"
+  block="$(location_block 'iiifannotations/batch' < <(docker exec "$NGINX" nginx -T 2>&1))"
+  check "batch: both zones are delayed after 10 requests (no nodelay)" \
+    bash -c 'grep -q "limit_req zone=annotations_batch burst=60 delay=10;" <<<"$1" && grep -q "limit_req zone=annotations_batch_site burst=120 delay=10;" <<<"$1" && ! grep -q nodelay <<<"$1"' _ "$block"
   sleep 8
   out="$(get_many 110 "/fr/mvt/$FILE_A/5/16/11.pbf" 110)"
   check "110 concurrent map tiles (a zoom of a many-layer map): none is 429 (tiles zone)" bash -c '! grep -q 429 <<<"$1"' _ "$out"
