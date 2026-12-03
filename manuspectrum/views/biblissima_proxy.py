@@ -124,7 +124,7 @@ from manuspectrum.utils.budget import (
     capped_timeout,
     upstream_budget,
 )
-from manuspectrum.utils import edit_log
+from manuspectrum.utils import bulk_tiles, edit_log
 from manuspectrum.utils.cache import get_or_build, stable_cache_key
 from manuspectrum.utils.dates import (
     CENTURY_MAPPING,
@@ -4082,22 +4082,7 @@ class BiblissimaCreateResourceView(View):
         ``strict=False`` avoids the per-ref existence check on
         resource-instance datatypes.
         """
-        from arches.app.models.tile import TileValidationError
-        from types import SimpleNamespace
-
-        for tile in tiles:
-            for nodeid, value in tile.data.items():
-                node = nodes_by_id.get(str(nodeid))
-                if node is None:
-                    continue
-                datatype = factory.get_instance(node["datatype"])
-                node_ns = SimpleNamespace(**node)
-                errors = datatype.validate(
-                    value, node=node_ns, strict=False, request=None
-                )
-                for err in errors or []:
-                    if err.get("type") == "ERROR":
-                        raise TileValidationError(err.get("message", ""))
+        return bulk_tiles.validate(tiles, nodes_by_id, factory)
 
     def _run_hook(self, tiles, nodes_by_id, factory, method_name):
         """Replay a datatype hook the bulk write skips, named by *method_name*.
@@ -4116,29 +4101,12 @@ class BiblissimaCreateResourceView(View):
         present on several nodes would do the same work several times (the
         geojson datatype refreshes ``geojson_geometries`` for the whole tile).
         """
-        for tile in tiles:
-            replayed_datatypes = set()
-            for nodeid in list(tile.data.keys()):
-                node = nodes_by_id.get(str(nodeid))
-                if node is None:
-                    continue
-                if method_name == "after_update_all":
-                    if node["datatype"] in replayed_datatypes:
-                        continue
-                    replayed_datatypes.add(node["datatype"])
-                datatype = factory.get_instance(node["datatype"])
-                method = getattr(datatype, method_name)
-                if method_name == "post_tile_save":
-                    method(tile, nodeid, request=None)
-                elif method_name == "after_update_all":
-                    method(tile=tile)
-                else:
-                    method(tile, nodeid)
+        return bulk_tiles.run_hook(tiles, nodes_by_id, factory, method_name)
 
     @staticmethod
     def _nodes_by_id(serialized_graph):
         """Nodes of a serialized graph keyed by their id as a string."""
-        return {str(n["nodeid"]): n for n in (serialized_graph or {}).get("nodes", [])}
+        return bulk_tiles.nodes_by_id(serialized_graph)
 
     def _stage_tiles(self, tiles, nodes_by_id, factory):
         """Validate *tiles* and run their ``pre_tile_save`` hooks.
@@ -4388,34 +4356,7 @@ class BiblissimaCreateResourceView(View):
         descriptors. ``EditLog`` is imported locally so the patch target
         stays ``arches.app.models.models.EditLog``.
         """
-        from arches.app.models.models import EditLog
-        from django.utils import timezone
-
-        displayname = resource.displayname()
-
-        user_fields = self._editlog_user_fields(user)
-
-        now = timezone.now()
-        fallback_tx = tx_id or uuid.uuid4()
-        edits = [
-            EditLog(
-                transactionid=getattr(t, "_mspectrum_transaction_id", None)
-                or fallback_tx,
-                resourcedisplayname=displayname,
-                resourceclassid=str(resource.graph_id),
-                resourceinstanceid=str(t.resourceinstance_id),
-                nodegroupid=str(t.nodegroup_id),
-                tileinstanceid=str(t.tileid),
-                edittype="tile create",
-                newvalue=t.data,
-                oldvalue={},
-                timestamp=now,
-                **user_fields,
-                note="resource creation",
-            )
-            for t in tiles
-        ]
-        EditLog.objects.bulk_create(edits)
+        return bulk_tiles.write_edit_log(tiles, resource, user, tx_id)
 
     def _write_creation_edit(self, resource, user, tx_id):
         """Write the ``create`` edit-log row of a resource created by bulk insert.
@@ -4424,18 +4365,7 @@ class BiblissimaCreateResourceView(View):
         its ``create`` row; the bulk path writes only ``tile create`` rows, so
         without this one the reversal would leave the emptied resource.
         """
-        from arches.app.models.models import EditLog
-        from django.utils import timezone
-
-        EditLog.objects.create(
-            transactionid=tx_id or uuid.uuid4(),
-            resourcedisplayname=resource.displayname(),
-            resourceclassid=str(resource.graph_id),
-            resourceinstanceid=str(resource.pk),
-            edittype="create",
-            timestamp=timezone.now(),
-            **self._editlog_user_fields(user),
-        )
+        return bulk_tiles.write_creation_edit(resource, user, tx_id)
 
     def _batch_save_descriptors(self, resources):
         """Refresh descriptors for a batch, hoisting the per-graph Node fetch
@@ -4450,30 +4380,7 @@ class BiblissimaCreateResourceView(View):
         so a child's resource-instance descriptor renders against a persisted
         parent, exactly as the unitary path.
         """
-        from arches.app.models import models
-
-        graph_ids = []
-        for r in resources:
-            gid = str(r.graph_id)
-            if gid not in graph_ids:
-                graph_ids.append(gid)
-
-        node_cache = {}
-        fxg_cache = {}
-        for gid in graph_ids:
-            node_cache[gid] = list(models.Node.objects.filter(graph_id=gid))
-            fxg_cache[gid] = list(
-                models.FunctionXGraph.objects.filter(
-                    graph_id=gid, function__functiontype="primarydescriptors"
-                ).select_related("function")
-            )
-
-        for resource in resources:
-            gid = str(resource.graph_id)
-            resource.descriptor_function = fxg_cache[gid]
-            resource.save_descriptors(
-                context={"_prefetched_graph_nodes": node_cache[gid]}
-            )
+        return bulk_tiles.save_descriptors(resources)
 
     def _flush_tile_buffer(self, resource, user, default_transaction_id):
         """Persist ``self._tile_buffer`` in two bulk INSERTs and refresh
