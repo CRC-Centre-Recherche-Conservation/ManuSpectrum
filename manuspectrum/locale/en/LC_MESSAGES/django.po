@@ -8158,3 +8158,11 @@ msgstr "At the date of this statement, no derogation for disproportionate burden
 #: templates/views/pages/accessibility.htm
 msgid "The online maps of the Data Lab. The location information is also provided as a list and as files to download."
 msgstr "The online maps of the Data Lab. The location information is also provided as a list and as files to download."
+
+#: templates/javascript.htm
+msgid "This record could not be added to the project: you are not allowed to edit this project."
+msgstr "This record could not be added to the project: you are not allowed to edit this project."
+
+#: templates/javascript.htm
+msgid "The record could not be added to the project."
+msgstr "The record could not be added to the project."

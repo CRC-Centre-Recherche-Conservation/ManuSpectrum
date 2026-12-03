@@ -8326,3 +8326,11 @@ msgstr "À la date d'établissement de la présente déclaration, aucune déroga
 #: templates/views/pages/accessibility.htm
 msgid "The online maps of the Data Lab. The location information is also provided as a list and as files to download."
 msgstr "Les cartes en ligne du Laboratoire des données. Les informations de localisation sont aussi proposées sous forme de liste et de fichiers téléchargeables."
+
+#: templates/javascript.htm
+msgid "This record could not be added to the project: you are not allowed to edit this project."
+msgstr "Cette fiche n'a pas pu être ajoutée au projet : vous n'avez pas le droit de modifier ce projet."
+
+#: templates/javascript.htm
+msgid "The record could not be added to the project."
+msgstr "La fiche n'a pas pu être ajoutée au projet."
