@@ -7,10 +7,8 @@
  *   - file.htm -> file-xy.htm (extends file.htm with XY charts)
  *   - Added bindings/plotly import
  *   - Registers ms-file-license, mounted by file-xy.htm (report) and by the
- *     File Viewer card template (ms-file-workbench.htm). widgets.js loads every
- *     widget module on each page that renders cards (via models/card-widget.js),
- *     so the card relies on this registration; if this shadow is removed, the
- *     import must move.
+ *     File Viewer card template (ms-file-workbench.htm). Each host imports the
+ *     licence component itself (cards/file-viewer.js does too).
  */
 
 import ko from 'knockout';
