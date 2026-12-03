@@ -408,16 +408,9 @@ def _insert_staged(ctx, bulk):
             for tile in staged
         ]
     )
-    memo = _memo(ctx)
     for tile in staged:
-        resource = str(tile.resourceinstance_id)
-        bulk.inserted.setdefault(resource, []).append(tile)
-        bulk_tiles.run_hook(
-            [tile],
-            memo.nodes[bulk.made[resource][0]],
-            memo.factory,
-            "post_tile_save",
-        )
+        bulk.inserted.setdefault(str(tile.resourceinstance_id), []).append(tile)
+        tile.datatype_post_save_actions()
 
 
 def _finish_bulk(run, ctx, bulk, journal):

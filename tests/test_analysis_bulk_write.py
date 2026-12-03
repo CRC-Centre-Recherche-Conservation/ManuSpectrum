@@ -10,6 +10,7 @@ Usage:
 """
 
 import collections
+import contextlib
 import json
 import re
 import uuid
@@ -917,13 +918,27 @@ class MidRowFailureTests(Spied):
         real = writer.bulk_tiles.run_hook
         calls = []
 
-        def hook(tiles, nodes, factory, name):
+        after = Tile.datatype_post_save_actions
+
+        def step(name):
             calls.append(name)
             if fail_at(calls):
                 raise RuntimeError("boom")
+
+        def hook(tiles, nodes, factory, name):
+            step(name)
             return real(tiles, nodes, factory, name)
 
-        return mock.patch.object(writer.bulk_tiles, "run_hook", hook)
+        def post(tile, request=None):
+            step("post_tile_save")
+            return after(tile, request)
+
+        patches = contextlib.ExitStack()
+        patches.enter_context(mock.patch.object(writer.bulk_tiles, "run_hook", hook))
+        patches.enter_context(
+            mock.patch.object(Tile, "datatype_post_save_actions", post)
+        )
+        return patches
 
     def test_a_failed_row_leaves_no_resource_and_no_tile(self):
         run = self.writing(components=self.create_component())
@@ -977,14 +992,9 @@ class MidRowFailureTests(Spied):
         ctx = self.ctx(run)
         before = (TileModel.objects.count(), ResourceInstance.objects.count())
 
-        real = writer.bulk_tiles.run_hook
-
-        def slow(tiles, nodes, factory, name):
-            if name == "post_tile_save":
-                raise SoftTimeLimitExceeded()
-            return real(tiles, nodes, factory, name)
-
-        with mock.patch.object(writer.bulk_tiles, "run_hook", slow):
+        with mock.patch.object(
+            Tile, "datatype_post_save_actions", side_effect=SoftTimeLimitExceeded()
+        ):
             with self.assertRaises(SoftTimeLimitExceeded):
                 self.write(run, row, ctx)
         self.assertEqual(self.row_now(row).state, "ready")
