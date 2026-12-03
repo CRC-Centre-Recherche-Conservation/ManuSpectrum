@@ -44,6 +44,7 @@ const hooked = vi.hoisted(() => ({
     plots: [],
     invalidated: [],
     importer: null,
+    creator: null,
 }));
 vi.mock("utils/measurement-files/review-table", async (importActual) => {
     const actual = await importActual();
@@ -53,7 +54,7 @@ vi.mock("utils/measurement-files/review-table", async (importActual) => {
 vi.mock("arches", () => ({
     default: {
         activeLanguage: "en",
-        translations: {},
+        translations: { riSelectCreateNew: "Create a new ${graphName}" },
         urls: {
             transaction_reverse: (id) => "/tx/" + id,
             measurement_runs: "/api/measurement-files/runs",
@@ -95,6 +96,16 @@ vi.mock("utils/renderer-cache", () => ({
 vi.mock("views/components/plugins/importer-configuration", () => ({
     XY_RENDERER_ID: "xy-renderer",
 }));
+vi.mock("views/components/related-instance-creator", async () => {
+    const ko = (await import("knockout")).default;
+    ko.components.register("related-instance-creator", {
+        viewModel: function (params) {
+            hooked.creator = params;
+        },
+        template: '<div class="stub-creator"></div>',
+    });
+    return { default: {} };
+});
 vi.mock("bindings/plotly", async () => {
     const ko = (await import("knockout")).default;
     ko.bindingHandlers.plotly = {
@@ -187,6 +198,13 @@ let last;
 let causesAnswer = null;
 let runAnswer = null;
 let journal = 0;
+let decisionList = [];
+let decisionsFail = false;
+let droppedAnswer = 0;
+let askedAnswer = 0;
+let createOffer = null;
+let projectScoped = false;
+let madeAnalyses = [];
 const PREVIEW = {
     csv: "wavelength (nm),reflectance\n400,0.1\n410,0.2\n420,0.3\n",
     description: { en: "English description", fr: "Description française" },
@@ -209,38 +227,59 @@ const decisionExtras = () => {
     calls.length = seen;
     return extras;
 };
+const newestOf = (list) =>
+    list.length
+        ? {
+              id: list[0].id,
+              action: list[0].action,
+              items: list[0].items,
+              codes: list[0].codes,
+              journal: list.length,
+              created_at: "",
+          }
+        : null;
 const answer = (url, init) => {
     const method = (init && init.method) || "GET";
     calls.push(method + " " + url);
     const body = init && init.body ? JSON.parse(init.body) : null;
     if (body) bodies.push(body);
     if (/\/items\/[^/?]+\/preview$/.test(url)) return PREVIEW;
+    if (method === "GET" && /\/decisions$/.test(url)) {
+        if (decisionsFail) throw new Error("decisions down");
+        return { decisions: decisionList, total: decisionList.length };
+    }
     if (/\/decisions\/undo$/.test(url)) {
-        last = {
-            id: 1,
-            action: "set_aside",
-            items: 1,
-            codes: 0,
-            journal: 0,
-            created_at: "",
-        };
-        last = null;
+        let gone;
+        if (body && body.all) gone = decisionList.splice(0);
+        else if (body && body.decision)
+            gone = decisionList.splice(
+                decisionList.findIndex((d) => d.id === body.decision),
+                1,
+            );
+        else gone = decisionList.splice(0, 1);
+        last = newestOf(decisionList);
         return {
-            last_action: null,
+            last_action: last,
             ready_to_write: false,
+            undone: gone.at(-1).action,
+            undone_count: gone.length,
+            dropped: droppedAnswer,
+            asked_again: askedAnswer,
             ...decisionExtras(),
         };
     }
     if (/\/decisions$/.test(url)) {
         journal += 1;
-        last = {
+        decisionList.unshift({
             id: 10 + journal,
             action: body.action,
             items: 1,
             codes: 0,
-            journal,
+            names: ["r1.asd"],
+            analysis: null,
             created_at: "",
-        };
+        });
+        last = newestOf(decisionList);
         return {
             changed: 1,
             skipped: [],
@@ -277,7 +316,10 @@ const answer = (url, init) => {
         );
     if (/\/analyses/.test(url))
         return {
+            create: createOffer,
+            project: projectScoped,
             analyses: [
+                ...madeAnalyses,
                 {
                     id: "a1",
                     name: "Analysis 1",
@@ -400,6 +442,8 @@ const mount = async ({
     runStore = null,
     lastAction = null,
     saved = null,
+    decisionsDown = false,
+    decisions = null,
 } = {}) => {
     journal = 0;
     calls = [];
@@ -407,7 +451,26 @@ const mount = async ({
     hooked.plots.length = 0;
     hooked.invalidated.length = 0;
     hooked.importer = null;
+    hooked.creator = null;
     last = lastAction;
+    decisionsFail = decisionsDown;
+    droppedAnswer = 0;
+    askedAnswer = 0;
+    decisionList = decisions
+        ? [...decisions]
+        : lastAction
+          ? [
+                {
+                    id: lastAction.id,
+                    action: lastAction.action,
+                    items: lastAction.items,
+                    codes: lastAction.codes,
+                    names: ["r1.asd"],
+                    analysis: null,
+                    created_at: "",
+                },
+            ]
+          : [];
     window.fetch = vi.fn(async (url, init) => ({
         ok: true,
         status: 200,
@@ -674,9 +737,9 @@ describe("review step smoke", () => {
         const { el } = await mount();
         expect(el.querySelector(".mf-causes")).toBeNull();
         const done = el.querySelector(".mf-tools .mf-done");
-        expect(done.querySelector(".mf-done-line").style.display).toBe("");
-        expect(done.querySelector(".mf-done-line").textContent).toContain(
-            "Nothing left to decide.",
+        expect(done.querySelector(".mf-done-line")).toBeNull();
+        expect(el.querySelector(".mf-next").textContent).toBe(
+            "Review complete",
         );
         expect(el.querySelectorAll(".mf-dict-link").length).toBe(1);
         const reason = [...el.querySelectorAll(".mf-tools label")]
@@ -739,11 +802,10 @@ describe("review step smoke", () => {
             recent: [],
         };
         const { el } = await mount();
-        expect(el.querySelector(".mf-done-line").style.display).toBe("none");
-        expect(el.querySelector(".mf-rail .sr-only").textContent).toBe("");
+        expect(el.querySelector(".mf-next").textContent).toBe("");
     });
 
-    it("the last action is cancelled from the tools line, and the focus stays on the page", async () => {
+    it("a decision is removed from the panel, and the focus stays on the page", async () => {
         causesAnswer = [];
         const { el } = await mount({
             lastAction: {
@@ -755,10 +817,11 @@ describe("review step smoke", () => {
                 created_at: "",
             },
         });
-        const cancel = el.querySelector(".mf-done .mf-last-action button");
-        cancel.focus();
+        el.querySelector(".mf-rail-decisions").click();
+        const back = el.querySelector(".mf-panel-decisions .mf-choice button");
+        back.focus();
         causesAnswer = null;
-        cancel.click();
+        back.click();
         await settle();
         expect(calls.some((c) => c.endsWith("/decisions/undo"))).toBe(true);
         expect(document.activeElement).not.toBe(document.body);
@@ -767,25 +830,9 @@ describe("review step smoke", () => {
     it("says nothing is left only when no file waits", async () => {
         causesAnswer = [];
         const { el } = await mount();
-        expect(el.querySelector(".mf-done-line").style.display).toBe("none");
-    });
-
-    it("the causes toggle flips aria-expanded and is-open", async () => {
-        const { el } = await mount();
-        const causes = el.querySelector(".mf-causes");
-        const toggle = causes.querySelector(".mf-causes-toggle");
-        expect(causes.classList.contains("is-open")).toBe(false);
-        expect(toggle.getAttribute("aria-expanded")).toBe("false");
-        expect(toggle.getAttribute("aria-controls")).toBe(
-            causes.querySelector(".mf-causes-list").id,
+        expect(el.querySelector(".mf-next").textContent).not.toBe(
+            "Review complete",
         );
-        toggle.click();
-        expect(causes.classList.contains("is-open")).toBe(true);
-        expect(toggle.getAttribute("aria-expanded")).toBe("true");
-        expect(toggle.textContent).toContain("Hide");
-        toggle.click();
-        expect(toggle.getAttribute("aria-expanded")).toBe("false");
-        expect(toggle.textContent).toContain("Show");
     });
 
     it("decides a cause, shows the toast and the history value", async () => {
@@ -805,7 +852,10 @@ describe("review step smoke", () => {
             "1 file updated",
         );
         expect(form.value().journal).toBe(1);
-        expect(el.textContent).toContain("Last action: Set aside · 1 file");
+        el.querySelector(".mf-tab-decisions").click();
+        expect(el.querySelector(".mf-panel-decisions").textContent).toContain(
+            "Set aside · 1 file",
+        );
     });
 
     const causeButton = (el, label) =>
@@ -834,9 +884,12 @@ describe("review step smoke", () => {
             .find((b) => b.textContent.trim() === "Validate")
             .click();
         await settle();
-        expect(calls.length).toBe(2);
+        expect(calls.length).toBe(3);
         expect(calls[0]).toMatch(/^POST .*\/decisions$/);
-        expect(calls[1]).toMatch(/^GET .*\/items\?/);
+        expect(calls.filter((c) => /^GET .*\/items\?/.test(c))).toHaveLength(1);
+        expect(calls.filter((c) => /^GET .*\/decisions$/.test(c))).toHaveLength(
+            1,
+        );
         expect(el.textContent).toContain(
             "3 files left to decide before continuing, of which 1 without an analysis",
         );
@@ -1058,9 +1111,8 @@ describe("review step smoke", () => {
             (c) => c.startsWith("POST") && c.endsWith("/decisions"),
         );
         expect(post).toBeGreaterThan(-1);
-        // footer cancel
-        const cancel = [...el.querySelectorAll(".mf-last-action button")][0];
-        cancel.click();
+        el.querySelector(".mf-tab-decisions").click();
+        el.querySelector(".mf-panel-decisions .mf-choice button").click();
         await settle();
         expect(calls.some((c) => c.endsWith("/decisions/undo"))).toBe(true);
     });
@@ -1259,6 +1311,55 @@ describe("review step: displays, preview and the per-analysis view", () => {
         expect(pageVm.alert).not.toHaveBeenCalled();
     });
 
+    const boxesOf = (el) => [
+        ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+    ];
+    const clickBox = async (el, index, shiftKey = false) => {
+        boxesOf(el)[index].dispatchEvent(
+            new MouseEvent("click", {
+                bubbles: true,
+                cancelable: true,
+                shiftKey,
+            }),
+        );
+        await settle();
+    };
+    const ticked = (el) => boxesOf(el).map((box) => box.checked);
+
+    it("Shift and a click tick every row up to the last one clicked", async () => {
+        const { el } = await mount();
+        await clickBox(el, 0);
+        await clickBox(el, 2, true);
+        expect(ticked(el).slice(0, 4)).toEqual([true, true, true, false]);
+        await clickBox(el, 1, true);
+        expect(ticked(el).slice(0, 4)).toEqual([true, false, false, false]);
+    });
+
+    it("a click without Shift ticks its row alone and starts a new range", async () => {
+        const { el } = await mount();
+        await clickBox(el, 0);
+        await clickBox(el, 2);
+        expect(ticked(el).slice(0, 3)).toEqual([true, false, true]);
+        await clickBox(el, 3, true);
+        expect(ticked(el)).toEqual([true, false, true, true]);
+    });
+
+    it("a change after a Shift click on the keyboard does not keep Shift", async () => {
+        const { el } = await mount();
+        await clickBox(el, 0);
+        await clickBox(el, 1, true);
+        const box = boxesOf(el)[3];
+        box.checked = true;
+        box.dispatchEvent(new Event("change", { bubbles: true }));
+        await settle();
+        expect(ticked(el)).toEqual([true, true, false, true]);
+    });
+
+    it("says the shortcut on the box of each row", async () => {
+        const { el } = await mount();
+        expect(boxesOf(el)[0].title).toContain("Shift + click");
+    });
+
     it("opens the menu from the bulk bar for the selected rows", async () => {
         const { el } = await mount();
         const boxes = el.querySelectorAll("tr.mf-row input[type=checkbox]");
@@ -1434,7 +1535,7 @@ describe("review step shares the run store", () => {
     const sharedStore = () =>
         runStores(createApi({ transactionReverseUrl: (id) => "/tx/" + id }));
 
-    it("entering the step reads the run, the codes, the causes, the analyses, the table and the pending items once each", async () => {
+    it("entering the step reads the run, the codes, the causes, the analyses, the decisions, the table and the pending items once each", async () => {
         await mount();
         const base = "/api/measurement-files";
         expect([...calls].sort()).toEqual(
@@ -1443,6 +1544,7 @@ describe("review step shares the run store", () => {
                 `GET ${base}/codes`,
                 `GET ${base}/runs/r1/causes`,
                 `GET ${base}/runs/r1/analyses`,
+                `GET ${base}/runs/r1/decisions`,
                 `GET ${base}/runs/r1/items?page=1`,
                 `GET ${base}/runs/r1/items?decision=pending&page=1`,
             ].sort(),
@@ -1619,5 +1721,829 @@ describe("review step shows the read and what was recognised", () => {
         expect(
             el.querySelector(".mf-recognised .mf-tech-table"),
         ).not.toBeNull();
+    });
+});
+
+describe("review step creates the missing analysis in Arches' panel", () => {
+    const OFFER = { graph_id: "g-analysis", name: "Analysis" };
+    const MADE = {
+        id: "new1",
+        name: "Analysis made here",
+        technique: { preset: null, label: "" },
+        folios: [],
+        already: 0,
+        receives: 0,
+        proposed: false,
+        same_format: false,
+        editable: true,
+        files: [],
+        incoming: [],
+        after: "without_file",
+    };
+
+    beforeEach(() => {
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+        createOffer = OFFER;
+        projectScoped = false;
+        madeAnalyses = [];
+        window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    });
+    afterEach(() => {
+        createOffer = null;
+        projectScoped = false;
+        madeAnalyses = [];
+        delete window.HTMLElement.prototype.scrollIntoView;
+    });
+
+    const causeButton = (el, label) =>
+        [...el.querySelectorAll(".mf-crow-acts button")].find(
+            (b) => b.textContent.includes(label) && b.style.display !== "none",
+        );
+    const items = (el) => [...el.querySelectorAll(".mf-pk-list .mf-pk-item")];
+    const panel = (el) =>
+        el.querySelector(".create-resource-instance-card-component");
+    const openFromRow = async (el) => {
+        const trigger = el.querySelector(".mf-ana-btn");
+        trigger.focus();
+        trigger.click();
+        await settle();
+        return trigger;
+    };
+    const finish = async (resourceid) => {
+        if (resourceid) hooked.creator.resourceid(resourceid);
+        hooked.creator.complete(true);
+        await settle();
+    };
+
+    it("lists « Create a new analysis… » last in the picker and opens the panel for the model", async () => {
+        const { el } = await mount();
+        await openFromRow(el);
+        const all = items(el);
+        const last = all[all.length - 1];
+        expect(last.textContent.trim()).toBe("Create a new analysis…");
+        last.click();
+        await settle();
+        expect(el.querySelector("dialog.mf-modal")).toBeNull();
+        expect(hooked.creator.graphid).toBe("g-analysis");
+        expect(hooked.creator.graphName).toBe("Analysis");
+        expect(hooked.creator.resourceid()).toBeUndefined();
+        expect(panel(el).style.transform).toBe("translate(0,0)");
+        expect(panel(el).querySelector(".stub-creator")).not.toBeNull();
+    });
+
+    it("shows no creation entry and no panel content when the server offers none", async () => {
+        createOffer = null;
+        const { el } = await mount();
+        await openFromRow(el);
+        expect(
+            items(el).some((item) => item.textContent.includes("Create a new")),
+        ).toBe(false);
+        expect(causeButton(el, "Create an analysis")).toBeUndefined();
+        expect(hooked.creator).toBeNull();
+    });
+
+    it("offers « Create an analysis… » on the no_analysis cause and opens the panel", async () => {
+        const { el } = await mount();
+        const button = causeButton(el, "Create an analysis");
+        expect(button).toBeDefined();
+        expect(causeButton(el, "Choose an analysis")).toBeDefined();
+        button.click();
+        await settle();
+        expect(hooked.creator.graphid).toBe("g-analysis");
+        expect(panel(el).style.transform).toBe("translate(0,0)");
+    });
+
+    it("closes the panel without a resource, changes nothing and focuses what opened it", async () => {
+        const { el } = await mount();
+        const trigger = await openFromRow(el);
+        items(el).pop().click();
+        await settle();
+        trigger.blur();
+        const before = calls.length;
+        await finish(null);
+        expect(panel(el).style.transform).toBe("translate(100%,0)");
+        expect(el.querySelector("dialog.mf-modal")).toBeNull();
+        expect(calls.length).toBe(before);
+        expect(document.activeElement).toBe(trigger);
+    });
+
+    it("reopens the picker for the same file with the new analysis selected, ready to attach", async () => {
+        const { el } = await mount();
+        await openFromRow(el);
+        items(el).pop().click();
+        await settle();
+        madeAnalyses = [MADE];
+        await finish("new1");
+        expect(calls).toContain(
+            "GET /api/measurement-files/runs/r1/analyses?refresh=new1",
+        );
+        const dialog = el.querySelector("dialog.mf-modal");
+        expect(dialog).not.toBeNull();
+        expect(dialog.textContent).toContain(
+            "Choose an analysis for this file",
+        );
+        expect(dialog.textContent).toContain("r1.asd");
+        const chosen = dialog.querySelector(".mf-pk-item.mf-pk-on");
+        expect(chosen.textContent).toContain("Analysis made here");
+        expect(
+            dialog.querySelector(".modal-footer .btn-primary").disabled,
+        ).toBe(false);
+        expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+        expect(
+            [...dialog.querySelectorAll(".mf-chip")].every(
+                (chip) => chip.getAttribute("aria-pressed") === "false",
+            ),
+        ).toBe(true);
+        expect(dialog.querySelector(".mf-pk-note").style.display).toBe("none");
+        expect(dialog.querySelector(".mf-pk-unlinked").style.display).toBe(
+            "none",
+        );
+    });
+
+    it("is a dialog only while it is open", async () => {
+        const { el } = await mount();
+        expect(panel(el).getAttribute("role")).toBeNull();
+        expect(panel(el).getAttribute("aria-hidden")).toBe("true");
+        await openFromRow(el);
+        items(el).pop().click();
+        await settle();
+        expect(panel(el).getAttribute("role")).toBe("dialog");
+        expect(panel(el).getAttribute("aria-hidden")).toBeNull();
+        await finish();
+        expect(panel(el).getAttribute("role")).toBeNull();
+    });
+
+    it("shows the picker's error after a failed refresh once, then it goes at the next successful load", async () => {
+        const { el } = await mount();
+        await openFromRow(el);
+        items(el).pop().click();
+        await settle();
+        const working = window.fetch;
+        let failing = true;
+        window.fetch = vi.fn(async (url, init) => {
+            if (failing && /analyses\?refresh=/.test(url)) {
+                failing = false;
+                return {
+                    ok: false,
+                    status: 500,
+                    text: async () => JSON.stringify({ error: "boom" }),
+                };
+            }
+            return working(url, init);
+        });
+        await finish("new1");
+        const dialog = el.querySelector("dialog.mf-modal");
+        const note = dialog.querySelector(".mf-pk-note");
+        expect(note.style.display).not.toBe("none");
+        const search = dialog.querySelector(
+            "input[type=search], input.form-control",
+        );
+        search.value = "x";
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 400));
+        await settle();
+        expect(note.style.display).toBe("none");
+    });
+
+    it("gives the focus to the panel when it opens", async () => {
+        const { el } = await mount();
+        await openFromRow(el);
+        items(el).pop().click();
+        await settle();
+        expect(document.activeElement).toBe(panel(el));
+    });
+
+    it("closes on Escape as its own close button does, and focuses what opened it", async () => {
+        const { el } = await mount();
+        const trigger = await openFromRow(el);
+        items(el).pop().click();
+        await settle();
+        panel(el).dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        );
+        await settle();
+        expect(panel(el).style.transform).toBe("translate(100%,0)");
+        expect(document.activeElement).toBe(trigger);
+    });
+
+    it("reopens the picker on the same file with the error when the refresh after creation fails", async () => {
+        const { el } = await mount();
+        await openFromRow(el);
+        items(el).pop().click();
+        await settle();
+        const working = window.fetch;
+        window.fetch = vi.fn(async (url, init) => {
+            if (/analyses\?refresh=/.test(url)) {
+                return {
+                    ok: false,
+                    status: 500,
+                    text: async () => JSON.stringify({ error: "boom" }),
+                };
+            }
+            return working(url, init);
+        });
+        await finish("new1");
+        const dialog = el.querySelector("dialog.mf-modal");
+        expect(dialog).not.toBeNull();
+        expect(dialog.textContent).toContain("r1.asd");
+        expect(dialog.querySelector(".mf-pk-note").style.display).not.toBe(
+            "none",
+        );
+        expect(dialog.querySelector(".mf-pk-note").textContent).not.toBe("");
+    });
+
+    it("attaches the new analysis to the same file", async () => {
+        const { el } = await mount();
+        await openFromRow(el);
+        items(el).pop().click();
+        await settle();
+        madeAnalyses = [MADE];
+        await finish("new1");
+        bodies.length = 0;
+        el.querySelector("dialog .modal-footer .btn-primary").click();
+        await settle();
+        expect(bodies[0]).toMatchObject({
+            action: "assign",
+            item_ids: ["r1"],
+            params: { analysis_id: "new1" },
+        });
+    });
+
+    it("drops the review caches and reads the analyses again", async () => {
+        const runStore = runStores(
+            createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
+        );
+        const drop = vi.spyOn(runStore("r1"), "drop");
+        const { el } = await mount({ runStore });
+        await openFromRow(el);
+        items(el).pop().click();
+        await settle();
+        madeAnalyses = [MADE];
+        await finish("new1");
+        expect(drop).toHaveBeenCalledWith("review:");
+        expect(
+            calls.filter((c) => /analyses\?refresh=new1$/.test(c)),
+        ).toHaveLength(1);
+    });
+
+    it("says the analysis is not linked yet when the list lacks it, and reopens the panel on it", async () => {
+        const { el } = await mount();
+        await openFromRow(el);
+        items(el).pop().click();
+        await settle();
+        await finish("new1");
+        const dialog = el.querySelector("dialog.mf-modal");
+        const note = dialog.querySelector(".mf-pk-unlinked");
+        expect(note.style.display).not.toBe("none");
+        expect(note.textContent).toContain(
+            "This analysis is not linked to this document yet. Open it again and fill in what it observes.",
+        );
+        expect(dialog.querySelector(".mf-pk-on")).toBeNull();
+        [...note.querySelectorAll("button")]
+            .find((b) => b.textContent.includes("Open it again"))
+            .click();
+        await settle();
+        expect(el.querySelector("dialog.mf-modal")).toBeNull();
+        expect(hooked.creator.resourceid()).toBe("new1");
+        expect(panel(el).style.transform).toBe("translate(0,0)");
+    });
+
+    it("names the project in the note when the batch has one", async () => {
+        projectScoped = true;
+        const { el } = await mount();
+        await openFromRow(el);
+        items(el).pop().click();
+        await settle();
+        await finish("new1");
+        expect(
+            el.querySelector("dialog .mf-pk-unlinked").textContent,
+        ).toContain(
+            "This analysis is not linked to this document and project yet. Open it again and fill in what it observes and its project.",
+        );
+    });
+
+    it("gives the focus back to the opener of the picker when the panel closes", async () => {
+        const { el } = await mount();
+        const button = causeButton(el, "Create an analysis");
+        button.focus();
+        button.click();
+        await settle();
+        button.blur();
+        await finish(null);
+        expect(document.activeElement).toBe(button);
+    });
+});
+
+describe("review step: the side panel and the decisions", () => {
+    const entry = (id, over = {}) => ({
+        id,
+        action: "set_aside",
+        items: 2,
+        codes: 0,
+        names: ["a.mca", "b.mca"],
+        analysis: null,
+        created_at: "",
+        ...over,
+    });
+    const seed = (count, over = {}) => {
+        const list = Array.from({ length: count }, (_, i) =>
+            entry(count - i, over),
+        );
+        return {
+            id: list[0].id,
+            action: "set_aside",
+            items: 2,
+            codes: 0,
+            journal: count,
+            created_at: "",
+            list,
+        };
+    };
+    const noCauses = () => {
+        causesAnswer = [];
+        runAnswer = {
+            state: "review",
+            counts: { total: 4, prepared: 4 },
+            summary: {
+                review: { ready: 4, to_decide: 0, no_analysis: 0, aside: 0 },
+            },
+            ready_to_write: true,
+            recent: [],
+        };
+    };
+    beforeEach(() => {
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+        causesAnswer = null;
+        runAnswer = null;
+    });
+
+    const withList = async (count, over) => {
+        const seeded = seed(count, over);
+        return mount({ lastAction: seeded, decisions: seeded.list });
+    };
+    const vmOf = (el) => ko.dataFor(el.querySelector(".mf-review"));
+    const rail = (el) => el.querySelector(".mf-causes-rail");
+    const panel = (el) => el.querySelector(".mf-causes");
+    const lines = (el) => [
+        ...el.querySelectorAll(".mf-panel-decisions .mf-choice"),
+    ];
+    const showDecisions = async (el) => {
+        if (rail(el)) el.querySelector(".mf-rail-decisions").click();
+        else el.querySelector(".mf-tab-decisions").click();
+        await settle();
+    };
+    const key = (target, name) =>
+        target.dispatchEvent(
+            new KeyboardEvent("keydown", { key: name, bubbles: true }),
+        );
+
+    it("opens on « To settle » while causes wait, as two real tabs", async () => {
+        const { el } = await withList(2);
+        expect(panel(el)).not.toBeNull();
+        expect(rail(el)).toBeNull();
+        const list = el.querySelector("[role=tablist]");
+        const tabs = [...list.querySelectorAll("[role=tab]")];
+        expect(tabs.map((t) => t.textContent.trim())).toEqual([
+            "To settle (3)",
+            "Decisions (2)",
+        ]);
+        expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual([
+            "true",
+            "false",
+        ]);
+        expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1]);
+        for (const tab of tabs) {
+            const target = el.querySelector(
+                `#${tab.getAttribute("aria-controls")}`,
+            );
+            expect(target.getAttribute("role")).toBe("tabpanel");
+            expect(target.getAttribute("aria-labelledby")).toBe(tab.id);
+        }
+        expect(el.querySelector(".mf-panel-settle").style.display).not.toBe(
+            "none",
+        );
+        expect(el.querySelector(".mf-panel-decisions").style.display).toBe(
+            "none",
+        );
+    });
+
+    it("moves between the tabs with the arrow keys, Home and End, one tab stop", async () => {
+        const { el } = await withList(2);
+        const [settle1, decisions] = el.querySelectorAll("[role=tab]");
+        key(settle1, "ArrowRight");
+        expect(decisions.getAttribute("aria-selected")).toBe("true");
+        expect(document.activeElement).toBe(decisions);
+        expect([settle1.tabIndex, decisions.tabIndex]).toEqual([-1, 0]);
+        expect(el.querySelector(".mf-panel-decisions").style.display).not.toBe(
+            "none",
+        );
+        key(decisions, "ArrowRight");
+        expect(settle1.getAttribute("aria-selected")).toBe("true");
+        key(settle1, "End");
+        expect(decisions.getAttribute("aria-selected")).toBe("true");
+        key(decisions, "Home");
+        expect(settle1.getAttribute("aria-selected")).toBe("true");
+        key(settle1, "ArrowLeft");
+        expect(decisions.getAttribute("aria-selected")).toBe("true");
+    });
+
+    it("collapses to a rail, focus on the button that replaces it, and reopens on the tab chosen", async () => {
+        const { el } = await withList(2);
+        const collapse = el.querySelector(".mf-collapse");
+        expect(collapse.getAttribute("aria-label")).toBe("Reduce this panel");
+        collapse.click();
+        await settle();
+        expect(panel(el)).toBeNull();
+        expect(rail(el)).not.toBeNull();
+        expect(
+            el.querySelector(".mf-review").classList.contains("is-collapsed"),
+        ).toBe(true);
+        const buttons = [...rail(el).querySelectorAll("button")];
+        expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
+            "To settle: 3",
+            "Decisions: 2",
+            "Your dictionary (2)",
+        ]);
+        expect(document.activeElement).toBe(
+            el.querySelector(".mf-rail-settle"),
+        );
+        expect(
+            el.querySelector(".mf-rail-settle").classList.contains("is-warn"),
+        ).toBe(true);
+        el.querySelector(".mf-rail-decisions").click();
+        await settle();
+        expect(rail(el)).toBeNull();
+        const tab = el.querySelector(".mf-tab-decisions");
+        expect(tab.getAttribute("aria-selected")).toBe("true");
+        expect(document.activeElement).toBe(tab);
+    });
+
+    it("keeps the rail neutral when nothing waits, the dictionary one click away", async () => {
+        noCauses();
+        const { el } = await withList(2);
+        expect(rail(el)).not.toBeNull();
+        expect(
+            el.querySelector(".mf-rail-settle").classList.contains("is-warn"),
+        ).toBe(false);
+        expect(
+            el.querySelector(".mf-rail-settle").getAttribute("aria-label"),
+        ).toBe("To settle: 0");
+        el.querySelector(".mf-rail-dict").click();
+        await settle();
+        expect(vmOf(el).dictionary()).toBe(true);
+    });
+
+    it("collapses by itself when the last cause is settled, unless the person chose", async () => {
+        const { el } = await withList(1);
+        expect(panel(el)).not.toBeNull();
+        causesAnswer = [];
+        await vmOf(el).setAsideAll();
+        await settle();
+        expect(rail(el)).not.toBeNull();
+        expect(panel(el)).toBeNull();
+    });
+
+    it("keeps the person's own choice through the next actions", async () => {
+        const { el } = await withList(2);
+        el.querySelector(".mf-collapse").click();
+        await settle();
+        await vmOf(el).setAsideAll();
+        await settle();
+        expect(rail(el)).not.toBeNull();
+        causesAnswer = [];
+        el.querySelector(".mf-rail-decisions").click();
+        await settle();
+        await vmOf(el).undoLast();
+        await settle();
+        expect(panel(el)).not.toBeNull();
+    });
+
+    it("shows neither panel nor rail with nothing to settle and no decision, the dictionary in the tools line", async () => {
+        noCauses();
+        const { el } = await mount();
+        expect(panel(el)).toBeNull();
+        expect(rail(el)).toBeNull();
+        expect(
+            el.querySelector(".mf-tools .mf-done .mf-dict-link"),
+        ).not.toBeNull();
+    });
+
+    it("keeps the dictionary and « set everything aside » in the foot of the first tab", async () => {
+        const { el } = await withList(1);
+        const foot = el.querySelector(".mf-panel-settle .mf-causes-foot");
+        expect(foot.querySelector(".mf-dict-link")).not.toBeNull();
+        expect(foot.querySelectorAll("button").length).toBe(2);
+        expect(
+            el.querySelector(".mf-panel-decisions .mf-dict-link"),
+        ).toBeNull();
+    });
+
+    it("words the Remove button after its decision and removes the newest at once", async () => {
+        noCauses();
+        const { el, pageVm } = await withList(3);
+        await showDecisions(el);
+        const button = lines(el)[0].querySelector("button");
+        expect(button.textContent.trim()).toBe("Remove");
+        expect(button.getAttribute("aria-label")).toBe(
+            "Remove this decision: Set aside · 2 files",
+        );
+        expect(el.textContent).not.toContain("Cancel");
+        expect(el.textContent).not.toContain("Back to before");
+        bodies.length = 0;
+        button.click();
+        await settle();
+        expect(pageVm.alert).not.toHaveBeenCalled();
+        expect(bodies.at(-1)).toEqual({ decision: 3, last: 3 });
+        expect(el.querySelector(".mf-toast").textContent).toContain(
+            "Decision removed: Set aside · 2 files",
+        );
+    });
+
+    it("says how many later decisions no longer applied", async () => {
+        noCauses();
+        const { el } = await withList(3);
+        await showDecisions(el);
+        droppedAnswer = 2;
+        lines(el)[2].querySelector("button").click();
+        await settle();
+        expect(el.querySelector(".mf-toast").textContent).toContain(
+            "Decision removed: Set aside · 2 files · 2 later decisions no longer applied and were removed",
+        );
+    });
+
+    it("removes any decision at once, without asking", async () => {
+        noCauses();
+        const { el, pageVm } = await withList(3);
+        await showDecisions(el);
+        bodies.length = 0;
+        lines(el)[2].querySelector("button").click();
+        await settle();
+        expect(pageVm.alert).not.toHaveBeenCalled();
+        expect(bodies.at(-1)).toEqual({ decision: 1, last: 3 });
+        expect(lines(el)).toHaveLength(2);
+    });
+
+    it("sends the toast's Remove as the removal of the decision it describes, never a bodyless undo", async () => {
+        const { el } = await mount();
+        await vmOf(el).setAsideAll();
+        await settle();
+        bodies.length = 0;
+        await vmOf(el).undoLast();
+        await settle();
+        expect(bodies.at(-1)).toEqual({ decision: 11, last: 11 });
+    });
+
+    it("closes the toast when the journal moved on elsewhere and never touches the other decision", async () => {
+        const { el } = await mount();
+        const vm = vmOf(el);
+        await vm.setAsideAll();
+        await settle();
+        decisionList.unshift(entry(99));
+        const working = window.fetch;
+        window.fetch = vi.fn(async (url, init) => {
+            if (/decisions\/undo$/.test(url)) {
+                bodies.push(JSON.parse(init.body));
+                return {
+                    ok: false,
+                    status: 409,
+                    text: async () =>
+                        JSON.stringify({
+                            error: "journal_changed",
+                            message: "These decisions changed elsewhere.",
+                        }),
+                };
+            }
+            return working(url, init);
+        });
+        bodies.length = 0;
+        await vm.undoLast();
+        await settle();
+        expect(bodies).toEqual([{ decision: 11, last: 11 }]);
+        expect(el.querySelector(".mf-toast")).toBeNull();
+        await vm.undoLast();
+        await settle();
+        expect(bodies).toHaveLength(1);
+    });
+
+    it("says how many files must be decided again", async () => {
+        noCauses();
+        const { el } = await withList(2);
+        await showDecisions(el);
+        askedAnswer = 2;
+        lines(el)[1].querySelector("button").click();
+        await settle();
+        expect(el.querySelector(".mf-toast").textContent).toContain(
+            "2 files must be decided again",
+        );
+    });
+
+    it("offers « Remove all the decisions » from two decisions on, always confirmed", async () => {
+        noCauses();
+        const one = await withList(1);
+        await showDecisions(one.el);
+        expect(one.el.querySelector(".mf-remove-all")).toBeNull();
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+        const { el, pageVm } = await withList(3);
+        await showDecisions(el);
+        const all = el.querySelector(".mf-panel-decisions .mf-remove-all");
+        expect(all.textContent.trim()).toBe("Remove all the decisions");
+        bodies.length = 0;
+        all.click();
+        await settle();
+        const alert = pageVm.alert.mock.calls[0][0];
+        expect(alert.text).toBe(
+            "Remove the 3 decisions? The files go back to what was proposed after reading.",
+        );
+        alert.cancel();
+        await settle();
+        expect(bodies).toEqual([]);
+        all.click();
+        await settle();
+        pageVm.alert.mock.calls[1][0].ok();
+        await settle();
+        expect(bodies.at(-1)).toEqual({ all: true, last: 3 });
+        expect(el.querySelector(".mf-toast").textContent).toContain(
+            "3 decisions removed",
+        );
+        expect(panel(el)).toBeNull();
+        expect(rail(el)).toBeNull();
+    });
+
+    it("shows five lines and the others on request, names ellipsised with a title", async () => {
+        noCauses();
+        const { el } = await withList(7, {
+            items: 5,
+            names: ["a-long-name.mca", "b.mca", "c.mca"],
+            analysis: "X 7",
+            action: "assign",
+        });
+        await showDecisions(el);
+        expect(lines(el)).toHaveLength(5);
+        const more = el.querySelector(".mf-choices-more");
+        expect(more.textContent).toBe("Show the 2 others");
+        expect(lines(el)[0].textContent).toContain("→ analysis X 7");
+        expect(lines(el)[0].textContent).toContain("and 2 others");
+        expect(
+            lines(el)[0]
+                .querySelector(".mf-choice-names")
+                .getAttribute("title"),
+        ).toBe("a-long-name.mca, b.mca, c.mca");
+        more.click();
+        expect(lines(el)).toHaveLength(7);
+        expect(el.querySelector(".mf-choices-more")).toBeNull();
+    });
+
+    it("disables the buttons while busy", async () => {
+        noCauses();
+        const { el } = await withList(2);
+        await showDecisions(el);
+        vmOf(el).busy(true);
+        expect(lines(el)[0].querySelector("button").disabled).toBe(true);
+        expect(el.querySelector(".mf-remove-all").disabled).toBe(true);
+    });
+
+    it("keeps the previous list and says it could not be refreshed", async () => {
+        noCauses();
+        const { el } = await withList(3);
+        await showDecisions(el);
+        decisionsFail = true;
+        lines(el)[0].querySelector("button").click();
+        await settle();
+        expect(lines(el)).toHaveLength(3);
+        const note = el.querySelector(".mf-panel-decisions .mf-panel-stale");
+        expect(note.style.display).not.toBe("none");
+        expect(note.textContent).toBe("The list could not be refreshed.");
+        expect(
+            el.querySelector(".mf-panel-decisions .mf-panel-empty").style
+                .display,
+        ).toBe("none");
+        expect(el.querySelector(".mf-alert").style.display).toBe("none");
+        decisionsFail = false;
+        lines(el)[0].querySelector("button").click();
+        await settle();
+        expect(note.style.display).toBe("none");
+        expect(lines(el)).toHaveLength(1);
+    });
+
+    it("does not say « No decision yet » when the list was never read", async () => {
+        const { el } = await mount({ decisionsDown: true });
+        el.querySelector(".mf-tab-decisions").click();
+        expect(
+            el.querySelector(".mf-panel-decisions .mf-panel-empty").style
+                .display,
+        ).toBe("none");
+        expect(
+            el.querySelector(".mf-panel-decisions .mf-panel-stale").style
+                .display,
+        ).not.toBe("none");
+    });
+
+    it("names the tab list and tells the state of the buttons that open and close the panel", async () => {
+        const { el } = await withList(2);
+        expect(
+            el.querySelector("[role=tablist]").getAttribute("aria-label"),
+        ).toBe("Causes and decisions");
+        const collapse = el.querySelector(".mf-collapse");
+        expect(collapse.getAttribute("aria-expanded")).toBe("true");
+        collapse.click();
+        await settle();
+        for (const button of el.querySelectorAll(
+            ".mf-rail-settle, .mf-rail-decisions",
+        )) {
+            expect(button.getAttribute("aria-expanded")).toBe("false");
+        }
+    });
+
+    it("moves the focus to the rail button of the tab shown when the last cause is settled", async () => {
+        const { el } = await withList(1);
+        el.querySelector(".mf-crow-acts button").focus();
+        causesAnswer = [];
+        await vmOf(el).setAsideAll();
+        await settle();
+        expect(rail(el)).not.toBeNull();
+        expect(document.activeElement).toBe(
+            el.querySelector(".mf-rail-decisions"),
+        );
+    });
+
+    it("keeps the focus on the tab shown, not on the decisions, when a removal drops it", async () => {
+        const { el } = await withList(1);
+        await vmOf(el).setAsideAll();
+        await settle();
+        document.activeElement.blur();
+        await vmOf(el).undoLast();
+        await settle();
+        expect(document.activeElement).toBe(el.querySelector(".mf-tab-settle"));
+    });
+
+    it("refreshes the list, the rows and the causes when the journal changed elsewhere", async () => {
+        noCauses();
+        const { el } = await withList(3);
+        await showDecisions(el);
+        const working = window.fetch;
+        window.fetch = vi.fn(async (url, init) => {
+            if (/decisions\/undo$/.test(url)) {
+                decisionList.shift();
+                return {
+                    ok: false,
+                    status: 409,
+                    text: async () =>
+                        JSON.stringify({
+                            error: "journal_changed",
+                            message: "These decisions changed elsewhere.",
+                        }),
+                };
+            }
+            return working(url, init);
+        });
+        calls.length = 0;
+        lines(el)[0].querySelector("button").click();
+        await settle();
+        expect(el.textContent).toContain("These decisions changed elsewhere.");
+        expect(calls.some((c) => /GET .*\/decisions$/.test(c))).toBe(true);
+        expect(calls.some((c) => /\/items\?/.test(c))).toBe(true);
+        expect(calls.some((c) => /\/causes$/.test(c))).toBe(true);
+        expect(lines(el)).toHaveLength(2);
+    });
+
+    it("keeps the panel and the tabs while causes wait even if the decisions cannot be read", async () => {
+        const { el } = await mount({ decisionsDown: true });
+        expect(panel(el)).not.toBeNull();
+        expect(
+            [...el.querySelectorAll("[role=tab]")].map((t) =>
+                t.textContent.trim(),
+            ),
+        ).toEqual(["To settle (3)", "Decisions (0)"]);
+        expect(el.querySelector(".mf-alert").style.display).toBe("none");
+        expect(el.querySelector(".mf-next").textContent).not.toBe("");
+        el.querySelector(".mf-collapse").click();
+        await settle();
+        expect(rail(el)).not.toBeNull();
+        expect(el.querySelector(".mf-rail-decisions")).not.toBeNull();
+    });
+
+    it("words the toast button after what it removes", async () => {
+        noCauses();
+        const { el } = await withList(2);
+        await showDecisions(el);
+        lines(el)[0].querySelector("button").click();
+        await settle();
+        const button = el.querySelector(".mf-toast button");
+        expect(button.textContent.trim()).toBe("Remove this decision");
+    });
+
+    it("has no vertical fold and no folded settled causes any more", async () => {
+        const { el } = await withList(1);
+        for (const gone of [
+            ".mf-choices-toggle",
+            ".mf-choices-head-btn",
+            ".mf-calm-title",
+            ".mf-causes-toggle",
+            ".mf-settled",
+            ".is-folded",
+        ]) {
+            expect(el.querySelector(gone)).toBeNull();
+        }
+        expect(el.textContent).not.toContain("Look again");
     });
 });

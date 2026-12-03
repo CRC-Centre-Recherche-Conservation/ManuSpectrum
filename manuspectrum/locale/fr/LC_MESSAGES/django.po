@@ -8212,6 +8212,10 @@ msgid "Several analyses have a similar name."
 msgstr "Plusieurs analyses ont un nom proche."
 
 #: constants/measurement_files.py
+msgid "The name is close to one analysis: to be confirmed."
+msgstr "Le nom ressemble à une seule analyse : à confirmer."
+
+#: constants/measurement_files.py
 msgid "The file format does not match the technique of the analysis."
 msgstr "Le format du fichier ne correspond pas à la technique de l'analyse."
 
@@ -8319,6 +8323,10 @@ msgstr "Le CSV a trop peu de lignes."
 #: constants/measurement_files.py
 msgid "No reader is available for this file."
 msgstr "Aucun lecteur n'est disponible pour ce fichier."
+
+#: constants/measurement_files.py
+msgid "This file holds an image or a document."
+msgstr "Ce fichier contient une image ou un document."
 
 #: constants/measurement_files.py
 msgid "No series could be read from this file."
@@ -8785,6 +8793,18 @@ msgid "The batch is already written: decisions can no longer change."
 msgstr "Le lot est déjà écrit : les décisions ne peuvent plus changer."
 
 #: templates/javascript.htm
+msgid "These decisions changed elsewhere. The list has been refreshed."
+msgstr "Ces décisions ont changé ailleurs. La liste a été actualisée."
+
+#: templates/javascript.htm
+msgid "Unknown decision."
+msgstr "Décision inconnue."
+
+#: templates/javascript.htm
+msgid "This decision is too old to be removed alone. You can remove all the decisions."
+msgstr "Cette décision est trop ancienne pour être retirée seule. Vous pouvez retirer toutes les décisions."
+
+#: templates/javascript.htm
 msgid "Nothing changed."
 msgstr "Rien n'a changé."
 
@@ -9172,6 +9192,10 @@ msgstr "{n} fichiers"
 msgid "Files are still being sent. Leave anyway?"
 msgstr "Des fichiers sont encore en cours d'envoi. Quitter quand même ?"
 
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Shift + click: select up to another row"
+msgstr "Maj + clic : sélectionner jusqu'à une autre ligne"
+
 #: templates/javascript.htm
 msgid "{n} / {total} selected"
 msgstr "{n} / {total} sélectionnés"
@@ -9315,14 +9339,6 @@ msgid "Show {n} other causes"
 msgstr "Afficher les {n} autres causes"
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
-msgid "{n} cause settled"
-msgstr "{n} cause tranchée"
-
-#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
-msgid "{n} causes settled"
-msgstr "{n} causes tranchées"
-
-#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
 msgid "Set aside"
 msgstr "Mis de côté"
 
@@ -9403,12 +9419,8 @@ msgid ", of which {m} without an analysis"
 msgstr ", dont {m} sans analyse"
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
-msgid "All set: save to continue"
-msgstr "Tout est prêt : sauvegardez pour continuer"
-
-#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
-msgid "Last action: {text}"
-msgstr "Dernière action : {text}"
+msgid "Review complete"
+msgstr "Vérification terminée"
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
 msgid "Added anyway"
@@ -9546,17 +9558,9 @@ msgstr "reçoit déjà {n} fichier de ce lot"
 msgid "already receives {n} files of this batch"
 msgstr "reçoit déjà {n} fichiers de ce lot"
 
-#: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
-msgid "Last action cancelled"
-msgstr "Dernière action annulée"
-
 #: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
 msgid "Reading goes on on the server if you leave the page."
 msgstr "La lecture continue sur le serveur si vous quittez la page."
-
-#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
-msgid "Hide"
-msgstr "Masquer"
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
 msgid ""
@@ -9619,10 +9623,6 @@ msgstr "Effacer la sélection"
 msgid "Name code"
 msgstr "Code du nom"
 
-#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
-msgid "Nothing left to decide."
-msgstr "Plus rien à décider."
-
 #: templates/javascript.htm
 msgid "Family…"
 msgstr "Famille…"
@@ -9642,10 +9642,6 @@ msgstr "Tout déplier / replier"
 #: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
 msgid "Group by"
 msgstr "Regrouper"
-
-#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
-msgid "Look again"
-msgstr "Revoir"
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
 msgid "Name read as"
@@ -9698,10 +9694,6 @@ msgstr "Mettre de côté"
 #: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
 msgid "Show all"
 msgstr "Tout afficher"
-
-#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
-msgid "Causes to settle"
-msgstr "À trancher"
 
 #: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
 msgid "Validate"
@@ -10196,10 +10188,6 @@ msgstr "Restez sur cette étape jusqu'à la fin de l'envoi."
 msgid "Untick all"
 msgstr "Tout décocher"
 
-#: templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm
-msgid "No raw file without a CSV on this document"
-msgstr "Aucun fichier brut sans CSV sur ce document"
-
 #: templates/javascript.htm
 #, python-brace-format
 msgid "Sending: {pct} percent"
@@ -10339,3 +10327,139 @@ msgstr "Nombre de scans"
 #: templates/javascript.htm
 msgid "A number"
 msgstr "Numéro"
+
+#: constants/measurement_files.py
+msgid "The content of this file is of a type that is not accepted."
+msgstr "Le contenu de ce fichier est d'un type qui n'est pas accepté."
+
+#: templates/javascript.htm
+msgid "Create an analysis…"
+msgstr "Créer une analyse…"
+
+#: templates/javascript.htm
+msgid "This analysis is not linked to this document yet. Open it again and fill in what it observes."
+msgstr "Cette analyse n'est pas encore liée à ce document. Rouvrez-la et renseignez ce qu'elle observe."
+
+#: templates/javascript.htm
+msgid "This analysis is not linked to this document and project yet. Open it again and fill in what it observes and its project."
+msgstr "Cette analyse n'est pas encore liée à ce document et à ce projet. Rouvrez-la et renseignez ce qu'elle observe et son projet."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-analysis-picker.htm
+msgid "Open it again"
+msgstr "La rouvrir"
+
+#: templates/help/measurement-files-workflow-help.htm
+msgid "An analysis created from the Review step stays in the database when the batch is deleted."
+msgstr "Une analyse créée depuis l'étape « Vérifier » reste dans la base lorsque le lot est supprimé."
+
+#: templates/javascript.htm
+msgid "Create a new analysis…"
+msgstr "Créer une nouvelle analyse…"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "Show the other decision"
+msgstr "Afficher l'autre décision"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "Show the {n} others"
+msgstr "Afficher les {n} autres"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "→ analysis {label}"
+msgstr "→ analyse {label}"
+
+#: media/js/views/components/workflows/measurement-files-workflow/mf-files-step.js
+msgid "No file to convert on this document"
+msgstr "Aucun fichier à convertir sur ce document"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "and {n} other"
+msgstr "et {n} autre"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "and {n} others"
+msgstr "et {n} autres"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "To settle ({n})"
+msgstr "À trancher ({n})"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "Decisions ({n})"
+msgstr "Décisions ({n})"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "To settle: {n}"
+msgstr "À trancher : {n}"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "Decisions: {n}"
+msgstr "Décisions : {n}"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "Remove this decision: {text}"
+msgstr "Retirer cette décision : {text}"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "Remove the {n} decisions? The files go back to what was proposed after reading."
+msgstr "Retirer les {n} décisions ? Les fichiers reviennent à ce qui était proposé après la lecture."
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "Remove all the decisions"
+msgstr "Retirer toutes les décisions"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "Decision removed: {text}"
+msgstr "Décision retirée : {text}"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "{n} decisions removed"
+msgstr "{n} décisions retirées"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Reduce this panel"
+msgstr "Réduire ce panneau"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Causes and decisions"
+msgstr "Causes et décisions"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Nothing to settle."
+msgstr "Rien à trancher."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "No decision yet."
+msgstr "Aucune décision pour l'instant."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Remove"
+msgstr "Retirer"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm
+msgid "Remove this decision"
+msgstr "Retirer cette décision"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "{n} later decision no longer applied and was removed"
+msgstr "{n} décision plus récente ne s'appliquait plus et a été retirée"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "{n} later decisions no longer applied and were removed"
+msgstr "{n} décisions plus récentes ne s'appliquaient plus et ont été retirées"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "The list could not be refreshed."
+msgstr "La liste n'a pas pu être actualisée."
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "{n} file must be decided again"
+msgstr "{n} fichier est à décider de nouveau"
+
+#: media/js/utils/measurement-files/review-step.js
+msgid "{n} files must be decided again"
+msgstr "{n} fichiers sont à décider de nouveau"
+
+#: constants/measurement_files.py
+msgid "The file is not in the state this answer was given for."
+msgstr "Le fichier n'est plus dans l'état pour lequel cette réponse a été donnée."

@@ -61,9 +61,7 @@ export const afterText = (line) =>
 /** The line `nextHint` stands for; empty when there is none. */
 export const hintText = (hint) => {
     if (!hint) return "";
-    if (hint.kind === "save") {
-        return t("mfHintSave", "All set: save to continue");
-    }
+    if (hint.kind === "done") return t("mfHintDone", "Review complete");
     let text = plural(
         hint.n,
         "mfHintDecide",
@@ -90,24 +88,111 @@ const ACTION_LABELS = {
     validate_codes: ["mfLastCodes", "Codes validated"],
 };
 
-/** « Last action: … » from `last_action`; empty when the log is empty. */
-export const lastActionText = (last) => {
-    if (!last) return "";
-    const entry = ACTION_LABELS[last.action];
-    const label = entry ? t(entry[0], entry[1]) : last.action;
+const DECISION_LIMIT = 5;
+
+const decisionText = (row) => {
+    const entry = ACTION_LABELS[row.action];
+    const label = entry ? t(entry[0], entry[1]) : row.action;
     const count =
-        last.action === "validate_codes"
+        row.action === "validate_codes"
             ? plural(
-                  last.codes,
+                  row.codes,
                   "mfToastCodes",
                   "{n} code saved",
                   "{n} codes saved",
               )
-            : plural(last.items, "mfFileCount", "{n} file", "{n} files");
-    return tv("mfLastAction", "Last action: {text}", {
-        text: `${label} · ${count}`,
-    });
+            : plural(row.items, "mfFileCount", "{n} file", "{n} files");
+    return `${label} · ${count}`;
 };
+
+/**
+ * One line of « Decisions made » from a server row: `text` (action · count),
+ * the `names` it touched (« and n more » past the ones listed), its `analysis`
+ * (« → label », or empty) and the `remove` label of its button.
+ */
+export const decisionRowView = (row) => {
+    const text = decisionText(row);
+    const listed = row.names || [];
+    const more = Math.max(0, row.items - listed.length);
+    const names =
+        listed.join(", ") +
+        (listed.length && more
+            ? ` ${plural(more, "mfNamesMore", "and {n} other", "and {n} others")}`
+            : "");
+    return {
+        id: row.id,
+        text,
+        names,
+        title: listed.join(", "),
+        analysis: row.analysis
+            ? tv("mfDecisionAnalysis", "→ analysis {label}", {
+                  label: row.analysis,
+              })
+            : "",
+        remove: tv("mfRemoveLabel", "Remove this decision: {text}", { text }),
+    };
+};
+
+/** The lines shown (`DECISION_LIMIT` unless `showAll`) and how many the limit hides. */
+export const decisionLines = (rows, showAll) => {
+    const shown = showAll ? rows : rows.slice(0, DECISION_LIMIT);
+    return { shown, hiddenCount: rows.length - shown.length };
+};
+
+/** The question before removing every decision. */
+export const removeAllAsk = (count) =>
+    tv(
+        "mfRemoveAllAsk",
+        "Remove the {n} decisions? The files go back to what was proposed after reading.",
+        { n: count },
+    );
+
+/** What the toast says once decisions are removed (`all`, or the one in `view`). */
+export const removedToast = ({ view, all, count, dropped, asked }) => {
+    const parts = [
+        all
+            ? tv("mfRemovedMany", "{n} decisions removed", { n: count })
+            : tv("mfRemovedOne", "Decision removed: {text}", {
+                  text: view.text,
+              }),
+    ];
+    if (dropped > 0) {
+        parts.push(
+            plural(
+                dropped,
+                "mfDropped",
+                "{n} later decision no longer applied and was removed",
+                "{n} later decisions no longer applied and were removed",
+            ),
+        );
+    }
+    if (asked > 0) {
+        parts.push(
+            plural(
+                asked,
+                "mfAskedAgain",
+                "{n} file must be decided again",
+                "{n} files must be decided again",
+            ),
+        );
+    }
+    return parts.join(" · ");
+};
+
+const TAB_LABELS = {
+    settle: ["mfTabSettle", "To settle ({n})"],
+    decisions: ["mfTabDecisions", "Decisions ({n})"],
+};
+const RAIL_LABELS = {
+    settle: ["mfRailSettle", "To settle: {n}"],
+    decisions: ["mfRailDecisions", "Decisions: {n}"],
+};
+
+/** The text of a tab of the side panel: « To settle (n) », « Decisions (n) ». */
+export const tabLabel = (tab, n) => tv(...TAB_LABELS[tab], { n });
+
+/** The name of a rail button: « To settle: n », « Decisions: n ». */
+export const railLabel = (tab, n) => tv(...RAIL_LABELS[tab], { n });
 
 /**
  * What the footer's save does: `{complete: true}`, or a notice while files
@@ -277,6 +362,15 @@ export const toggleSelection = (selected, ids, on) => {
         else next.delete(id);
     }
     return next;
+};
+
+/** The ids of `rows` between two of them, both included, in either order; `to` alone when `from` is not shown. */
+export const rangeIds = (rows, from, to) => {
+    const ids = rows.map((row) => row.id);
+    const a = ids.indexOf(from);
+    const b = ids.indexOf(to);
+    if (a < 0 || b < 0) return [to];
+    return ids.slice(Math.min(a, b), Math.max(a, b) + 1);
 };
 
 /** `all`, `some` or `none` of a group's rows are selected. */
@@ -476,17 +570,6 @@ const CHIP_LABELS = {
 export const chipLabel = (chip) => {
     const entry = CHIP_LABELS[chip];
     return entry ? t(entry[0], entry[1]) : chip;
-};
-
-/** A cause with nothing left to decide, as the folded list shows it. */
-export const settledRowView = (row) => {
-    const ui = CAUSE_UI[row.cause];
-    return {
-        cause: row.cause,
-        type: ui ? label(ui.type) : row.cause,
-        title: row.label,
-        see: plural(row.settled, "mfCauseSee", "See it", "See the {n}"),
-    };
 };
 
 /** The short name of a cause, as the list, the « Reason » menu and the table show it. */

@@ -21,7 +21,12 @@ import {
     groupTitle,
     hintText,
     itemsQuery,
-    lastActionText,
+    decisionRowView,
+    decisionLines,
+    removeAllAsk,
+    removedToast,
+    tabLabel,
+    railLabel,
     phaseNote,
     pickerChips,
     pickerParams,
@@ -30,11 +35,11 @@ import {
     reviewValue,
     runReset,
     saveOutcome,
-    settledRowView,
     savedMark,
     sameFormatText,
     statusLabel,
     toggleFold,
+    rangeIds,
     toggleSelection,
     tabTarget,
     causeOptions,
@@ -125,21 +130,108 @@ describe("status line texts", () => {
         expect(hintText({ kind: "decide", n: 4, noAnalysis: 2 })).toBe(
             "4 files left to decide before continuing, of which 2 without an analysis",
         );
-        expect(hintText({ kind: "save" })).toBe("All set: save to continue");
+        expect(hintText({ kind: "done" })).toBe("Review complete");
         expect(hintText(null)).toBe("");
     });
 
-    it("names the last action with its count", () => {
+    it("words a decision with its count, its names and its analysis", () => {
         expect(
-            lastActionText({ action: "set_aside", items: 3, codes: 0 }),
-        ).toBe("Last action: Set aside · 3 files");
+            decisionRowView({
+                id: 7,
+                action: "assign",
+                items: 5,
+                codes: 0,
+                names: ["a.mca", "b.mca", "c.mca"],
+                analysis: "X 7",
+            }),
+        ).toEqual({
+            id: 7,
+            text: "Analysis chosen · 5 files",
+            names: "a.mca, b.mca, c.mca and 2 others",
+            title: "a.mca, b.mca, c.mca",
+            analysis: "→ analysis X 7",
+            remove: "Remove this decision: Analysis chosen · 5 files",
+        });
         expect(
-            lastActionText({ action: "validate_codes", items: 0, codes: 2 }),
-        ).toBe("Last action: Codes validated · 2 codes saved");
-        expect(lastActionText({ action: "other", items: 1, codes: 0 })).toBe(
-            "Last action: other · 1 file",
+            decisionRowView({
+                id: 8,
+                action: "validate_codes",
+                items: 0,
+                codes: 2,
+                names: [],
+                analysis: null,
+            }),
+        ).toMatchObject({
+            text: "Codes validated · 2 codes saved",
+            names: "",
+            analysis: "",
+        });
+        expect(
+            decisionRowView({
+                id: 9,
+                action: "other",
+                items: 1,
+                codes: 0,
+                names: ["a.mca"],
+                analysis: null,
+            }),
+        ).toMatchObject({ text: "other · 1 file", names: "a.mca" });
+    });
+
+    it("says « and 1 other » in the singular", () => {
+        expect(
+            decisionRowView({
+                id: 1,
+                action: "set_aside",
+                items: 4,
+                codes: 0,
+                names: ["a.mca", "b.mca", "c.mca"],
+                analysis: null,
+            }).names,
+        ).toBe("a.mca, b.mca, c.mca and 1 other");
+    });
+
+    it("lists five decisions and counts the others", () => {
+        const rows = Array.from({ length: 7 }, (_, id) => ({ id }));
+        expect(decisionLines(rows, false).shown).toHaveLength(5);
+        expect(decisionLines(rows, false).hiddenCount).toBe(2);
+        expect(decisionLines(rows, true).hiddenCount).toBe(0);
+        expect(decisionLines(rows.slice(0, 5), false).hiddenCount).toBe(0);
+    });
+
+    it("always asks before removing every decision", () => {
+        expect(removeAllAsk(3)).toBe(
+            "Remove the 3 decisions? The files go back to what was proposed after reading.",
         );
-        expect(lastActionText(null)).toBe("");
+    });
+
+    it("says what was removed, and how many later decisions no longer applied", () => {
+        const view = { text: "Set aside · 2 files" };
+        expect(removedToast({ view, count: 1, dropped: 0 })).toBe(
+            "Decision removed: Set aside · 2 files",
+        );
+        expect(removedToast({ view, count: 2, dropped: 1 })).toBe(
+            "Decision removed: Set aside · 2 files · 1 later decision no longer applied and was removed",
+        );
+        expect(removedToast({ view, count: 3, dropped: 2 })).toContain(
+            "2 later decisions no longer applied and were removed",
+        );
+        expect(removedToast({ all: true, count: 3, dropped: 0 })).toBe(
+            "3 decisions removed",
+        );
+        expect(removedToast({ view, count: 1, dropped: 0, asked: 1 })).toBe(
+            "Decision removed: Set aside · 2 files · 1 file must be decided again",
+        );
+        expect(
+            removedToast({ view, count: 1, dropped: 0, asked: 3 }),
+        ).toContain("3 files must be decided again");
+    });
+
+    it("labels the tabs and the rail buttons with their counts", () => {
+        expect(tabLabel("settle", 4)).toBe("To settle (4)");
+        expect(tabLabel("decisions", 3)).toBe("Decisions (3)");
+        expect(railLabel("settle", 4)).toBe("To settle: 4");
+        expect(railLabel("decisions", 3)).toBe("Decisions: 3");
     });
 });
 
@@ -320,6 +412,21 @@ describe("phaseNote", () => {
             "The batch has been run: these choices can no longer be changed.",
         );
         expect(phaseNote("preparing")).toBe("");
+    });
+});
+
+describe("rangeIds", () => {
+    const rows = ["a", "b", "c", "d"].map((id) => ({ id }));
+
+    it("takes the rows between the two, both included, either way", () => {
+        expect(rangeIds(rows, "b", "d")).toEqual(["b", "c", "d"]);
+        expect(rangeIds(rows, "d", "b")).toEqual(["b", "c", "d"]);
+        expect(rangeIds(rows, "c", "c")).toEqual(["c"]);
+    });
+
+    it("takes the row alone when the first one is not shown", () => {
+        expect(rangeIds(rows, null, "c")).toEqual(["c"]);
+        expect(rangeIds(rows, "gone", "c")).toEqual(["c"]);
     });
 });
 
@@ -582,24 +689,6 @@ describe("chipLabel", () => {
     });
 });
 
-describe("settledRowView", () => {
-    it("shows a settled cause with the count of its decided files", () => {
-        expect(
-            settledRowView({
-                cause: "near_name",
-                label: "Near name",
-                pending: 0,
-                settled: 4,
-            }),
-        ).toEqual({
-            cause: "near_name",
-            type: "Near name",
-            title: "Near name",
-            see: "See the 4",
-        });
-    });
-});
-
 describe("tabTarget", () => {
     it("wraps the focus inside a dialog", () => {
         expect(tabTarget(3, 2, false)).toBe(0);
@@ -682,6 +771,7 @@ describe("the « Reason » menu and the reason of a row", () => {
             "Not a measurement",
         );
         expect(rowReason(row("near_name"), "decide")).toBe("Near name");
+        expect(rowReason(row("to_confirm"), "decide")).toBe("To confirm");
         expect(rowReason(row("no_analysis"), "none")).toBe("");
         expect(rowReason(row("same_target"), "ready")).toBe("");
         expect(rowReason(row(""), "aside")).toBe("");

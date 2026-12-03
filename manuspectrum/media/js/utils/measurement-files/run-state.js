@@ -99,15 +99,15 @@ export const toDecideCount = (review) =>
 
 /**
  * The line under the bar: files still to decide (`decide`, counting those
- * without an analysis), else a decision not yet saved (`save`), else none.
- * Nothing in a read-only review.
+ * without an analysis), else the review is complete (`done`). Nothing in a
+ * read-only review, nor before a file is read.
  */
-export const nextHint = (review, dirty, readOnly) => {
+export const nextHint = (review, readOnly) => {
     if (readOnly) return null;
     const noAnalysis = review.no_analysis || 0;
     const n = toDecideCount(review);
     if (n > 0) return { kind: "decide", n, noAnalysis };
-    return dirty ? { kind: "save" } : null;
+    return review.ready || review.aside ? { kind: "done" } : null;
 };
 
 /**

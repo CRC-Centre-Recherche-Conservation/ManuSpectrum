@@ -64,13 +64,18 @@ import {
     codeChoices,
     codesView,
     conflictHint,
+    decisionLines,
+    decisionRowView,
+    railLabel,
+    removeAllAsk,
+    removedToast,
+    tabLabel,
     foldAll,
     groupCounts,
     groupSelection,
     groupTitle,
     hintText,
     itemsQuery,
-    lastActionText,
     phaseNote,
     pruneSelection,
     readyText,
@@ -81,9 +86,9 @@ import {
     savedMark,
     setAsideAllLabel,
     rowReason,
-    settledRowView,
     statusLabel,
     toggleFold,
+    rangeIds,
     toggleSelection,
     tokenTitle,
     unlockedRows,
@@ -101,7 +106,6 @@ import {
     reviewBar,
     reviewDirty,
     stepComplete,
-    toDecideCount,
 } from "utils/measurement-files/run-state";
 import { pathOf } from "utils/measurement-files/paths";
 import {
@@ -109,10 +113,15 @@ import {
     persistValue,
     whileSaving,
 } from "utils/measurement-files/step-state";
-import { savedAlert, saveFailedAlert } from "utils/measurement-files/alerts";
+import {
+    askInPage,
+    savedAlert,
+    saveFailedAlert,
+} from "utils/measurement-files/alerts";
 import { KEYS, storeFor } from "utils/measurement-files/run-store";
 import { getRendererConfig, invalidate } from "utils/renderer-cache";
 import { XY_RENDERER_ID } from "views/components/plugins/importer-configuration";
+import "views/components/related-instance-creator";
 import "views/components/workflows/measurement-files-workflow/mf-analysis-picker";
 import "views/components/workflows/measurement-files-workflow/mf-codes-dialog";
 import "views/components/workflows/measurement-files-workflow/mf-display-create";
@@ -139,6 +148,7 @@ const viewModel = function (params) {
     const api = store.api;
     const nextAll = createLatest();
     const nextTable = createLatest();
+    const nextChoices = createLatest();
     let disposed = false;
     let analysesStale = false;
     const previewCache = new Map();
@@ -175,14 +185,27 @@ const viewModel = function (params) {
     this.collapsed = ko.observable(new Set());
     this.selected = ko.observable(new Set());
     this.showAllCauses = ko.observable(false);
-    this.showSettled = ko.observable(false);
     this.openCauses = ko.observable(new Set());
-    this.causesOpen = ko.observable(false);
-    this.causesId = `mf-causes-list-${(causesSeq += 1)}`;
-    this.toggleCauses = () => self.causesOpen(!self.causesOpen());
+    this.decisions = ko.observableArray([]);
+    this.decisionTotal = ko.observable(0);
+    this.decisionsStale = ko.observable(false);
+    this.decisionsRead = ko.observable(false);
+    this.showAllDecisions = ko.observable(false);
+    this.panelChoice = ko.observable(null);
+    this.tabChoice = ko.observable(null);
+    const seq = (causesSeq += 1);
+    this.tabId = {
+        settle: `mf-tab-settle-${seq}`,
+        decisions: `mf-tab-decisions-${seq}`,
+    };
+    this.panelId = {
+        settle: `mf-panel-settle-${seq}`,
+        decisions: `mf-panel-decisions-${seq}`,
+    };
     this.detailRows = ko.observable({});
     this.choices = ko.observable({});
     this.picker = ko.observable(null);
+    this.creator = ko.observable(null);
     this.dictionary = ko.observable(false);
     this.toast = ko.observable(null);
     this.displayAvailable = ko.observable(false);
@@ -218,10 +241,10 @@ const viewModel = function (params) {
             : "";
     });
     this.hint = ko.pureComputed(() => {
-        const hint = nextHint(self.review(), self.dirty(), self.closed());
+        const hint = nextHint(self.review(), self.closed());
         return {
             text: hintText(hint),
-            ok: Boolean(hint && hint.kind === "save"),
+            ok: Boolean(hint && hint.kind === "done"),
         };
     });
     this.chips = CHIPS.map((key) => ({
@@ -237,13 +260,9 @@ const viewModel = function (params) {
         return {
             shown: list.shown.map(causeRowView),
             hiddenCount: list.hiddenCount,
-            settled: list.settled.map(settledRowView),
         };
     });
     this.hasCauses = ko.pureComputed(() => self.causeLines().shown.length > 0);
-    this.nothingLeft = ko.pureComputed(
-        () => self.bar().total > 0 && !toDecideCount(self.review()),
-    );
     this.pendingCauses = ko.pureComputed(
         () => self.causes().filter((c) => c.pending > 0).length,
     );
@@ -255,12 +274,44 @@ const viewModel = function (params) {
             "Show {n} other causes",
         ),
     );
-    this.settledText = ko.pureComputed(() =>
+    this.hasDecisions = ko.pureComputed(() => self.decisions().length > 0);
+    this.blockShown = ko.pureComputed(
+        () =>
+            self.shown() &&
+            !self.closed() &&
+            (self.hasCauses() || self.hasDecisions()),
+    );
+    // Open on « To settle » while causes wait, else collapsed; the person's own choice wins.
+    this.panelOpen = ko.pureComputed(() =>
+        self.panelChoice() === null ? self.hasCauses() : self.panelChoice(),
+    );
+    this.activeTab = ko.pureComputed(
+        () => self.tabChoice() || (self.hasCauses() ? "settle" : "decisions"),
+    );
+    this.tabSettle = ko.pureComputed(() =>
+        tabLabel("settle", self.pendingCauses()),
+    );
+    this.tabDecisions = ko.pureComputed(() =>
+        tabLabel("decisions", self.decisionTotal()),
+    );
+    this.railSettle = ko.pureComputed(() =>
+        railLabel("settle", self.pendingCauses()),
+    );
+    this.railDecisions = ko.pureComputed(() =>
+        railLabel("decisions", self.decisionTotal()),
+    );
+    this.decisionLines = ko.pureComputed(() =>
+        decisionLines(
+            self.decisions().map(decisionRowView),
+            self.showAllDecisions(),
+        ),
+    );
+    this.moreDecisionsText = ko.pureComputed(() =>
         plural(
-            self.causeLines().settled.length,
-            "mfCausesSettled",
-            "{n} cause settled",
-            "{n} causes settled",
+            self.decisionLines().hiddenCount,
+            "mfDecisionsMore",
+            "Show the other decision",
+            "Show the {n} others",
         ),
     );
     this.dictionaryText = ko.pureComputed(() =>
@@ -271,7 +322,6 @@ const viewModel = function (params) {
     this.setAsideAllText = ko.pureComputed(() =>
         setAsideAllLabel(self.review()),
     );
-    this.lastText = ko.pureComputed(() => lastActionText(self.last()));
     this.readLine = ko.pureComputed(() => {
         const p = self.prepared();
         return p
@@ -497,6 +547,24 @@ const viewModel = function (params) {
             api.allItems(runId, { decision: "pending" }),
         );
 
+    const loadChoices = async () => {
+        const mine = nextChoices();
+        let answer = null;
+        try {
+            answer = await store.memo(KEYS.decisions, () =>
+                api.decisions(runId),
+            );
+        } catch {
+            /* the list is a help: the previous one stays, the panel says so */
+        }
+        if (!mine() || disposed) return;
+        self.decisionsStale(answer === null);
+        if (answer === null) return;
+        self.decisionsRead(true);
+        self.decisions(answer.decisions || []);
+        self.decisionTotal(answer.total || 0);
+    };
+
     const loadCodes = async ({ refresh = false } = {}) => {
         if (refresh) store.drop(KEYS.codes);
         self.codes(codesView(await store.memo(KEYS.codes, () => api.codes())));
@@ -532,6 +600,7 @@ const viewModel = function (params) {
         if (!mine() || disposed) return;
         applyRun(run);
         self.analyses(analyses);
+        loadChoices();
         if (showCauses(causes)) await loadTable();
         await Promise.all([...self.openCauses()].map(loadDetail));
         self.collapsed(initialCollapsed(self.groups()));
@@ -580,6 +649,7 @@ const viewModel = function (params) {
         showCauses(answer.causes || []);
         self.analyses({ ...self.analyses(), totals: answer.totals });
         analysesStale = true;
+        loadChoices();
         await Promise.all([
             loadTable(),
             self.mode() === "analysis" ? loadAnalyses() : null,
@@ -626,9 +696,9 @@ const viewModel = function (params) {
         return refined.text;
     };
 
-    const showToast = (text, undoable) => {
+    const showToast = (text, undoable, decision = null) => {
         if (toastTimer) clearTimeout(toastTimer);
-        self.toast({ text, undoable });
+        self.toast({ text, undoable, decision });
         toastTimer = setTimeout(() => {
             toastTimer = null;
             self.toast(null);
@@ -661,7 +731,7 @@ const viewModel = function (params) {
                 : scope.allPending
                   ? await api.setAsideAllPending(runId)
                   : await api.decide(runId, action, ids, actionParams);
-            showToast(actionToast(action, answer), true);
+            showToast(actionToast(action, answer), true, answer.last_action);
             await applyDecision(answer);
             if (action === "validate_codes") await loadCodes({ refresh: true });
             return { ok: true };
@@ -675,33 +745,124 @@ const viewModel = function (params) {
     const perform = (action, ids, actionParams = {}, scope = {}) =>
         serial.run(() => performNow(action, ids, actionParams, scope));
 
-    // A button that goes or is disabled drops the focus: back to « Cancel », else to the search.
+    const inFrame = (selector) =>
+        document.getElementById(self.frameId)?.querySelector(selector);
+
+    // A button that goes or is disabled drops the focus: back to the decisions, else to the search.
     const keepFocus = () => {
         if (document.activeElement !== document.body) return;
-        const frame = document.getElementById(self.frameId);
-        const line = frame?.querySelector(".mf-last-action");
-        const cancel =
-            line && line.style.display !== "none"
-                ? line.querySelector("button")
-                : null;
-        (cancel || frame?.querySelector(".mf-searchbox input"))?.focus();
+        const tab = self.activeTab();
+        (
+            inFrame(`.mf-tab-${tab}`) ||
+            inFrame(`.mf-rail-${tab}`) ||
+            inFrame(".mf-searchbox input")
+        )?.focus();
     };
-    this.undoLast = () =>
-        serial.run(async () => {
-            if (self.closed() || !self.last()) return;
-            self.busy(true);
-            setError(null);
-            try {
-                const answer = await api.undoDecision(runId);
-                showToast(t("mfToastUndone", "Last action cancelled"), false);
-                await applyDecision(answer);
-            } catch (error) {
-                await failure(error);
-            } finally {
-                self.busy(false);
-            }
-            keepFocus();
+
+    const focusSoon = (selector) =>
+        ko.tasks.schedule(() => inFrame(selector)?.focus());
+
+    this.openPanel = (tab) => {
+        self.panelChoice(true);
+        self.tabChoice(tab);
+        focusSoon(`.mf-tab-${tab}`);
+    };
+    this.collapsePanel = () => {
+        const tab = self.activeTab();
+        self.panelChoice(false);
+        focusSoon(`.mf-rail-${tab}`);
+    };
+    this.selectTab = (tab) => self.tabChoice(tab);
+    // A panel that closes by itself takes its focus with it: the rail takes it back.
+    self.panelOpen.subscribe((open) => {
+        if (open) return;
+        ko.tasks.schedule(() => {
+            if (disposed || document.activeElement !== document.body) return;
+            inFrame(`.mf-rail-${self.activeTab()}`)?.focus();
         });
+    });
+
+    const TABS = ["settle", "decisions"];
+    this.onTabKey = (data, event) => {
+        const at = TABS.indexOf(self.activeTab());
+        const next = {
+            ArrowRight: (at + 1) % TABS.length,
+            ArrowLeft: (at + TABS.length - 1) % TABS.length,
+            Home: 0,
+            End: TABS.length - 1,
+        }[event.key];
+        if (next === undefined) return true;
+        self.tabChoice(TABS[next]);
+        inFrame(`.mf-tab-${TABS[next]}`)?.focus();
+        return false;
+    };
+
+    const undoNow = async (target, toast) => {
+        if (self.closed() || !self.last()) return;
+        self.busy(true);
+        setError(null);
+        try {
+            const answer = await api.undoDecision(runId, target);
+            showToast(
+                removedToast({
+                    ...toast,
+                    count: answer.undone_count,
+                    dropped: answer.dropped || 0,
+                    asked: answer.asked_again || 0,
+                }),
+                false,
+            );
+            await applyDecision(answer);
+        } catch (error) {
+            self.dismissToast();
+            await failure(error);
+        } finally {
+            self.busy(false);
+        }
+        keepFocus();
+    };
+
+    // The toast's « Remove »: the decision it describes, never the newest one at click time.
+    this.undoLast = () =>
+        serial.run(() => {
+            const decision = self.toast() && self.toast().decision;
+            if (!decision) return undefined;
+            const view = decisionRowView({
+                ...decision,
+                names: [],
+                analysis: null,
+            });
+            return undoNow(
+                { decision: decision.id, last: decision.id },
+                { view },
+            );
+        });
+
+    const confirmed = async (question, title) => {
+        if (await askInPage(params, title, question)) return true;
+        keepFocus();
+        return false;
+    };
+
+    this.removeDecision = async (view) => {
+        if (self.busy() || self.closed()) return;
+        const rows = self.decisions();
+        if (!rows.some((row) => row.id === view.id)) return;
+        await serial.run(() =>
+            undoNow({ decision: view.id, last: rows[0].id }, { view }),
+        );
+    };
+
+    this.removeAll = async () => {
+        const rows = self.decisions();
+        if (self.busy() || self.closed() || rows.length < 2) return;
+        const title = t("mfRemoveAllTitle", "Remove all the decisions");
+        const question = removeAllAsk(self.decisionTotal());
+        if (!(await confirmed(question, title))) return;
+        await serial.run(() =>
+            undoNow({ all: true, last: rows[0].id }, { all: true }),
+        );
+    };
 
     this.dismissToast = () => {
         if (toastTimer) clearTimeout(toastTimer);
@@ -722,14 +883,87 @@ const viewModel = function (params) {
         }
     };
 
-    const openPicker = (targets, onPick, opener) => {
+    this.canCreate = ko.pureComputed(
+        () => Boolean(self.analyses().create) && !self.closed(),
+    );
+
+    const focusBack = (opener) => {
+        if (opener && opener.isConnected) opener.focus();
+        else keepFocus();
+    };
+
+    // Arches' own panel saves the tiles; this only reopens the picker on the result.
+    const openCreator = ({ targets, onPick, opener, resourceid }) => {
+        const offer = self.analyses().create;
+        if (!offer || self.closed()) return;
+        const panel = {
+            graphid: offer.graph_id,
+            graphName: offer.name,
+            complete: ko.observable(false),
+            resourceid: ko.observable(resourceid),
+            tileid: ko.observable(),
+        };
+        let done = false;
+        panel.complete.subscribe(async (finished) => {
+            if (!finished || done) return;
+            done = true;
+            const made = panel.resourceid();
+            self.creator(null);
+            if (!made) {
+                focusBack(opener);
+                return;
+            }
+            store.drop("review:");
+            let refreshError = null;
+            try {
+                const analyses = await api.analyses(runId, { refresh: made });
+                store.put(KEYS.analyses, analyses);
+                if (disposed) return;
+                self.analyses(analyses);
+            } catch (error) {
+                refreshError = errorText(error);
+            }
+            openPicker(
+                targets,
+                onPick,
+                opener,
+                refreshError ? { error: refreshError } : { focusId: made },
+            );
+        });
+        self.creator(panel);
+        ko.tasks.schedule(() =>
+            document
+                .getElementById(self.frameId)
+                ?.closest(".mf-review-root")
+                ?.querySelector(".create-resource-instance-card-component")
+                ?.focus(),
+        );
+    };
+
+    // Escape closes the panel as its own close button does.
+    this.onCreatorKey = (data, event) => {
+        const panel = self.creator();
+        if (event.key !== "Escape" || !panel || event.defaultPrevented) {
+            return true;
+        }
+        panel.complete(true);
+        return false;
+    };
+
+    const openPicker = (targets, onPick, opener, extra = {}) => {
+        const again = { targets, onPick, opener };
         self.picker({
             api,
             runId,
             targets,
             onPick,
             opener,
+            create: self.analyses().create || null,
+            hasProject: Boolean(self.analyses().project),
+            onCreate: () => openCreator(again),
+            onReopen: (resourceid) => openCreator({ ...again, resourceid }),
             onClose: () => self.picker(null),
+            ...extra,
         });
     };
 
@@ -740,7 +974,8 @@ const viewModel = function (params) {
             { analysis_id: analysisId },
         );
 
-    this.pickRow = (row) => openPicker([row], assignTo([row]));
+    this.pickRow = (row, event) =>
+        openPicker([row], assignTo([row]), event && event.currentTarget);
 
     this.bulkAssign = () => {
         const rows = unlockedRows(self.selectedRows(), self.view);
@@ -863,7 +1098,16 @@ const viewModel = function (params) {
 
     this.onCauseButton = async (view, button, clicked) => {
         const event = { currentTarget: clicked && clicked.currentTarget };
-        if (button.kind === "analysis" || button.kind === "display") {
+        if (button.kind === "create") {
+            const rows = await withBusy(() => pendingRows());
+            if (!rows) return;
+            const targets = rows.filter((row) => row.cause === view.cause);
+            openCreator({
+                targets,
+                onPick: assignTo(targets),
+                opener: event.currentTarget,
+            });
+        } else if (button.kind === "analysis" || button.kind === "display") {
             const rows = await withBusy(() => pendingRows());
             if (!rows) return;
             const targets = rows.filter((row) => row.cause === view.cause);
@@ -931,8 +1175,25 @@ const viewModel = function (params) {
         self.collapsed(toggleFold(self.collapsed(), group.key));
     this.foldEverything = () =>
         self.collapsed(foldAll(self.groups(), self.collapsed()));
-    this.toggleRow = (row, on) =>
-        self.selected(toggleSelection(self.selected(), [row.id], on));
+    // The click comes before the change it causes, which does not carry Shift.
+    let shift = false;
+    let lastRow = null;
+    this.onRowClick = (row, event) => {
+        shift = event.shiftKey;
+        return true;
+    };
+    // Keeps Shift from selecting the text of the rows in between.
+    this.onRowPress = (row, event) => !event.shiftKey;
+    this.toggleRow = (row, on) => {
+        const shown = unlockedRows(
+            self.shownGroups().flatMap((group) => group.visible),
+            self.view,
+        );
+        const ids = shift ? rangeIds(shown, lastRow, row.id) : [row.id];
+        shift = false;
+        lastRow = row.id;
+        self.selected(toggleSelection(self.selected(), ids, on));
+    };
     this.toggleGroupRows = (group, on) =>
         self.selected(
             toggleSelection(

@@ -179,7 +179,9 @@ export const createApi = ({
                 action: "set_aside",
                 all_pending: true,
             }),
-        undoDecision: (runId) => post(run(runId, "/decisions/undo")),
+        decisions: (runId) => get(run(runId, "/decisions")),
+        undoDecision: (runId, target) =>
+            post(run(runId, "/decisions/undo"), target || {}),
         preview: (runId, itemId) => get(run(runId, `/items/${itemId}/preview`)),
 
         write: (runId) => post(run(runId, "/write")),
