@@ -139,6 +139,7 @@ for _name in (
     "options",
     "files",
     "file-decisions",
+    "file-preview",
     "prepare",
     "rows",
     "row",

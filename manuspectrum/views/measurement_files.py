@@ -82,14 +82,15 @@ def json_body(request):
     return data if isinstance(data, dict) else None
 
 
-def _error_label(item):
+def error_label(item):
+    """The sentence of an item's ``error`` in the active language, or empty."""
     return gettext(ERROR_LABELS[item.error]) if item.error in ERROR_LABELS else ""
 
 
 def _item(item, language):
     """One uploaded item as the files list and the progress screens show it; ``error_label`` is in *language*."""
     with translation.override(language):
-        error_label = _error_label(item)
+        shown = error_label(item)
     return {
         "id": str(item.id),
         "origin": item.origin,
@@ -100,7 +101,7 @@ def _item(item, language):
         "state": item.state,
         "outcome": item.outcome,
         "error": item.error,
-        "error_label": error_label,
+        "error_label": shown,
     }
 
 
@@ -809,7 +810,8 @@ def _last_action(run):
     }
 
 
-def _display_names(items):
+def display_names(items):
+    """``{config id: name}`` of the displays *items* name, the seeded presets included."""
     ids = {i.display_config_id for i in items if i.display_config_id}
     names = dict(
         RendererConfig.objects.filter(pk__in=ids).values_list("configid", "name")
@@ -823,7 +825,7 @@ def _folio(item):
     return next((t["piece"] for t in item.tokens if t["meaning"] == "folio"), "")
 
 
-def _reason_label(item):
+def reason_label(item):
     """The wording of an item's ``reason``, in the active language.
 
     Chosen in this order: the contract label (``REASON_LABELS``) when the
@@ -843,6 +845,16 @@ def _reason_label(item):
     return ""
 
 
+def review_display(item, names):
+    """``{config_id, name, source, auto}``: the display of *item* as the review table and the file menus read it; *names* comes from ``display_names``."""
+    return {
+        "config_id": str(item.display_config_id) if item.display_config_id else None,
+        "name": names.get(item.display_config_id),
+        "source": item.display_source,
+        "auto": item.display_source == "technique",
+    }
+
+
 def _review_item(item, cards, names):
     """One row of the review table; call under ``translation.override(run.language)``."""
     target = item.chosen_analysis_id or item.proposed_analysis_id
@@ -859,9 +871,9 @@ def _review_item(item, cards, names):
         "cause": item.cause,
         "cause_label": gettext(CAUSES[item.cause]) if item.cause in CAUSES else "",
         "reason": item.reason,
-        "reason_label": _reason_label(item),
+        "reason_label": reason_label(item),
         "error": item.error,
-        "error_label": _error_label(item),
+        "error_label": error_label(item),
         "content_family": matching.family_of(item.content_preset),
         "analysis": {"id": str(target), "label": card.name} if card else None,
         "proposed_analysis_id": (
@@ -878,14 +890,7 @@ def _review_item(item, cards, names):
             if card
             else None
         ),
-        "display": {
-            "config_id": (
-                str(item.display_config_id) if item.display_config_id else None
-            ),
-            "name": names.get(item.display_config_id),
-            "source": item.display_source,
-            "auto": item.display_source == "technique",
-        },
+        "display": review_display(item, names),
         "tokens": item.tokens,
         "paired_item_id": str(item.paired_item_id) if item.paired_item_id else None,
         "group_folio": _folio(item),
@@ -931,7 +936,7 @@ class RunItemsView(RunBase):
         if needle:
             rows = [i for i in rows if needle in self._haystack(i, cards)]
         with translation.override(run.language):
-            names = _display_names(rows)
+            names = display_names(rows)
             data = [_review_item(i, cards, names) for i in rows]
         for row in data:
             row["group"] = {
@@ -1271,46 +1276,55 @@ class RunPreviewView(RunBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        item = run.items.filter(pk=item_id).first()
-        if item is None or (
-            item.origin == "stored"
-            and not prepare.stored_guard(run)(item.source_analysis_id)
-        ):
+        payload = preview_payload(run, item_id)
+        if payload is None:
             return HttpResponseNotFound()
-        csv_text = description = None
-        for name in (f"{item.id}-{prepare.CONVERTED_SUFFIX}",) + (
-            (item.staged_name,)
-            if item.origin == "upload" and item.outcome == "csv"
-            else ()
-        ):
-            try:
-                csv_text = staging.read(run.id, name).decode("utf-8")
-                break
-            except (OSError, ValueError):
-                continue
+        return _json(payload)
+
+
+def preview_payload(run, item_id):
+    """The preview of the item *item_id* of *run* (see ``RunPreviewView``), or ``None`` for an unknown item or one the user may no longer read.
+
+    Shared by the measurement and the analysis-campaign routes: the item's
+    staged CSV and description, its display and the facts and warnings the
+    read recorded.
+    """
+    item = run.items.filter(pk=item_id).first()
+    if item is None or (
+        item.origin == "stored"
+        and not prepare.stored_guard(run)(item.source_analysis_id)
+    ):
+        return None
+    csv_text = description = None
+    for name in (f"{item.id}-{prepare.CONVERTED_SUFFIX}",) + (
+        (item.staged_name,) if item.origin == "upload" and item.outcome == "csv" else ()
+    ):
         try:
-            description = json.loads(
-                staging.read(run.id, f"{item.id}-{prepare.DESCRIPTION_SUFFIX}")
-            )
+            csv_text = staging.read(run.id, name).decode("utf-8")
+            break
         except (OSError, ValueError):
-            pass
-        config = RendererConfig.objects.filter(pk=item.display_config_id).first()
-        return _json(
-            {
-                "csv": csv_text,
-                "description": description,
-                "display": {
-                    "config_id": (
-                        str(item.display_config_id) if item.display_config_id else None
-                    ),
-                    "name": config.name if config else None,
-                    "config": config.config if config else None,
-                    "source": item.display_source,
-                },
-                "facts": item.facts,
-                "warnings": item.warnings,
-            }
+            continue
+    try:
+        description = json.loads(
+            staging.read(run.id, f"{item.id}-{prepare.DESCRIPTION_SUFFIX}")
         )
+    except (OSError, ValueError):
+        pass
+    config = RendererConfig.objects.filter(pk=item.display_config_id).first()
+    return {
+        "csv": csv_text,
+        "description": description,
+        "display": {
+            "config_id": (
+                str(item.display_config_id) if item.display_config_id else None
+            ),
+            "name": config.name if config else None,
+            "config": config.config if config else None,
+            "source": item.display_source,
+        },
+        "facts": item.facts,
+        "warnings": item.warnings,
+    }
 
 
 class DocumentsView(RunBase):

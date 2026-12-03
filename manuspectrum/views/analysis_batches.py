@@ -15,7 +15,7 @@ from functools import partial
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import HttpResponse, HttpResponseNotFound
 from django.urls import reverse
 from django.utils import timezone, translation
@@ -34,6 +34,7 @@ from manuspectrum.analysis_batches.nature import nature_of
 from manuspectrum.analysis_batches.sources import table
 from manuspectrum.analysis_batches.sources.table import IGNORED
 from manuspectrum.constants import measurement_files as measurement_constants
+from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
 from manuspectrum.constants.analysis_batches import (
     DECISION_KEY_MAX,
     DEFAULT_PRIORITY,
@@ -55,7 +56,13 @@ from manuspectrum.constants.analysis_batches import (
 )
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif.facts import names_of
-from manuspectrum.measurement_files import catalogue, decisions, intake, staging
+from manuspectrum.measurement_files import (
+    catalogue,
+    decisions,
+    intake,
+    matching,
+    staging,
+)
 from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
@@ -105,6 +112,7 @@ SHOWN_OPTIONS = OPTION_KEYS + (
     "same_name",
     "table_headers",
 )
+ALERT_TOKEN = {"meaning": "alert"}
 REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
 SETTING_KEY_MAX = 200
 
@@ -508,7 +516,7 @@ class BatchFilesView(BatchBase):
         )
 
     def get(self, request, run_id):
-        """Every file of the run, in a row or not, ordered and paged like the measurement review.
+        """The files of the run in the review-row shape of ``_file``, ordered and paged like the measurement review.
 
         The files are the run's items by folder, name and id, then the
         documents set aside at deposit (``options["set_aside"]``: named, never
@@ -516,6 +524,13 @@ class BatchFilesView(BatchBase):
         a raw instrument format into a CSV, false for a CSV the lab deposited;
         ``cause`` is what holds the file back (``{"code", "label"}``, the label
         in the run's language) or ``null``. Allowed in any state.
+
+        ``?row=<id>``: the files of that row, in one page, without the
+        documents (a bodyless 404 for a row that is not this run's).
+        ``?unplaced=1``: the files of no row, without the documents.
+        ``?aside=1``: the files set aside (``decision`` ``aside``), the
+        measurements whose name carries an alert word and that were not put
+        back (``options["kept_files"]``), then the documents.
         """
         run = self.own_run(request, run_id)
         if run is None:
@@ -525,14 +540,27 @@ class BatchFilesView(BatchBase):
         except ValueError:
             return _error("bad_request", 400, run.language)
         found = run.items.order_by("relative_dir", "source_name", "id")
-        kept = found.count()
+        row = request.GET.get("row")
+        if row is not None:
+            return self._row_files(run, row)
+        if request.GET.get("unplaced") == "1":
+            found = found.filter(row__isnull=True)
         documents = list(run.options.get("set_aside", []))
+        if request.GET.get("aside") == "1":
+            kept_back = {str(i) for i in run.options.get("kept_files") or ()}
+            found = found.filter(
+                Q(decision="aside")
+                | Q(nature="measure", tokens__contains=[ALERT_TOKEN])
+                & ~Q(pk__in=kept_back)
+            )
+        elif request.GET.get("unplaced") == "1":
+            documents = []
+        kept = found.count()
         total = kept + len(documents)
         start = (page - 1) * FILES_PER_PAGE
         shown = []
         if start < kept:
-            with translation.override(run.language):
-                shown = [_file(i) for i in found[start : start + FILES_PER_PAGE]]
+            shown = _files(run, found[start : start + FILES_PER_PAGE])
         room = FILES_PER_PAGE - len(shown)
         first = max(start - kept, 0)
         shown += [_document(name) for name in documents[first : first + room]]
@@ -545,6 +573,21 @@ class BatchFilesView(BatchBase):
             }
         )
 
+    @staticmethod
+    def _row_files(run, row):
+        """The files of the row *row*, in one unpaged page; a bodyless 404 for a row that is not this run's."""
+        row_id = as_uuid(row)
+        if (
+            row_id is None
+            or not AnalysisRow.objects.filter(run=run, pk=row_id).exists()
+        ):
+            return HttpResponseNotFound()
+        found = run.items.filter(row_id=row_id).order_by(
+            "relative_dir", "source_name", "id"
+        )
+        shown = _files(run, found)
+        return _json({"files": shown, "total": len(shown), "page": 1, "pages": 1})
+
 
 def _document(name):
     return {
@@ -554,11 +597,19 @@ def _document(name):
         "nature": "document",
         "outcome": "not_measure",
         "reason": "document_set_aside",
+        "reason_label": "",
         "row": None,
         "state": "refused",
         "decision": "aside",
         "cause": None,
-        "display": "none",
+        "display": {"config_id": None, "name": None, "source": "none", "auto": False},
+        "technique": None,
+        "content_family": None,
+        "added": False,
+        "alert": False,
+        "kept": False,
+        "error": "",
+        "error_label": "",
         "converted": False,
     }
 
@@ -571,7 +622,33 @@ def _cause(code):
     return {"code": code, "label": gettext(table[code]) if code in table else ""}
 
 
-def _file(item):
+def _technique(item, techniques):
+    """``{"family", "preset"}`` of the technique cell of the row holding *item*, or ``None`` without one.
+
+    ``preset`` is the preset of the technique item chosen for that family
+    (``options["techniques"]``), ``None`` while none is chosen: it is what the
+    display menu matches against a configuration.
+    """
+    family = ((item.row.cells if item.row_id else None) or {}).get("technique") or {}
+    family = family.get("value")
+    if not family:
+        return None
+    return {
+        "family": family,
+        "preset": TECHNIQUE_PRESETS.get(techniques.get(family)),
+    }
+
+
+def _file(item, names, techniques, added, kept):
+    """One file in the review-row shape the measurement front reads (``display``, ``technique``, ``outcome``…).
+
+    *names* is ``measurement_views.display_names``, *techniques* the run's
+    ``options["techniques"]``, *added* and *kept* the ids of
+    ``options["added_files"]`` and ``options["kept_files"]``; call under
+    ``translation.override(run.language)``. ``alert`` is true for a
+    measurement whose name carries an alert word (the build leaves it out
+    unless ``kept``).
+    """
     return {
         "id": str(item.id),
         "name": item.source_name,
@@ -579,14 +656,51 @@ def _file(item):
         "nature": item.nature,
         "outcome": item.outcome,
         "reason": item.reason,
+        "reason_label": measurement_views.reason_label(item),
         "row": str(item.row_id) if item.row_id else None,
         "state": item.state,
         "decision": item.decision,
         "cause": _cause(item.cause),
-        "display": item.display_source,
+        "display": measurement_views.review_display(item, names),
+        "technique": _technique(item, techniques),
+        "content_family": matching.family_of(item.content_preset),
+        "added": str(item.id) in added,
+        "alert": item.nature == "measure"
+        and any(t.get("meaning") == ALERT_TOKEN["meaning"] for t in item.tokens),
+        "kept": str(item.id) in kept,
+        "error": item.error,
+        "error_label": measurement_views.error_label(item),
         "converted": item.outcome == "csv"
         and not item.source_name.lower().endswith(".csv"),
     }
+
+
+def _files(run, items):
+    """The files of *items* (a query of this run's items) in the shape of ``_file``."""
+    found = list(items.select_related("row"))
+    techniques = run.options.get("techniques") or {}
+    added = {str(i) for i in run.options.get("added_files") or ()}
+    kept = {str(i) for i in run.options.get("kept_files") or ()}
+    with translation.override(run.language):
+        names = measurement_views.display_names(found)
+        return [_file(i, names, techniques, added, kept) for i in found]
+
+
+class BatchFilePreviewView(BatchBase):
+    """``GET``: the preview of one deposited file, the measurement answer (``measurement_views.preview_payload``).
+
+    ``{csv, description, display, facts, warnings}``. A bodyless 404 for an
+    unknown file or one of another run. Allowed in any state.
+    """
+
+    def get(self, request, run_id, item_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        payload = measurement_views.preview_payload(run, item_id)
+        if payload is None:
+            return HttpResponseNotFound()
+        return _json(payload)
 
 
 class BatchFileDecisionsView(BatchBase):

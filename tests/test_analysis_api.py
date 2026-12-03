@@ -30,9 +30,11 @@ from manuspectrum.constants.analysis_batches import (
     MAX_PAIRS,
     MAX_TYPED_ROWS,
 )
-from manuspectrum.measurement_files import intake, prepare, staging
+from manuspectrum.measurement_files import intake, matching, prepare, staging
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
+from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS, XY_PRESETS
 from manuspectrum.views import analysis_batches as batch_views
+from manuspectrum.views import measurement_files as measurement_views
 from tests.explorer_fixtures import ACTIVE, DRAFT
 from tests.test_analysis_source_annotate_on import export_bytes, line
 from tests.test_analysis_plan import add_plan_nodes
@@ -1530,6 +1532,14 @@ class DepositedFilesTests(ApiCase):
                     "cause",
                     "display",
                     "converted",
+                    "reason_label",
+                    "technique",
+                    "content_family",
+                    "added",
+                    "alert",
+                    "kept",
+                    "error",
+                    "error_label",
                 },
             )
         self.assertIn("private", self.listed(run).headers["Cache-Control"])
@@ -1698,7 +1708,9 @@ class DepositedFilesTests(ApiCase):
             self.decide(run, [item], "display", config=str(config.pk)).status_code, 200
         )
         entry = self.by_name(run)["X3_f12v.mca"]
-        self.assertEqual(entry["display"], "chosen")
+        self.assertEqual(entry["display"]["source"], "chosen")
+        self.assertEqual(entry["display"]["config_id"], str(config.pk))
+        self.assertEqual(entry["display"]["name"], "Custom XRF")
         item.refresh_from_db()
         self.assertEqual(item.display_config_id, config.pk)
         unknown = self.decide(run, [item], "display", config=str(uuid.uuid4()))
@@ -1748,6 +1760,192 @@ class DepositedFilesTests(ApiCase):
         self.assertEqual(
             self.send("post", self.name("file-decisions", run), []).status_code, 400
         )
+
+    XRF_ITEM = next(i for i, preset in TECHNIQUE_PRESETS.items() if preset == "xrf")
+
+    def row_of(self, run, item, technique="xrf"):
+        row = AnalysisRow.objects.create(
+            run=run,
+            key=f"k{uuid.uuid4().hex[:6]}",
+            position=1,
+            cells={"technique": {"value": technique}},
+        )
+        item.row = row
+        item.save(update_fields=["row"])
+        return row
+
+    def stamp(self, item, source="technique", preset="xrf"):
+        item.display_config_id = uuid.UUID(XY_PRESETS[preset]["config_id"])
+        item.display_source = source
+        item.content_preset = preset
+        item.save(
+            update_fields=["display_config_id", "display_source", "content_preset"]
+        )
+
+    def test_a_file_carries_the_display_and_technique_of_a_measurement_review_row(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        self.row_of(run, item)
+        run.options = {**run.options, "techniques": {"xrf": self.XRF_ITEM}}
+        run.save(update_fields=["options"])
+        self.stamp(item)
+        files = self.make_run(kind="files", state="review")
+        twin = MeasurementItem.objects.get(pk=item.pk)
+        twin.pk, twin.run, twin.row = uuid.uuid4(), files, None
+        twin.save(force_insert=True)
+        with mock.patch.object(prepare, "load_snapshot", return_value=([], "")):
+            reviewed = self.client.get(self.url("items", files)).json()["items"][0]
+        entry = self.by_name(run)["X3_f12v.mca"]
+        self.assertEqual(entry["display"], reviewed["display"])
+        self.assertEqual(entry["display"]["config_id"], XY_PRESETS["xrf"]["config_id"])
+        self.assertEqual(entry["technique"], {"family": "xrf", "preset": "xrf"})
+        self.assertEqual(entry["content_family"], reviewed["content_family"])
+        self.assertEqual(entry["content_family"], "xrf")
+        for key in ("reason_label", "error", "error_label"):
+            self.assertEqual(entry[key], reviewed[key])
+
+    def test_a_file_whose_family_has_no_chosen_technique_has_no_preset(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        self.assertIsNone(self.by_name(run)["X3_f12v.mca"]["technique"])
+        self.row_of(run, item)
+        self.assertEqual(
+            self.by_name(run)["X3_f12v.mca"]["technique"],
+            {"family": "xrf", "preset": None},
+        )
+
+    def test_a_failed_file_carries_its_error_and_the_sentence(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        item.error = "bytes_missing"
+        item.save(update_fields=["error"])
+        entry = self.by_name(run)["X3_f12v.mca"]
+        self.assertEqual(entry["error"], "bytes_missing")
+        self.assertEqual(entry["error_label"], measurement_views.error_label(item))
+        self.assertNotEqual(entry["error_label"], "")
+
+    def test_added_is_true_after_add_and_false_after_aside(self):
+        run, _ = self.reviewed_run("X3_f12v.mca")
+        item, snapshot = self.held_file(run)
+        self.assertFalse(self.by_name(run)["X3_f12v.mca"]["added"])
+        with snapshot:
+            self.assertEqual(self.decide(run, [item], "add").status_code, 200)
+            self.assertTrue(self.by_name(run)["X3_f12v.mca"]["added"])
+            self.assertEqual(self.decide(run, [item], "aside").status_code, 200)
+        self.assertFalse(self.by_name(run)["X3_f12v.mca"]["added"])
+
+    def test_a_row_lists_its_files_unpaged(self):
+        run, items = self.reviewed_run("a.mca", "b.mca", "c.mca")
+        row = self.row_of(run, items[0])
+        self.row_of(run, items[1])
+        with mock.patch.object(batch_views, "FILES_PER_PAGE", 1):
+            answer = self.listed(run, row=row.pk).json()
+        self.assertEqual([f["name"] for f in answer["files"]], ["a.mca"])
+        self.assertEqual((answer["total"], answer["page"], answer["pages"]), (1, 1, 1))
+
+    def test_a_row_of_another_run_or_a_bad_id_is_refused(self):
+        run, [item] = self.reviewed_run("a.mca")
+        other, [foreign] = self.reviewed_run("b.mca")
+        foreign_row = self.row_of(other, foreign)
+        answer = self.listed(run, row=foreign_row.pk)
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+        self.assertEqual(self.listed(run, row="nope").status_code, 404)
+
+    def test_unplaced_lists_the_files_of_no_row_and_pages_with_the_others(self):
+        run, items = self.reviewed_run("a.mca", "b.mca", "c.mca")
+        self.row_of(run, items[0])
+        run.options = {**run.options, "set_aside": ["notes.pdf"]}
+        run.save(update_fields=["options"])
+        answer = self.listed(run, unplaced=1).json()
+        self.assertEqual([f["name"] for f in answer["files"]], ["b.mca", "c.mca"])
+        with mock.patch.object(batch_views, "FILES_PER_PAGE", 1):
+            second = self.listed(run, unplaced=1, page=2).json()
+        self.assertEqual(
+            ([f["name"] for f in second["files"]], second["total"], second["pages"]),
+            (["c.mca"], 2, 2),
+        )
+
+    def test_aside_lists_set_aside_alert_and_document_files_but_not_a_kept_one(self):
+        run, items = self.reviewed_run(
+            "a.mca", "b_blank.mca", "c_blank.mca", "d.mca", "e_blank.mca"
+        )
+        items[0].decision = "aside"
+        for item in items:
+            reading = matching.read_name(item.source_name, "", "", {})
+            item.tokens = [
+                {"piece": t.piece, "meaning": t.meaning, "source": t.source}
+                for t in reading.tokens
+            ]
+            item.save(update_fields=["decision", "tokens"])
+        items[4].cause = "unknown_codes"
+        items[4].save(update_fields=["cause"])
+        run.options = {
+            **run.options,
+            "set_aside": ["notes.pdf"],
+            "kept_files": [str(items[2].pk)],
+        }
+        run.save(update_fields=["options"])
+        names = [f["name"] for f in self.listed(run, aside=1).json()["files"]]
+        self.assertEqual(names, ["a.mca", "b_blank.mca", "e_blank.mca", "notes.pdf"])
+        flags = {
+            f["name"]: (f["alert"], f["kept"]) for f in self.listed(run).json()["files"]
+        }
+        self.assertEqual(
+            flags,
+            {
+                "a.mca": (False, False),
+                "b_blank.mca": (True, False),
+                "c_blank.mca": (True, True),
+                "d.mca": (False, False),
+                "e_blank.mca": (True, False),
+                "notes.pdf": (False, False),
+            },
+        )
+
+    def test_the_preview_of_a_campaign_file_is_the_measurement_preview(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        files = self.make_run(kind="files", state="review")
+        twin = MeasurementItem.objects.get(pk=item.pk)
+        twin.pk, twin.run, twin.row = uuid.uuid4(), files, None
+        twin.save(force_insert=True)
+        self.stamp(item)
+        self.stamp(twin)
+        item.facts = twin.facts = {"points": 3}
+        item.warnings = twin.warnings = ["w"]
+        item.save(update_fields=["facts", "warnings"])
+        twin.save(update_fields=["facts", "warnings"])
+        for owner, entry in ((run, item), (files, twin)):
+            staging.store(owner.id, entry.id, b"x,y\n1,2\n", prepare.CONVERTED_SUFFIX)
+            staging.store(
+                owner.id,
+                entry.id,
+                json.dumps({"en": "a", "fr": "b"}).encode(),
+                prepare.DESCRIPTION_SUFFIX,
+            )
+        ours = self.client.get(self.name("file-preview", run, item_id=item.pk))
+        theirs = self.client.get(
+            reverse("api-measurement-preview", args=[files.id, twin.pk])
+        )
+        self.assertEqual(ours.status_code, 200)
+        self.assertIn("no-store", ours["Cache-Control"])
+        self.assertEqual(ours.json(), theirs.json())
+        self.assertEqual(ours.json()["csv"], "x,y\n1,2\n")
+        self.assertEqual(ours.json()["display"]["name"], XY_PRESETS["xrf"]["name"])
+
+    def test_the_preview_of_a_file_of_another_run_or_user_is_a_bodyless_404(self):
+        run, [item] = self.reviewed_run("a.mca")
+        other, [foreign] = self.reviewed_run("b.mca")
+        for target, pk in ((run, foreign.pk), (run, uuid.uuid4())):
+            answer = self.client.get(self.name("file-preview", target, item_id=pk))
+            self.assertEqual((answer.status_code, answer.content), (404, b""))
+        stranger = User.objects.create_user("preview_stranger", password="x")
+        stranger.groups.add(Group.objects.get(name="Resource Editor"))
+        self.client.force_login(stranger)
+        answer = self.client.get(self.name("file-preview", run, item_id=item.pk))
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+
+    def test_the_preview_of_a_files_run_item_is_a_404_here(self):
+        files = self.make_run(kind="files", state="review")
+        item = self.measure(files, "a.mca")
+        answer = self.client.get(self.name("file-preview", files, item_id=item.pk))
+        self.assertEqual(answer.status_code, 404)
 
 
 class WriteRouteTests(ApiCase):

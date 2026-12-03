@@ -1829,3 +1829,127 @@ class AnalysisViewTests(ReviewCase):
         some = self.listing(q="C raw")
         self.assertEqual([r["name"] for r in some["analyses"]], ["C raw"])
         self.assertEqual(some["totals"], every["totals"])
+
+
+class GoldenTests(ReviewCase):
+    """The review rows and the preview as the measurement routes answered before their builders were shared."""
+
+    def answers(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        lone = self.upload("lone.csv", (base.CONTRACT / "xrf.csv").read_bytes())
+        self.reviewed()
+        listed = self.client.get(self.url("items")).json()
+        preview = self.client.get(
+            reverse("api-measurement-preview", args=[self.run.id, item.id])
+        ).json()
+        text = json.dumps([listed, preview])
+        for key, stand_in in (
+            (item.id, "<item>"),
+            (lone.id, "<lone>"),
+            (self.item(item).proposed_analysis_id, "<analysis>"),
+        ):
+            text = text.replace(str(key), stand_in)
+        listed, preview = json.loads(text)
+        return item, listed, preview
+
+    def test_the_review_rows_keep_their_shape(self):
+        _, listed, _ = self.answers()
+        self.assertEqual(
+            listed,
+            {
+                "items": [
+                    {
+                        "analysis": None,
+                        "cause": "no_analysis",
+                        "cause_label": "No analysis matches this file.",
+                        "content_family": None,
+                        "decision": "pending",
+                        "display": {
+                            "auto": False,
+                            "config_id": None,
+                            "name": None,
+                            "source": "none",
+                        },
+                        "error": "",
+                        "error_label": "",
+                        "format": "csv",
+                        "group": "",
+                        "group_folio": "",
+                        "id": "<lone>",
+                        "name": "lone.csv",
+                        "origin": "upload",
+                        "outcome": "csv",
+                        "paired_item_id": None,
+                        "proposed_analysis_id": None,
+                        "reason": "",
+                        "reason_label": "",
+                        "relative_dir": "",
+                        "state": "prepared",
+                        "technique": None,
+                        "tokens": [
+                            {"meaning": "word", "piece": "lone", "source": "name"}
+                        ],
+                    },
+                    {
+                        "analysis": {"id": "<analysis>", "label": "X 7"},
+                        "cause": "",
+                        "cause_label": "",
+                        "content_family": "xrf",
+                        "decision": "ready",
+                        "display": {
+                            "auto": True,
+                            "config_id": XY_PRESETS["xrf"]["config_id"],
+                            "name": XY_PRESETS["xrf"]["name"],
+                            "source": "technique",
+                        },
+                        "error": "",
+                        "error_label": "",
+                        "format": "elio_mca",
+                        "group": "",
+                        "group_folio": "f1r",
+                        "id": "<item>",
+                        "name": "X7_f1r.mca",
+                        "origin": "upload",
+                        "outcome": "csv",
+                        "paired_item_id": None,
+                        "proposed_analysis_id": "<analysis>",
+                        "reason": "",
+                        "reason_label": "",
+                        "relative_dir": "",
+                        "state": "prepared",
+                        "technique": {"label": "xrf", "preset": "xrf"},
+                        "tokens": [
+                            {"meaning": "code", "piece": "X7", "source": "common"},
+                            {"meaning": "folio", "piece": "f1r", "source": "name"},
+                        ],
+                    },
+                ],
+                "last_action": None,
+                "page": 1,
+                "pages": 1,
+                "ready_to_write": False,
+                "total": 2,
+            },
+        )
+
+    def test_the_preview_keeps_its_shape(self):
+        item, _, preview = self.answers()
+        self.assertEqual(
+            set(preview), {"csv", "description", "display", "facts", "warnings"}
+        )
+        self.assertEqual(
+            preview["csv"],
+            staging.read(self.run.id, f"{item.id}-converted.csv").decode(),
+        )
+        self.assertEqual(
+            preview["display"],
+            {
+                "config_id": XY_PRESETS["xrf"]["config_id"],
+                "name": XY_PRESETS["xrf"]["name"],
+                "config": preview["display"]["config"],
+                "source": "technique",
+            },
+        )
+        self.assertIsInstance(preview["display"]["config"], dict)
+        self.assertEqual(preview["facts"], self.item(item).facts)
+        self.assertEqual(preview["warnings"], self.item(item).warnings)
