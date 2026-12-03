@@ -23,17 +23,11 @@ vi.mock(
     "templates/views/components/workflows/analysis-campaign-workflow/ac-table-step.htm",
     async () => ({ default: await tpl("table") }),
 );
-vi.mock(
-    "templates/views/components/workflows/analysis-campaign-workflow/ac-summary-step.htm",
-    async () => ({ default: await tpl("summary") }),
-);
 
 import "./ac-table-step";
-import "./ac-summary-step";
 
 const HEADINGS = {
     table: "The table",
-    summary: "Summary",
 };
 
 const mount = (name) => {

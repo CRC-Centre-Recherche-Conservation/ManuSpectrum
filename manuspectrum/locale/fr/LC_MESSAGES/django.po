@@ -11708,3 +11708,129 @@ msgstr "Annoncé et écrit"
 #: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
 msgid "The rows"
 msgstr "Les lignes"
+
+# analysis campaign: summary step
+
+#: templates/javascript.htm
+msgid "{n} analysis created"
+msgstr "{n} analyse créée"
+
+#: templates/javascript.htm
+msgid "{n} analyses created"
+msgstr "{n} analyses créées"
+
+#: templates/javascript.htm
+msgid "{n} analysis completed"
+msgstr "{n} analyse complétée"
+
+#: templates/javascript.htm
+msgid "{n} analyses completed"
+msgstr "{n} analyses complétées"
+
+#: templates/javascript.htm
+msgid "files added"
+msgstr "fichiers ajoutés"
+
+#: templates/javascript.htm
+msgid "files left out"
+msgstr "fichiers laissés de côté"
+
+#: templates/javascript.htm
+msgid "{n} analysis without a position"
+msgstr "{n} analyse sans position"
+
+#: templates/javascript.htm
+msgid "{n} analyses without a position"
+msgstr "{n} analyses sans position"
+
+#: templates/javascript.htm
+msgid "{n} row not written: {list}"
+msgstr "{n} ligne non écrite : {list}"
+
+#: templates/javascript.htm
+msgid "{n} rows not written: {list}"
+msgstr "{n} lignes non écrites : {list}"
+
+#: templates/javascript.htm
+msgid "{n} file left out: its analysis already holds one"
+msgstr "{n} fichier laissé de côté : son analyse en contient déjà un"
+
+#: templates/javascript.htm
+msgid "{n} files left out: their analysis already holds one"
+msgstr "{n} fichiers laissés de côté : leur analyse en contient déjà un"
+
+#: templates/javascript.htm
+msgid "Publish this draft"
+msgstr "Publier ce brouillon"
+
+#: templates/javascript.htm
+msgid "Publish these {n} drafts"
+msgstr "Publier ces {n} brouillons"
+
+#: templates/javascript.htm
+msgid "A reviewer (group « Resource Reviewer ») can publish these drafts."
+msgstr "Un relecteur (groupe « Resource Reviewer ») peut publier ces brouillons."
+
+#: templates/javascript.htm
+msgid "{n} draft published"
+msgstr "{n} brouillon publié"
+
+#: templates/javascript.htm
+msgid "{n} drafts published"
+msgstr "{n} brouillons publiés"
+
+#: templates/javascript.htm
+msgid "{n} left as it was"
+msgstr "{n} laissé tel quel"
+
+#: templates/javascript.htm
+msgid "{n} left as they were"
+msgstr "{n} laissés tels quels"
+
+#: templates/javascript.htm
+msgid "Measurement files that arrive later"
+msgstr "Fichiers de mesure arrivés plus tard"
+
+#: templates/javascript.htm
+msgid "Another campaign"
+msgstr "Une autre campagne"
+
+#: templates/javascript.htm
+msgid "Download"
+msgstr "Télécharger"
+
+#: templates/javascript.htm
+msgid "The table of the created analyses"
+msgstr "Le tableau des analyses créées"
+
+#: templates/javascript.htm
+msgid "The campaign is still being written. Go back to « {step} » to follow it."
+msgstr "La campagne est encore en cours d'écriture. Retournez à « {step} » pour la suivre."
+
+#: templates/javascript.htm
+msgid "The campaign is not written yet. Create it at the « {step} » step."
+msgstr "La campagne n'est pas encore écrite. Créez-la à l'étape « {step} »."
+
+#: templates/javascript.htm
+msgid "The campaign is not ready to write yet. Go back to « {step} »."
+msgstr "La campagne n'est pas encore prête à être écrite. Retournez à « {step} »."
+
+#: templates/javascript.htm
+msgid "Go to « {step} »"
+msgstr "Aller à « {step} »"
+
+#: templates/javascript.htm
+msgid "This campaign no longer exists on the server."
+msgstr "Cette campagne n'existe plus sur le serveur."
+
+#: templates/javascript.htm
+msgid "Records created through « Open the full record » were not created by this campaign: they stay."
+msgstr "Les fiches créées par « Ouvrir la fiche complète » ne viennent pas de cette campagne : elles restent."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-summary-step.htm
+msgid "Complete their records"
+msgstr "Compléter leurs fiches"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-summary-step.htm
+msgid "Still to complete"
+msgstr "Ce qui reste à compléter"

@@ -1,0 +1,399 @@
+import { t, tv } from "../i18n";
+import { plural } from "../measurement-files/messages";
+import { phase } from "../measurement-files/run-state";
+import { createdCounts, deleteWarning, undoReportLines } from "./messages";
+import { whereTo } from "./run";
+
+const NAMES_SHOWN = 4;
+
+const STEP_TITLES = {
+    data: () => t("acStepData", "Your data"),
+    create: () => t("acStepCreate", "Check and create"),
+};
+
+const WRITTEN = (run) => run && run.state === "written";
+
+const analysesCreated = (n) =>
+    plural(n, "acSumCreated", "{n} analysis created", "{n} analyses created");
+const completed = (n) =>
+    plural(
+        n,
+        "acSumCompleted",
+        "{n} analysis completed",
+        "{n} analyses completed",
+    );
+
+const namesLine = (names) =>
+    names.slice(0, NAMES_SHOWN).join(", ") +
+    (names.length > NAMES_SHOWN ? "…" : "");
+
+/**
+ * The hero of a written campaign: `{title, document, pill}`. The title counts
+ * the analyses created and those completed (`created`, `completed` of the
+ * report); the pill warns when a row or a file failed or a file was held back.
+ * Null for a run not written or without a report.
+ */
+export const heroOf = (run, report, documentName) => {
+    if (!WRITTEN(run) || !report) return null;
+    const warning = (report.failed || 0) + (report.held || 0) > 0;
+    return {
+        title: `${analysesCreated(report.created || 0)}, ${completed(report.completed || 0)}`,
+        document: documentName || "",
+        pill: {
+            warning,
+            label: warning
+                ? t("mfSumPillWarn", "With warnings")
+                : t("mfSumPillDone", "Done"),
+        },
+    };
+};
+
+/**
+ * The metrics of a written campaign, `{key, value, label, tone}`: the
+ * resources it created (`report.resources`), the files it added, the rows and
+ * files that failed, and, only when some, the files left out because their
+ * analysis already holds one.
+ */
+export const metrics = (report) => {
+    const counts = createdCounts(report && report.resources);
+    const out = [
+        {
+            key: "analyses",
+            value: counts.analyses,
+            label: t("acSumMetricAnalyses", "analyses created"),
+            tone: "primary",
+        },
+        {
+            key: "components",
+            value: counts.components,
+            label: t("acSumMetricComponents", "components created"),
+            tone: "plain",
+        },
+        {
+            key: "samples",
+            value: counts.samples,
+            label: t("acSumMetricSamples", "samples created"),
+            tone: "plain",
+        },
+        {
+            key: "files",
+            value: (report && report.files) || 0,
+            label: t("acSumMetricFiles", "files added"),
+            tone: "plain",
+        },
+        {
+            key: "failed",
+            value: (report && report.failed) || 0,
+            label: t("mfSumMetricErrors", "errors"),
+            tone: "alert",
+        },
+    ];
+    const held = (report && report.held) || 0;
+    if (held > 0) {
+        out.push({
+            key: "held",
+            value: held,
+            label: t("acSumMetricHeld", "files left out"),
+            tone: "warn",
+        });
+    }
+    return out;
+};
+
+const hasPosition = (row) =>
+    Boolean(row && row.cells && row.cells.position && row.cells.position.value);
+
+const failedName = (row) => {
+    const code = row.cells && row.cells.code && row.cells.code.value;
+    const label = row.error && row.error.label;
+    const name = code || "";
+    if (name && label) return `${name} (${label})`;
+    return name || label || "";
+};
+
+/**
+ * What is left to complete, `{key, text}` lines: the analyses the campaign
+ * created that hold no position (`rows` of `GET rows`, `resources` and `report`
+ * of `GET report`), the rows that failed, named with their reason, and the
+ * files held back. A line is absent when its count is zero.
+ */
+export const remains = ({ rows, resources, report }) => {
+    const byId = new Map((rows || []).map((row) => [row.id, row]));
+    const unplaced = (resources || []).filter(
+        (found) =>
+            found.model === "analysis" &&
+            found.action === "created" &&
+            byId.has(found.row) &&
+            !hasPosition(byId.get(found.row)),
+    ).length;
+    const failed = (rows || []).filter((row) => row.state === "failed");
+    const held = (report && report.held) || 0;
+    const lines = [];
+    if (unplaced > 0) {
+        lines.push({
+            key: "no_position",
+            text: plural(
+                unplaced,
+                "acSumNoPosition",
+                "{n} analysis without a position",
+                "{n} analyses without a position",
+            ),
+        });
+    }
+    if (failed.length > 0) {
+        lines.push({
+            key: "failed",
+            text: plural(
+                failed.length,
+                "acSumFailedRows",
+                "{n} row not written: {list}",
+                "{n} rows not written: {list}",
+                { list: namesLine(failed.map(failedName)) },
+            ),
+        });
+    }
+    if (held > 0) {
+        lines.push({
+            key: "held",
+            text: plural(
+                held,
+                "acSumHeld",
+                "{n} file left out: its analysis already holds one",
+                "{n} files left out: their analysis already holds one",
+            ),
+        });
+    }
+    return lines;
+};
+
+/**
+ * The publishing block from the run (`drafts` and `can_publish` of a written
+ * run): `{kind: "button", label}` for a reviewer, `{kind: "sentence", text}`
+ * naming the role for anyone else (or when `refused`, the server's 403), null
+ * when no draft is left.
+ */
+export const publishView = (run, refused = false) => {
+    const drafts = run && run.drafts;
+    if (!drafts) return null;
+    if (run.can_publish && !refused) {
+        return {
+            kind: "button",
+            label: plural(
+                drafts,
+                "acSumPublish",
+                "Publish this draft",
+                "Publish these {n} drafts",
+            ),
+        };
+    }
+    return {
+        kind: "sentence",
+        text: t(
+            "acSumReviewerOnly",
+            "A reviewer (group « Resource Reviewer ») can publish these drafts.",
+        ),
+    };
+};
+
+/** What `POST publish` answered (`{published, left}`), as sentences. */
+export const publishedLines = (answer) => {
+    const lines = [
+        plural(
+            (answer && answer.published) || 0,
+            "acSumPublished",
+            "{n} draft published",
+            "{n} drafts published",
+        ),
+    ];
+    if (answer && answer.left > 0) {
+        lines.push(
+            plural(
+                answer.left,
+                "acSumPublishLeft",
+                "{n} left as it was",
+                "{n} left as they were",
+            ),
+        );
+    }
+    return lines;
+};
+
+/**
+ * The links of the summary, `{key, eyebrow, label, href, external, download}`:
+ * the document sheet, its curves in the Data Lab, the measurement files that
+ * arrive later, another campaign and the table of the created analyses.
+ * `urls` is `{resourceReport, explorer, plugin, csv}`; without a document only
+ * the campaign and the table are offered, without `csv` no table.
+ */
+export const links = (documentId, urls) => {
+    const out = [];
+    if (documentId) {
+        const id = encodeURIComponent(documentId);
+        out.push(
+            {
+                key: "document",
+                eyebrow: t("mfSumCtaOpen", "Open"),
+                label: t("mfSumCtaDocument", "The document sheet"),
+                href: urls.resourceReport + documentId,
+                external: true,
+            },
+            {
+                key: "curves",
+                eyebrow: t("mfSumCtaSee", "See"),
+                label: t("mfSumCtaCurves", "The curves in the Data Lab"),
+                href: `${urls.explorer}?doc=${id}`,
+                external: true,
+            },
+            {
+                key: "files",
+                eyebrow: t("mfSumCtaContinue", "Continue"),
+                label: t(
+                    "acSumCtaFiles",
+                    "Measurement files that arrive later",
+                ),
+                href: `${urls.plugin("measurement-files-workflow")}?document=${id}`,
+                external: false,
+            },
+        );
+    }
+    out.push({
+        key: "again",
+        eyebrow: t("mfSumCtaContinue", "Continue"),
+        label: t("acSumCtaAgain", "Another campaign"),
+        href: urls.plugin("analysis-campaign-workflow"),
+        external: false,
+    });
+    if (urls.csv) {
+        out.push({
+            key: "csv",
+            eyebrow: t("acSumCtaDownload", "Download"),
+            label: t("acSumCtaCsv", "The table of the created analyses"),
+            href: urls.csv,
+            external: false,
+            download: true,
+        });
+    }
+    return out;
+};
+
+const MODEL_WORDS = {
+    component: () => t("acSumModelComponent", "Component"),
+    sample: () => t("acSumModelSample", "Sample"),
+};
+const MODEL_TITLES = {
+    component: (n) =>
+        plural(n, "acComponents", "{n} component", "{n} components"),
+    sample: (n) => plural(n, "acSamples", "{n} sample", "{n} samples"),
+};
+
+/**
+ * The Components and Samples the campaign created, one group each when any:
+ * `{model, title, items: [{id, label, href}]}`, in the order the report lists
+ * them. A name the reader may not see is `""`: the model's word stands alone.
+ * `urls` is `{resourceReport}`.
+ */
+export const resourceLinks = (resources, urls) =>
+    Object.keys(MODEL_WORDS)
+        .map((model) => {
+            const items = (resources || [])
+                .filter(
+                    (found) =>
+                        found.model === model && found.action === "created",
+                )
+                .map((found) => ({
+                    id: found.id,
+                    label: found.name || MODEL_WORDS[model](),
+                    href: urls.resourceReport + found.id,
+                }));
+            return {
+                model,
+                title: MODEL_TITLES[model](items.length),
+                items,
+            };
+        })
+        .filter((group) => group.items.length > 0);
+
+const NOTES = {
+    writing: () =>
+        tv(
+            "acSumStillWriting",
+            "The campaign is still being written. Go back to « {step} » to follow it.",
+            { step: STEP_TITLES.create() },
+        ),
+    review: () =>
+        tv(
+            "acSumNotWritten",
+            "The campaign is not written yet. Create it at the « {step} » step.",
+            { step: STEP_TITLES.create() },
+        ),
+    toData: () =>
+        tv(
+            "acSumNotReady",
+            "The campaign is not ready to write yet. Go back to « {step} ».",
+            { step: STEP_TITLES.data() },
+        ),
+};
+
+/**
+ * Why the summary is not final, `{step, stepLabel?, text}`, from the run or the
+ * error of reading it: a run to move on names the step (`step` key and the
+ * label of its button); one being deleted, deleted or gone has no step. Null
+ * for a written run and for a failure that says nothing about the run.
+ */
+export const phaseNote = (runOrError) => {
+    const state = phase(runOrError);
+    if (state === "written" || state === null) return null;
+    if (state === "undoing") {
+        return {
+            step: null,
+            text: t("acSumUndoing", "This campaign is being deleted."),
+        };
+    }
+    if (state === "undone") {
+        return {
+            step: null,
+            text: t("acSumUndone", "This campaign has been deleted."),
+        };
+    }
+    if (state === "gone") {
+        return {
+            step: null,
+            text: t(
+                "acSumGone",
+                "This campaign no longer exists on the server.",
+            ),
+        };
+    }
+    const to = whereTo({ state }, "summary");
+    return {
+        step: to.step,
+        stepLabel: tv("acSumGoTo", "Go to « {step} »", {
+            step: STEP_TITLES[to.step](),
+        }),
+        text: to.step === "create" ? NOTES[state]() : NOTES.toData(),
+    };
+};
+
+/**
+ * What an undone campaign shows, `{warning, lines}`: the lines of the undo
+ * report (removed, kept, failed) and whether something was kept or failed.
+ */
+export const undoneView = (report) => ({
+    warning: Boolean(
+        report && ((report.kept || []).length > 0 || (report.failed || 0) > 0),
+    ),
+    lines: report ? undoReportLines(report) : [],
+});
+
+/**
+ * What « Delete » will do to a written campaign, as two sentences: what it
+ * removes (`messages.deleteWarning` on the resources created) and what stays,
+ * the records made through Arches' full record panel.
+ */
+export const deleteNotes = (report) => [
+    deleteWarning({ created: createdCounts(report && report.resources) }),
+    t(
+        "acSumKeepsNote",
+        "Records created through « Open the full record » were not created by this campaign: they stay.",
+    ),
+];

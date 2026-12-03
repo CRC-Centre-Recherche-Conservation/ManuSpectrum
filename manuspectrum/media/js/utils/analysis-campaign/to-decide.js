@@ -25,7 +25,7 @@ const FIELD_LABELS = {
     folio: ["acFieldFolio", "Folio or view"],
     date: ["acFieldDate", "Measured on"],
     word: ["acFieldWord", "Zone word"],
-    sample: ["acFieldSample", "Sample"],
+    sample: ["acFieldSample", "Sample taken"],
     point: ["acFieldPoint", "Spot"],
     note: ["acFieldNote", "Note"],
     instrument: ["acFieldInstrument", "Instrument used"],
