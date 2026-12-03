@@ -71,6 +71,9 @@ export const notInReviewText = () =>
 export const tooLargeText = () =>
     t("mfReasonTooLarge", "The file is too large.");
 
+export const unreadableText = () =>
+    t("mfUnreadable", "Some files could not be read on your computer.");
+
 export const notEditableText = () =>
     t("mfReasonNotEditable", "You cannot edit this analysis.");
 

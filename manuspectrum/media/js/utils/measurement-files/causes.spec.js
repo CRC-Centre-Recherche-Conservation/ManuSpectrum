@@ -97,6 +97,16 @@ describe("causeButtons", () => {
         ).toContain("assign");
     });
 
+    it("without a proposal, near_name only asks to choose an analysis", () => {
+        const [only, ...rest] = causeButtons(cause("near_name", ["assign"], 1));
+        expect(rest).toEqual([]);
+        expect(only.label[1]).toBe("Choose an analysis…");
+        const [, other] = causeButtons(
+            cause("near_name", ["validate", "assign"], 1),
+        );
+        expect(other.label[1]).toBe("Choose another analysis…");
+    });
+
     it("assign stays at any count for no_analysis and format_vs_technique", () => {
         expect(
             names(

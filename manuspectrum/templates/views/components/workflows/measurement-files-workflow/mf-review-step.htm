@@ -5,8 +5,11 @@
         <div class="mf-review" data-bind="css: { 'has-causes': hasCauses() && !closed() }">
 
             <div class="mf-status">
-                <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error">
-                    <span data-bind="text: error"></span>
+                <div class="alert alert-danger mf-alert d-flex gap-8" role="alert" data-bind="visible: error">
+                    <span class="flex-1" data-bind="text: error"></span>
+                    <!-- ko if: canDismiss -->
+                    <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: dismissError"><span aria-hidden="true">&times;</span></button>
+                    <!-- /ko -->
                 </div>
                 <div class="mf-note" role="status" data-bind="visible: notice, text: notice"></div>
                 <div class="mf-note" role="status" data-bind="visible: closedNote, text: closedNote"></div>
@@ -35,6 +38,7 @@
                         <div class="progress-bar mf-bar-none" data-bind="style: { width: bar().widths.aside }"></div>
                     </div>
                     <span class="text-muted text-sm" data-bind="visible: afterLine, text: afterLine"></span>
+                    <span class="sr-only" role="status"><!-- ko if: nothingLeft() && !closed() -->{% trans "Nothing left to decide." %}<!-- /ko --></span>
                     <span class="mf-next" role="status" data-bind="visible: hint().text, css: { 'mf-next-ok': hint().ok, 'mf-next-warn': !hint().ok }, text: hint().text"></span>
                 </div>
                 <!-- /ko -->
@@ -96,9 +100,8 @@
                 <!-- /ko -->
             </div>
 
-            <!-- ko if: shown && !closed() -->
-            <div class="mf-causes" data-bind="css: { 'is-done': !hasCauses(), 'is-open': causesOpen }">
-                <!-- ko if: hasCauses -->
+            <!-- ko if: shown() && !closed() && hasCauses() -->
+            <div class="mf-causes" data-bind="css: { 'is-open': causesOpen }">
                 <div class="mf-causes-head d-flex flex-wrap align-items-center gap-8">
                     <strong>{% trans "Causes to settle" %}</strong>
                     <span class="mf-count" data-bind="text: pendingCauses"></span>
@@ -106,12 +109,6 @@
                         <span data-bind="visible: !causesOpen()">{% trans "Show" %}</span><span data-bind="visible: causesOpen">{% trans "Hide" %}</span>
                     </button>
                 </div>
-                <!-- /ko -->
-                <!-- ko ifnot: hasCauses -->
-                <div class="mf-causes-doneline d-flex flex-wrap align-items-center gap-8" role="status">
-                    <i class="fa fa-check" aria-hidden="true"></i> {% trans "Every cause is settled." %}
-                </div>
-                <!-- /ko -->
 
                 <div class="mf-causes-list" data-bind="attr: { id: causesId }">
                     <!-- ko foreach: causeLines().shown -->
@@ -197,7 +194,7 @@
 
                 <div class="mf-causes-foot d-flex flex-wrap align-items-center gap-8">
                     <button type="button" class="mf-linkbtn btn btn-link btn-xs mf-dict-link" data-bind="click: openDictionary"><i class="fa fa-book" aria-hidden="true"></i> <span data-bind="text: dictionaryText"></span></button>
-                    <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="visible: hasCauses, enable: !busy(), click: setAsideAll, text: setAsideAllText"></button>
+                    <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="enable: !busy(), click: setAsideAll, text: setAsideAllText"></button>
                     <span class="mf-last-action d-flex align-items-center gap-8 text-muted min-w-0" data-bind="visible: lastText">
                         <span class="text-ellipsis min-w-0" data-bind="text: lastText"></span>
                         <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="enable: !busy(), click: undoLast">{% trans "Cancel" %}</button>
@@ -227,7 +224,21 @@
                                 <option value="state">{% trans "By state" %}</option>
                             </select>
                         </label>
+                        <label class="mf-ctl-inline d-inline-flex align-items-center gap-6 text-sm" data-bind="visible: mode() === 'file' && causes().length">
+                            <span>{% trans "Reason" %}</span>
+                            <select class="form-control input-sm" data-bind="options: causeOptions, optionsText: 'text', optionsValue: 'cause', value: causeChoice, valueAllowUnset: true"></select>
+                        </label>
                         <button type="button" class="btn btn-default btn-sm" data-bind="visible: mode() === 'file' && group(), click: foldEverything">{% trans "Fold or unfold all" %}</button>
+                        <!-- ko if: !hasCauses() && !closed() -->
+                        <div class="mf-done d-flex flex-wrap align-items-center gap-8">
+                            <span class="mf-last-action d-flex align-items-center gap-8 text-muted min-w-0" data-bind="visible: lastText">
+                                <span class="text-ellipsis min-w-0" data-bind="text: lastText"></span>
+                                <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="enable: !busy(), click: undoLast">{% trans "Cancel" %}</button>
+                            </span>
+                            <span class="mf-done-line" aria-hidden="true" data-bind="visible: nothingLeft"><i class="fa fa-check" aria-hidden="true"></i> {% trans "Nothing left to decide." %}</span>
+                            <button type="button" class="mf-linkbtn btn btn-link btn-xs mf-dict-link" data-bind="click: openDictionary"><i class="fa fa-book" aria-hidden="true"></i> <span data-bind="text: dictionaryText"></span></button>
+                        </div>
+                        <!-- /ko -->
                     </div>
 
                     <div class="mf-tools-row2 d-flex flex-wrap align-items-center gap-10" data-bind="visible: mode() === 'file'">
@@ -344,8 +355,8 @@
                                     <!-- /ko -->
                                     <!-- /ko -->
                                 </td>
-                                <td class="mf-hide-how">
-                                    <span class="mf-how" data-bind="foreach: tokens">
+                                <td class="mf-hide-how" data-bind="attr: { title: $component.tokensTitle(tokens) }">
+                                    <span class="mf-how" data-bind="foreach: $component.tableTokens(tokens)">
                                         <span class="mf-p" data-bind="text: piece, css: { 'mf-p-unknown': meaning === 'unknown_code', 'mf-p-ignored': meaning === 'sequence' }, attr: { title: $component.tokenTitle($data) }"></span>
                                     </span>
                                 </td>
@@ -354,13 +365,21 @@
                                         <span class="mf-badge" data-bind="css: 'mf-b-' + $component.view($data).status, text: $component.statusLabel($component.view($data).status)"></span>
                                         <span class="sr-only" data-bind="text: $component.view($data).why"></span>
                                     </div>
+                                    <small class="mf-why" aria-hidden="true" data-bind="visible: $component.reasonOf($data), text: $component.reasonOf($data), attr: { title: $component.view($data).why || null }"></small>
                                 </td>
-                                <td class="mf-cell-eye"><button type="button" class="mf-eye btn btn-link btn-xs text-muted" aria-label="{% trans 'Preview this file' %}" data-bind="visible: $component.previewAvailable() && $component.canPreview($data), attr: { 'aria-expanded': $component.openPreview() === id ? 'true' : 'false' }, click: $component.togglePreview"><i class="fa fa-eye" aria-hidden="true"></i></button></td>
+                                <td class="mf-cell-eye"><button type="button" class="mf-eye btn btn-link btn-xs text-muted" aria-label="{% trans 'Preview this file' %}" data-bind="visible: $component.previewAvailable() && $component.canPreview($data), attr: { 'aria-expanded': $component.openPreview() === id ? 'true' : 'false' }, click: $component.togglePreview"><i class="fa" aria-hidden="true" data-bind="css: $component.openPreview() === id ? 'fa-eye-slash' : 'fa-eye'"></i></button></td>
                             </tr>
                             <!-- ko if: $component.openPreview() === id -->
                             <tr class="mf-detail">
                                 <td colspan="8">
+                                    <div class="mf-pv-head d-flex align-items-center gap-8">
+                                        <strong class="text-ellipsis min-w-0" data-bind="text: name"></strong>
+                                        <button type="button" class="mf-pv-close btn btn-default btn-sm" data-bind="click: $component.closePreview"><i class="fa fa-times" aria-hidden="true"></i> {% trans "Close" %}</button>
+                                    </div>
                                     <!-- ko component: { name: 'mf-file-preview', params: $component.previewParams($data) } --><!-- /ko -->
+                                    <div class="mf-pv-foot">
+                                        <button type="button" class="mf-pv-close btn btn-default btn-sm" data-bind="click: $component.closePreview"><i class="fa fa-times" aria-hidden="true"></i> {% trans "Close" %}</button>
+                                    </div>
                                 </td>
                             </tr>
                             <!-- /ko -->

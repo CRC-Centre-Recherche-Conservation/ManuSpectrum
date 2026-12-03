@@ -184,6 +184,7 @@ const ROWS = [
 let calls;
 let bodies;
 let last;
+let causesAnswer = null;
 let runAnswer = null;
 let journal = 0;
 const PREVIEW = {
@@ -249,29 +250,31 @@ const answer = (url, init) => {
         };
     }
     if (/\/causes$/.test(url))
-        return [
-            {
-                cause: "unknown_codes",
-                label: "Unknown codes",
-                actions: ["validate_codes", "set_aside"],
-                pending: 1,
-                settled: 0,
-            },
-            {
-                cause: "near_name",
-                label: "Near name",
-                actions: ["validate", "assign"],
-                pending: 1,
-                settled: 1,
-            },
-            {
-                cause: "no_analysis",
-                label: "No analysis",
-                actions: ["assign", "set_aside"],
-                pending: 1,
-                settled: 0,
-            },
-        ];
+        return (
+            causesAnswer || [
+                {
+                    cause: "unknown_codes",
+                    label: "Unknown codes",
+                    actions: ["validate_codes", "set_aside"],
+                    pending: 1,
+                    settled: 0,
+                },
+                {
+                    cause: "near_name",
+                    label: "Near name",
+                    actions: ["validate", "assign"],
+                    pending: 1,
+                    settled: 1,
+                },
+                {
+                    cause: "no_analysis",
+                    label: "No analysis",
+                    actions: ["assign", "set_aside"],
+                    pending: 1,
+                    settled: 0,
+                },
+            ]
+        );
     if (/\/analyses/.test(url))
         return {
             analyses: [
@@ -585,6 +588,10 @@ describe("review step smoke", () => {
     beforeEach(() => {
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
     });
+    afterEach(() => {
+        causesAnswer = null;
+        runAnswer = null;
+    });
 
     it("renders the status, causes and table", async () => {
         const { el, form } = await mount();
@@ -643,6 +650,124 @@ describe("review step smoke", () => {
             expect(td.getAttribute("title")).toBe(td.textContent || null);
         }
         expect(cells.some((td) => td.textContent)).toBe(true);
+    });
+
+    it("without a cause left, the block goes and the tools line keeps the dictionary", async () => {
+        causesAnswer = [
+            {
+                cause: "near_name",
+                label: "Near name",
+                actions: ["validate"],
+                pending: 0,
+                settled: 1,
+            },
+        ];
+        runAnswer = {
+            state: "review",
+            counts: { total: 4, prepared: 4 },
+            summary: {
+                review: { ready: 4, to_decide: 0, no_analysis: 0, aside: 0 },
+            },
+            ready_to_write: true,
+            recent: [],
+        };
+        const { el } = await mount();
+        expect(el.querySelector(".mf-causes")).toBeNull();
+        const done = el.querySelector(".mf-tools .mf-done");
+        expect(done.querySelector(".mf-done-line").style.display).toBe("");
+        expect(done.querySelector(".mf-done-line").textContent).toContain(
+            "Nothing left to decide.",
+        );
+        expect(el.querySelectorAll(".mf-dict-link").length).toBe(1);
+        const reason = [...el.querySelectorAll(".mf-tools label")]
+            .find((l) => l.textContent.includes("Reason"))
+            .querySelector("select");
+        expect([...reason.options].map((o) => o.text)).toEqual([
+            "All",
+            "Near name (1)",
+        ]);
+        calls.length = 0;
+        reason.value = "near_name";
+        reason.dispatchEvent(new Event("change"));
+        await settle();
+        expect(calls.some((c) => /\/items\?.*cause=near_name/.test(c))).toBe(
+            true,
+        );
+        el.querySelector(".mf-chip-cause").click();
+        await settle();
+        expect(reason.value).toBe("");
+    });
+
+    it("a reason chosen goes back to « All » with its last file, and shows every state", async () => {
+        const { el } = await mount();
+        const reason = [...el.querySelectorAll(".mf-tools label")]
+            .find((l) => l.textContent.includes("Reason"))
+            .querySelector("select");
+        el.querySelectorAll(".mf-tools-row2 .mf-chip")[3].click();
+        await settle();
+        calls.length = 0;
+        reason.value = "near_name";
+        reason.dispatchEvent(new Event("change"));
+        await settle();
+        const asked = calls.find((c) => /cause=near_name/.test(c));
+        expect(asked).toBeDefined();
+        expect(asked).not.toMatch(/decision=/);
+        causesAnswer = [];
+        calls.length = 0;
+        el.querySelector(".mf-causes-foot .mf-linkbtn:nth-child(2)").click();
+        await settle();
+        expect(reason.value).toBe("");
+        expect(el.querySelector(".mf-chip-cause")).toBeNull();
+        expect(calls.filter((c) => /cause=near_name/.test(c))).toEqual([]);
+    });
+
+    it("shows the short reason under the state of a row that waits", async () => {
+        const { el } = await mount();
+        const shown = [...el.querySelectorAll(".mf-why")]
+            .filter((w) => w.style.display !== "none")
+            .map((w) => w.textContent);
+        expect(shown).toContain("Near name");
+    });
+
+    it("says nothing is left only once the batch is read", async () => {
+        causesAnswer = [];
+        runAnswer = {
+            state: "review",
+            counts: {},
+            summary: { review: {} },
+            ready_to_write: false,
+            recent: [],
+        };
+        const { el } = await mount();
+        expect(el.querySelector(".mf-done-line").style.display).toBe("none");
+        expect(el.querySelector(".mf-rail .sr-only").textContent).toBe("");
+    });
+
+    it("the last action is cancelled from the tools line, and the focus stays on the page", async () => {
+        causesAnswer = [];
+        const { el } = await mount({
+            lastAction: {
+                id: 1,
+                action: "validate",
+                items: 1,
+                codes: 0,
+                journal: 1,
+                created_at: "",
+            },
+        });
+        const cancel = el.querySelector(".mf-done .mf-last-action button");
+        cancel.focus();
+        causesAnswer = null;
+        cancel.click();
+        await settle();
+        expect(calls.some((c) => c.endsWith("/decisions/undo"))).toBe(true);
+        expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it("says nothing is left only when no file waits", async () => {
+        causesAnswer = [];
+        const { el } = await mount();
+        expect(el.querySelector(".mf-done-line").style.display).toBe("none");
     });
 
     it("the causes toggle flips aria-expanded and is-open", async () => {
@@ -763,8 +888,36 @@ describe("review step smoke", () => {
         calls.length = 0;
         causeButton(el, "Set these files aside").click();
         await settle();
-        expect(el.textContent).toContain("Nothing changed.");
+        expect(el.querySelector(".mf-toast").textContent).toContain(
+            "Nothing changed.",
+        );
+        expect(el.querySelector(".mf-status .alert").style.display).toBe(
+            "none",
+        );
         expect(calls.some((c) => /\/items\?/.test(c))).toBe(true);
+    });
+
+    it("a failed action keeps its error until it is closed", async () => {
+        const { el } = await mount();
+        const working = window.fetch;
+        window.fetch = vi.fn(async (url, init) => {
+            if (init && init.method === "POST" && /\/decisions$/.test(url)) {
+                return {
+                    ok: false,
+                    status: 500,
+                    text: async () =>
+                        JSON.stringify({ error: "boom", message: "It broke." }),
+                };
+            }
+            return working(url, init);
+        });
+        causeButton(el, "Set these files aside").click();
+        await settle();
+        const alert = el.querySelector(".mf-status .alert");
+        expect(alert.style.display).toBe("");
+        expect(alert.textContent).toContain("It broke.");
+        alert.querySelector(".close").click();
+        expect(alert.style.display).toBe("none");
     });
 
     it("opens the picker from a row as a modal dialog, closes it on Escape and returns focus", async () => {
@@ -1172,6 +1325,23 @@ describe("review step: displays, preview and the per-analysis view", () => {
         expect(el.querySelector("tr.mf-detail")).toBeNull();
     });
 
+    it("closes the preview from its own button and returns to the eye", async () => {
+        const { el } = await mount();
+        const eye = el.querySelectorAll("tr.mf-row .mf-eye")[0];
+        eye.click();
+        await settle();
+        expect(eye.querySelector("i").className).toContain("fa-eye-slash");
+        const head = el.querySelector("tr.mf-detail .mf-pv-head");
+        expect(head.querySelector("strong").textContent).toBe(
+            el.querySelector("tr.mf-row").textContent.match(/\w+\.\w+/)[0],
+        );
+        head.querySelector(".mf-pv-close").click();
+        await settle();
+        expect(el.querySelector("tr.mf-detail")).toBeNull();
+        expect(eye.getAttribute("aria-expanded")).toBe("false");
+        expect(document.activeElement).toBe(eye);
+    });
+
     it("changes the display from the preview and reloads it", async () => {
         const { el } = await mount();
         el.querySelectorAll("tr.mf-row .mf-eye")[0].click();
@@ -1408,81 +1578,24 @@ describe("review step shows the read and what was recognised", () => {
         }
     });
 
-    it("the recognised section opens on a first visit and is folded once a decision exists", async () => {
-        const first = await mount();
-        expect(toggle(first.el).getAttribute("aria-expanded")).toBe("true");
-        expect(
-            first.el.querySelector(
-                `#${toggle(first.el).getAttribute("aria-controls")}`,
-            ),
-        ).not.toBeNull();
-        expect(
-            first.el.querySelectorAll(".mf-recognised .mf-tech-table"),
-        ).toHaveLength(1);
-        expect(first.el.querySelector(".mf-recognised").textContent).toContain(
-            "ASD (FieldSpec)",
-        );
-        ko.removeNode(first.el);
-        const decided = await mount({
-            lastAction: {
-                id: 3,
-                action: "set_aside",
-                items: 1,
-                codes: 0,
-                journal: 1,
-                created_at: "",
-            },
-        });
-        expect(toggle(decided.el).getAttribute("aria-expanded")).toBe("false");
-        expect(
-            decided.el.querySelector(".mf-recognised .mf-tech-table"),
-        ).toBeNull();
+    it("the recognised section starts folded and opens without a new request", async () => {
+        const { el } = await mount();
+        expect(toggle(el).getAttribute("aria-expanded")).toBe("false");
+        expect(el.querySelector(".mf-recognised .mf-tech-table")).toBeNull();
         expect(itemCalls()).toHaveLength(1);
-        toggle(decided.el).click();
+        toggle(el).click();
         await settle();
         expect(itemCalls()).toHaveLength(1);
-        expect(toggle(decided.el).getAttribute("aria-expanded")).toBe("true");
+        expect(toggle(el).getAttribute("aria-expanded")).toBe("true");
         expect(
-            decided.el.querySelector(".mf-recognised .mf-tech-table"),
+            el.querySelector(`#${toggle(el).getAttribute("aria-controls")}`),
         ).not.toBeNull();
-        ko.removeNode(decided.el);
-        const savedOne = await mount({ saved: { run_id: "r1", journal: 0 } });
-        expect(toggle(savedOne.el).getAttribute("aria-expanded")).toBe("false");
-    });
-
-    it("the recognised section starts folded in the single-scroll layout on a first visit", async () => {
-        const size = (width, height) => {
-            const frame = (self) => self.classList.contains("mf-review-frame");
-            Object.defineProperty(HTMLElement.prototype, "clientWidth", {
-                configurable: true,
-                get() {
-                    return frame(this) ? width : 0;
-                },
-            });
-            Object.defineProperty(HTMLElement.prototype, "clientHeight", {
-                configurable: true,
-                get() {
-                    return frame(this) ? height : 0;
-                },
-            });
-        };
-        try {
-            size(609, 560);
-            const narrow = await mount();
-            expect(toggle(narrow.el).getAttribute("aria-expanded")).toBe(
-                "false",
-            );
-            expect(
-                narrow.el.querySelector(".mf-recognised .mf-tech-table"),
-            ).toBeNull();
-            ko.removeNode(narrow.el);
-            size(1230, 700);
-            const wide = await mount();
-            expect(toggle(wide.el).getAttribute("aria-expanded")).toBe("true");
-        } finally {
-            delete HTMLElement.prototype.clientWidth;
-            delete HTMLElement.prototype.clientHeight;
-        }
+        expect(
+            el.querySelectorAll(".mf-recognised .mf-tech-table"),
+        ).toHaveLength(1);
+        expect(el.querySelector(".mf-recognised").textContent).toContain(
+            "ASD (FieldSpec)",
+        );
     });
 
     it("the recognised table is built once per run", async () => {
@@ -1490,6 +1603,8 @@ describe("review step shows the read and what was recognised", () => {
             createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
         );
         const first = await mount({ runStore });
+        toggle(first.el).click();
+        await settle();
         expect(itemCalls()).toHaveLength(1);
         ko.removeNode(first.el);
         const el = document.createElement("div");
@@ -1497,6 +1612,8 @@ describe("review step shows the read and what was recognised", () => {
             '<mf-review-step params="form: form, runStore: runStore"></mf-review-step>';
         document.body.appendChild(el);
         ko.applyBindings({ form: first.form, runStore }, el);
+        await settle();
+        toggle(el).click();
         await settle();
         expect(itemCalls()).toHaveLength(1);
         expect(

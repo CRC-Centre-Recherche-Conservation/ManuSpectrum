@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from "vitest";
 
 // A function, called by the template mocks: an import at hoist time would resolve the setup
 // file's queued mocks concurrently with this file's, and setup's `arches` could win.
@@ -34,9 +42,23 @@ vi.mock(
 );
 
 import ko from "knockout";
+import $ from "jquery";
 import { createApi } from "utils/measurement-files/api";
+import { errorText, unreadableText } from "utils/measurement-files/messages";
+import { dropOwnership } from "utils/measurement-files/step-state";
 import { runStores } from "utils/measurement-files/run-store";
-import "views/components/workflows/measurement-files-workflow/mf-files-step";
+
+let Dropzone;
+// Dropzone registers its jQuery plugin only when `jQuery` exists as it loads;
+// Vitest stubs `bindings/*` imports, so the step gets the real project binding by path.
+beforeAll(async () => {
+    globalThis.jQuery = $;
+    Dropzone = (await import("dropzone")).default;
+    await import("../../../../bindings/dropzone.js");
+    await import(
+        "views/components/workflows/measurement-files-workflow/mf-files-step"
+    );
+});
 
 const LIMITS = {
     request_files: 50,
@@ -52,6 +74,8 @@ let prepareAnswer;
 let stored;
 let accepted;
 let bodies;
+let posted;
+let gate;
 
 const answer = (url, init) => {
     const method = (init && init.method) || "GET";
@@ -61,7 +85,13 @@ const answer = (url, init) => {
         bodies.push(JSON.parse(init.body));
         return { removed: bodies[bodies.length - 1].item_ids.length };
     }
-    if (method === "POST" && /\/files/.test(url)) return accepted();
+    if (method === "POST" && /\/files/.test(url)) {
+        posted.push({
+            names: init.body.getAll("files").map((f) => f.name),
+            paths: init.body.getAll("paths"),
+        });
+        return accepted();
+    }
     if (/\/files$/.test(url)) return { items: files };
     if (/\/stored$/.test(url)) return stored;
     if (/\/items\?/.test(url)) return { items: [], pages: 1 };
@@ -72,7 +102,7 @@ const answer = (url, init) => {
 };
 
 const settle = async () => {
-    for (let i = 0; i < 30; i += 1) await new Promise((r) => setTimeout(r, 0));
+    for (let i = 0; i < 40; i += 1) await vi.advanceTimersByTimeAsync(1);
 };
 
 class FakeAlert {
@@ -84,7 +114,20 @@ class FakeAlert {
 const mount = async (runStore = null) => {
     calls = [];
     bodies = [];
+    posted = [];
+    gate = null;
     window.fetch = vi.fn(async (url, init) => {
+        if (
+            init &&
+            init.method === "POST" &&
+            /\/files/.test(url) &&
+            init.body.getAll("files").some((f) => f.unreadable)
+        ) {
+            throw new TypeError("Failed to fetch");
+        }
+        if (gate && init && init.method === "POST" && /\/files/.test(url)) {
+            await gate.promise;
+        }
         const body = answer(url, init);
         const status = (body && body.__status) || 200;
         return {
@@ -121,26 +164,115 @@ const mount = async (runStore = null) => {
     };
 };
 
-const dropEvent = (files) => {
-    let yielded = false;
-    queueMicrotask(() => {
-        yielded = true;
-    });
-    return {
-        preventDefault: vi.fn(),
-        dataTransfer: {
-            items: [],
-            // Once the handler has yielded, the browser empties the DataTransfer.
-            get files() {
-                return yielded ? [] : files;
-            },
-        },
-    };
+const advance = (ms) => vi.advanceTimersByTimeAsync(ms);
+
+const holdSends = () => {
+    let release;
+    gate = { promise: new Promise((r) => (release = r)), release };
+    return gate;
 };
+
+// `unreadable`: a File whose bytes the browser refuses, so `fetch` throws when it sends it.
+const unreadableFile = (name) => {
+    const file = new File(["x"], name);
+    file.unreadable = true;
+    file.slice = () => ({
+        arrayBuffer: async () => {
+            throw new DOMException("denied", "NotReadableError");
+        },
+    });
+    return file;
+};
+const fileEntry = (
+    name,
+    { size = 3, fail = false, unreadable = false } = {},
+) => ({
+    isFile: true,
+    isDirectory: false,
+    name,
+    file: (ok, error) =>
+        setTimeout(() => {
+            if (fail) error(new Error("gone"));
+            else
+                ok(
+                    unreadable
+                        ? unreadableFile(name)
+                        : new File(["x".repeat(size)], name),
+                );
+        }, 0),
+});
+// A batch is a list of entries, `{ after, list }` for one the browser is slow
+// to give, `{ never: true }` for one it never gives.
+const dirEntry = (name, batches) => ({
+    isFile: false,
+    isDirectory: true,
+    name,
+    createReader: () => {
+        const queue = [...batches];
+        return {
+            readEntries: (ok) => {
+                const next = queue.shift() || [];
+                if (next.never) return;
+                const list = Array.isArray(next) ? next : next.list;
+                setTimeout(() => ok(list), next.after || 0);
+            },
+        };
+    },
+});
+const slowFolder = (name, ...names) =>
+    dirEntry(name, [
+        [fileEntry(names[0])],
+        { after: 1000, list: names.slice(1).map((n) => fileEntry(n)) },
+    ]);
+const pick = (el, list, which = "folder") => {
+    const input = el.querySelector(
+        which === "zip" ? "input[accept='.zip']" : "input[webkitdirectory]",
+    );
+    Object.defineProperty(input, "files", { value: list, configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+};
+const asks = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+};
+
+const dropOn = (el, roots, { withItems = true } = {}) => {
+    const target = el.querySelector(".mf-dropwrap");
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    const files = roots.map((r) =>
+        r.isFile || r.isDirectory ? new File([], r.name) : r,
+    );
+    Object.defineProperty(event, "dataTransfer", {
+        value: {
+            types: ["Files"],
+            files,
+            items: withItems
+                ? roots.map((r) => ({
+                      kind: "file",
+                      webkitGetAsEntry: () => r,
+                      getAsFile: () => new File(["xxx"], r.name),
+                  }))
+                : [],
+        },
+    });
+    target.dispatchEvent(event);
+    return event;
+};
+const dragOn = (el, type) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+        value: { types: ["Files"] },
+    });
+    el.querySelector(".mf-dropwrap").dispatchEvent(event);
+};
+const sentPairs = () =>
+    posted.flatMap((p) => p.names.map((n, i) => `${p.paths[i]}|${n}`)).sort();
 
 describe("files step", () => {
     let el;
     beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         run = { state: "collecting", counts: { total: 0 }, recent: [] };
         limitsFail = false;
@@ -157,6 +289,7 @@ describe("files step", () => {
     });
     afterEach(() => {
         if (el) ko.removeNode(el);
+        vi.useRealTimers();
     });
 
     it("a remount asks nothing the store holds", async () => {
@@ -200,21 +333,18 @@ describe("files step", () => {
     it("sends the files of a drop whose items hold no entry, reading them before it waits", async () => {
         const mounted = await mount();
         el = mounted.el;
-        const file = { name: "a.asd", size: 3, webkitRelativePath: "" };
-        await mounted.vm.onDrop(null, dropEvent([file]));
+        const file = new File(["abc"], "a.asd");
+        dropOn(el, [file], { withItems: false });
         await settle();
-        expect(
-            calls.some((c) => c.startsWith("POST ") && /\/files/.test(c)),
-        ).toBe(true);
+        expect(sentPairs()).toEqual(["|a.asd"]);
     });
 
     it("says so when the limits could not be loaded, instead of dropping the files silently", async () => {
         limitsFail = true;
         const mounted = await mount();
         el = mounted.el;
-        await mounted.vm.send([
-            { file: { name: "a.asd", size: 3 }, relativeDir: "" },
-        ]);
+        pick(el, [{ name: "a.asd", size: 3 }]);
+        await settle();
         expect(el.querySelector(".mf-alert").textContent).toContain(
             "could not be reached",
         );
@@ -411,18 +541,17 @@ describe("files step", () => {
     it("stops sending when its step is left", async () => {
         const mounted = await mount();
         el = mounted.el;
-        const entries = ["a", "b"].map((name) => ({
-            file: { name: `${name}.zip`, size: 3 },
-            relativeDir: "",
-        }));
-        const sending = mounted.vm.send(entries);
+        pick(
+            el,
+            ["a", "b"].map((name) => ({ name: `${name}.zip`, size: 3 })),
+        );
         mounted.vm.dispose();
-        await sending;
+        await settle();
         const posts = calls.filter(
             (c) => c.startsWith("POST ") && /\/files/.test(c),
         );
         expect(posts.length).toBeLessThan(2);
-        const unsent = mounted.form.msUnsent();
+        const unsent = mounted.form.msUnsent()[0];
         expect(unsent.text).toContain("Leaving this step stopped the upload");
         expect(unsent.names).toEqual(["b.zip"]);
     });
@@ -589,9 +718,8 @@ describe("files step", () => {
     it("a finished send clears the progress", async () => {
         const mounted = await mount();
         el = mounted.el;
-        await mounted.vm.send([
-            { file: { name: "a.asd", size: 3 }, relativeDir: "" },
-        ]);
+        pick(el, [{ name: "a.asd", size: 3 }]);
+        await settle();
         expect(mounted.vm.progress()).toBeNull();
     });
 
@@ -602,27 +730,22 @@ describe("files step", () => {
         });
         const mounted = await mount();
         el = mounted.el;
-        await mounted.vm.send([
-            { file: { name: "lot.zip", size: 3 }, relativeDir: "" },
-        ]);
+        pick(el, [{ name: "lot.zip", size: 3 }]);
+        await settle();
         expect(el.querySelector(".mf-zip").textContent).toContain(
             "ZIP · 3 files extracted",
         );
-        await mounted.vm.send([
-            { file: { name: "a.asd", size: 3 }, relativeDir: "" },
-        ]);
+        pick(el, [{ name: "a.asd", size: 3 }]);
+        await settle();
         expect(mounted.vm.zipText()).toBe("");
     });
 
     it("a file the browser refuses as too large is worded, never shown as a code", async () => {
         const mounted = await mount();
         el = mounted.el;
-        const file = {
-            name: "big.asd",
-            size: 11000000,
-            webkitRelativePath: "",
-        };
-        await mounted.vm.onDrop(null, dropEvent([file]));
+        const file = new File([], "big.asd");
+        Object.defineProperty(file, "size", { value: 11000000 });
+        dropOn(el, [file], { withItems: false });
         await settle();
         const well = el.querySelector(".mf-refusals");
         expect(well.textContent).toContain("The file is too large. (1)");
@@ -640,9 +763,8 @@ describe("files step", () => {
                 label: "Type refused.",
             },
         ]);
-        await mounted.vm.send([
-            { file: { name: "a.pdf", size: 3 }, relativeDir: "" },
-        ]);
+        pick(el, [{ name: "a.pdf", size: 3 }]);
+        await settle();
         accepted = rejects([
             {
                 name: "a.pdf",
@@ -656,9 +778,8 @@ describe("files step", () => {
             },
             { name: "c.asd", reason: "duplicate", label: "Already here." },
         ]);
-        await mounted.vm.send([
-            { file: { name: "b.xlsx", size: 3 }, relativeDir: "" },
-        ]);
+        pick(el, [{ name: "b.xlsx", size: 3 }]);
+        await settle();
         const well = el.querySelector(".mf-refusals");
         expect(well.classList.contains("well")).toBe(true);
         expect(well.textContent).toContain("3 files not taken:");
@@ -671,5 +792,721 @@ describe("files step", () => {
         expect(more.getAttribute("aria-expanded")).toBe("true");
         expect(names.classList.contains("hidden")).toBe(false);
         expect(names.textContent).toContain("b.xlsx");
+    });
+
+    describe("card B and the template", () => {
+        const STORED = {
+            formats: [
+                {
+                    format: "asd",
+                    label: "ASD",
+                    files: [
+                        {
+                            editable: true,
+                            selected: false,
+                            analysis_id: "a1",
+                            name: "x.asd",
+                            file_id: "d1",
+                        },
+                    ],
+                },
+            ],
+        };
+
+        it("turning card B on shows its rows and how many are selected", async () => {
+            stored = STORED;
+            const mounted = await mount();
+            el = mounted.el;
+            mounted.vm.toggle("b");
+            await settle();
+            expect(el.querySelectorAll(".mf-tech-table tbody tr")).toHaveLength(
+                1,
+            );
+            expect(el.querySelector(".mf-count").textContent).toBe(
+                "0 / 1 selected",
+            );
+        });
+
+        it("renders every state of the template with both cards on, without a binding error", async () => {
+            stored = STORED;
+            files = [{ id: "i1", name: "a.asd", relative_dir: "lot" }];
+            const errors = [];
+            const previous = ko.onError;
+            ko.onError = (error) => errors.push(error);
+            try {
+                const mounted = await mount();
+                el = mounted.el;
+                const vm = mounted.vm;
+                vm.sources({ a: true, b: true });
+                const states = {
+                    received: () => {},
+                    empty: () => vm.uploads([]),
+                    collecting: () => vm.collecting(true),
+                    sending: () => {
+                        vm.collecting(false);
+                        vm.progress({
+                            sentFiles: 1,
+                            totalFiles: 2,
+                            chunksDone: 0,
+                            chunks: 1,
+                        });
+                        vm.sending(true);
+                    },
+                    unsent: () => {
+                        vm.sending(false);
+                        vm.progress(null);
+                        vm.unsent([
+                            {
+                                stopped: true,
+                                text: "Stopped.",
+                                names: ["a.asd"],
+                            },
+                        ]);
+                    },
+                    refused: () =>
+                        vm.refusals([
+                            { name: "b", reason: "duplicate", label: "Dup." },
+                        ]),
+                    preparing: () => vm.phase("preparing"),
+                    review: () => vm.phase("review"),
+                    writing: () => vm.phase("writing"),
+                    back: () => vm.phase("collecting"),
+                };
+                for (const set of Object.values(states)) {
+                    set();
+                    await settle();
+                    expect(el.querySelector(".mf-tech-table")).not.toBeNull();
+                }
+                expect(errors).toEqual([]);
+            } finally {
+                ko.onError = previous;
+            }
+        });
+    });
+
+    describe("collecting a drop with Dropzone", () => {
+        const mountDrop = async () => {
+            const mounted = await mount();
+            el = mounted.el;
+            accepted = () => {
+                const rows = posted[posted.length - 1].names.map((name, i) => ({
+                    id: `${name}-${i}`,
+                    name,
+                }));
+                files = [...files, ...rows];
+                return { accepted: rows, rejected: [] };
+            };
+            return mounted;
+        };
+
+        it("sends a file dropped at the root with no folder", async () => {
+            await mountDrop();
+            dropOn(el, [fileEntry("a.asd")]);
+            await settle();
+            expect(sentPairs()).toEqual(["|a.asd"]);
+        });
+
+        it("keeps the nested folders of a dropped folder as paths", async () => {
+            await mountDrop();
+            const tree = dirEntry("lot", [
+                [fileEntry("a.asd"), dirEntry("sub", [[fileEntry("b.asd")]])],
+            ]);
+            dropOn(el, [tree]);
+            await settle();
+            expect(sentPairs()).toEqual(["lot/sub|b.asd", "lot|a.asd"]);
+            expect(posted).toHaveLength(1);
+        });
+
+        it("sends a ZIP alone and says how many files it held", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [fileEntry("lot.zip")]);
+            await settle();
+            expect(sentPairs()).toEqual(["|lot.zip"]);
+            expect(mounted.vm.zipText()).toContain("ZIP");
+        });
+
+        it("sends a directory read in two batches in one request, once the whole folder is read", async () => {
+            await mountDrop();
+            dropOn(el, [slowFolder("lot", "a.asd", "b.asd", "c.asd")]);
+            await advance(500);
+            expect(posted).toEqual([]);
+            await advance(1000);
+            await settle();
+            expect(posted).toHaveLength(1);
+            expect(sentPairs()).toEqual([
+                "lot|a.asd",
+                "lot|b.asd",
+                "lot|c.asd",
+            ]);
+        });
+
+        it("ignores a hidden file of a dropped folder", async () => {
+            await mountDrop();
+            dropOn(el, [
+                dirEntry("lot", [[fileEntry(".DS_Store"), fileEntry("a.asd")]]),
+            ]);
+            await settle();
+            expect(sentPairs()).toEqual(["lot|a.asd"]);
+        });
+
+        it("lists a file or a folder the browser cannot read and sends the others", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [
+                dirEntry("lot", [
+                    [
+                        fileEntry("bad.asd", { fail: true }),
+                        fileEntry("a.asd"),
+                        dirEntry("locked", [{ never: true }]),
+                    ],
+                ]),
+            ]);
+            await advance(31000);
+            await settle();
+            expect(sentPairs()).toEqual(["lot|a.asd"]);
+            expect(mounted.vm.unsent()[0].text).toBe(unreadableText());
+            expect(mounted.vm.unsent()[0].names.sort()).toEqual([
+                "bad.asd",
+                "locked",
+            ]);
+            expect(mounted.vm.collecting()).toBe(false);
+        });
+
+        it("holds a read that ends while a save runs and sends it afterwards", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [slowFolder("lot", "a.asd", "b.asd")]);
+            await advance(10);
+            mounted.vm.busy(true);
+            mounted.vm.error("Boom");
+            await advance(1500);
+            await settle();
+            expect(posted).toEqual([]);
+            expect(mounted.vm.collecting()).toBe(true);
+            mounted.vm.busy(false);
+            await settle();
+            expect(sentPairs()).toEqual(["lot|a.asd", "lot|b.asd"]);
+            expect(mounted.vm.collecting()).toBe(false);
+            expect(mounted.vm.error()).toBe("Boom");
+        });
+
+        it("holds a read that ends while a send runs and sends it afterwards", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [slowFolder("lot", "a.asd", "b.asd")]);
+            await advance(10);
+            mounted.vm.sending(true);
+            await advance(1500);
+            await settle();
+            expect(posted).toEqual([]);
+            mounted.vm.sending(false);
+            await settle();
+            expect(sentPairs()).toEqual(["lot|a.asd", "lot|b.asd"]);
+        });
+
+        it("refuses a drop while sending and says nothing", async () => {
+            const mounted = await mountDrop();
+            mounted.vm.sending(true);
+            dropOn(el, [fileEntry("a.asd")]);
+            await settle();
+            mounted.vm.sending(false);
+            await settle();
+            expect(posted).toEqual([]);
+            expect(mounted.vm.collecting()).toBe(false);
+            expect(mounted.vm.unsent()).toBeNull();
+        });
+
+        it("refuses a drop on a run that is no longer collecting and says nothing", async () => {
+            const mounted = await mountDrop();
+            mounted.vm.phase("review");
+            dropOn(el, [fileEntry("a.asd")]);
+            await settle();
+            expect(posted).toEqual([]);
+            expect(mounted.vm.unsent()).toBeNull();
+            expect(mounted.vm.collecting()).toBe(false);
+        });
+
+        it("refuses from the start a step whose run is not collecting", async () => {
+            run = { ...run, state: "review" };
+            const mounted = await mount();
+            el = mounted.el;
+            dropOn(el, [fileEntry("a.asd")]);
+            await settle();
+            expect(posted).toEqual([]);
+            expect(mounted.vm.unsent()).toBeNull();
+        });
+
+        it("accepts drops again once the send ends", async () => {
+            const mounted = await mountDrop();
+            mounted.vm.sending(true);
+            mounted.vm.sending(false);
+            dropOn(el, [fileEntry("a.asd")]);
+            await settle();
+            expect(sentPairs()).toEqual(["|a.asd"]);
+        });
+
+        it("keeps Save and Continue unready while it collects", async () => {
+            files = [{ id: "old", name: "old.asd" }];
+            const mounted = await mountDrop();
+            expect(mounted.vm.canRead()).toBe(true);
+            dropOn(el, [slowFolder("lot", "a.asd", "b.asd")]);
+            await advance(50);
+            expect(mounted.vm.collecting()).toBe(true);
+            expect(mounted.vm.locked()).toBe(true);
+            expect(mounted.vm.canRead()).toBe(false);
+            expect(mounted.form.dirty()).toBe(false);
+            await advance(1500);
+            await settle();
+            expect(mounted.vm.collecting()).toBe(false);
+            expect(mounted.vm.canRead()).toBe(true);
+            expect(mounted.form.dirty()).toBe(true);
+        });
+
+        it("shows the rail and a reading line while it collects, then the count", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [slowFolder("lot", "a.asd", "b.asd")]);
+            await advance(50);
+            const rail = el.querySelector(".mf-intake");
+            expect(rail.style.display).not.toBe("none");
+            expect(rail.textContent).toContain("Reading the dropped files…");
+            expect(rail.querySelector(".sr-only").textContent).toBe(
+                "Reading the dropped files…",
+            );
+            await advance(1500);
+            await settle();
+            expect(mounted.vm.collecting()).toBe(false);
+            expect(rail.textContent).not.toContain("Reading the dropped");
+            expect(rail.textContent).toContain("2 files to read");
+        });
+
+        it("asks before the page closes while it collects and while it sends", async () => {
+            const mounted = await mountDrop();
+            const held = holdSends();
+            dropOn(el, [slowFolder("lot", "a.asd", "b.asd")]);
+            await advance(50);
+            expect(asks()).toBe(true);
+            await advance(1500);
+            await settle();
+            expect(mounted.vm.sending()).toBe(true);
+            expect(asks()).toBe(true);
+            held.release();
+            await settle();
+            expect(mounted.vm.sending()).toBe(false);
+            expect(asks()).toBe(false);
+        });
+
+        it("clears what was not sent at the first file of a new drop, not at the drop", async () => {
+            const mounted = await mountDrop();
+            mounted.vm.unsent([
+                { stopped: true, text: "Stopped.", names: ["old.asd"] },
+            ]);
+            dropOn(el, [dirEntry("empty", [])]);
+            await settle();
+            expect(mounted.vm.unsent()).not.toBeNull();
+            dropOn(el, [fileEntry("a.asd")]);
+            await settle();
+            expect(mounted.vm.unsent()).toBeNull();
+        });
+
+        it("clears the error at a new drop and keeps it for a held batch", async () => {
+            const mounted = await mountDrop();
+            mounted.vm.error("Old");
+            dropOn(el, [fileEntry("a.asd")]);
+            await settle();
+            expect(mounted.vm.error()).toBeNull();
+        });
+
+        it("takes the files of the folder picker into the same queue, behind a running send", async () => {
+            const mounted = await mountDrop();
+            const held = holdSends();
+            pick(el, [new File(["x"], "a.asd")]);
+            await settle();
+            expect(mounted.vm.sending()).toBe(true);
+            pick(el, [new File(["x"], "b.asd")]);
+            await settle();
+            expect(mounted.vm.collecting()).toBe(true);
+            held.release();
+            await settle();
+            expect(sentPairs()).toEqual(["|a.asd", "|b.asd"]);
+            expect(posted).toHaveLength(2);
+            expect(mounted.vm.collecting()).toBe(false);
+        });
+
+        it("sends a picked file with the files of a drop still being read, as one batch", async () => {
+            await mountDrop();
+            dropOn(el, [slowFolder("lot", "a.asd", "b.asd")]);
+            await advance(50);
+            pick(el, [new File(["x"], "x.asd")]);
+            await advance(10);
+            expect(posted).toEqual([]);
+            await advance(1500);
+            await settle();
+            expect(posted).toHaveLength(1);
+            expect(sentPairs()).toEqual(["lot|a.asd", "lot|b.asd", "|x.asd"]);
+        });
+
+        it("lists what the picker gave on a run that no longer collects", async () => {
+            const mounted = await mountDrop();
+            mounted.vm.phase("review");
+            pick(el, [new File(["x"], "a.asd")]);
+            await settle();
+            expect(posted).toEqual([]);
+            expect(mounted.vm.unsent()[0].names).toEqual(["a.asd"]);
+            expect(mounted.vm.unsent()[0].text).toBe(
+                errorText("run_not_collecting"),
+            );
+        });
+
+        it("keeps the names of a send that stopped when a later batch goes through", async () => {
+            const mounted = await mountDrop();
+            const working = accepted;
+            let sends = 0;
+            accepted = () => {
+                sends += 1;
+                if (sends === 1) throw new Error("network down");
+                return working();
+            };
+            const held = holdSends();
+            pick(el, [new File(["x"], "a.asd")]);
+            await settle();
+            pick(el, [new File(["x"], "late.asd")]);
+            await settle();
+            held.release();
+            await settle();
+            expect(sends).toBe(2);
+            expect(mounted.vm.unsent()[0].names).toEqual(["a.asd"]);
+        });
+
+        it("adds the names of a second stopped send to those of the first", async () => {
+            const mounted = await mountDrop();
+            accepted = () => {
+                throw new Error("network down");
+            };
+            const held = holdSends();
+            pick(el, [new File(["x"], "a.asd")]);
+            await settle();
+            pick(el, [new File(["x"], "late.asd")]);
+            await settle();
+            held.release();
+            await settle();
+            expect(mounted.vm.unsent()[0].names).toEqual(["a.asd", "late.asd"]);
+        });
+
+        it("shows what was not sent even once the run no longer collects", async () => {
+            const mounted = await mountDrop();
+            mounted.vm.unsent([
+                { stopped: true, text: "Stopped.", names: ["late.asd"] },
+            ]);
+            mounted.vm.phase("review");
+            await settle();
+            const note = el.querySelector(".mf-unsent");
+            expect(note.textContent).toContain("late.asd");
+            expect(note.closest(".mf-files-cols")).toBeNull();
+        });
+
+        it("lists the files read after the run stopped collecting as not sent", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [slowFolder("lot", "a.asd", "late.asd")]);
+            await advance(50);
+            mounted.vm.phase("review");
+            await advance(1500);
+            await settle();
+            expect(posted).toEqual([]);
+            expect(mounted.vm.unsent()[0].names.sort()).toEqual([
+                "a.asd",
+                "late.asd",
+            ]);
+            expect(mounted.vm.unsent()[0].text).toBe(
+                errorText("run_not_collecting"),
+            );
+        });
+
+        it("waits for the limits before it sends a drop made as the step opens", async () => {
+            const mounted = await mountDrop();
+            mounted.vm.ready(false);
+            dropOn(el, [fileEntry("a.asd")]);
+            await settle();
+            expect(posted).toEqual([]);
+            expect(mounted.vm.collecting()).toBe(true);
+            mounted.vm.ready(true);
+            await settle();
+            expect(sentPairs()).toEqual(["|a.asd"]);
+        });
+
+        it("lists a drop whose limits are missing, with the network text, and sends nothing", async () => {
+            limitsFail = true;
+            const mounted = await mountDrop();
+            dropOn(el, [fileEntry("a.asd")]);
+            await settle();
+            expect(posted).toEqual([]);
+            expect(el.querySelector(".mf-alert").textContent).toContain(
+                "could not be reached",
+            );
+            expect(mounted.vm.unsent()[0].names).toEqual(["a.asd"]);
+            expect(mounted.vm.unsent()[0].text).toBe(errorText("network"));
+            expect(mounted.vm.collecting()).toBe(false);
+        });
+
+        it("keeps reading, and sends, when card A is switched off and on during a read", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [slowFolder("lot", "a.asd", "b.asd")]);
+            await advance(50);
+            mounted.vm.sources({ a: false, b: true });
+            await settle();
+            expect(el.querySelector(".mf-dropwrap")).toBeNull();
+            mounted.vm.sources({ a: true, b: false });
+            await advance(1500);
+            await settle();
+            expect(sentPairs()).toEqual(["lot|a.asd", "lot|b.asd"]);
+            dropOn(el, [fileEntry("c.asd")]);
+            await settle();
+            expect(sentPairs()).toEqual(["lot|a.asd", "lot|b.asd", "|c.asd"]);
+        });
+
+        it("lists what it holds when the step is left", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [slowFolder("lot", "a.asd", "b.asd")]);
+            await advance(50);
+            mounted.vm.busy(true);
+            await advance(1500);
+            mounted.vm.dispose();
+            await settle();
+            expect(posted).toEqual([]);
+            expect(mounted.form.msUnsent()[0].names.sort()).toEqual([
+                "a.asd",
+                "b.asd",
+            ]);
+            expect(mounted.form.msUnsent()[0].text).toBe(
+                errorText("step_left"),
+            );
+        });
+
+        it("lists, in one update, the files read after the step was left", async () => {
+            const mounted = await mountDrop();
+            let updates = 0;
+            mounted.vm.unsent.subscribe(() => (updates += 1));
+            dropOn(el, [slowFolder("lot", "a.asd", "b.asd", "c.asd")]);
+            await advance(50);
+            mounted.vm.dispose();
+            await advance(1500);
+            expect(posted).toEqual([]);
+            expect(updates).toBe(1);
+            expect(mounted.form.msUnsent()[0].names.sort()).toEqual([
+                "a.asd",
+                "b.asd",
+                "c.asd",
+            ]);
+        });
+
+        it("ignores the files read after the step was left once another step began a drop", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [slowFolder("lot", "a.asd", "b.asd")]);
+            await advance(50);
+            mounted.vm.dispose();
+            dropOwnership(mounted.form).owner = {};
+            await advance(1500);
+            expect(mounted.form.msUnsent()).toBeNull();
+        });
+
+        it("lists the files of a drop read after the step was left before its first file", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [slowFolder("lot", "a.asd", "b.asd")]);
+            mounted.vm.dispose();
+            await advance(1500);
+            expect(posted).toEqual([]);
+            expect(mounted.form.msUnsent()[0].names.sort()).toEqual([
+                "a.asd",
+                "b.asd",
+            ]);
+        });
+
+        it("does not stay locked when a picked file waits for the read of an empty folder", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [dirEntry("empty", [{ after: 500, list: [] }])]);
+            await advance(50);
+            pick(el, [new File(["x"], "x.asd")]);
+            await advance(1000);
+            await settle();
+            expect(sentPairs()).toEqual(["|x.asd"]);
+            expect(mounted.vm.collecting()).toBe(false);
+            expect(mounted.vm.locked()).toBe(false);
+        });
+
+        it("does not stay locked when a file held for the limits is followed by an empty folder", async () => {
+            const mounted = await mountDrop();
+            mounted.vm.ready(false);
+            dropOn(el, [fileEntry("a.asd")]);
+            dropOn(el, [dirEntry("empty", [])]);
+            await settle();
+            mounted.vm.ready(true);
+            await settle();
+            expect(sentPairs()).toEqual(["|a.asd"]);
+            expect(mounted.vm.collecting()).toBe(false);
+        });
+
+        it("says only that files could not be read when nothing stopped", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [
+                dirEntry("lot", [
+                    [fileEntry("bad.asd", { fail: true }), fileEntry("a.asd")],
+                ]),
+            ]);
+            await settle();
+            const note = el.querySelector(".mf-unsent");
+            expect(note.textContent).not.toContain("Sending stopped.");
+            expect(note.textContent).toContain(unreadableText());
+            expect(note.textContent).toContain("bad.asd");
+            expect(mounted.vm.unsent()).toHaveLength(1);
+        });
+
+        it("gives a stopped send and unreadable files one line each, with their own names", async () => {
+            await mountDrop();
+            accepted = () => {
+                throw new Error("network down");
+            };
+            dropOn(el, [
+                dirEntry("lot", [
+                    [fileEntry("bad.asd", { fail: true }), fileEntry("a.asd")],
+                ]),
+            ]);
+            await settle();
+            const lines = [
+                ...el.querySelectorAll(".mf-unsent .mf-unsent-line"),
+            ];
+            expect(lines).toHaveLength(2);
+            const stopped = lines.filter((l) =>
+                l.textContent.includes("Sending stopped."),
+            );
+            expect(stopped).toHaveLength(1);
+            expect(stopped[0].textContent).toContain("a.asd");
+            expect(stopped[0].textContent).not.toContain("bad.asd");
+            const other = lines.find((l) => l !== stopped[0]);
+            expect(other.textContent).toContain("bad.asd");
+            expect(other.textContent).not.toContain("a.asd");
+        });
+
+        it("caps the names of each line", async () => {
+            const mounted = await mountDrop();
+            mounted.vm.unsent([
+                {
+                    stopped: false,
+                    text: "Some.",
+                    names: ["1", "2", "3", "4", "5", "6", "7"],
+                },
+            ]);
+            await settle();
+            const line = el.querySelector(".mf-unsent .mf-unsent-line");
+            expect(line.textContent).toContain("1, 2, 3, 4, 5");
+            expect(line.textContent).toContain("and 2 more");
+            expect(line.textContent).not.toContain("6,");
+        });
+
+        it("shows an unreadable folder dropped twice once, and drops the older notice", async () => {
+            const mounted = await mountDrop();
+            mounted.vm.unsent([
+                { stopped: true, text: "Old stop.", names: ["old.asd"] },
+            ]);
+            dropOn(el, [
+                dirEntry("lot", [[fileEntry("bad.asd", { fail: true })]]),
+            ]);
+            await settle();
+            dropOn(el, [
+                dirEntry("lot", [[fileEntry("bad.asd", { fail: true })]]),
+            ]);
+            await settle();
+            expect(mounted.vm.unsent()).toHaveLength(1);
+            expect(mounted.vm.unsent()[0].names).toEqual(["bad.asd"]);
+            expect(mounted.vm.unsent()[0].text).toBe(unreadableText());
+        });
+
+        it("sets a file the browser refuses to read apart instead of blaming the server", async () => {
+            const mounted = await mountDrop();
+            dropOn(el, [
+                dirEntry("lot", [
+                    [
+                        fileEntry("bon.mca"),
+                        fileEntry("bad.mca", { unreadable: true }),
+                    ],
+                ]),
+            ]);
+            await settle();
+            expect(sentPairs()).toEqual(["lot|bon.mca"]);
+            expect(mounted.vm.unsent()).toHaveLength(1);
+            expect(mounted.vm.unsent()[0]).toMatchObject({
+                stopped: false,
+                text: unreadableText(),
+                names: ["bad.mca"],
+            });
+            expect(el.querySelector(".mf-unsent").textContent).not.toContain(
+                "could not be reached",
+            );
+        });
+
+        it("never lets Dropzone upload", async () => {
+            const sendSpy = vi.spyOn(XMLHttpRequest.prototype, "send");
+            const openSpy = vi.spyOn(XMLHttpRequest.prototype, "open");
+            try {
+                await mountDrop();
+                dropOn(el, [fileEntry("a.asd")]);
+                await settle();
+                expect(sendSpy).not.toHaveBeenCalled();
+                expect(openSpy).not.toHaveBeenCalled();
+                expect(calls.filter((c) => c.startsWith("POST ")).length).toBe(
+                    1,
+                );
+            } finally {
+                sendSpy.mockRestore();
+                openSpy.mockRestore();
+            }
+        });
+
+        it("empties Dropzone's own list after a drop", async () => {
+            await mountDrop();
+            dropOn(el, [fileEntry("a.asd")]);
+            await settle();
+            expect(el.querySelector(".mf-dropwrap").dropzone.files).toEqual([]);
+        });
+
+        it("keeps its instance across the state blocks it wraps", async () => {
+            const mounted = await mountDrop();
+            const wrap = el.querySelector(".mf-dropwrap");
+            const instance = wrap.dropzone;
+            expect(instance).toBeTruthy();
+            dropOn(el, [fileEntry("a.asd")]);
+            await settle();
+            expect(mounted.vm.state()).toBe("received");
+            expect(el.querySelector(".mf-dropwrap")).toBe(wrap);
+            expect(wrap.dropzone).toBe(instance);
+        });
+
+        it("shows the drop highlight while a file is dragged over", async () => {
+            const mounted = await mountDrop();
+            dragOn(el, "dragenter");
+            expect(mounted.vm.dragging()).toBe(true);
+            expect(el.querySelector(".mf-drop-over")).not.toBeNull();
+            dragOn(el, "dragleave");
+            expect(mounted.vm.dragging()).toBe(false);
+            mounted.vm.sending(true);
+            dragOn(el, "dragenter");
+            expect(mounted.vm.dragging()).toBe(false);
+        });
+
+        it("has no Dropzone chrome: no preview, no hidden input, not clickable", async () => {
+            await mountDrop();
+            dropOn(el, [fileEntry("a.asd")]);
+            await settle();
+            const wrap = el.querySelector(".mf-dropwrap");
+            expect(wrap.classList.contains("dropzone")).toBe(false);
+            expect(wrap.querySelector(".dz-preview")).toBeNull();
+            expect(document.querySelector(".dz-hidden-input")).toBeNull();
+            expect(wrap.classList.contains("dz-clickable")).toBe(false);
+        });
+
+        it("destroys its Dropzone when the step goes", async () => {
+            await mountDrop();
+            const wrap = el.querySelector(".mf-dropwrap");
+            const before = Dropzone.instances.length;
+            ko.removeNode(el);
+            el = null;
+            expect(wrap.dropzone).toBeUndefined();
+            expect(Dropzone.instances.length).toBe(before - 1);
+        });
     });
 });

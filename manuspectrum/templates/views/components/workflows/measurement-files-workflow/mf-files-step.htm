@@ -1,7 +1,7 @@
 {% load i18n %}
 
 <div class="mf-step mf-files" data-bind="css: { 'mf-files-both': a() && b() }">
-    <div class="mf-col" data-bind="css: { 'mf-col-wide': a() && b() }">
+    <div class="mf-col">
         <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error, text: error"></div>
 
         <!-- ko ifnot: readOnly -->
@@ -38,41 +38,54 @@
             </div>
             <!-- /ko -->
             <!-- ko ifnot: sending -->
-            <p class="mf-intake-count" data-bind="text: railText"></p>
+            <p class="mf-intake-count" data-bind="text: intakeText"></p>
             <!-- /ko -->
             <p class="help-block mf-read-help" data-bind="visible: canRead">{% trans "Saving this step, at the bottom of the page, reads the files on the server and opens « Review »." %}</p>
         </div>
 
+        <!-- ko if: unsent -->
+        <div class="mf-note mf-refused mf-unsent" role="alert" data-bind="foreach: unsentLines">
+            <p class="mf-unsent-line">
+                <!-- ko if: stopped --><strong>{% trans "Sending stopped." %}</strong><!-- /ko -->
+                <span data-bind="text: text"></span>
+                {% trans "These files were not sent:" %}
+                <span class="mf-mono" data-bind="text: names"></span>
+            </p>
+        </div>
+        <!-- /ko -->
+
         <div class="mf-files-cols" data-bind="visible: !readOnly()">
             <!-- ko if: a -->
             <div class="mf-block">
-                <!-- ko if: state() === 'empty' -->
-                <div class="mf-drop mf-drop-large" data-bind="css: { 'mf-drop-over': dragging }, event: { dragover: onDragOver, dragleave: onDragLeave, drop: onDrop }">
-                    <i class="fa fa-cloud-upload mf-drop-icon" aria-hidden="true"></i>
-                    <div>{% trans "Drop a folder or a ZIP file here" %}</div>
-                    <div class="d-flex flex-wrap align-items-center justify-content-center gap-8">
-                        <button type="button" class="btn btn-sm" data-bind="css: canRead() ? 'btn-default' : 'btn-primary', enable: !locked(), click: pickFolder">{% trans "Choose a folder" %}</button>
-                        <span class="text-muted">{% trans "or" %}</span>
+                <div class="mf-dropwrap" data-bind="dropzone: dropOptions">
+                    <!-- ko if: state() === 'empty' -->
+                    <div class="mf-drop mf-drop-large" data-bind="css: { 'mf-drop-over': dragging }">
+                        <i class="fa fa-cloud-upload mf-drop-icon" aria-hidden="true"></i>
+                        <div>{% trans "Drop a folder or a ZIP file here" %}</div>
+                        <div class="d-flex flex-wrap align-items-center justify-content-center gap-8">
+                            <button type="button" class="btn btn-sm" data-bind="css: canRead() ? 'btn-default' : 'btn-primary', enable: !locked(), click: pickFolder">{% trans "Choose a folder" %}</button>
+                            <span class="text-muted">{% trans "or" %}</span>
+                            <button type="button" class="btn btn-link btn-sm" data-bind="enable: !locked(), click: pickZip">{% trans "a ZIP file" %}</button>
+                        </div>
+                        <small class="mf-limits" data-bind="text: limitsText"></small>
+                    </div>
+                    <!-- /ko -->
+
+                    <!-- ko if: state() === 'received' -->
+                    <div class="mf-drop mf-drop-strip" data-bind="css: { 'mf-drop-over': dragging }">
+                        <span>{% trans "Add files: drop them here, or" %}</span>
+                        <button type="button" class="btn btn-link btn-sm" data-bind="enable: !locked(), click: pickFolder">{% trans "choose a folder" %}</button>
+                        <span aria-hidden="true">·</span>
                         <button type="button" class="btn btn-link btn-sm" data-bind="enable: !locked(), click: pickZip">{% trans "a ZIP file" %}</button>
                     </div>
-                    <small class="mf-limits" data-bind="text: limitsText"></small>
-                </div>
-                <!-- /ko -->
+                    <!-- /ko -->
 
-                <!-- ko if: state() === 'received' -->
-                <div class="mf-drop mf-drop-strip" data-bind="css: { 'mf-drop-over': dragging }, event: { dragover: onDragOver, dragleave: onDragLeave, drop: onDrop }">
-                    <span>{% trans "Add files: drop them here, or" %}</span>
-                    <button type="button" class="btn btn-link btn-sm" data-bind="enable: !locked(), click: pickFolder">{% trans "choose a folder" %}</button>
-                    <span aria-hidden="true">·</span>
-                    <button type="button" class="btn btn-link btn-sm" data-bind="enable: !locked(), click: pickZip">{% trans "a ZIP file" %}</button>
+                    <!-- ko if: state() === 'sending' -->
+                    <div class="mf-drop mf-drop-strip mf-drop-idle">
+                        <span>{% trans "Add files: drop them here, or" %} {% trans "choose a folder" %} · {% trans "a ZIP file" %}</span>
+                    </div>
+                    <!-- /ko -->
                 </div>
-                <!-- /ko -->
-
-                <!-- ko if: state() === 'sending' -->
-                <div class="mf-drop mf-drop-strip mf-drop-idle" data-bind="event: { dragover: onDragOver, dragleave: onDragLeave, drop: onDrop }">
-                    <span>{% trans "Add files: drop them here, or" %} {% trans "choose a folder" %} · {% trans "a ZIP file" %}</span>
-                </div>
-                <!-- /ko -->
 
                 <input type="file" class="hidden" multiple webkitdirectory data-bind="attr: { id: folderInputId }, event: { change: onPicked }" />
                 <input type="file" class="hidden" accept=".zip" data-bind="attr: { id: zipInputId }, event: { change: onPicked }" />
@@ -81,15 +94,6 @@
 
                 <!-- ko if: state() === 'empty' && ready() && !hasStored() -->
                 <p class="mf-no-stored help-block">{% trans "No raw file without a CSV on this document" %}</p>
-                <!-- /ko -->
-
-                <!-- ko if: unsent -->
-                <div class="mf-note mf-refused" role="alert">
-                    <strong>{% trans "Sending stopped." %}</strong>
-                    <span data-bind="text: unsentText"></span>
-                    {% trans "These files were not sent:" %}
-                    <span class="mf-mono" data-bind="text: unsentNames"></span>
-                </div>
                 <!-- /ko -->
 
                 <!-- ko if: refusalView().total && state() !== 'sending' -->

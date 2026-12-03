@@ -99,7 +99,9 @@ export const bulkState = (rows, phase = "review") => {
         count: rows.length,
         assign: open.some((row) => row.origin !== "stored"),
         display: open.some((row) => row.outcome === "csv"),
-        validate: open.some((row) => row.decision === "pending"),
+        validate: open.some(
+            (row) => row.decision === "pending" && analysisId(row),
+        ),
         setAside: open.some((row) => row.decision !== "aside"),
         restore: open.some(
             (row) =>
@@ -118,6 +120,8 @@ const MEANINGS = {
     code: ["mfMeaningCode", "Technique code"],
     unknown_code: ["mfMeaningUnknownCode", "Unknown code"],
     sequence: ["mfMeaningSequence", "Sequence number"],
+    number: ["mfMeaningNumber", "A number"],
+    scans: ["mfMeaningScans", "Number of scans"],
 };
 const SOURCES = {
     name: ["mfSourceName", "name"],
@@ -127,6 +131,16 @@ const SOURCES = {
     header: ["mfSourceHeader", "header"],
     content: ["mfSourceContent", "content"],
 };
+
+/** Every piece of the path, for the tooltip of the cell. */
+export const tokensTitle = (tokens) =>
+    (tokens || []).map((token) => token.piece).join(" ") || null;
+
+/** The pieces the table shows: a plain word of a folder, or one the dictionary ignores, says nothing about the file. */
+export const tableTokens = (tokens) =>
+    (tokens || []).filter(
+        (token) => !(token.meaning === "word" && token.source !== "name"),
+    );
 
 /** One piece of a file's name as the details list it; `ignored` for a sequence number, which decides nothing. */
 export const tokenView = (token) => ({

@@ -170,19 +170,83 @@ export const labelIn = (map, language) => {
 const analyses = (n) => plural(n, "mfAnalyses", "{n} analysis", "{n} analyses");
 
 /**
- * The status card of step 1 from `GET documents/<id>/status`: the counts and
- * the bar (shares of all the analyses), one row per technique, and the other
- * Projects of the Document. With a Project they are « Also studied by »; the
- * server lists every Project of a Document studied by several when there is
- * none, « Studied by N projects ».
+ * The parts of a set of four counts, `{tone, text, alone}` in the order of the
+ * bar: raw and CSV, raw without CSV, CSV without raw, no file. A zero count is
+ * left out. `tone` names the colour of the part in the bar, `alone` words it
+ * without its count.
+ */
+const storedParts = (counts) =>
+    [
+        {
+            tone: "complete",
+            n: counts.complete,
+            text: ["mfStoredComplete", "{n} with raw file and CSV"],
+            alone: ["mfStoredAllComplete", "raw file and CSV"],
+        },
+        {
+            tone: "raw",
+            n: counts.raw_without_csv,
+            text: ["mfStoredNoCsv", "{n} with raw file but no CSV"],
+            alone: ["mfStoredAllNoCsv", "raw file but no CSV"],
+        },
+        {
+            tone: "csv",
+            n: counts.csv_only,
+            text: ["mfStoredCsvOnly", "{n} with CSV but no raw file"],
+            alone: ["mfStoredAllCsvOnly", "CSV but no raw file"],
+        },
+        {
+            tone: "none",
+            n: counts.without_file,
+            text: ["mfStoredEmpty", "{n} with no file"],
+            alone: ["mfStoredNothing", "none stored"],
+        },
+    ]
+        .filter((part) => part.n)
+        .map(({ tone, n, text, alone }) => ({
+            tone,
+            text: tv(text[0], text[1], { n }),
+            alone: t(alone[0], alone[1]),
+        }));
+
+/** A technique's row: its count says how many when all are in one state. */
+const storedText = (counts) => {
+    const parts = storedParts(counts);
+    if (parts.length === 1) return parts[0].alone;
+    return parts.map((part) => part.text).join(", ");
+};
+
+/** The sentence of the card when the counts have no parts to show. */
+const summaryOf = (total, status) => {
+    if (!total) {
+        return t(
+            "mfStoredNoAnalysis",
+            "No analysis is proposed for this document.",
+        );
+    }
+    if ((status.without_file || 0) === total) {
+        return plural(
+            total,
+            "mfStoredNone",
+            "The only analysis has no file yet.",
+            "None of the {n} analyses has a file yet.",
+        );
+    }
+    return null;
+};
+
+/**
+ * The status card of step 1 from `GET documents/<id>/status`: one sentence
+ * or the coloured parts of the whole document, the bar (a share without a file
+ * is its empty end), one row per technique, and the other Projects of
+ * the Document. With a Project they are « Also studied by »; the server lists
+ * every Project of a Document studied by several when there is none,
+ * « Studied by N projects ».
  */
 export const statusCard = (answer, { language, hasProject }) => {
     const status = (answer && answer.document_status) || {};
     const total = status.analyses || 0;
-    const complete = status.complete || 0;
-    const raw = status.raw_without_csv || 0;
-    const none = status.without_file || 0;
-    const csvOnly = status.csv_only || 0;
+    const summary = summaryOf(total, status);
     const others = (status.other_projects || []).map((p) => ({
         id: p.project_id,
         name: p.name,
@@ -204,23 +268,18 @@ export const statusCard = (answer, { language, hasProject }) => {
     return {
         total,
         totalText: analyses(total),
-        complete,
-        raw,
-        none,
-        csvOnly,
+        summary,
+        parts: summary ? [] : storedParts(status),
         widths: {
-            complete: pct(complete, total),
-            raw: pct(raw, total),
-            none: pct(none, total),
-            csvOnly: pct(csvOnly, total),
+            complete: pct(status.complete || 0, total),
+            raw: pct(status.raw_without_csv || 0, total),
+            csv: pct(status.csv_only || 0, total),
         },
+        convertHint: (status.raw_without_csv || 0) > 0,
         techniques: (status.by_technique || []).map((row) => ({
             label: labelIn(row.label, language),
             analyses: row.analyses || 0,
-            complete: row.complete || 0,
-            raw: row.raw_without_csv || 0,
-            none: row.without_file || 0,
-            csvOnly: row.csv_only || 0,
+            stored: storedText(row),
         })),
         studiedBy,
         others,
