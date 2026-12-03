@@ -1,13 +1,1007 @@
 /**
- * Analysis campaign workflow, step "The table": the shell the step's task fills.
- * Takes the workflow's params and keeps nothing to dispose.
+ * Analysis campaign workflow, step "The table".
+ *
+ * One row per analysis: the status line, the component decision of each group
+ * (`ac-component-groups`), the grid by pages of 100 with its sort, state filter
+ * and search, the « why » line and the editor of a cell, the bulk bar,
+ * « Add a measurement » and « Instruments… » (`ac-instruments-dialog`). Output:
+ * the history value `{run_id, rows, ready}`. Every decision lives in
+ * `utils/analysis-campaign/{grid,cells,components,instruments}`; the server
+ * answers what each edit became, and a row it no longer knows reloads the
+ * table (`recalculate`).
+ *
+ * The files cell only sets `filesRow` (`openFiles`); the template carries the
+ * place where the files panel is mounted on it.
  */
 import ko from "knockout";
+import arches from "arches";
+import "bindings/datepicker";
+import ResourceInstanceSelectViewModel from "viewmodels/resource-instance-select";
+import { createCampaignApi } from "utils/analysis-campaign/api";
+import {
+    columnLabel,
+    degreeLabel,
+    inputOf,
+    typedOf,
+    valueToSend,
+    whyHead,
+    whyLines,
+} from "utils/analysis-campaign/cells";
+import { decisionBody, groupRows } from "utils/analysis-campaign/components";
+import { DATE_FORMAT } from "utils/analysis-campaign/document";
+import {
+    BULK_MAX,
+    COLUMNS,
+    STATE_FILTERS,
+    afterRebuild,
+    bulkState,
+    chooseText,
+    filterCounts,
+    filterRows,
+    pageOf,
+    rowView,
+    sortRows,
+    stateLabel,
+    statusText,
+    stepNote,
+    tableValue,
+} from "utils/analysis-campaign/grid";
+import { familiesOf } from "utils/analysis-campaign/instruments";
+import { editable, stepComplete, whereTo } from "utils/analysis-campaign/run";
+import { campaignStores } from "utils/analysis-campaign/run-store";
+import { t, tv } from "utils/i18n";
+import { saveFailedAlert } from "utils/measurement-files/alerts";
+import { errorText, plural } from "utils/measurement-files/messages";
+import { createRunPoller } from "utils/measurement-files/poll";
+import { FAMILY_LABELS } from "utils/measurement-files/recognised";
+import {
+    familyLabel,
+    groupSelection,
+    pruneSelection,
+    toggleSelection,
+} from "utils/measurement-files/review-step";
+import { phase as phaseOf } from "utils/measurement-files/run-state";
+import { stepNameOf } from "utils/measurement-files/steps";
+import {
+    createSerial,
+    heldOn,
+    persistValue,
+    whileSaving,
+} from "utils/measurement-files/step-state";
+import { createToaster } from "utils/measurement-files/toast";
+import "views/components/workflows/analysis-campaign-workflow/ac-cell-editor";
+import "views/components/workflows/analysis-campaign-workflow/ac-component-groups";
+import "views/components/workflows/analysis-campaign-workflow/ac-instruments-dialog";
+import "views/components/workflows/measurement-files-workflow/mf-state-binding";
+import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-table-step.htm";
 
+const TOAST_MS = 7000;
+const SHOWN_PHASES = ["review", "writing", "written"];
+const POLLED_PHASES = ["preparing", "writing"];
+const BULK_FIELDS = ["technique", "folio", "date", "word", "sample"];
+const BULK_EDITORS = {
+    technique: "family",
+    folio: "folio",
+    date: "date",
+    word: "text",
+    sample: "sample",
+};
+const EMPTY_TARGETS = {
+    components: [],
+    samples: [],
+    component_types: [],
+    colours: [],
+};
+
+/** A refusal that says the row, or the run's state, is no longer what the grid showed. */
+const staleRow = (error) =>
+    Boolean(error) && (error.reason === "gone" || error.reason === "busy");
+
+let editors = 0;
+
 const viewModel = function (params) {
-    this.params = params;
-    this.dispose = () => {};
+    const self = this;
+    const form = params.form;
+    const runId = ko.unwrap(form?.workflowId);
+    const store =
+        typeof params.runStore === "function"
+            ? params.runStore(runId)
+            : campaignStores(
+                  createCampaignApi({
+                      transactionReverseUrl: arches.urls.transaction_reverse,
+                  }),
+              )(runId);
+    const api = store.api;
+    const keys = store.keys;
+    const rowsKey = keys.rows("all");
+    const serial = createSerial();
+    const errors = createStepErrors();
+    const claims = new Map();
+    const subscriptions = [];
+    let disposed = false;
+    let whyToken = 0;
+    let lastSignature = null;
+
+    self.complete = form?.complete || ko.observable(false);
+    self.ready = ko.observable(false);
+    self.error = errors.error;
+    self.notice = ko.observable(null);
+    self.busy = ko.observable(false);
+    self.source = ko.observable(null);
+    self.rows = ko.observable([]);
+    self.toDecide = ko.observable([]);
+    self.targets = ko.observable(EMPTY_TARGETS);
+    self.filesRow = ko.observable(null);
+    self.toast = ko.observable(null);
+    self.why = ko.observable(null);
+    self.editing = ko.observable(null);
+    self.copy = ko.observable(null);
+    self.instrumentsOpen = ko.observable(false);
+    self.fichePicker = ko.observable(null);
+    let instrumentsOpener = null;
+
+    // Held on the form: Arches rebuilds the step's component around a save.
+    const held = heldOn(form, "msCampaignTable", () => ({
+        chip: ko.observable("all"),
+        search: ko.observable(""),
+        sort: ko.observable(null),
+        page: ko.observable(1),
+    }));
+    self.chip = held.chip;
+    self.search = held.search;
+    self.sort = held.sort;
+    self.page = held.page;
+    self.selected = ko.observable(new Set());
+
+    const toaster = createToaster((value) => self.toast(value), TOAST_MS);
+    self.dismissToast = toaster.dismiss;
+    const notify = (text, undo) => toaster.show({ text, undo: undo || null });
+
+    const phase = ko.pureComputed(() => phaseOf(self.source()));
+    self.where = ko.pureComputed(() => whereTo(self.source(), "table"));
+    self.note = ko.pureComputed(() => stepNote(self.where()));
+    self.shown = ko.pureComputed(
+        () => !self.where() && SHOWN_PHASES.includes(phase()),
+    );
+    self.editable = ko.pureComputed(() => editable(self.source()));
+    self.closedNote = ko.pureComputed(() =>
+        self.shown() && !self.editable()
+            ? t(
+                  "acTableClosed",
+                  "The campaign has been written: the table can no longer be changed.",
+              )
+            : "",
+    );
+
+    const context = ko.pureComputed(() => {
+        const targets = self.targets();
+        return {
+            options: (self.source() && self.source().options) || {},
+            targets,
+            samples: Object.fromEntries(
+                (targets.samples || []).map((sample) => [
+                    sample.id,
+                    sample.name,
+                ]),
+            ),
+        };
+    });
+    // One view per row object: an edit rebuilds the view of its row only.
+    let viewCache = new WeakMap();
+    let viewContext = null;
+    const viewOf = (row) => {
+        const current = context();
+        if (current !== viewContext) {
+            viewCache = new WeakMap();
+            viewContext = current;
+        }
+        if (!viewCache.has(row)) viewCache.set(row, rowView(row, current));
+        return viewCache.get(row);
+    };
+    const views = ko.pureComputed(() => self.rows().map(viewOf));
+    const byId = ko.pureComputed(
+        () => new Map(views().map((view) => [view.id, view])),
+    );
+
+    self.columns = COLUMNS.map((column) => ({
+        key: column.key,
+        label: columnLabel(column.key),
+    }));
+    self.legend = ["read", "deduced", "assumed", "typed"].map((degree) => ({
+        degree,
+        label: degreeLabel(degree),
+    }));
+    self.chips = STATE_FILTERS.map((key) => ({
+        key,
+        label: stateLabel(key),
+        count: ko.pureComputed(() => filterCounts(views())[key]),
+    }));
+    const filtered = ko.pureComputed(() =>
+        filterRows(views(), { state: self.chip(), text: self.search() }),
+    );
+    const sorted = ko.pureComputed(() => sortRows(filtered(), self.sort()));
+    self.pageInfo = ko.pureComputed(() => pageOf(sorted(), self.page()));
+    self.pageViews = ko.pureComputed(() => self.pageInfo().rows);
+    self.pageText = ko.pureComputed(() =>
+        tv("acPageOf", "Page {page} of {pages}", {
+            page: self.pageInfo().page,
+            pages: self.pageInfo().pages,
+        }),
+    );
+    self.statusLine = ko.pureComputed(() => statusText(views()));
+    self.groupLines = ko.pureComputed(() =>
+        groupRows(
+            self.toDecide(),
+            context().options,
+            self.targets(),
+            self.rows(),
+        ),
+    );
+    self.toChoose = ko.pureComputed(
+        () => self.groupLines().filter((line) => !line.decided).length,
+    );
+    self.chooseLine = ko.pureComputed(() => chooseText(self.toChoose()));
+    self.empty = ko.pureComputed(() => self.shown() && !self.rows().length);
+    self.noMatch = ko.pureComputed(
+        () => self.shown() && self.rows().length > 0 && !filtered().length,
+    );
+
+    const selectedViews = ko.pureComputed(() =>
+        views().filter((view) => self.selected().has(view.id)),
+    );
+    self.bulk = ko.pureComputed(() =>
+        bulkState(selectedViews(), self.editable()),
+    );
+    self.bulkText = ko.pureComputed(() =>
+        plural(
+            self.bulk().count,
+            "acBulkSelected",
+            "{n} measurement selected",
+            "{n} measurements selected",
+        ),
+    );
+    self.allSelected = ko.pureComputed(() => {
+        const open = self.pageViews();
+        return open.length
+            ? groupSelection({ rows: open }, self.selected())
+            : "none";
+    });
+    self.rowState = (view) => (self.selected().has(view.id) ? "all" : "none");
+    self.toggleRow = (view, on) =>
+        self.selected(toggleSelection(self.selected(), [view.id], on));
+    self.togglePage = (data, event) =>
+        self.selected(
+            toggleSelection(
+                self.selected(),
+                self.pageViews().map((view) => view.id),
+                event.target.checked,
+            ),
+        );
+    self.clearSelection = () => self.selected(new Set());
+    self.selectLabel = (view) =>
+        tv("mfSelectFile", "Select {name}", {
+            name: view.cells[0].text || "—",
+        });
+    self.cellId = (view, cell) => `campaign-cell-${view.id}-${cell.column}`;
+
+    for (const observable of [self.chip, self.search, self.sort]) {
+        subscriptions.push(observable.subscribe(() => self.page(1)));
+    }
+    self.sortBy = (column) => {
+        const current = self.sort();
+        if (!current || current.column !== column.key) {
+            self.sort({ column: column.key, direction: "asc" });
+        } else {
+            self.sort(
+                current.direction === "asc"
+                    ? { column: column.key, direction: "desc" }
+                    : null,
+            );
+        }
+    };
+    self.sortMark = (column) => {
+        const current = self.sort();
+        if (!current || current.column !== column.key) return "none";
+        return current.direction === "asc" ? "ascending" : "descending";
+    };
+    self.setChip = (key) => self.chip(key);
+    self.previousPage = () => self.page(Math.max(1, self.pageInfo().page - 1));
+    self.nextPage = () =>
+        self.page(Math.min(self.pageInfo().pages, self.pageInfo().page + 1));
+
+    // Reading -------------------------------------------------------------
+
+    const updateComplete = () => {
+        if (form) self.complete(stepComplete("table", self.source()));
+    };
+
+    const setRows = (rows) => {
+        self.rows(rows);
+        store.put(rowsKey, { rows });
+    };
+
+    const replaceRows = (changed) => {
+        const byRow = new Map(changed.map((row) => [row.id, row]));
+        setRows(self.rows().map((row) => byRow.get(row.id) || row));
+        for (const id of byRow.keys()) claims.delete(id);
+    };
+
+    const loadTable = async ({ fresh = false } = {}) => {
+        if (fresh) store.drop(rowsKey, keys.toDecide);
+        const [rowsAnswer, decideAnswer] = await Promise.all([
+            store.memo(rowsKey, () => api.rows(runId)),
+            store.memo(keys.toDecide, () => api.toDecide(runId)),
+        ]);
+        if (disposed) return;
+        const next = rowsAnswer.rows || [];
+        const { kept } = afterRebuild([...self.selected()], next);
+        const present = new Set(next.map((row) => row.id));
+        claims.clear();
+        self.rows(next);
+        self.toDecide(decideAnswer.items || []);
+        self.selected(new Set(kept));
+        if (self.why() && !present.has(self.why().id)) self.why(null);
+        if (self.editing() && !present.has(self.editing().id)) {
+            self.editing(null);
+        }
+    };
+
+    const loadTargets = async ({ fresh = false } = {}) => {
+        if (fresh) store.drop(keys.targets);
+        const targets = await store.memo(keys.targets, () =>
+            api.targets(runId),
+        );
+        if (!disposed) self.targets({ ...EMPTY_TARGETS, ...targets });
+    };
+
+    const readRun = async () => {
+        try {
+            const run = await store.run({ fresh: true });
+            if (!disposed) self.source(run);
+            return run;
+        } catch (error) {
+            if (disposed) return null;
+            if (["gone", "forbidden"].includes(error && error.reason)) {
+                self.source(error);
+            } else {
+                errors.action(errorText(error));
+            }
+            return null;
+        }
+    };
+
+    /**
+     * The rows or the run changed under the grid: reads the run, the rows and
+     * the decisions again, keeping the page and the filter, drops what the
+     * selection held of rows that are gone, and says so.
+     */
+    const recalculate = async () => {
+        store.forgetRun();
+        const run = await readRun();
+        updateComplete();
+        if (!run || !SHOWN_PHASES.includes(phaseOf(run))) return;
+        await loadTable({ fresh: true });
+        self.editing(null);
+        self.notice(
+            t(
+                "acTableRecalculated",
+                "The table was recalculated: check the row again.",
+            ),
+        );
+    };
+
+    const failure = async (error, editor) => {
+        if (staleRow(error)) {
+            await recalculate();
+        } else if (editor && error && error.status === 400) {
+            editor.error(errorText(error));
+        } else {
+            errors.action(errorText(error));
+        }
+    };
+
+    const reset = () => {
+        errors.action(null);
+        self.notice(null);
+    };
+
+    // The « why » line ----------------------------------------------------
+
+    const rowClaims = (id) => {
+        if (!claims.has(id)) {
+            claims.set(
+                id,
+                api
+                    .row(runId, id)
+                    .then((answer) => answer.rows[0])
+                    .catch((error) => {
+                        claims.delete(id);
+                        throw error;
+                    }),
+            );
+        }
+        return claims.get(id);
+    };
+
+    const showWhy = async (view, cell) => {
+        whyToken += 1;
+        const token = whyToken;
+        const shown = (row, lines) =>
+            self.why({
+                id: view.id,
+                field: cell.field,
+                head: whyHead(row, cell.field),
+                lines,
+            });
+        const quick = whyLines(view.row, cell.field);
+        shown(view.row, quick);
+        if (quick) return;
+        try {
+            const row = await rowClaims(view.id);
+            if (token === whyToken && !disposed) {
+                shown(row, whyLines(row, cell.field));
+            }
+        } catch (error) {
+            if (token !== whyToken || disposed) return;
+            self.why(null);
+            await failure(error);
+        }
+    };
+    self.whyLoading = ko.pureComputed(
+        () => Boolean(self.why()) && self.why().lines === null,
+    );
+
+    // The editor of a cell ------------------------------------------------
+
+    const sampleOptions = () => [
+        { value: "", label: t("acSampleUnset", "Not stated") },
+        { value: "yes", label: t("acSampleYes", "Take a sample") },
+        { value: "no", label: t("acSampleNo", "No sample") },
+        ...(self.targets().samples || []).map((sample) => ({
+            value: sample.id,
+            label: sample.name,
+        })),
+    ];
+    const familyOptions = () => [
+        { value: "", label: "" },
+        ...Object.keys(FAMILY_LABELS).map((family) => ({
+            value: family,
+            label: familyLabel(family),
+        })),
+    ];
+
+    const createEditor = (field, kind, cell, extra = {}) => {
+        const initial = inputOf(field, cell);
+        editors += 1;
+        return {
+            ...extra,
+            field,
+            kind,
+            input: ko.observable(kind === "date" ? "" : initial),
+            start: ko.observable(kind === "date" ? initial.start : ""),
+            end: ko.observable(kind === "date" ? initial.end : ""),
+            error: ko.observable(null),
+            dateFormat: DATE_FORMAT,
+            label: columnLabel(field),
+            startLabel: t("acDateFrom", "Measured from"),
+            endLabel: t("acDateUntil", "Measured until"),
+            options:
+                kind === "sample"
+                    ? sampleOptions()
+                    : kind === "family"
+                      ? familyOptions()
+                      : [],
+            inputId: `campaign-editor-${editors}`,
+        };
+    };
+    const valueOf = (editor) =>
+        valueToSend(
+            editor.field,
+            editor.kind === "date"
+                ? { start: editor.start(), end: editor.end() }
+                : editor.input(),
+        );
+
+    const closeEditor = () => {
+        const open = self.editing();
+        self.editing(null);
+        if (!open) return;
+        setTimeout(() => {
+            const cell = document.getElementById(
+                `campaign-cell-${open.id}-${open.column}`,
+            );
+            if (cell) cell.focus();
+        }, 0);
+    };
+
+    self.canEdit = (view, cell) =>
+        self.editable() && !view.fixed && cell.editor !== "none";
+    self.activate = (view, cell) => {
+        if (!cell.field) return;
+        showWhy(view, cell);
+        if (!self.canEdit(view, cell)) return;
+        self.closeCopy();
+        self.editing(
+            createEditor(cell.field, cell.editor, view.row.cells[cell.field], {
+                id: view.id,
+                column: cell.column,
+            }),
+        );
+    };
+    self.isEditing = (view, cell) => {
+        const open = self.editing();
+        return (
+            Boolean(open) && open.id === view.id && open.column === cell.column
+        );
+    };
+    self.cancelEditor = () => closeEditor();
+    self.editorKey = (data, event) => {
+        if (event.key !== "Escape") return true;
+        event.stopPropagation();
+        closeEditor();
+        return false;
+    };
+
+    const previousOf = async (view, field) => {
+        const known = typedOf(view.row.cells[field], field);
+        if (known.known) return known.value;
+        const row = await rowClaims(view.id);
+        return typedOf(row.cells[field], field).value;
+    };
+
+    self.submitEditor = () => {
+        const editor = self.editing();
+        if (!editor) return Promise.resolve();
+        return serial.run(async () => {
+            const view = byId().get(editor.id);
+            if (!view || self.busy()) return;
+            self.busy(true);
+            reset();
+            editor.error(null);
+            try {
+                const value = valueOf(editor);
+                const previous = await previousOf(view, editor.field);
+                const answer = await api.setCell(
+                    runId,
+                    view.id,
+                    editor.field,
+                    value,
+                );
+                replaceRows([answer.row]);
+                closeEditor();
+                notify(t("acToastEdited", "Value changed"), {
+                    field: editor.field,
+                    groups: [{ ids: [view.id], value: previous }],
+                });
+            } catch (error) {
+                await failure(error, editor);
+            } finally {
+                self.busy(false);
+            }
+        });
+    };
+
+    // « Cancel » ----------------------------------------------------------
+
+    const restore = async (field, group) => {
+        const answer =
+            group.ids.length === 1
+                ? {
+                      rows: [
+                          (
+                              await api.setCell(
+                                  runId,
+                                  group.ids[0],
+                                  field,
+                                  group.value,
+                              )
+                          ).row,
+                      ],
+                  }
+                : await api.setCells(runId, group.ids, field, group.value);
+        replaceRows(answer.rows);
+    };
+
+    self.undoLast = () =>
+        serial.run(async () => {
+            const toast = self.toast();
+            if (!toast || !toast.undo || self.busy()) return;
+            toaster.dismiss();
+            self.busy(true);
+            reset();
+            try {
+                for (const group of toast.undo.groups) {
+                    await restore(toast.undo.field, group);
+                }
+                notify(t("mfToastUndone", "Last action cancelled"));
+            } catch (error) {
+                await failure(error);
+            } finally {
+                self.busy(false);
+            }
+        });
+
+    // The bulk bar --------------------------------------------------------
+
+    self.bulkFields = BULK_FIELDS.map((field) => ({
+        value: field,
+        label: columnLabel(field === "word" ? "component" : field),
+    }));
+    const copyModel = () => {
+        const model = {
+            field: ko.observable(BULK_FIELDS[0]),
+            editor: ko.observable(null),
+        };
+        const rebuild = (field) =>
+            model.editor(createEditor(field, BULK_EDITORS[field], undefined));
+        model.subscription = model.field.subscribe(rebuild);
+        rebuild(model.field());
+        return model;
+    };
+    self.closeCopy = () => {
+        const open = self.copy();
+        if (open) open.subscription.dispose();
+        self.copy(null);
+    };
+    self.openCopy = () => {
+        self.editing(null);
+        self.closeCopy();
+        self.copy(copyModel());
+    };
+    self.copyKey = (data, event) => {
+        if (event.key !== "Escape") return true;
+        event.stopPropagation();
+        self.closeCopy();
+        return false;
+    };
+
+    self.submitCopy = () => {
+        const model = self.copy();
+        if (!model) return Promise.resolve();
+        return serial.run(async () => {
+            const editor = model.editor();
+            const targets = selectedViews().filter((view) => !view.fixed);
+            if (!targets.length || self.busy()) return;
+            reset();
+            if (targets.length > BULK_MAX) {
+                errors.action(
+                    tv(
+                        "acBulkTooMany",
+                        "Select at most {n} measurements at once.",
+                        { n: BULK_MAX },
+                    ),
+                );
+                return;
+            }
+            self.busy(true);
+            editor.error(null);
+            try {
+                const groups = new Map();
+                let undoable = true;
+                for (const view of targets) {
+                    const before = typedOf(
+                        view.row.cells[editor.field],
+                        editor.field,
+                    );
+                    if (!before.known) {
+                        undoable = false;
+                        continue;
+                    }
+                    const group = JSON.stringify(before.value);
+                    if (!groups.has(group)) {
+                        groups.set(group, { ids: [], value: before.value });
+                    }
+                    groups.get(group).ids.push(view.id);
+                }
+                const answer = await api.setCells(
+                    runId,
+                    targets.map((view) => view.id),
+                    editor.field,
+                    valueOf(editor),
+                );
+                replaceRows(answer.rows);
+                self.closeCopy();
+                notify(
+                    plural(
+                        answer.rows.length,
+                        "acToastBulk",
+                        "{n} measurement updated",
+                        "{n} measurements updated",
+                    ),
+                    undoable
+                        ? { field: editor.field, groups: [...groups.values()] }
+                        : null,
+                );
+            } catch (error) {
+                await failure(error, editor);
+            } finally {
+                self.busy(false);
+            }
+        });
+    };
+
+    self.removeSelected = () =>
+        serial.run(async () => {
+            const targets = selectedViews().filter(
+                (view) => !view.fixed && view.row.origin === "typed",
+            );
+            if (!targets.length || self.busy() || !self.editable()) return;
+            self.busy(true);
+            reset();
+            const removed = new Set();
+            try {
+                for (const view of targets) {
+                    await api.deleteRow(runId, view.id);
+                    removed.add(view.id);
+                }
+            } catch (error) {
+                await failure(error);
+            }
+            if (removed.size) {
+                setRows(self.rows().filter((row) => !removed.has(row.id)));
+                self.selected(pruneSelection(self.selected(), self.rows()));
+                if (self.why() && removed.has(self.why().id)) self.why(null);
+                notify(
+                    plural(
+                        removed.size,
+                        "acToastRemoved",
+                        "{n} measurement removed",
+                        "{n} measurements removed",
+                    ),
+                );
+            }
+            self.busy(false);
+        });
+
+    self.addRow = () =>
+        serial.run(async () => {
+            if (self.busy() || !self.editable()) return;
+            self.busy(true);
+            reset();
+            try {
+                const answer = await api.addRow(runId);
+                self.chip("all");
+                self.search("");
+                self.sort(null);
+                setRows([...self.rows(), answer.row]);
+                self.page(self.pageInfo().pages);
+                notify(t("acToastAdded", "Measurement added"));
+                self.editing(
+                    createEditor("code", "text", undefined, {
+                        id: answer.row.id,
+                        column: "code",
+                    }),
+                );
+            } catch (error) {
+                await failure(error);
+            } finally {
+                self.busy(false);
+            }
+        });
+
+    // Files ---------------------------------------------------------------
+
+    self.openFiles = (row) => self.filesRow(row);
+
+    // The component of each group ----------------------------------------
+
+    self.decide = (line, choice) =>
+        serial.run(async () => {
+            if (self.busy() || !self.editable()) return false;
+            self.busy(true);
+            reset();
+            try {
+                const answer = await api.decide(
+                    runId,
+                    decisionBody(line.key, choice),
+                );
+                store.put(keys.toDecide, answer);
+                store.drop(rowsKey);
+                store.forgetRun();
+                await readRun();
+                updateComplete();
+                await loadTable();
+                return true;
+            } catch (error) {
+                await failure(error);
+                return false;
+            } finally {
+                self.busy(false);
+            }
+        });
+
+    // The full Component card is Arches' creation panel on the resource
+    // select, as the Document step mounts it.
+    let ficheKey = null;
+    self.activeNewResourceInstance = ko.pureComputed(() => {
+        const picker = self.fichePicker();
+        return (picker && picker.newResourceInstance?.()) || null;
+    });
+    self.graphNameOf = (graphid) =>
+        self.fichePicker()?.graphLookup?.[graphid]?.name || "";
+
+    const created = async (id) => {
+        const key = ficheKey;
+        ficheKey = null;
+        if (!id || !key || disposed) return;
+        try {
+            await loadTargets({ fresh: true });
+        } catch (error) {
+            errors.action(errorText(error));
+            return;
+        }
+        const line = self.groupLines().find((entry) => entry.key === key);
+        if (line) {
+            await self.decide(line, { action: "existing", component: id });
+        }
+    };
+
+    const ficheOf = (graphids) => {
+        const picker = {};
+        ResourceInstanceSelectViewModel.apply(picker, [
+            {
+                graphids,
+                value: ko.observable(null),
+                config: ko.observable({}),
+                allowInstanceCreation: true,
+                displayOntologyTable: false,
+                renderContext: "workflow",
+                multiple: false,
+                onlyManageResourceIds: true,
+                form: { locked: ko.observable(false) },
+            },
+        ]);
+        subscriptions.push(
+            picker.value.subscribe((id) => {
+                if (id) created(id).finally(() => picker.value(null));
+            }),
+        );
+        return picker;
+    };
+
+    self.openFiche = async (line) => {
+        if (!self.editable() || self.busy()) return;
+        reset();
+        try {
+            const fields = await store.memo(keys.fields, () => api.fields());
+            const graphids =
+                (fields.component && fields.component.graphids) || [];
+            if (!graphids.length) {
+                errors.action(
+                    t(
+                        "acFicheUnavailable",
+                        "The component card cannot be opened here.",
+                    ),
+                );
+                return;
+            }
+            if (!self.fichePicker()) self.fichePicker(ficheOf(graphids));
+            ficheKey = line.key;
+            self.fichePicker().select2Config.onSelect({ _id: graphids[0] });
+        } catch (error) {
+            errors.action(errorText(error));
+        }
+    };
+
+    self.groupsParams = {
+        lines: self.groupLines,
+        targets: self.targets,
+        editable: self.editable,
+        busy: self.busy,
+        onDecide: self.decide,
+        onFiche: self.openFiche,
+    };
+
+    // « Instruments… » ----------------------------------------------------
+
+    self.families = ko.pureComputed(() => familiesOf(self.rows()));
+    self.openInstruments = (data, event) => {
+        instrumentsOpener = event ? event.currentTarget : null;
+        self.instrumentsOpen(true);
+    };
+    self.instrumentsParams = {
+        api,
+        runId,
+        store,
+        families: self.families,
+        options: ko.pureComputed(() => context().options),
+        locked: ko.pureComputed(() => !self.editable()),
+        opener: () => instrumentsOpener,
+        onSaved: (run) => {
+            store.forgetRun();
+            store.seed(run);
+            self.source(run);
+        },
+        onClose: () => self.instrumentsOpen(false),
+    };
+
+    // The step ------------------------------------------------------------
+
+    self.goTo = () => {
+        const where = self.where();
+        if (where && params.goToStep) {
+            params.goToStep(stepNameOf(where.step, "ac"));
+        }
+    };
+
+    const signature = (run) => JSON.stringify([run.state, run.rows]);
+    const poller = createRunPoller({
+        store,
+        onUpdate: async (run) => {
+            errors.poll(null);
+            self.source(run);
+            updateComplete();
+            const now = signature(run);
+            const changed = lastSignature !== null && now !== lastSignature;
+            lastSignature = now;
+            if (!changed || !SHOWN_PHASES.includes(phaseOf(run))) return;
+            try {
+                await Promise.all([loadTable({ fresh: true }), loadTargets()]);
+            } catch (error) {
+                errors.poll(errorText(error));
+            }
+        },
+        onGone: (error) => {
+            self.source(error);
+            updateComplete();
+        },
+        onError: (error) => errors.poll(errorText(error)),
+        isDone: (run) => !POLLED_PHASES.includes(phaseOf(run)),
+    });
+
+    if (form) {
+        form.save = () =>
+            whileSaving(form, async () => {
+                form.error(null);
+                try {
+                    const run = await store.run({ fresh: true });
+                    self.source(run);
+                    persistValue(form, tableValue(runId, run));
+                    updateComplete();
+                } catch (error) {
+                    const text = errorText(error);
+                    saveFailedAlert(params, text);
+                    form.error(text);
+                }
+            });
+    }
+
+    self.dispose = () => {
+        disposed = true;
+        poller.stop();
+        toaster.stop();
+        subscriptions.forEach((subscription) => subscription.dispose());
+        self.closeCopy();
+    };
+
+    const initialise = async () => {
+        if (!runId) {
+            self.source(Object.assign(new Error("gone"), { reason: "gone" }));
+            self.ready(true);
+            return;
+        }
+        try {
+            const run = await store.run();
+            self.source(run);
+            updateComplete();
+            lastSignature = signature(run);
+            if (POLLED_PHASES.includes(phaseOf(run))) poller.start();
+            if (SHOWN_PHASES.includes(phaseOf(run)) && !self.where()) {
+                await Promise.all([loadTable(), loadTargets()]);
+            }
+        } catch (error) {
+            if (error && ["gone", "forbidden"].includes(error.reason)) {
+                self.source(error);
+                updateComplete();
+            } else {
+                errors.action(errorText(error));
+            }
+        }
+        self.ready(true);
+    };
+
+    initialise();
 };
 
 ko.components.register("ac-table-step", {

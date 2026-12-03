@@ -1,0 +1,500 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocked = vi.hoisted(() => ({
+    default: { activeLanguage: "en", translations: {} },
+}));
+vi.mock("arches", () => mocked);
+
+import {
+    BULK_MAX,
+    COLUMNS,
+    PAGE_SIZE,
+    STATE_FILTERS,
+    afterRebuild,
+    bulkState,
+    chooseText,
+    componentOf,
+    filterCounts,
+    filterRows,
+    pageOf,
+    rowView,
+    sortRows,
+    stateBadge,
+    statusText,
+    stepNote,
+    tableValue,
+} from "./grid";
+
+beforeEach(() => {
+    mocked.default.activeLanguage = "en";
+    mocked.default.translations = {};
+});
+
+const c = (value, degree = "read", extra = {}) => ({
+    value,
+    degree,
+    source: "name",
+    conflict: false,
+    ...extra,
+});
+
+const row = (n, extra = {}) => ({
+    id: `r${n}`,
+    position: n,
+    key: `k${n}`,
+    kind: "point",
+    origin: "sources",
+    state: "ready",
+    error: null,
+    analysis_id: null,
+    cells: {
+        code: c(`FORS${n}`),
+        technique: c("fors"),
+        folio: c("12r"),
+        date: c("2026-02-03"),
+        word: c(["Red"]),
+    },
+    files: [{ id: `f${n}`, name: `scan-${n}.csv`, nature: "measure" }],
+    ...extra,
+});
+
+const targets = {
+    components: [{ id: "c1", name: "Red, folio 12r" }],
+    samples: [{ id: "s1", name: "Sample one" }],
+    component_types: [],
+    colours: [],
+};
+const context = (options = {}) => ({
+    options,
+    targets,
+    samples: { s1: "Sample one" },
+});
+
+describe("COLUMNS", () => {
+    it("lists the ten columns of the table in order", () => {
+        expect(COLUMNS.map((column) => column.key)).toEqual([
+            "code",
+            "kind",
+            "technique",
+            "folio",
+            "date",
+            "files",
+            "component",
+            "sample",
+            "position",
+            "state",
+        ]);
+        expect(PAGE_SIZE).toBe(100);
+        expect(BULK_MAX).toBe(500);
+    });
+});
+
+describe("componentOf", () => {
+    const options = {
+        components: {
+            "12r|red": { action: "existing", component: "c1" },
+            "12r|blue": {
+                action: "create",
+                name: { en: "Blue", fr: "Bleu" },
+                type: "t",
+                colour: null,
+            },
+            "12r|gold": { action: "document" },
+        },
+    };
+
+    it("names an existing component", () => {
+        expect(componentOf(row(1), options, targets)).toEqual({
+            kind: "existing",
+            key: "12r|red",
+            label: "Red, folio 12r",
+        });
+    });
+
+    it("says a component is to be created, in the page language", () => {
+        const blue = row(2, { cells: { ...row(2).cells, word: c("Blue") } });
+        expect(componentOf(blue, options, targets)).toMatchObject({
+            kind: "create",
+            label: "to create: Blue",
+        });
+        mocked.default.activeLanguage = "fr";
+        expect(componentOf(blue, options, targets).label).toBe(
+            "to create: Bleu",
+        );
+    });
+
+    it("says whole document for a decision and for a row with no word", () => {
+        const gold = row(3, { cells: { ...row(3).cells, word: c("gold") } });
+        expect(componentOf(gold, options, targets)).toMatchObject({
+            kind: "document",
+            label: "Whole document",
+        });
+        const none = row(4, { cells: { code: c("A") } });
+        expect(componentOf(none, options, targets)).toMatchObject({
+            kind: "document",
+            key: null,
+        });
+    });
+
+    it("says to choose when the group has no decision, with the key folded", () => {
+        const green = row(5, {
+            cells: { ...row(5).cells, word: c("  VÉRT "), folio: undefined },
+        });
+        expect(componentOf(green, options, targets)).toEqual({
+            kind: "pending",
+            key: "-|vert",
+            label: "to choose",
+        });
+    });
+
+    it("leaves an existing analysis's component unchanged", () => {
+        const existing = row(6, { origin: "existing" });
+        expect(componentOf(existing, options, targets)).toMatchObject({
+            kind: "unchanged",
+        });
+    });
+
+    it("falls back when the chosen component is not in the list", () => {
+        const stale = {
+            components: {
+                "12r|red": { action: "existing", component: "gone" },
+            },
+        };
+        expect(componentOf(row(1), stale, targets).label).toBe(
+            "a component of the document",
+        );
+    });
+});
+
+describe("stateBadge", () => {
+    it("tells a row to create from one already in the database", () => {
+        expect(stateBadge(row(1)).key).toBe("create");
+        expect(stateBadge(row(1)).label).toBe("To create");
+        expect(stateBadge(row(1, { origin: "existing" })).key).toBe("existing");
+    });
+
+    it("tells incomplete from in conflict", () => {
+        expect(stateBadge(row(1, { state: "draft" })).key).toBe("incomplete");
+        const conflicted = row(1, {
+            state: "draft",
+            cells: {
+                ...row(1).cells,
+                folio: c("12r", "read", { conflict: true }),
+            },
+        });
+        expect(stateBadge(conflicted).key).toBe("conflict");
+        expect(
+            stateBadge({ ...conflicted, origin: "existing", state: "draft" })
+                .key,
+        ).toBe("conflict");
+    });
+
+    it("carries the server's label of a failure", () => {
+        const failed = row(1, {
+            state: "failed",
+            error: { code: "write_failed", label: "The write failed." },
+        });
+        expect(stateBadge(failed)).toEqual({
+            key: "failed",
+            label: "Measurement failed",
+            error: "The write failed.",
+            css: "mf-badge mf-b-failed",
+        });
+        expect(stateBadge(row(1, { state: "written" })).key).toBe("written");
+        expect(stateBadge(row(1, { state: "kept" })).key).toBe("kept");
+        expect(stateBadge(row(1, { state: "undone" })).key).toBe("undone");
+    });
+});
+
+describe("rowView", () => {
+    it("builds one cell per column, with text, degree and editability", () => {
+        const view = rowView(row(1), context());
+        expect(view.id).toBe("r1");
+        expect(view.cells.map((cell) => cell.column)).toEqual(
+            COLUMNS.map((column) => column.key),
+        );
+        const technique = view.cells.find(
+            (cell) => cell.column === "technique",
+        );
+        expect(technique).toMatchObject({
+            field: "technique",
+            text: "FORS",
+            degree: "read",
+            editor: "family",
+            conflict: false,
+        });
+        const kind = view.cells.find((cell) => cell.column === "kind");
+        expect(kind).toMatchObject({
+            text: "spot",
+            field: null,
+            editor: "none",
+        });
+        const files = view.cells.find((cell) => cell.column === "files");
+        expect(files.text).toBe("1");
+        const component = view.cells.find(
+            (cell) => cell.column === "component",
+        );
+        expect(component).toMatchObject({ field: "word", editor: "text" });
+        const position = view.cells.find((cell) => cell.column === "position");
+        expect(position).toMatchObject({ text: "no position", editor: "none" });
+    });
+
+    it("keeps a value from a file as text and marks a written row fixed", () => {
+        const hostile = row(1, {
+            state: "written",
+            cells: { ...row(1).cells, code: c("<img src=x onerror=1>") },
+        });
+        const view = rowView(hostile, context());
+        expect(view.cells[0].text).toBe("<img src=x onerror=1>");
+        expect(view.fixed).toBe(true);
+        expect(rowView(row(2), context()).fixed).toBe(false);
+        expect(rowView(row(2, { state: "failed" }), context()).fixed).toBe(
+            false,
+        );
+    });
+});
+
+describe("sortRows", () => {
+    const views = [
+        rowView(
+            row(2, { cells: { ...row(2).cells, code: c("FORS10") } }),
+            context(),
+        ),
+        rowView(
+            row(1, { cells: { ...row(1).cells, code: c("FORS9") } }),
+            context(),
+        ),
+        rowView(
+            row(3, { cells: { ...row(3).cells, code: undefined } }),
+            context(),
+        ),
+    ];
+
+    it("keeps the server's order without a column", () => {
+        expect(sortRows(views, null).map((v) => v.id)).toEqual([
+            "r2",
+            "r1",
+            "r3",
+        ]);
+    });
+
+    it("sorts text by natural order, empty values last in both directions", () => {
+        expect(
+            sortRows(views, { column: "code", direction: "asc" }).map(
+                (v) => v.id,
+            ),
+        ).toEqual(["r1", "r2", "r3"]);
+        expect(
+            sortRows(views, { column: "code", direction: "desc" }).map(
+                (v) => v.id,
+            ),
+        ).toEqual(["r2", "r1", "r3"]);
+    });
+
+    it("sorts the files by number and does not touch its input", () => {
+        const many = [
+            rowView(row(1, { files: [] }), context()),
+            rowView(row(2), context()),
+            rowView(
+                row(3, {
+                    files: [
+                        { id: "a", name: "a" },
+                        { id: "b", name: "b" },
+                    ],
+                }),
+                context(),
+            ),
+        ];
+        expect(
+            sortRows(many, { column: "files", direction: "desc" }).map(
+                (v) => v.id,
+            ),
+        ).toEqual(["r3", "r2", "r1"]);
+        expect(many.map((v) => v.id)).toEqual(["r1", "r2", "r3"]);
+    });
+});
+
+describe("filterRows", () => {
+    const views = [
+        rowView(row(1), context()),
+        rowView(row(2, { state: "draft" }), context()),
+        rowView(
+            row(3, {
+                cells: { ...row(3).cells, code: c("IRTF7"), folio: c("40v") },
+            }),
+            context(),
+        ),
+    ];
+
+    it("keeps every row for all and for an empty search", () => {
+        expect(filterRows(views, { state: "all", text: "" })).toHaveLength(3);
+        expect(filterRows(views, {})).toHaveLength(3);
+    });
+
+    it("filters by state badge", () => {
+        expect(
+            filterRows(views, { state: "incomplete", text: "" }).map(
+                (v) => v.id,
+            ),
+        ).toEqual(["r2"]);
+        expect(
+            filterRows(views, { state: "create", text: "" }).map((v) => v.id),
+        ).toEqual(["r1", "r3"]);
+    });
+
+    it("searches code, folio, file names and words, ignoring case and accents", () => {
+        expect(filterRows(views, { text: "irtf" }).map((v) => v.id)).toEqual([
+            "r3",
+        ]);
+        expect(filterRows(views, { text: "40V" }).map((v) => v.id)).toEqual([
+            "r3",
+        ]);
+        expect(filterRows(views, { text: "SCAN-2" }).map((v) => v.id)).toEqual([
+            "r2",
+        ]);
+        expect(filterRows(views, { text: "red 12r" })).toHaveLength(2);
+        expect(filterRows(views, { text: "nothing" })).toHaveLength(0);
+    });
+
+    it("counts every filter", () => {
+        expect(filterCounts(views)).toEqual({
+            all: 3,
+            create: 2,
+            existing: 0,
+            incomplete: 1,
+            conflict: 0,
+            written: 0,
+            failed: 0,
+        });
+        expect(STATE_FILTERS).toEqual(Object.keys(filterCounts([])));
+    });
+});
+
+describe("pageOf", () => {
+    const list = Array.from({ length: 250 }, (_, i) => ({ id: i }));
+
+    it("cuts pages of 100", () => {
+        const first = pageOf(list, 1);
+        expect(first.rows).toHaveLength(100);
+        expect(first).toMatchObject({
+            page: 1,
+            pages: 3,
+            total: 250,
+            from: 1,
+            to: 100,
+        });
+        const last = pageOf(list, 3);
+        expect(last.rows).toHaveLength(50);
+        expect(last).toMatchObject({ from: 201, to: 250 });
+    });
+
+    it("clamps the page and handles an empty list", () => {
+        expect(pageOf(list, 9).page).toBe(3);
+        expect(pageOf(list, 0).page).toBe(1);
+        expect(pageOf([], 1)).toMatchObject({
+            rows: [],
+            page: 1,
+            pages: 1,
+            total: 0,
+            from: 0,
+            to: 0,
+        });
+        expect(pageOf(list, 2, 10).rows[0].id).toBe(10);
+    });
+});
+
+describe("afterRebuild", () => {
+    it("keeps the ids still there and lists those gone", () => {
+        expect(
+            afterRebuild(["a", "b", "c"], [{ id: "b" }, { id: "d" }]),
+        ).toEqual({
+            kept: ["b"],
+            gone: ["a", "c"],
+        });
+        expect(afterRebuild([], [{ id: "x" }])).toEqual({ kept: [], gone: [] });
+    });
+});
+
+describe("bulkState", () => {
+    it("counts what the bar may do to the selection", () => {
+        const views = [
+            rowView(row(1, { origin: "typed" }), context()),
+            rowView(row(2), context()),
+            rowView(row(3, { origin: "typed", state: "written" }), context()),
+        ];
+        expect(bulkState(views, true)).toEqual({
+            count: 3,
+            copy: true,
+            removable: 1,
+        });
+        expect(bulkState(views, false)).toEqual({
+            count: 3,
+            copy: false,
+            removable: 0,
+        });
+        expect(
+            bulkState([rowView(row(3, { state: "written" }), context())], true),
+        ).toEqual({ count: 1, copy: false, removable: 0 });
+    });
+});
+
+describe("texts", () => {
+    it("counts the measurements of the status line", () => {
+        const views = [
+            rowView(row(1), context()),
+            rowView(row(2, { origin: "existing" }), context()),
+            rowView(row(3), context()),
+        ];
+        expect(statusText(views)).toBe(
+            "3 measurements: 2 to create, 1 already in the database",
+        );
+        expect(statusText(views.slice(0, 1))).toBe(
+            "1 measurement: 1 to create, 0 already in the database",
+        );
+    });
+
+    it("says how many components are left to choose", () => {
+        expect(chooseText(0)).toBe("Every component is chosen");
+        expect(chooseText(1)).toBe("1 component to choose");
+        expect(chooseText(4)).toBe("4 components to choose");
+    });
+
+    it("says why the table is not shown and where to go", () => {
+        expect(stepNote({ step: "data", key: "collecting" })).toMatchObject({
+            step: "data",
+        });
+        expect(stepNote({ step: "data", key: "collecting" }).text).toMatch(
+            /not been read/,
+        );
+        expect(stepNote({ step: "data", key: "preparing" }).text).toMatch(
+            /being read/,
+        );
+        expect(stepNote({ step: "data", key: "no_rows" }).text).toMatch(
+            /no measurement/,
+        );
+        expect(stepNote({ step: "create", key: "undoing" }).text).toMatch(
+            /being removed/,
+        );
+        expect(stepNote({ step: "document", key: "undone" }).text).toMatch(
+            /removed/,
+        );
+        expect(stepNote({ step: "document", key: "gone" }).text).toMatch(
+            /no longer exists/,
+        );
+        expect(stepNote(null)).toBeNull();
+        expect(stepNote({ step: "data", key: "surprise" }).text).toBe("");
+    });
+});
+
+describe("tableValue", () => {
+    it("keeps the run, its rows and the ones ready", () => {
+        expect(
+            tableValue("r1", { rowTotals: { total: 12, ready: 9 } }),
+        ).toEqual({ run_id: "r1", rows: 12, ready: 9 });
+        expect(tableValue("r1", null)).toEqual({
+            run_id: "r1",
+            rows: 0,
+            ready: 0,
+        });
+    });
+});

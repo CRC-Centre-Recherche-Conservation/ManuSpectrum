@@ -11001,7 +11001,7 @@ msgstr "Genre de mesure…"
 
 #: templates/javascript.htm
 msgid "Kind of measurement"
-msgstr "Genre de mesure"
+msgstr "Genre"
 
 #: templates/javascript.htm
 msgid "left out"
@@ -11834,3 +11834,262 @@ msgstr "Compléter leurs fiches"
 #: templates/views/components/workflows/analysis-campaign-workflow/ac-summary-step.htm
 msgid "Still to complete"
 msgstr "Ce qui reste à compléter"
+
+# analysis campaign: the table
+msgid "empty"
+msgstr "vide"
+
+msgid "annotation export"
+msgstr "export d'annotations"
+
+msgid "image files"
+msgstr "fichiers images"
+
+msgid "Measurement date"
+msgstr "Date de mesure"
+
+msgid "Position on the image"
+msgstr "Position sur l'image"
+
+msgid "Lab word"
+msgstr "Mot du labo"
+
+msgid "yes"
+msgstr "oui"
+
+msgid "no"
+msgstr "non"
+
+msgid "an existing sample"
+msgstr "un échantillon existant"
+
+msgid "placed"
+msgstr "placée"
+
+msgid "no position"
+msgstr "sans position"
+
+msgid "{field} of {code}: {degree}"
+msgstr "{field} de {code} : {degree}"
+
+msgid "{head}{place}: “{raw}”{rule}"
+msgstr "{head}{place} : « {raw} »{rule}"
+
+msgid "The sources disagree on this value: nothing is changed without you."
+msgstr "Les sources ne s'accordent pas sur cette valeur : rien n'est changé sans vous."
+
+msgid "Nothing is known for this field yet."
+msgstr "Rien n'est encore connu pour ce champ."
+
+msgid "the zone of this component holds the point of your export"
+msgstr "la zone de ce composant contient le point de votre export"
+
+msgid "component recognised by its name"
+msgstr "composant reconnu par son nom"
+
+msgid "no component recognised"
+msgstr "aucun composant reconnu"
+
+msgid "chosen by you"
+msgstr "choisi par vous"
+
+msgid "Whole document"
+msgstr "Document entier"
+
+msgid "a component of the document"
+msgstr "un composant du document"
+
+msgid "to create: {name}"
+msgstr "à créer : {name}"
+
+msgid "to choose"
+msgstr "à choisir"
+
+msgid "unchanged (already in the database)"
+msgstr "inchangé (déjà en base)"
+
+msgid "Both names are required."
+msgstr "Les deux noms sont obligatoires."
+
+msgid "Choose a type for the new component."
+msgstr "Choisissez un type pour le nouveau composant."
+
+msgid "+ Create “{name}”"
+msgstr "+ Créer « {name} »"
+
+msgid "Choose a component…"
+msgstr "Choisir un composant…"
+
+msgid "Choose a type…"
+msgstr "Choisir un type…"
+
+msgid "To create"
+msgstr "À créer"
+
+msgid "Already in the database, to complete"
+msgstr "Déjà en base, à compléter"
+
+msgid "Incomplete"
+msgstr "Incomplète"
+
+msgid "In conflict"
+msgstr "En conflit"
+
+msgid "Measurement written"
+msgstr "Mesure écrite"
+
+msgid "Measurement failed"
+msgstr "Mesure en échec"
+
+msgid "Kept"
+msgstr "Conservée"
+
+msgid "Removed"
+msgstr "Retirée"
+
+msgid "{n} measurements: {create} to create, {existing} already in the database"
+msgstr "{n} mesures : {create} à créer, {existing} déjà en base"
+
+msgid "{n} measurement: {create} to create, {existing} already in the database"
+msgstr "{n} mesure : {create} à créer, {existing} déjà en base"
+
+msgid "{n} components to choose"
+msgstr "{n} composants à choisir"
+
+msgid "{n} component to choose"
+msgstr "{n} composant à choisir"
+
+msgid "Every component is chosen"
+msgstr "Tous les composants sont choisis"
+
+msgid "Your files have not been read yet: the table opens when they are."
+msgstr "Vos fichiers n'ont pas encore été lus : le tableau s'ouvre quand ils le sont."
+
+msgid "Your files are being read: the table opens when they are."
+msgstr "Vos fichiers sont en cours de lecture : le tableau s'ouvre quand ils le sont."
+
+msgid "The campaign has no measurement yet: add files or a table in « Your data »."
+msgstr "La campagne n'a pas encore de mesure : ajoutez des fichiers ou un tableau dans « Vos données »."
+
+msgid "The campaign is being removed."
+msgstr "La campagne est en cours de suppression."
+
+msgid "This campaign was removed: start a new one."
+msgstr "Cette campagne a été supprimée : commencez-en une nouvelle."
+
+msgid "{n} instruments could not be used and were left out."
+msgstr "{n} instruments n'ont pas pu être utilisés et ont été laissés de côté."
+
+msgid "{n} instrument could not be used and was left out."
+msgstr "{n} instrument n'a pas pu être utilisé et a été laissé de côté."
+
+msgid "Choose the instrument used for each technique of your table."
+msgstr "Choisissez l'instrument utilisé pour chaque technique de votre tableau."
+
+msgid "The campaign has been written: the table can no longer be changed."
+msgstr "La campagne a été écrite : le tableau ne peut plus être modifié."
+
+msgid "The table was recalculated: check the row again."
+msgstr "Le tableau a été recalculé : vérifiez la ligne."
+
+msgid "Not stated"
+msgstr "Non précisé"
+
+msgid "Take a sample"
+msgstr "Prélever un échantillon"
+
+msgid "No sample"
+msgstr "Pas de prélèvement"
+
+msgid "Value changed"
+msgstr "Valeur modifiée"
+
+msgid "{n} measurements updated"
+msgstr "{n} mesures modifiées"
+
+msgid "{n} measurement updated"
+msgstr "{n} mesure modifiée"
+
+msgid "{n} measurements removed"
+msgstr "{n} mesures supprimées"
+
+msgid "{n} measurement removed"
+msgstr "{n} mesure supprimée"
+
+msgid "Measurement added"
+msgstr "Mesure ajoutée"
+
+msgid "{n} measurements selected"
+msgstr "{n} mesures sélectionnées"
+
+msgid "{n} measurement selected"
+msgstr "{n} mesure sélectionnée"
+
+msgid "Select at most {n} measurements at once."
+msgstr "Sélectionnez au plus {n} mesures à la fois."
+
+msgid "The component card cannot be opened here."
+msgstr "La fiche du composant ne peut pas être ouverte ici."
+
+msgid "Choose instruments…"
+msgstr "Choisir les instruments…"
+
+msgid "Reading where this comes from…"
+msgstr "Lecture de la provenance…"
+
+msgid "Code, folio, technique, component, file…"
+msgstr "Code, folio, technique, composant, fichier…"
+
+msgid "Search the measurements"
+msgstr "Rechercher dans les mesures"
+
+msgid "Selected measurements"
+msgstr "Mesures sélectionnées"
+
+msgid "Copy a value…"
+msgstr "Recopier une valeur…"
+
+msgid "Copy into the column"
+msgstr "Recopier dans la colonne"
+
+msgid "Apply"
+msgstr "Appliquer"
+
+msgid "Select all the measurements shown"
+msgstr "Sélectionner toutes les mesures affichées"
+
+msgid "There is no measurement: add one, or add files in « Your data »."
+msgstr "Aucune mesure : ajoutez-en une, ou ajoutez des fichiers dans « Vos données »."
+
+msgid "No measurement matches."
+msgstr "Aucune mesure ne correspond."
+
+msgid "Which component for each group?"
+msgstr "Quel composant pour chaque groupe ?"
+
+msgid "Measurements"
+msgstr "Mesures"
+
+msgid "Why"
+msgstr "Pourquoi"
+
+msgid "Full card…"
+msgstr "Fiche complète…"
+
+msgid "Name (English)"
+msgstr "Nom (anglais)"
+
+msgid "Name (French)"
+msgstr "Nom (français)"
+
+msgid "Component type"
+msgstr "Type de composant"
+
+msgid "Colour (optional)"
+msgstr "Couleur (facultative)"
+
+msgid "Instruments of the campaign"
+msgstr "Instruments de la campagne"
+
+msgid "No measurement has a technique yet."
+msgstr "Aucune mesure n'a encore de technique."

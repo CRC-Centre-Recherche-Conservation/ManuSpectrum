@@ -33,3 +33,167 @@
 .ac-sum-publish {
     margin: 12px 0;
 }
+
+// ---- Step 3: the table ----
+// Provenance dot, « why » line, cell editor, the component groups.
+
+$ac-typed: #7b4bb0;
+
+.ac-pv {
+    display: inline-block;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: $mf-aside;
+}
+
+.ac-pv-read {
+    background: $mf-success;
+}
+
+.ac-pv-deduced {
+    background: $mf-accent;
+}
+
+.ac-pv-assumed {
+    background: $mf-aside;
+}
+
+.ac-pv-typed {
+    background: $ac-typed;
+}
+
+.ac-legend {
+    margin-left: auto;
+}
+
+.ac-grid.table {
+    min-width: 980px;
+
+    .ac-sort {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        letter-spacing: inherit;
+        text-transform: inherit;
+        cursor: pointer;
+    }
+
+    .ac-cell {
+        display: block;
+        width: 100%;
+        max-width: 100%;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        overflow: hidden;
+        cursor: pointer;
+
+        &:hover,
+        &:focus {
+            color: $mf-accent-ink;
+            text-decoration: underline;
+        }
+    }
+
+    // A conflict is shown, never settled: the cell carries the warning tint.
+    td.ac-cell-conflict {
+        background: $mf-warn;
+        box-shadow: inset 2px 0 0 $mf-warn-line;
+    }
+
+    tr.mf-row td:has(.ac-editor) {
+        overflow: visible;
+    }
+}
+
+.ac-editor,
+.ac-copy {
+    min-width: 0;
+
+    .form-control {
+        min-width: 90px;
+    }
+}
+
+.ac-field {
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.ac-copy {
+    padding: 6px 0;
+}
+
+.ac-why {
+    position: relative;
+    padding: 8px 32px 8px 12px;
+    border: 1px solid $mf-accent-line;
+    border-radius: 3px;
+    background: $mf-accent-light;
+    color: $mf-ink;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+
+    .help-block,
+    .ac-why-line {
+        margin: 2px 0 0;
+    }
+}
+
+.ac-why-close {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+}
+
+.ac-why-winner {
+    font-weight: 600;
+}
+
+.ac-groups {
+    max-height: 240px;
+    overflow: auto;
+    border: 1px solid $mf-border;
+    border-radius: 4px;
+    background: $mf-faint-2;
+}
+
+.ac-groups-title {
+    margin: 0;
+    padding: 8px 10px 0;
+    color: $mf-muted;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.ac-groups-table.table {
+    margin: 0;
+    font-size: 12.5px;
+
+    th {
+        color: $mf-muted;
+        font-size: 10.5px;
+        text-transform: uppercase;
+    }
+
+    td {
+        vertical-align: middle;
+        overflow-wrap: anywhere;
+    }
+}
+
+.ac-draft {
+    padding: 4px 0;
+}

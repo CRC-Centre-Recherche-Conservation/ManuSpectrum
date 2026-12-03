@@ -105,6 +105,7 @@ import {
 } from "utils/measurement-files/step-state";
 import { savedAlert, saveFailedAlert } from "utils/measurement-files/alerts";
 import { KEYS, storeFor } from "utils/measurement-files/run-store";
+import { createToaster } from "utils/measurement-files/toast";
 import { createDisplayControls } from "views/components/workflows/measurement-files-workflow/display-controls";
 import "views/components/workflows/measurement-files-workflow/mf-analysis-picker";
 import "views/components/workflows/measurement-files-workflow/mf-codes-dialog";
@@ -134,7 +135,6 @@ const viewModel = function (params) {
     const nextTable = createLatest();
     let disposed = false;
     let analysesStale = false;
-    let toastTimer = null;
     let autoOpened = false;
     let recognisedDecided = false;
 
@@ -608,14 +608,8 @@ const viewModel = function (params) {
         return refined.text;
     };
 
-    const showToast = (text, undoable) => {
-        if (toastTimer) clearTimeout(toastTimer);
-        self.toast({ text, undoable });
-        toastTimer = setTimeout(() => {
-            toastTimer = null;
-            self.toast(null);
-        }, TOAST_MS);
-    };
+    const toaster = createToaster((value) => self.toast(value), TOAST_MS);
+    const showToast = (text, undoable) => toaster.show({ text, undoable });
 
     const serial = createSerial();
     const performNow = async (action, ids, actionParams, scope = {}) => {
@@ -664,11 +658,7 @@ const viewModel = function (params) {
             }
         });
 
-    this.dismissToast = () => {
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = null;
-        self.toast(null);
-    };
+    this.dismissToast = toaster.dismiss;
 
     const withBusy = async (work) => {
         if (self.busy()) return null;
@@ -952,7 +942,7 @@ const viewModel = function (params) {
         disposed = true;
         poller.stop();
         applySearch.cancel();
-        if (toastTimer) clearTimeout(toastTimer);
+        toaster.stop();
     };
 
     const initialise = async () => {

@@ -1,0 +1,372 @@
+import { t, tv } from "../i18n";
+import { plural } from "../measurement-files/messages";
+import { cellText, degreeOf, editorOf } from "./cells";
+import { choiceLabel, fold, groupKeyOf } from "./components";
+
+export const PAGE_SIZE = 100;
+/** The most rows one `PATCH rows` takes (`MAX_BULK_ROWS` of the server). */
+export const BULK_MAX = 500;
+
+/**
+ * The columns, in order. `cell` columns show the cell of `field`; `row`
+ * columns a fact of the row; `derived` ones what the grid computes (the
+ * component decision of the row's group, whose cell is the lab word; the state
+ * badge).
+ */
+export const COLUMNS = [
+    { key: "code", kind: "cell", field: "code" },
+    { key: "kind", kind: "row", field: null },
+    { key: "technique", kind: "cell", field: "technique" },
+    { key: "folio", kind: "cell", field: "folio" },
+    { key: "date", kind: "cell", field: "date" },
+    { key: "files", kind: "row", field: null },
+    { key: "component", kind: "derived", field: "word" },
+    { key: "sample", kind: "cell", field: "sample" },
+    { key: "position", kind: "cell", field: "position" },
+    { key: "state", kind: "derived", field: null },
+];
+
+export const STATE_FILTERS = [
+    "all",
+    "create",
+    "existing",
+    "incomplete",
+    "conflict",
+    "written",
+    "failed",
+];
+
+const FIXED_STATES = new Set(["written", "kept", "undone"]);
+
+const KINDS = {
+    point: ["acKindPoint", "spot"],
+    imaging: ["acKindImaging", "imaging"],
+};
+
+const BADGES = {
+    create: ["acStateCreate", "To create"],
+    existing: ["acStateExisting", "Already in the database, to complete"],
+    incomplete: ["acStateIncomplete", "Incomplete"],
+    conflict: ["acStateConflict", "In conflict"],
+    written: ["acStateWritten", "Measurement written"],
+    failed: ["acStateFailed", "Measurement failed"],
+    kept: ["acRowStateKept", "Kept"],
+    undone: ["acRowStateUndone", "Removed"],
+};
+
+const BADGE_CLASSES = {
+    create: "mf-badge mf-b-ready",
+    existing: "mf-badge",
+    incomplete: "mf-badge mf-b-decide",
+    conflict: "mf-badge mf-b-failed",
+    written: "mf-badge mf-b-written",
+    failed: "mf-badge mf-b-failed",
+    kept: "mf-badge",
+    undone: "mf-badge",
+};
+
+const has = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
+
+/** The label of a state filter or badge (`all` says « All »). */
+export const stateLabel = (key) =>
+    key === "all"
+        ? t("acStateAll", "All")
+        : has(BADGES, key)
+          ? t(BADGES[key][0], BADGES[key][1])
+          : key;
+
+/**
+ * The state of a row: `{key, label, error}`. `error` is the server's sentence
+ * for a failed row, `""` otherwise. A written, kept or removed row is final; a
+ * failed one carries its error; a draft is in conflict when a cell is, else
+ * incomplete; a ready row is to create, or already in the database.
+ */
+export const stateBadge = (row) => {
+    const make = (key, error = "") => ({
+        key,
+        label: stateLabel(key),
+        error,
+        css: BADGE_CLASSES[key],
+    });
+    if (row.state === "written") return make("written");
+    if (row.state === "failed") {
+        return make("failed", (row.error && row.error.label) || "");
+    }
+    if (row.state === "kept") return make("kept");
+    if (row.state === "undone") return make("undone");
+    const conflict = Object.values(row.cells || {}).some(
+        (cell) => cell && cell.conflict,
+    );
+    if (conflict) return make("conflict");
+    if (row.state === "draft") return make("incomplete");
+    return make(row.origin === "existing" ? "existing" : "create");
+};
+
+/**
+ * The decision of the group of a row, `{kind, key, label}`: `existing` (the
+ * Component's name), `create` (« to create: <name> »), `document` (a decision,
+ * or a row with no word), `unchanged` (a row of an existing analysis) or
+ * `pending` (« to choose »). `options` is the run's, `targets` the answer of
+ * `GET targets`.
+ */
+export const componentOf = (row, options, targets) => {
+    if (row.origin === "existing") {
+        return {
+            kind: "unchanged",
+            key: null,
+            label: t(
+                "acComponentUnchanged",
+                "unchanged (already in the database)",
+            ),
+        };
+    }
+    const key = groupKeyOf(row);
+    const document = {
+        kind: "document",
+        key,
+        label: t("acComponentDocument", "Whole document"),
+    };
+    if (key === null) return document;
+    const entry = ((options && options.components) || {})[key];
+    if (!entry) {
+        return {
+            kind: "pending",
+            key,
+            label: t("acComponentPending", "to choose"),
+        };
+    }
+    if (entry.action === "document") return document;
+    return {
+        kind: entry.action === "existing" ? "existing" : "create",
+        key,
+        label: choiceLabel(entry, targets),
+    };
+};
+
+const kindText = (row) =>
+    has(KINDS, row.kind) ? t(KINDS[row.kind][0], KINDS[row.kind][1]) : row.kind;
+
+/**
+ * What the grid shows of a row: `{id, row, fixed, badge, component, cells,
+ * files, search, sort}`. `cells` has one entry per column, `{column, field,
+ * text, degree, conflict, editor}` (`field` and `editor` say whether the cell
+ * is typed into: `null` and `none` when it is not); `search` is the folded text
+ * the search box looks in, `sort` the key of each column. `context` is
+ * `{options, targets, samples}`.
+ */
+export const rowView = (row, context) => {
+    const cells = row.cells || {};
+    const component = componentOf(row, context.options, context.targets);
+    const badge = stateBadge(row);
+    const files = row.files || [];
+    const entries = COLUMNS.map((column) => {
+        const cell = column.field ? cells[column.field] : undefined;
+        let text;
+        if (column.key === "kind") text = kindText(row);
+        else if (column.key === "files") text = String(files.length);
+        else if (column.key === "component") text = component.label;
+        else if (column.key === "state") text = badge.label;
+        else text = cellText(column.field, cell, context);
+        const editor = column.field ? editorOf(column.field) : "none";
+        return {
+            column: column.key,
+            field: column.field,
+            text,
+            degree:
+                column.kind === "cell" || column.key === "component"
+                    ? degreeOf(cell)
+                    : "empty",
+            conflict: Boolean(cell && cell.conflict),
+            editor,
+        };
+    });
+    const textOf = Object.fromEntries(entries.map((e) => [e.column, e.text]));
+    const sort = Object.fromEntries(
+        entries.map((e) => [
+            e.column,
+            e.column === "files" ? files.length : fold(e.text),
+        ]),
+    );
+    return {
+        id: row.id,
+        row,
+        fixed: FIXED_STATES.has(row.state),
+        badge,
+        component,
+        cells: entries,
+        files: files.length,
+        search: fold(
+            [
+                ...Object.values(textOf),
+                ...files.map((file) => file.name),
+                ...(Array.isArray(cells.word && cells.word.value)
+                    ? cells.word.value
+                    : []),
+            ].join(" "),
+        ),
+        sort,
+    };
+};
+
+const compare = (a, b) =>
+    typeof a === "number" && typeof b === "number"
+        ? a - b
+        : String(a).localeCompare(String(b), undefined, { numeric: true });
+
+const emptySort = (value) =>
+    value === "" || value === null || value === undefined;
+
+/** The views sorted by a column (`{column, direction}`), the empty ones last; the server's order without one. A new array. */
+export const sortRows = (views, sort) => {
+    if (!sort || !sort.column) return [...views];
+    const sign = sort.direction === "desc" ? -1 : 1;
+    return [...views].sort((a, b) => {
+        const left = a.sort[sort.column];
+        const right = b.sort[sort.column];
+        if (emptySort(left) || emptySort(right)) {
+            return emptySort(left) === emptySort(right)
+                ? 0
+                : emptySort(left)
+                  ? 1
+                  : -1;
+        }
+        return sign * compare(left, right);
+    });
+};
+
+/** The views in a state (`all` keeps every one) whose text holds every word of the search. */
+export const filterRows = (views, { state = "all", text = "" } = {}) => {
+    const words = fold(text).split(/\s+/).filter(Boolean);
+    return views.filter(
+        (view) =>
+            (state === "all" || view.badge.key === state) &&
+            words.every((word) => view.search.includes(word)),
+    );
+};
+
+/** The number of views behind each state filter. */
+export const filterCounts = (views) => {
+    const counts = Object.fromEntries(STATE_FILTERS.map((key) => [key, 0]));
+    for (const view of views) {
+        counts.all += 1;
+        if (has(counts, view.badge.key)) counts[view.badge.key] += 1;
+    }
+    return counts;
+};
+
+/** One page of a list: `{rows, page, pages, total, from, to}`, the page clamped, `from`/`to` 1-based (0 for nothing). */
+export const pageOf = (list, page, size = PAGE_SIZE) => {
+    const total = list.length;
+    const pages = Math.max(1, Math.ceil(total / size));
+    const current = Math.min(Math.max(1, Number(page) || 1), pages);
+    const start = (current - 1) * size;
+    const rows = list.slice(start, start + size);
+    return {
+        rows,
+        page: current,
+        pages,
+        total,
+        from: rows.length ? start + 1 : 0,
+        to: start + rows.length,
+    };
+};
+
+/** Splits the ids a selection held (`previousIds`) into those the rebuilt rows still hold and those gone. */
+export const afterRebuild = (previousIds, rows) => {
+    const present = new Set(rows.map((row) => row.id));
+    return {
+        kept: previousIds.filter((id) => present.has(id)),
+        gone: previousIds.filter((id) => !present.has(id)),
+    };
+};
+
+/**
+ * What the bulk bar may do to the selected views: `copy` (a value typed into
+ * the rows, when the run is editable and one row is not final) and `removable`
+ * (typed rows not yet written, to delete).
+ */
+export const bulkState = (selected, editable) => {
+    const open = editable ? selected.filter((view) => !view.fixed) : [];
+    return {
+        count: selected.length,
+        copy: open.length > 0,
+        removable: open.filter((view) => view.row.origin === "typed").length,
+    };
+};
+
+/** « N measurements: X to create, Y already in the database » (the origin of each row). */
+export const statusText = (views) => {
+    const existing = views.filter(
+        (view) => view.row.origin === "existing",
+    ).length;
+    return plural(
+        views.length,
+        "acTableStatus",
+        "{n} measurement: {create} to create, {existing} already in the database",
+        "{n} measurements: {create} to create, {existing} already in the database",
+        { create: views.length - existing, existing },
+    );
+};
+
+/** How many groups still wait for a component, as a sentence. */
+export const chooseText = (n) =>
+    n > 0
+        ? plural(
+              n,
+              "acTableChoose",
+              "{n} component to choose",
+              "{n} components to choose",
+          )
+        : t("acTableChosen", "Every component is chosen");
+
+const NOTES = {
+    collecting: [
+        "acNoteCollecting",
+        "Your files have not been read yet: the table opens when they are.",
+    ],
+    preparing: [
+        "acNotePreparing",
+        "Your files are being read: the table opens when they are.",
+    ],
+    no_rows: [
+        "acNoteNoRows",
+        "The campaign has no measurement yet: add files or a table in « Your data ».",
+    ],
+    undoing: ["acNoteUndoing", "The campaign is being removed."],
+    undone: ["acNoteUndone", "This campaign was removed: start a new one."],
+    gone: ["acNoteGone", "This campaign no longer exists on the server."],
+};
+
+const STEPS = {
+    document: ["mfStepDocument", "Document"],
+    data: ["acStepData", "Your data"],
+    create: ["acStepCreate", "Check and create"],
+};
+
+/**
+ * What to tell a reader who cannot see the table (`whereTo` of `run.js`):
+ * `{step, key, text, go}`, `go` the sentence that names the step to go to;
+ * `null` when the table is shown.
+ */
+export const stepNote = (where) => {
+    if (!where) return null;
+    const entry = has(NOTES, where.key) ? NOTES[where.key] : null;
+    const label = has(STEPS, where.step) ? STEPS[where.step] : null;
+    return {
+        step: where.step,
+        key: where.key,
+        text: entry ? t(entry[0], entry[1]) : "",
+        go: label
+            ? tv("mfGoBackTo", "Go back to the « {step} » step.", {
+                  step: t(label[0], label[1]),
+              })
+            : "",
+    };
+};
+
+/** The value of the step in the workflow's history: the run, its rows and the ones ready. */
+export const tableValue = (runId, run) => ({
+    run_id: runId,
+    rows: (run && run.rowTotals && run.rowTotals.total) || 0,
+    ready: (run && run.rowTotals && run.rowTotals.ready) || 0,
+});
