@@ -1,17 +1,22 @@
 from datetime import timedelta
 import json
+import re
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth.models import Group, User
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
+from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from arches.app.models.models import ResourceInstance, TileModel
+from arches.app.models.models import Node, NodeGroup, ResourceInstance, TileModel
 from arches.app.models.resource import Resource
 
 from manuspectrum.analysis_batches import rows as batch_rows
@@ -2241,3 +2246,286 @@ class RowErrorTests(ApiCase):
         self.assertEqual(answer.json()["row"]["error"]["code"], "not_ready")
         created = self.send("post", self.name("rows", run), {"kind": "point"})
         self.assertIsNone(created.json()["row"]["error"])
+
+
+class LimitsTests(ApiCase):
+    def test_the_run_answers_its_limits_on_request(self):
+        run = self.make_batch()
+        body = self.client.get(self.name("run", run), {"with": "limits"}).json()
+        self.assertEqual(
+            body["limits"],
+            {
+                "request_files": settings.MEASUREMENT_MAX_REQUEST_FILES,
+                "request_bytes": settings.MEASUREMENT_MAX_REQUEST_BYTES,
+                "zip_bytes": settings.MEASUREMENT_MAX_ZIP_BYTES,
+                "file_bytes": intake.max_file_bytes(),
+                "run_files": settings.MEASUREMENT_MAX_RUN_FILES,
+                "run_bytes": settings.MEASUREMENT_MAX_RUN_BYTES,
+                "image_bytes": settings.ANALYSIS_IMAGE_MAX_BYTES,
+                "table_bytes": batch_constants.TABLE_MAX_BYTES,
+            },
+        )
+
+    def test_the_limits_follow_the_settings_and_are_left_out_by_default(self):
+        run = self.make_batch()
+        self.assertNotIn("limits", self.client.get(self.name("run", run)).json())
+        ignored = self.client.get(self.name("run", run), {"with": "nope"}).json()
+        self.assertNotIn("limits", ignored)
+        with override_settings(
+            MEASUREMENT_MAX_REQUEST_BYTES=1234, ANALYSIS_IMAGE_MAX_BYTES=5678
+        ):
+            body = self.client.get(self.name("run", run), {"with": "limits"}).json()
+        self.assertEqual(body["limits"]["request_bytes"], 1234)
+        self.assertEqual(body["limits"]["image_bytes"], 5678)
+
+    def test_the_measurement_limits_keep_their_six_keys(self):
+        run = self.make_run()
+        body = self.client.get(
+            reverse("api-measurement-run", args=[run.id]), {"with": "limits"}
+        ).json()
+        self.assertEqual(
+            set(body["limits"]),
+            {
+                "request_files",
+                "request_bytes",
+                "zip_bytes",
+                "file_bytes",
+                "run_files",
+                "run_bytes",
+            },
+        )
+
+
+class LoneImageTests(ApiCase):
+    def upload(self, run, name, size, query="alone=1"):
+        return self.client.post(
+            self.name("files", run) + (f"?{query}" if query else ""),
+            {"files": SimpleUploadedFile(name, b"x" * size)},
+        )
+
+    def test_a_lone_image_over_the_request_cap_is_accepted(self):
+        run = self.make_batch()
+        with override_settings(
+            MEASUREMENT_MAX_REQUEST_BYTES=100, ANALYSIS_IMAGE_MAX_BYTES=2000
+        ):
+            response = self.upload(run, "scan.png", 500)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(
+            [(a["name"], a["nature"]) for a in response.json()["accepted"]],
+            [("scan.png", "image")],
+        )
+
+    def test_the_same_image_without_the_flag_is_refused(self):
+        run = self.make_batch()
+        with override_settings(
+            MEASUREMENT_MAX_REQUEST_BYTES=100, ANALYSIS_IMAGE_MAX_BYTES=2000
+        ):
+            response = self.upload(run, "scan.png", 500, query="")
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.json()["error"], "request_too_large")
+
+    def test_a_lone_part_that_is_no_image_stays_under_the_request_cap(self):
+        run = self.make_batch()
+        with override_settings(
+            MEASUREMENT_MAX_REQUEST_BYTES=100, ANALYSIS_IMAGE_MAX_BYTES=2000
+        ):
+            for name in ("S1_f1v_X01.mca", "points.csv"):
+                response = self.upload(run, name, 500)
+                self.assertEqual((name, response.status_code), (name, 413))
+                self.assertEqual(response.json()["error"], "request_too_large")
+        self.assertFalse(MeasurementItem.objects.filter(run=run).exists())
+
+    def test_a_zip_sent_alone_is_refused_like_any_other_non_image(self):
+        run = self.make_batch()
+        archive = zip_bytes([("S1_f1v_X01.mca", b"x" * 500)])
+        with override_settings(
+            MEASUREMENT_MAX_REQUEST_BYTES=100, ANALYSIS_IMAGE_MAX_BYTES=2000
+        ):
+            response = self.client.post(
+                self.name("files", run) + "?alone=1",
+                {"files": SimpleUploadedFile("pack.zip", archive)},
+            )
+        self.assertEqual(response.status_code, 413)
+
+    def test_several_parts_are_never_alone(self):
+        run = self.make_batch()
+        with override_settings(
+            MEASUREMENT_MAX_REQUEST_BYTES=100, ANALYSIS_IMAGE_MAX_BYTES=2000
+        ):
+            response = self.client.post(
+                self.name("files", run) + "?alone=1",
+                {
+                    "files": [
+                        SimpleUploadedFile("a.png", b"x" * 300),
+                        SimpleUploadedFile("b.png", b"y" * 300),
+                    ]
+                },
+            )
+        self.assertEqual(response.status_code, 413)
+
+    def test_a_declared_length_over_the_image_cap_is_refused_before_parsing(self):
+        run = self.make_batch()
+        parse = "django.core.handlers.wsgi.WSGIRequest._load_post_and_files"
+        with override_settings(
+            MEASUREMENT_MAX_REQUEST_BYTES=100, ANALYSIS_IMAGE_MAX_BYTES=400
+        ):
+            with mock.patch(parse, side_effect=AssertionError("parsed")):
+                response = self.upload(run, "scan.png", 800)
+        self.assertEqual(response.status_code, 413)
+        self.assertFalse(MeasurementItem.objects.filter(run=run).exists())
+
+    def test_the_image_cap_itself_still_refuses_an_oversized_image(self):
+        run = self.make_batch()
+        with override_settings(
+            MEASUREMENT_MAX_REQUEST_BYTES=100, ANALYSIS_IMAGE_MAX_BYTES=2000
+        ):
+            response = self.upload(run, "scan.png", 1500)
+            self.assertEqual(response.status_code, 200)
+            body = self.upload(run, "second.png", 2500).json()
+        self.assertEqual(body["error"], "request_too_large")
+
+
+class MovableRunTests(ApiCase):
+    def create(self, run, document, **extra):
+        return self.send(
+            "post",
+            self.name("run-create"),
+            {
+                "workflow_id": str(run.id),
+                "document_id": str(document.pk),
+                "language": "en",
+                **extra,
+            },
+        )
+
+    def other_document(self):
+        return self.new_resource("document", "Another manuscript")
+
+    def test_an_empty_collecting_run_takes_another_document(self):
+        run = self.make_batch()
+        other = self.other_document()
+        response = self.create(run, other)
+        self.assertEqual(response.status_code, 200, response.content)
+        run.refresh_from_db()
+        self.assertEqual(run.document_id, other.pk)
+        self.assertEqual(response.json()["run"]["document_id"], str(other.pk))
+
+    def test_an_empty_run_takes_another_project(self):
+        run = self.make_batch()
+        response = self.create(run, self.document, project_id=str(self.p1.pk))
+        self.assertEqual(response.status_code, 200)
+        run.refresh_from_db()
+        self.assertEqual(run.project_id, self.p1.pk)
+
+    def test_the_same_document_returns_the_stored_run_untouched(self):
+        run = self.make_batch(date_start="2026-02-10")
+        response = self.create(run, self.document)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["run"]["id"], str(run.id))
+
+    def test_a_run_holding_an_item_answers_409(self):
+        run = self.make_batch()
+        self.measure(run, "S1_f1v_X01.mca")
+        response = self.create(run, self.other_document())
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"], "run_document_mismatch")
+        run.refresh_from_db()
+        self.assertEqual(run.document_id, self.document.pk)
+
+    def test_a_run_past_collecting_answers_409(self):
+        run = self.make_batch(state="review")
+        response = self.create(run, self.other_document())
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"], "run_document_mismatch")
+
+    def test_an_unreadable_document_is_not_available(self):
+        run = self.make_batch()
+        response = self.send(
+            "post",
+            self.name("run-create"),
+            {
+                "workflow_id": str(run.id),
+                "document_id": str(uuid.uuid4()),
+                "language": "en",
+            },
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["error"], "document_unavailable")
+        run.refresh_from_db()
+        self.assertEqual(run.document_id, self.document.pk)
+
+
+UUID_LITERAL = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I
+)
+
+
+class FieldsTests(ApiCase):
+    NODES = {
+        "project": ("analysis", "analysis_by_project"),
+        "operators": ("analysis", "performed_by_actor"),
+        "place": ("analysis", "analysis_took_place_at_place"),
+        "instrument": ("analysis", "instrument"),
+        "component": ("analysis", "component_observed"),
+        "sample": ("analysis", "sample_used"),
+    }
+
+    def configure(self, **graphs):
+        """Give each field's node the ``config["graphs"]`` of *graphs* (slugs) and drop the memoised indexes."""
+        for field, slugs in graphs.items():
+            slug, alias = self.NODES[field]
+            node = Node.objects.filter(graph=self.graphs[slug], alias=alias).first()
+            node = node or Node.objects.create(
+                nodeid=uuid.uuid4(),
+                graph=self.graphs[slug],
+                nodegroup=NodeGroup.objects.create(nodegroupid=uuid.uuid4()),
+                name=alias,
+                alias=alias,
+                datatype="resource-instance-list",
+                istopnode=False,
+            )
+            node.config = {
+                "graphs": [{"graphid": str(self.graphs[s].pk)} for s in slugs]
+            }
+            node.save()
+        cache.clear()
+
+    def test_every_field_lists_the_graphs_of_the_node_the_campaign_writes(self):
+        self.configure(
+            project=["project"],
+            operators=["person", "group"],
+            place=["place"],
+            instrument=["sample"],
+            component=["document", "component"],
+            sample=["sample"],
+        )
+        body = self.client.get(self.name("fields")).json()
+        graph = lambda slug: str(self.graphs[slug].pk)
+        self.assertEqual(
+            body,
+            {
+                "project": {"graphids": [graph("project")]},
+                "operators": {"graphids": [graph("person"), graph("group")]},
+                "place": {"graphids": [graph("place")]},
+                "instrument": {"graphids": [graph("sample")]},
+                "component": {"graphids": [graph("component")]},
+                "sample": {"graphids": [graph("sample")]},
+            },
+        )
+
+    def test_an_unconfigured_node_gives_an_empty_list(self):
+        self.configure(project=[], component=["document"])
+        body = self.client.get(self.name("fields")).json()
+        self.assertEqual(body["project"], {"graphids": []})
+        self.assertEqual(body["component"], {"graphids": []})
+
+    def test_the_answer_is_private_and_needs_the_editor_group(self):
+        response = self.client.get(self.name("fields"))
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        reader = User.objects.create_user("fields_reader", password="x")
+        self.client.force_login(reader)
+        self.assertEqual(self.client.get(self.name("fields")).status_code, 403)
+
+    def test_the_view_module_holds_no_graph_id(self):
+        source = Path(batch_views.__file__).read_text()
+        self.assertEqual(UUID_LITERAL.findall(source), [])

@@ -320,19 +320,12 @@ class RunCreateView(RunBase):
         return _json({"run": _run(run)}, 201 if created else 200)
 
     def _existing(self, request, run, document_id, project_id):
-        """The run a repeated ``workflow_id`` names.
+        """The run a repeated ``workflow_id`` names (see ``move_empty_run``).
 
-        The same document and project: the stored run. Another one: 409
-        ``run_document_mismatch`` once the run holds items; a ``collecting``
-        run with no item takes the new document and project (after checking
-        them like a new run).
+        The new document must hold an Analysis the user may edit.
         """
-        if (run.document_id, run.project_id) == (document_id, project_id):
-            return _json({"run": _run(run)}, 200)
-        with transaction.atomic():
-            locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-            if locked.state != "collecting" or locked.items.exists():
-                return _error("run_document_mismatch", 409, run.language)
+
+        def check(run):
             try:
                 cards = catalogue.document_analyses(
                     document_id, request.user, project_id
@@ -341,11 +334,47 @@ class RunCreateView(RunBase):
                 return _error("document_unavailable", 404, run.language)
             if not any(card.editable for card in cards):
                 return _error("no_editable_analysis", 422, run.language)
-            locked.document_id, locked.project_id = document_id, project_id
-            locked.save(update_fields=["document_id", "project_id", "updated_at"])
-            snapshot = staging.root() / str(locked.id) / prepare.CATALOGUE_FILE
-            snapshot.unlink(missing_ok=True)
-        return _json({"run": _run(locked)}, 200)
+
+        moved, refusal = move_empty_run(run, document_id, project_id, _error, check)
+        return refusal or _json({"run": _run(moved)}, 200)
+
+
+def move_empty_run(run, document_id, project_id, error, check):
+    """The run a repeated ``workflow_id`` names: ``(run, None)``, or ``(None, refusal)``.
+
+    The same document and project: the stored run. Another one: 409
+    ``run_document_mismatch`` once the run holds items or left ``collecting``;
+    otherwise the run, locked, takes the new document and project once
+    ``check(locked_run)`` (the view's own check on the new document: a refusal
+    response or ``None``) accepts them, and its catalogue snapshot is dropped.
+    *error* is the view's ``_error``.
+    """
+    if (run.document_id, run.project_id) == (document_id, project_id):
+        return run, None
+    with transaction.atomic():
+        locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+        if locked.state != "collecting" or locked.items.exists():
+            return None, error("run_document_mismatch", 409, run.language)
+        refusal = check(locked)
+        if refusal is not None:
+            return None, refusal
+        locked.document_id, locked.project_id = document_id, project_id
+        locked.save(update_fields=["document_id", "project_id", "updated_at"])
+        snapshot = staging.root() / str(locked.id) / prepare.CATALOGUE_FILE
+        snapshot.unlink(missing_ok=True)
+    return locked, None
+
+
+def limits():
+    """The bounds that apply to the uploads of a run: the six measurement keys."""
+    return {
+        "request_files": settings.MEASUREMENT_MAX_REQUEST_FILES,
+        "request_bytes": settings.MEASUREMENT_MAX_REQUEST_BYTES,
+        "zip_bytes": settings.MEASUREMENT_MAX_ZIP_BYTES,
+        "file_bytes": intake.max_file_bytes(),
+        "run_files": settings.MEASUREMENT_MAX_RUN_FILES,
+        "run_bytes": settings.MEASUREMENT_MAX_RUN_BYTES,
+    }
 
 
 class RunView(RunBase):
@@ -388,36 +417,36 @@ class RunView(RunBase):
             except PermissionDenied:
                 payload["document_status"] = None
         if "limits" in wanted:
-            payload["limits"] = {
-                "request_files": settings.MEASUREMENT_MAX_REQUEST_FILES,
-                "request_bytes": settings.MEASUREMENT_MAX_REQUEST_BYTES,
-                "zip_bytes": settings.MEASUREMENT_MAX_ZIP_BYTES,
-                "file_bytes": intake.max_file_bytes(),
-                "run_files": settings.MEASUREMENT_MAX_RUN_FILES,
-                "run_bytes": settings.MEASUREMENT_MAX_RUN_BYTES,
-            }
+            payload["limits"] = limits()
         return _json(payload)
 
 
-def upload_request(request, run, error, closed):
+def upload_request(request, run, error, closed, alone_bytes=0, alone_admits=None):
     """The checks of a deposit request: ``(files, paths, None)``, or ``(None, None, refusal)``.
 
     Order: declared ``Content-Length`` against the request cap (the ZIP cap for
-    ``?zip=1``), ``closed(run)`` (a refusal response or ``None``: the view's own
-    state check), then ``files`` present and bounded, ``paths`` matching them,
-    and anything but one ZIP part held to the request cap. *error* is the
-    view's ``_error`` (its labels).
+    ``?zip=1``, *alone_bytes* for ``?alone=1`` when the view allows it),
+    ``closed(run)`` (a refusal response or ``None``: the view's own state
+    check), then ``files`` present and bounded, ``paths`` matching them, and
+    anything but one ZIP part held to the request cap. A view that allows
+    ``?alone=1`` passes *alone_bytes* (the largest lone part) and
+    *alone_admits(name, folder)* (the nature that may travel alone): a lone
+    part it admits may exceed the request cap. *error* is the view's ``_error``
+    (its labels).
     """
     length = request.META.get("CONTENT_LENGTH")
     try:
         length = int(length) if length else 0
     except ValueError:
         length = 0
-    cap = (
-        settings.MEASUREMENT_MAX_ZIP_BYTES
-        if request.GET.get("zip") == "1"
-        else settings.MEASUREMENT_MAX_REQUEST_BYTES
-    )
+    zipped = request.GET.get("zip") == "1"
+    alone = bool(alone_bytes) and request.GET.get("alone") == "1" and not zipped
+    if zipped:
+        cap = settings.MEASUREMENT_MAX_ZIP_BYTES
+    elif alone:
+        cap = max(alone_bytes, settings.MEASUREMENT_MAX_REQUEST_BYTES)
+    else:
+        cap = settings.MEASUREMENT_MAX_REQUEST_BYTES
     if length > cap:
         return None, None, error("request_too_large", 413, run.language)
     refusal = closed(run)
@@ -431,8 +460,15 @@ def upload_request(request, run, error, closed):
     paths = request.POST.getlist("paths")
     if len(paths) not in (0, len(files)):
         return None, None, error("paths_mismatch", 400, run.language)
-    alone_zip = len(files) == 1 and files[0].name.lower().endswith(".zip")
-    if length > settings.MEASUREMENT_MAX_REQUEST_BYTES and not alone_zip:
+    alone_zip = zipped and len(files) == 1 and files[0].name.lower().endswith(".zip")
+    alone_part = (
+        alone
+        and len(files) == 1
+        and alone_admits(files[0].name, paths[0] if paths else "")
+    )
+    if length > settings.MEASUREMENT_MAX_REQUEST_BYTES and not (
+        alone_zip or alone_part
+    ):
         return None, None, error("request_too_large", 413, run.language)
     return files, paths, None
 
@@ -1284,16 +1320,20 @@ class DocumentsView(RunBase):
     may edit, at most ``catalogue.EDITABLE_DOCUMENTS_LIMIT``, by name, and
     whether others matched; ``project`` narrows to a Project's Documents and
     Analyses, ``q`` keeps names containing it (case and accents ignored).
+    ``holding=any`` lists every Document the user reads, with or without an
+    Analysis (the campaign workflow creates its first ones); any other value
+    than ``editable`` (the default) or ``any`` is a 400.
     """
 
     def get(self, request):
         project_raw = request.GET.get("project")
         project_id = as_uuid(project_raw) if project_raw else None
-        if project_raw and project_id is None:
+        holding = request.GET.get("holding", "editable")
+        if (project_raw and project_id is None) or holding not in catalogue.HOLDINGS:
             return _error("bad_request", 400)
         limit = catalogue.EDITABLE_DOCUMENTS_LIMIT
         found = catalogue.editable_documents(
-            request.user, project_id, request.GET.get("q", ""), limit + 1
+            request.user, project_id, request.GET.get("q", ""), limit + 1, holding
         )
         return _json({"documents": found[:limit], "more": len(found) > limit})
 

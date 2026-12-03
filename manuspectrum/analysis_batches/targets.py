@@ -21,6 +21,7 @@ from manuspectrum.measurement_files import catalogue, matching
 from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.measurement_files.decisions import FAMILIES
 from manuspectrum.utils.public_visibility import readable_nodegroup_ids
+from manuspectrum.utils.role_links import graph_id_of
 from manuspectrum.utils.roles import ROLES
 from manuspectrum.utils.uuids import as_uuid
 from manuspectrum.views.summary_service import GraphIndex
@@ -28,6 +29,13 @@ from manuspectrum.views.summary_service import GraphIndex
 CANDIDATES_SHOWN = 20
 LANGUAGES = ("en", "fr")
 OPERATOR_MODELS = ("person", "group")
+FIELD_ROLES = {
+    "project": "analysis_by_project",
+    "operators": "operators",
+    "place": "an_place",
+    "instrument": "instrument",
+    "sample": "sample_used",
+}
 VALIDATED = ("operators", "place", "instruments", "techniques", "components", "pairs")
 
 
@@ -55,6 +63,28 @@ def component_key(folio, word):
     """
     text = _word(word)
     return folio_text_key(folio, text) if text else None
+
+
+def _reached(role):
+    """The graph ids the reference node of *role* may point at, in configuration order."""
+    slug, alias = ROLES[role]
+    index = GraphIndex.for_slug(slug)
+    return list(index.targets.get(alias, ())) if index else []
+
+
+def field_graphs():
+    """``{field: {"graphids": [uuid]}}``: the models each picker of the campaign may offer.
+
+    Read off the configuration of the nodes the writer fills (``GraphIndex``).
+    ``component`` is the models of the Analysis's observed-target node other
+    than the Document's own.
+    """
+    found = {field: {"graphids": _reached(role)} for field, role in FIELD_ROLES.items()}
+    document = graph_id_of("document")
+    found["component"] = {
+        "graphids": [g for g in _reached("component_observed") if g != document]
+    }
+    return found
 
 
 def _list_id(role):

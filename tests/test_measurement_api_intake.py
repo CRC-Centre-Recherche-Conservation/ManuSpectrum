@@ -29,6 +29,7 @@ from arches.app.utils.permission_backend import assign_perm
 
 from manuspectrum.constants.measurement_files import REFUSAL_LABELS
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
+from manuspectrum.measurement_files import catalogue as catalogue_module
 from manuspectrum.measurement_files import intake, prepare, staging
 from manuspectrum.permissions import memo
 from manuspectrum.models import MeasurementItem, MeasurementRun
@@ -2023,3 +2024,55 @@ class ConcurrentRemoveTests(TransactionTestCase):
             removed = intake.remove_items(self.run, item_ids=[item.id])
         self.assertEqual(removed, 1)
         self.assertFalse(MeasurementItem.objects.filter(pk=item.pk).exists())
+
+
+class AnyDocumentPickerTests(IntakeCase):
+    def bare_document(self, name="Bare manuscript"):
+        return self.new_resource("document", name)
+
+    def listed(self, **query):
+        return self.client.get(reverse("api-measurement-documents"), query)
+
+    def test_the_default_list_omits_a_document_without_analysis(self):
+        bare = self.bare_document()
+        ids = {d["id"] for d in self.listed().json()["documents"]}
+        self.assertNotIn(str(bare.pk), ids)
+        self.assertIn(str(self.document.pk), ids)
+
+    def test_holding_any_lists_it_too_with_the_same_shape(self):
+        bare = self.bare_document()
+        body = self.listed(holding="any").json()
+        found = {d["id"]: d["name"] for d in body["documents"]}
+        self.assertEqual(found[str(bare.pk)], "Bare manuscript")
+        self.assertIn(str(self.document.pk), found)
+        self.assertEqual(set(body), {"documents", "more"})
+        self.assertEqual(set(body["documents"][0]), {"id", "name"})
+
+    def test_holding_editable_is_the_default(self):
+        bare = self.bare_document()
+        ids = {d["id"] for d in self.listed(holding="editable").json()["documents"]}
+        self.assertNotIn(str(bare.pk), ids)
+
+    def test_any_other_value_is_a_400(self):
+        self.assertEqual(self.listed(holding="all").status_code, 400)
+
+    def test_any_keeps_the_name_filter_the_cap_and_the_order(self):
+        for name in ("Ydoc 1", "Ydoc 2", "Ydoc 3"):
+            self.bare_document(name)
+        with mock.patch.object(views.catalogue, "EDITABLE_DOCUMENTS_LIMIT", 2):
+            body = self.listed(holding="any", q="ydoc").json()
+        self.assertEqual(
+            ([d["name"] for d in body["documents"]], body["more"]),
+            (["Ydoc 1", "Ydoc 2"], True),
+        )
+
+    def test_any_lists_only_the_documents_the_user_reads(self):
+        hidden = self.bare_document("Hidden manuscript")
+        with mock.patch.object(
+            catalogue_module,
+            "user_can_read_resource",
+            side_effect=lambda user, resource=None, **kw: resource.pk != hidden.pk,
+        ):
+            ids = {d["id"] for d in self.listed(holding="any").json()["documents"]}
+        self.assertNotIn(str(hidden.pk), ids)
+        self.assertIn(str(self.document.pk), ids)

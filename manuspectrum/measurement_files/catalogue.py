@@ -447,16 +447,37 @@ def _other_projects(document_id, user, project_id):
     ]
 
 
-def editable_documents(user, project_id=None, query="", limit=None):
+HOLDINGS = ("editable", "any")
+
+
+def _by_name(names, ids, needle):
+    """``[(name, id)]`` of the *ids* whose name contains *needle* (folded), by name then id."""
+    return sorted(
+        (
+            (_plain(names.get(d, {})), d)
+            for d in ids
+            if needle in fold(_plain(names.get(d, {})))
+        ),
+        key=lambda pair_: (pair_[0].casefold(), pair_[1]),
+    )
+
+
+def editable_documents(user, project_id=None, query="", limit=None, holding="editable"):
     """``[{id, name}]`` of the Documents *user* reads that hold an Analysis they may edit.
 
     With *project_id*, the Documents that Project studies and its own
     Analyses only. *query* keeps names containing it, case and accents
     ignored (``fold``). At most *limit* rows (``EDITABLE_DOCUMENTS_LIMIT``
-    when None, read at call time), ordered by name.
+    when None, read at call time), ordered by name. With ``holding="any"``
+    the Documents need hold no Analysis (every Document the user reads, or
+    the Project's studied ones).
     """
     limit = EDITABLE_DOCUMENTS_LIMIT if limit is None else limit
     readable = readable_nodegroup_ids(user)
+    if holding == "any":
+        return _readable_documents(
+            user, project_id, fold(query).strip(), limit, readable
+        )
     observed = defaultdict(set)
     for analysis, target in _links("component_observed", None, readable):
         observed[target].add(analysis)
@@ -489,17 +510,8 @@ def editable_documents(user, project_id=None, query="", limit=None):
     analysis_rows = _permission_rows(set().union(*analyses_of.values()))
     permission_memo.prefetch([*rows.values(), *analysis_rows.values()])
     names = names_of(analyses_of, readable)
-    needle = fold(query).strip()
-    ordered = sorted(
-        (
-            (_plain(names.get(d, {})), d)
-            for d in analyses_of
-            if needle in fold(_plain(names.get(d, {})))
-        ),
-        key=lambda pair_: (pair_[0].casefold(), pair_[1]),
-    )
     result = []
-    for name, document in ordered:
+    for name, document in _by_name(names, analyses_of, fold(query).strip()):
         if len(result) >= limit:
             break
         if not user_can_read_resource(user, resource=rows[document]):
@@ -511,4 +523,29 @@ def editable_documents(user, project_id=None, query="", limit=None):
         ):
             continue
         result.append({"id": document, "name": name})
+    return result
+
+
+def _readable_documents(user, project_id, needle, limit, readable):
+    """``editable_documents`` for ``holding="any"``: the read check and the cap, no Analysis needed."""
+    graph = graph_id_of("document")
+    if project_id:
+        studied = {
+            d
+            for project, d in _links("project_studied", None, readable)
+            if project == str(project_id)
+        }
+        rows = _permission_rows(studied, graph_id=graph)
+    else:
+        rows = _permission_rows(
+            ResourceInstance.objects.filter(graph_id=graph).values("pk"),
+            graph_id=graph,
+        )
+    permission_memo.prefetch(rows.values())
+    result = []
+    for name, document in _by_name(names_of(rows, readable), rows, needle):
+        if len(result) >= limit:
+            break
+        if user_can_read_resource(user, resource=rows[document]):
+            result.append({"id": document, "name": name})
     return result

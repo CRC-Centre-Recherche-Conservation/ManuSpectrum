@@ -27,6 +27,7 @@ from manuspectrum.analysis_batches import plan, rows, settings_store, targets
 from manuspectrum.analysis_batches import publish as batch_publish
 from manuspectrum.analysis_batches import undo as batch_undo
 from manuspectrum.analysis_batches import writer as batch_writer
+from manuspectrum.analysis_batches.nature import nature_of
 from manuspectrum.analysis_batches.sources.table import IGNORED
 from manuspectrum.constants import measurement_files as measurement_constants
 from manuspectrum.constants.analysis_batches import (
@@ -43,6 +44,7 @@ from manuspectrum.constants.analysis_batches import (
     RUN_KIND,
     SETTING_KINDS,
     SOURCES,
+    TABLE_MAX_BYTES,
 )
 from manuspectrum.measurement_files import catalogue, decisions, intake
 from manuspectrum.measurement_files import writer as files_writer
@@ -56,6 +58,7 @@ from manuspectrum.views.measurement_files import (
     _json,
     _refusal_label,
     json_body,
+    move_empty_run,
     upload_request,
 )
 
@@ -279,8 +282,9 @@ class BatchCreateView(BatchBase):
 
     The document must be readable by the user (404 ``document_unavailable``);
     a ``workflow_id`` of another user or of a ``files`` run is a bodyless 404.
-    A repeated ``workflow_id`` answers the stored run, whatever the body
-    names.
+    A repeated ``workflow_id`` answers the stored run; one naming another
+    document or project moves a ``collecting`` run that holds no item and is
+    a 409 ``run_document_mismatch`` otherwise.
     """
 
     def post(self, request):
@@ -310,7 +314,7 @@ class BatchCreateView(BatchBase):
         if existing is not None:
             if existing.user_id != request.user.pk or existing.kind != RUN_KIND:
                 return HttpResponseNotFound()
-            return _json({"run": _run(existing)})
+            return self._existing(request, existing, document_id, project_id)
         try:
             catalogue.document_name(document_id, request.user)
         except PermissionDenied:
@@ -330,9 +334,30 @@ class BatchCreateView(BatchBase):
             return HttpResponseNotFound()
         return _json({"run": _run(run)}, 201 if created else 200)
 
+    def _existing(self, request, run, document_id, project_id):
+        """The run a repeated ``workflow_id`` names (``move_empty_run``).
+
+        The new document must be readable by the user (404
+        ``document_unavailable``).
+        """
+
+        def check(run):
+            try:
+                catalogue.document_name(document_id, request.user)
+            except PermissionDenied:
+                return _error("document_unavailable", 404, run.language)
+
+        moved, refusal = move_empty_run(run, document_id, project_id, _error, check)
+        return refusal or _json({"run": _run(moved)})
+
 
 class BatchView(BatchBase):
-    """State, options, counts per nature, rows ``{total, ready}`` and the number of decisions pending."""
+    """State, options, counts per nature, rows ``{total, ready}`` and the number of decisions pending.
+
+    ``?with=limits`` adds ``limits``: the measurement bounds
+    (``measurement_views.limits()``) plus ``image_bytes`` (a lone image) and
+    ``table_bytes``. Other ``with`` values are ignored.
+    """
 
     def get(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -343,14 +368,19 @@ class BatchView(BatchBase):
         states = list(
             AnalysisRow.objects.filter(run=run).values_list("state", flat=True)
         )
-        return _json(
-            {
-                "run": _run(run),
-                "counts": batch_intake.counts(run),
-                "rows": {"total": len(states), "ready": states.count("ready")},
-                "to_decide": len(run.options.get("to_decide", ())),
+        payload = {
+            "run": _run(run),
+            "counts": batch_intake.counts(run),
+            "rows": {"total": len(states), "ready": states.count("ready")},
+            "to_decide": len(run.options.get("to_decide", ())),
+        }
+        if "limits" in request.GET.get("with", "").split(","):
+            payload["limits"] = {
+                **measurement_views.limits(),
+                "image_bytes": settings.ANALYSIS_IMAGE_MAX_BYTES,
+                "table_bytes": TABLE_MAX_BYTES,
             }
-        )
+        return _json(payload)
 
 
 class BatchOptionsView(BatchBase):
@@ -399,8 +429,11 @@ class BatchFilesView(BatchBase):
 
     Same bounds as the measurement upload: ``Content-Length`` against
     ``MEASUREMENT_MAX_REQUEST_BYTES`` (``MEASUREMENT_MAX_ZIP_BYTES`` for a
-    ``?zip=1`` request) before the body is read, one ZIP part alone. A file
-    added in ``review`` is taken by the next ``prepare``.
+    ``?zip=1`` request) before the body is read, one ZIP part alone. A
+    ``?alone=1`` request carries one image part and may reach
+    ``ANALYSIS_IMAGE_MAX_BYTES``; once the part is read, anything else is held
+    to the request cap again. A file added in ``review`` is taken by the next
+    ``prepare``.
     """
 
     def post(self, request, run_id):
@@ -412,6 +445,8 @@ class BatchFilesView(BatchBase):
             run,
             _error,
             lambda run: None if intake.accepts_files(run) else self.busy(run),
+            alone_bytes=settings.ANALYSIS_IMAGE_MAX_BYTES,
+            alone_admits=lambda name, folder: nature_of(name, folder, b"") == "image",
         )
         if refusal is not None:
             return refusal
@@ -1241,6 +1276,13 @@ class TechniquesView(BatchBase):
         if family not in decisions.FAMILIES:
             return _error("bad_request", 400)
         return _json({"items": targets.technique_candidates(family)})
+
+
+class BatchFieldsView(BatchBase):
+    """``GET``: ``{field: {graphids}}`` for ``project``, ``operators``, ``place``, ``instrument``, ``component`` and ``sample``, the models each picker of the campaign offers (``targets.field_graphs``)."""
+
+    def get(self, request):
+        return _json(targets.field_graphs())
 
 
 class BatchSettingsView(BatchBase):
