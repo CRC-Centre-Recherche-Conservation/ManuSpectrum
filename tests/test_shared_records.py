@@ -12,6 +12,7 @@ import guardian.shortcuts
 from django.contrib.auth.models import Group, Permission, User
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied
+from django.db import DatabaseError
 from django.core.management import call_command
 from django.http import HttpResponse
 from django.test import RequestFactory, TestCase, override_settings
@@ -27,6 +28,7 @@ from manuspectrum.permissions.middleware import SharedRecordPermissionMiddleware
 from manuspectrum.permissions.shared_records import (
     SharedRecordPermission,
     grantable,
+    is_shared,
     is_shared_pk,
     shared_records_with_grants,
 )
@@ -455,6 +457,14 @@ class CheckTests(SharedRecordCase):
         return check_shared_record_grants(None, ["default"])
 
     @override_settings(SHARED_RECORD_GRAPH_SLUGS=GUARDED)
+    def test_silent_when_the_read_fails(self):
+        with mock.patch(
+            "manuspectrum.permissions.shared_records.shared_records_with_grants",
+            side_effect=DatabaseError,
+        ):
+            self.assertEqual(self.run_check(), [])
+
+    @override_settings(SHARED_RECORD_GRAPH_SLUGS=GUARDED)
     def test_one_warning_with_the_count_when_an_older_grant_exists(self):
         shared = self.new("document")
         self.old_grant(shared)
@@ -493,6 +503,35 @@ class CheckTests(SharedRecordCase):
             "check", database=["default"], tags=["database"], stderr=err, stdout=err
         )
         self.assertIn("manuspectrum.W006", err.getvalue())
+
+
+@override_settings(SHARED_RECORD_GRAPH_SLUGS=GUARDED)
+class GrantListingTests(SharedRecordCase):
+    def test_a_resource_instance_with_no_graph_is_not_shared(self):
+        self.assertFalse(is_shared(ResourceInstance()))
+
+    def test_a_grant_row_with_a_pk_that_is_not_a_uuid_is_skipped(self):
+        shared = self.new("document")
+        self.old_grant(shared)
+        permission = Permission.objects.get(
+            codename=NO_ACCESS, content_type=self.content_type
+        )
+        GroupObjectPermission.objects.bulk_create(
+            [
+                GroupObjectPermission(
+                    group=self.group,
+                    permission=permission,
+                    content_type=self.content_type,
+                    object_pk="not-a-uuid",
+                )
+            ]
+        )
+        self.assertEqual(shared_records_with_grants(), [str(shared.pk)])
+
+    @override_settings(SHARED_RECORD_GRAPH_SLUGS=())
+    def test_nothing_is_listed_with_the_setting_empty(self):
+        self.old_grant(self.new("document"))
+        self.assertEqual(shared_records_with_grants(), [])
 
 
 class SettingTests(SharedRecordCase):
