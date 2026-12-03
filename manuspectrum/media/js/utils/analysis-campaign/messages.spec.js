@@ -274,3 +274,82 @@ describe("campaignRead", () => {
         expect(api.forgetWorkflow).toHaveBeenCalledWith("r1");
     });
 });
+
+describe("leaving a campaign with nothing written", () => {
+    const ZERO = {
+        removed: {
+            analyses: 0,
+            samples: 0,
+            components: 0,
+            tiles: 0,
+            fills: 0,
+            files: 0,
+        },
+        kept: [],
+        failed: 0,
+    };
+
+    it.each([
+        ["collecting", { state: "collecting", rows: {} }],
+        ["review", { state: "review", rows: { ready: 4, draft: 1 } }],
+    ])(
+        "asks the right question, undoes once, shows no report and leaves from %s",
+        async (_state, run) => {
+            const api = {
+                run: vi.fn(async () => run),
+                undo: vi.fn(async () => ({ state: "undone" })),
+                report: vi.fn(async () => ({ state: "undone", report: ZERO })),
+                forgetWorkflow: vi.fn(async () => {}),
+            };
+            const confirm = vi.fn(async () => true);
+            const onReport = vi.fn(async () => {});
+            const sleep = vi.fn(async () => {});
+            const outcome = await deleteBatch({
+                api,
+                runId: "r1",
+                confirm,
+                onReport,
+                sleep,
+                read: campaignRead,
+            });
+            expect(outcome).toEqual({ leave: true });
+            expect(confirm).toHaveBeenCalledTimes(1);
+            expect(confirm.mock.calls[0][0]).toBe(
+                "Nothing is written yet: « Delete » abandons this campaign and empties its deposit.",
+            );
+            expect(confirm.mock.calls[0][0]).not.toMatch(
+                /removes|analys|sample|component/,
+            );
+            expect(api.undo).toHaveBeenCalledTimes(1);
+            expect(sleep).not.toHaveBeenCalled();
+            expect(onReport).not.toHaveBeenCalled();
+            expect(api.forgetWorkflow).toHaveBeenCalledWith("r1");
+        },
+    );
+
+    it.each([
+        ["writing", { state: "writing", rows: { ready: 1 } }],
+        ["preparing", { state: "preparing", rows: {} }],
+    ])(
+        "still refuses a campaign that is %s, without asking",
+        async (_s, run) => {
+            const api = {
+                run: vi.fn(async () => run),
+                undo: vi.fn(),
+                forgetWorkflow: vi.fn(),
+            };
+            const confirm = vi.fn(async () => true);
+            const outcome = await deleteBatch({
+                api,
+                runId: "r1",
+                confirm,
+                read: campaignRead,
+            });
+            expect(outcome.leave).toBe(false);
+            expect(outcome.message).toBeTruthy();
+            expect(confirm).not.toHaveBeenCalled();
+            expect(api.undo).not.toHaveBeenCalled();
+            expect(api.forgetWorkflow).not.toHaveBeenCalled();
+        },
+    );
+});

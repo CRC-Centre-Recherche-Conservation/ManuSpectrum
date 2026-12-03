@@ -6,12 +6,17 @@ import { t } from "../i18n";
  * the settings and the « why » lines say the same thing.
  */
 
+/**
+ * Per field: `[translation key, English]` of the column that shows it and,
+ * for a field whose cell holds something else than the column's name says,
+ * the same pair of the word to use where the cell is edited or explained.
+ */
 const FIELDS = {
     code: ["acColumnCode", "Lab code"],
     technique: ["acColumnTechnique", "Technique"],
     folio: ["acColumnFolio", "Folio or view"],
     date: ["acColumnDate", "Measurement date"],
-    word: ["acColumnComponent", "Component"],
+    word: ["acColumnComponent", "Component", ["acLabWord", "Lab word"]],
     sample: ["acColumnSample", "Sample taken"],
     position: ["acColumnPosition", "Position on the image"],
     point: ["acFieldPoint", "Spot"],
@@ -62,9 +67,16 @@ export const labelOf = (table, key) => {
 /**
  * The label of a field of a row (`code`, `date`, `word`…) or of the analysis
  * a plan compares (`date_end`, `operators`, `place`): the name of the column
- * of the table that shows it, the field's own name when it has none.
+ * of the table that shows it, the field's own name when it has none. With
+ * `cell` (the editor and the « why » line of one cell) the word of the cell:
+ * « Lab word » for `word`, the column's name for every other field.
  */
-export const fieldLabel = (field) => labelOf(FIELDS, field);
+export const fieldLabel = (field, { cell = false } = {}) => {
+    const entry = entryOf(FIELDS, field);
+    const word = cell && entry && entry[2];
+    if (word) return t(word[0], word[1]);
+    return labelOf(FIELDS, field);
+};
 
 /**
  * The label of a source of a value (`table`, `header`, `name`…): the bare word

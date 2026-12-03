@@ -248,6 +248,9 @@ describe("whyLines and whyHead", () => {
         expect(whyHead(row, "date")).toBe(
             "Measurement date of FORS40: deduced",
         );
+        expect(whyHead({ cells: { code: cell("FORS40") } }, "word")).toBe(
+            "Lab word of FORS40: empty",
+        );
         expect(whyHead({ cells: {} }, "technique")).toBe(
             "Technique of —: empty",
         );

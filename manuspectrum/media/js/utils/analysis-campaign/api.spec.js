@@ -160,6 +160,13 @@ describe("flat: one function for every envelope the server uses", () => {
         expect(out.rowTotals).toEqual({ total: 9, ready: 9 });
     });
 
+    it("lets the reading progress through, null once the reading is over", () => {
+        const progress = { queued: 1, prepared: 2, total: 3 };
+        expect(flat({ run: RUN, progress }).progress).toEqual(progress);
+        expect(flat({ run: RUN, progress: null }).progress).toBeNull();
+        expect("progress" in flat({ run: RUN })).toBe(false);
+    });
+
     it("leaves a body that is not an object as it is", () => {
         expect(flat(null)).toBeNull();
         expect(flat(undefined)).toBeUndefined();

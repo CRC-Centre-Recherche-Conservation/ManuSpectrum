@@ -19,6 +19,7 @@ import "bindings/datepicker";
 import ResourceInstanceSelectViewModel from "viewmodels/resource-instance-select";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
+    changesDecisions,
     columnLabel,
     degreeLabel,
     familyChoices,
@@ -124,6 +125,7 @@ const viewModel = function (params) {
     self.source = ko.observable(null);
     self.rows = ko.observable([]);
     self.toDecide = ko.observable([]);
+    self.decided = ko.observable([]);
     self.targets = ko.observable(EMPTY_TARGETS);
     self.filesRow = ko.observable(null);
     self.toast = ko.observable(null);
@@ -226,6 +228,7 @@ const viewModel = function (params) {
     self.groupLines = ko.pureComputed(() =>
         groupRows(
             self.toDecide(),
+            self.decided(),
             context().options,
             self.targets(),
             self.rows(),
@@ -320,6 +323,20 @@ const viewModel = function (params) {
         for (const id of byRow.keys()) claims.delete(id);
     };
 
+    const setDecisions = (answer) => {
+        self.toDecide(answer.items || []);
+        self.decided(answer.decided || []);
+    };
+
+    /** Reads what is left to decide again after a typed edit of *field*, when the server rebuilt it. */
+    const readDecisions = async (field) => {
+        if (!changesDecisions(field)) return;
+        const answer = await store.memo(keys.toDecide, () =>
+            api.toDecide(runId),
+        );
+        if (!disposed) setDecisions(answer);
+    };
+
     const loadTable = async ({ fresh = false } = {}) => {
         if (fresh) store.drop(rowsKey, keys.toDecide);
         const [rowsAnswer, decideAnswer] = await Promise.all([
@@ -332,7 +349,7 @@ const viewModel = function (params) {
         const present = new Set(next.map((row) => row.id));
         claims.clear();
         self.rows(next);
-        self.toDecide(decideAnswer.items || []);
+        setDecisions(decideAnswer);
         self.selected(new Set(kept));
         if (self.why() && !present.has(self.why().id)) self.why(null);
         if (self.editing() && !present.has(self.editing().id)) {
@@ -447,7 +464,13 @@ const viewModel = function (params) {
 
     // The editor of a cell ------------------------------------------------
 
-    const createEditor = (field, kind, cell, extra = {}) => {
+    const createEditor = (
+        field,
+        kind,
+        cell,
+        extra = {},
+        { bulk = false } = {},
+    ) => {
         const initial = inputOf(field, cell);
         editors += 1;
         return {
@@ -459,7 +482,7 @@ const viewModel = function (params) {
             end: ko.observable(kind === "date" ? initial.end : ""),
             error: ko.observable(null),
             dateFormat: DATE_FORMAT,
-            label: columnLabel(field),
+            label: columnLabel(field, { cell: !bulk }),
             startLabel: t("acDateFrom", "Measured from"),
             endLabel: t("acDateUntil", "Measured until"),
             options:
@@ -552,6 +575,7 @@ const viewModel = function (params) {
                     field: editor.field,
                     groups: [{ ids: [view.id], value: previous }],
                 });
+                await readDecisions(editor.field);
             } catch (error) {
                 await failure(error, editor);
             } finally {
@@ -592,6 +616,7 @@ const viewModel = function (params) {
                 for (const group of toast.undo.groups) {
                     await restore(toast.undo.field, group);
                 }
+                await readDecisions(toast.undo.field);
                 notify(t("mfToastUndone", "Last action cancelled"));
             } catch (error) {
                 await failure(error);
@@ -612,7 +637,15 @@ const viewModel = function (params) {
             editor: ko.observable(null),
         };
         const rebuild = (field) =>
-            model.editor(createEditor(field, BULK_EDITORS[field], undefined));
+            model.editor(
+                createEditor(
+                    field,
+                    BULK_EDITORS[field],
+                    undefined,
+                    {},
+                    { bulk: true },
+                ),
+            );
         model.subscription = model.field.subscribe(rebuild);
         rebuild(model.field());
         return model;
@@ -675,6 +708,7 @@ const viewModel = function (params) {
                         ? { field: editor.field, groups: undo.groups }
                         : null,
                 );
+                await readDecisions(editor.field);
             } catch (error) {
                 await failure(error, editor);
             } finally {
@@ -758,6 +792,8 @@ const viewModel = function (params) {
             },
             onChanged: async () => {
                 try {
+                    await readRun();
+                    updateComplete();
                     await loadTable({ fresh: true });
                 } catch (error) {
                     await failure(error);
@@ -783,7 +819,6 @@ const viewModel = function (params) {
                     decisionBody(line.key, choice),
                 );
                 store.put(keys.toDecide, answer);
-                store.forgetRun();
                 await readRun();
                 updateComplete();
                 await loadTable();
@@ -894,7 +929,6 @@ const viewModel = function (params) {
         locked: ko.pureComputed(() => !self.editable()),
         opener: () => instrumentsOpener,
         onSaved: (run) => {
-            store.forgetRun();
             store.seed(run);
             self.source(run);
         },

@@ -39,6 +39,7 @@ import {
     errorText,
     notInReviewText,
     plural,
+    readProgressLine,
 } from "utils/measurement-files/messages";
 import { createRunPoller } from "utils/measurement-files/poll";
 import {
@@ -259,15 +260,7 @@ const viewModel = function (params) {
     this.lastText = ko.pureComputed(() => lastActionText(self.last()));
     this.readLine = ko.pureComputed(() => {
         const p = self.prepared();
-        return p
-            ? plural(
-                  p.total,
-                  "mfReadProgress",
-                  "Reading: {done} / {n} file",
-                  "Reading: {done} / {n} files",
-                  { done: p.done },
-              )
-            : "";
+        return p ? readProgressLine(p) : "";
     });
     this.readPercent = ko.pureComputed(() =>
         self.prepared() ? self.prepared().percent : 0,

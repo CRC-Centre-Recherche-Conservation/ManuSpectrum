@@ -245,6 +245,37 @@ describe("differenceRows", () => {
         ]);
     });
 
+    it("shows the names of a list of records, joined, and the field's word for a record the person may not read", () => {
+        const named = {
+            rows: [
+                planned("c", {
+                    differences: [
+                        {
+                            field: "operators",
+                            stored: ["u1"],
+                            yours: ["u1", "u2", "u3"],
+                            stored_names: ["Ada Lovelace"],
+                            yours_names: ["Ada Lovelace", "", "Alan Turing"],
+                        },
+                        {
+                            field: "place",
+                            stored: ["p1"],
+                            yours: ["p2"],
+                            stored_names: [""],
+                            yours_names: ["Lyon"],
+                        },
+                    ],
+                }),
+            ],
+        };
+        const [operators, place] = differenceRows(named, ROWS);
+        expect([operators.stored, operators.yours]).toEqual([
+            "Ada Lovelace",
+            "Ada Lovelace, Operators, Alan Turing",
+        ]);
+        expect([place.stored, place.yours]).toEqual(["Place", "Lyon"]);
+    });
+
     it("keeps an unknown field as it is and a row with no code empty", () => {
         const odd = {
             rows: [

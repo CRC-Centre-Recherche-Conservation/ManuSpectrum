@@ -4,9 +4,8 @@ import { t, tv } from "../i18n";
 import { has } from "./labels";
 
 /**
- * Case- and accent-insensitive form of a text, as the server's `fold` makes it
- * (compatibility decomposition, case folding, no combining mark): the key of a
- * component group is built from it.
+ * Case- and accent-insensitive form of a text (compatibility decomposition,
+ * case folding, no combining mark), the form the grid sorts and searches in.
  */
 export const fold = (text) =>
     String(text === null || text === undefined ? "" : text)
@@ -21,22 +20,8 @@ const firstWord = (word) => {
     return typeof first === "string" ? first.trim() : "";
 };
 
-/**
- * `"<folio or ->|<folded word>"`, the group of rows that target one Component
- * (`targets.component_key`); `null` without a word. A list of words uses the
- * first.
- */
-export const groupKey = (folio, word) => {
-    const text = firstWord(word);
-    return text ? `${folio || "-"}|${fold(text)}` : null;
-};
-
 const valueOf = (row, field) =>
     row.cells && row.cells[field] ? row.cells[field].value : null;
-
-/** The group key of a row, from its `folio` and `word` cells. */
-export const groupKeyOf = (row) =>
-    groupKey(valueOf(row, "folio"), valueOf(row, "word"));
 
 const languageOf = () => (arches.activeLanguage === "fr" ? "fr" : "en");
 
@@ -90,20 +75,22 @@ const isComponent = (notice) => notice && notice.kind === "component";
 
 /**
  * One line per group of the new rows: `{key, folio, word, codes, rows,
- * decided, choice, label, proposals, why}`. The groups to decide come first, in the
- * server's order (`notices`, the `component` ones of `GET to-decide`), then
- * the ones decided in `options.components`, in the order of their first row;
- * a decision no row of *rows* refers to is left out. `codes` are the lab codes
- * of the group's rows (a row of an existing analysis is not part of a group),
- * `choice` the decision (`{action, component | name, type, colour}`, `null`
- * while undecided).
+ * decided, changeable, choice, label, proposals, why}`. The groups to decide
+ * come first, in the server's order (`notices`, the `component` ones of
+ * `GET to-decide`), then the decided ones, in the order of their first row. A
+ * row belongs to the group its `group` names (the server's key). `decided`
+ * is the server's list of the groups that hold a choice and no written row
+ * (`decided` of `GET to-decide`): their line is `changeable` and shows that
+ * choice; a group decided in `options.components` that a row has written is
+ * listed read-only. `codes` are the lab codes of the group's rows, `choice`
+ * the decision (`{action, component | name, type, colour}`, `null` while
+ * undecided).
  */
-export const groupRows = (notices, options, targets, rows) => {
+export const groupRows = (notices, decided, options, targets, rows) => {
     const members = new Map();
     for (const row of rows || []) {
-        if (row.origin === "existing") continue;
-        const key = groupKeyOf(row);
-        if (key === null) continue;
+        const key = row.group;
+        if (!key) continue;
         if (!members.has(key)) members.set(key, []);
         members.get(key).push(row);
     }
@@ -127,28 +114,38 @@ export const groupRows = (notices, options, targets, rows) => {
             codes: codesOf(notice.key),
             rows: (members.get(notice.key) || []).length,
             decided: false,
+            changeable: false,
             choice: null,
             label: "",
             proposals,
             why: whyOf(proposals),
         });
     }
+    const open = new Map((decided || []).map((entry) => [entry.key, entry]));
     const decisions = (options && options.components) || {};
-    for (const [key, group] of members) {
-        if (seen.has(key) || !has(decisions, key)) continue;
+    const decidedLine = (key, group, choice) => {
         const first = group[0];
-        lines.push({
+        return {
             key,
             folio: valueOf(first, "folio") || null,
             word: firstWord(valueOf(first, "word")),
             codes: codesOf(key),
             rows: group.length,
             decided: true,
-            choice: decisions[key],
-            label: choiceLabel(decisions[key], targets),
+            changeable: open.has(key),
+            choice,
+            label: choiceLabel(choice, targets),
             proposals: [],
             why: t("acWhyChosen", "chosen by you"),
-        });
+        };
+    };
+    for (const [key, group] of members) {
+        if (seen.has(key)) continue;
+        if (open.has(key)) {
+            lines.push(decidedLine(key, group, open.get(key).decision));
+        } else if (has(decisions, key)) {
+            lines.push(decidedLine(key, group, decisions[key]));
+        }
     }
     return lines;
 };

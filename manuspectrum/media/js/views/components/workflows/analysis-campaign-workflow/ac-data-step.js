@@ -21,6 +21,7 @@ import {
     newFilesLine,
     readButton,
     readingLine,
+    readingProgress,
     receivedLine,
     stepLink,
     stepView,
@@ -144,7 +145,17 @@ const viewModel = function (params) {
     });
     self.failure = ko.pureComputed(() => buildFailure(self.run()));
     self.receivedText = ko.pureComputed(() => receivedLine(self.run()));
-    self.readingText = ko.pureComputed(() => readingLine(self.run()));
+    const reading = ko.pureComputed(() => readingProgress(self.run()));
+    self.readingText = ko.pureComputed(() =>
+        reading() ? reading().text : readingLine(self.run()),
+    );
+    self.readingPercent = ko.pureComputed(() =>
+        reading() ? reading().percent : 100,
+    );
+    self.readingWidth = ko.pureComputed(() =>
+        reading() ? `${reading().percent}%` : "",
+    );
+    self.readingIndeterminate = ko.pureComputed(() => !reading());
     self.newFilesText = ko.pureComputed(() => newFilesLine(self.run(), read()));
     self.readButton = ko.pureComputed(() => readButton(self.run(), read()));
     self.statusText = ko.pureComputed(() =>
@@ -272,7 +283,7 @@ const viewModel = function (params) {
     };
 
     /**
-     * Reads what the reading made of the run: the notices (`items` when a
+     * Reads what the reading made of the run: the notices (`answer` when a
      * decision just answered them), the tables unless `tables` is false and
      * known, the rows and the two counts of files. Each memo is read once.
      */
@@ -335,8 +346,8 @@ const viewModel = function (params) {
         syncForm();
     };
 
-    const refresh = async ({ items = null, tables = true } = {}) => {
-        if (items) store.put(keys.toDecide, { items });
+    const refresh = async ({ answer = null, tables = true } = {}) => {
+        if (answer) store.put(keys.toDecide, answer);
         await loadResults({ tables });
     };
 
@@ -426,7 +437,6 @@ const viewModel = function (params) {
             self.busy(true);
             try {
                 await api.prepare(runId);
-                store.forgetRun();
                 self.tables([]);
                 tablesAnswer = [];
                 await refreshRun();
@@ -445,9 +455,8 @@ const viewModel = function (params) {
             self.busy(true);
             try {
                 const answer = await api.decide(runId, body);
-                store.forgetRun();
                 await refreshRun();
-                await refresh({ items: answer.items || [], tables });
+                await refresh({ answer, tables });
                 return true;
             } catch (error) {
                 await failure(error);
@@ -558,7 +567,6 @@ const viewModel = function (params) {
             self.busy(true);
             try {
                 await api.setOptions(runId, body);
-                store.forgetRun();
                 await refreshRun();
                 if (self.phase() === "review") await refresh({ tables: false });
             } catch (error) {
@@ -582,14 +590,12 @@ const viewModel = function (params) {
             self.busy(true);
             try {
                 await api.addRow(runId);
-                store.forgetRun();
                 await refreshRun();
                 if (self.phase() === "review") {
                     self.goTable();
                 } else {
                     goTableAfterRead = true;
                     await api.prepare(runId);
-                    store.forgetRun();
                     await refreshRun();
                     poller.start();
                 }

@@ -161,7 +161,6 @@ const viewModel = function (params) {
             applyForm(formOf(run.options));
             self.optionsLocked(!editable(run));
         },
-        onSaved: () => host.store.forgetRun(),
         onLoaded: () => load(),
     });
 

@@ -142,16 +142,25 @@ export const warningLines = (plan) => {
     return lines;
 };
 
-const valueText = (value) =>
-    Array.isArray(value)
-        ? plural(value.length, "acSelected", "{n} item", "{n} items")
-        : String(value ?? "");
+/**
+ * The text of one side of a difference: a list of records by its *names* (the
+ * server's `stored_names` / `yours_names`, parallel to the list, `""` for a
+ * record the person may not read: the field's own word stands alone), the
+ * size of a list that has no names, else the value.
+ */
+const valueText = (value, names, field) => {
+    if (!Array.isArray(value)) return String(value ?? "");
+    if (Array.isArray(names) && names.length > 0) {
+        return names.map((name) => name || fieldLabel(field)).join(", ");
+    }
+    return plural(value.length, "acSelected", "{n} item", "{n} items");
+};
 
 /**
  * The differences between what a row would write and what its Analysis
  * holds, `[{row, code, field, label, stored, yours}]` by position; `rows` is
- * `GET runs/<id>/rows` and gives the lab code of each row. A list (operators,
- * place) is shown as its size: no route names its members.
+ * `GET runs/<id>/rows` and gives the lab code of each row. A list of records
+ * (operators, place) is shown by the names the plan carries.
  */
 export const differenceRows = (plan, rows) => {
     const codes = codesOf(rows);
@@ -163,8 +172,16 @@ export const differenceRows = (plan, rows) => {
                 code: codes.get(planned.row) || "",
                 field: difference.field,
                 label: fieldLabel(difference.field),
-                stored: valueText(difference.stored),
-                yours: valueText(difference.yours),
+                stored: valueText(
+                    difference.stored,
+                    difference.stored_names,
+                    difference.field,
+                ),
+                yours: valueText(
+                    difference.yours,
+                    difference.yours_names,
+                    difference.field,
+                ),
             });
         }
     }

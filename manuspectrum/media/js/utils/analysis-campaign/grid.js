@@ -2,7 +2,7 @@ import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { cellText, degreeOf, editorOf } from "./cells";
 import { has } from "./labels";
-import { choiceLabel, fold, groupKeyOf } from "./components";
+import { choiceLabel, fold } from "./components";
 
 export const PAGE_SIZE = 100;
 /** The most rows one `PATCH rows` takes (`MAX_BULK_ROWS` of the server). */
@@ -114,7 +114,8 @@ export const stateBadge = (row) => {
  * The decision of the group of a row, `{kind, key, label}`: `existing` (the
  * Component's name), `create` (« to create: <name> »), `document` (a decision,
  * or a row with no word), `unchanged` (a row of an existing analysis) or
- * `pending` (« to choose »). `options` is the run's, `targets` the answer of
+ * `pending` (« to choose »). The group is the row's `group`, the key the
+ * server computed. `options` is the run's, `targets` the answer of
  * `GET targets`.
  */
 export const componentOf = (row, options, targets) => {
@@ -128,7 +129,7 @@ export const componentOf = (row, options, targets) => {
             ),
         };
     }
-    const key = groupKeyOf(row);
+    const key = row.group || null;
     const document = {
         kind: "document",
         key,

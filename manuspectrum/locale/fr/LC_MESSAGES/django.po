@@ -12080,3 +12080,10 @@ msgstr "Aucune mesure n'a encore de technique."
 
 msgid "Files of {label}"
 msgstr "Fichiers de {label}"
+
+# analysis campaign: server complements on screen
+msgid "{n} analysis observes the whole document, not a component"
+msgstr "{n} analyse observe le document entier, et non un composant"
+
+msgid "{n} analyses observe the whole document, not a component"
+msgstr "{n} analyses observent le document entier, et non un composant"

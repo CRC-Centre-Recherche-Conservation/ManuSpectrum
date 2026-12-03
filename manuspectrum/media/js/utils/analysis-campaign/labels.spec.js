@@ -62,6 +62,17 @@ describe("fieldLabel", () => {
         ]);
     });
 
+    it("calls the word the lab's word where the cell itself is edited or explained", () => {
+        expect(fieldLabel("word", { cell: true })).toBe("Lab word");
+        expect(fieldLabel("word")).toBe("Component");
+        expect(fieldLabel("word", { cell: false })).toBe("Component");
+        expect(columnLabel("component")).toBe("Component");
+        expect(columnLabel("word", { cell: true })).toBe("Lab word");
+        for (const field of ["code", "technique", "folio", "date", "sample"]) {
+            expect(fieldLabel(field, { cell: true })).toBe(fieldLabel(field));
+        }
+    });
+
     it("gives a field it does not know back as written", () => {
         expect(fieldLabel("nope")).toBe("nope");
         expect(fieldLabel("constructor")).toBe("constructor");

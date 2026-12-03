@@ -33,15 +33,25 @@ const lookup = (entry) => (entry ? t(entry[0], entry[1]) : null);
 /**
  * The label of a column of the table or of a field: the column's own for the
  * ones that show no field (`kind`, `files`, `state`), else the field's
- * (`component` is the column of `word`).
+ * (`component` is the column of `word`). `options` are `fieldLabel`'s
+ * (`{cell: true}` for the editor and the « why » line of a cell).
  */
-export const columnLabel = (key) =>
+export const columnLabel = (key, options) =>
     lookup(pair(COLUMNS, key)) ||
-    fieldLabel(key === "component" ? "word" : key);
+    fieldLabel(key === "component" ? "word" : key, options);
 
 /** `text`, `family`, `folio`, `date`, `sample` or `none` (`position`, `instrument`, `file`: not edited in the grid). */
 export const editorOf = (field) =>
     has(EDITORS, field) ? EDITORS[field] : "none";
+
+const DECISION_FIELDS = ["technique", "folio", "word"];
+
+/**
+ * Whether typing into *field* may change what is left to decide: the server
+ * rebuilds the technique and component notices after an edit of the technique,
+ * the folio or the word, and after no other.
+ */
+export const changesDecisions = (field) => DECISION_FIELDS.includes(field);
 
 /** `read`, `deduced`, `assumed`, `typed`, or `empty` for a cell with no value. */
 export const degreeOf = (cell) =>
@@ -187,7 +197,7 @@ const codeOf = (row) => rowCode(row) || "—";
 /** The head of a « why » line: « {field} of {code}: {degree} ». */
 export const whyHead = (row, field) =>
     tv("acWhyHead", "{field} of {code}: {degree}", {
-        field: columnLabel(field),
+        field: columnLabel(field, { cell: true }),
         code: codeOf(row),
         degree:
             degreeLabel(degreeOf(row.cells && row.cells[field])) ||

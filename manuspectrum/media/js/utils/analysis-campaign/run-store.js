@@ -58,7 +58,8 @@ const WITH_TARGETS = [...RUN_READS, CAMPAIGN_KEYS.targets];
  * or create or remove Samples; the personal settings after a decision (it
  * remembers its choice) or `forgetSetting`; the dictionary after `saveCode` /
  * `deleteCode`. Reference data (`limits`, `fields`, `techniques`) and the
- * manifest of a Document are never stale.
+ * manifest of a Document are never stale. Every write but `forgetSetting`
+ * also makes the cached run stale (see `guarded`).
  */
 export const WRITE_DROPS = {
     createRun: WITH_TARGETS,
@@ -85,7 +86,8 @@ export const WRITE_DROPS = {
 /**
  * A client whose write methods (`WRITE_DROPS`) drop what they make stale in
  * *store* once they settle, answered or refused: a refused write may still
- * have changed the run.
+ * have changed the run. Every one of them but `forgetSetting` (the personal
+ * settings) also forgets the run `store.run()` cached.
  */
 const guarded = (api, store) => {
     const out = { ...api };
@@ -96,6 +98,7 @@ const guarded = (api, store) => {
                 return await api[method](...args);
             } finally {
                 store.drop(...prefixes);
+                if (method !== "forgetSetting") store.forgetRun();
             }
         };
     }

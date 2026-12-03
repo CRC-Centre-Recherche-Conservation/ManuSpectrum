@@ -142,6 +142,7 @@ const makeRow = (n, extra = {}) => ({
     state: "ready",
     error: null,
     analysis_id: null,
+    group: "12r|red",
     cells: {
         code: cell(`FORS${n}`),
         technique: cell("fors"),
@@ -177,13 +178,18 @@ const TARGETS = {
  */
 const server = ({
     state = "review",
-    rows = [makeRow(1), makeRow(2), makeRow(3, { origin: "existing" })],
+    rows = [
+        makeRow(1),
+        makeRow(2),
+        makeRow(3, { origin: "existing", group: null }),
+    ],
     toDecide = [NOTICE],
+    decided = [],
     options = {},
 } = {}) => {
     const calls = [];
     const fail = new Map();
-    const world = { state, rows, toDecide, options };
+    const world = { state, rows, toDecide, decided, options };
     const run = () => ({
         id: "r1",
         state: world.state,
@@ -266,7 +272,10 @@ const server = ({
             return reply(200, { changed: 1, skipped: [] });
         }
         if (method === "GET" && path === "/runs/r1/to-decide") {
-            return reply(200, { items: world.toDecide });
+            return reply(200, {
+                items: world.toDecide,
+                decided: world.decided,
+            });
         }
         if (method === "GET" && path === "/runs/r1/targets") {
             return reply(200, TARGETS);
@@ -320,7 +329,18 @@ const server = ({
                 },
             };
             world.toDecide = world.toDecide.filter((d) => d.key !== body.key);
-            return reply(200, { items: world.toDecide });
+            world.decided = [
+                ...world.decided.filter((d) => d.key !== body.key),
+                {
+                    key: body.key,
+                    rows: ["k1", "k2"],
+                    decision: { action: body.action, component: body.value },
+                },
+            ];
+            return reply(200, {
+                items: world.toDecide,
+                decided: world.decided,
+            });
         }
         if (method === "PATCH" && path === "/runs/r1/options") {
             world.options = { ...world.options, ...body };
@@ -468,6 +488,138 @@ describe("the table step of the analysis campaign", () => {
         const shown = cellOf(el, 1, "technique");
         expect(shown.textContent.trim()).toBe("XRF");
         expect(shown.querySelector(".ac-pv-typed")).not.toBeNull();
+    });
+
+    describe("the lab's word", () => {
+        it("labels the editor and the why line of the word cell « Lab word », and the bulk editor « Component »", async () => {
+            server();
+            const { el } = await mount();
+            expect(el.querySelector("thead").textContent).toContain(
+                "Component",
+            );
+            await click(cellOf(el, 1, "component"));
+            expect(
+                el.querySelector(".ac-editor input").getAttribute("aria-label"),
+            ).toBe("Lab word");
+            expect(el.querySelector(".ac-why strong").textContent).toBe(
+                "Lab word of FORS1: read",
+            );
+            const boxes = [
+                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+            ];
+            await check(boxes[0]);
+            await click(
+                [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+                    /Copy a value/.test(b.textContent),
+                ),
+            );
+            const form = el.querySelector(".ac-copy");
+            await type(form.querySelector("select:not([aria-label])"), "word");
+            expect(
+                form
+                    .querySelector(".ac-field input")
+                    .getAttribute("aria-label"),
+            ).toBe("Component");
+        });
+    });
+
+    describe("what is left to decide after a typed edit", () => {
+        const reads = (calls) =>
+            calls
+                .filter((c) => c.method === "GET" && /to-decide/.test(c.path))
+                .map((c) => c.path);
+        const editWord = async (el, text) => {
+            await click(cellOf(el, 1, "component"));
+            const input = el.querySelector(".ac-editor input");
+            input.value = text;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            await submit(el.querySelector(".ac-editor"));
+        };
+
+        it("reads the decisions once after a word, and the groups panel and the status line follow", async () => {
+            const { calls, world } = server();
+            const { el } = await mount();
+            expect(el.textContent).toContain("1 component to choose");
+            world.toDecide = [];
+            calls.length = 0;
+            await editWord(el, "Blue");
+            expect(writes(calls)).toEqual(["PATCH /runs/r1/rows/row-1"]);
+            expect(reads(calls)).toEqual(["/runs/r1/to-decide"]);
+            expect(el.textContent).not.toContain("component to choose");
+        });
+
+        it("reads them once after a technique too", async () => {
+            const { calls } = server();
+            const { el } = await mount();
+            await click(cellOf(el, 1, "technique"));
+            await type(el.querySelector(".ac-editor select"), "xrf");
+            calls.length = 0;
+            await submit(el.querySelector(".ac-editor"));
+            expect(reads(calls)).toEqual(["/runs/r1/to-decide"]);
+        });
+
+        it("reads none after a field that decides nothing", async () => {
+            const { calls } = server();
+            const { el } = await mount();
+            await click(cellOf(el, 1, "code"));
+            const input = el.querySelector(".ac-editor input");
+            input.value = "NEW1";
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            calls.length = 0;
+            await submit(el.querySelector(".ac-editor"));
+            expect(writes(calls)).toEqual(["PATCH /runs/r1/rows/row-1"]);
+            expect(reads(calls)).toEqual([]);
+        });
+
+        it("reads them once after a bulk edit and once after its « Cancel »", async () => {
+            const { calls } = server();
+            const { el } = await mount();
+            const boxes = [
+                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+            ];
+            await check(boxes[0]);
+            await check(boxes[1]);
+            await click(
+                [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+                    /Copy a value/.test(b.textContent),
+                ),
+            );
+            const form = el.querySelector(".ac-copy");
+            await type(
+                form.querySelector("select:not([aria-label])"),
+                "technique",
+            );
+            await type(form.querySelector(".ac-field select"), "raman");
+            calls.length = 0;
+            await submit(form);
+            expect(reads(calls)).toEqual(["/runs/r1/to-decide"]);
+            calls.length = 0;
+            await click(
+                [...el.querySelectorAll(".mf-toast button")].find(
+                    (b) => b.textContent.trim() === "Cancel",
+                ),
+            );
+            expect(writes(calls)).toEqual(["PATCH /runs/r1/rows"]);
+            expect(reads(calls)).toEqual(["/runs/r1/to-decide"]);
+        });
+
+        it("reads none when the undo restores a field that decides nothing", async () => {
+            const { calls } = server();
+            const { el } = await mount();
+            await click(cellOf(el, 1, "code"));
+            const input = el.querySelector(".ac-editor input");
+            input.value = "NEW1";
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            await submit(el.querySelector(".ac-editor"));
+            calls.length = 0;
+            await click(
+                [...el.querySelectorAll(".mf-toast button")].find(
+                    (b) => b.textContent.trim() === "Cancel",
+                ),
+            );
+            expect(writes(calls)).toHaveLength(1);
+            expect(reads(calls)).toEqual([]);
+        });
     });
 
     it("sends the previous typed value back on « Cancel », null when there was none", async () => {
@@ -765,9 +917,71 @@ describe("the table step of the analysis campaign", () => {
             value: "c1",
         });
         expect(world.options.components["12r|red"]).toBeDefined();
-        expect(el.querySelector(".ac-groups select")).toBeNull();
+        expect(el.querySelector(".ac-groups select").value).toBe(
+            "component:c1",
+        );
         expect(el.textContent).toContain("Every component is chosen");
         expect(cellOf(el, 1, "component").textContent).toContain("Red, 12r");
+    });
+
+    describe("a group that is already decided", () => {
+        const DECIDED = {
+            key: "12r|red",
+            rows: ["k1", "k2"],
+            decision: { action: "existing", component: "c1" },
+        };
+        const decidedWorld = (extra = {}) =>
+            server({
+                toDecide: [],
+                decided: [DECIDED],
+                options: {
+                    components: { "12r|red": DECIDED.decision },
+                },
+                ...extra,
+            });
+
+        it("shows the select on the current choice and changes it with the request of an undecided group", async () => {
+            const { calls, world } = decidedWorld();
+            const { el } = await mount();
+            const select = el.querySelector(".ac-groups select");
+            expect(select.value).toBe("component:c1");
+            expect(el.textContent).toContain("Every component is chosen");
+            calls.length = 0;
+            await type(select, "document");
+            expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+                "POST /runs/r1/decisions",
+                "GET /runs/r1",
+                "GET /runs/r1/rows",
+            ]);
+            expect(calls[0].body).toEqual({
+                kind: "component",
+                key: "12r|red",
+                action: "document",
+            });
+            expect(world.options.components["12r|red"].action).toBe("document");
+            expect(el.querySelector(".ac-groups select").value).toBe(
+                "document",
+            );
+        });
+
+        it("puts the select back on the old choice when the change is refused", async () => {
+            const { fail } = decidedWorld();
+            const { el } = await mount();
+            fail.set("POST /runs/r1/decisions", 409);
+            await type(el.querySelector(".ac-groups select"), "document");
+            expect(el.querySelector(".ac-groups select").value).toBe(
+                "component:c1",
+            );
+        });
+
+        it("keeps a group with a written row read-only: the server does not list it as decided", async () => {
+            decidedWorld({ decided: [] });
+            const { el } = await mount();
+            expect(el.querySelector(".ac-groups select")).toBeNull();
+            expect(el.querySelector(".ac-groups").textContent).toContain(
+                "Red, 12r",
+            );
+        });
     });
 
     it("creates a component from the form once both names and a type are given", async () => {
@@ -864,7 +1078,7 @@ describe("the table step of the analysis campaign", () => {
             expect(document.activeElement).toBe(filesCell(el));
         });
 
-        it("reads the rows and the decisions again after a decision in the panel", async () => {
+        it("reads the run, the rows and the decisions again after a decision in the panel", async () => {
             const { calls } = server();
             const { el } = await mount();
             await click(filesCell(el));
@@ -880,6 +1094,7 @@ describe("the table step of the analysis campaign", () => {
                 .map((c) => c.path)
                 .sort();
             expect(reads).toEqual([
+                "/runs/r1",
                 "/runs/r1/files",
                 "/runs/r1/rows",
                 "/runs/r1/to-decide",

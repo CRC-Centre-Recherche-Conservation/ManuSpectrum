@@ -14,6 +14,16 @@ export const plural = (n, key, one, other, vars = {}) => {
         : tv(key, other, { ...vars, n });
 };
 
+/** « Reading: {done} / {n} files » from `prepareProgress` (`run-state`). */
+export const readProgressLine = (progress) =>
+    plural(
+        progress.total,
+        "mfReadProgress",
+        "Reading: {done} / {n} file",
+        "Reading: {done} / {n} files",
+        { done: progress.done },
+    );
+
 /**
  * The codes the page words itself, because no server answer carries them: a
  * request that never got one (`network`, `bad_response`), a session or batch

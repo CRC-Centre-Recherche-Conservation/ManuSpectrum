@@ -58,6 +58,7 @@ export const flat = (answer) => {
     }
     if (answer.rows) out.rowTotals = answer.rows;
     if (answer.to_decide !== undefined) out.toDecide = answer.to_decide;
+    if (answer.progress !== undefined) out.progress = answer.progress;
     if (answer.limits) out.limits = answer.limits;
     return out;
 };

@@ -114,7 +114,8 @@ const failedName = (row) => {
 /**
  * What is left to complete, `{key, text}` lines: the analyses the campaign
  * created that hold no position (`rows` of `GET rows`, `resources` and `report`
- * of `GET report`), the rows that failed, named with their reason, and the
+ * of `GET report`), the analyses created on the whole document
+ * (`whole_document`), the rows that failed, named with their reason, and the
  * files held back. A line is absent when its count is zero.
  */
 export const remains = ({ rows, resources, report }) => {
@@ -128,6 +129,7 @@ export const remains = ({ rows, resources, report }) => {
     ).length;
     const failed = (rows || []).filter((row) => row.state === "failed");
     const held = (report && report.held) || 0;
+    const wholeDocument = (report && report.whole_document) || 0;
     const lines = [];
     if (unplaced > 0) {
         lines.push({
@@ -137,6 +139,17 @@ export const remains = ({ rows, resources, report }) => {
                 "acSumNoPosition",
                 "{n} analysis without a position",
                 "{n} analyses without a position",
+            ),
+        });
+    }
+    if (wholeDocument > 0) {
+        lines.push({
+            key: "whole_document",
+            text: plural(
+                wholeDocument,
+                "acSumWholeDocument",
+                "{n} analysis observes the whole document, not a component",
+                "{n} analyses observe the whole document, not a component",
             ),
         });
     }

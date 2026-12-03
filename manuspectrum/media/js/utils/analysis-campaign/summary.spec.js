@@ -159,6 +159,34 @@ describe("remains", () => {
         ]);
     });
 
+    it("counts the analyses created on the whole document, from the report", () => {
+        expect(
+            remains({
+                rows: [rows[1]],
+                resources: [resources[1]],
+                report: { failed: 0, held: 0, whole_document: 3 },
+            }),
+        ).toEqual([
+            {
+                key: "whole_document",
+                text: "3 analyses observe the whole document, not a component",
+            },
+        ]);
+        expect(
+            remains({
+                rows: [],
+                resources: [],
+                report: { whole_document: 1 },
+            })[0].text,
+        ).toBe("1 analysis observes the whole document, not a component");
+    });
+
+    it("says nothing about the whole document for none, or an older report", () => {
+        for (const report of [{ whole_document: 0 }, {}]) {
+            expect(remains({ rows: [], resources: [], report })).toEqual([]);
+        }
+    });
+
     it("says nothing when nothing remains", () => {
         expect(
             remains({

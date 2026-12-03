@@ -171,6 +171,9 @@ const respond = (url, init = {}) => {
             counts: world.counts,
             rows: { total: world.rows.length, ready: world.rows.length },
             to_decide: world.items.length,
+            ...(world.progress === undefined
+                ? {}
+                : { progress: world.progress }),
             ...(path.includes("with=limits") ? { limits: LIMITS } : {}),
         });
     }
@@ -293,6 +296,7 @@ describe("the Your data step of the analysis campaign", () => {
         ko.removeNode(first.el);
         await mount(first.runStore);
         expect(requests()).toEqual([
+            "GET runs/r1",
             "GET runs/r1/to-decide",
             "GET runs/r1/tables",
             "GET runs/r1/rows",
@@ -379,6 +383,45 @@ describe("the Your data step of the analysis campaign", () => {
         expect(names.filter((n) => n === "GET runs/r1")).toHaveLength(2);
         expect(form.savedData().rows).toBe(2);
         expect(form.complete()).toBe(true);
+    });
+
+    describe("the reading bar", () => {
+        const bar = (el) => el.querySelector(".mf-reading .progress-bar");
+
+        it("says how far the reading is and fills the bar by it", async () => {
+            world.run = { ...RUN, state: "preparing" };
+            world.progress = {
+                queued: 1,
+                claimed: 1,
+                prepared: 1,
+                written: 0,
+                failed: 1,
+                total: 4,
+            };
+            const { el } = await mount();
+            expect(el.querySelector(".mf-reading strong").textContent).toBe(
+                "Reading: 2 / 4 files",
+            );
+            expect(bar(el).style.width).toBe("50%");
+            expect(bar(el).getAttribute("aria-valuenow")).toBe("50");
+            expect(bar(el).classList.contains("ac-bar-full")).toBe(false);
+        });
+
+        it("keeps the indeterminate bar and its sentence without progress or with a zero total", async () => {
+            world.run = { ...RUN, state: "preparing" };
+            for (const progress of [undefined, null, { total: 0 }]) {
+                world.progress = progress;
+                const { el } = await mount();
+                expect(el.querySelector(".mf-reading strong").textContent).toBe(
+                    "Reading 4 files on the server…",
+                );
+                expect(bar(el).classList.contains("ac-bar-full")).toBe(true);
+                expect(bar(el).getAttribute("aria-valuenow")).toBe("100");
+                [...document.body.childNodes].forEach((node) =>
+                    ko.removeNode(node),
+                );
+            }
+        });
     });
 
     it("shows a run being written read-only, with the way to the creation step", async () => {

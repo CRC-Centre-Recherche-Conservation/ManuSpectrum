@@ -6,6 +6,7 @@ import {
     dataValue,
     readButton,
     readingLine,
+    readingProgress,
     receivedLine,
     stepLink,
     stepView,
@@ -75,6 +76,31 @@ describe("what the step says of the run", () => {
         expect(readingLine(run("preparing", { counts: { total: 5 } }))).toBe(
             "Reading 5 files on the server…",
         );
+    });
+
+    it("counts the files read against the files to read", () => {
+        const progress = { queued: 1, claimed: 1, prepared: 2, failed: 1 };
+        expect(
+            readingProgress(
+                run("preparing", { progress: { ...progress, total: 5 } }),
+            ),
+        ).toEqual({ text: "Reading: 3 / 5 files", percent: 60 });
+        expect(
+            readingProgress(
+                run("preparing", {
+                    progress: { prepared: 0, total: 1 },
+                }),
+            ).text,
+        ).toBe("Reading: 0 / 1 file");
+    });
+
+    it("has no progress for a run that carries none or none to count", () => {
+        expect(readingProgress(run("preparing"))).toBeNull();
+        expect(readingProgress(run("review", { progress: null }))).toBeNull();
+        expect(
+            readingProgress(run("preparing", { progress: { total: 0 } })),
+        ).toBeNull();
+        expect(readingProgress(null)).toBeNull();
     });
 
     it("words a reading that failed with the server's sentence, or its own", () => {

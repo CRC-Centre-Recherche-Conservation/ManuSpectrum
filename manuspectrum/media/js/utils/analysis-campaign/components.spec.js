@@ -11,8 +11,6 @@ import {
     decisionBody,
     defaultName,
     fold,
-    groupKey,
-    groupKeyOf,
     groupRows,
     selectOptions,
     selectValue,
@@ -31,6 +29,7 @@ const c = (value) => ({
 });
 const row = (n, word, folio = "12r", extra = {}) => ({
     id: `r${n}`,
+    group: word ? `${folio || "-"}|${word.toLowerCase()}` : null,
     position: n,
     key: `k${n}`,
     origin: "sources",
@@ -57,26 +56,11 @@ const targets = {
     colours: [{ id: "k1", labels: { en: "Red", fr: "Rouge" } }],
 };
 
-describe("fold and groupKey", () => {
+describe("fold", () => {
     it("folds case and accents as the server does", () => {
         expect(fold("  Éléphant ")).toBe("  elephant ");
         expect(fold("Straße")).toBe("strasse");
         expect(fold(null)).toBe("");
-    });
-
-    it("keys a group by folio and folded word, a dash without a folio", () => {
-        expect(groupKey("12r", " Rouge ")).toBe("12r|rouge");
-        expect(groupKey(null, "Rouge")).toBe("-|rouge");
-        expect(groupKey("12r", "")).toBeNull();
-        expect(groupKey("12r", ["Vert", "Bleu"])).toBe("12r|vert");
-        expect(groupKey("12r", [])).toBeNull();
-        expect(groupKey("12r", undefined)).toBeNull();
-    });
-
-    it("reads the key off a row's cells", () => {
-        expect(groupKeyOf(row(1, "Red"))).toBe("12r|red");
-        expect(groupKeyOf(row(2, "Red", null))).toBe("-|red");
-        expect(groupKeyOf(row(3, null))).toBeNull();
     });
 });
 
@@ -87,7 +71,7 @@ describe("groupRows", () => {
         row(3, "Blue"),
         row(4, "Gold"),
         row(5, "Green", "40v"),
-        row(6, "Red", "12r", { origin: "existing" }),
+        row(6, "Red", "12r", { origin: "existing", group: null }),
     ];
     const notices = [
         { kind: "technique", key: "fors", rows: [], detail: {} },
@@ -119,7 +103,7 @@ describe("groupRows", () => {
     };
 
     it("lists the undecided groups first, then the decided ones in the rows' order", () => {
-        const lines = groupRows(notices, options, targets, rows);
+        const lines = groupRows(notices, [], options, targets, rows);
         expect(lines.map((line) => line.key)).toEqual([
             "12r|red",
             "40v|green",
@@ -135,7 +119,7 @@ describe("groupRows", () => {
     });
 
     it("names the measurements of each group and leaves out a group no row holds", () => {
-        const lines = groupRows(notices, options, targets, rows);
+        const lines = groupRows(notices, [], options, targets, rows);
         expect(lines[0]).toMatchObject({
             folio: "12r",
             word: "Red",
@@ -146,7 +130,7 @@ describe("groupRows", () => {
     });
 
     it("gives each line its reason", () => {
-        const lines = groupRows(notices, options, targets, rows);
+        const lines = groupRows(notices, [], options, targets, rows);
         expect(lines[0].why).toBe(
             "the zone of this component holds the point of your export",
         );
@@ -162,6 +146,7 @@ describe("groupRows", () => {
                     },
                 },
             ],
+            [],
             {},
             targets,
             rows,
@@ -170,7 +155,7 @@ describe("groupRows", () => {
     });
 
     it("carries what a decided group chose, and the words for it", () => {
-        const lines = groupRows(notices, options, targets, rows);
+        const lines = groupRows(notices, [], options, targets, rows);
         expect(lines[2].choice).toEqual({
             action: "existing",
             component: "c2",
@@ -179,6 +164,7 @@ describe("groupRows", () => {
         expect(lines[3].choice).toEqual({ action: "document" });
         expect(lines[3].label).toBe("Whole document");
         const created = groupRows(
+            [],
             [],
             {
                 components: {
@@ -196,9 +182,66 @@ describe("groupRows", () => {
         expect(created[0].label).toBe("to create: Blue");
     });
 
+    it("reads a row's group off the row, whatever its cells say", () => {
+        const moved = row(1, "Red", "12r", { group: "40v|gold" });
+        const lines = groupRows(
+            [],
+            [],
+            { components: { "40v|gold": { action: "document" } } },
+            targets,
+            [moved],
+        );
+        expect(lines.map((line) => line.key)).toEqual(["40v|gold"]);
+        expect(lines[0].codes).toEqual(["FORS1"]);
+        expect(groupRows([], [], options, targets, [moved])).toEqual([]);
+    });
+
+    it("lets the groups the server lists as decided be changed, the others not", () => {
+        const decided = [
+            {
+                key: "12r|blue",
+                rows: ["k3"],
+                decision: { action: "existing", component: "c2" },
+            },
+        ];
+        const lines = groupRows(notices, decided, options, targets, rows);
+        const byKey = Object.fromEntries(lines.map((l) => [l.key, l]));
+        expect(byKey["12r|blue"]).toMatchObject({
+            decided: true,
+            changeable: true,
+            choice: { action: "existing", component: "c2" },
+            label: "Blue, 12r",
+        });
+        expect(byKey["12r|gold"]).toMatchObject({
+            decided: true,
+            changeable: false,
+        });
+        expect(byKey["12r|red"].changeable).toBe(false);
+    });
+
+    it("shows the server's choice for a changeable group, not the options'", () => {
+        const decided = [
+            {
+                key: "12r|blue",
+                rows: ["k3"],
+                decision: { action: "document" },
+            },
+        ];
+        const [line] = groupRows([], decided, { components: {} }, targets, [
+            rows[2],
+        ]);
+        expect(line).toMatchObject({
+            key: "12r|blue",
+            changeable: true,
+            choice: { action: "document" },
+        });
+    });
+
     it("works without notices, options or rows", () => {
-        expect(groupRows([], {}, targets, [])).toEqual([]);
-        expect(groupRows(undefined, undefined, targets, undefined)).toEqual([]);
+        expect(groupRows([], [], {}, targets, [])).toEqual([]);
+        expect(
+            groupRows(undefined, undefined, undefined, targets, undefined),
+        ).toEqual([]);
     });
 });
 

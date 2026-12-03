@@ -49,6 +49,7 @@ const row = (n, extra = {}) => ({
     state: "ready",
     error: null,
     analysis_id: null,
+    group: "12r|red",
     cells: {
         code: c(`FORS${n}`),
         technique: c("fors"),
@@ -118,7 +119,10 @@ describe("componentOf", () => {
     });
 
     it("says a component is to be created, in the page language", () => {
-        const blue = row(2, { cells: { ...row(2).cells, word: c("Blue") } });
+        const blue = row(2, {
+            group: "12r|blue",
+            cells: { ...row(2).cells, word: c("Blue") },
+        });
         expect(componentOf(blue, options, targets)).toMatchObject({
             kind: "create",
             label: "to create: Blue",
@@ -130,20 +134,24 @@ describe("componentOf", () => {
     });
 
     it("says whole document for a decision and for a row with no word", () => {
-        const gold = row(3, { cells: { ...row(3).cells, word: c("gold") } });
+        const gold = row(3, {
+            group: "12r|gold",
+            cells: { ...row(3).cells, word: c("gold") },
+        });
         expect(componentOf(gold, options, targets)).toMatchObject({
             kind: "document",
             label: "Whole document",
         });
-        const none = row(4, { cells: { code: c("A") } });
+        const none = row(4, { group: null, cells: { code: c("A") } });
         expect(componentOf(none, options, targets)).toMatchObject({
             kind: "document",
             key: null,
         });
     });
 
-    it("says to choose when the group has no decision, with the key folded", () => {
+    it("says to choose when the group has no decision, under the key the server gave", () => {
         const green = row(5, {
+            group: "-|vert",
             cells: { ...row(5).cells, word: c("  VÉRT "), folio: undefined },
         });
         expect(componentOf(green, options, targets)).toEqual({
@@ -153,8 +161,17 @@ describe("componentOf", () => {
         });
     });
 
+    it("reads the group off the row, never off its cells", () => {
+        const moved = row(7, { group: "40v|gold" });
+        expect(componentOf(moved, options, targets)).toEqual({
+            kind: "pending",
+            key: "40v|gold",
+            label: "to choose",
+        });
+    });
+
     it("leaves an existing analysis's component unchanged", () => {
-        const existing = row(6, { origin: "existing" });
+        const existing = row(6, { origin: "existing", group: null });
         expect(componentOf(existing, options, targets)).toMatchObject({
             kind: "unchanged",
         });

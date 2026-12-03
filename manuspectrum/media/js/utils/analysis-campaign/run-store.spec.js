@@ -169,6 +169,35 @@ describe("the memo a write leaves stale", () => {
         expect(dropped.sort()).toEqual([...STALE.setCell].sort());
     });
 
+    for (const method of Object.keys(STALE)) {
+        it(`${method} ${method === "forgetSetting" ? "keeps" : "forgets"} the run it cached`, async () => {
+            const run = vi.fn(async () => ({ state: "review" }));
+            const api = { run, [method]: async () => ({ ok: true }) };
+            const store = campaignStores(api)("r1");
+            await store.run();
+            await store.api[method]("r1", "x");
+            await store.run();
+            expect(run).toHaveBeenCalledTimes(
+                method === "forgetSetting" ? 1 : 2,
+            );
+        });
+    }
+
+    it("forgets the run when the write is refused as well", async () => {
+        const run = vi.fn(async () => ({ state: "review" }));
+        const api = {
+            run,
+            setCell: async () => {
+                throw new Error("refused");
+            },
+        };
+        const store = campaignStores(api)("r1");
+        await store.run();
+        await store.api.setCell("r1").catch(() => {});
+        await store.run();
+        expect(run).toHaveBeenCalledTimes(2);
+    });
+
     it("hands the answer of the write to the caller", async () => {
         const { store } = await droppedBy("addRow");
         expect(await store.api.addRow("r1")).toEqual({ ok: true });

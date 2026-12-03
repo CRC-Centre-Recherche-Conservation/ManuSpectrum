@@ -1,5 +1,6 @@
 import { t } from "../i18n";
-import { plural } from "../measurement-files/messages";
+import { plural, readProgressLine } from "../measurement-files/messages";
+import { prepareProgress } from "../measurement-files/run-state";
 import { newFiles } from "./files";
 
 const total = (run) => (run && run.counts && run.counts.total) || 0;
@@ -75,6 +76,18 @@ export const readingLine = (run) =>
         "Reading {n} file on the server…",
         "Reading {n} files on the server…",
     );
+
+/**
+ * How far the reading is, `{text, percent}` (« Reading: 2 / 5 files »), or
+ * `null` when the run carries no `progress` or no file to count: the bar then
+ * stays indeterminate.
+ */
+export const readingProgress = (run) => {
+    const counts = run && run.progress;
+    if (!counts || !counts.total) return null;
+    const progress = prepareProgress(counts);
+    return { text: readProgressLine(progress), percent: progress.percent };
+};
 
 /** The sentence for a reading that failed (`""` when none did): the server's, else the page's own. */
 export const buildFailure = (run) => {

@@ -4,8 +4,9 @@
  * One line per group (page × lab word): the groups to decide first, each with
  * a select of the Document's Components (the proposed ones first), « + Create »
  * (names, type and colour on a form under the line) and « Whole document ».
- * A decided group is shown as decided: the server takes a decision only for
- * a group it still lists. Params: `lines` (observable, `groupRows` of
+ * A decided group the server still lets change (`changeable`) has the same
+ * select on its current choice; one with a written row shows its choice as
+ * text. Params: `lines` (observable, `groupRows` of
  * `utils/analysis-campaign/components`), `targets` (observable, `GET targets`),
  * `editable`, `busy` (observables), `onDecide(line, choice)` (a promise of
  * whether the decision was taken), `onFiche(line)` (opens the full card).

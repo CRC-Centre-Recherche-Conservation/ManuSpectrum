@@ -38,7 +38,7 @@
         <div class="mf-reading" role="status">
             <strong data-bind="text: readingText"></strong>
             <div class="progress">
-                <div class="progress-bar progress-bar-striped active ac-bar-full" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
+                <div class="progress-bar progress-bar-striped active" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-bind="css: { 'ac-bar-full': readingIndeterminate }, attr: { 'aria-valuenow': readingPercent }, style: { width: readingWidth }"></div>
             </div>
             <p class="help-block">{% trans "Reading goes on on the server if you leave the page." %}</p>
         </div>
