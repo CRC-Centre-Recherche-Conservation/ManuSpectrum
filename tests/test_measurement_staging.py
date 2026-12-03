@@ -163,8 +163,8 @@ class VocabularyTests(SimpleTestCase):
         self.assertNotIn("MS", vocab.COMMON_CODES)
 
     def test_causes_closed(self):
-        self.assertEqual(len(vocab.CAUSES), 16)
-        for code in ("too_large", "unreadable_raw", "csv_contract"):
+        self.assertEqual(len(vocab.CAUSES), 17)
+        for code in ("too_large", "unreadable_raw", "csv_contract", "to_confirm"):
             self.assertIn(code, vocab.CAUSES)
 
     def test_settings(self):
