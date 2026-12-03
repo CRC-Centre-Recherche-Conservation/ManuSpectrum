@@ -353,3 +353,53 @@ describe("deleteBatch", () => {
         });
     });
 });
+
+describe("deleteBatch with another workflow's read", () => {
+    const read = (reports, extra = {}) => ({
+        run: vi.fn(async (api, runId) => ({
+            state: (await api.run(runId)).state,
+        })),
+        report: vi.fn(async () => reports.shift() ?? null),
+        warning: vi.fn(() => "Delete this campaign?"),
+        lines: vi.fn((report) =>
+            report && report.kept.length ? ["kept"] : [],
+        ),
+        failed: vi.fn((report) => Boolean(report && report.failed)),
+        ...extra,
+    });
+
+    it("confirms with read.warning, fetches the report through read.report and shows read.lines", async () => {
+        const t = setup({
+            runs: [RUN("written")],
+            undo: { state: "undone" },
+        });
+        const custom = read([{ kept: ["a"], failed: 0 }]);
+        const out = await t.start({ read: custom });
+        expect(out).toEqual({ leave: true });
+        expect(t.confirm).toHaveBeenCalledWith("Delete this campaign?");
+        expect(custom.report).toHaveBeenCalledWith(
+            t.api,
+            "r1",
+            expect.objectContaining({ state: "undone" }),
+        );
+        expect(t.onReport).toHaveBeenCalledWith(["kept"]);
+        expect(t.api.forgetWorkflow).toHaveBeenCalledWith("r1");
+    });
+
+    it("keeps the history when read.failed says the undo left failures", async () => {
+        const t = setup({
+            runs: [RUN("written"), RUN("undoing")],
+            undo: { state: "undoing" },
+        });
+        const custom = read([null, { kept: [], failed: 2 }]);
+        const out = await t.start({ read: custom });
+        expect(out).toEqual({ leave: false, message: undoFailedText() });
+        expect(t.api.forgetWorkflow).not.toHaveBeenCalled();
+    });
+
+    it("shows nothing when read.lines is empty", async () => {
+        const t = setup({ undo: { state: "undone" } });
+        await t.start({ read: read([{ kept: [], failed: 0 }]) });
+        expect(t.onReport).not.toHaveBeenCalled();
+    });
+});

@@ -67,6 +67,12 @@ export const entriesFromDrop = async (items) => {
  * is the file bytes plus the multipart framing and the `paths` fields, with
  * `request_bytes` / `zip_bytes`: a margin of 1 KiB per file and 64 KiB per
  * request (64 KiB for a ZIP) is kept under each limit. A ZIP travels alone.
+ *
+ * `limits.file_bytes` is a number, or a function of the entry for a workflow
+ * whose limit depends on the file. `limits.alone_bytes(entry)` (optional) is
+ * the size up to which a non-ZIP entry too big for a shared request may travel
+ * alone (0: it may not); such a chunk carries `alone: true`. An entry over its
+ * own `file_bytes` is refused either way.
  */
 export const planChunks = (entries, limits) => {
     const chunks = [];
@@ -95,7 +101,23 @@ export const planChunks = (entries, limits) => {
             continue;
         }
         const cost = size + FILE_MARGIN;
-        if (size > limits.file_bytes || cost > budget) {
+        const own =
+            typeof limits.file_bytes === "function"
+                ? limits.file_bytes(entry)
+                : limits.file_bytes;
+        const aloneBytes = limits.alone_bytes ? limits.alone_bytes(entry) : 0;
+        if (
+            size <= own &&
+            cost > budget &&
+            size + REQUEST_MARGIN <= aloneBytes
+        ) {
+            flush();
+            const lone = [entry];
+            lone.alone = true;
+            chunks.push(lone);
+            continue;
+        }
+        if (size > own || cost > budget) {
             refused.push({
                 name,
                 reason: "too_large",
@@ -143,6 +165,7 @@ export const sendChunks = async (
         }
         const chunk = chunks[done];
         const zip = chunk.length === 1 && isZip(chunk[0]);
+        const options = chunk.alone ? { zip, alone: true } : { zip };
         try {
             const answer = await api.uploadFiles(
                 runId,
@@ -150,7 +173,7 @@ export const sendChunks = async (
                     file,
                     path: relativeDir,
                 })),
-                { zip },
+                options,
             );
             accepted.push(...(answer.accepted || []));
             rejected.push(...(answer.rejected || []));

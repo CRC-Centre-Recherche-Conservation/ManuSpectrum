@@ -47,3 +47,30 @@ class ArchesUrlsTests(SimpleTestCase):
             ],
             [],
         )
+
+    def test_the_analysis_campaign_routes_resolve_to_the_api_bases(self):
+        html = render_to_string("arches_urls.htm")
+        for name, url, tail in (
+            ("analysis_runs", reverse("api-analysis-run-create"), "/runs"),
+            ("analysis_fields", reverse("api-analysis-fields"), "/fields"),
+            (
+                "analysis_techniques",
+                reverse("api-analysis-techniques"),
+                "/techniques",
+            ),
+            ("analysis_settings", reverse("api-analysis-settings"), "/settings"),
+        ):
+            self.assertIn(f'{name}="{url}"', html)
+            self.assertTrue(url.endswith(tail))
+            self.assertIn("/api/analysis-batches/", url)
+
+    def test_the_analysis_campaign_attributes_are_names(self):
+        parser = _Attributes()
+        parser.feed(render_to_string("arches_urls.htm"))
+        for name in (
+            "analysis_runs",
+            "analysis_fields",
+            "analysis_techniques",
+            "analysis_settings",
+        ):
+            self.assertIn(name, parser.names)

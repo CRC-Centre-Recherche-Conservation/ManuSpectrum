@@ -295,19 +295,19 @@ export const actionToast = (action, answer) => {
     return text;
 };
 
+const defaultLabelOf = (row) =>
+    row.cause_label || row.reason_label || row.error_label;
+
 /**
- * The files not written, `[{label, names}]`, grouped by the server's
- * `cause_label`, else `reason_label`, else `error_label`; the largest group
- * first, ties in order of first appearance.
+ * The files not written, `[{label, names}]`, grouped by `labelOf(row)` (the
+ * server's `cause_label`, else `reason_label`, else `error_label`; a row with
+ * none goes to « Other reasons »); the largest group first, ties in order of
+ * first appearance.
  */
-export const notWrittenGroups = (rows) => {
+export const notWrittenGroups = (rows, labelOf = defaultLabelOf) => {
     const groups = new Map();
     for (const row of rows) {
-        const label =
-            row.cause_label ||
-            row.reason_label ||
-            row.error_label ||
-            t("mfNotWrittenOther", "Other reasons");
+        const label = labelOf(row) || t("mfNotWrittenOther", "Other reasons");
         if (!groups.has(label)) groups.set(label, { label, names: [] });
         groups.get(label).names.push(row.name);
     }

@@ -37,10 +37,19 @@ const RESET_ON_NEW_STATE = ["uploads", "stored", "status:", "review:"];
  * run is numbered now). `forgetRun()` empties the cache and cuts every
  * request sent so far: the next `run()` starts a new one.
  *
+ * `keys` is the table of memo keys the steps read through `store.keys` (the
+ * measurement table by default), `resetOn` the prefixes a new state drops.
+ *
  * Holds no Knockout and no step logic: one store per run id, created by the
  * workflow plugin.
  */
-export const createRunStore = ({ api, runId, now = () => Date.now() }) => {
+export const createRunStore = ({
+    api,
+    runId,
+    now = () => Date.now(),
+    keys = KEYS,
+    resetOn = RESET_ON_NEW_STATE,
+}) => {
     const memos = new Map();
     let cached = null;
     let cachedAt = 0;
@@ -61,7 +70,7 @@ export const createRunStore = ({ api, runId, now = () => Date.now() }) => {
         if (seq < counter) return run;
         appliedSeq = seq;
         if (run && run.state !== lastState) {
-            if (lastState !== undefined) drop(...RESET_ON_NEW_STATE);
+            if (lastState !== undefined) drop(...resetOn);
             lastState = run.state;
         }
         cached = run;
@@ -113,7 +122,18 @@ export const createRunStore = ({ api, runId, now = () => Date.now() }) => {
         appliedSeq = ++counter;
     };
 
-    return { api, runId, run, memo, put, drop, reserve, seed, forgetRun };
+    return {
+        api,
+        runId,
+        keys,
+        run,
+        memo,
+        put,
+        drop,
+        reserve,
+        seed,
+        forgetRun,
+    };
 };
 
 /**

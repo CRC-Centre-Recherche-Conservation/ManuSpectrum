@@ -39,16 +39,16 @@ const sharedPrefix = (paths) => {
 
 /**
  * The received files by folder: `[{key, label, count, ids, exts}]`. A folder
- * is a `relative_dir` shown without the segments every folder shares (the last
+ * is the `field` property of a file (`relative_dir`) shown without the segments every folder shares (the last
  * one always stays); files with no folder are grouped by extension (`.spx`).
  * Folders first, each side sorted by label.
  */
-export const foldersOf = (uploads) => {
+export const foldersOf = (uploads, field = "relative_dir") => {
     const byDir = new Map();
     const byExt = new Map();
     for (const item of uploads) {
-        const bucket = item.relative_dir ? byDir : byExt;
-        const key = item.relative_dir || extensionOf(item.name);
+        const bucket = item[field] ? byDir : byExt;
+        const key = item[field] || extensionOf(item.name);
         if (!bucket.has(key)) bucket.set(key, []);
         bucket.get(key).push(item);
     }

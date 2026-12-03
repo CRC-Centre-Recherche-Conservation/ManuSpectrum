@@ -311,3 +311,80 @@ describe("sendChunks", () => {
         expect(onProgress).toHaveBeenCalledTimes(3);
     });
 });
+
+describe("planChunks alone and per-entry limits", () => {
+    const MB = 1048576;
+    const image = (name, mb) => entry(name, mb * MB);
+    const limits = (extra = {}) => ({ ...LIMITS, ...extra });
+
+    it("refuses a file over request_bytes without alone_bytes, as today", () => {
+        const { chunks, refused } = planChunks(
+            [image("big.tif", 30)],
+            limits({ file_bytes: 50 * MB }),
+        );
+        expect(chunks).toEqual([]);
+        expect(refused.map((r) => r.name)).toEqual(["big.tif"]);
+    });
+
+    it("sends it alone, flagged, when alone_bytes admits it", () => {
+        const { chunks, refused } = planChunks(
+            [entry("a.csv"), image("big.tif", 30), entry("b.csv")],
+            limits({ file_bytes: 50 * MB, alone_bytes: () => 40 * MB }),
+        );
+        expect(refused).toEqual([]);
+        expect(chunks.map((c) => c.map((e) => e.file.name))).toEqual([
+            ["a.csv"],
+            ["big.tif"],
+            ["b.csv"],
+        ]);
+        expect(chunks.map((c) => c.alone === true)).toEqual([
+            false,
+            true,
+            false,
+        ]);
+    });
+
+    it("refuses an entry over its alone_bytes, or one that may not travel alone (0)", () => {
+        const none = planChunks(
+            [image("big.tif", 30)],
+            limits({ file_bytes: 50 * MB, alone_bytes: () => 0 }),
+        );
+        expect(none.refused).toHaveLength(1);
+        const over = planChunks(
+            [image("huge.tif", 45)],
+            limits({ file_bytes: 50 * MB, alone_bytes: () => 40 * MB }),
+        );
+        expect(over.refused).toHaveLength(1);
+    });
+
+    it("keeps refusing an entry over its own file_bytes even when alone_bytes is larger", () => {
+        const out = planChunks(
+            [image("big.tif", 30)],
+            limits({ file_bytes: 20 * MB, alone_bytes: () => 40 * MB }),
+        );
+        expect(out.chunks).toEqual([]);
+        expect(out.refused).toHaveLength(1);
+    });
+
+    it("reads file_bytes as a function of the entry", () => {
+        const out = planChunks(
+            [entry("a.png", 5 * MB), entry("b.csv", 5 * MB)],
+            limits({
+                file_bytes: (e) => (e.file.name.endsWith(".png") ? 8 * MB : MB),
+            }),
+        );
+        expect(out.refused.map((r) => r.name)).toEqual(["b.csv"]);
+        expect(out.chunks[0].map((e) => e.file.name)).toEqual(["a.png"]);
+    });
+
+    it("sendChunks posts an alone chunk with {alone: true} and the others as before", async () => {
+        const lone = [entry("big.tif", 30 * MB)];
+        lone.alone = true;
+        const api = { uploadFiles: vi.fn(async () => answer(["x"])) };
+        await sendChunks(api, "r", [[entry("a.csv")], lone]);
+        expect(api.uploadFiles.mock.calls.map((c) => c[2])).toEqual([
+            { zip: false },
+            { zip: false, alone: true },
+        ]);
+    });
+});

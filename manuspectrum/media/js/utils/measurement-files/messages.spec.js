@@ -220,3 +220,21 @@ describe("notWrittenGroups", () => {
         expect(groups.map((g) => g.label)).toEqual(["B", "A", "Other reasons"]);
     });
 });
+
+describe("notWrittenGroups labelOf", () => {
+    it("groups by the label function given, the default unchanged", () => {
+        const rows = [
+            { name: "a", cause: { label: "Too large" } },
+            { name: "b", cause: { label: "Too large" } },
+            { name: "c" },
+        ];
+        const labelOf = (row) => row.cause && row.cause.label;
+        expect(notWrittenGroups(rows, labelOf)).toEqual([
+            { label: "Too large", names: ["a", "b"] },
+            { label: "Other reasons", names: ["c"] },
+        ]);
+        expect(notWrittenGroups(rows).map((g) => g.label)).toEqual([
+            "Other reasons",
+        ]);
+    });
+});

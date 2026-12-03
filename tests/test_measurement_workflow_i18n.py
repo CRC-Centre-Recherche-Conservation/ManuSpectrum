@@ -1,9 +1,11 @@
-"""Guard for the strings of the « Fichiers de mesure » workflow.
+"""Guard for the strings of the lab workflows (« Fichiers de mesure », « Campagne d'analyses »).
 
-Every ``mf…`` key the workflow's scripts name has an attribute in
-``javascript.htm``; every plural key has its ``-one`` twin; every message of
-the workflow has a French translation of its own. A smoke check: a French
-string that differs from its msgid by one character passes.
+``WORKFLOWS`` lists each workflow by its key prefix (``mf``, ``ac``) with the
+scripts and templates it owns. Every key of any prefix that a script of the
+table names has an attribute in ``javascript.htm`` (a script of one workflow
+may read the keys of the other); every plural key has its ``-one`` twin; every
+message of every workflow has a French translation of its own. A smoke check:
+a French string that differs from its msgid by one character passes.
 """
 
 import re
@@ -17,24 +19,59 @@ from django.utils import translation
 
 APP = Path(settings.APP_ROOT)
 JS = APP / "media" / "js"
-SCRIPT_GLOBS = (
-    (JS / "utils" / "measurement-files", "*.js"),
-    (JS / "views" / "components" / "plugins", "measurement-files-workflow.js"),
-    (
-        JS / "views" / "components" / "workflows" / "measurement-files-workflow",
-        "*.js",
-    ),
-)
-TEMPLATE_GLOBS = (
-    (
-        APP / "templates" / "views" / "components" / "workflows",
-        "measurement-files-workflow/*.htm",
-    ),
-    (
-        APP / "templates" / "views" / "components" / "plugins",
-        "measurement-files-workflow.htm",
-    ),
-)
+WORKFLOWS = {
+    "mf": {
+        "scripts": (
+            (JS / "utils" / "measurement-files", "*.js"),
+            (JS / "views" / "components" / "plugins", "measurement-files-workflow.js"),
+            (
+                JS
+                / "views"
+                / "components"
+                / "workflows"
+                / "measurement-files-workflow",
+                "*.js",
+            ),
+        ),
+        "templates": (
+            (
+                APP / "templates" / "views" / "components" / "workflows",
+                "measurement-files-workflow/*.htm",
+            ),
+            (
+                APP / "templates" / "views" / "components" / "plugins",
+                "measurement-files-workflow.htm",
+            ),
+        ),
+    },
+    "ac": {
+        "scripts": (
+            (JS / "utils" / "analysis-campaign", "*.js"),
+            (JS / "views" / "components" / "plugins", "analysis-campaign-workflow.js"),
+            (
+                JS
+                / "views"
+                / "components"
+                / "workflows"
+                / "analysis-campaign-workflow",
+                "*.js",
+            ),
+        ),
+        "templates": (
+            (
+                APP / "templates" / "views" / "components" / "workflows",
+                "analysis-campaign-workflow/*.htm",
+            ),
+            (
+                APP / "templates" / "views" / "components" / "plugins",
+                "analysis-campaign-workflow.htm",
+            ),
+        ),
+    },
+}
+SCRIPT_GLOBS = tuple(g for w in WORKFLOWS.values() for g in w["scripts"])
+TEMPLATE_GLOBS = tuple(g for w in WORKFLOWS.values() for g in w["templates"])
+PREFIXES = "|".join(WORKFLOWS)
 SAME_IN_FRENCH = {
     "CSV",
     "Analyses",
@@ -48,10 +85,12 @@ SAME_IN_FRENCH = {
     "Raman",
 }
 
-KEY = re.compile(r"""["'](mf[A-Z][A-Za-z0-9]*)["']""")
-PLURAL_KEY = re.compile(r"""\bplural\(\s*[^,()]+,\s*["'](mf[A-Z][A-Za-z0-9]*)["']""")
+KEY = re.compile(rf"""["']((?:{PREFIXES})[A-Z][A-Za-z0-9]*)["']""")
+PLURAL_KEY = re.compile(
+    rf"""\bplural\(\s*[^,()]+,\s*["']((?:{PREFIXES})[A-Z][A-Za-z0-9]*)["']"""
+)
 ATTRIBUTE = re.compile(
-    r"""\b(mf(?:-[a-z0-9]+)+)\s*=\s*'\{%\s*trans\s+"((?:[^"\\]|\\.)*)"\s+as\b"""
+    rf"""\b((?:{PREFIXES})(?:-[a-z0-9]+)+)\s*=\s*'\{{%\s*trans\s+"((?:[^"\\]|\\.)*)"\s+as\b"""
 )
 TRANS = re.compile(r"""\{%\s*trans\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')""")
 
@@ -107,7 +146,9 @@ class MeasurementWorkflowStringsTests(SimpleTestCase):
 
     def test_every_message_of_the_workflow_is_translated_into_french(self):
         msgids = {
-            msgid for name, msgid in self.attributes.items() if name.startswith("mf-")
+            msgid
+            for name, msgid in self.attributes.items()
+            if name.split("-")[0] in WORKFLOWS
         }
         for path in files(TEMPLATE_GLOBS):
             for double, single in TRANS.findall(path.read_text(encoding="utf-8")):
@@ -128,6 +169,20 @@ class MeasurementWorkflowStringsTests(SimpleTestCase):
         )
         self.assertEqual(match.groups(), ("mf-add-files", "Add files"))
         self.assertEqual(PLURAL_KEY.findall("plural(n, 'mfFiles', {n})"), ["mfFiles"])
+
+    def test_the_table_covers_both_workflows(self):
+        self.assertEqual(sorted(WORKFLOWS), ["ac", "mf"])
+        self.assertEqual(
+            KEY.findall("t('acNotice', 'x') t('mfFiles', 'y') t('other', 'z')"),
+            ["acNotice", "mfFiles"],
+        )
+        self.assertEqual(
+            PLURAL_KEY.findall("plural(n, 'acRows', 'a', 'b')"), ["acRows"]
+        )
+        match = ATTRIBUTE.search(
+            """ac-add-row='{% trans "Add a row" as acAddRow %} "x"'"""
+        )
+        self.assertEqual(match.groups(), ("ac-add-row", "Add a row"))
 
 
 class MeasurementWorkflowHelpTests(SimpleTestCase):
