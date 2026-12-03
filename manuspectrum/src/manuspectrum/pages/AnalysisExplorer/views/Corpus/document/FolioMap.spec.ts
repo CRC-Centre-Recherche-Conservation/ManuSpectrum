@@ -32,7 +32,18 @@ vi.hoisted(() => {
     ).createSVGRect = () => ({});
 });
 vi.mock("leaflet-iiif", () => ({}));
-vi.mock("utils/leaflet-stack", () => ({ stackSmallestOnTop: vi.fn() }));
+vi.mock("utils/leaflet-stack", async () => {
+    const actual = await vi.importActual<{
+        stackSmallestOnTop: (
+            map: unknown,
+            schedule?: (run: () => void) => void,
+        ) => void;
+    }>("utils/leaflet-stack");
+    return {
+        stackSmallestOnTop: (map: unknown) =>
+            actual.stackSmallestOnTop(map, (run) => queueMicrotask(run)),
+    };
+});
 
 import type { Box } from "@/manuspectrum/pages/AnalysisExplorer/folio/registration.ts";
 
@@ -330,7 +341,7 @@ describe("FolioMap", () => {
         wrapper.unmount();
     });
 
-    it("hatches the zone of an identified material and opens it on click", async () => {
+    it("opens an identified material on a click of its zone", async () => {
         const summary = characterization(1, {
             zone: {
                 canvas: "https://iiif.example/c1",
@@ -346,6 +357,8 @@ describe("FolioMap", () => {
         await flushPromises();
         const zone = wrapper.find("path.folio-material");
         expect(zone.exists()).toBe(true);
+        expect(zone.attributes("fill-opacity")).toBe("0");
+        expect(zone.attributes("fill")).not.toBe("none");
         await zone.trigger("click");
         expect(wrapper.emitted("select")?.at(-1)).toEqual([
             { kind: "characterization", id: summary.id },
@@ -399,7 +412,11 @@ describe("FolioMap", () => {
             });
             await flushPromises();
             expect(wrapper.findAll("path.folio-material")).toHaveLength(1);
-            expect(wrapper.findAll("[data-target]")).toHaveLength(0);
+            expect(
+                wrapper
+                    .findAll("[data-target]")
+                    .map((tag) => tag.attributes("data-target")),
+            ).toEqual([`material:${material().id}`]);
             wrapper.unmount();
         });
 
@@ -410,7 +427,7 @@ describe("FolioMap", () => {
                 lit: new Set([uuid(102)]),
             });
             await flushPromises();
-            const markers = wrapper.findAll("[data-target]");
+            const markers = wrapper.findAll(".folio-marker");
             expect(markers.map((m) => m.attributes("data-target"))).toEqual([
                 uuid(102),
             ]);
@@ -495,6 +512,24 @@ describe("FolioMap", () => {
             wrapper.unmount();
         });
 
+        it("shows the name of a component as text in its tooltip, never as markup", async () => {
+            const markup = '<img src="x" class="injected">';
+            const wrapper = mountFolio({
+                components: [
+                    documentComponent(1, {
+                        name: label(markup),
+                        zones: [documentComponent(1).zones[0]],
+                    }),
+                ],
+            });
+            await flushPromises();
+            await wrapper.get("path.folio-component-zone").trigger("mouseover");
+            const tooltip = wrapper.get(".leaflet-tooltip");
+            expect(tooltip.text()).toBe(markup);
+            expect(wrapper.find("img.injected").exists()).toBe(false);
+            wrapper.unmount();
+        });
+
         it("leaves the keyboard to the list: its outline is no button and is hidden from assistive technology", async () => {
             const wrapper = mountFolio({ components: outlined() });
             await flushPromises();
@@ -540,7 +575,7 @@ describe("FolioMap", () => {
         });
     });
 
-    it("labels an identified material as text, never as markup", async () => {
+    it("names the tag of an identified material as text, never as markup", async () => {
         const markup = '<img src="x" class="injected">';
         const summary = characterization(1, {
             materials: [
@@ -562,10 +597,728 @@ describe("FolioMap", () => {
             view: "characterizations",
         });
         await flushPromises();
-        const tooltip = wrapper.find(".folio-material-label");
-        expect(tooltip.text()).toBe(markup);
+        const tag = wrapper.find(".folio-tag");
+        expect(tag.find(".name").text()).toBe(markup);
+        expect(tag.attributes("aria-label")).toBe(
+            `${markup}, identified material`,
+        );
         expect(wrapper.find("img.injected").exists()).toBe(false);
         wrapper.unmount();
+    });
+
+    describe("identified materials", () => {
+        const ZONE = {
+            canvas: "https://iiif.example/c1",
+            unit: null,
+            source: "own",
+        } as const;
+        const first = () =>
+            characterization(1, {
+                zone: {
+                    ...ZONE,
+                    shape: { type: "rect", x: 10, y: 10, w: 3000, h: 3000 },
+                },
+            });
+        const second = () =>
+            characterization(2, {
+                materials: [
+                    {
+                        value: valueRef("http://example.org/lapis", "Lapis"),
+                        confidence: null,
+                        proportion: null,
+                    },
+                ],
+                zone: {
+                    ...ZONE,
+                    shape: { type: "rect", x: 500, y: 600, w: 300, h: 300 },
+                },
+            });
+        const FIRST = uuid(501);
+        const SECOND = uuid(502);
+
+        function mountMaterials(props: Record<string, unknown> = {}) {
+            return mountFolio({
+                characterizations: [first(), second()],
+                view: "characterizations",
+                ...props,
+            });
+        }
+
+        const zoneOf = (wrapper: ReturnType<typeof mountMaterials>) =>
+            wrapper.findAll("path.folio-material");
+        const tagOf = (
+            wrapper: ReturnType<typeof mountMaterials>,
+            id: string,
+        ) => wrapper.find(`[data-target="material:${id}"]`);
+
+        it("puts a tag on each material, named by its text and anchored beside its zone", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            const tags = wrapper.findAll(".folio-tag");
+            expect(tags.map((tag) => tag.find(".name").text())).toEqual([
+                "Vermilion",
+                "Lapis",
+            ]);
+            expect(tags[0].attributes("role")).toBe("button");
+            expect(tags[0].attributes("aria-label")).toBe(
+                "Vermilion, identified material",
+            );
+            expect(tags[0].find(".name").attributes("lang")).toBe(
+                label("x").lang || undefined,
+            );
+            wrapper.unmount();
+        });
+
+        it("names a draft material as such", async () => {
+            const wrapper = mountMaterials({
+                characterizations: [{ ...first(), unpublished: true }],
+            });
+            await flushPromises();
+            const tag = wrapper.find(".folio-tag");
+            expect(tag.attributes("aria-label")).toBe(
+                "Vermilion, identified material, Draft",
+            );
+            expect(tag.find(".draft").attributes("aria-hidden")).toBe("true");
+            wrapper.unmount();
+        });
+
+        it("falls back to the record name for a material without material labels", async () => {
+            const wrapper = mountMaterials({
+                characterizations: [{ ...first(), materials: [] }],
+            });
+            await flushPromises();
+            expect(wrapper.find(".folio-tag .name").text()).toBe(
+                "Characterization 1",
+            );
+            wrapper.unmount();
+        });
+
+        it("sets the swatch of the first colour that has one, an outlined square without any", async () => {
+            const colours = [
+                { ...valueRef("http://example.org/a", "A"), swatch: null },
+                { ...valueRef("http://example.org/b", "B"), swatch: "#cc0000" },
+                { ...valueRef("http://example.org/c", "C"), swatch: "#00cc00" },
+            ];
+            const wrapper = mountMaterials({
+                characterizations: [
+                    { ...first(), colours },
+                    { ...second(), colours: colours.slice(0, 1) },
+                ],
+            });
+            await flushPromises();
+            const [coloured, plain] = wrapper.findAll(".folio-tag .swatch");
+            expect(
+                (coloured.element as HTMLElement).style.getPropertyValue(
+                    "--swatch",
+                ),
+            ).toBe("#cc0000");
+            expect(coloured.classes()).not.toContain("is-none");
+            expect(plain.classes()).toContain("is-none");
+            expect(coloured.attributes("aria-hidden")).toBe("true");
+            wrapper.unmount();
+        });
+
+        it("opens a material on a click of its tag and on Enter or Space", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            await tagOf(wrapper, SECOND).trigger("click");
+            expect(wrapper.emitted("select")?.at(-1)).toEqual([
+                { kind: "characterization", id: SECOND },
+            ]);
+            await tagOf(wrapper, FIRST).trigger("keydown", { key: "Enter" });
+            expect(wrapper.emitted("select")?.at(-1)).toEqual([
+                { kind: "characterization", id: FIRST },
+            ]);
+            await tagOf(wrapper, SECOND).trigger("keydown", { key: " " });
+            expect(wrapper.emitted("select")?.at(-1)).toEqual([
+                { kind: "characterization", id: SECOND },
+            ]);
+            wrapper.unmount();
+        });
+
+        it("opens the material of the zone that is clicked", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            await zoneOf(wrapper)[1].trigger("click");
+            expect(wrapper.emitted("select")?.at(-1)).toEqual([
+                { kind: "characterization", id: SECOND },
+            ]);
+            wrapper.unmount();
+        });
+
+        it("draws a quiet zone: no hatch, no permanent label, a surface that still answers the pointer", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            expect(wrapper.find(".folio-material-label").exists()).toBe(false);
+            expect(wrapper.find(".leaflet-tooltip").exists()).toBe(false);
+            expect(wrapper.find("pattern").exists()).toBe(false);
+            expect(wrapper.find("#ms-folio-hatch").exists()).toBe(false);
+            for (const zone of zoneOf(wrapper)) {
+                expect(zone.attributes("fill-opacity")).toBe("0");
+                expect(zone.classes()).toContain("leaflet-interactive");
+                expect(zone.attributes("stroke-width")).toBe("1.5");
+            }
+            wrapper.unmount();
+        });
+
+        it("keeps tags out of the marker group and puts them in the page's tab order", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            const tags = wrapper.findAll(".folio-tag");
+            expect(tags).toHaveLength(2);
+            expect(
+                tags.filter((tag) => tag.attributes("tabindex") === "0"),
+            ).toHaveLength(1);
+            expect(wrapper.find(".folio-cluster").exists()).toBe(false);
+            wrapper.unmount();
+        });
+
+        it("moves between tags with the arrow keys and reaches one by focusTarget", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            const stop = wrapper
+                .findAll(".folio-tag")
+                .find((tag) => tag.attributes("tabindex") === "0")!;
+            await stop.trigger("keydown", { key: "ArrowRight" });
+            const next = wrapper
+                .findAll(".folio-tag")
+                .find((tag) => tag.attributes("tabindex") === "0")!;
+            expect(next.attributes("data-target")).not.toBe(
+                stop.attributes("data-target"),
+            );
+            expect(document.activeElement).toBe(next.element);
+            (
+                wrapper.vm as unknown as { focusTarget: (id: string) => void }
+            ).focusTarget(`material:${FIRST}`);
+            expect(document.activeElement).toBe(tagOf(wrapper, FIRST).element);
+            wrapper.unmount();
+        });
+
+        it("lights the previewed material and fades the others", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            await wrapper.setProps({ preview: SECOND });
+            const [big, small] = zoneOf(wrapper);
+            expect(small.classes()).toContain("is-previewed");
+            expect(small.classes()).not.toContain("is-faded");
+            expect(big.classes()).toContain("is-faded");
+            expect(tagOf(wrapper, SECOND).classes()).toContain("is-previewed");
+            expect(tagOf(wrapper, FIRST).classes()).not.toContain(
+                "is-previewed",
+            );
+            await wrapper.setProps({ preview: null });
+            expect(big.classes()).not.toContain("is-faded");
+            expect(small.classes()).not.toContain("is-previewed");
+            wrapper.unmount();
+        });
+
+        it("emits the material under the pointer or the focus, and null when it leaves", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            await tagOf(wrapper, FIRST).trigger("mouseenter");
+            await tagOf(wrapper, FIRST).trigger("mouseleave");
+            await tagOf(wrapper, SECOND).trigger("focusin");
+            await tagOf(wrapper, SECOND).trigger("focusout");
+            await zoneOf(wrapper)[1].trigger("mouseover");
+            await zoneOf(wrapper)[1].trigger("mouseout");
+            expect(wrapper.emitted("preview")).toEqual([
+                [FIRST],
+                [null],
+                [SECOND],
+                [null],
+                [SECOND],
+                [null],
+            ]);
+            wrapper.unmount();
+        });
+
+        it("marks the open material and fades the others, a preview coming first", async () => {
+            const wrapper = mountMaterials({
+                focus: { kind: "characterization", id: FIRST },
+            });
+            await flushPromises();
+            const zones = zoneOf(wrapper);
+            const open = zones.filter((zone) => zone.classes("is-open"));
+            const faded = zones.filter((zone) => zone.classes("is-faded"));
+            expect(open).toHaveLength(1);
+            expect(faded).toHaveLength(1);
+            expect(faded[0].classes()).not.toContain("is-open");
+            expect(tagOf(wrapper, FIRST).classes()).toContain("is-focused");
+            expect(tagOf(wrapper, SECOND).classes()).not.toContain(
+                "is-focused",
+            );
+            await wrapper.setProps({ preview: SECOND });
+            expect(faded[0].classes()).toContain("is-previewed");
+            expect(faded[0].classes()).not.toContain("is-faded");
+            wrapper.unmount();
+        });
+
+        it("only toggles classes when the preview or the focus changes, never redrawing", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            const geoJson = vi.spyOn(L, "geoJSON");
+            const [big] = zoneOf(wrapper);
+            const tag = tagOf(wrapper, FIRST).element;
+            await wrapper.setProps({ preview: FIRST });
+            await wrapper.setProps({
+                focus: { kind: "characterization", id: SECOND },
+            });
+            await wrapper.setProps({ preview: null, focus: null });
+            expect(geoJson).not.toHaveBeenCalled();
+            expect(zoneOf(wrapper)[0].element).toBe(big.element);
+            expect(tagOf(wrapper, FIRST).element).toBe(tag);
+            wrapper.unmount();
+        });
+
+        it("keeps the open and previewed state through a redraw", async () => {
+            const wrapper = mountMaterials({
+                focus: { kind: "characterization", id: FIRST },
+                preview: SECOND,
+            });
+            await flushPromises();
+            await wrapper.setProps({
+                characterizations: [first(), second()],
+            });
+            const [big, small] = zoneOf(wrapper);
+            expect(big.classes()).toContain("is-open");
+            expect(small.classes()).toContain("is-previewed");
+            expect(tagOf(wrapper, FIRST).classes()).toContain("is-focused");
+            expect(tagOf(wrapper, SECOND).classes()).toContain("is-previewed");
+            wrapper.unmount();
+        });
+
+        it("draws no tag in the analyses view or with the materials layer off", async () => {
+            const analyses = mountMaterials({ view: "analyses" });
+            await flushPromises();
+            expect(analyses.find(".folio-tag").exists()).toBe(false);
+            analyses.unmount();
+            const off = mountMaterials({
+                layers: { ...LAYERS, characterizations: false },
+            });
+            await flushPromises();
+            expect(off.find(".folio-tag").exists()).toBe(false);
+            off.unmount();
+        });
+
+        it("anchors a point zone's tag on the point", async () => {
+            const wrapper = mountMaterials({
+                characterizations: [
+                    {
+                        ...first(),
+                        zone: {
+                            ...ZONE,
+                            shape: { type: "point", x: 100, y: 100 },
+                        },
+                    },
+                ],
+            });
+            await flushPromises();
+            expect(wrapper.find(".folio-tag").exists()).toBe(true);
+            expect(wrapper.find("path.folio-material").exists()).toBe(true);
+            wrapper.unmount();
+        });
+
+        it("names the tag with its full text, since it is cut at its width", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            expect(wrapper.find(".folio-tag").attributes("title")).toBe(
+                "Vermilion",
+            );
+            wrapper.unmount();
+        });
+
+        it("never moves a zone: the smaller material inside the open one stays after it and answers the click", async () => {
+            const wrapper = mountMaterials({
+                focus: { kind: "characterization", id: FIRST },
+            });
+            await flushPromises();
+            const before = [...zoneOf(wrapper)[0].element.parentNode!.children];
+            const [big, small] = zoneOf(wrapper);
+            await wrapper.setProps({ preview: SECOND });
+            const paths = [...big.element.parentNode!.children];
+            expect(paths).toEqual(before);
+            expect(paths.indexOf(small.element)).toBeGreaterThan(
+                paths.indexOf(big.element),
+            );
+            await small.trigger("click");
+            expect(wrapper.emitted("select")?.at(-1)).toEqual([
+                { kind: "characterization", id: SECOND },
+            ]);
+            wrapper.unmount();
+        });
+
+        it("keeps a component outline inside the open material's zone after it", async () => {
+            const zone = documentComponent(1).zones[0];
+            const wrapper = mountMaterials({
+                focus: { kind: "characterization", id: FIRST },
+                components: [
+                    documentComponent(1, {
+                        zones: [
+                            {
+                                ...zone,
+                                shape: {
+                                    type: "rect" as const,
+                                    x: 100,
+                                    y: 100,
+                                    w: 100,
+                                    h: 100,
+                                },
+                            },
+                        ],
+                    }),
+                ],
+            });
+            await flushPromises();
+            const open = zoneOf(wrapper).find((entry) =>
+                entry.classes("is-open"),
+            )!;
+            const outline = wrapper.get("path.folio-component-zone").element;
+            const paths = [...open.element.parentNode!.children];
+            expect(paths.indexOf(outline)).toBeGreaterThan(
+                paths.indexOf(open.element),
+            );
+            wrapper.unmount();
+        });
+
+        it("never reorders a path when the preview or the focus changes", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            const front = vi.spyOn(L.Path.prototype, "bringToFront");
+            await wrapper.setProps({ preview: FIRST });
+            await wrapper.setProps({
+                focus: { kind: "characterization", id: SECOND },
+            });
+            await wrapper.setProps({ preview: SECOND, focus: null });
+            expect(front).not.toHaveBeenCalled();
+            wrapper.unmount();
+        });
+
+        it("ends the preview when a redraw replaces the zone under the pointer, which survives", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            await zoneOf(wrapper)[1].trigger("mouseover");
+            await wrapper.setProps({ characterizations: [first(), second()] });
+            expect(wrapper.emitted("preview")?.at(-1)).toEqual([null]);
+            wrapper.unmount();
+        });
+
+        it("leaves the page alone when the previewed or open material has no zone on it", async () => {
+            const wrapper = mountMaterials({
+                characterizations: [first(), second(), characterization(3)],
+            });
+            await flushPromises();
+            await wrapper.setProps({ preview: uuid(503) });
+            expect(
+                zoneOf(wrapper).some((zone) => zone.classes("is-faded")),
+            ).toBe(false);
+            await wrapper.setProps({
+                preview: null,
+                focus: { kind: "characterization", id: uuid(503) },
+            });
+            expect(
+                zoneOf(wrapper).some(
+                    (zone) =>
+                        zone.classes("is-faded") || zone.classes("is-open"),
+                ),
+            ).toBe(false);
+            wrapper.unmount();
+        });
+
+        it("ends the preview when a redraw drops the zone under the pointer", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            await zoneOf(wrapper)[1].trigger("mouseover");
+            await wrapper.setProps({ characterizations: [first()] });
+            expect(wrapper.emitted("preview")?.at(-1)).toEqual([null]);
+            wrapper.unmount();
+        });
+
+        it("ends the preview when a redraw drops the tag being hovered", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            await tagOf(wrapper, SECOND).trigger("mouseenter");
+            await wrapper.setProps({ characterizations: [first()] });
+            expect(wrapper.emitted("preview")?.at(-1)).toEqual([null]);
+            wrapper.unmount();
+        });
+
+        it("keeps the preview of a focused tag when the pointer leaves it", async () => {
+            const wrapper = mountMaterials();
+            await flushPromises();
+            const tag = tagOf(wrapper, SECOND);
+            (tag.element as HTMLElement).focus();
+            await tag.trigger("focusin");
+            await tag.trigger("mouseleave");
+            expect(wrapper.emitted("preview")?.at(-1)).toEqual([SECOND]);
+            (tag.element as HTMLElement).blur();
+            await tag.trigger("focusout");
+            expect(wrapper.emitted("preview")?.at(-1)).toEqual([null]);
+            wrapper.unmount();
+        });
+
+        it("lays the tags out again once the fonts are loaded", async () => {
+            let loaded = () => {};
+            Object.defineProperty(document, "fonts", {
+                configurable: true,
+                value: { ready: new Promise<void>((done) => (loaded = done)) },
+            });
+            const wrapper = mountMaterials();
+            await flushPromises();
+            const before = (tagOf(wrapper, FIRST).element as HTMLElement).style
+                .transform;
+            const height = vi
+                .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+                .mockReturnValue(24);
+            const width = vi
+                .spyOn(HTMLElement.prototype, "offsetWidth", "get")
+                .mockReturnValue(100);
+            loaded();
+            await flushPromises();
+            expect(
+                (tagOf(wrapper, FIRST).element as HTMLElement).style.transform,
+            ).not.toBe(before);
+            height.mockRestore();
+            width.mockRestore();
+            wrapper.unmount();
+            delete (document as unknown as Record<string, unknown>).fonts;
+        });
+
+        describe("with measured tags", () => {
+            let width: PropertyDescriptor | undefined;
+            let height: PropertyDescriptor | undefined;
+            let size = 24;
+
+            beforeEach(() => {
+                size = 24;
+                width = Object.getOwnPropertyDescriptor(
+                    HTMLElement.prototype,
+                    "offsetWidth",
+                );
+                height = Object.getOwnPropertyDescriptor(
+                    HTMLElement.prototype,
+                    "offsetHeight",
+                );
+                Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+                    configurable: true,
+                    get: () => (size ? 100 : 0),
+                });
+                Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+                    configurable: true,
+                    get: () => size,
+                });
+            });
+
+            afterEach(() => {
+                for (const [name, descriptor] of [
+                    ["offsetWidth", width],
+                    ["offsetHeight", height],
+                ] as const) {
+                    if (descriptor) {
+                        Object.defineProperty(
+                            HTMLElement.prototype,
+                            name,
+                            descriptor,
+                        );
+                    } else {
+                        delete (
+                            HTMLElement.prototype as unknown as Record<
+                                string,
+                                unknown
+                            >
+                        )[name];
+                    }
+                }
+            });
+
+            const UNIT = { x: 16, y: 16, read: true };
+            const unitCanvas = () => ({
+                ...canvasWithImage(),
+                zoneUnit: UNIT,
+            });
+            /** A rect whose north-west corner is the same pixel for every n. */
+            const rect = (n: number, w: number, h: number) =>
+                characterization(n, {
+                    zone: {
+                        ...ZONE,
+                        shape: { type: "rect", x: 1600, y: 800, w, h },
+                    },
+                });
+            const tagByTarget = (
+                wrapper: ReturnType<typeof mountMaterials>,
+                n: number,
+            ) => wrapper.find(`[data-target="material:${uuid(500 + n)}"]`);
+            const shift = (
+                wrapper: ReturnType<typeof mountMaterials>,
+                n: number,
+            ): [number, number] => {
+                const found = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(
+                    (tagByTarget(wrapper, n).element as HTMLElement).style
+                        .transform,
+                );
+                return found ? [Number(found[1]), Number(found[2])] : [0, 0];
+            };
+
+            it("anchors the tag of a polygon on one of its vertices, not on the corner of its box", async () => {
+                const wrapper = mountMaterials({
+                    canvas: unitCanvas(),
+                    characterizations: [
+                        characterization(1, {
+                            zone: {
+                                ...ZONE,
+                                shape: {
+                                    type: "polygon",
+                                    points: [
+                                        [1600, 800],
+                                        [3200, 200],
+                                        [3200, 3200],
+                                        [400, 2800],
+                                    ],
+                                },
+                            },
+                        }),
+                    ],
+                });
+                await flushPromises();
+                const host = wrapper.find(".folio-tag-host")
+                    .element as HTMLElement;
+                // (1600, 800) px at 16 px per unit and 4 layer pixels per unit; the box corner is (100, 50).
+                expect(
+                    Math.abs(parseFloat(host.style.left) - 400),
+                ).toBeLessThanOrEqual(1);
+                expect(
+                    Math.abs(parseFloat(host.style.top) - 200),
+                ).toBeLessThanOrEqual(1);
+                wrapper.unmount();
+            });
+
+            it("puts a free tag over its first vertex, its left edge on it", async () => {
+                const wrapper = mountMaterials({
+                    canvas: unitCanvas(),
+                    characterizations: [rect(1, 1600, 1600)],
+                });
+                await flushPromises();
+                expect(shift(wrapper, 1)).toEqual([0, -26]);
+                wrapper.unmount();
+            });
+
+            it("moves a tag whose vertex is taken to another vertex of its own zone, not down", async () => {
+                const wrapper = mountMaterials({
+                    canvas: unitCanvas(),
+                    characterizations: [
+                        rect(1, 1600, 1600),
+                        rect(2, 2400, 4800),
+                    ],
+                });
+                await flushPromises();
+                expect(shift(wrapper, 1)).toEqual([0, -26]);
+                const [dx, dy] = shift(wrapper, 2);
+                // The north-east corner is 150 units, 600 layer pixels, from the first vertex; the tag ends on its left.
+                expect(Math.abs(dx - 500)).toBeLessThanOrEqual(1);
+                expect(dy).toBe(-26);
+                wrapper.unmount();
+            });
+
+            it("lays the tags out again when the zoom changes", async () => {
+                const wrapper = mountMaterials({
+                    canvas: unitCanvas(),
+                    characterizations: [
+                        rect(1, 1600, 1600),
+                        rect(2, 2400, 4800),
+                    ],
+                });
+                await flushPromises();
+                expect(shift(wrapper, 2)[0]).toBeGreaterThan(100);
+                size = 0;
+                await wrapper.find(".controls button").trigger("click");
+                await flushPromises();
+                expect(shift(wrapper, 1)).toEqual([0, -2]);
+                expect(shift(wrapper, 2)).toEqual([0, -2]);
+                wrapper.unmount();
+            });
+
+            it("reads the tags in the order they are shown, not the order of their first vertices", async () => {
+                const wrapper = mountMaterials({
+                    canvas: unitCanvas(),
+                    characterizations: [
+                        rect(1, 1600, 1600),
+                        rect(2, 2400, 4800),
+                        {
+                            ...rect(3, 1600, 1600),
+                            zone: {
+                                ...ZONE,
+                                shape: {
+                                    type: "rect",
+                                    x: 2400,
+                                    y: 800,
+                                    w: 1600,
+                                    h: 1600,
+                                },
+                            },
+                        },
+                    ],
+                });
+                await flushPromises();
+                const stop = tagByTarget(wrapper, 1);
+                await stop.trigger("keydown", { key: "ArrowRight" });
+                expect(document.activeElement).toBe(
+                    tagByTarget(wrapper, 3).element,
+                );
+                wrapper.unmount();
+            });
+        });
+
+        describe("evidence markers", () => {
+            it("are indicators in the materials view: no button, no tab stop, hidden from assistive technology", async () => {
+                const wrapper = mountMaterials({ lit: new Set([uuid(102)]) });
+                await flushPromises();
+                const marker = wrapper.find(`#folio-marker-${uuid(102)}`);
+                expect(marker.exists()).toBe(true);
+                expect(marker.classes()).toEqual(
+                    expect.arrayContaining(["is-evidence", "is-lit"]),
+                );
+                expect(marker.attributes("aria-hidden")).toBe("true");
+                expect(marker.attributes("role")).toBeUndefined();
+                expect(marker.attributes("tabindex")).toBeUndefined();
+                expect(marker.attributes("aria-label")).toBeUndefined();
+                wrapper.unmount();
+            });
+
+            it("take no click, and are not reached by the keyboard", async () => {
+                const wrapper = mountMaterials({ lit: new Set([uuid(102)]) });
+                await flushPromises();
+                const marker = wrapper.find(`#folio-marker-${uuid(102)}`);
+                const host = marker.element.closest(".leaflet-marker-icon")!;
+                expect(host.classList).not.toContain("leaflet-interactive");
+                await marker.trigger("click");
+                expect(wrapper.emitted("select")).toBeUndefined();
+                (
+                    wrapper.vm as unknown as {
+                        focusTarget: (id: string) => void;
+                    }
+                ).focusTarget(uuid(102));
+                expect(document.activeElement).not.toBe(marker.element);
+                expect(
+                    wrapper
+                        .findAll("[role=button]")
+                        .map((entry) => entry.attributes("data-target")),
+                ).toEqual([`material:${FIRST}`, `material:${SECOND}`]);
+                wrapper.unmount();
+            });
+
+            it("stay buttons in the analyses view", async () => {
+                const wrapper = mountMaterials({ view: "analyses" });
+                await flushPromises();
+                const marker = wrapper.find(`#folio-marker-${uuid(102)}`);
+                expect(marker.attributes("role")).toBe("button");
+                expect(marker.classes()).not.toContain("is-evidence");
+                expect(marker.attributes("aria-hidden")).toBeUndefined();
+                await marker.trigger("click");
+                expect(wrapper.emitted("select")?.at(-1)).toEqual([
+                    { kind: "analysis", id: uuid(102) },
+                ]);
+                wrapper.unmount();
+            });
+        });
     });
 
     it("shows the no-image state when the canvas has no image service", async () => {

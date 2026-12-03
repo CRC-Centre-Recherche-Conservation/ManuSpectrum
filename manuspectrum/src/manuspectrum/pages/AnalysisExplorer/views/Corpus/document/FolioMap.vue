@@ -50,6 +50,7 @@ import {
     followLiveUnit,
     unitKey,
 } from "@/manuspectrum/pages/AnalysisExplorer/folio/live-unit.ts";
+import { placeTags } from "@/manuspectrum/pages/AnalysisExplorer/folio/tag-layout.ts";
 import { techniqueKey } from "@/manuspectrum/pages/AnalysisExplorer/folio/techniques.ts";
 import {
     folioLayerOf,
@@ -85,13 +86,16 @@ const CLUSTER_RADIUS = 36;
 const MAX_ZOOM = 8;
 const INITIAL_ZOOM = 2;
 const MARKER_SIZE = 28;
+/** How many vertices of a zone its tag may choose from. */
+const TAG_CANDIDATES = 24;
 const CLUSTER_SIZE = 32;
 const MATERIAL_POINT_RADIUS = 8;
 const NO_IMAGE_PADDING = 0.5;
-const HATCH_ID = "ms-folio-hatch";
-const SVG_NS = "http://www.w3.org/2000/svg";
 const CLUSTER_PREFIX = "cluster:";
 const SAMPLE_PREFIX = "sample:";
+const TAG_PREFIX = "material:";
+/** Added to the z-index of the tag of a previewed or open material, over its neighbours. */
+const TAG_Z_OFFSET = 1000;
 const FOCUS_PADDING = 48;
 const PINNED_PANE = "folio-pinned";
 // Above Leaflet's marker pane (600), below its tooltips (650).
@@ -129,6 +133,8 @@ const props = withDefaults(
         caption?: string;
         /** `soft` lightens the stage (`--stage-soft`), for the Corpus; the light table and Compare keep `dark`. */
         stage?: "dark" | "soft";
+        /** The id of the identified material to light, from the list or the pointer; null for none. */
+        preview?: string | null;
     }>(),
     {
         components: () => [],
@@ -139,6 +145,7 @@ const props = withDefaults(
         turning: false,
         caption: "",
         stage: "dark",
+        preview: null,
     },
 );
 const emit = defineEmits<{
@@ -162,6 +169,7 @@ const emit = defineEmits<{
     "layer-reset": [key: string];
     "layer-place": [key: string, box: Box];
     "live-unit": [report: LiveReport | null];
+    preview: [id: string | null];
 }>();
 defineExpose({ focusTarget, focusCurrent });
 
@@ -192,6 +200,28 @@ let openedGroup: Set<string> | null = null;
 // An imageless page is fitted to its markers once; later redraws keep the reader's view.
 let fittedCanvas: string | null | undefined;
 const markers = new Map<string, L.Marker>();
+/** The tags of the identified materials, by material id, in their own group (never in the marker group). */
+let tagGroup: L.LayerGroup | null = null;
+const materialTags = new Map<string, L.Marker>();
+/** Where each tag may sit on its zone's outline, preferred first, by material id. */
+const tagSpots = new Map<string, TagSpot[]>();
+/** The outline point each tag is shown at now, by material id. */
+const shownAt = new Map<string, L.LatLng>();
+/** The zone of each identified material, by material id. */
+const materialLayers = new Map<string, L.Path>();
+/** A point of a zone's outline a tag may sit at, with the way the tag extends from it. */
+interface TagSpot {
+    at: L.LatLng;
+    alignX: "left" | "right";
+    alignY: "above" | "below";
+}
+
+/** The material whose zone the pointer is over. */
+let hoveredMaterial: string | null = null;
+/** The material whose tag the pointer is over or that holds the keyboard focus. */
+let pointedTag: string | null = null;
+/** The element of each tag, by material id. */
+const tagElements = new Map<string, HTMLElement>();
 const targets = new Map<string, L.Marker>();
 let laid: LaidLayers | null = null;
 const anchors = new Map<string, AnchoredControl>();
@@ -255,6 +285,7 @@ watch(
         computeTargets();
     },
 );
+watch(() => props.preview, applyMaterialStates);
 watch(() => [props.overlays, props.curtain], drawOverlays);
 watch(
     () => props.adjusting,
@@ -284,10 +315,15 @@ onMounted(() => {
         curtainLabel: $gettext("Curtain position"),
         failed: markOverlayFailed,
     });
+    map.on("zoomend", layTags);
     map.on("zoomend moveend", computeTargets);
     drawPage();
     drawMarks();
     drawOverlays();
+    // Tags are measured in the font they are set in: lay them out again once fonts are in.
+    void document.fonts?.ready.then(() => {
+        if (map) layTags();
+    });
 });
 
 useResizeObserver(host, () => map?.invalidateSize({ animate: false }));
@@ -330,19 +366,30 @@ function markerLabel(
     return shown && !label.includes(shown) ? `${shown}, ${label}` : label;
 }
 
+/**
+ * The marker of an analysis. In the identified-materials view the markers
+ * are indicators of the open material's evidence: hidden from assistive
+ * technology, no button, no tab stop.
+ */
 function markerIcon(annotation: Annotation): L.DivIcon {
     const style = props.styles.get(techniqueKey(annotation.technique));
+    const indicator = props.view === "characterizations";
     const element = document.createElement("span");
     element.id = `folio-marker-${annotation.analysis}`;
     element.dataset.target = annotation.analysis;
-    element.setAttribute("role", "button");
-    element.setAttribute("aria-label", markerLabel(annotation, style));
-    element.tabIndex = -1;
+    if (indicator) {
+        element.setAttribute("aria-hidden", "true");
+    } else {
+        element.setAttribute("role", "button");
+        element.setAttribute("aria-label", markerLabel(annotation, style));
+        element.tabIndex = -1;
+    }
     element.className = [
         "folio-marker",
         style?.colour
             ? `folio-marker--tech-${style.colour}`
             : "folio-marker--ink",
+        ...(indicator ? ["is-evidence"] : []),
     ].join(" ");
     const code = document.createElement("span");
     code.className = "code";
@@ -425,12 +472,79 @@ function clusterIcon(group: L.MarkerCluster): L.DivIcon {
     });
 }
 
-function materialLabel(summary: CharacterizationSummary): HTMLElement {
+/** What names a material on the page: its material labels, else its record name; `lang` when one language applies. */
+function materialText(summary: CharacterizationSummary): {
+    text: string;
+    lang: string;
+} {
+    const labels = summary.materials.map((entry) => entry.value.label);
+    if (labels.length === 0) {
+        return { text: summary.name.value, lang: summary.name.lang };
+    }
+    const languages = new Set(labels.map((entry) => entry.lang));
+    return {
+        text: labels.map((entry) => entry.value).join(", "),
+        lang: languages.size === 1 ? [...languages][0] : "",
+    };
+}
+
+/**
+ * The tag of an identified material: a colour swatch (the first colour that
+ * has one) and its text, a button named by the text. The icon host has no
+ * size and the tag's top-left corner is on the marker's point.
+ */
+function tagIcon(summary: CharacterizationSummary): L.DivIcon {
+    const { text, lang } = materialText(summary);
     const element = document.createElement("span");
-    element.textContent =
-        summary.materials.map((entry) => entry.value.label.value).join(", ") ||
-        summary.name.value;
-    return element;
+    element.dataset.target = `${TAG_PREFIX}${summary.id}`;
+    element.setAttribute("role", "button");
+    element.setAttribute(
+        "aria-label",
+        [
+            text,
+            $gettext("identified material"),
+            ...(summary.unpublished ? [$gettext("Draft")] : []),
+        ].join(", "),
+    );
+    element.tabIndex = -1;
+    element.className = `folio-tag${props.dimmedMaterials.has(summary.id) ? " is-dimmed" : ""}`;
+    const swatch = document.createElement("span");
+    const colour = summary.colours.find((entry) => entry.swatch)?.swatch;
+    swatch.className = colour ? "swatch" : "swatch is-none";
+    swatch.setAttribute("aria-hidden", "true");
+    if (colour) swatch.style.setProperty("--swatch", colour);
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = text;
+    element.title = text;
+    if (lang) name.lang = lang;
+    element.append(swatch, name);
+    if (summary.unpublished) {
+        const draft = document.createElement("span");
+        draft.className = "draft";
+        draft.setAttribute("aria-hidden", "true");
+        element.append(draft);
+    }
+    for (const type of ["mouseenter", "focusin"] as const) {
+        element.addEventListener(type, () => {
+            pointedTag = summary.id;
+            emit("preview", summary.id);
+        });
+    }
+    for (const type of ["mouseleave", "focusout"] as const) {
+        element.addEventListener(type, () => {
+            if (type === "mouseleave" && document.activeElement === element) {
+                return;
+            }
+            pointedTag = null;
+            emit("preview", null);
+        });
+    }
+    return L.divIcon({
+        html: element,
+        className: "folio-tag-host",
+        iconSize: [0, 0],
+    });
 }
 
 /**
@@ -467,27 +581,6 @@ function sampleIcon(sample: SampleSummary): L.DivIcon {
         className: "folio-marker-host",
         iconSize: [MARKER_SIZE, MARKER_SIZE],
     });
-}
-
-function ensureHatch(): void {
-    const svg = map?.getPanes().overlayPane.querySelector("svg");
-    if (!svg || svg.querySelector(`#${HATCH_ID}`)) return;
-    const defs = document.createElementNS(SVG_NS, "defs");
-    const pattern = document.createElementNS(SVG_NS, "pattern");
-    pattern.id = HATCH_ID;
-    pattern.setAttribute("patternUnits", "userSpaceOnUse");
-    pattern.setAttribute("width", "8");
-    pattern.setAttribute("height", "8");
-    pattern.setAttribute("patternTransform", "rotate(45)");
-    const line = document.createElementNS(SVG_NS, "line");
-    line.setAttribute("x1", "0");
-    line.setAttribute("y1", "0");
-    line.setAttribute("x2", "0");
-    line.setAttribute("y2", "8");
-    line.setAttribute("class", "folio-hatch-line");
-    pattern.append(line);
-    defs.append(pattern);
-    svg.prepend(defs);
 }
 
 /**
@@ -620,7 +713,12 @@ function drawComponentZones(): L.GeoJSON {
         onEachFeature: (feature, layer) => {
             const id = String(feature.properties.id);
             const component = props.components.find((entry) => entry.id === id);
-            if (component) layer.bindTooltip(component.name.value);
+            if (component) {
+                const name = document.createElement("span");
+                name.textContent = component.name.value;
+                if (component.name.lang) name.lang = component.name.lang;
+                layer.bindTooltip(name);
+            }
             layer.on("click", () => emit("select", { kind: "component", id }));
             layer.on("add", () => {
                 (layer as L.Path)
@@ -642,7 +740,16 @@ function drawMarks(): void {
     materials?.remove();
     sampleZones?.remove();
     componentZones?.remove();
+    tagGroup?.remove();
     markers.clear();
+    materialTags.clear();
+    tagSpots.clear();
+    shownAt.clear();
+    tagElements.clear();
+    materialLayers.clear();
+    const wasPointed = hoveredMaterial !== null || pointedTag !== null;
+    hoveredMaterial = null;
+    pointedTag = null;
 
     componentZones = drawComponentZones().addTo(map);
 
@@ -660,6 +767,7 @@ function drawMarks(): void {
         const marker = L.marker(centre, {
             icon: markerIcon(annotation),
             keyboard: false,
+            interactive: props.view !== "characterizations",
         });
         marker.on("click", () => activate(annotation.analysis));
         markers.set(annotation.analysis, marker);
@@ -764,26 +872,27 @@ function drawMarks(): void {
             L.circleMarker(latlng, { radius: MATERIAL_POINT_RADIUS }),
         style: (feature) => ({
             className: `folio-material${props.dimmedMaterials.has(String(feature?.properties.id)) ? " is-dimmed" : ""}`,
-            weight: 2,
+            weight: 1.5,
+            fill: true,
+            fillOpacity: 0,
         }),
         onEachFeature: (feature, layer) => {
             const id = String(feature.properties.id);
-            const summary = props.characterizations.find(
-                (entry) => entry.id === id,
-            );
-            if (summary) {
-                layer.bindTooltip(materialLabel(summary), {
-                    permanent: true,
-                    direction: "center",
-                    className: "folio-material-label",
-                });
-            }
+            materialLayers.set(id, layer as L.Path);
+            layer.on("mouseover", () => {
+                hoveredMaterial = id;
+                emit("preview", id);
+            });
+            layer.on("mouseout", () => {
+                hoveredMaterial = null;
+                emit("preview", null);
+            });
             layer.on("click", () =>
                 emit("select", { kind: "characterization", id }),
             );
         },
     }).addTo(map);
-    ensureHatch();
+    drawTags(materialFeatures.length > 0);
 
     if (
         !hasImage.value &&
@@ -798,7 +907,162 @@ function drawMarks(): void {
             { animate: false },
         );
     }
+    if (wasPointed) emit("preview", null);
     computeTargets();
+}
+
+/** The vertices of a drawn zone: its points, or the one point of a point zone. */
+function verticesOf(layer: L.Path): L.LatLng[] {
+    if (layer instanceof L.CircleMarker) return [layer.getLatLng()];
+    const nested = (layer as L.Polygon).getLatLngs?.() ?? [];
+    return (nested as unknown[]).flat(Infinity) as L.LatLng[];
+}
+
+/**
+ * Where a zone's tag may sit: its own vertices, the 24 nearest to the north-west
+ * corner of its bounds first. A vertex in the left half of the bounds has the
+ * tag's left edge on it, one in the right half its right edge; one in the top
+ * half has the tag above it, one in the bottom half below it. A point zone has
+ * its point, the tag above and to the right.
+ */
+function spotsOf(layer: L.Path): TagSpot[] {
+    const vertices = verticesOf(layer);
+    if (vertices.length === 0) return [];
+    if (layer instanceof L.CircleMarker) {
+        return [{ at: vertices[0], alignX: "left", alignY: "above" }];
+    }
+    const lats = vertices.map((vertex) => vertex.lat);
+    const lngs = vertices.map((vertex) => vertex.lng);
+    const north = Math.max(...lats);
+    const west = Math.min(...lngs);
+    const middleLat = (north + Math.min(...lats)) / 2;
+    const middleLng = (west + Math.max(...lngs)) / 2;
+    const distance = (vertex: L.LatLng): number =>
+        (vertex.lat - north) ** 2 + (vertex.lng - west) ** 2;
+    return vertices
+        .map((vertex, index) => ({ vertex, index }))
+        .sort(
+            (a, b) =>
+                distance(a.vertex) - distance(b.vertex) || a.index - b.index,
+        )
+        .slice(0, TAG_CANDIDATES)
+        .map(({ vertex }) => ({
+            at: vertex,
+            alignX: vertex.lng <= middleLng ? "left" : "right",
+            alignY: vertex.lat >= middleLat ? "above" : "below",
+        }));
+}
+
+/**
+ * A tag per identified material that has a zone, in a group of its own. The
+ * marker sits on the zone's first candidate vertex; `layTags` moves the tag
+ * to the vertex it is shown at.
+ */
+function drawTags(shown: boolean): void {
+    if (!map) return;
+    const tags: L.Marker[] = [];
+    for (const summary of shown ? props.characterizations : []) {
+        const layer = materialLayers.get(summary.id);
+        const spots = layer ? spotsOf(layer) : [];
+        if (spots.length === 0) continue;
+        const icon = tagIcon(summary);
+        tagElements.set(summary.id, icon.options.html as HTMLElement);
+        const tag = L.marker(spots[0].at, { icon, keyboard: false });
+        tag.on("click", () => activate(`${TAG_PREFIX}${summary.id}`));
+        materialTags.set(summary.id, tag);
+        tagSpots.set(summary.id, spots);
+        shownAt.set(summary.id, spots[0].at);
+        tags.push(tag);
+    }
+    tagGroup = L.layerGroup(tags).addTo(map);
+    layTags();
+}
+
+/** The element of a material's tag, null when it has none on the map. */
+function tagElementOf(id: string): HTMLElement | null {
+    return tagElements.get(id) ?? null;
+}
+
+/**
+ * Puts each tag on a vertex of its zone where it meets no other tag, from
+ * their sizes and the zoom now (`placeTags`). The tag's top-left corner is
+ * the marker's point; its transform carries it to the chosen box.
+ */
+function layTags(): void {
+    if (!map || materialTags.size === 0) return;
+    const inputs = [];
+    for (const id of materialTags.keys()) {
+        const element = tagElementOf(id);
+        const spots = tagSpots.get(id);
+        if (!element || !spots) continue;
+        inputs.push({
+            id,
+            width: element.offsetWidth,
+            height: element.offsetHeight,
+            candidates: spots.map((spot) => {
+                const { x, y } = map!.latLngToLayerPoint(spot.at);
+                return { x, y, alignX: spot.alignX, alignY: spot.alignY };
+            }),
+        });
+    }
+    for (const [id, placement] of placeTags(inputs)) {
+        const element = tagElementOf(id);
+        const spots = tagSpots.get(id);
+        if (!element || !spots) continue;
+        const origin = map.latLngToLayerPoint(spots[0].at).round();
+        const dx = placement.x - origin.x;
+        const dy = placement.y - origin.y;
+        element.style.transform = dx || dy ? `translate(${dx}px, ${dy}px)` : "";
+        shownAt.set(id, spots[placement.candidate].at);
+    }
+}
+
+/** The open material, when its zone is on this page. */
+function openMaterial(): string | null {
+    const focus = props.focus;
+    return focus?.kind === "characterization" && materialLayers.has(focus.id)
+        ? focus.id
+        : null;
+}
+
+/** The previewed material, when its zone is on this page. */
+function previewedMaterial(): string | null {
+    return props.preview !== null && materialLayers.has(props.preview)
+        ? props.preview
+        : null;
+}
+
+/**
+ * Classes only, no redraw: the open and the previewed material (zone and tag)
+ * are lit, the other zones faded; a preview fades every zone but its own. The
+ * order of the zones never changes: the smallest stays on top.
+ */
+function applyMaterialStates(): void {
+    const open = openMaterial();
+    const previewed = previewedMaterial();
+    for (const [id, layer] of materialLayers) {
+        const element = layer.getElement();
+        if (!element) continue;
+        const isPreviewed = id === previewed;
+        const isOpen = id === open;
+        element.classList.toggle("is-previewed", isPreviewed);
+        element.classList.toggle("is-open", isOpen);
+        element.classList.toggle(
+            "is-faded",
+            !isPreviewed && (previewed !== null || (open !== null && !isOpen)),
+        );
+    }
+    for (const [id, tag] of materialTags) {
+        const element = tagElementOf(id);
+        const isPreviewed = id === previewed;
+        const isOpen = id === open;
+        element?.classList.toggle("is-previewed", isPreviewed);
+        element?.classList.toggle("is-focused", isOpen);
+        const offset = isPreviewed || isOpen ? TAG_Z_OFFSET : 0;
+        if ((tag.options.zIndexOffset ?? 0) !== offset) {
+            tag.setZIndexOffset(offset);
+        }
+    }
 }
 
 /** Lays the layers switched on, the curtain over the one `curtain` names (`laidLayers`). */
@@ -979,17 +1243,30 @@ function visibleTargetOf(id: string): string | null {
     return parent === marker ? id : `${CLUSTER_PREFIX}${L.stamp(parent)}`;
 }
 
-/** The markers and marker groups the reader can reach now, in reading order. */
+/** Where a target is shown: a tag at its zone's vertex, a marker or group at its own point. */
+function latLngOf(id: string, layer: L.Marker): L.LatLng {
+    return (
+        (id.startsWith(TAG_PREFIX) &&
+            shownAt.get(id.slice(TAG_PREFIX.length))) ||
+        layer.getLatLng()
+    );
+}
+
+/** The markers, marker groups and material tags the reader can reach now, in reading order. */
 function computeTargets(): void {
     targets.clear();
-    for (const [id, marker] of markers) {
-        const target = visibleTargetOf(id);
-        const parent = cluster?.getVisibleParent(marker);
-        if (target !== null && parent) targets.set(target, parent);
+    if (props.view !== "characterizations") {
+        for (const [id, marker] of markers) {
+            const target = visibleTargetOf(id);
+            const parent = cluster?.getVisibleParent(marker);
+            if (target !== null && parent) targets.set(target, parent);
+        }
     }
+    for (const [id, tag] of materialTags)
+        targets.set(`${TAG_PREFIX}${id}`, tag);
     order = readingOrder(
         [...targets].map(([id, layer]) => {
-            const { lat, lng } = layer.getLatLng();
+            const { lat, lng } = latLngOf(id, layer);
             return { id, lat, lng };
         }),
     );
@@ -1007,6 +1284,7 @@ function targetElement(id: string): HTMLElement | null {
 
 /** Classes and tab stops follow focus, evidence and filters without redrawing the markers. */
 function refreshStates(): void {
+    applyMaterialStates();
     for (const sample of props.samples) {
         targetElement(`${SAMPLE_PREFIX}${sample.id}`)?.classList.toggle(
             "is-focused",
@@ -1040,6 +1318,13 @@ function activate(id: string): void {
         return;
     }
     active.value = id;
+    if (id.startsWith(TAG_PREFIX)) {
+        emit("select", {
+            kind: "characterization",
+            id: id.slice(TAG_PREFIX.length),
+        });
+        return;
+    }
     if (id.startsWith(SAMPLE_PREFIX)) {
         emit("select", { kind: "sample", id: id.slice(SAMPLE_PREFIX.length) });
         return;
@@ -1089,7 +1374,7 @@ function moveTo(id: string): void {
     if (!map || !layer) return;
     const size = map.getSize();
     const shift = offsetInside(
-        map.latLngToContainerPoint(layer.getLatLng()),
+        map.latLngToContainerPoint(latLngOf(id, layer)),
         size.x,
         size.y,
         FOCUS_PADDING,
@@ -1116,8 +1401,12 @@ function onKeydown(event: KeyboardEvent): void {
     moveTo(next);
 }
 
-/** Puts the keyboard focus on the marker of an analysis or a sample (`sample:<id>`), or on the marker group that holds it. */
+/** Puts the keyboard focus on the marker of an analysis, a sample (`sample:<id>`) or the tag of a material (`material:<id>`), or on the marker group that holds it. */
 function focusTarget(id: string): void {
+    if (id.startsWith(TAG_PREFIX)) {
+        if (targets.has(id)) moveTo(id);
+        return;
+    }
     const target = visibleTargetOf(id);
     if (target !== null && targets.has(target)) moveTo(target);
 }
@@ -1434,6 +1723,7 @@ function wholePage(): void {
 
 .folio :deep(.folio-marker-host) {
     display: flex;
+    align-items: center;
     justify-content: center;
     background: none;
     border: none;
@@ -1651,22 +1941,102 @@ function wholePage(): void {
 
 .folio :deep(.folio-material) {
     stroke: var(--accent-text);
-    fill: url(#ms-folio-hatch);
-    fill-opacity: 1;
+    fill: var(--accent-text);
+    fill-opacity: 0;
+    filter: drop-shadow(0 0 0.125rem var(--surface));
     cursor: pointer;
 }
 
-.folio :deep(.folio-hatch-line) {
-    stroke: var(--accent-text);
-    stroke-width: 2;
+.folio :deep(.folio-material.is-previewed) {
+    stroke-width: 0.1875rem;
+    fill-opacity: 0.12;
 }
 
-.folio :deep(.folio-material-label) {
+.folio :deep(.folio-material.is-open) {
+    stroke-width: 0.1875rem;
+    fill-opacity: 0.16;
+}
+
+.folio :deep(.folio-material.is-faded) {
+    opacity: 0.35;
+}
+
+.folio :deep(.folio-tag-host) {
+    background: none;
+    border: none;
+}
+
+.folio :deep(.folio-tag) {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    box-sizing: border-box;
+    min-block-size: 1.5rem;
+    max-inline-size: 14rem;
+    padding-inline: 0.375rem;
+    border: 0.0625rem solid var(--border-hover);
+    border-radius: 0.25rem;
     background: var(--surface);
     color: var(--ink);
-    font: 0.75rem var(--font-body);
-    border: none;
-    box-shadow: none;
+    font: 600 0.75rem var(--font-body);
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.folio :deep(.folio-tag .swatch) {
+    flex: none;
+    inline-size: 0.75rem;
+    block-size: 0.75rem;
+    border-radius: 0.125rem;
+    background: var(--swatch);
+    box-shadow: inset 0 0 0 0.0625rem var(--border-hover);
+}
+
+.folio :deep(.folio-tag .swatch.is-none) {
+    background: none;
+    box-shadow: inset 0 0 0 0.0625rem var(--ink-muted);
+}
+
+.folio :deep(.folio-tag .name) {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.folio :deep(.folio-tag .draft) {
+    position: absolute;
+    inset-block-end: -0.125rem;
+    inset-inline-end: -0.125rem;
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border: 0.0625rem solid var(--surface);
+    border-radius: 50%;
+    background: var(--accent-text);
+}
+
+.folio :deep(.folio-tag.is-dimmed) {
+    opacity: 0.6;
+}
+
+.folio :deep(.folio-tag.is-previewed) {
+    border-color: var(--accent-text);
+    box-shadow: 0 0 0 0.125rem var(--accent-text);
+}
+
+.folio :deep(.folio-tag.is-focused) {
+    box-shadow:
+        0 0 0 0.1875rem var(--ink),
+        0 0 0 0.375rem var(--surface);
+}
+
+.folio :deep(.folio-marker.is-evidence) {
+    min-inline-size: 1.25rem;
+    block-size: 1.25rem;
+    font-size: 0.5625rem;
+    cursor: default;
 }
 
 .folio :deep(.folio-overlay) {

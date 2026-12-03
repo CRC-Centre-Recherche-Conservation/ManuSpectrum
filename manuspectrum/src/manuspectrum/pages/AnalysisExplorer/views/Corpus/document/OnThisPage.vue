@@ -6,6 +6,7 @@ import BulkStatusLine from "@/manuspectrum/pages/AnalysisExplorer/components/Bul
 import SelectAllCheckbox from "@/manuspectrum/pages/AnalysisExplorer/components/SelectAllCheckbox.vue";
 import SelectionCapacityNotice from "@/manuspectrum/pages/AnalysisExplorer/components/SelectionCapacityNotice.vue";
 import SelectionCheckbox from "@/manuspectrum/pages/AnalysisExplorer/components/SelectionCheckbox.vue";
+import FacetMark from "@/manuspectrum/pages/AnalysisExplorer/views/Corpus/components/FacetMark.vue";
 import TechniqueCode from "@/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/TechniqueCode.vue";
 
 import { useSelectionToggle } from "@/manuspectrum/pages/AnalysisExplorer/composables/useSelectionToggle.ts";
@@ -44,6 +45,9 @@ const SEPARATOR = /\s+[—–-]\s+/;
  * filters the screen leaves out of the lists. `components` are the
  * Components placed on the page or observed by one of its analyses: the
  * analyses view lists them under the analyses, each one opening its card.
+ * The identified materials answer hover and focus with `preview` (their id,
+ * null on leaving) and mark the row `preview` names, the one the folio is
+ * lighting.
  */
 const props = withDefaults(
     defineProps<{
@@ -57,15 +61,20 @@ const props = withDefaults(
         documentName?: string;
         hiddenCount?: number;
         components?: DocumentComponent[];
+        preview?: string | null;
     }>(),
     {
         pageLabel: "",
         documentName: "",
         hiddenCount: 0,
         components: () => [],
+        preview: null,
     },
 );
-const emit = defineEmits<{ select: [focus: Focus] }>();
+const emit = defineEmits<{
+    select: [focus: Focus];
+    preview: [id: string | null];
+}>();
 
 const { $gettext, $ngettext, interpolate } = useGettext();
 const toggle = useSelectionToggle();
@@ -213,6 +222,21 @@ function toggleUnlocated(): void {
     unlocatedOpen.value = !unlocatedOpen.value;
 }
 
+/** The first swatch of the colours of an identified material, null when none has one. */
+function swatchOf(summary: CharacterizationSummary): string | null {
+    return summary.colours.find((entry) => entry.swatch)?.swatch ?? null;
+}
+
+function previewMaterial(id: string | null): void {
+    emit("preview", id);
+}
+
+/** The pointer leaving a row ends the preview unless the row holds the keyboard focus. */
+function leaveMaterial(event: MouseEvent): void {
+    if (event.currentTarget === document.activeElement) return;
+    emit("preview", null);
+}
+
 function select(focus: Focus): void {
     emit("select", focus);
 }
@@ -347,6 +371,7 @@ function select(focus: Focus): void {
                 <li
                     v-for="summary in props.characterizations"
                     :key="summary.id"
+                    :class="{ 'is-previewed': props.preview === summary.id }"
                 >
                     <button
                         type="button"
@@ -354,7 +379,16 @@ function select(focus: Focus): void {
                         @click="
                             select({ kind: 'characterization', id: summary.id })
                         "
+                        @mouseenter="previewMaterial(summary.id)"
+                        @focus="previewMaterial(summary.id)"
+                        @mouseleave="leaveMaterial"
+                        @blur="previewMaterial(null)"
                     >
+                        <FacetMark
+                            facet-key="colour"
+                            :mark="null"
+                            :swatch="swatchOf(summary)"
+                        />
                         <span :lang="summary.name.lang">{{
                             summary.name.value
                         }}</span>
@@ -559,6 +593,15 @@ function select(focus: Focus): void {
 
 .on-this-page li.is-dimmed > button {
     color: var(--ink-muted);
+}
+
+.on-this-page li.is-previewed > button {
+    background: var(--bg-alt);
+    text-decoration: underline;
+}
+
+.on-this-page .materials li > button {
+    gap: 0.5rem;
 }
 
 .on-this-page .outside {

@@ -102,9 +102,11 @@ const FolioStub = defineComponent({
         turning: { type: Boolean, default: false },
         caption: { type: String, default: "" },
         stage: { type: String, default: "dark" },
+        preview: { type: String, default: null },
     },
     emits: [
         "select",
+        "preview",
         "layer-adjust",
         "layer-turn",
         "layer-opacity",
@@ -839,6 +841,51 @@ describe("CorpusDocument", () => {
             await flushPromises();
             expect(store.focus).toBeNull();
             expect(focusTarget).toHaveBeenCalledWith(`sample:${uuid(601)}`);
+        });
+
+        it("gives the focus back to the tag of an identified material on close", async () => {
+            stubFetch(everything());
+            const { wrapper, store } = mountScreen();
+            await flushPromises();
+            wrapper.findComponent(FolioStub).vm.$emit("select", {
+                kind: "characterization",
+                id: uuid(501),
+            });
+            await flushPromises();
+            wrapper
+                .findComponent({ name: "CharacterizationCard" })
+                .vm.$emit("close");
+            await flushPromises();
+            expect(store.focus).toBeNull();
+            expect(focusTarget).toHaveBeenCalledWith(`material:${uuid(501)}`);
+        });
+
+        it("links the folio and the list: a material lit in one is lit in the other, until the view, the page or the focus changes", async () => {
+            stubFetch(everything());
+            const { wrapper, store } = mountScreen();
+            await flushPromises();
+            store.setFolioView("characterizations");
+            await flushPromises();
+            const folio = wrapper.findComponent(FolioStub);
+            const list = () => wrapper.findComponent({ name: "OnThisPage" });
+            folio.vm.$emit("preview", uuid(501));
+            await flushPromises();
+            expect(list().props("preview")).toBe(uuid(501));
+            expect(folio.props("preview")).toBe(uuid(501));
+            list().vm.$emit("preview", null);
+            await flushPromises();
+            expect(folio.props("preview")).toBeNull();
+            list().vm.$emit("preview", uuid(501));
+            await flushPromises();
+            store.setFolioView("analyses");
+            await flushPromises();
+            expect(folio.props("preview")).toBeNull();
+            store.setFolioView("characterizations");
+            folio.vm.$emit("preview", uuid(501));
+            await flushPromises();
+            store.focusOn({ kind: "characterization", id: uuid(501) });
+            await flushPromises();
+            expect(folio.props("preview")).toBeNull();
         });
 
         it("follows a sample to the page of its zone", async () => {
