@@ -566,20 +566,56 @@ describe("files step", () => {
         );
     const FIVE = ["lot/XRF", "lot/FORS", "lot/Raman", "lot/FTIR", "lot/other"];
     const bodyControls = (el) => ({
-        buttons: el.querySelectorAll(".mf-col button:not(.hidden)").length,
+        buttons: el.querySelectorAll(".mf-col button:not(.hidden):not(.mf-opt)")
+            .length,
         checkboxes: el.querySelectorAll(
             ".mf-col input[type=checkbox]:not([hidden])",
         ).length,
     });
 
-    it("without stored raw files no source card shows and the grey line does", async () => {
+    it("without stored raw files both cards show, the second disabled with its note", async () => {
         ({ el } = await mount());
-        expect(el.querySelector(".mf-opt")).toBeNull();
-        const line = el.querySelector(".mf-no-stored");
-        expect(line.textContent).toContain(
-            "No raw file without a CSV on this document",
+        const cards = [...el.querySelectorAll(".mf-opt")];
+        expect(cards).toHaveLength(2);
+        expect(cards.map((c) => c.disabled)).toEqual([false, true]);
+        expect(cards.map((c) => c.getAttribute("aria-pressed"))).toEqual([
+            "true",
+            "false",
+        ]);
+        expect(cards[1].textContent).toContain(
+            "No file to convert on this document",
         );
-        expect(line.classList.contains("help-block")).toBe(true);
+        expect(cards[1].textContent).not.toContain("raw file without a CSV");
+        expect(el.querySelector(".mf-no-stored")).toBeNull();
+    });
+
+    it("the first card cannot leave the step with no source, and the second does nothing", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        const cards = [...el.querySelectorAll(".mf-opt")];
+        cards[0].click();
+        cards[1].click();
+        expect(cards.map((c) => c.getAttribute("aria-pressed"))).toEqual([
+            "true",
+            "false",
+        ]);
+        expect(mounted.vm.sources()).toEqual({ a: true, b: false });
+    });
+
+    it("shows no card until the stored files are known", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        mounted.vm.ready(false);
+        expect(el.querySelector(".mf-switcher")).toBeNull();
+        mounted.vm.ready(true);
+        expect(el.querySelector(".mf-switcher")).not.toBeNull();
+    });
+
+    it("shows no card on a read-only step", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        mounted.vm.phase("review");
+        expect(el.querySelector(".mf-switcher")).toBeNull();
     });
 
     it("with stored raw files card A is on and B off", async () => {
