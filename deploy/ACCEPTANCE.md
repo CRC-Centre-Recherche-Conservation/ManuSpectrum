@@ -666,6 +666,10 @@ Rows marked **(CI too)** repeat a CI check on purpose.
   `docker run --rm -ti drwetter/testssl.sh --add-ca ca.crt manuspectrum.test` from a machine with
   Docker (no external checker reaches a private network): no protocol below TLS 1.2, no weak
   cipher, HSTS present.
+- [ ] (workstation with openssl >= 3.5) `openssl s_client -groups SecP384r1MLKEM1024 -connect <vm>:443 -servername manuspectrum.test </dev/null 2>/dev/null | grep -i 'TLS1.3 group'`
+  → `Negotiated TLS1.3 group: SecP384r1MLKEM1024` (hybrid post-quantum key exchange; OpenSSL's defaults do not offer this group), and
+  without `-groups` a group with `MLKEM` in its name. The access log's `tls_group` records it (4.8).
+  - On failure: `snippets/tls.conf` is not included by the default 443 server (nginx takes the groups from it).
 - [ ] *(service account)* *(CI too)* `deploy/compose/smoke.sh edge` → only `ok:` lines.
   - On failure: the failing line names the rule (publishers, redirect, headers, querysets, files,
     IIIF, rate, forged headers, access log, timeouts).

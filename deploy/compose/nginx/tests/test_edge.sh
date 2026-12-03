@@ -99,6 +99,22 @@ for key in sys.argv[1:]:
 print(d)' "$@"
 }
 
+# tls_client ARGS... : openssl s_client of the Python image (OpenSSL 3.5, the
+# host's may lack ML-KEM) against the edge on the test network.
+tls_client() {
+  docker run --rm --network "$NET" --cap-drop ALL --entrypoint openssl \
+    -v "$CERTS/ca/ca.crt:/ca.crt:ro" "$PYTHON_IMAGE" \
+    s_client -CAfile /ca.crt -verify_hostname "$HOST" -connect "$NGINX:443" -servername "$HOST" "$@" 2>&1 </dev/null
+}
+tls_group_of() { # tls_group_of ARGS... : the negotiated key-exchange group
+  tls_client "$@" | sed -n -e 's/^Negotiated TLS1.3 group: //p' -e 's/^Peer Temp Key: \(ECDH, \)\{0,1\}\([^,]*\),.*/\2/p' | head -1
+}
+tls_field() { # tls_field PATTERN ARGS... : what the first sed group of PATTERN captures
+  local pattern="$1"
+  shift
+  tls_client "$@" | sed -n "s/$pattern/\\1/p" | head -1
+}
+
 start_stub() { # start_stub NAME PORT
   docker run -d --name "$RUN-$1" --network "$NET" --network-alias "$1" \
     --user "$USER_SPEC" --read-only --cap-drop ALL --security-opt no-new-privileges \
@@ -242,6 +258,25 @@ group_tls() {
   check "TLS 1.3 is accepted" bash -c 'grep -q "New, TLSv1.3," <<<"$1"' _ "$out"
   out="$(docker exec "$NGINX" nginx -T 2>&1)"
   check "no ssl_stapling directive" bash -c '! grep -q "^[[:space:]]*ssl_stapling" <<<"$1"' _ "$out"
+  equals "a client with default groups gets X25519MLKEM768" X25519MLKEM768 "$(tls_group_of -tls1_3)"
+  equals "a client whose key share is X25519 still gets X25519MLKEM768" X25519MLKEM768 \
+    "$(tls_group_of -tls1_3 -groups X25519:X25519MLKEM768)"
+  equals "a client offering only SecP384r1MLKEM1024 gets it" SecP384r1MLKEM1024 \
+    "$(tls_group_of -tls1_3 -groups SecP384r1MLKEM1024)"
+  equals "a client with key shares for both hybrids gets SecP384r1MLKEM1024" SecP384r1MLKEM1024 \
+    "$(tls_group_of -tls1_3 -groups '*X25519MLKEM768:*SecP384r1MLKEM1024')"
+  equals "a classical TLS 1.3 client offering X25519, P-256, P-384 gets secp384r1" secp384r1 \
+    "$(tls_group_of -tls1_3 -groups X25519:P-256:P-384)"
+  equals "a classical TLS 1.3 client with only X25519 still connects, on X25519" X25519 \
+    "$(tls_group_of -tls1_3 -groups X25519)"
+  equals "a TLS 1.3 client preferring AES-128 gets TLS_AES_256_GCM_SHA384" TLS_AES_256_GCM_SHA384 \
+    "$(tls_field '^New, TLSv1.3, Cipher is \(.*\)$' -tls1_3 -ciphersuites TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384)"
+  check "a TLS 1.2 client preferring AES-128 gets an AES-256 suite" bash -c '[[ "$1" == *AES256-GCM-SHA384 ]]' _ \
+    "$(tls_field '^New, TLSv1.2, Cipher is \(.*\)$' -tls1_2 -cipher ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES256-GCM-SHA384)"
+  check "a TLS 1.2 session is resumed" docker run --rm --network "$NET" --cap-drop ALL "$PYTHON_IMAGE" sh -c '
+    openssl s_client -tls1_2 -connect "$0" -servername "$1" -sess_out /tmp/s </dev/null >/dev/null 2>&1
+    openssl s_client -tls1_2 -connect "$0" -servername "$1" -sess_in /tmp/s </dev/null 2>&1 | grep -q "^Reused, TLSv1.2"' \
+    "$NGINX:443" "$HOST"
 }
 
 group_default_servers() {
