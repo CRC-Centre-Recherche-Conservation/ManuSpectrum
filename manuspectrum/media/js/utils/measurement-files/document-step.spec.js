@@ -249,6 +249,21 @@ describe("documentsAjax", () => {
         expect(documents).toHaveBeenCalledWith({ project: undefined, q: "" });
     });
 
+    it("passes the holding it was built with", () => {
+        const documents = vi.fn().mockResolvedValue({ documents: [] });
+        const ajax = documentsAjax({
+            api: { documents },
+            getProject: () => null,
+            holding: "any",
+        });
+        ajax.transport({ data: ajax.data({}) }, vi.fn(), vi.fn());
+        expect(documents).toHaveBeenCalledWith({
+            project: undefined,
+            q: "",
+            holding: "any",
+        });
+    });
+
     it("drops the answer of an abandoned query", async () => {
         const { ajax, onAnswer } = setup({ documents: [] });
         const success = vi.fn();

@@ -8,11 +8,13 @@ vi.mock("arches", () => ({
             measurement_runs: "/api/measurement-files/runs",
             measurement_codes: "/api/measurement-files/codes",
             measurement_documents: "/api/measurement-files/documents",
+            analysis_fields: "/api/analysis-batches/fields",
         },
     },
 }));
 vi.mock("js-cookie", () => ({ default: { get: vi.fn() } }));
 
+import arches from "arches";
 import { ApiError, createApi, measurementUrls } from "./api";
 
 const json = (body, status = 200) =>
@@ -269,6 +271,40 @@ describe("requests", () => {
         expect(fetchImpl.mock.calls[1][0]).toBe(
             "/api/measurement-files/documents/d/status?project=p",
         );
+    });
+
+    it("documents passes the holding only when given", async () => {
+        const { api, fetchImpl } = make(json({}), json({}));
+        await api.documents({ holding: "any" });
+        await api.documents({});
+        expect(fetchImpl.mock.calls[0][0]).toBe(
+            "/api/measurement-files/documents?holding=any",
+        );
+        expect(fetchImpl.mock.calls[1][0]).toBe(
+            "/api/measurement-files/documents",
+        );
+    });
+
+    it("fields reads the analysis fields route with a GET", async () => {
+        const { api, fetchImpl } = make(json({ project: { graphids: ["g"] } }));
+        expect(await api.fields()).toEqual({ project: { graphids: ["g"] } });
+        expect(fetchImpl.mock.calls[0][0]).toBe("/api/analysis-batches/fields");
+        expect(fetchImpl.mock.calls[0][1].method).toBe("GET");
+    });
+
+    it("fields rejects, without a request, when the route is not published", async () => {
+        const fetchImpl = vi.fn();
+        const api = createApi({
+            fetchImpl,
+            urls: { runs: "/r", codes: "/c", documents: "/d" },
+        });
+        arches.urls.analysis_fields = undefined;
+        try {
+            await expect(api.fields()).rejects.toThrow("analysis_fields");
+        } finally {
+            arches.urls.analysis_fields = "/api/analysis-batches/fields";
+        }
+        expect(fetchImpl).not.toHaveBeenCalled();
     });
 
     it("forgetWorkflow posts to the transaction reverse URL", async () => {

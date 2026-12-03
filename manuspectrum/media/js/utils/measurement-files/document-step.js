@@ -119,6 +119,7 @@ export const documentsMoreHint = (answer) =>
 export const documentsAjax = ({
     api,
     getProject,
+    holding,
     onAnswer = () => {},
     delay = DOCUMENT_QUERY_DELAY_MS,
 }) => ({
@@ -129,6 +130,7 @@ export const documentsAjax = ({
         api.documents({
             project: getProject() || undefined,
             q: (options.data && options.data.q) || "",
+            ...(holding ? { holding } : {}),
         }).then(
             (answer) => {
                 if (abandoned) return;

@@ -31,6 +31,24 @@ vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-document-step.htm",
     async () => ({ default: await tpl() }),
 );
+vi.mock(
+    "templates/views/components/workflows/measurement-files-workflow/mf-document-picker.htm",
+    async () => {
+        const fs = await import("fs");
+        return {
+            default: fs
+                .readFileSync(
+                    "manuspectrum/templates/views/components/workflows/measurement-files-workflow/mf-document-picker.htm",
+                    "utf8",
+                )
+                .replace("{% load i18n %}", "")
+                .replace(
+                    /\{%\s*trans\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*%\}/g,
+                    (m, a, b) => a || b,
+                ),
+        };
+    },
+);
 vi.mock("bindings/select2-query", () => ({ default: {} }));
 vi.mock("utils/resource", () => ({
     default: { lookupResourceInstanceData: async () => null },

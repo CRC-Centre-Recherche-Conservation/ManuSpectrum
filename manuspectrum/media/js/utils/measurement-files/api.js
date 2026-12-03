@@ -211,10 +211,17 @@ export const createApi = ({
             call(`${urls.codes}?code=${encodeURIComponent(code)}`, {
                 method: "DELETE",
             }),
-        documents: ({ project, q } = {}) =>
-            get(`${urls.documents}${query({ project, q })}`),
+        documents: ({ project, q, holding } = {}) =>
+            get(`${urls.documents}${query({ project, q, holding })}`),
         documentStatus: (documentId, { project } = {}) =>
             get(`${urls.documents}/${documentId}/status${query({ project })}`),
+
+        fields: async () => {
+            const url =
+                urls.fields || (arches.urls && arches.urls.analysis_fields);
+            if (!url) throw new Error("arches.urls.analysis_fields is missing");
+            return get(url);
+        },
 
         forgetWorkflow: (workflowId) => post(transactionReverseUrl(workflowId)),
     };
