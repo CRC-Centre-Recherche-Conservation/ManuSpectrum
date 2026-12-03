@@ -276,7 +276,14 @@ class DependencyCreateRecordsItsCreatorTests(WriteTransactionHarness):
 
 class UnitaryCreateAttributesTheProjectLinkTests(WriteTransactionHarness):
     def _create_document_in_project(self, project_id):
-        self.mock_ri.objects.filter.return_value.values_list.return_value = [project_id]
+        self.mock_ri.objects.filter.return_value.values_list.return_value = [
+            project_id.strip()
+        ]
+        patcher = patch(
+            "manuspectrum.views.biblissima_proxy._can_edit", return_value=True
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.view._create_resource(
             graph_id="graph-fake",
             resource_type="Document",
@@ -297,6 +304,14 @@ class UnitaryCreateAttributesTheProjectLinkTests(WriteTransactionHarness):
         self.assertEqual(args[:2], (self.rid, project_id))
         self.assertIsInstance(args[2], uuid.UUID)
         self.assertIs(args[3], self.user)
+
+    def test_a_padded_project_id_is_linked_in_its_stripped_form(self):
+        project_id = str(uuid.uuid4())
+
+        self._create_document_in_project(f"  {project_id} ")
+
+        args = BiblissimaCreateResourceView._link_to_project.call_args.args
+        self.assertEqual(args[:2], (self.rid, project_id))
 
     def test_a_create_without_transaction_id_logs_every_row_under_one_transaction(
         self,

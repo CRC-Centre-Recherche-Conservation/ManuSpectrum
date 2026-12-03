@@ -128,6 +128,9 @@ class CreateAllBase(TestCase):
         self.mock_tilemodel = self._start(patch(PATCH_TILEMODEL))
         self.mock_ri = self._start(patch(PATCH_RI))
         self._start(patch(PATCH_ATOMIC, new=_noop_atomic))
+        self._start(
+            patch("manuspectrum.views.biblissima_proxy._can_edit", return_value=True)
+        )
 
         # Hoisted serialized graph -> nodes_by_id == {} (harmless: primitives
         # that would read it are patched below).

@@ -124,13 +124,21 @@ class ProjectLinkAttributionTests(TestCase):
         mock_attribute.assert_called_once_with(existing.tileid, batch_tx, USER)
 
 
+@patch("manuspectrum.views.biblissima_proxy._can_read", return_value=True)
+@patch("manuspectrum.views.biblissima_proxy._can_edit", return_value=True)
 class EndpointAttributionTests(TestCase):
     @patch.object(BiblissimaCreateResourceView, "_defer_indexing")
     @patch.object(BiblissimaCreateResourceView, "_concept_list", return_value=[])
     @patch.object(BiblissimaCreateResourceView, "_attribute_tile_save")
     @patch("manuspectrum.views.biblissima_proxy.Tile")
     def test_a_new_alternative_name_is_saved_under_a_transaction_and_attributed(
-        self, mock_tile, mock_attribute, _concept_list, _defer_indexing
+        self,
+        mock_tile,
+        mock_attribute,
+        _concept_list,
+        _defer_indexing,
+        _can_edit,
+        _can_read,
     ):
         mock_tile.objects.filter.return_value = []
         new_tile = mock_tile.return_value
@@ -155,7 +163,7 @@ class EndpointAttributionTests(TestCase):
     @patch.object(BiblissimaCreateResourceView, "_defer_indexing")
     @patch.object(BiblissimaCreateResourceView, "_link_to_project")
     def test_the_link_endpoint_passes_the_requesting_user(
-        self, mock_link, _defer_indexing
+        self, mock_link, _defer_indexing, _can_edit, _can_read
     ):
         request = SimpleNamespace(
             body=json.dumps(
