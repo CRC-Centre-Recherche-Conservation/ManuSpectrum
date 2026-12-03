@@ -1,11 +1,21 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { cellText, degreeOf, editorOf } from "./cells";
+import { has } from "./labels";
 import { choiceLabel, fold, groupKeyOf } from "./components";
 
 export const PAGE_SIZE = 100;
 /** The most rows one `PATCH rows` takes (`MAX_BULK_ROWS` of the server). */
 export const BULK_MAX = 500;
+/** The fields the bulk bar copies to every selected row, and the editor of each. */
+export const BULK_FIELDS = ["technique", "folio", "date", "word", "sample"];
+export const BULK_EDITORS = {
+    technique: "family",
+    folio: "folio",
+    date: "date",
+    word: "text",
+    sample: "sample",
+};
 
 /**
  * The columns, in order. `cell` columns show the cell of `field`; `row`
@@ -64,8 +74,6 @@ const BADGE_CLASSES = {
     kept: "mf-badge",
     undone: "mf-badge",
 };
-
-const has = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
 
 /** The label of a state filter or badge (`all` says « All »). */
 export const stateLabel = (key) =>

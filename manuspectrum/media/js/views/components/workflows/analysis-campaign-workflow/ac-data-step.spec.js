@@ -208,7 +208,7 @@ class FakeAlert {
     }
 }
 
-const mount = async () => {
+const mount = async (shared = null) => {
     calls = [];
     window.fetch = vi.fn(async (url, init) => respond(url, init));
     const form = {
@@ -223,7 +223,7 @@ const mount = async () => {
     const api = createCampaignApi({
         transactionReverseUrl: (id) => "/tx/" + id,
     });
-    const runStore = campaignStores(api);
+    const runStore = shared || campaignStores(api);
     const goToStep = vi.fn();
     const pageVm = { alert: vi.fn() };
     const el = document.createElement("div");
@@ -232,7 +232,7 @@ const mount = async () => {
     document.body.appendChild(el);
     ko.applyBindings({ form, runStore, goToStep, pageVm }, el);
     await settle();
-    return { el, form, goToStep };
+    return { el, form, goToStep, runStore };
 };
 
 const requests = () =>
@@ -285,6 +285,20 @@ describe("the Your data step of the analysis campaign", () => {
         expect(el.textContent).toContain("How your files are named");
         expect(form.complete()).toBe(true);
         expect(form.savedData()).toEqual({ run_id: "r1", files: 4, rows: 2 });
+    });
+
+    it("reads the decisions, the rows and the files again after another step wrote to the run", async () => {
+        const first = await mount();
+        await first.runStore("r1").api.setCell("r1", "a", "code", "X2");
+        ko.removeNode(first.el);
+        await mount(first.runStore);
+        expect(requests()).toEqual([
+            "GET runs/r1/to-decide",
+            "GET runs/r1/tables",
+            "GET runs/r1/rows",
+            "GET runs/r1/files?page=1&unplaced=1",
+            "GET runs/r1/files?page=1&aside=1",
+        ]);
     });
 
     it("shows text from a table as text, never as markup", async () => {

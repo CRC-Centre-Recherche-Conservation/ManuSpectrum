@@ -31,11 +31,7 @@ import {
     formOf,
     optionsOf,
 } from "utils/analysis-campaign/document";
-import {
-    depositLimits,
-    depositPhase,
-    filesKey,
-} from "utils/analysis-campaign/files";
+import { depositLimits, depositPhase } from "utils/analysis-campaign/files";
 import { natureLines, statusLine } from "utils/analysis-campaign/natures";
 import {
     editable as isEditable,
@@ -52,6 +48,7 @@ import {
     noticeView,
     noticesOf,
 } from "utils/analysis-campaign/to-decide";
+import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { t, tv } from "utils/i18n";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
 import { createLatest } from "utils/measurement-files/document-step";
@@ -59,7 +56,6 @@ import { errorText, plural } from "utils/measurement-files/messages";
 import { createRunPoller } from "utils/measurement-files/poll";
 import { codesView, tokenTitle } from "utils/measurement-files/review-step";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
-import { storeFor } from "utils/measurement-files/run-store";
 import {
     createSerial,
     heldOn,
@@ -83,7 +79,7 @@ const viewModel = function (params) {
     const self = this;
     const form = params.form;
     const runId = ko.unwrap(form?.workflowId);
-    const store = storeFor(params, runId, () =>
+    const store = campaignStoreFor(params, runId, () =>
         createCampaignApi({
             transactionReverseUrl: arches.urls.transaction_reverse,
         }),
@@ -295,12 +291,12 @@ const viewModel = function (params) {
                     : { tables: [] },
                 store.memo(keys.rows("all"), () => api.rows(runId)),
                 files
-                    ? store.memo(filesKey("unplaced", 1), () =>
+                    ? store.memo(keys.files("unplaced", 1), () =>
                           api.listFiles(runId, { page: 1, unplaced: true }),
                       )
                     : { total: 0 },
                 files
-                    ? store.memo(filesKey("aside", 1), () =>
+                    ? store.memo(keys.files("aside", 1), () =>
                           api.listFiles(runId, { page: 1, aside: true }),
                       )
                     : { total: 0 },
@@ -340,13 +336,6 @@ const viewModel = function (params) {
     };
 
     const refresh = async ({ items = null, tables = true } = {}) => {
-        store.drop(
-            keys.toDecide,
-            keys.rows("all"),
-            filesKey("unplaced", 1),
-            filesKey("aside", 1),
-        );
-        if (tables) store.drop(keys.tables);
         if (items) store.put(keys.toDecide, { items });
         await loadResults({ tables });
     };
@@ -390,7 +379,6 @@ const viewModel = function (params) {
         error: actionError,
         onError: (error) => fail(error),
         onSent: async () => {
-            store.drop("data:");
             await refreshRun();
         },
         onStopped: async (reason) => {
@@ -439,7 +427,6 @@ const viewModel = function (params) {
             try {
                 await api.prepare(runId);
                 store.forgetRun();
-                store.drop("data:", "table:");
                 self.tables([]);
                 tablesAnswer = [];
                 await refreshRun();
@@ -513,7 +500,6 @@ const viewModel = function (params) {
 
     self.openFiles = (filter, event) => {
         self.filesPanel({
-            api,
             store,
             runId,
             run: self.run,
@@ -527,7 +513,6 @@ const viewModel = function (params) {
     self.openAll = (data, event) => self.openFiles("all", event);
     self.openSettings = (data, event) => {
         self.settings({
-            api,
             store,
             opener: event && event.currentTarget,
             onClose: () => self.settings(null),
@@ -597,7 +582,6 @@ const viewModel = function (params) {
             self.busy(true);
             try {
                 await api.addRow(runId);
-                store.drop("data:", "table:");
                 store.forgetRun();
                 await refreshRun();
                 if (self.phase() === "review") {

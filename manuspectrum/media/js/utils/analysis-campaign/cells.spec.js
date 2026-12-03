@@ -10,8 +10,12 @@ import {
     columnLabel,
     degreeOf,
     editorOf,
+    familyChoices,
     inputOf,
+    rowCode,
+    sampleChoices,
     typedOf,
+    undoGroups,
     valueToSend,
     whyHead,
     whyLines,
@@ -341,5 +345,72 @@ describe("columnLabel", () => {
         expect(columnLabel("component")).toBe("Component");
         expect(columnLabel("state")).toBe("State");
         expect(columnLabel("nope")).toBe("nope");
+    });
+});
+
+describe("sampleChoices", () => {
+    it("offers not stated, a sample, no sample, then each stored one", () => {
+        expect(
+            sampleChoices([{ id: "s1", name: "Sample one" }]).map((c) => [
+                c.value,
+                c.label,
+            ]),
+        ).toEqual([
+            ["", "Not stated"],
+            ["yes", "Take a sample"],
+            ["no", "No sample"],
+            ["s1", "Sample one"],
+        ]);
+        expect(sampleChoices()).toHaveLength(3);
+    });
+});
+
+describe("familyChoices", () => {
+    it("starts with an empty choice and gives each family its label", () => {
+        const choices = familyChoices();
+        expect(choices[0]).toEqual({ value: "", label: "" });
+        expect(choices.length).toBeGreaterThan(1);
+        expect(choices.every((c) => typeof c.label === "string")).toBe(true);
+    });
+});
+
+describe("undoGroups", () => {
+    const view = (id, value, degree = "typed") => ({
+        id,
+        row: { cells: { folio: cell(value, degree, { source: "typed" }) } },
+    });
+
+    it("groups the rows by the typed value they held", () => {
+        const found = undoGroups(
+            [view("a", "12r"), view("b", "12v"), view("c", "12r")],
+            "folio",
+        );
+        expect(found.undoable).toBe(true);
+        expect(found.groups).toEqual([
+            { ids: ["a", "c"], value: "12r" },
+            { ids: ["b"], value: "12v" },
+        ]);
+    });
+
+    it("is not undoable once a row's typed value cannot be told, and leaves that row out", () => {
+        const stored = {
+            id: "z",
+            row: {
+                cells: {
+                    folio: cell("9v", "read", { source: "existing" }),
+                },
+            },
+        };
+        const found = undoGroups([view("a", "12r"), stored], "folio");
+        expect(found.undoable).toBe(false);
+        expect(found.groups).toEqual([{ ids: ["a"], value: "12r" }]);
+    });
+});
+
+describe("rowCode", () => {
+    it("reads the lab code of a row, empty when it has none", () => {
+        expect(rowCode({ cells: { code: cell("FORS1") } })).toBe("FORS1");
+        expect(rowCode({ cells: {} })).toBe("");
+        expect(rowCode(null)).toBe("");
     });
 });

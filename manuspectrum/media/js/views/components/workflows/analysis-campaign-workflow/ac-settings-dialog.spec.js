@@ -74,7 +74,7 @@ describe("the settings dialog", () => {
         el.innerHTML =
             '<!-- ko component: { name: "ac-settings-dialog", params: params } --><!-- /ko -->';
         document.body.appendChild(el);
-        ko.applyBindings({ params: { api, store, onClose: vi.fn() } }, el);
+        ko.applyBindings({ params: { store, onClose: vi.fn() } }, el);
         await settle();
         expect(el.textContent).toContain("<b>x</b>");
         expect(el.querySelector("b")).toBeNull();

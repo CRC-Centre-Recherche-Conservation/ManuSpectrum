@@ -1,6 +1,8 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { badgeOf } from "../measurement-files/run-step";
+import { rowCode } from "./cells";
+import { fieldLabel } from "./labels";
 import { createdCounts } from "./messages";
 import { stepNameOf } from "../measurement-files/steps";
 import { whereTo } from "./run";
@@ -19,9 +21,6 @@ const BLOCKER_STEP = {
 };
 
 const stepOf = (code) => stepNameOf(BLOCKER_STEP[code] || "table", PREFIX);
-
-const rowCode = (row) =>
-    (row && row.cells && row.cells.code && row.cells.code.value) || "";
 
 const codesOf = (rows) => {
     const codes = new Map();
@@ -143,13 +142,6 @@ export const warningLines = (plan) => {
     return lines;
 };
 
-const FIELD_LABELS = {
-    date: ["acFieldDateStart", "Start date"],
-    date_end: ["acFieldDateEnd", "End date"],
-    operators: ["acFieldOperators", "Operators"],
-    place: ["acFieldPlace", "Place"],
-};
-
 const valueText = (value) =>
     Array.isArray(value)
         ? plural(value.length, "acSelected", "{n} item", "{n} items")
@@ -166,12 +158,11 @@ export const differenceRows = (plan, rows) => {
     const out = [];
     for (const planned of (plan && plan.rows) || []) {
         for (const difference of planned.differences || []) {
-            const entry = FIELD_LABELS[difference.field];
             out.push({
                 row: planned.row,
                 code: codes.get(planned.row) || "",
                 field: difference.field,
-                label: entry ? t(entry[0], entry[1]) : difference.field,
+                label: fieldLabel(difference.field),
                 stored: valueText(difference.stored),
                 yours: valueText(difference.yours),
             });

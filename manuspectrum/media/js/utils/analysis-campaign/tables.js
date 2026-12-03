@@ -1,5 +1,6 @@
 import { t, tv } from "../i18n";
-import { FIELD_CHOICES, fieldLabel } from "./to-decide";
+import { fieldLabel } from "./labels";
+import { FIELD_CHOICES } from "./to-decide";
 
 /** The sheet lines a header decision may name: 1 to this number (`TABLE_HEADER_MAX_LINE` of the server). */
 const HEADER_LINES = 20;

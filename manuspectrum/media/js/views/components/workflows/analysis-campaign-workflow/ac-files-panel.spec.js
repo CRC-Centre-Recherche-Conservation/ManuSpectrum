@@ -96,7 +96,12 @@ const file = (extra) => ({
 });
 
 let calls;
-const mount = async ({ state = "review", files = [file()] } = {}) => {
+const mount = async ({
+    state = "review",
+    files = [file()],
+    gone = false,
+    extra = {},
+} = {}) => {
     calls = [];
     window.fetch = vi.fn(async (url, init = {}) => {
         const method = init.method || "GET";
@@ -106,6 +111,7 @@ const mount = async ({ state = "review", files = [file()] } = {}) => {
             body: init.body ? JSON.parse(init.body) : undefined,
         });
         if (method === "POST") return reply(200, { changed: 1, skipped: [] });
+        if (gone) return reply(404, undefined);
         return reply(200, { files, total: files.length, page: 1, pages: 1 });
     });
     const api = createCampaignApi({
@@ -114,13 +120,13 @@ const mount = async ({ state = "review", files = [file()] } = {}) => {
     const store = campaignStores(api)("r1");
     const onChanged = vi.fn(async () => {});
     const params = {
-        api,
         store,
         runId: "r1",
         run: ko.observable({ id: "r1", state }),
         filter: "aside",
         onClose: vi.fn(),
         onChanged,
+        ...extra,
     };
     const el = document.createElement("div");
     el.innerHTML =
@@ -128,7 +134,7 @@ const mount = async ({ state = "review", files = [file()] } = {}) => {
     document.body.appendChild(el);
     ko.applyBindings({ params }, el);
     await settle();
-    return { el, onChanged };
+    return { el, onChanged, store, params };
 };
 
 describe("the files panel of the analysis campaign", () => {
@@ -169,5 +175,54 @@ describe("the files panel of the analysis campaign", () => {
         );
         expect(labels).not.toContain("Set aside");
         expect(labels).not.toContain("Put back");
+    });
+
+    describe("opened on one row", () => {
+        const row = { id: "row-1", label: "FORS1" };
+
+        it("asks for that row alone, with its label as the title, no filter and no pager", async () => {
+            const { el } = await mount({ extra: { row, filter: undefined } });
+            expect(calls[0].url).toMatch(/files\?row=row-1$/);
+            expect(el.querySelector(".modal-title").textContent).toContain(
+                "Files of FORS1",
+            );
+            expect(el.querySelector(".mf-chip")).toBeNull();
+            expect(el.querySelector(".mf-modal-foot")).toBeNull();
+            expect(el.textContent).toContain("<i>a</i>.mca");
+        });
+
+        it("keeps the actions, and tells the step after a decision", async () => {
+            const { el, onChanged } = await mount({
+                files: [file({ alert: true })],
+                extra: { row },
+            });
+            calls.length = 0;
+            [...el.querySelectorAll("button")]
+                .find((b) => b.textContent.trim() === "Put back")
+                .click();
+            await settle();
+            expect(calls[0]).toMatchObject({
+                method: "POST",
+                body: { items: ["f1"], action: "keep" },
+            });
+            expect(calls[1].url).toMatch(/files\?row=row-1$/);
+            expect(onChanged).toHaveBeenCalledTimes(1);
+        });
+
+        it("hands a row that is gone to the step instead of showing a refusal", async () => {
+            const onGone = vi.fn();
+            const { el } = await mount({ gone: true, extra: { row, onGone } });
+            expect(onGone).toHaveBeenCalledTimes(1);
+            expect(el.querySelector("[role=alert]").textContent).toBe("");
+        });
+
+        it("keeps each row's page under its own key", async () => {
+            const { store } = await mount({ extra: { row } });
+            let loaded = false;
+            await store.memo(store.keys.files("row:row-1", 1), () => {
+                loaded = true;
+            });
+            expect(loaded).toBe(false);
+        });
     });
 });

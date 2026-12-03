@@ -10,7 +10,7 @@
 import ko from "knockout";
 import arches from "arches";
 import { createCampaignApi } from "utils/analysis-campaign/api";
-import { campaignStores } from "utils/analysis-campaign/run-store";
+import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import {
     deleteNotes,
     heroOf,
@@ -32,14 +32,11 @@ const viewModel = function (params) {
     const self = this;
     const form = params.form;
     const runId = ko.unwrap(form?.workflowId);
-    const store =
-        params && typeof params.runStore === "function"
-            ? params.runStore(runId)
-            : campaignStores(
-                  createCampaignApi({
-                      transactionReverseUrl: arches.urls.transaction_reverse,
-                  }),
-              )(runId);
+    const store = campaignStoreFor(params, runId, () =>
+        createCampaignApi({
+            transactionReverseUrl: arches.urls.transaction_reverse,
+        }),
+    );
     const api = store.api;
     let disposed = false;
 

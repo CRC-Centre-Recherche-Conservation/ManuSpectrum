@@ -128,7 +128,7 @@
                                     <span data-bind="css: $parent.badge.css, text: text, attr: { title: $parent.badge.error }"></span>
                                     <!-- /ko -->
                                     <!-- ko if: column === 'files' -->
-                                    <button type="button" class="ac-cell" data-bind="click: function() { $component.openFiles($parent.row); }, text: text"></button>
+                                    <button type="button" class="ac-cell" data-bind="attr: { id: $component.cellId($parent, $data) }, click: function(d, e) { $component.openFiles($parent, e); }, text: text"></button>
                                     <!-- /ko -->
                                     <!-- ko if: column !== 'state' && column !== 'files' && field -->
                                     <button type="button" class="ac-cell" data-bind="attr: { id: $component.cellId($parent, $data) }, click: function() { $component.activate($parent, $data); }">
@@ -164,7 +164,9 @@
         <!-- ko if: instrumentsOpen -->
         <!-- ko component: { name: 'ac-instruments-dialog', params: instrumentsParams } --><!-- /ko -->
         <!-- /ko -->
-        <!-- files panel: mounted by the lead at merge (filesRow) -->
+        <!-- ko if: filesRow -->
+        <!-- ko component: { name: 'ac-files-panel', params: filesRow() } --><!-- /ko -->
+        <!-- /ko -->
         <!-- ko if: toast -->
         <div class="mf-toast" role="status">
             <span data-bind="text: toast().text"></span>

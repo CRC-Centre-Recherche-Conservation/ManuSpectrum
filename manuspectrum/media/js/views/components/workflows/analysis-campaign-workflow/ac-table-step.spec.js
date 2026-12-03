@@ -58,6 +58,35 @@ vi.mock(
         ),
     }),
 );
+vi.mock(
+    "templates/views/components/workflows/analysis-campaign-workflow/ac-files-panel.htm",
+    async () => ({
+        default: await read("analysis-campaign-workflow/ac-files-panel.htm"),
+    }),
+);
+vi.mock("utils/renderer-cache", () => ({
+    getRendererConfig: async () => ({ configs: [] }),
+    invalidate: () => {},
+}));
+vi.mock("views/components/plugins/importer-configuration", () => ({
+    XY_RENDERER_ID: "xy",
+}));
+vi.mock(
+    "views/components/workflows/measurement-files-workflow/mf-display-create",
+    () => ({ default: {} }),
+);
+vi.mock(
+    "views/components/workflows/measurement-files-workflow/mf-display-menu",
+    () => ({ default: {} }),
+);
+vi.mock(
+    "views/components/workflows/measurement-files-workflow/mf-file-preview",
+    () => ({ default: {} }),
+);
+vi.mock(
+    "views/components/workflows/measurement-files-workflow/mf-modal-binding",
+    () => ({ default: {} }),
+);
 vi.mock("bindings/select2-query", () => ({ default: {} }));
 vi.mock("bindings/datepicker", () => ({ default: {} }));
 vi.mock("utils/resource", () => ({
@@ -216,6 +245,26 @@ const server = ({
             }
             return reply(200, { rows: world.rows });
         }
+        if (method === "GET" && path === "/runs/r1/files") {
+            const only = new URL(url, "http://x").searchParams.get("row");
+            const found = world.rows.find((r) => r.id === only);
+            if (!found) return reply(404);
+            const files = found.files.map((file) => ({
+                decision: "ready",
+                outcome: "unreadable",
+                cause: null,
+                ...file,
+            }));
+            return reply(200, {
+                files,
+                total: files.length,
+                page: 1,
+                pages: 1,
+            });
+        }
+        if (method === "POST" && path === "/runs/r1/files/decisions") {
+            return reply(200, { changed: 1, skipped: [] });
+        }
         if (method === "GET" && path === "/runs/r1/to-decide") {
             return reply(200, { items: world.toDecide });
         }
@@ -282,7 +331,11 @@ const server = ({
     return { calls, world, fail };
 };
 
-const mount = async ({ seed = (f) => f, goToStep = vi.fn() } = {}) => {
+const mount = async ({
+    seed = (f) => f,
+    goToStep = vi.fn(),
+    shared = null,
+} = {}) => {
     const form = seed({
         workflowId: "r1",
         complete: ko.observable(false),
@@ -294,7 +347,7 @@ const mount = async ({ seed = (f) => f, goToStep = vi.fn() } = {}) => {
     const api = createCampaignApi({
         transactionReverseUrl: (id) => "/tx/" + id,
     });
-    const runStore = campaignStores(api);
+    const runStore = shared || campaignStores(api);
     const el = document.createElement("div");
     el.innerHTML =
         '<ac-table-step params="form: form, runStore: runStore, goToStep: goToStep, pageVm: pageVm"></ac-table-step>';
@@ -778,22 +831,88 @@ describe("the table step of the analysis campaign", () => {
         });
     });
 
-    it("pins openFiles: it only sets filesRow", async () => {
-        const { calls } = server();
-        const { el, model } = await mount();
-        calls.length = 0;
-        const row = model.rows()[0];
-        model.openFiles(row);
-        expect(model.filesRow()).toBe(row);
-        await click(
-            [...el.querySelectorAll("tr.mf-row button")].find(
-                (b) => b.textContent.trim() === "1",
-            ),
-        );
-        expect(model.filesRow()).toBe(row);
-        expect(calls).toHaveLength(0);
-        model.openFiles(null);
-        expect(model.filesRow()).toBeNull();
+    describe("the files of a row", () => {
+        const panel = (el) => el.querySelector("dialog");
+        const filesCell = (el) => cellOf(el, 1, "files");
+
+        it("opens the files panel on the row of the cell, as one page with no filter", async () => {
+            const { calls } = server();
+            const { el, model } = await mount();
+            calls.length = 0;
+            await click(filesCell(el));
+            expect(
+                calls.map((c) => c.url.replace("/api/analysis-batches", "")),
+            ).toEqual(["/runs/r1/files?row=row-1"]);
+            expect(model.filesRow().row).toEqual({
+                id: "row-1",
+                label: "FORS1",
+            });
+            expect(
+                panel(el).querySelector(".modal-title").textContent,
+            ).toContain("Files of FORS1");
+            expect(panel(el).textContent).toContain("scan-1.csv");
+            expect(panel(el).querySelector(".mf-chip")).toBeNull();
+        });
+
+        it("empties filesRow on closing and gives the focus back to the cell", async () => {
+            server();
+            const { el, model } = await mount();
+            await click(filesCell(el));
+            await click(panel(el).querySelector("button.close"));
+            expect(model.filesRow()).toBeNull();
+            expect(panel(el)).toBeNull();
+            expect(document.activeElement).toBe(filesCell(el));
+        });
+
+        it("reads the rows and the decisions again after a decision in the panel", async () => {
+            const { calls } = server();
+            const { el } = await mount();
+            await click(filesCell(el));
+            calls.length = 0;
+            await click(
+                [...panel(el).querySelectorAll("button")].find(
+                    (b) => b.textContent.trim() === "Set aside",
+                ),
+            );
+            expect(writes(calls)).toEqual(["POST /runs/r1/files/decisions"]);
+            const reads = calls
+                .filter((c) => c.method === "GET")
+                .map((c) => c.path)
+                .sort();
+            expect(reads).toEqual([
+                "/runs/r1/files",
+                "/runs/r1/rows",
+                "/runs/r1/to-decide",
+            ]);
+        });
+
+        it("recalculates the table and closes the panel when the row is gone", async () => {
+            const { world } = server();
+            const { el, model } = await mount();
+            world.rows = world.rows.filter((r) => r.id !== "row-1");
+            await click(filesCell(el));
+            expect(model.filesRow()).toBeNull();
+            expect(rowsShown(el)).toHaveLength(2);
+            expect(model.notice()).toContain("recalculated");
+        });
+
+        it("asks the decisions again after another step wrote to the run", async () => {
+            const { calls } = server();
+            const first = await mount();
+            await first.runStore("r1").api.decide("r1", {
+                kind: "component",
+                key: "12r|red",
+                action: "document",
+            });
+            ko.removeNode(first.el);
+            calls.length = 0;
+            await mount({ shared: first.runStore });
+            const reads = calls
+                .filter((c) => c.method === "GET")
+                .map((c) => c.path);
+            expect(reads).toContain("/runs/r1/to-decide");
+            expect(reads).toContain("/runs/r1/rows");
+        });
     });
 
     it("adds a measurement and opens its code for typing", async () => {

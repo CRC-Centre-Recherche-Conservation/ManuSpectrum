@@ -51,7 +51,7 @@ describe("tableView", () => {
             v.columns.map((c) => [c.status, c.fieldLabel, c.choosable]),
         ).toEqual([
             ["mapped", "Lab code", true],
-            ["mapped", "Measured on", true],
+            ["mapped", "Measurement date", true],
             ["unknown", "", true],
             ["ignored", "", true],
             ["unknown", "", false],

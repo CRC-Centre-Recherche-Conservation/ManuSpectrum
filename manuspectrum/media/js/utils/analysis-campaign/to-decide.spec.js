@@ -222,7 +222,7 @@ describe("noticeView", () => {
                 ["a", "b", "c"],
             ),
         );
-        expect(v.lines).toEqual(["3 rows disagree on Measured on"]);
+        expect(v.lines).toEqual(["3 rows disagree on Measurement date"]);
         expect(v.buttons.map((b) => b.label)).toEqual([
             "Keep the file headers (2026-02-12)",
             "Keep the table (2026-02-01 → 2026-02-28)",
@@ -242,7 +242,7 @@ describe("noticeView", () => {
                 choices: [{ source: "table", value: true, rows: 1 }],
             }),
         );
-        expect(v.buttons[0].label).toBe("Keep the table (Yes)");
+        expect(v.buttons[0].label).toBe("Keep the table (yes)");
         expect(view(item("conflict", "sample", {})).buttons).toEqual([]);
     });
 

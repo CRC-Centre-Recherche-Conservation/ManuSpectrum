@@ -3,9 +3,9 @@
  * the campaign (column meanings, words of the lab, the order of the sources,
  * techniques chosen), one line each, each one forgettable.
  *
- * Params: `api` (`settings`, `forgetSetting`, `techniques`), `store` (the run
- * store: the settings are read once and again after a change), `readOnly`
- * (observable, true while the run cannot change), `onClose`.
+ * Params: `store` (the run store: its `api` gives `settings`, `forgetSetting`
+ * and `techniques`; the settings are read once and again after a change),
+ * `readOnly` (observable, true while the run cannot change), `onClose`.
  */
 import ko from "knockout";
 import { tv } from "utils/i18n";
@@ -19,7 +19,8 @@ import template from "templates/views/components/workflows/analysis-campaign-wor
 
 const viewModel = function (params) {
     const self = this;
-    const { api, store } = params;
+    const { store } = params;
+    const api = store.api;
     let disposed = false;
 
     self.view = ko.observable(settingsView(null));
@@ -79,7 +80,6 @@ const viewModel = function (params) {
         } catch (error) {
             self.error(errorText(error));
         }
-        store.drop(store.keys.settings);
         await load();
         self.busy(false);
     };

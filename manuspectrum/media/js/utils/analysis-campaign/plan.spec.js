@@ -230,7 +230,7 @@ describe("differenceRows", () => {
                 row: "c",
                 code: "FORS_4",
                 field: "date",
-                label: "Start date",
+                label: "Measurement date",
                 stored: "2026-02-11",
                 yours: "2026-02-12",
             },

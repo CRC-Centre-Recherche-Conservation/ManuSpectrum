@@ -8,10 +8,13 @@
  * (`display-controls`, `mf-display-menu`, `mf-display-create`,
  * `mf-file-preview`).
  *
- * Params: `api`, `store`, `runId`, `run()` (the flat run, read for what may
- * change), `filter` (the list it opens on), `opener` (the element focus returns
- * to), `onClose`, `onChanged()` (after a decision, so the step re-reads what it
- * counts).
+ * Params: `store` (its `api` is the client the panel reads and writes
+ * through), `runId`, `run()` (the flat run, read for what may
+ * change), `filter` (the list it opens on), `row` (`{id, label}`: the files of
+ * that one row, in one page, with no filter and no pager), `opener` (the
+ * element focus returns to), `onClose`, `onChanged()` (after a decision, so
+ * the step re-reads what it counts), `onGone()` (the row is gone: the opener
+ * recalculates; without it the refusal is shown).
  */
 import ko from "knockout";
 import { t, tv } from "utils/i18n";
@@ -20,7 +23,6 @@ import {
     actionLabel,
     fileActions,
     fileView,
-    filesKey,
     filterLabel,
     pageQuery,
 } from "utils/analysis-campaign/files";
@@ -42,7 +44,9 @@ let panels = 0;
 
 const viewModel = function (params) {
     const self = this;
-    const { api, store, runId } = params;
+    const { store, runId } = params;
+    const api = store.api;
+    const row = params.row && params.row.id ? params.row : null;
     let disposed = false;
     let toastTimer = null;
     let latest = 0;
@@ -61,6 +65,7 @@ const viewModel = function (params) {
     self.error = ko.observable(null);
     self.toast = ko.observable(null);
     self.filters = FILTERS.map((key) => ({ key, label: filterLabel(key) }));
+    self.byRow = Boolean(row);
 
     const run = () => params.run();
     const editable = () => run() && run().state === "review";
@@ -97,9 +102,14 @@ const viewModel = function (params) {
         const mine = (latest += 1);
         self.loading(true);
         try {
-            const query = pageQuery(self.filter(), self.page());
+            const query = row
+                ? { row: row.id }
+                : pageQuery(self.filter(), self.page());
             const answer = await store.memo(
-                filesKey(self.filter(), query.page),
+                store.keys.files(
+                    row ? `row:${row.id}` : self.filter(),
+                    query.page || 1,
+                ),
                 () => api.listFiles(runId, query),
             );
             if (mine !== latest || disposed) return;
@@ -108,14 +118,19 @@ const viewModel = function (params) {
             self.pages(answer.pages || 1);
             self.error(null);
         } catch (error) {
-            if (mine === latest && !disposed) self.error(errorText(error));
+            if (mine === latest && !disposed) {
+                if (row && error && error.reason === "gone" && params.onGone) {
+                    params.onGone();
+                } else {
+                    self.error(errorText(error));
+                }
+            }
         } finally {
             if (mine === latest && !disposed) self.loading(false);
         }
     };
 
     const reload = () => {
-        store.drop("data:files:");
         display.clearPreviews();
         return load();
     };
@@ -212,7 +227,9 @@ const viewModel = function (params) {
     };
     self.close = () => params.onClose();
     self.opener = params.opener;
-    self.title = t("acFilesTitle", "Files");
+    self.title = row
+        ? tv("acFilesOfRow", "Files of {label}", { label: row.label })
+        : t("acFilesTitle", "Files");
 
     self.dispose = () => {
         disposed = true;

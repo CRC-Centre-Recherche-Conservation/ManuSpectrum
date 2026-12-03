@@ -1,6 +1,7 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { familyLabel } from "../measurement-files/review-step";
+import { booleanLabel, fieldLabel, sourceLabel } from "./labels";
 
 /** The longest key a decision may name (the server refuses a longer one). */
 export const DECISION_KEY_MAX = 200;
@@ -19,51 +20,12 @@ export const FIELD_CHOICES = [
     "file",
 ];
 
-const FIELD_LABELS = {
-    code: ["acFieldCode", "Lab code"],
-    technique: ["acFieldTechnique", "Technique"],
-    folio: ["acFieldFolio", "Folio or view"],
-    date: ["acFieldDate", "Measured on"],
-    word: ["acFieldWord", "Zone word"],
-    sample: ["acFieldSample", "Sample taken"],
-    point: ["acFieldPoint", "Spot"],
-    note: ["acFieldNote", "Note"],
-    instrument: ["acFieldInstrument", "Instrument used"],
-    file: ["acFieldFile", "File"],
-};
-
-const SOURCE_LABELS = {
-    existing: ["acSourceExisting", "the stored analysis"],
-    typed: ["acSourceTyped", "what you typed"],
-    table: ["acSourceTable", "the table"],
-    header: ["acSourceHeader", "the file headers"],
-    name: ["acSourceName", "the file names"],
-    annotations: ["acSourceAnnotations", "the Annotate-On export"],
-    images: ["acSourceImages", "the images"],
-    campaign: ["acSourceCampaign", "the campaign"],
-};
-
 const NAMES_SHOWN = 5;
-
-const lookup = (table, key) => {
-    const entry = Object.prototype.hasOwnProperty.call(table, key)
-        ? table[key]
-        : null;
-    return entry ? t(entry[0], entry[1]) : String(key);
-};
-
-/** The label of a row field (`date`, `word`…), the field's own name when it has none. */
-export const fieldLabel = (field) => lookup(FIELD_LABELS, field);
-
-/** The label of a source of a cell (`table`, `header`…), as it reads in « Keep the table ». */
-export const sourceLabel = (source) => lookup(SOURCE_LABELS, source);
 
 /** A cell value as a short text: a day span, a yes or no, a list, else the value as written. */
 export const formatValue = (value) => {
     if (value === null || value === undefined) return "";
-    if (typeof value === "boolean") {
-        return value ? t("acYes", "Yes") : t("acNo", "No");
-    }
+    if (typeof value === "boolean") return booleanLabel(value);
     if (Array.isArray(value)) return value.map(formatValue).join(", ");
     if (typeof value === "object") {
         if ("start" in value && "end" in value) {
@@ -246,7 +208,7 @@ const conflictView = (item) => {
             button(
                 `keep:${choice.source}`,
                 tv("acKeepSource", "Keep {source} ({value})", {
-                    source: sourceLabel(choice.source),
+                    source: sourceLabel(choice.source, { article: true }),
                     value: formatValue(choice.value),
                 }),
                 {

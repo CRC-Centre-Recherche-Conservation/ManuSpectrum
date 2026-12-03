@@ -272,6 +272,19 @@ describe("campaign summary step", () => {
         ]);
     });
 
+    it("reads the report and the rows again after another step wrote to the run", async () => {
+        const runStore = campaignStores(
+            createCampaignApi({ transactionReverseUrl: (id) => "/tx/" + id }),
+        );
+        const first = await mount(runStore);
+        await runStore("r1").api.publish("r1");
+        ko.removeNode(first.el);
+        const second = await mount(runStore);
+        el = second.el;
+        expect(requests).toContain("GET /api/analysis-batches/runs/r1/report");
+        expect(requests).toContain("GET /api/analysis-batches/runs/r1/rows");
+    });
+
     it("publishes once per click, shows what moved and reads the run again", async () => {
         const mounted = await mount();
         el = mounted.el;

@@ -1,6 +1,7 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { phase } from "../measurement-files/run-state";
+import { rowCode } from "./cells";
 import { createdCounts, deleteWarning, undoReportLines } from "./messages";
 import { whereTo } from "./run";
 
@@ -104,9 +105,8 @@ const hasPosition = (row) =>
     Boolean(row && row.cells && row.cells.position && row.cells.position.value);
 
 const failedName = (row) => {
-    const code = row.cells && row.cells.code && row.cells.code.value;
     const label = row.error && row.error.label;
-    const name = code || "";
+    const name = rowCode(row);
     if (name && label) return `${name} (${label})`;
     return name || label || "";
 };

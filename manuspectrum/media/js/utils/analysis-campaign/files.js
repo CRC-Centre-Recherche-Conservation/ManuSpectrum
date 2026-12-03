@@ -1,4 +1,5 @@
 import { t } from "../i18n";
+import { has, labelOf } from "./labels";
 
 /** The lists of the files panel: every file, the files of no row, the files set aside. */
 export const FILTERS = ["all", "unplaced", "aside"];
@@ -30,21 +31,11 @@ const RAW_CAUSES = ["unreadable_raw", "too_large", "format_vs_technique"];
 const IMAGE_SUFFIX = /\.(jpe?g|png|tiff?|bmp)$/i;
 const XLSX_SUFFIX = /\.xlsx$/i;
 
-const label = (table, key) => {
-    const entry = Object.prototype.hasOwnProperty.call(table, key)
-        ? table[key]
-        : null;
-    return entry ? t(entry[0], entry[1]) : String(key);
-};
-
 /** The label of a files-panel filter. */
-export const filterLabel = (filter) => label(FILTER_LABELS, filter);
+export const filterLabel = (filter) => labelOf(FILTER_LABELS, filter);
 
 /** The label of a file action (`display`, `raw_only`, `aside`, `restore`, `add`, `keep`). */
-export const actionLabel = (action) => label(ACTION_LABELS, action);
-
-/** The memo key of one page of a files list (`filter` of `FILTERS`). */
-export const filesKey = (filter, page) => `data:files:${filter}:${page}`;
+export const actionLabel = (action) => labelOf(ACTION_LABELS, action);
 
 /** `{page, unplaced?, aside?}`, the query of `api.listFiles` for a *filter* and a 1-based *page*. */
 export const pageQuery = (filter, page) => {
@@ -133,9 +124,7 @@ const stateKey = (file) => {
     if (file.decision === "aside") return "aside";
     if (file.nature !== "measure") return "none";
     if (file.outcome === "csv") return file.converted ? "converted" : "csv";
-    return Object.prototype.hasOwnProperty.call(STATES, file.outcome)
-        ? file.outcome
-        : "none";
+    return has(STATES, file.outcome) ? file.outcome : "none";
 };
 
 /**
@@ -152,7 +141,7 @@ export const fileView = (file) => {
             ? file.error_label
             : key === "none"
               ? ""
-              : label(STATES, key);
+              : labelOf(STATES, key);
     const notes = [];
     const already = file.cause && file.cause.code === "already_provided";
     if (already) notes.push(t("acStateAlready", "already in the analysis"));
@@ -167,7 +156,7 @@ export const fileView = (file) => {
         name: file.name,
         folder: file.folder || "",
         nature: file.nature,
-        natureText: label(NATURE_LABELS, file.nature),
+        natureText: labelOf(NATURE_LABELS, file.nature),
         state: { key, text: wording, tone: TONES[key] || "none" },
         notes,
     };

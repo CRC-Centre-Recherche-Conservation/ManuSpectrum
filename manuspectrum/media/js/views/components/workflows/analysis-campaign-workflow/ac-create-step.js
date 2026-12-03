@@ -40,7 +40,7 @@ import {
     visibilityText,
     warningLines,
 } from "utils/analysis-campaign/plan";
-import { campaignStores } from "utils/analysis-campaign/run-store";
+import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { stepComplete, writeProgress } from "utils/analysis-campaign/run";
 import { errorText } from "utils/measurement-files/messages";
 import {
@@ -60,14 +60,11 @@ const viewModel = function (params) {
     const self = this;
     const form = params.form;
     const runId = ko.unwrap(form?.workflowId);
-    const store =
-        typeof params.runStore === "function"
-            ? params.runStore(runId)
-            : campaignStores(
-                  createCampaignApi({
-                      transactionReverseUrl: arches.urls.transaction_reverse,
-                  }),
-              )(runId);
+    const store = campaignStoreFor(params, runId, () =>
+        createCampaignApi({
+            transactionReverseUrl: arches.urls.transaction_reverse,
+        }),
+    );
     const api = store.api;
     const keys = store.keys;
     let disposed = false;
@@ -209,7 +206,7 @@ const viewModel = function (params) {
     };
 
     const rowsKey = keys.rows("all");
-    const filesKey = keys.files("create", "all");
+    const filesKey = keys.files("all", "all");
 
     const readRows = async () => {
         const answer = await store.memo(rowsKey, () => api.rows(runId));
@@ -359,7 +356,6 @@ const viewModel = function (params) {
         setError(null);
         try {
             await api.decideFiles(runId, action, held.ids);
-            store.drop(keys.plan, rowsKey, filesKey);
             await loadReview();
         } catch (error) {
             await loadFailure(error);

@@ -1,8 +1,7 @@
 import arches from "arches";
 
 import { t, tv } from "../i18n";
-
-const has = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
+import { has } from "./labels";
 
 /**
  * Case- and accent-insensitive form of a text, as the server's `fold` makes it

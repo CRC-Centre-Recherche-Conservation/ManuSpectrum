@@ -6,6 +6,8 @@ const mocked = vi.hoisted(() => ({
 vi.mock("arches", () => mocked);
 
 import {
+    BULK_EDITORS,
+    BULK_FIELDS,
     BULK_MAX,
     COLUMNS,
     PAGE_SIZE,
@@ -86,6 +88,10 @@ describe("COLUMNS", () => {
         ]);
         expect(PAGE_SIZE).toBe(100);
         expect(BULK_MAX).toBe(500);
+    });
+
+    it("gives every field of the bulk bar an editor", () => {
+        expect(BULK_FIELDS.every((field) => BULK_EDITORS[field])).toBe(true);
     });
 });
 

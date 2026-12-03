@@ -1,7 +1,8 @@
 import { t, tv } from "../i18n";
 import { familyLabel } from "../measurement-files/review-step";
 import { IGNORE_CHOICE } from "./tables";
-import { fieldLabel, genreChoices, sourceLabel } from "./to-decide";
+import { fieldLabel, sourceLabel } from "./labels";
+import { genreChoices } from "./to-decide";
 
 const KINDS = ["column", "word", "priority", "technique"];
 const TITLES = {
@@ -59,7 +60,9 @@ const lineOf = (kind, key, value, labels) => {
         return {
             name: fieldLabel(key),
             value: Array.isArray(value)
-                ? value.map(sourceLabel).join(" › ")
+                ? value
+                      .map((source) => sourceLabel(source, { article: true }))
+                      .join(" › ")
                 : textOf(value),
         };
     }

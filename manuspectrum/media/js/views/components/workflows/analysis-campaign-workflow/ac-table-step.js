@@ -10,8 +10,8 @@
  * answers what each edit became, and a row it no longer knows reloads the
  * table (`recalculate`).
  *
- * The files cell only sets `filesRow` (`openFiles`); the template carries the
- * place where the files panel is mounted on it.
+ * The files cell opens the files panel (`ac-files-panel`) on that one row:
+ * `filesRow` holds the panel's params, the template mounts it.
  */
 import ko from "knockout";
 import arches from "arches";
@@ -21,8 +21,11 @@ import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
     columnLabel,
     degreeLabel,
+    familyChoices,
     inputOf,
+    sampleChoices,
     typedOf,
+    undoGroups,
     valueToSend,
     whyHead,
     whyLines,
@@ -30,6 +33,8 @@ import {
 import { decisionBody, groupRows } from "utils/analysis-campaign/components";
 import { DATE_FORMAT } from "utils/analysis-campaign/document";
 import {
+    BULK_EDITORS,
+    BULK_FIELDS,
     BULK_MAX,
     COLUMNS,
     STATE_FILTERS,
@@ -48,14 +53,12 @@ import {
 } from "utils/analysis-campaign/grid";
 import { familiesOf } from "utils/analysis-campaign/instruments";
 import { editable, stepComplete, whereTo } from "utils/analysis-campaign/run";
-import { campaignStores } from "utils/analysis-campaign/run-store";
+import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { t, tv } from "utils/i18n";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
 import { errorText, plural } from "utils/measurement-files/messages";
 import { createRunPoller } from "utils/measurement-files/poll";
-import { FAMILY_LABELS } from "utils/measurement-files/recognised";
 import {
-    familyLabel,
     groupSelection,
     pruneSelection,
     toggleSelection,
@@ -71,6 +74,7 @@ import {
 import { createToaster } from "utils/measurement-files/toast";
 import "views/components/workflows/analysis-campaign-workflow/ac-cell-editor";
 import "views/components/workflows/analysis-campaign-workflow/ac-component-groups";
+import "views/components/workflows/analysis-campaign-workflow/ac-files-panel";
 import "views/components/workflows/analysis-campaign-workflow/ac-instruments-dialog";
 import "views/components/workflows/measurement-files-workflow/mf-state-binding";
 import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
@@ -79,14 +83,6 @@ import template from "templates/views/components/workflows/analysis-campaign-wor
 const TOAST_MS = 7000;
 const SHOWN_PHASES = ["review", "writing", "written"];
 const POLLED_PHASES = ["preparing", "writing"];
-const BULK_FIELDS = ["technique", "folio", "date", "word", "sample"];
-const BULK_EDITORS = {
-    technique: "family",
-    folio: "folio",
-    date: "date",
-    word: "text",
-    sample: "sample",
-};
 const EMPTY_TARGETS = {
     components: [],
     samples: [],
@@ -104,14 +100,11 @@ const viewModel = function (params) {
     const self = this;
     const form = params.form;
     const runId = ko.unwrap(form?.workflowId);
-    const store =
-        typeof params.runStore === "function"
-            ? params.runStore(runId)
-            : campaignStores(
-                  createCampaignApi({
-                      transactionReverseUrl: arches.urls.transaction_reverse,
-                  }),
-              )(runId);
+    const store = campaignStoreFor(params, runId, () =>
+        createCampaignApi({
+            transactionReverseUrl: arches.urls.transaction_reverse,
+        }),
+    );
     const api = store.api;
     const keys = store.keys;
     const rowsKey = keys.rows("all");
@@ -454,23 +447,6 @@ const viewModel = function (params) {
 
     // The editor of a cell ------------------------------------------------
 
-    const sampleOptions = () => [
-        { value: "", label: t("acSampleUnset", "Not stated") },
-        { value: "yes", label: t("acSampleYes", "Take a sample") },
-        { value: "no", label: t("acSampleNo", "No sample") },
-        ...(self.targets().samples || []).map((sample) => ({
-            value: sample.id,
-            label: sample.name,
-        })),
-    ];
-    const familyOptions = () => [
-        { value: "", label: "" },
-        ...Object.keys(FAMILY_LABELS).map((family) => ({
-            value: family,
-            label: familyLabel(family),
-        })),
-    ];
-
     const createEditor = (field, kind, cell, extra = {}) => {
         const initial = inputOf(field, cell);
         editors += 1;
@@ -488,9 +464,9 @@ const viewModel = function (params) {
             endLabel: t("acDateUntil", "Measured until"),
             options:
                 kind === "sample"
-                    ? sampleOptions()
+                    ? sampleChoices(self.targets().samples)
                     : kind === "family"
-                      ? familyOptions()
+                      ? familyChoices()
                       : [],
             inputId: `campaign-editor-${editors}`,
         };
@@ -503,16 +479,18 @@ const viewModel = function (params) {
                 : editor.input(),
         );
 
-    const closeEditor = () => {
-        const open = self.editing();
-        self.editing(null);
-        if (!open) return;
+    const focusCell = (id, column) =>
         setTimeout(() => {
             const cell = document.getElementById(
-                `campaign-cell-${open.id}-${open.column}`,
+                `campaign-cell-${id}-${column}`,
             );
             if (cell) cell.focus();
         }, 0);
+
+    const closeEditor = () => {
+        const open = self.editing();
+        self.editing(null);
+        if (open) focusCell(open.id, open.column);
     };
 
     self.canEdit = (view, cell) =>
@@ -626,7 +604,7 @@ const viewModel = function (params) {
 
     self.bulkFields = BULK_FIELDS.map((field) => ({
         value: field,
-        label: columnLabel(field === "word" ? "component" : field),
+        label: columnLabel(field),
     }));
     const copyModel = () => {
         const model = {
@@ -677,23 +655,7 @@ const viewModel = function (params) {
             self.busy(true);
             editor.error(null);
             try {
-                const groups = new Map();
-                let undoable = true;
-                for (const view of targets) {
-                    const before = typedOf(
-                        view.row.cells[editor.field],
-                        editor.field,
-                    );
-                    if (!before.known) {
-                        undoable = false;
-                        continue;
-                    }
-                    const group = JSON.stringify(before.value);
-                    if (!groups.has(group)) {
-                        groups.set(group, { ids: [], value: before.value });
-                    }
-                    groups.get(group).ids.push(view.id);
-                }
+                const undo = undoGroups(targets, editor.field);
                 const answer = await api.setCells(
                     runId,
                     targets.map((view) => view.id),
@@ -709,8 +671,8 @@ const viewModel = function (params) {
                         "{n} measurement updated",
                         "{n} measurements updated",
                     ),
-                    undoable
-                        ? { field: editor.field, groups: [...groups.values()] }
+                    undo.undoable
+                        ? { field: editor.field, groups: undo.groups }
                         : null,
                 );
             } catch (error) {
@@ -782,7 +744,31 @@ const viewModel = function (params) {
 
     // Files ---------------------------------------------------------------
 
-    self.openFiles = (row) => self.filesRow(row);
+    self.openFiles = (view, event) => {
+        const row = { id: view.id, label: view.cells[0].text || "—" };
+        self.filesRow({
+            store,
+            runId,
+            run: self.source,
+            row,
+            opener: event && event.currentTarget,
+            onClose: () => {
+                self.filesRow(null);
+                focusCell(row.id, "files");
+            },
+            onChanged: async () => {
+                try {
+                    await loadTable({ fresh: true });
+                } catch (error) {
+                    await failure(error);
+                }
+            },
+            onGone: () => {
+                self.filesRow(null);
+                return recalculate();
+            },
+        });
+    };
 
     // The component of each group ----------------------------------------
 
@@ -797,7 +783,6 @@ const viewModel = function (params) {
                     decisionBody(line.key, choice),
                 );
                 store.put(keys.toDecide, answer);
-                store.drop(rowsKey);
                 store.forgetRun();
                 await readRun();
                 updateComplete();

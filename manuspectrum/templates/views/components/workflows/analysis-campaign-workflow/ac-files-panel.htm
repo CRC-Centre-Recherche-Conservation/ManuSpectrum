@@ -11,11 +11,13 @@
 
     <div class="modal-body">
         <div class="mf-pk-tools">
+            <!-- ko ifnot: byRow -->
             <div class="d-flex flex-wrap gap-6" role="group" aria-label="{% trans 'Show' %}">
                 <!-- ko foreach: filters -->
                 <button type="button" class="mf-chip" data-bind="css: { 'mf-chip-on': $parent.filter() === key }, attr: { 'aria-pressed': $parent.filter() === key ? 'true' : 'false' }, text: label, click: function() { $parent.setFilter(key); }"></button>
                 <!-- /ko -->
             </div>
+            <!-- /ko -->
             <p class="mf-note" role="alert" data-bind="visible: error, text: error"></p>
         </div>
 
@@ -69,11 +71,13 @@
         </div>
     </div>
 
+    <!-- ko ifnot: byRow -->
     <div class="mf-modal-foot">
         <button type="button" class="btn btn-default btn-sm" data-bind="enable: canPrevious, click: previous">{% trans "Previous" %}</button>
         <span class="text-muted" role="status" data-bind="text: pageText"></span>
         <button type="button" class="btn btn-default btn-sm" data-bind="enable: canNext, click: next">{% trans "Next" %}</button>
     </div>
+    <!-- /ko -->
 
     <!-- ko if: menu -->
     <!-- ko component: { name: 'mf-display-menu', params: menu() } --><!-- /ko -->

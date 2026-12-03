@@ -6,7 +6,6 @@ import {
     depositPhase,
     fileActions,
     fileView,
-    filesKey,
     filterLabel,
     newFiles,
     pageQuery,
@@ -170,11 +169,6 @@ describe("fileActions", () => {
 });
 
 describe("pageQuery and filters", () => {
-    it("keys each page of each list apart under the step's own prefix", () => {
-        expect(filesKey("aside", 2)).toBe("data:files:aside:2");
-        expect(filesKey("all", 1)).not.toBe(filesKey("unplaced", 1));
-    });
-
     it("asks the server for one page of a filter", () => {
         expect(pageQuery("all", 1)).toEqual({ page: 1 });
         expect(pageQuery("unplaced", 2)).toEqual({ page: 2, unplaced: true });

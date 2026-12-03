@@ -10928,10 +10928,6 @@ msgid "Sample"
 msgstr "Échantillon"
 
 #: templates/javascript.htm
-msgid "Zone word"
-msgstr "Mot de zone"
-
-#: templates/javascript.htm
 msgid "Preview {name}"
 msgstr "Aperçu de {name}"
 
@@ -11070,10 +11066,6 @@ msgstr "{n} nouveaux fichiers attendent d'être lus."
 #: templates/javascript.htm
 msgid "{n} new file is waiting to be read."
 msgstr "{n} nouveau fichier attend d'être lu."
-
-#: templates/javascript.htm
-msgid "No"
-msgstr "Non"
 
 #: templates/javascript.htm
 msgid "Nothing to decide"
@@ -11388,10 +11380,6 @@ msgid "Folio or view"
 msgstr "Folio ou vue"
 
 #: templates/javascript.htm
-msgid "Measured on"
-msgstr "Mesuré le"
-
-#: templates/javascript.htm
 msgid "Instrument used"
 msgstr "Instrument utilisé"
 
@@ -11492,10 +11480,6 @@ msgstr "{n} éléments"
 #: templates/javascript.htm
 msgid "{n} item"
 msgstr "{n} élément"
-
-#: templates/javascript.htm
-msgid "Start date"
-msgstr "Date de début"
 
 #: templates/javascript.htm
 msgid "End date"
@@ -12093,3 +12077,6 @@ msgstr "Instruments de la campagne"
 
 msgid "No measurement has a technique yet."
 msgstr "Aucune mesure n'a encore de technique."
+
+msgid "Files of {label}"
+msgstr "Fichiers de {label}"

@@ -144,6 +144,9 @@ const answer = (url, init) => {
         return S.state === "review" ? reply(200, S.plan) : reply(409, BUSY);
     }
     if (url === "/runs/r1/rows") return reply(200, { rows: S.rows });
+    if (method === "PATCH" && url === "/runs/r1/rows/a") {
+        return reply(200, { row: S.rows[0] });
+    }
     if (url.split("?")[0] === "/runs/r1/files") {
         return reply(200, {
             files: S.files,
@@ -188,13 +191,13 @@ const settle = async () => {
     }
 };
 
-const mount = async (savedData = null) => {
+const mount = async (savedData = null, shared = null) => {
     const api = createCampaignApi({
         fetchImpl: async (url, init) => answer(url, init),
         csrfToken: () => "t",
         urls: URLS,
     });
-    const runStore = campaignStores(api);
+    const runStore = shared || campaignStores(api);
     const form = {
         workflowId: "r1",
         complete: ko.observable(false),
@@ -213,7 +216,7 @@ const mount = async (savedData = null) => {
     document.body.appendChild(el);
     ko.applyBindings({ form, goToStep, runStore }, el);
     await settle();
-    return { el, form, goToStep };
+    return { el, form, goToStep, runStore };
 };
 
 const button = (el, text) =>
@@ -250,6 +253,25 @@ describe("check and create step", () => {
         if (el) ko.removeNode(el);
         el = null;
         if (fakeTimers) vi.useRealTimers();
+    });
+
+    it("asks the dry run, the rows and the files again after another step wrote to the run", async () => {
+        const first = await mount();
+        await first.runStore("r1").api.setCell("r1", "a", "code", "A_2");
+        ko.removeNode(first.el);
+        calls.length = 0;
+        ({ el } = await mount(null, first.runStore));
+        expect(calls).toContain("GET /runs/r1/plan");
+        expect(calls).toContain("GET /runs/r1/rows");
+    });
+
+    it("keeps what it read while no step wrote to the run", async () => {
+        const first = await mount();
+        ko.removeNode(first.el);
+        calls.length = 0;
+        ({ el } = await mount(null, first.runStore));
+        expect(calls).not.toContain("GET /runs/r1/plan");
+        expect(calls).not.toContain("GET /runs/r1/rows");
     });
 
     it("asks the run, the dry run and the rows once on entering, and shows the plan", async () => {

@@ -1,5 +1,7 @@
 import { t, tv } from "../i18n";
+import { FAMILY_LABELS } from "../measurement-files/recognised";
 import { familyLabel } from "../measurement-files/review-step";
+import { booleanLabel, fieldLabel, has, sourceLabel } from "./labels";
 
 const EDITORS = {
     code: "text",
@@ -19,36 +21,23 @@ const DEGREES = {
     typed: ["acDegreeTyped", "typed"],
 };
 
-const SOURCES = {
-    existing: ["acClaimSourceExisting", "existing analysis"],
-    table: ["acClaimSourceTable", "table"],
-    header: ["acClaimSourceHeader", "file header"],
-    name: ["acClaimSourceName", "file name"],
-    annotations: ["acClaimSourceAnnotations", "annotation export"],
-    images: ["acClaimSourceImages", "image files"],
-    campaign: ["acClaimSourceCampaign", "campaign"],
-};
-
 const COLUMNS = {
-    code: ["acColumnCode", "Lab code"],
     kind: ["acColumnKind", "Kind of measurement"],
-    technique: ["acColumnTechnique", "Technique"],
-    folio: ["acColumnFolio", "Folio or view"],
-    date: ["acColumnDate", "Measurement date"],
     files: ["acColumnFiles", "Files"],
-    component: ["acColumnComponent", "Component"],
-    sample: ["acColumnSample", "Sample taken"],
-    position: ["acColumnPosition", "Position on the image"],
     state: ["acColumnState", "State"],
-    word: ["acCellFieldWord", "Lab word"],
 };
 
-const has = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
 const pair = (table, key) => (has(table, key) ? table[key] : null);
 const lookup = (entry) => (entry ? t(entry[0], entry[1]) : null);
 
-/** The label of a column (or of the `word` field): its key when the table does not know it. */
-export const columnLabel = (key) => lookup(pair(COLUMNS, key)) || key;
+/**
+ * The label of a column of the table or of a field: the column's own for the
+ * ones that show no field (`kind`, `files`, `state`), else the field's
+ * (`component` is the column of `word`).
+ */
+export const columnLabel = (key) =>
+    lookup(pair(COLUMNS, key)) ||
+    fieldLabel(key === "component" ? "word" : key);
 
 /** `text`, `family`, `folio`, `date`, `sample` or `none` (`position`, `instrument`, `file`: not edited in the grid). */
 export const editorOf = (field) =>
@@ -80,8 +69,7 @@ const placed = (value) =>
     isObject(value) && (value.shape === "point" || value.shape === "rect");
 
 const sampleText = (value, context) => {
-    if (value === true) return t("acCellYes", "yes");
-    if (value === false) return t("acCellNo", "no");
+    if (value === true || value === false) return booleanLabel(value);
     if (isObject(value) && value.resource) {
         const names = (context && context.samples) || {};
         return (
@@ -190,10 +178,11 @@ export const typedOf = (cell, field) => {
         : { known: true, value: null };
 };
 
-const codeOf = (row) => {
-    const text = cellText("code", row.cells && row.cells.code);
-    return text || "—";
-};
+/** The lab code of a row (`GET rows`), `""` when it has none. */
+export const rowCode = (row) =>
+    cellText("code", row && row.cells && row.cells.code);
+
+const codeOf = (row) => rowCode(row) || "—";
 
 /** The head of a « why » line: « {field} of {code}: {degree} ». */
 export const whyHead = (row, field) =>
@@ -213,7 +202,7 @@ const claimDegree = (claim) => {
 
 const claimLine = (claim) => {
     const degree = degreeLabel(claimDegree(claim));
-    const source = lookup(pair(SOURCES, claim.source));
+    const source = sourceLabel(claim.source);
     const place =
         claim.locator && claim.locator !== claim.source
             ? ` (${claim.locator})`
@@ -262,4 +251,46 @@ export const whyLines = (row, field) => {
         });
     }
     return lines;
+};
+
+/** The choices of a sample editor: not stated, a sample, no sample, then each stored one (`samples` of `GET targets`). */
+export const sampleChoices = (samples) => [
+    { value: "", label: t("acSampleUnset", "Not stated") },
+    { value: "yes", label: t("acSampleYes", "Take a sample") },
+    { value: "no", label: t("acSampleNo", "No sample") },
+    ...(samples || []).map((sample) => ({
+        value: sample.id,
+        label: sample.name,
+    })),
+];
+
+/** The choices of a technique-family editor: an empty one, then every family. */
+export const familyChoices = () => [
+    { value: "", label: "" },
+    ...Object.keys(FAMILY_LABELS).map((family) => ({
+        value: family,
+        label: familyLabel(family),
+    })),
+];
+
+/**
+ * What cancelling a bulk edit of *field* puts back: `{undoable, groups}`, the
+ * rows of *views* grouped by the typed value they held (`[{ids, value}]`).
+ * Not undoable as soon as one row's typed value cannot be told from its claims
+ * (`typedOf`): that row is left out of the groups.
+ */
+export const undoGroups = (views, field) => {
+    const groups = new Map();
+    let undoable = true;
+    for (const view of views) {
+        const before = typedOf(view.row.cells[field], field);
+        if (!before.known) {
+            undoable = false;
+            continue;
+        }
+        const key = JSON.stringify(before.value);
+        if (!groups.has(key)) groups.set(key, { ids: [], value: before.value });
+        groups.get(key).ids.push(view.id);
+    }
+    return { undoable, groups: [...groups.values()] };
 };

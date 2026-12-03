@@ -30,7 +30,7 @@ describe("settingsView", () => {
             ]),
         );
         expect(lines.column).toEqual([
-            ["couleur du fond", "Zone word"],
+            ["couleur du fond", "Component"],
             ["remarque", "left out"],
         ]);
         expect(lines.word).toEqual([
@@ -40,7 +40,7 @@ describe("settingsView", () => {
         ]);
         expect(lines.priority).toEqual([
             [
-                "Measured on",
+                "Measurement date",
                 "the stored analysis › what you typed › the file headers › the table",
             ],
         ]);
