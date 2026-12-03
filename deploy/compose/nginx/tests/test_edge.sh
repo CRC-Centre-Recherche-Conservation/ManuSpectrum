@@ -378,6 +378,9 @@ group_log() {
   get '/query?r=4' -e 'https://elsewhere.example/fr/account/two-factor/reset/tok-ref-4' >/dev/null
   get '/query?r=5' -e 'https://elsewhere.example/en/%61ccount%2Factivate/Mg/tok-ref-5' >/dev/null
   get '/query?r=6' -e 'https://elsewhere.example/en/account/two-factor?q=1' >/dev/null
+  printf 'GET /hybrid-probe HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$HOST" |
+    docker run --rm -i --network "$NET" --cap-drop ALL --entrypoint openssl \
+      "$PYTHON_IMAGE" s_client -quiet -tls1_3 -groups X25519MLKEM768 -connect "$NGINX:443" -servername "$HOST" >/dev/null 2>&1
   sleep 1
   local request_id seen
   seen="$(get '/rid?x=1')"
@@ -429,6 +432,14 @@ assert "tok-ref" not in text
 rows = [json.loads(l) for l in text.splitlines()]
 assert sum(r["referer"] == "[redacted]" for r in rows) == 5
 assert any(r["referer"] == "https://elsewhere.example/en/account/two-factor" for r in rows)' "$LOGS/access.log"
+  check "every HTTPS access.log line names the TLS group it negotiated" python3 -I -c '
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()]
+assert rows and all(r["tls_group"] for r in rows if r["tls"])' "$LOGS/access.log"
+  check "a hybrid client is logged with X25519MLKEM768" python3 -I -c '
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()]
+assert [r["tls_group"] for r in rows if r["uri"] == "/hybrid-probe"] == ["X25519MLKEM768"]' "$LOGS/access.log"
   check "error.log exists in the same directory" test -f "$LOGS/error.log"
 }
 

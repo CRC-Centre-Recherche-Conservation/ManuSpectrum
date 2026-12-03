@@ -879,7 +879,7 @@ change shows within a minute (reload after waiting). Browser in a private window
 - [ ] (host or VM, admin with read rights on `$LOG`, or the service account) The access log is JSON,
   one object per line: `tail -n 3 $LOG/access.log | python3 -c 'import json,sys; [print(sorted(json.loads(l))) for l in sys.stdin]'`
   → each list holds `bytes`, `host`, `method`, `protocol`, `referer`, `remote_addr`, `request_id`,
-  `request_time`, `status`, `time`, `tls`, `upstream_status`, `upstream_time`, `uri`, `user_agent`;
+  `request_time`, `status`, `time`, `tls`, `tls_group`, `upstream_status`, `upstream_time`, `uri`, `user_agent`;
   `remote_addr` is the workstation's address, not the bridge.
 - [ ] No query string, no personal data: `grep -cE '\?|password=|token=|@[A-Za-z0-9.-]+\.[a-z]{2,}' $LOG/access.log` → `0`
   (`password=` and not `password`: static files such as `password_reset.js` legitimately carry the word).
