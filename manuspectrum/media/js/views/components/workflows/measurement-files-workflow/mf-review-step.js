@@ -58,6 +58,7 @@ import {
     afterText,
     analysisLabel,
     analysisTitle,
+    causeOptions,
     causeRowView,
     chipLabel,
     codeChoices,
@@ -79,6 +80,7 @@ import {
     saveOutcome,
     savedMark,
     setAsideAllLabel,
+    rowReason,
     settledRowView,
     statusLabel,
     toggleFold,
@@ -102,7 +104,6 @@ import {
     toDecideCount,
 } from "utils/measurement-files/run-state";
 import { pathOf } from "utils/measurement-files/paths";
-import { frameIsSingleScroll } from "utils/measurement-files/review-layout";
 import {
     createSerial,
     persistValue,
@@ -143,7 +144,6 @@ const viewModel = function (params) {
     const previewCache = new Map();
     let toastTimer = null;
     let autoOpened = false;
-    let recognisedDecided = false;
 
     this.complete = form?.complete || ko.observable(false);
     this.ready = ko.observable(false);
@@ -377,6 +377,14 @@ const viewModel = function (params) {
     this.canPreview = canPreview;
     this.buttonLabel = (button) => t(button.label[0], button.label[1]);
     this.statusLabel = statusLabel;
+    this.reasonOf = (row) => rowReason(row, self.view(row).status);
+    this.causeOptions = ko.pureComputed(() => causeOptions(self.causes()));
+    this.causeChoice = ko.pureComputed({
+        read: () => self.cause(),
+        write: (value) => {
+            if ((value || "") !== self.cause()) showCause(value || "");
+        },
+    });
     this.sameFormatText = sameFormatText;
     this.tokenTitle = tokenTitle;
     this.tableTokens = tableTokens;
@@ -525,7 +533,6 @@ const viewModel = function (params) {
         self.collapsed(initialCollapsed(self.groups()));
         syncValue();
         updateComplete();
-        decideRecognised();
     };
 
     /** Reads the unfiltered table the step already asks for: no extra request on a first visit. */
@@ -544,20 +551,6 @@ const viewModel = function (params) {
         if (open && !self.recognised()) {
             loadRecognised().catch((error) => setError(errorText(error)));
         }
-    };
-
-    /**
-     * Open on a first visit (nothing saved, no decision yet), folded
-     * afterwards and in the single-scroll layout, where it would push the
-     * table off the first screen.
-     */
-    const decideRecognised = () => {
-        if (recognisedDecided || !self.shown()) return;
-        recognisedDecided = true;
-        const saved = Boolean(form && form.savedData && form.savedData());
-        showRecognised(
-            !saved && !self.last() && !frameIsSingleScroll(self.frameId),
-        );
     };
 
     this.toggleRecognised = () => showRecognised(!self.recognisedOpen());
@@ -888,14 +881,14 @@ const viewModel = function (params) {
         if (next.has(view.cause)) withBusy(() => loadDetail(view.cause));
     };
 
-    this.seeCause = (view) => {
-        self.cause(view.cause);
+    // Every file of the cause, whatever the state shown before.
+    const showCause = (cause) => {
+        self.cause(cause);
+        if (cause) self.chip("all");
         reloadTable();
     };
-    this.clearCause = () => {
-        self.cause("");
-        reloadTable();
-    };
+    this.seeCause = (view) => showCause(view.cause);
+    this.clearCause = () => showCause("");
     this.setChip = (key) => {
         self.chip(key);
         reloadTable();

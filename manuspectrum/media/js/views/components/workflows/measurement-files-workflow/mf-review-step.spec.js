@@ -679,14 +679,23 @@ describe("review step smoke", () => {
             "Nothing left to decide.",
         );
         expect(el.querySelectorAll(".mf-dict-link").length).toBe(1);
-        const again = [...done.querySelectorAll("button")].find((b) =>
-            b.textContent.includes("Look again"),
-        );
-        again.click();
+        const reason = [...el.querySelectorAll(".mf-tools label")]
+            .find((l) => l.textContent.includes("Reason"))
+            .querySelector("select");
+        expect([...reason.options].map((o) => o.text)).toEqual([
+            "All",
+            "Near name (1)",
+        ]);
+        calls.length = 0;
+        reason.value = "near_name";
+        reason.dispatchEvent(new Event("change"));
         await settle();
-        expect(el.querySelector(".mf-done-list").textContent).toContain(
-            "Near name",
+        expect(calls.some((c) => /\/items\?.*cause=near_name/.test(c))).toBe(
+            true,
         );
+        el.querySelector(".mf-chip-cause").click();
+        await settle();
+        expect(reason.value).toBe("");
     });
 
     it("says nothing is left only once the batch is read", async () => {
@@ -1538,81 +1547,24 @@ describe("review step shows the read and what was recognised", () => {
         }
     });
 
-    it("the recognised section opens on a first visit and is folded once a decision exists", async () => {
-        const first = await mount();
-        expect(toggle(first.el).getAttribute("aria-expanded")).toBe("true");
-        expect(
-            first.el.querySelector(
-                `#${toggle(first.el).getAttribute("aria-controls")}`,
-            ),
-        ).not.toBeNull();
-        expect(
-            first.el.querySelectorAll(".mf-recognised .mf-tech-table"),
-        ).toHaveLength(1);
-        expect(first.el.querySelector(".mf-recognised").textContent).toContain(
-            "ASD (FieldSpec)",
-        );
-        ko.removeNode(first.el);
-        const decided = await mount({
-            lastAction: {
-                id: 3,
-                action: "set_aside",
-                items: 1,
-                codes: 0,
-                journal: 1,
-                created_at: "",
-            },
-        });
-        expect(toggle(decided.el).getAttribute("aria-expanded")).toBe("false");
-        expect(
-            decided.el.querySelector(".mf-recognised .mf-tech-table"),
-        ).toBeNull();
+    it("the recognised section starts folded and opens without a new request", async () => {
+        const { el } = await mount();
+        expect(toggle(el).getAttribute("aria-expanded")).toBe("false");
+        expect(el.querySelector(".mf-recognised .mf-tech-table")).toBeNull();
         expect(itemCalls()).toHaveLength(1);
-        toggle(decided.el).click();
+        toggle(el).click();
         await settle();
         expect(itemCalls()).toHaveLength(1);
-        expect(toggle(decided.el).getAttribute("aria-expanded")).toBe("true");
+        expect(toggle(el).getAttribute("aria-expanded")).toBe("true");
         expect(
-            decided.el.querySelector(".mf-recognised .mf-tech-table"),
+            el.querySelector(`#${toggle(el).getAttribute("aria-controls")}`),
         ).not.toBeNull();
-        ko.removeNode(decided.el);
-        const savedOne = await mount({ saved: { run_id: "r1", journal: 0 } });
-        expect(toggle(savedOne.el).getAttribute("aria-expanded")).toBe("false");
-    });
-
-    it("the recognised section starts folded in the single-scroll layout on a first visit", async () => {
-        const size = (width, height) => {
-            const frame = (self) => self.classList.contains("mf-review-frame");
-            Object.defineProperty(HTMLElement.prototype, "clientWidth", {
-                configurable: true,
-                get() {
-                    return frame(this) ? width : 0;
-                },
-            });
-            Object.defineProperty(HTMLElement.prototype, "clientHeight", {
-                configurable: true,
-                get() {
-                    return frame(this) ? height : 0;
-                },
-            });
-        };
-        try {
-            size(609, 560);
-            const narrow = await mount();
-            expect(toggle(narrow.el).getAttribute("aria-expanded")).toBe(
-                "false",
-            );
-            expect(
-                narrow.el.querySelector(".mf-recognised .mf-tech-table"),
-            ).toBeNull();
-            ko.removeNode(narrow.el);
-            size(1230, 700);
-            const wide = await mount();
-            expect(toggle(wide.el).getAttribute("aria-expanded")).toBe("true");
-        } finally {
-            delete HTMLElement.prototype.clientWidth;
-            delete HTMLElement.prototype.clientHeight;
-        }
+        expect(
+            el.querySelectorAll(".mf-recognised .mf-tech-table"),
+        ).toHaveLength(1);
+        expect(el.querySelector(".mf-recognised").textContent).toContain(
+            "ASD (FieldSpec)",
+        );
     });
 
     it("the recognised table is built once per run", async () => {
@@ -1620,6 +1572,8 @@ describe("review step shows the read and what was recognised", () => {
             createApi({ transactionReverseUrl: (id) => "/tx/" + id }),
         );
         const first = await mount({ runStore });
+        toggle(first.el).click();
+        await settle();
         expect(itemCalls()).toHaveLength(1);
         ko.removeNode(first.el);
         const el = document.createElement("div");
@@ -1627,6 +1581,8 @@ describe("review step shows the read and what was recognised", () => {
             '<mf-review-step params="form: form, runStore: runStore"></mf-review-step>';
         document.body.appendChild(el);
         ko.applyBindings({ form: first.form, runStore }, el);
+        await settle();
+        toggle(el).click();
         await settle();
         expect(itemCalls()).toHaveLength(1);
         expect(

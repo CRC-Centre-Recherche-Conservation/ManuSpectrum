@@ -489,6 +489,28 @@ export const settledRowView = (row) => {
     };
 };
 
+/** The short name of a cause, as the list, the « Reason » menu and the table show it. */
+export const causeName = (cause) => {
+    const ui = CAUSE_UI[cause];
+    return ui ? label(ui.type) : cause;
+};
+
+/** The choices of the « Reason » menu: all, then every cause of the batch with its count. */
+export const causeOptions = (causes) => [
+    { cause: "", text: t("mfReasonAll", "All") },
+    ...causes.map((row) => ({
+        cause: row.cause,
+        text: `${causeName(row.cause)} (${row.pending + row.settled})`,
+    })),
+];
+
+/** The short reason under the state of a row that will not be written as it is; empty when the state already says it. */
+export const rowReason = (row, status) => {
+    if (!row.cause || !["aside", "decide", "none"].includes(status)) return "";
+    const name = causeName(row.cause);
+    return name === statusLabel(status) ? "" : name;
+};
+
 /**
  * Where Tab sends the focus inside a dialog of `length` focusable elements
  * when `index` has it (`-1`: outside them): the index to focus, or `null` to

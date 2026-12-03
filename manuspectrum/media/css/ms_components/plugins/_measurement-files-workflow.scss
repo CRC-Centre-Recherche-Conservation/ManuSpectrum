@@ -733,6 +733,14 @@ select.mf-code-select {
     color: $mf-success;
 }
 
+.mf-why {
+    display: block;
+    overflow: hidden;
+    color: $mf-muted;
+    font-size: 11px;
+    text-overflow: ellipsis;
+}
+
 .mf-last-action {
     flex: 1 1 240px;
 }
