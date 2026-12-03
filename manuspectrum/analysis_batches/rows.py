@@ -10,7 +10,6 @@ what a person typed travels with it. What needs a decision goes to
 """
 
 import dataclasses
-import datetime
 import json
 import logging
 import math
@@ -54,6 +53,8 @@ from manuspectrum.models import (
     MeasurementNameCode,
     MeasurementRun,
 )
+from manuspectrum.utils.dates import valid_day
+from manuspectrum.utils.uuids import as_uuid
 
 logger = logging.getLogger(__name__)
 
@@ -475,10 +476,6 @@ def _distinct(decide):
     return result
 
 
-def _as_uuid(value):
-    return uuid.UUID(str(value)) if value else None
-
-
 def _write_rows(run, drafts, old_rows, successors):
     """Save *drafts*: each into the first row that followed it, else as a new row.
 
@@ -574,7 +571,7 @@ def _write_rows(run, drafts, old_rows, successors):
             draft.key,
             draft.origin,
         )
-        old.analysis_id = _as_uuid(draft.analysis_id)
+        old.analysis_id = as_uuid(draft.analysis_id)
         old.anchors, old.cells, old.state = list(draft.anchors), draft.cells, state
         old.updated_at = now
         updated.append(old)
@@ -728,16 +725,6 @@ def _text(value, limit=TEXT_MAX):
     return isinstance(value, str) and len(value) <= limit
 
 
-def _day(value):
-    if not (isinstance(value, str) and merge._day(value)):
-        return False
-    try:
-        datetime.date.fromisoformat(value)
-    except ValueError:
-        return False
-    return True
-
-
 def _number(value):
     return (
         isinstance(value, (int, float))
@@ -746,21 +733,13 @@ def _number(value):
     )
 
 
-def _uuid_text(value):
-    try:
-        uuid.UUID(value)
-    except ValueError:
-        return False
-    return True
-
-
 def _clean_date(value):
-    if _day(value):
+    if valid_day(value):
         return value
     if isinstance(value, dict) and set(value) == {"start", "end"}:
         if (
-            _day(value["start"])
-            and _day(value["end"])
+            valid_day(value["start"])
+            and valid_day(value["end"])
             and value["start"] <= value["end"]
         ):
             return value
@@ -829,9 +808,9 @@ def clean_value(field, value):
             isinstance(value, dict)
             and set(value) == {"resource"}
             and isinstance(value["resource"], str)
-            and _uuid_text(value["resource"])
+            and as_uuid(value["resource"]) is not None
         ):
-            return {"resource": str(uuid.UUID(value["resource"]))}
+            return {"resource": str(as_uuid(value["resource"]))}
     elif field == "technique":
         if isinstance(value, str) and value in FAMILIES:
             return value
@@ -847,7 +826,7 @@ def clean_value(field, value):
     raise ValueError("bad_value")
 
 
-def _editable_run(run_id):
+def editable_run(run_id):
     """The run, locked; ``ValueError("busy")`` unless a person may edit it now."""
     run = (
         MeasurementRun.objects.select_for_update().select_related("user").get(pk=run_id)
@@ -875,7 +854,7 @@ def set_cell(row, field, value):
     if value is not None:
         value = clean_value(field, value)
     with transaction.atomic():
-        run = _editable_run(row.run_id)
+        run = editable_run(row.run_id)
         current = AnalysisRow.objects.select_for_update().get(pk=row.pk, run_id=run.pk)
         if current.state in FIXED_STATES:
             raise ValueError("busy")
@@ -913,7 +892,7 @@ def add_row(run, kind="point"):
     if kind not in ROW_KINDS:
         raise ValueError("unknown_kind")
     with transaction.atomic():
-        locked = _editable_run(run.pk)
+        locked = editable_run(run.pk)
         typed = AnalysisRow.objects.filter(run=run, origin=TYPED).count()
         if typed >= MAX_TYPED_ROWS:
             raise ValueError("too_many")
@@ -947,7 +926,7 @@ def delete_row(row):
     ``AnalysisRow.DoesNotExist`` when the row is gone.
     """
     with transaction.atomic():
-        run = _editable_run(row.run_id)
+        run = editable_run(row.run_id)
         current = AnalysisRow.objects.select_for_update().get(pk=row.pk, run_id=run.pk)
         if current.state in FIXED_STATES:
             raise ValueError("busy")

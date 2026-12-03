@@ -115,6 +115,18 @@ WRITE_ERRORS = (
 ``retry`` puts back. ``prepare`` and ``missing`` belong to the preparation."""
 
 
+def reset_write_failures(run, now) -> int:
+    """Put the run's items the writer failed (``WRITE_ERRORS``) back to ``prepared`` and ``ready``; their count."""
+    return run.items.filter(state="failed", error__in=WRITE_ERRORS).update(
+        state="prepared",
+        decision="ready",
+        error="",
+        claimed_at=None,
+        attempts=0,
+        touched_at=now,
+    )
+
+
 class _Refused(Exception):
     """The item cannot be written; *code* is its ``error``."""
 

@@ -8,10 +8,9 @@ write while the run is not ``collecting`` or ``review`` is 409 ``busy``.
 Nothing here writes an Arches resource.
 """
 
-import datetime
 import logging
-import re
 import uuid
+from functools import partial
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
@@ -50,11 +49,14 @@ from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import measurement_files as measurement_views
+from manuspectrum.utils.dates import valid_day
+from manuspectrum.utils.uuids import as_uuid
 from manuspectrum.views.measurement_files import (
     RunBase,
     _json,
     _refusal_label,
-    _uuid,
+    json_body,
+    upload_request,
 )
 
 logger = logging.getLogger(__name__)
@@ -89,7 +91,6 @@ SHOWN_OPTIONS = OPTION_KEYS + (
 REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
 DECISION_KEY_MAX = 200
 SETTING_KEY_MAX = 200
-_ISO_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def _label(reason):
@@ -100,40 +101,8 @@ def _label(reason):
     return _refusal_label(reason)
 
 
-def _error(reason, status, language=None):
-    """``{"error": code, "message": text}``; the text is in *language* (a run's), else the request's."""
-    if language is None:
-        message = _label(reason)
-    else:
-        with translation.override(language):
-            message = _label(reason)
-    return _json({"error": reason, "message": message}, status)
-
-
-def _rejections(rejected, language):
-    with translation.override(language):
-        return [
-            {"name": r.name, "reason": r.reason, "label": _label(r.reason)}
-            for r in rejected
-        ]
-
-
-def _body(request):
-    """The JSON object of the request, or ``None`` (unreadable, too deeply nested, not an object)."""
-    try:
-        return measurement_views._body(request)
-    except RecursionError:
-        return None
-
-
-def _day(value):
-    """The ISO day *value* is, or ``None`` when it is no ``YYYY-MM-DD`` string."""
-    if not isinstance(value, str) or not _ISO_DAY.fullmatch(value):
-        return None
-    try:
-        return datetime.date.fromisoformat(value).isoformat()
-    except ValueError:
-        return None
+_error = partial(measurement_views._error, label=_label)
+_rejections = partial(measurement_views._rejections, label=_label)
 
 
 def clean_options(data):
@@ -146,13 +115,13 @@ def clean_options(data):
     cleaned = {}
     for key, value in data.items():
         if key in ("date_start", "date_end"):
-            day = None if value is None else _day(value)
+            day = None if value is None else valid_day(value)
             if value is not None and day is None:
                 return None
             cleaned[key] = day
         elif key == "operators":
             ids = (
-                [_uuid(v) if isinstance(v, str) else None for v in value]
+                [as_uuid(v) if isinstance(v, str) else None for v in value]
                 if isinstance(value, list)
                 else [None]
             )
@@ -160,16 +129,18 @@ def clean_options(data):
                 return None
             cleaned[key] = [str(i) for i in ids]
         elif key == "place":
-            if value is not None and not (isinstance(value, str) and _uuid(value)):
+            if value is not None and not (isinstance(value, str) and as_uuid(value)):
                 return None
-            cleaned[key] = str(_uuid(value)) if value else None
+            cleaned[key] = str(as_uuid(value)) if value else None
         elif key == "instruments":
             if not isinstance(value, dict) or not all(
-                family in decisions.FAMILIES and isinstance(found, str) and _uuid(found)
+                family in decisions.FAMILIES
+                and isinstance(found, str)
+                and as_uuid(found)
                 for family, found in value.items()
             ):
                 return None
-            cleaned[key] = {f: str(_uuid(i)) for f, i in value.items()}
+            cleaned[key] = {f: str(as_uuid(i)) for f, i in value.items()}
         else:
             if not isinstance(value, bool):
                 return None
@@ -291,13 +262,7 @@ def _to_decide(run):
 
 
 class BatchBase(RunBase):
-    def own_run(self, request, run_id):
-        run = MeasurementRun.objects.filter(
-            pk=run_id, user=request.user, kind=RUN_KIND
-        ).first()
-        if run is not None:
-            run.user = request.user
-        return run
+    kind = RUN_KIND
 
     @staticmethod
     def busy(run):
@@ -319,13 +284,13 @@ class BatchCreateView(BatchBase):
     """
 
     def post(self, request):
-        data = _body(request)
+        data = json_body(request)
         if data is None:
             return _error("bad_request", 400)
-        workflow_id = _uuid(data.get("workflow_id"))
-        document_id = _uuid(data.get("document_id"))
+        workflow_id = as_uuid(data.get("workflow_id"))
+        document_id = as_uuid(data.get("document_id"))
         project_raw = data.get("project_id")
-        project_id = _uuid(project_raw) if project_raw else None
+        project_id = as_uuid(project_raw) if project_raw else None
         language = data.get("language")
         options = clean_options(data.get("options", {}))
         if options is not None and "instruments" in options:
@@ -399,7 +364,7 @@ class BatchOptionsView(BatchBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        cleaned = clean_options(_body(request))
+        cleaned = clean_options(json_body(request))
         if cleaned is None:
             return _error("bad_request", 400, run.language)
         if "instruments" in cleaned:
@@ -408,8 +373,9 @@ class BatchOptionsView(BatchBase):
             )
         try:
             with transaction.atomic():
-                locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-                if locked.state not in EDITABLE_STATES:
+                try:
+                    locked = rows.editable_run(run.pk)
+                except ValueError:
                     return self.busy(run)
                 if not _span_valid({**locked.options, **cleaned}):
                     return _error("bad_request", 400, run.language)
@@ -441,31 +407,14 @@ class BatchFilesView(BatchBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        length = request.META.get("CONTENT_LENGTH")
-        try:
-            length = int(length) if length else 0
-        except ValueError:
-            length = 0
-        cap = (
-            settings.MEASUREMENT_MAX_ZIP_BYTES
-            if request.GET.get("zip") == "1"
-            else settings.MEASUREMENT_MAX_REQUEST_BYTES
+        files, paths, refusal = upload_request(
+            request,
+            run,
+            _error,
+            lambda run: None if intake.accepts_files(run) else self.busy(run),
         )
-        if length > cap:
-            return _error("request_too_large", 413, run.language)
-        if not intake.accepts_files(run):
-            return self.busy(run)
-        files = request.FILES.getlist("files")
-        if not files:
-            return _error("no_files", 400, run.language)
-        if len(files) > settings.MEASUREMENT_MAX_REQUEST_FILES:
-            return _error("too_many_files", 400, run.language)
-        paths = request.POST.getlist("paths")
-        if len(paths) not in (0, len(files)):
-            return _error("paths_mismatch", 400, run.language)
-        alone_zip = len(files) == 1 and files[0].name.lower().endswith(".zip")
-        if length > settings.MEASUREMENT_MAX_REQUEST_BYTES and not alone_zip:
-            return _error("request_too_large", 413, run.language)
+        if refusal is not None:
+            return refusal
         accepted, rejected = [], []
         for number, upload in enumerate(files):
             if upload.name.lower().endswith(".zip"):
@@ -606,7 +555,7 @@ class BatchFileDecisionsView(BatchBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        data = _body(request)
+        data = json_body(request)
         if data is None:
             return _error("bad_request", 400, run.language)
         action = FILE_ACTIONS.get(data.get("action"))
@@ -689,7 +638,7 @@ class BatchRowsView(BatchBase):
         claims = request.GET.get("claims") == "1"
         query = AnalysisRow.objects.filter(run=run).order_by("position")
         if request.GET.get("row"):
-            row_id = _uuid(request.GET["row"])
+            row_id = as_uuid(request.GET["row"])
             query = query.filter(pk=row_id) if row_id else query.none()
             found = list(query)
             if not found:
@@ -709,7 +658,7 @@ class BatchRowsView(BatchBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        data = _body(request)
+        data = json_body(request)
         if data is None:
             return _error("bad_request", 400, run.language)
         try:
@@ -736,7 +685,7 @@ class BatchRowView(BatchBase):
         row = self.row_of(run, row_id)
         if row is None:
             return HttpResponseNotFound()
-        data = _body(request)
+        data = json_body(request)
         if (
             data is None
             or not isinstance(data.get("field"), str)
@@ -901,19 +850,8 @@ class BatchWriteView(BatchBase):
         return _json(_run(run), 202)
 
 
-class BatchStopView(BatchBase):
+class BatchStopView(BatchBase, measurement_views.RunStopView):
     """``POST``: ask a writing run to stop after the row it is on (409 ``run_not_writing`` otherwise)."""
-
-    def post(self, request, run_id):
-        run = self.own_run(request, run_id)
-        if run is None:
-            return HttpResponseNotFound()
-        stopped = MeasurementRun.objects.filter(pk=run.pk, state="writing").update(
-            stop_requested=True, updated_at=timezone.now()
-        )
-        if not stopped:
-            return _error("run_not_writing", 409, run.language)
-        return _json({"state": "writing", "stop_requested": True}, 202)
 
 
 class BatchRetryView(BatchBase):
@@ -937,16 +875,7 @@ class BatchRetryView(BatchBase):
             rows_back = AnalysisRow.objects.filter(
                 run=locked, state="failed", error__in=batch_writer.ROW_ERRORS
             ).update(state="ready", error="", updated_at=now)
-            files_back = locked.items.filter(
-                state="failed", error__in=files_writer.WRITE_ERRORS
-            ).update(
-                state="prepared",
-                decision="ready",
-                error="",
-                claimed_at=None,
-                attempts=0,
-                touched_at=now,
-            )
+            files_back = files_writer.reset_write_failures(locked, now)
             if not (rows_back or files_back):
                 return _error("nothing_to_retry", 409, run.language)
             intake.transition(
@@ -1267,7 +1196,7 @@ class BatchDecisionsView(BatchBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        data = _body(request)
+        data = json_body(request)
         kind, key, action = (
             (data or {}).get("kind"),
             (data or {}).get("key"),
@@ -1282,8 +1211,9 @@ class BatchDecisionsView(BatchBase):
             return _error("bad_request", 400, run.language)
         try:
             with transaction.atomic():
-                locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-                if locked.state not in EDITABLE_STATES:
+                try:
+                    locked = rows.editable_run(run.pk)
+                except ValueError:
                     return self.busy(run)
                 run.options = locked.options
                 try:

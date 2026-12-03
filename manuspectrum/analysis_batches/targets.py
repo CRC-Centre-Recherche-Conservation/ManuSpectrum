@@ -7,7 +7,6 @@ that names something the person may not use. The lists are found through the
 reference nodes of the roles (``utils/roles.py``): no list id is written here.
 """
 
-import uuid
 from collections import defaultdict
 
 from django.db.models import Q
@@ -27,6 +26,7 @@ from manuspectrum.permissions import memo as permission_memo
 from manuspectrum.utils.public_visibility import readable_nodegroup_ids
 from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
+from manuspectrum.utils.uuids import as_uuid
 from manuspectrum.views.summary_service import GraphIndex
 
 CANDIDATES_SHOWN = 20
@@ -247,16 +247,15 @@ def to_decide(cells_of_rows, options, user, keys=None, document_id=None):
     return decide
 
 
-def _uuid(value):
-    try:
-        return str(uuid.UUID(str(value)))
-    except ValueError:
-        return None
+def _canonical(value):
+    """The canonical text of the UUID *value* names, else ``None``."""
+    found = as_uuid(value)
+    return None if found is None else str(found)
 
 
 def _readable(user, ids, models):
     """The ids among *ids* of a resource of one of the *models* (slugs) that *user* reads."""
-    wanted = [i for i in dict.fromkeys(_uuid(i) for i in ids) if i]
+    wanted = [i for i in dict.fromkeys(_canonical(i) for i in ids) if i]
     if not wanted:
         return set()
     rows = catalogue._permission_rows(wanted)
@@ -275,9 +274,9 @@ def usable_instruments(user, instruments):
         return {}
     usable = _readable(user, instruments.values(), ("instrument",))
     return {
-        family: _uuid(found)
+        family: _canonical(found)
         for family, found in instruments.items()
-        if family in FAMILIES and _uuid(found) in usable
+        if family in FAMILIES and _canonical(found) in usable
     }
 
 
@@ -295,9 +294,11 @@ def validate(run, pending_pairs=()):
     user = run.user
     if "operators" in options:
         usable = _readable(user, options["operators"] or (), OPERATOR_MODELS)
-        options["operators"] = [i for i in options["operators"] if _uuid(i) in usable]
+        options["operators"] = [
+            i for i in options["operators"] if _canonical(i) in usable
+        ]
     if options.get("place"):
-        place = _uuid(options["place"])
+        place = _canonical(options["place"])
         if place not in _readable(user, [place], ("place",)):
             options["place"] = None
     if "instruments" in options:

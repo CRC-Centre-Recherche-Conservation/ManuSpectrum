@@ -1542,6 +1542,17 @@ class RouteEdgeTests(IntakeCase):
         )
         self.assertFalse(MeasurementRun.objects.exists())
 
+    def test_a_create_body_nested_beyond_the_parser_is_a_bad_request(self):
+        response = self.client.post(
+            reverse("api-measurement-run-create"),
+            "[" * 100000,
+            content_type="application/json",
+        )
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (400, "bad_request")
+        )
+        self.assertFalse(MeasurementRun.objects.exists())
+
     def test_an_empty_run_moved_to_a_document_without_editable_analysis_is_refused(
         self,
     ):

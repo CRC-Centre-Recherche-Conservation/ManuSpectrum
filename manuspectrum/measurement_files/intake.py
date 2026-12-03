@@ -316,15 +316,25 @@ def discard_staged(run, items) -> None:
         staging.remove_item(run.id, item.id)
 
 
-def accept_upload(run, name, relative_dir, stream, *, declared_size=None, limit=None):
+def accept_upload(
+    run, name, relative_dir, stream, *, declared_size=None, limit=None, admit=None
+):
     """Store one uploaded file of *run*; returns the item or a ``Rejection``.
 
     ``stage_upload`` then ``insert_staged`` for one file; the reasons are
-    those of both. *limit* is the per-file limit when the caller read it once.
+    those of both. *limit* is the per-file limit when the caller read it once;
+    *admit* is ``stage_upload``'s, which then decides the limit.
     """
-    limit = max_file_bytes() if limit is None else limit
+    if limit is None and admit is None:
+        limit = max_file_bytes()
     staged = stage_upload(
-        run, name, relative_dir, stream, limit=limit, declared_size=declared_size
+        run,
+        name,
+        relative_dir,
+        stream,
+        limit=limit,
+        declared_size=declared_size,
+        admit=admit,
     )
     if isinstance(staged, Rejection):
         return staged

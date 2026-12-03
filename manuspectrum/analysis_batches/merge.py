@@ -14,6 +14,7 @@ from manuspectrum.constants.analysis_batches import (
     REQUIRED_FIELDS,
 )
 from manuspectrum.measurement_files.catalogue import fold
+from manuspectrum.utils.dates import valid_day
 
 MULTI_VALUED = ("word",)
 NEVER_CONFLICTING = ("code", "position", "instrument", "file")
@@ -22,7 +23,6 @@ CAMPAIGN_LOCATOR = "campaign"
 TYPED_ANCHOR = "typed:"
 KEY_MAX = 96
 FILE_PREFIX = "file:"
-_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 @dataclass(frozen=True)
@@ -59,28 +59,24 @@ def _present(value):
     return value is not None and value != "" and value != [] and value != {}
 
 
-def _day(value):
-    return isinstance(value, str) and _DAY.fullmatch(value) is not None
-
-
 def _span(value):
     """``(start, end)`` ISO days of a day or a range, else ``None``."""
-    if _day(value):
+    if valid_day(value):
         return value, value
     if isinstance(value, Mapping) and "start" in value:
         start = value.get("start")
         end = value.get("end") or start
-        if _day(start) and _day(end):
+        if valid_day(start) and valid_day(end):
             return start, end
     return None
 
 
 def _campaign_span(campaign):
     start = (campaign or {}).get("date_start")
-    if not _day(start):
+    if not valid_day(start):
         return None
     end = campaign.get("date_end")
-    return start, (end if _day(end) else start)
+    return start, (end if valid_day(end) else start)
 
 
 def _resolved_date(claim, campaign):
@@ -98,7 +94,7 @@ def _resolved_date(claim, campaign):
         inside = [
             c
             for c in (candidates if isinstance(candidates, (list, tuple)) else ())
-            if _day(c) and interval[0] <= c <= interval[1]
+            if valid_day(c) and interval[0] <= c <= interval[1]
         ]
         return ((inside[0], inside[0]), True) if len(inside) == 1 else None
     span = _span(value)

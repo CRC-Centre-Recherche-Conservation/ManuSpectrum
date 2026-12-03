@@ -44,6 +44,7 @@ from manuspectrum.models import (
     MeasurementRun,
     RendererConfig,
 )
+from manuspectrum.utils.uuids import as_uuid
 
 RECENT_ITEMS = 20
 ITEMS_PER_PAGE = 200
@@ -59,27 +60,24 @@ def _refusal_label(reason):
     return gettext(REFUSAL_LABELS[reason]) if reason in REFUSAL_LABELS else ""
 
 
-def _error(reason, status, language=None):
-    """``{"error": code, "message": text}``; the text is in *language* (a run's), else the request's."""
+def _error(reason, status, language=None, label=_refusal_label):
+    """``{"error": code, "message": text}``; the text is in *language* (a run's), else the request's.
+
+    *label* turns a reason into its sentence.
+    """
     if language is None:
-        message = _refusal_label(reason)
+        message = label(reason)
     else:
         with translation.override(language):
-            message = _refusal_label(reason)
+            message = label(reason)
     return _json({"error": reason, "message": message}, status)
 
 
-def _uuid(value):
-    try:
-        return uuid.UUID(str(value))
-    except (TypeError, ValueError, AttributeError):
-        return None
-
-
-def _body(request):
+def json_body(request):
+    """The JSON object of the request, or ``None`` (unreadable, too deeply nested, not an object)."""
     try:
         data = json.loads(request.body or b"{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -116,10 +114,10 @@ def _run(run):
     }
 
 
-def _rejections(rejected, language):
+def _rejections(rejected, language, label=_refusal_label):
     with translation.override(language):
         return [
-            {"name": r.name, "reason": r.reason, "label": _refusal_label(r.reason)}
+            {"name": r.name, "reason": r.reason, "label": label(r.reason)}
             for r in rejected
         ]
 
@@ -263,13 +261,15 @@ def _summary(run, report=None):
     group_required("Resource Editor", raise_exception=True), name="dispatch"
 )
 class RunBase(View):
+    kind = "files"
+
     def dispatch(self, request, *args, **kwargs):
         with resource_permission_memo(request.user):
             return super().dispatch(request, *args, **kwargs)
 
     def own_run(self, request, run_id):
         run = MeasurementRun.objects.filter(
-            pk=run_id, user=request.user, kind="files"
+            pk=run_id, user=request.user, kind=self.kind
         ).first()
         if run is not None:
             run.user = request.user
@@ -280,13 +280,13 @@ class RunCreateView(RunBase):
     """201 for a new run, 200 when the same user repeats a ``workflow_id`` (idempotent)."""
 
     def post(self, request):
-        data = _body(request)
+        data = json_body(request)
         if data is None:
             return _error("bad_request", 400)
-        workflow_id = _uuid(data.get("workflow_id"))
-        document_id = _uuid(data.get("document_id"))
+        workflow_id = as_uuid(data.get("workflow_id"))
+        document_id = as_uuid(data.get("document_id"))
         project_raw = data.get("project_id")
-        project_id = _uuid(project_raw) if project_raw else None
+        project_id = as_uuid(project_raw) if project_raw else None
         language = data.get("language")
         if (
             workflow_id is None
@@ -297,7 +297,7 @@ class RunCreateView(RunBase):
             return _error("bad_request", 400)
         existing = MeasurementRun.objects.filter(pk=workflow_id).first()
         if existing is not None:
-            if existing.user_id != request.user.pk or existing.kind != "files":
+            if existing.user_id != request.user.pk or existing.kind != self.kind:
                 return HttpResponseNotFound()
             return self._existing(request, existing, document_id, project_id)
         try:
@@ -315,7 +315,7 @@ class RunCreateView(RunBase):
                 "language": language,
             },
         )
-        if run.user_id != request.user.pk or run.kind != "files":
+        if run.user_id != request.user.pk or run.kind != self.kind:
             return HttpResponseNotFound()
         return _json({"run": _run(run)}, 201 if created else 200)
 
@@ -399,6 +399,44 @@ class RunView(RunBase):
         return _json(payload)
 
 
+def upload_request(request, run, error, closed):
+    """The checks of a deposit request: ``(files, paths, None)``, or ``(None, None, refusal)``.
+
+    Order: declared ``Content-Length`` against the request cap (the ZIP cap for
+    ``?zip=1``), ``closed(run)`` (a refusal response or ``None``: the view's own
+    state check), then ``files`` present and bounded, ``paths`` matching them,
+    and anything but one ZIP part held to the request cap. *error* is the
+    view's ``_error`` (its labels).
+    """
+    length = request.META.get("CONTENT_LENGTH")
+    try:
+        length = int(length) if length else 0
+    except ValueError:
+        length = 0
+    cap = (
+        settings.MEASUREMENT_MAX_ZIP_BYTES
+        if request.GET.get("zip") == "1"
+        else settings.MEASUREMENT_MAX_REQUEST_BYTES
+    )
+    if length > cap:
+        return None, None, error("request_too_large", 413, run.language)
+    refusal = closed(run)
+    if refusal is not None:
+        return None, None, refusal
+    files = request.FILES.getlist("files")
+    if not files:
+        return None, None, error("no_files", 400, run.language)
+    if len(files) > settings.MEASUREMENT_MAX_REQUEST_FILES:
+        return None, None, error("too_many_files", 400, run.language)
+    paths = request.POST.getlist("paths")
+    if len(paths) not in (0, len(files)):
+        return None, None, error("paths_mismatch", 400, run.language)
+    alone_zip = len(files) == 1 and files[0].name.lower().endswith(".zip")
+    if length > settings.MEASUREMENT_MAX_REQUEST_BYTES and not alone_zip:
+        return None, None, error("request_too_large", 413, run.language)
+    return files, paths, None
+
+
 class RunFilesView(RunBase):
     """``GET``: the run's uploaded items, any state, by name.
 
@@ -418,36 +456,18 @@ class RunFilesView(RunBase):
         items = run.items.filter(origin="upload").order_by("source_name", "id")
         return _json({"items": [_item(i, run.language) for i in items]})
 
+    @staticmethod
+    def closed(run):
+        if run.state != "collecting":
+            return _error("run_not_collecting", 409, run.language)
+
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        length = request.META.get("CONTENT_LENGTH")
-        try:
-            length = int(length) if length else 0
-        except ValueError:
-            length = 0
-        announced_zip = request.GET.get("zip") == "1"
-        cap = (
-            settings.MEASUREMENT_MAX_ZIP_BYTES
-            if announced_zip
-            else settings.MEASUREMENT_MAX_REQUEST_BYTES
-        )
-        if length > cap:
-            return _error("request_too_large", 413, run.language)
-        if run.state != "collecting":
-            return _error("run_not_collecting", 409, run.language)
-        files = request.FILES.getlist("files")
-        if not files:
-            return _error("no_files", 400, run.language)
-        if len(files) > settings.MEASUREMENT_MAX_REQUEST_FILES:
-            return _error("too_many_files", 400, run.language)
-        paths = request.POST.getlist("paths")
-        if len(paths) not in (0, len(files)):
-            return _error("paths_mismatch", 400, run.language)
-        alone_zip = len(files) == 1 and files[0].name.lower().endswith(".zip")
-        if length > settings.MEASUREMENT_MAX_REQUEST_BYTES and not alone_zip:
-            return _error("request_too_large", 413, run.language)
+        files, paths, refusal = upload_request(request, run, _error, self.closed)
+        if refusal is not None:
+            return refusal
         limit = intake.max_file_bytes()
         results, staged = [], []
         try:
@@ -531,14 +551,14 @@ class RunStoredView(RunBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        data = _body(request)
+        data = json_body(request)
         ids = data.get("file_ids") if data else None
-        if not isinstance(ids, list) or not ids or not all(_uuid(i) for i in ids):
+        if not isinstance(ids, list) or not ids or not all(as_uuid(i) for i in ids):
             return _error("bad_request", 400, run.language)
         if run.state != "collecting":
             return _error("run_not_collecting", 409, run.language)
         accepted, rejected = intake.select_stored(
-            run, request.user, [str(_uuid(i)) for i in ids]
+            run, request.user, [str(as_uuid(i)) for i in ids]
         )
         if not accepted and any(r.reason == "run_not_collecting" for r in rejected):
             return _error("run_not_collecting", 409, run.language)
@@ -562,7 +582,7 @@ class RunRemoveView(RunBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        data = _body(request)
+        data = json_body(request)
         if data is None:
             return _error("bad_request", 400, run.language)
         lists = {}
@@ -570,9 +590,9 @@ class RunRemoveView(RunBase):
             if key not in data:
                 continue
             values = data[key]
-            if not isinstance(values, list) or not all(_uuid(v) for v in values):
+            if not isinstance(values, list) or not all(as_uuid(v) for v in values):
                 return _error("bad_request", 400, run.language)
-            lists[key] = [_uuid(v) for v in values]
+            lists[key] = [as_uuid(v) for v in values]
         if not lists:
             return _error("bad_request", 400, run.language)
         try:
@@ -644,16 +664,7 @@ class RunRetryView(RunBase):
                 return _error("run_not_retryable", 409, run.language)
             if locked.state == "review" and not decisions.ready_to_write(locked):
                 return _error("items_pending", 409, run.language)
-            changed = locked.items.filter(
-                state="failed", error__in=writer.WRITE_ERRORS
-            ).update(
-                state="prepared",
-                decision="ready",
-                error="",
-                claimed_at=None,
-                attempts=0,
-                touched_at=timezone.now(),
-            )
+            changed = writer.reset_write_failures(locked, timezone.now())
             if not changed:
                 return _error("nothing_to_retry", 409, run.language)
             intake.transition(
@@ -1067,7 +1078,7 @@ class RunAnalysesView(RunBase):
         codes = {c.code: c.family for c in run.user.measurement_name_codes.all()}
         item = None
         if request.GET.get("item"):
-            item = run.items.filter(pk=_uuid(request.GET["item"])).first()
+            item = run.items.filter(pk=as_uuid(request.GET["item"])).first()
             if item is None:
                 return HttpResponseNotFound()
         needle = catalogue.fold(request.GET.get("q", "")).strip()
@@ -1155,7 +1166,7 @@ class RunDecisionsView(RunBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        data = _body(request)
+        data = json_body(request)
         if data is None:
             return _error("bad_request", 400, run.language)
         selectors = [k for k in ("item_ids", "cause", "all_pending") if k in data]
@@ -1277,7 +1288,7 @@ class DocumentsView(RunBase):
 
     def get(self, request):
         project_raw = request.GET.get("project")
-        project_id = _uuid(project_raw) if project_raw else None
+        project_id = as_uuid(project_raw) if project_raw else None
         if project_raw and project_id is None:
             return _error("bad_request", 400)
         limit = catalogue.EDITABLE_DOCUMENTS_LIMIT
@@ -1296,7 +1307,7 @@ class DocumentStatusView(RunBase):
 
     def get(self, request, document_id):
         project_raw = request.GET.get("project")
-        project_id = _uuid(project_raw) if project_raw else None
+        project_id = as_uuid(project_raw) if project_raw else None
         if project_raw and project_id is None:
             return _error("bad_request", 400)
         try:
@@ -1346,7 +1357,7 @@ class CodesView(RunBase):
         )
 
     def post(self, request):
-        data = _body(request)
+        data = json_body(request)
         code, family = (data or {}).get("code"), (data or {}).get("family")
         if not decisions.clean_code(code):
             return _error("bad_code", 400)
@@ -1363,7 +1374,7 @@ class CodesView(RunBase):
         return _json({"code": code, "family": family}, 200 if existed else 201)
 
     def delete(self, request):
-        code = request.GET.get("code") or (_body(request) or {}).get("code")
+        code = request.GET.get("code") or (json_body(request) or {}).get("code")
         if not isinstance(code, str) or not code.strip():
             return _error("bad_request", 400)
         deleted, _ = MeasurementNameCode.objects.filter(

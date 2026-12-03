@@ -29,6 +29,7 @@ from manuspectrum.models import (
     MeasurementRun,
     RendererConfig,
 )
+from manuspectrum.utils.uuids import as_uuid
 
 ACTIONS = (
     "assign",
@@ -492,14 +493,6 @@ def _display_params(params):
     return {"config_id": config_id}
 
 
-def _is_uuid(value):
-    try:
-        uuid.UUID(str(value))
-    except (TypeError, ValueError, AttributeError):
-        return False
-    return True
-
-
 def apply_action(run_id, action, item_ids, params, *, cause=None, all_pending=False):
     """Run *action* on a selection of a run in ``review``; returns ``{"changed", "skipped", "decision"}``.
 
@@ -546,7 +539,7 @@ def apply_action(run_id, action, item_ids, params, *, cause=None, all_pending=Fa
                     raise ActionError("nothing_changed", 422)
             if not isinstance(item_ids, list) or not item_ids:
                 raise ActionError("bad_request")
-            if not all(_is_uuid(i) for i in item_ids):
+            if not all(as_uuid(i) is not None for i in item_ids):
                 raise ActionError("bad_request")
             wanted = {str(uuid.UUID(str(i))) for i in item_ids}
             found = list(

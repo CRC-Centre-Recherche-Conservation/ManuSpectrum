@@ -96,7 +96,7 @@ def accept(run, name, relative_dir, stream, *, declared_size=None):
     _check_kind(run)
     if declared_size is None:
         declared_size = _size_of(stream)
-    staged = intake.stage_upload(
+    result = intake.accept_upload(
         run,
         name,
         relative_dir,
@@ -104,10 +104,9 @@ def accept(run, name, relative_dir, stream, *, declared_size=None):
         declared_size=declared_size,
         admit=partial(admit, measure_limit=intake.max_file_bytes()),
     )
-    if isinstance(staged, intake.Rejection):
-        _set_aside(run, [staged])
-        return staged
-    return intake.insert_staged(run, [staged])[0]
+    if isinstance(result, intake.Rejection):
+        _set_aside(run, [result])
+    return result
 
 
 def expand(run, stream):
