@@ -27,7 +27,7 @@ export const measurementUrls = (source = arches.urls) => {
     };
 };
 
-const query = (params = {}) => {
+export const query = (params = {}) => {
     const search = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
         if (value !== undefined && value !== null && value !== "") {

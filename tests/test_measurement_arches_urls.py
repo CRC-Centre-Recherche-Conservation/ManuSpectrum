@@ -74,3 +74,14 @@ class ArchesUrlsTests(SimpleTestCase):
             "analysis_settings",
         ):
             self.assertIn(name, parser.names)
+
+    def test_the_document_manifest_url_is_a_function_of_the_document_id(self):
+        html = render_to_string("arches_urls.htm")
+        placeholder = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        path = reverse("iiif-v3-manifest", args=[placeholder])
+        self.assertIn("iiif_manifest_v3=", html)
+        self.assertIn(f'"{path}".replace("{placeholder}", documentid)', html)
+        self.assertTrue(path.endswith(f"/iiif/v3/manifest/{placeholder}"))
+        parser = _Attributes()
+        parser.feed(html)
+        self.assertIn("iiif_manifest_v3", parser.names)
