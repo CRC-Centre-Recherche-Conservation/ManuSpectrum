@@ -1,9 +1,11 @@
 """Arches' default-allow permission framework, with a bounded restricted-ids search.
 
 Subclass of ``arches.app.permissions.arches_default_allow.
-ArchesDefaultAllowPermissionFramework`` (Arches 8.2.0a27), selected by ``PERMISSION_FRAMEWORK``. Only
-``get_restricted_instances`` differs, and only in its Elasticsearch branch (a
-non-superuser, ``allresources=False``): every other path is the parent's.
+ArchesDefaultAllowPermissionFramework`` (Arches 8.2.0a27), selected by ``PERMISSION_FRAMEWORK``. Two methods
+differ. ``get_restricted_instances`` differs only in its Elasticsearch branch (a
+non-superuser, ``allresources=False``). ``assign_perm`` refuses an object
+grant on one shared record and leaves shared records out of a list or
+QuerySet (``shared_records``). Every other path is the parent's.
 ``filter_resource_queryset`` raises as the default-allow framework does: the
 parent decides by comparing ``PERMISSION_FRAMEWORK`` with core's own dotted
 path, which this subclass's path never equals.
@@ -16,8 +18,8 @@ timeout. This version asks for one plain page, which is the whole answer
 whenever the total fits in ``SEARCH_RESULT_LIMIT``, and scrolls only beyond
 it, clearing the context when it is done. The ids returned are the core's.
 
-Remove this module, and ``PERMISSION_FRAMEWORK`` in the settings, once Arches
-releases a ``get_restricted_instances`` that does not leave a scroll open.
+``get_restricted_instances`` can go once Arches releases one that does not
+leave a scroll open; the module stays for ``assign_perm``.
 """
 
 import logging
@@ -28,6 +30,8 @@ from arches.app.permissions.arches_default_allow import (
 )
 from arches.app.search.elasticsearch_dsl_builder import Bool, Ids, Nested, Query, Terms
 from arches.app.search.mappings import RESOURCES_INDEX
+
+from manuspectrum.permissions.shared_records import grantable
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +46,9 @@ class ManuSpectrumDefaultAllowPermissionFramework(
             "The default allow permission framework does not support this "
             "method. Use the default deny."
         )
+
+    def assign_perm(self, perm, user_or_group, obj=None):
+        return super().assign_perm(perm, user_or_group, grantable(obj))
 
     def get_restricted_instances(
         self, user, search_engine=None, allresources=False, resources=None

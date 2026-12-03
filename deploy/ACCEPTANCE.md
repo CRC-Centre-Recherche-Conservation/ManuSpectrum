@@ -1595,6 +1595,10 @@ Create the test accounts in the admin and delete them afterwards.
   `prune_workflow_history` cleans nothing, `anonymise_inactive_accounts` anonymises nobody, and
   `release_expired_embargoes` lists every restriction ending within 7 days (or already ended) as « would be re-dated for a final
   notice », none as due.
+- [ ] Shared records: as a superuser, on a Document's « Manage Permissions » tab tick **No Access** for a group and
+  « Apply » → red alert « Permissions not saved » and the Document carries no permission; the same on an Analysis is
+  stored (then lift it: untick every box, « Apply »).
+- [ ] `check --database default` raises no `manuspectrum.W006`, or each record it lists has had its permissions lifted.
 
 ### 8.6 Deactivation and anonymisation
 

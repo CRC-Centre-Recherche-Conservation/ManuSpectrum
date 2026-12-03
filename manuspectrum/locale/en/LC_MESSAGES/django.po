@@ -2184,13 +2184,13 @@ msgstr "Legal"
 
 #: templates/includes/ms_footer.htm:39 templates/views/pages/legal.htm:3
 #: templates/views/pages/legal.htm:4 templates/views/pages/legal.htm:7
-#: templates/views/pages/privacy.htm:151 templates/views/pages/terms.htm:87
+#: templates/views/pages/privacy.htm:151 templates/views/pages/terms.htm:88
 msgid "Legal notice"
 msgstr "Legal notice"
 
 #: templates/includes/ms_footer.htm:40 templates/views/pages/privacy.htm:3
 #: templates/views/pages/privacy.htm:4 templates/views/pages/privacy.htm:7
-#: templates/views/pages/terms.htm:87
+#: templates/views/pages/terms.htm:88
 msgid "Privacy policy"
 msgstr "Privacy policy"
 
@@ -6879,11 +6879,19 @@ msgstr[1] ""
 "A restriction with no end date is not lifted by itself, and the team keeps a"
 " list of them."
 
-#: templates/views/pages/terms.htm:74
+#: templates/views/pages/terms.htm:73
+msgid ""
+"Documents, components, places, persons and groups are shared records: "
+"everyone can see them and they cannot be restricted."
+msgstr ""
+"Documents, components, places, persons and groups are shared records: "
+"everyone can see them and they cannot be restricted."
+
+#: templates/views/pages/terms.htm:75
 msgid "7. Unfinished workflows are cleaned"
 msgstr "7. Unfinished workflows are cleaned"
 
-#: templates/views/pages/terms.htm:75
+#: templates/views/pages/terms.htm:76
 #, python-format
 msgid ""
 "A workflow left untouched for %(days)s days is cleaned. We write to you "
@@ -6896,11 +6904,11 @@ msgstr ""
 "and only while it is still a draft, unchanged elsewhere and not linked to "
 "anything. Finished workflows are never touched."
 
-#: templates/views/pages/terms.htm:81
+#: templates/views/pages/terms.htm:82
 msgid "8. Misuse"
 msgstr "8. Misuse"
 
-#: templates/views/pages/terms.htm:82
+#: templates/views/pages/terms.htm:83
 msgid ""
 "The team may suspend an account that misuses the platform (false "
 "descriptions on purpose, files you have no right to, attempts to get around "
@@ -6910,11 +6918,11 @@ msgstr ""
 "descriptions on purpose, files you have no right to, attempts to get around "
 "access limits). We tell you why."
 
-#: templates/views/pages/terms.htm:84
+#: templates/views/pages/terms.htm:85
 msgid "9. These terms can change"
 msgstr "9. These terms can change"
 
-#: templates/views/pages/terms.htm:85
+#: templates/views/pages/terms.htm:86
 msgid ""
 "When the terms change, the version above changes too, and you accept the new"
 " version the next time you sign in."
@@ -6922,11 +6930,11 @@ msgstr ""
 "When the terms change, the version above changes too, and you accept the new"
 " version the next time you sign in."
 
-#: templates/views/pages/terms.htm:87
+#: templates/views/pages/terms.htm:88
 msgid "Questions about these terms or about your data:"
 msgstr "Questions about these terms or about your data:"
 
-#: templates/views/pages/terms.htm:87
+#: templates/views/pages/terms.htm:88
 msgid "contact the team"
 msgstr "contact the team"
 
@@ -7891,6 +7899,18 @@ msgid ""
 msgstr ""
 "Deduced from the analysis technique and the file's columns. Change it here "
 "if it is wrong."
+
+#: permissions/shared_records.py:35
+msgid "Permissions not saved"
+msgstr "Permissions not saved"
+
+#: permissions/shared_records.py:36
+msgid ""
+"Records of this model are shared: everyone sees them, and permissions "
+"cannot be set on a single record."
+msgstr ""
+"Records of this model are shared: everyone sees them, and permissions "
+"cannot be set on a single record."
 
 #: templates/views/components/cards/file-renderers/afs-reader.htm:47
 #: templates/views/components/widgets/file-xy.htm:125

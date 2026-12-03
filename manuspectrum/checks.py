@@ -274,3 +274,36 @@ def check_site_notice_snapshot_dir(app_configs, databases, **kwargs):
             id="manuspectrum.W005",
         )
     ]
+
+
+@checks.register(checks.Tags.database)
+def check_shared_record_grants(app_configs, databases, **kwargs):
+    """W006: a shared record still carries an object permission.
+
+    Shared records (``SHARED_RECORD_GRAPH_SLUGS``) take no per-record grant;
+    one written before the guard, or by ``bulk_create`` or SQL, keeps hiding
+    the record from the identity it names. Nothing is removed automatically.
+    Silent on a half-migrated database and when the setting is empty.
+    """
+    if "default" not in (databases or []) or not settings.SHARED_RECORD_GRAPH_SLUGS:
+        return []
+    try:
+        from manuspectrum.permissions.shared_records import (
+            shared_records_with_grants,
+        )
+
+        records = shared_records_with_grants()
+    except Exception:  # noqa: BLE001 — a half-migrated DB must not block migrate
+        return []
+    if not records:
+        return []
+    return [
+        checks.Warning(
+            f"{len(records)} shared record(s) carry an object permission "
+            f"(first ids: {', '.join(records[:5])}). Shared records are visible "
+            "to everyone and take no per-record permission. Lift each grant in the "
+            "record's permission tab (untick every box, then Apply) or with "
+            "Arches' `remove_perm`; none is removed automatically.",
+            id="manuspectrum.W006",
+        )
+    ]

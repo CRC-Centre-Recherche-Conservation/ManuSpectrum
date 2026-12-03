@@ -22,6 +22,10 @@ from manuspectrum.settings import *
 
 PACKAGE_NAME = "manuspectrum"
 
+# Existing suites restrict Documents and Components on purpose to exercise the
+# code that hides them; grants that predate the guard still hide a record.
+SHARED_RECORD_GRAPH_SLUGS = ()
+
 PROJECT_TEST_ROOT = os.path.dirname(__file__)
 MEDIA_ROOT = os.path.join(PROJECT_TEST_ROOT, "fixtures", "data")
 
