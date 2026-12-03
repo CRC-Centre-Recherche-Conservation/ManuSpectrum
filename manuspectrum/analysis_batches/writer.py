@@ -68,6 +68,7 @@ from manuspectrum.measurement_files import intake
 from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.writer import digest
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
+from manuspectrum.observability import metrics
 from manuspectrum.utils.edit_log import attribute
 from manuspectrum.utils.public_visibility import anonymous_user
 
@@ -550,10 +551,16 @@ def write_row(run, row_id, ctx, touched):
             )
             ids = _touched(journal)
             transaction.on_commit(lambda: touched.update(ids))
+            outcome = {"create": "created", "complete": "completed"}.get(
+                journal["action"]
+            )
+            if outcome:
+                transaction.on_commit(lambda: metrics.analysis_row(outcome))
             return RowResult(str(row.pk), "written")
         _restore(ctx, claims)
         row.state, row.error = "failed", error
         row.save(update_fields=["state", "error", "updated_at"])
+        transaction.on_commit(lambda: metrics.analysis_row("failed"))
         return RowResult(str(row.pk), "failed", error)
 
 

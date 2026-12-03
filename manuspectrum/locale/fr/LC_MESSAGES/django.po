@@ -10608,3 +10608,30 @@ msgstr "Campagne d'analyses supprimée - retirées : %(removed)d, gardées : %(k
 #: constants/analysis_batches.py
 msgid "Only a reviewer can publish."
 msgstr "Seul un relecteur peut publier."
+
+#: constants/analysis_batches.py
+msgid "This row is no longer ready to be written."
+msgstr "Cette ligne n'est plus prête à être écrite."
+
+#: constants/analysis_batches.py
+msgid "You may not modify this analysis."
+msgstr "Vous ne pouvez pas modifier cette analyse."
+
+#: constants/analysis_batches.py
+msgid ""
+"The component, sample or document no longer exists or can no longer be read."
+msgstr ""
+"Le composant, le prélèvement ou le document n'existe plus ou n'est plus "
+"lisible."
+
+#: constants/analysis_batches.py
+msgid "A term of a list no longer exists."
+msgstr "Un terme d'une liste n'existe plus."
+
+#: constants/analysis_batches.py
+msgid "The write failed; try again."
+msgstr "L'écriture a échoué ; réessayez."
+
+#: constants/analysis_batches.py
+msgid "The removal failed; try again."
+msgstr "La suppression a échoué ; réessayez."

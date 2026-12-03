@@ -5,6 +5,8 @@ from unittest import mock
 
 from django.contrib.auth.models import Group, User
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -12,7 +14,8 @@ from arches.app.models.models import ResourceInstance, TileModel
 from arches.app.models.resource import Resource
 
 from manuspectrum.analysis_batches import rows as batch_rows
-from manuspectrum.analysis_batches import settings_store
+from manuspectrum.analysis_batches import settings_store, writer
+from manuspectrum.constants import analysis_batches as batch_constants
 from manuspectrum.constants.analysis_batches import (
     MAX_EXCLUDED_WORDS,
     MAX_PAIRS,
@@ -2012,3 +2015,89 @@ class PublishRouteTests(ApiCase):
         body = self.client.get(self.name("run", run)).json()["run"]
         self.assertNotIn("drafts", body)
         self.assertNotIn("can_publish", body)
+
+
+class RowErrorTests(ApiCase):
+    def run_in(self, language="en", state="written"):
+        run = self.make_batch(state=state, **CAMPAIGN)
+        MeasurementRun.objects.filter(pk=run.pk).update(language=language)
+        run.refresh_from_db()
+        return run
+
+    def add(self, run, position, state="failed", error=""):
+        return AnalysisRow.objects.create(
+            run=run,
+            position=position,
+            key=f"k{position}",
+            origin="typed",
+            kind="point",
+            state=state,
+            error=error,
+            cells={},
+        )
+
+    def listed(self, run):
+        return self.client.get(self.name("rows", run)).json()["rows"]
+
+    def test_a_failed_row_names_its_error_in_the_language_of_the_run(self):
+        english = self.run_in("en")
+        self.add(english, 1, error="write_failed")
+        self.assertEqual(
+            self.listed(english)[0]["error"],
+            {"code": "write_failed", "label": "The write failed; try again."},
+        )
+        french = self.run_in("fr")
+        self.add(french, 1, error="write_failed")
+        self.assertEqual(
+            self.listed(french)[0]["error"],
+            {"code": "write_failed", "label": "L'écriture a échoué ; réessayez."},
+        )
+
+    def test_a_row_without_error_carries_none(self):
+        run = self.run_in()
+        self.add(run, 1, state="written")
+        self.assertIsNone(self.listed(run)[0]["error"])
+
+    def test_every_code_a_row_can_end_with_has_its_sentence(self):
+        run = self.run_in("fr")
+        codes = (*writer.ROW_ERRORS, "undo_failed")
+        for position, code in enumerate(codes, 1):
+            self.add(run, position, error=code)
+        found = {r["error"]["code"]: r["error"]["label"] for r in self.listed(run)}
+        self.assertEqual(set(found), set(codes))
+        for code, label in found.items():
+            with self.subTest(code=code):
+                self.assertTrue(label)
+                self.assertNotEqual(label, batch_constants.ROW_ERROR_LABELS[code])
+
+    def test_a_code_the_server_does_not_know_keeps_its_code_and_no_sentence(self):
+        run = self.run_in()
+        self.add(run, 1, error="from_a_later_version")
+        self.assertEqual(
+            self.listed(run)[0]["error"],
+            {"code": "from_a_later_version", "label": ""},
+        )
+
+    def test_the_listing_costs_the_same_with_and_without_errors(self):
+        clean, broken = self.run_in("fr"), self.run_in("fr")
+        for position in range(1, 6):
+            self.add(clean, position, state="written")
+            self.add(broken, position, error="target_missing")
+        with CaptureQueriesContext(connection) as without:
+            self.listed(clean)
+        with CaptureQueriesContext(connection) as with_errors:
+            self.listed(broken)
+        self.assertEqual(len(with_errors), len(without))
+
+    def test_the_answers_that_return_a_row_carry_the_error_too(self):
+        run = self.run_in(state="review")
+        row = self.add(run, 1, state="failed", error="not_ready")
+        answer = self.send(
+            "patch",
+            self.name("row", run, row_id=row.id),
+            {"field": "date", "value": "2026-02-11"},
+        )
+        self.assertEqual(answer.status_code, 200, answer.content)
+        self.assertEqual(answer.json()["row"]["error"]["code"], "not_ready")
+        created = self.send("post", self.name("rows", run), {"kind": "point"})
+        self.assertIsNone(created.json()["row"]["error"])

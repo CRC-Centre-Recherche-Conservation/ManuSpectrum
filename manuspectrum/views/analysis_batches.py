@@ -38,6 +38,7 @@ from manuspectrum.constants.analysis_batches import (
     PLAN_BLOCKERS,
     PLAN_WARNINGS,
     REFUSAL_LABELS,
+    ROW_ERROR_LABELS,
     RUN_KIND,
     SETTING_KINDS,
     SOURCES,
@@ -235,7 +236,18 @@ def _cell(cell, claims):
     return shown
 
 
-def _row(row, items, claims=False):
+def _row_error(row, language):
+    """``{"code", "label"}`` of the row's error, the sentence in *language* (blank for a code this server does not know), else ``None``."""
+    if not row.error:
+        return None
+    msgid = ROW_ERROR_LABELS.get(row.error)
+    if msgid is None:
+        return {"code": row.error, "label": ""}
+    with translation.override(language):
+        return {"code": row.error, "label": gettext(msgid)}
+
+
+def _row(row, items, claims=False, language=None):
     return {
         "id": str(row.id),
         "position": row.position,
@@ -243,6 +255,7 @@ def _row(row, items, claims=False):
         "kind": row.kind,
         "origin": row.origin,
         "state": row.state,
+        "error": _row_error(row, language),
         "analysis_id": str(row.analysis_id) if row.analysis_id else None,
         "cells": {f: _cell(c, claims) for f, c in row.cells.items()},
         "files": [
@@ -632,7 +645,13 @@ class BatchRowsView(BatchBase):
         else:
             found = list(query)
         items = _items_by_row(run, [r.id for r in found])
-        return _json({"rows": [_row(r, items.get(r.id, ()), claims) for r in found]})
+        return _json(
+            {
+                "rows": [
+                    _row(r, items.get(r.id, ()), claims, run.language) for r in found
+                ]
+            }
+        )
 
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -649,7 +668,7 @@ class BatchRowsView(BatchBase):
             if str(refused) == "too_many":
                 return _error("too_many", 400, run.language)
             return _error("bad_request", 400, run.language)
-        return _json({"row": _row(row, ())}, 201)
+        return _json({"row": _row(row, (), language=run.language)}, 201)
 
 
 class BatchRowView(BatchBase):
@@ -681,7 +700,7 @@ class BatchRowView(BatchBase):
                 return self.busy(run)
             return _error(str(refused), 400, run.language)
         items = _items_by_row(run, [row.id]).get(row.id, ())
-        return _json({"row": _row(row, items)})
+        return _json({"row": _row(row, items, language=run.language)})
 
     def delete(self, request, run_id, row_id):
         run = self.own_run(request, run_id)

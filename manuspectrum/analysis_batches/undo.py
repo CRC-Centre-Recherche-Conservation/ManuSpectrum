@@ -296,6 +296,8 @@ def _row_undo(run, row, facts, drafts, tx, attempted, touched):
     row.written, row.error = journal, ""
     row.state = "kept" if kept else "undone"
     row.save(update_fields=["state", "error", "written", "updated_at"])
+    outcome = "kept" if kept else "removed"
+    transaction.on_commit(lambda: metrics.analysis_row(outcome))
 
 
 def _fail_row(row_id):

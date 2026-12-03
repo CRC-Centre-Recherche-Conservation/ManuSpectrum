@@ -13,7 +13,7 @@ from django.test import SimpleTestCase
 from django.utils import translation
 from django.utils.translation import gettext
 
-from manuspectrum.analysis_batches import plan
+from manuspectrum.analysis_batches import plan, undo, writer
 from manuspectrum.constants import analysis_batches as vocab
 from manuspectrum.constants import measurement_files as measurement
 
@@ -70,6 +70,7 @@ def all_tables():
         vocab.TO_DECIDE_LABELS,
         vocab.REFUSAL_LABELS,
         vocab.ERROR_LABELS,
+        vocab.ROW_ERROR_LABELS,
         vocab.NATURE_LABELS,
         vocab.ROW_KIND_LABELS,
         vocab.DEGREE_LABELS,
@@ -162,6 +163,11 @@ class AnalysisLabelTests(SimpleTestCase):
             "staged_missing",
         ):
             self.assertIn(reason, vocab.ERROR_LABELS)
+
+    def test_every_error_a_row_can_end_with_has_a_label(self):
+        self.assertEqual(
+            set(vocab.ROW_ERROR_LABELS), {*writer.ROW_ERRORS, undo.UNDO_FAILED}
+        )
 
     def test_every_reason_a_build_fails_for_is_labelled(self):
         self.assertEqual(

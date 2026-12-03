@@ -223,6 +223,21 @@ PLAN_WARNINGS = {
 """English wording of the blockers and warnings of the dry run (msgids, French in
 the catalogue). A blocked row writes nothing; a warning leaves the row written."""
 
+ROW_ERROR_LABELS = {
+    "not_ready": gettext_noop("This row is no longer ready to be written."),
+    "not_editable": gettext_noop("You may not modify this analysis."),
+    "not_creatable": gettext_noop("You may not create this kind of record."),
+    "analysis_missing": gettext_noop("The analysis no longer exists."),
+    "target_missing": gettext_noop(
+        "The component, sample or document no longer exists or can no longer be read."
+    ),
+    "list_item_missing": gettext_noop("A term of a list no longer exists."),
+    "write_failed": gettext_noop("The write failed; try again."),
+    "undo_failed": gettext_noop("The removal failed; try again."),
+}
+"""Sentence of each ``AnalysisRow.error`` code, ``ROW_ERRORS`` of the writer and
+``undo_failed`` of the undo (msgids, French in the catalogue)."""
+
 UNDO_REASONS = {
     "kept_published": gettext_noop("Published since: kept."),
     "kept_modified": gettext_noop("Changed since: kept."),
