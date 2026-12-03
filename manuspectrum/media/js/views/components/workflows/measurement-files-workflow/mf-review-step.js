@@ -149,7 +149,6 @@ const viewModel = function (params) {
     this.ready = ko.observable(false);
     const errors = createStepErrors();
     const actionError = errors.action;
-    this.actionFailed = errors.action;
     const pollError = errors.poll;
     this.error = errors.error;
     this.notice = ko.observable(null);
@@ -504,6 +503,10 @@ const viewModel = function (params) {
     };
 
     const showCauses = (causes) => {
+        // The filter goes with its last file.
+        const dropped =
+            self.cause() && !causes.some((c) => c.cause === self.cause());
+        if (dropped) self.cause("");
         self.causes(causes);
         if (
             !autoOpened &&
@@ -512,6 +515,7 @@ const viewModel = function (params) {
             autoOpened = true;
             self.openCauses(toggleFold(self.openCauses(), "unknown_codes"));
         }
+        return dropped;
     };
 
     const loadAll = async ({ fresh = false } = {}) => {
@@ -528,7 +532,7 @@ const viewModel = function (params) {
         if (!mine() || disposed) return;
         applyRun(run);
         self.analyses(analyses);
-        showCauses(causes);
+        if (showCauses(causes)) await loadTable();
         await Promise.all([...self.openCauses()].map(loadDetail));
         self.collapsed(initialCollapsed(self.groups()));
         syncValue();
@@ -631,7 +635,14 @@ const viewModel = function (params) {
         }, TOAST_MS);
     };
 
-    this.dismissError = () => setError(null);
+    // A batch gone from the server leaves nothing behind its error.
+    this.canDismiss = ko.pureComputed(
+        () => Boolean(actionError()) && actionError() !== errorText("gone"),
+    );
+    this.dismissError = () => {
+        setError(null);
+        keepFocus();
+    };
 
     const serial = createSerial();
     const performNow = async (action, ids, actionParams, scope = {}) => {
@@ -664,13 +675,16 @@ const viewModel = function (params) {
     const perform = (action, ids, actionParams = {}, scope = {}) =>
         serial.run(() => performNow(action, ids, actionParams, scope));
 
-    // « Cancel » goes with the line it sits on: the search takes the focus it leaves.
+    // A button that goes or is disabled drops the focus: back to « Cancel », else to the search.
     const keepFocus = () => {
         if (document.activeElement !== document.body) return;
-        document
-            .getElementById(self.frameId)
-            ?.querySelector(".mf-searchbox input")
-            ?.focus();
+        const frame = document.getElementById(self.frameId);
+        const line = frame?.querySelector(".mf-last-action");
+        const cancel =
+            line && line.style.display !== "none"
+                ? line.querySelector("button")
+                : null;
+        (cancel || frame?.querySelector(".mf-searchbox input"))?.focus();
     };
     this.undoLast = () =>
         serial.run(async () => {
@@ -884,7 +898,10 @@ const viewModel = function (params) {
     // Every file of the cause, whatever the state shown before.
     const showCause = (cause) => {
         self.cause(cause);
-        if (cause) self.chip("all");
+        if (cause) {
+            self.chip("all");
+            self.setMode("file");
+        }
         reloadTable();
     };
     this.seeCause = (view) => showCause(view.cause);

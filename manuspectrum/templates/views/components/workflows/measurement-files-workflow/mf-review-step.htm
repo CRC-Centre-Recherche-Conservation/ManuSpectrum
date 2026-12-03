@@ -7,7 +7,7 @@
             <div class="mf-status">
                 <div class="alert alert-danger mf-alert d-flex gap-8" role="alert" data-bind="visible: error">
                     <span class="flex-1" data-bind="text: error"></span>
-                    <!-- ko if: actionFailed -->
+                    <!-- ko if: canDismiss -->
                     <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: dismissError"><span aria-hidden="true">&times;</span></button>
                     <!-- /ko -->
                 </div>
@@ -365,7 +365,7 @@
                                         <span class="mf-badge" data-bind="css: 'mf-b-' + $component.view($data).status, text: $component.statusLabel($component.view($data).status)"></span>
                                         <span class="sr-only" data-bind="text: $component.view($data).why"></span>
                                     </div>
-                                    <small class="mf-why" data-bind="visible: $component.reasonOf($data), text: $component.reasonOf($data)"></small>
+                                    <small class="mf-why" aria-hidden="true" data-bind="visible: $component.reasonOf($data), text: $component.reasonOf($data), attr: { title: $component.view($data).why || null }"></small>
                                 </td>
                                 <td class="mf-cell-eye"><button type="button" class="mf-eye btn btn-link btn-xs text-muted" aria-label="{% trans 'Preview this file' %}" data-bind="visible: $component.previewAvailable() && $component.canPreview($data), attr: { 'aria-expanded': $component.openPreview() === id ? 'true' : 'false' }, click: $component.togglePreview"><i class="fa" aria-hidden="true" data-bind="css: $component.openPreview() === id ? 'fa-eye-slash' : 'fa-eye'"></i></button></td>
                             </tr>

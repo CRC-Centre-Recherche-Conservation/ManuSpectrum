@@ -10325,5 +10325,5 @@ msgid "Number of scans"
 msgstr "Nombre de scans"
 
 #: templates/javascript.htm
-msgid "Number in the name"
+msgid "A number"
 msgstr "Numéro"

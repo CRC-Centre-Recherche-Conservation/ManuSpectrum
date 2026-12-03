@@ -120,7 +120,7 @@ const MEANINGS = {
     code: ["mfMeaningCode", "Technique code"],
     unknown_code: ["mfMeaningUnknownCode", "Unknown code"],
     sequence: ["mfMeaningSequence", "Sequence number"],
-    number: ["mfMeaningNumber", "Number in the name"],
+    number: ["mfMeaningNumber", "A number"],
     scans: ["mfMeaningScans", "Number of scans"],
 };
 const SOURCES = {

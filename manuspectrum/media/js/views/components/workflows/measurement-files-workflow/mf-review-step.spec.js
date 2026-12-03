@@ -698,6 +698,37 @@ describe("review step smoke", () => {
         expect(reason.value).toBe("");
     });
 
+    it("a reason chosen goes back to « All » with its last file, and shows every state", async () => {
+        const { el } = await mount();
+        const reason = [...el.querySelectorAll(".mf-tools label")]
+            .find((l) => l.textContent.includes("Reason"))
+            .querySelector("select");
+        el.querySelectorAll(".mf-tools-row2 .mf-chip")[3].click();
+        await settle();
+        calls.length = 0;
+        reason.value = "near_name";
+        reason.dispatchEvent(new Event("change"));
+        await settle();
+        const asked = calls.find((c) => /cause=near_name/.test(c));
+        expect(asked).toBeDefined();
+        expect(asked).not.toMatch(/decision=/);
+        causesAnswer = [];
+        calls.length = 0;
+        el.querySelector(".mf-causes-foot .mf-linkbtn:nth-child(2)").click();
+        await settle();
+        expect(reason.value).toBe("");
+        expect(el.querySelector(".mf-chip-cause")).toBeNull();
+        expect(calls.filter((c) => /cause=near_name/.test(c))).toEqual([]);
+    });
+
+    it("shows the short reason under the state of a row that waits", async () => {
+        const { el } = await mount();
+        const shown = [...el.querySelectorAll(".mf-why")]
+            .filter((w) => w.style.display !== "none")
+            .map((w) => w.textContent);
+        expect(shown).toContain("Near name");
+    });
+
     it("says nothing is left only once the batch is read", async () => {
         causesAnswer = [];
         runAnswer = {

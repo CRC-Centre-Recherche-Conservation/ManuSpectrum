@@ -1473,6 +1473,12 @@ select.mf-code-select {
     }
 }
 
+.mf-pv-foot {
+    display: none;
+    margin-top: 10px;
+    text-align: right;
+}
+
 // Too small for three regions: one scroll for the whole step.
 @container mf-review (max-width: 759px) or ((max-width: 1023px) and (max-height: 459px)) or (max-height: 319px) {
     .mf-review,
@@ -1716,12 +1722,6 @@ select.mf-code-select {
 
 .mf-pv-close {
     margin-left: auto;
-}
-
-.mf-pv-foot {
-    display: none;
-    margin-top: 10px;
-    text-align: right;
 }
 
 .mf-pv-loading {
