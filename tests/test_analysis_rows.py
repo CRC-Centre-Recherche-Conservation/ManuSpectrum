@@ -1157,6 +1157,105 @@ class ValidationTests(RowsCase):
         self.assertEqual(len(self.rows_of(run)), 1)
 
 
+class BulkCellTests(RowsCase):
+    def make_run(self, **kw):
+        return super().make_run(**{"state": "review", **kw})
+
+    def typed_rows(self, run, count):
+        return [rows.add_row(run) for _ in range(count)]
+
+    def ids(self, found):
+        return [str(r.pk) for r in found]
+
+    def test_one_value_is_typed_into_every_row_of_the_request(self):
+        run = self.make_run()
+        found = self.typed_rows(run, 3)
+        done = rows.set_cells(run, self.ids(found), "technique", "xrf")
+        self.assertEqual({r.pk for r in done}, {r.pk for r in found})
+        for row in self.rows_of(run):
+            self.assertEqual(row.cells["technique"]["value"], "xrf")
+            self.assertEqual(row.cells["technique"]["degree"], "typed")
+
+    def test_none_removes_the_typed_value_of_every_row(self):
+        run = self.make_run()
+        found = self.typed_rows(run, 2)
+        rows.set_cells(run, self.ids(found), "note", "x")
+        rows.set_cells(run, self.ids(found), "note", None)
+        for row in self.rows_of(run):
+            self.assertNotIn("note", row.cells)
+
+    def test_a_row_becomes_ready_as_set_cell_makes_it(self):
+        run = self.make_run()
+        (row,) = self.typed_rows(run, 1)
+        rows.set_cells(run, [str(row.pk)], "code", "Z9")
+        rows.set_cells(run, [str(row.pk)], "technique", "xrf")
+        row.refresh_from_db()
+        self.assertEqual(row.state, "ready")
+
+    def test_a_fixed_row_refuses_the_whole_request(self):
+        run = self.make_run()
+        found = self.typed_rows(run, 3)
+        AnalysisRow.objects.filter(pk=found[2].pk).update(state="written")
+        with self.assertRaisesMessage(ValueError, "busy"):
+            rows.set_cells(run, self.ids(found), "note", "x")
+        for row in self.rows_of(run):
+            self.assertNotIn("note", row.cells)
+
+    def test_a_row_of_another_run_or_gone_refuses_the_whole_request(self):
+        run = self.make_run()
+        found = self.typed_rows(run, 2)
+        other = self.typed_rows(self.make_run(), 1)
+        for stray in (other[0].pk, uuid.uuid4()):
+            with self.assertRaises(AnalysisRow.DoesNotExist):
+                rows.set_cells(run, [*self.ids(found), str(stray)], "note", "x")
+        for row in self.rows_of(run):
+            self.assertNotIn("note", row.cells)
+
+    def test_a_run_that_is_not_editable_is_busy(self):
+        run = self.make_run()
+        found = self.typed_rows(run, 1)
+        MeasurementRun.objects.filter(pk=run.pk).update(state="preparing")
+        with self.assertRaisesMessage(ValueError, "busy"):
+            rows.set_cells(run, self.ids(found), "note", "x")
+
+    def test_the_value_is_checked_once_as_set_cell_checks_it(self):
+        run = self.make_run()
+        found = self.typed_rows(run, 2)
+        with self.assertRaisesMessage(ValueError, "unknown_field"):
+            rows.set_cells(run, self.ids(found), "colour", "red")
+        with self.assertRaisesMessage(ValueError, "bad_value"):
+            rows.set_cells(run, self.ids(found), "technique", "not-a-family")
+
+    def test_the_ids_are_bounded_and_deduplicated(self):
+        run = self.make_run()
+        found = self.typed_rows(run, 1)
+        row_id = str(found[0].pk)
+        for bad in ([], "x", [row_id, 5], [row_id, "not-a-uuid"]):
+            with self.assertRaisesMessage(ValueError, "bad_request"):
+                rows.set_cells(run, bad, "note", "x")
+        with self.assertRaisesMessage(ValueError, "bad_request"):
+            rows.set_cells(run, [str(uuid.uuid4()) for _ in range(501)], "note", "x")
+        done = rows.set_cells(run, [row_id, row_id.upper()], "note", "x")
+        self.assertEqual(len(done), 1)
+
+    def test_the_queries_do_not_grow_with_the_rows(self):
+        counts = {}
+        for size in (5, 50):
+            run = self.make_run()
+            found = self.typed_rows(run, size)
+            with CaptureQueriesContext(connection) as captured:
+                rows.set_cells(run, self.ids(found), "note", "x")
+            counts[size] = len(captured)
+        self.assertEqual(counts[5], counts[50])
+
+    def test_set_cell_is_the_one_row_case(self):
+        run = self.make_run()
+        (row,) = self.typed_rows(run, 1)
+        rows.set_cell(row, "note", "one")
+        row.refresh_from_db()
+        self.assertEqual(row.cells["note"]["value"], "one")
+
+
 class LockTests(RowsCase):
     def test_a_write_while_the_run_is_not_editable_is_busy(self):
         run = self.make_run(state="review")

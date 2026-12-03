@@ -467,6 +467,105 @@ class RowsTests(ApiCase):
             bad = self.send("patch", url, {"field": "file", "value": value})
             self.assertEqual(bad.status_code, 400)
 
+    def typed_rows(self, run, count=3):
+        return [batch_rows.add_row(run) for _ in range(count)]
+
+    def bulk(self, run, ids, field="note", value="x"):
+        return self.send(
+            "patch",
+            self.name("rows", run),
+            {"rows": [str(i) for i in ids], "field": field, "value": value},
+        )
+
+    def test_one_request_types_a_value_into_many_rows(self):
+        run = self.reviewed()
+        found = self.typed_rows(run)
+        answer = self.bulk(run, [r.pk for r in found], "technique", "xrf")
+        self.assertEqual(answer.status_code, 200)
+        body = answer.json()
+        self.assertEqual({r["id"] for r in body["rows"]}, {str(r.pk) for r in found})
+        for sent in body["rows"]:
+            self.assertEqual(sent["cells"]["technique"]["value"], "xrf")
+            self.assertEqual(sent["cells"]["technique"]["degree"], "typed")
+        for row in AnalysisRow.objects.filter(pk__in=[r.pk for r in found]):
+            self.assertEqual(row.cells["technique"]["value"], "xrf")
+        self.assertIn("no-store", answer.headers["Cache-Control"])
+
+    def test_a_written_row_refuses_the_whole_bulk_request(self):
+        run = self.reviewed()
+        found = self.typed_rows(run)
+        AnalysisRow.objects.filter(pk=found[1].pk).update(state="written")
+        answer = self.bulk(run, [r.pk for r in found])
+        self.assertEqual((answer.status_code, answer.json()["error"]), (409, "busy"))
+        self.assertFalse(
+            any(
+                "note" in r.cells
+                for r in AnalysisRow.objects.filter(pk__in=[r.pk for r in found])
+            )
+        )
+
+    def test_an_unknown_row_refuses_the_whole_bulk_request_with_a_404(self):
+        run = self.reviewed()
+        found = self.typed_rows(run, 2)
+        answer = self.bulk(run, [*(r.pk for r in found), uuid.uuid4()])
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+        self.assertFalse(
+            any(
+                "note" in r.cells
+                for r in AnalysisRow.objects.filter(pk__in=[r.pk for r in found])
+            )
+        )
+
+    def test_a_bad_bulk_request_is_a_400(self):
+        run = self.reviewed()
+        found = self.typed_rows(run, 1)
+        ids = [found[0].pk]
+        for body in (
+            {"field": "note", "value": "x"},
+            {"rows": "all", "field": "note", "value": "x"},
+            {"rows": [], "field": "note", "value": "x"},
+            {"rows": ["nope"], "field": "note", "value": "x"},
+            {"rows": [str(i) for i in ids], "value": "x"},
+            {"rows": [str(i) for i in ids], "field": "note"},
+        ):
+            answer = self.send("patch", self.name("rows", run), body)
+            self.assertEqual(
+                (answer.status_code, answer.json()["error"]), (400, "bad_request")
+            )
+        for field, value, code in (
+            ("colour", "red", "unknown_field"),
+            ("technique", "nope", "bad_value"),
+        ):
+            answer = self.bulk(run, ids, field, value)
+            self.assertEqual((answer.status_code, answer.json()["error"]), (400, code))
+
+    def test_a_bulk_request_on_a_run_that_cannot_be_edited_is_busy(self):
+        run = self.reviewed()
+        found = self.typed_rows(run, 1)
+        MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
+        answer = self.bulk(run, [found[0].pk])
+        self.assertEqual((answer.status_code, answer.json()["error"]), (409, "busy"))
+
+    def test_the_bulk_request_of_another_user_is_a_bodyless_404(self):
+        run = self.reviewed()
+        found = self.typed_rows(run, 1)
+        other = User.objects.create_user("bulk_other", password="x")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        self.client.force_login(other)
+        answer = self.bulk(run, [found[0].pk])
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+
+    def test_the_queries_of_a_bulk_request_do_not_grow_with_the_rows(self):
+        counts = {}
+        for size in (5, 50):
+            run = self.reviewed()
+            found = self.typed_rows(run, size)
+            with CaptureQueriesContext(connection) as captured:
+                answer = self.bulk(run, [r.pk for r in found])
+            self.assertEqual(answer.status_code, 200)
+            counts[size] = len(captured)
+        self.assertEqual(counts[5], counts[50])
+
     def test_typing_into_a_row_that_is_gone_answers_404(self):
         run = self.reviewed()
         row = AnalysisRow.objects.filter(run=run).first()
@@ -2002,6 +2101,7 @@ class UndoRouteTests(ApiCase):
                     "files": 2,
                     "failed": 1,
                     "held": 0,
+                    "resources": [],
                 },
             },
         )
@@ -2946,4 +3046,179 @@ class TargetsRouteTests(ApiCase):
         self.assertEqual(
             notice["detail"]["proposals"],
             [{"component": str(self.comp1.pk), "reason": "name", "name": "f. 1r"}],
+        )
+
+
+class ReportResourcesTests(ApiCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        make_lists(cls)
+        add_plan_nodes(cls)
+        cls.made_analysis = cls.new_resource("analysis", "X03 - f12v")
+        cls.made_sample = cls.new_resource("sample", "Sample X03 - f12v")
+        cls.made_component = cls.new_resource("component", "Lettrine - f12v")
+        cls.stored = cls.new_resource("analysis", "X05 - f12v")
+        cls.second = cls.new_resource("analysis", "=1+1")
+
+    def setUp(self):
+        super().setUp()
+        self.run = self.make_batch(state="written", **CAMPAIGN)
+
+    def written(self, position, action, resources, analysis, **cells):
+        values = {
+            field: {
+                "value": value,
+                "degree": "typed",
+                "source": "typed",
+                "conflict": False,
+                "claims": [],
+            }
+            for field, value in cells.items()
+        }
+        return AnalysisRow.objects.create(
+            run=self.run,
+            position=position,
+            key=f"k{position}",
+            origin="typed",
+            state="written",
+            cells=values,
+            analysis_id=analysis.pk if action == "complete" else None,
+            written={
+                "action": action,
+                "analysis": str(analysis.pk),
+                "resources": [
+                    {"id": str(r.pk), "model": m, "key": f"{m}-{position}"}
+                    for m, r in resources
+                ],
+            },
+        )
+
+    def report(self, suffix=""):
+        return self.client.get(self.name("report", self.run) + suffix)
+
+    def campaign(self):
+        created = self.written(
+            1,
+            "create",
+            [
+                ("component", self.made_component),
+                ("sample", self.made_sample),
+                ("analysis", self.made_analysis),
+            ],
+            self.made_analysis,
+            code="X03",
+            technique="xrf",
+            folio="12v",
+        )
+        completed = self.written(2, "complete", [], self.stored, code="X05")
+        return created, completed
+
+    def test_the_report_lists_what_the_campaign_created_and_completed_with_names(self):
+        created, completed = self.campaign()
+        resources = self.report().json()["report"]["resources"]
+        self.assertEqual(
+            [(r["model"], r["action"], r["name"], r["row"]) for r in resources],
+            [
+                ("component", "created", "Lettrine - f12v", str(created.pk)),
+                ("sample", "created", "Sample X03 - f12v", str(created.pk)),
+                ("analysis", "created", "X03 - f12v", str(created.pk)),
+                ("analysis", "completed", "X05 - f12v", str(completed.pk)),
+            ],
+        )
+        self.assertEqual(
+            resources[2]["id"],
+            str(self.made_analysis.pk),
+        )
+
+    def test_a_resource_the_user_can_no_longer_read_is_listed_without_its_name(self):
+        self.campaign()
+        assign_perm("no_access_to_resourceinstance", self.editor, self.made_sample)
+        resources = self.report().json()["report"]["resources"]
+        names = {r["model"]: r["name"] for r in resources if r["action"] == "created"}
+        self.assertEqual(
+            names,
+            {"component": "Lettrine - f12v", "sample": "", "analysis": "X03 - f12v"},
+        )
+
+    def test_a_resource_without_a_name_is_listed_with_an_empty_one(self):
+        self.campaign()
+        TileModel.objects.filter(resourceinstance=self.made_analysis).delete()
+        self.assertEqual(self.report().json()["report"]["resources"][2]["name"], "")
+
+    def test_the_names_cost_a_fixed_number_of_queries(self):
+        counts = {}
+        for extra in (0, 20):
+            AnalysisRow.objects.filter(run=self.run).delete()
+            self.campaign()
+            for n in range(extra):
+                other = self.new_resource("analysis", f"Y{n}")
+                self.written(10 + n, "create", [("analysis", other)], other, code="Y")
+            self.report()
+            with CaptureQueriesContext(connection) as captured:
+                self.report()
+            counts[extra] = len(captured)
+        self.assertEqual(counts[0], counts[20])
+
+    def test_the_csv_has_a_header_and_one_line_per_analysis(self):
+        self.campaign()
+        response = self.report("?format=csv")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
+        self.assertEqual(
+            response["Content-Disposition"],
+            f'attachment; filename="campaign-{self.run.id}.csv"',
+        )
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertNotIn("Content-Encoding", response)
+        text = (
+            b"".join(response.streaming_content).decode("utf-8-sig")
+            if response.streaming
+            else response.content.decode("utf-8-sig")
+        )
+        lines = text.strip().split("\r\n")
+        self.assertEqual(lines[0], "code,name,technique,folio,action,address")
+        self.assertEqual(len(lines), 3)
+        base = settings.PUBLIC_SERVER_ADDRESS.rstrip("/")
+        self.assertEqual(
+            lines[1],
+            f"X03,X03 - f12v,xrf,f12v,created,"
+            f"{base}/en/report/{self.made_analysis.pk}",
+        )
+        self.assertTrue(lines[2].startswith("X05,X05 - f12v,,,completed,"))
+
+    def test_the_csv_starts_with_a_byte_order_mark_and_names_the_address_in_the_language_of_the_run(
+        self,
+    ):
+        self.campaign()
+        MeasurementRun.objects.filter(pk=self.run.pk).update(language="fr")
+        response = self.report("?format=csv")
+        body = response.content
+        self.assertTrue(body.startswith(b"\xef\xbb\xbf"))
+        self.assertIn(f"/fr/report/{self.made_analysis.pk}".encode(), body)
+
+    def test_a_code_that_opens_a_formula_is_neutralised(self):
+        self.written(1, "create", [("analysis", self.second)], self.second, code="=1+1")
+        text = self.report("?format=csv").content.decode("utf-8-sig")
+        line = text.strip().split("\r\n")[1]
+        self.assertTrue(line.startswith("'=1+1,"), line)
+        self.assertNotIn(",=1+1", line)
+
+    def test_the_csv_is_refused_before_the_write_and_for_another_user(self):
+        self.campaign()
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="review")
+        answer = self.report("?format=csv")
+        self.assertEqual((answer.status_code, answer.json()["error"]), (409, "busy"))
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="written")
+        other = User.objects.create_user("csv_other", password="x")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        self.client.force_login(other)
+        answer = self.report("?format=csv")
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+
+    def test_an_unknown_format_is_a_400(self):
+        self.campaign()
+        answer = self.report("?format=xml")
+        self.assertEqual(
+            (answer.status_code, answer.json()["error"]), (400, "bad_request")
         )

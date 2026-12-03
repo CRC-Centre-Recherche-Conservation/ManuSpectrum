@@ -121,6 +121,7 @@ class AnalysisLabelTests(SimpleTestCase):
                 "zone_estimated",
                 "zone_differs",
                 "spots_close",
+                "names_shared",
             },
         )
 

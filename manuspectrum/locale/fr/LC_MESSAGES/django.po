@@ -10635,3 +10635,7 @@ msgstr "L'écriture a échoué ; réessayez."
 #: constants/analysis_batches.py
 msgid "The removal failed; try again."
 msgstr "La suppression a échoué ; réessayez."
+
+#: constants/analysis_batches.py
+msgid "Several analyses will carry the same name"
+msgstr "Plusieurs analyses porteront le même nom"

@@ -17,12 +17,15 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count
 from django.http import HttpResponse, HttpResponseNotFound
+from django.urls import reverse
 from django.utils import timezone, translation
+from django.utils.http import content_disposition_header
 from django.utils.translation import gettext
 
 from arches.app.utils.permission_backend import user_is_resource_reviewer
 
 from manuspectrum.analysis_batches import intake as batch_intake
+from manuspectrum.analysis_batches import names as batch_names
 from manuspectrum.analysis_batches import plan, rows, settings_store, targets
 from manuspectrum.analysis_batches import publish as batch_publish
 from manuspectrum.analysis_batches import undo as batch_undo
@@ -57,6 +60,7 @@ from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import measurement_files as measurement_views
+from manuspectrum.views.explorer import export
 from manuspectrum.permissions.memo import resource_permission_memo
 from manuspectrum.utils.dates import valid_day
 from manuspectrum.utils.public_visibility import readable_nodegroup_ids
@@ -729,6 +733,10 @@ class BatchRowsView(BatchBase):
 
     ``?row=<id>&claims=1`` returns that row alone with every claim of its
     cells (404 for a row of another run). ``POST {kind?}`` adds a typed row.
+    ``PATCH {rows: [ids, at most 500], field, value}`` types one value into
+    many rows at once: all or nothing, ``{rows: [row]}``; a row gone or of
+    another run is a bodyless 404, a row already written or a run not
+    editable a 409 ``busy``.
     """
 
     def get(self, request, run_id):
@@ -770,6 +778,34 @@ class BatchRowsView(BatchBase):
                 return _error("too_many", 400, run.language)
             return _error("bad_request", 400, run.language)
         return _json({"row": _row(row, (), language=run.language)}, 201)
+
+    def patch(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = json_body(request)
+        if (
+            data is None
+            or not isinstance(data.get("field"), str)
+            or "value" not in data
+        ):
+            return _error("bad_request", 400, run.language)
+        try:
+            found = rows.set_cells(run, data.get("rows"), data["field"], data["value"])
+        except AnalysisRow.DoesNotExist:
+            return HttpResponseNotFound()
+        except ValueError as refused:
+            if str(refused) == "busy":
+                return self.busy(run)
+            return _error(str(refused), 400, run.language)
+        items = _items_by_row(run, [r.id for r in found])
+        return _json(
+            {
+                "rows": [
+                    _row(r, items.get(r.id, ()), language=run.language) for r in found
+                ]
+            }
+        )
 
 
 class BatchRowView(BatchBase):
@@ -841,6 +877,7 @@ def _planned_row(found):
     return {
         "row": found.row_id,
         "analysis_id": found.analysis_id,
+        "name": found.name,
         "action": found.action,
         "blockers": found.blockers,
         "differences": found.differences,
@@ -853,10 +890,11 @@ def _planned_row(found):
 class BatchPlanView(BatchBase):
     """``GET``: the dry run, what the campaign would create, complete, leave alone or refuse.
 
-    ``{counts, warnings, rows: [{row, analysis_id, action, blockers,
+    ``{counts, warnings, rows: [{row, analysis_id, name, action, blockers,
     differences, warnings, creates, tiles}], labels: {blockers, warnings}}``;
     the labels are the sentences of the codes the answer holds, in the run's
-    language. Only while the run is in review (409 ``busy`` otherwise).
+    language. ``name`` is the ``{en, fr}`` name an Analysis to create will get
+    (``null`` for a row that does not create). Only while the run is in review (409 ``busy`` otherwise).
     Nothing is written and no image description is requested: a position whose
     image has no kept read is counted in ``zones_unchecked``.
     """
@@ -1068,6 +1106,51 @@ class BatchPublishView(BatchBase):
         return _json(counts)
 
 
+CREATED_CSV_COLUMNS = ("code", "name", "technique", "folio", "action", "address")
+
+
+def _created_csv(run, user):
+    """The Analyses *run* created or completed, one line each, as a ``text/csv`` attachment (``campaign-<run id>.csv``).
+
+    Columns ``CREATED_CSV_COLUMNS``; the address is the Arches report of the
+    Analysis on ``PUBLIC_SERVER_ADDRESS``, in the run's language. The writer
+    is the Explorer export's (``export.csv_bytes``: UTF-8 with a byte order
+    mark, cells opening a formula neutralised). Never gzipped.
+    """
+    resources = [
+        r for r in plan.journal_resources(run, user) if r["model"] == "analysis"
+    ]
+    cells = {
+        str(row.pk): row.cells
+        for row in run.rows.filter(pk__in=[r["row"] for r in resources])
+    }
+    base = settings.PUBLIC_SERVER_ADDRESS.rstrip("/")
+    lines = []
+    with translation.override(run.language):
+        for found in resources:
+            cell = cells[found["row"]]
+            folio = (cell.get("folio") or {}).get("value")
+            lines.append(
+                {
+                    "code": (cell.get("code") or {}).get("value"),
+                    "name": found["name"],
+                    "technique": (cell.get("technique") or {}).get("value"),
+                    "folio": batch_names.folio_text(folio) if folio else "",
+                    "action": found["action"],
+                    "address": base + reverse("resource_report", args=[found["id"]]),
+                }
+            )
+    response = HttpResponse(
+        export.csv_bytes(CREATED_CSV_COLUMNS, lines),
+        content_type="text/csv; charset=utf-8",
+    )
+    response["Content-Disposition"] = content_disposition_header(
+        True, f"campaign-{run.id}.csv"
+    )
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
 class BatchReportView(BatchBase):
     """``GET``: the report of the campaign.
 
@@ -1082,9 +1165,17 @@ class BatchReportView(BatchBase):
             return HttpResponseNotFound()
         if run.state in ("undoing", "undone"):
             return _json({"state": run.state, "report": batch_undo.report(run)})
-        if run.state == "written":
-            return _json({"state": run.state, "report": plan.journal_counts(run)})
-        return self.busy(run)
+        if run.state != "written":
+            return self.busy(run)
+        if request.GET.get("format") == "csv":
+            return _created_csv(run, request.user)
+        if request.GET.get("format"):
+            return _error("bad_request", 400, run.language)
+        report = {
+            **plan.journal_counts(run),
+            "resources": plan.journal_resources(run, request.user),
+        }
+        return _json({"state": run.state, "report": report})
 
 
 def _priority_after(field, source):

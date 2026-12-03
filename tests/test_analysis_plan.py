@@ -4,6 +4,7 @@ Usage:
     python manage.py test tests.test_analysis_plan --settings=ms82_test_settings --noinput
 """
 
+import itertools
 import json
 import uuid
 from pathlib import Path
@@ -31,7 +32,7 @@ from manuspectrum.constants.analysis_batches import (
 )
 from manuspectrum.iiif import units
 from manuspectrum.iiif.units import Frame
-from manuspectrum.models import AnalysisRow, MeasurementItem
+from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
 from tests.test_analysis_targets import XRF_ITEMS, TargetsCase
@@ -659,7 +660,7 @@ class ZoneTests(PlanCase):
         with mock.patch.object(units, "known_info", return_value=None):
             result = plan.plan_run(run)
         self.assertEqual(
-            result.warnings,
+            [w for w in result.warnings if w["code"] == "spots_close"],
             [{"code": "spots_close", "rows": [str(near.pk), str(also.pk)]}],
         )
 
@@ -668,7 +669,8 @@ class ZoneTests(PlanCase):
         self.new_row(run, position=position(100, 200), point="a")
         self.new_row(run, position=position(103, 201), point="a")
         with mock.patch.object(units, "known_info", return_value=None):
-            self.assertEqual(plan.plan_run(run).warnings, [])
+            warnings = plan.plan_run(run).warnings
+        self.assertEqual([w for w in warnings if w["code"] == "spots_close"], [])
 
 
 class ExistingAnalysisTests(PlanCase):
@@ -1174,6 +1176,82 @@ class RunPlanTests(PlanCase):
 
     def zoned_stored(self):
         return self.spot_holder
+
+
+class NameTests(PlanCase):
+    def test_a_row_that_creates_carries_the_name_the_plan_computed(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        found = plan.plan_run(run).rows[0]
+        self.assertEqual(found.name, {"en": "X03 - f12v", "fr": "X03 - f12v"})
+        self.assertEqual(found.name, found.ops_for("name")[0].values["an_name"])
+        self.assertEqual(found.row_id, str(row.pk))
+
+    def test_a_row_that_does_not_create_has_no_name(self):
+        run = self.run_of()
+        self.new_row(run, technique=None)
+        self.row(
+            run,
+            analysis_id=self.stored.pk,
+            technique="xrf",
+            date="2025-11-03",
+            code="X05",
+            folio="12v",
+        )
+        found = plan.plan_run(run).rows
+        self.assertEqual([f.action for f in found], ["blocked", "complete"])
+        self.assertEqual([f.name for f in found], [None, None])
+
+    def test_two_rows_that_create_one_name_are_flagged_with_both_ids(self):
+        run = self.run_of()
+        first, second = self.new_row(run), self.new_row(run)
+        self.new_row(run, code="X04")
+        shared = [w for w in plan.plan_run(run).warnings if w["code"] == "names_shared"]
+        self.assertEqual(
+            shared,
+            [
+                {
+                    "code": "names_shared",
+                    "name": "X03 - f12v",
+                    "rows": [str(first.pk), str(second.pk)],
+                }
+            ],
+        )
+
+    def test_a_blocked_row_does_not_share_a_name(self):
+        run = self.run_of()
+        self.new_row(run)
+        self.new_row(run, technique=None)
+        warnings = plan.plan_run(run).warnings
+        self.assertEqual([w for w in warnings if w["code"] == "names_shared"], [])
+
+    def test_the_names_are_compared_in_the_language_of_the_run(self):
+        numbers = itertools.count()
+
+        def name(code, zone, folio, shelfmark):
+            return {"en": "same", "fr": f"distinct {next(numbers)}"}
+
+        with mock.patch.object(plan.names, "analysis_name", side_effect=name):
+            for language, expected in (("en", 1), ("fr", 0)):
+                run = self.run_of()
+                MeasurementRun.objects.filter(pk=run.pk).update(language=language)
+                run.refresh_from_db()
+                self.new_row(run)
+                self.new_row(run)
+                shared = [
+                    w
+                    for w in plan.plan_run(run).warnings
+                    if w["code"] == "names_shared"
+                ]
+                self.assertEqual(len(shared), expected, language)
+
+    def test_at_most_a_hundred_names_are_flagged(self):
+        run = self.run_of()
+        for n in range(101):
+            self.new_row(run, code=f"C{n:03d}")
+            self.new_row(run, code=f"C{n:03d}")
+        shared = [w for w in plan.plan_run(run).warnings if w["code"] == "names_shared"]
+        self.assertEqual(len(shared), 100)
 
 
 class WrittenRowTests(PlanCase):

@@ -39,6 +39,7 @@ from manuspectrum.analysis_batches.sources.base import (
 )
 from manuspectrum.constants.analysis_batches import (
     FIELDS,
+    MAX_BULK_ROWS,
     MAX_TYPED_ROWS,
     ROW_KINDS,
     TABLE_SCAN_ROWS,
@@ -839,49 +840,90 @@ def editable_run(run_id):
     return run
 
 
+def _typed(current, field, value, options, priority):
+    """The cells of *current* with *value* typed into *field* (``None`` removes the typed claim), and the row state that follows."""
+    kept = [
+        Claim(field, c["value"], c["raw"], c["source"], c["locator"], c["rule"])
+        for c in (current.cells.get(field) or {}).get("claims", ())
+        if c["source"] not in (TYPED, merge.CAMPAIGN_SOURCE)
+    ]
+    if value is not None:
+        kept.append(Claim(field, value, _raw(value), TYPED, TYPED))
+    cells = dict(current.cells)
+    cell = merge.cell_of(field, kept, options, priority)
+    if cell["claims"]:
+        cells[field] = cell
+    else:
+        cells.pop(field, None)
+    state = current.state
+    if state in ("draft", "ready"):
+        state = _row_state(cells, current.analysis_id)
+    return cells, state
+
+
+def _checked(field, value):
+    if field not in FIELDS:
+        raise ValueError("unknown_field")
+    return value if value is None else clean_value(field, value)
+
+
 def set_cell(row, field, value):
     """Type *value* into one cell: a ``typed`` claim.
 
-    A typed value wins over every source except a value already stored for a
-    recognised analysis (``existing`` ranks first). The cell is computed as
-    ``merge`` computes it, and ``row.state`` follows (a ``draft`` or ``ready``
-    row only). ``None`` removes the typed claim. Runs under the run's lock.
+    The one-row case of ``set_cells``: same checks, same errors. A typed value
+    wins over every source except a value already stored for a recognised
+    analysis (``existing`` ranks first). ``AnalysisRow.DoesNotExist`` when the
+    row is gone.
+    """
+    (done,) = _set_cells(row.run_id, [row.pk], field, value)
+    row.cells, row.state = done.cells, done.state
+
+
+def set_cells(run, row_ids, field, value):
+    """Type *value* into the *field* cell of every row of *row_ids* (at most ``MAX_BULK_ROWS``): a ``typed`` claim each.
+
+    Each cell is computed as ``merge`` computes it, and ``row.state`` follows (a
+    ``draft`` or ``ready`` row only). ``None`` removes the typed claim. All or
+    nothing, in one transaction under the run's lock: one read, one
+    ``bulk_update``. Returns the rows, by position.
     ``ValueError("unknown_field")`` for a field outside ``FIELDS``,
     ``ValueError("bad_value")`` for a value the field does not take,
-    ``ValueError("busy")`` while the run is not ``collecting`` or ``review``
-    or the row holds a journal (``FIXED_STATES``);
-    ``AnalysisRow.DoesNotExist`` when the row is gone.
+    ``ValueError("bad_request")`` for no id, too many, or an id that is not a
+    UUID, ``ValueError("busy")`` while the run is not ``collecting`` or
+    ``review`` or a row holds a journal (``FIXED_STATES``);
+    ``AnalysisRow.DoesNotExist`` when a row is gone or belongs to another run.
     """
-    if field not in FIELDS:
-        raise ValueError("unknown_field")
-    if value is not None:
-        value = clean_value(field, value)
+    return _set_cells(run.pk, row_ids, field, value)
+
+
+def _set_cells(run_id, row_ids, field, value):
+    if (
+        not isinstance(row_ids, (list, tuple))
+        or not 0 < len(row_ids) <= MAX_BULK_ROWS
+        or None in (ids := [as_uuid(i) for i in row_ids])
+    ):
+        raise ValueError("bad_request")
+    ids = list(dict.fromkeys(ids))
+    value = _checked(field, value)
     with transaction.atomic():
-        run = editable_run(row.run_id)
-        current = AnalysisRow.objects.select_for_update().get(pk=row.pk, run_id=run.pk)
-        if current.state in FIXED_STATES:
-            raise ValueError("busy")
-        kept = [
-            Claim(field, c["value"], c["raw"], c["source"], c["locator"], c["rule"])
-            for c in (current.cells.get(field) or {}).get("claims", ())
-            if c["source"] not in (TYPED, merge.CAMPAIGN_SOURCE)
-        ]
-        if value is not None:
-            kept.append(Claim(field, value, _raw(value), TYPED, TYPED))
-        cells = dict(current.cells)
-        cell = merge.cell_of(
-            field, kept, run.options, settings_store.load(run.user, "priority")
+        locked = editable_run(run_id)
+        found = list(
+            AnalysisRow.objects.select_for_update()
+            .filter(run_id=locked.pk, pk__in=ids)
+            .order_by("position", "id")
         )
-        if cell["claims"]:
-            cells[field] = cell
-        else:
-            cells.pop(field, None)
-        current.cells = cells
-        if current.state in ("draft", "ready"):
-            current.state = _row_state(cells, current.analysis_id)
-        current.save(update_fields=["cells", "state", "updated_at"])
-        touch(run)
-    row.cells, row.state = current.cells, current.state
+        if len(found) != len(ids):
+            raise AnalysisRow.DoesNotExist
+        if any(r.state in FIXED_STATES for r in found):
+            raise ValueError("busy")
+        priority = settings_store.load(locked.user, "priority")
+        now = timezone.now()
+        for row in found:
+            row.cells, row.state = _typed(row, field, value, locked.options, priority)
+            row.updated_at = now
+        AnalysisRow.objects.bulk_update(found, ["cells", "state", "updated_at"])
+        touch(locked)
+    return found
 
 
 def add_row(run, kind="point"):

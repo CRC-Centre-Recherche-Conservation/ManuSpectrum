@@ -49,6 +49,7 @@ from manuspectrum.utils.values import present
 
 CLOSE_SPOTS = 0.01
 MAX_CLOSE_PAIRS = 100
+MAX_SHARED_NAMES = 100
 LANGUAGES = ("en", "fr")
 
 BLOCK_CONFLICT = "conflict"
@@ -69,6 +70,7 @@ WARN_ZONE_IMAGE_UNREADABLE = "zone_image_unreadable"
 WARN_ZONE_ESTIMATED = "zone_estimated"
 WARN_ZONE_DIFFERS = "zone_differs"
 WARN_SPOTS_CLOSE = "spots_close"
+WARN_NAMES_SHARED = "names_shared"
 
 WRITTEN_ROLES = (
     "an_name",
@@ -141,6 +143,36 @@ def journal_counts(run):
     return out
 
 
+def journal_resources(run, user):
+    """The resources the rows of *run* wrote, from their journals: ``[{"model", "id", "name", "row", "action"}]``.
+
+    Rows by position, each row's created resources in the order it wrote
+    them, then the Analysis it completed (``action`` ``created`` or
+    ``completed``). ``name`` is read through ``names_of``, in the run's
+    language, for the resources *user* may read; it is ``""`` for the others.
+    """
+    entries = []
+    rows = run.rows.filter(state__in=JOURNALED_STATES).order_by("position", "id")
+    for row in rows:
+        journal = row.written or {}
+        for made in journal.get("resources", ()):
+            entries.append((made["model"], made["id"], str(row.pk), "created"))
+        if journal.get("action") == "complete" and journal.get("analysis"):
+            entries.append(("analysis", journal["analysis"], str(row.pk), "completed"))
+    readable = catalogue.readable_rows(user, list({e[1] for e in entries}))
+    found = names_of(list(readable), readable_nodegroup_ids(user)) if readable else {}
+    return [
+        {
+            "model": model,
+            "id": resource_id,
+            "name": lang.text_in(found.get(resource_id), run.language),
+            "row": row_id,
+            "action": action,
+        }
+        for model, resource_id, row_id, action in entries
+    ]
+
+
 @dataclass(frozen=True)
 class Op:
     """One operation: ``resource`` (create a resource of ``model``), ``tile`` (add a tile of the card ``role``) or ``fill`` (set the empty nodes of the stored tile ``tile``).
@@ -181,6 +213,20 @@ class RowPlan:
     def ops_for(self, role):
         """The ops of the card *role*, in order."""
         return [op for op in self.ops if op.role == role]
+
+    @property
+    def name(self):
+        """The ``{"en", "fr"}`` name of the Analysis a ``create`` row writes; ``None`` for any other action."""
+        if self.action != "create":
+            return None
+        return next(
+            (
+                op.values["an_name"]
+                for op in self.ops_for("name")
+                if op.model == "analysis"
+            ),
+            None,
+        )
 
 
 @dataclass
@@ -1129,6 +1175,20 @@ def _close_spots(ctx):
     ]
 
 
+def _shared_names(plans, language):
+    """The pairs ``{"code": "names_shared", "name", "rows"}`` for each name that two rows or more creating an Analysis share, compared in *language*."""
+    by_name = defaultdict(list)
+    for found in plans:
+        if found.name is not None:
+            text = (found.name.get(language) or found.name["en"]).strip()
+            by_name[text].append(found.row_id)
+    return [
+        {"code": WARN_NAMES_SHARED, "name": text, "rows": ids}
+        for text, ids in by_name.items()
+        if len(ids) > 1
+    ][:MAX_SHARED_NAMES]
+
+
 def plan_run(run, frames=None):
     """The ``RunPlan`` of *run*: every row planned in order, the counts and the run-level warnings."""
     ctx = context(run, frames)
@@ -1150,4 +1210,5 @@ def plan_run(run, frames=None):
             counts["zones_unchecked"] += 1
     counts["written"] = sum(1 for row in ctx.rows if row.state == "written")
     counts["files"] = MeasurementItem.objects.filter(run=run, row__isnull=False).count()
-    return RunPlan(plans, counts, _close_spots(ctx))
+    warnings = _close_spots(ctx) + _shared_names(plans, run.language)
+    return RunPlan(plans, counts, warnings)

@@ -40,6 +40,7 @@ SETTING_KINDS = ("column", "word", "priority", "technique")
 MAX_EXCLUDED_WORDS = 500
 MAX_PAIRS = 500
 MAX_TYPED_ROWS = 1000
+MAX_BULK_ROWS = 500
 IDENTIFIER_INTERNAL_ITEM = "55801709-9719-473f-9608-949f08b32eb7"
 NAME_TYPE_PREFERRED_ITEM = "5f400d39-3b6b-4b8a-939b-4e49787c7444"
 """List items the writer names by id (``pkg/reference_data/controlled_lists/``):
@@ -222,6 +223,7 @@ PLAN_WARNINGS = {
     "spots_close": gettext_noop(
         "Two measurements on one image are very close but not declared the same spot."
     ),
+    "names_shared": gettext_noop("Several analyses will carry the same name"),
 }
 """English wording of the blockers and warnings of the dry run (msgids, French in
 the catalogue). A blocked row writes nothing; a warning leaves the row written."""
