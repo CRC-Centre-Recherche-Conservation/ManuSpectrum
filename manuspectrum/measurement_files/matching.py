@@ -324,7 +324,6 @@ def _scan(text, shelfmark, tables, source, folder_has_folio=False, check_other=T
                     and after.piece == nxt.piece
                     and after.last
                     and len(after.text) == 1
-                    and after.text.casefold() not in table
                 )
                 mark(i, i + 2 if glued else i + 1, "code", origin)
                 scan.pairs.append((fam, _norm_number(nxt.text)))

@@ -176,6 +176,9 @@ class GluedLetterTests(SimpleTestCase):
             "AB12_f1v_XRF01a",
             "AB12_f1v_XRF 01a",
             "AB12_f1_F07b",
+            "AB12_f1v_XRF01f",
+            "AB12_f1v_XRF01x",
+            "AB12_f1v_XRF01r",
         ):
             with self.subTest(name=name):
                 reading = self.read(name)
@@ -184,6 +187,10 @@ class GluedLetterTests(SimpleTestCase):
         self.assertEqual((proposal.analysis_id, proposal.cause), ("a5", "to_confirm"))
         proposal = run("AB12_f1_F07b", "fors")
         self.assertEqual((proposal.analysis_id, proposal.cause), ("a2", "to_confirm"))
+
+    def test_a_one_letter_code_of_the_user_as_last_letter_is_a_near_name(self):
+        reading = matching.read_name("AB12_f1v_XRF01b", "", SHELFMARK, {"b": "xrf"})
+        self.assertTrue(reading.near)
 
     def test_the_letter_joins_the_code_token(self):
         reading = self.read("AB12_f1v_XRF01a")
@@ -198,8 +205,6 @@ class GluedLetterTests(SimpleTestCase):
             "AB12_f1v_XRF_01_a",
             "AB12_f1v_XRF01sc",
             "AB12_f1v_XRF01scans",
-            "AB12_f1v_XRF01f",
-            "AB12_f1v_XRF01x",
             "AB12_f1v_XRF01ab",
         ):
             with self.subTest(name=name):
