@@ -746,6 +746,17 @@ class DottedNameTests(IntakeCase):
 
 
 class TypeWhitelistTests(IntakeCase):
+    def test_a_workbook_is_judged_by_its_own_extension(self):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr("[Content_Types].xml", "<Types/>")
+            archive.writestr("xl/workbook.xml", "<workbook/>")
+        self.assertTrue(intake._archive_allowed(data.getvalue(), "x.xlsx"))
+        self.assertFalse(intake._archive_allowed(data.getvalue(), "x.zip"))
+
+    def test_bytes_that_only_start_like_a_zip_are_refused(self):
+        self.assertFalse(intake.content_allowed(b"PK\x03\x04" + b"\x00" * 40, "x.zip"))
+
     def test_an_extension_outside_the_site_whitelist_is_refused(self):
         run = self.make_run()
         body = self.upload(

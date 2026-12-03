@@ -1,3 +1,4 @@
+import uuid
 from unittest import mock
 
 from django.contrib.auth.models import Group
@@ -8,6 +9,7 @@ from arches.app.models.models import GraphModel, NodeGroup
 from arches.app.utils.permission_backend import assign_perm, remove_perm
 
 from manuspectrum.measurement_files import catalogue
+from manuspectrum.views import measurement_files as views
 from tests import test_measurement_prepare as base
 
 
@@ -80,6 +82,19 @@ class CreateAnalysisTests(base.PrepareCase):
         self.run.project_id = self.p1.pk
         self.run.save()
         self.assertIs(self.answer()["project"], True)
+
+    def test_without_the_analysis_model_is_null(self):
+        self.prepare_all()
+        with mock.patch.object(views, "graph_id_of", return_value=None):
+            self.assertIsNone(self.answer()["create"])
+        gone = uuid.uuid4()
+        with (
+            mock.patch.object(views, "graph_id_of", return_value=gone),
+            mock.patch.object(
+                views, "get_createable_resource_types", return_value=[str(gone)]
+            ),
+        ):
+            self.assertIsNone(self.answer()["create"])
 
     def test_outside_review_is_null(self):
         self.prepare_all()

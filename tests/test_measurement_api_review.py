@@ -2874,11 +2874,57 @@ class ParamsTests(FileMakers, ChoicesCase):
             '{"action":"assign",%s,"params":{"analysis_id":"\\u0000"}}' % ids,
             '{"action":"assign",%s,"params":{"analysis_id":NaN}}' % ids,
             '{"action":"validate_codes","params":{"a\\u0000":"xrf"}}',
+            '{"action":"set_aside",%s,"params":{"x":1e999}}' % ids,
         ):
             with self.subTest(body=body):
                 response = self.raw(body)
                 self.assertEqual(response.status_code, 400, response.content)
         self.assertEqual(self.run.decisions.count(), 0)
+
+    def test_a_finite_number_is_read(self):
+        (item,) = self.files(1)
+        ids = '"item_ids":["%s"]' % item.pk
+        response = self.raw('{"action":"set_aside",%s,"params":{"x":1.5}}' % ids)
+        self.assertEqual(response.status_code, 200, response.content)
+
+    def test_parameters_that_are_not_a_mapping_or_too_many_are_refused(self):
+        for action, params in (
+            ("assign", []),
+            (
+                "validate_codes",
+                {f"C{n}": "xrf" for n in range(decisions.MAX_CODES + 1)},
+            ),
+        ):
+            with self.subTest(action=action):
+                with self.assertRaises(decisions.ActionError) as refused:
+                    decisions._clean_params(action, params)
+                self.assertEqual(refused.exception.reason, "bad_request")
+
+
+class PartnerTests(FileMakers, ChoicesCase):
+    """A raw file acted on gives its CSV the same Analysis, with the display question of that Analysis."""
+
+    def test_the_csv_of_a_raw_sent_elsewhere_asks_for_its_display(self):
+        raw, csv = self.pair()
+        self.reviewed()
+        ctx = decisions.Context(self.run)
+        raw, csv = ctx.by_pk[str(raw.pk)], ctx.by_pk[str(csv.pk)]
+        raw.chosen_analysis_id = self.targets["blank"].pk
+        raw.cause, raw.decision = "", "ready"
+        decisions._sync_partner(ctx, raw)
+        self.assertEqual(str(csv.chosen_analysis_id), str(self.targets["blank"].pk))
+        for item in (raw, csv):
+            self.assertEqual((item.cause, item.decision), ("no_display", "pending"))
+
+    def test_a_too_large_file_that_still_waits_keeps_its_question(self):
+        item = MeasurementItem(
+            outcome="raw_only",
+            reason="too_large",
+            cause="same_target",
+            decision="pending",
+        )
+        decisions._ask_about_raw(item, answered=True)
+        self.assertEqual((item.cause, item.decision), ("same_target", "pending"))
 
 
 class UnaskedTests(FileMakers, ChoicesCase):
