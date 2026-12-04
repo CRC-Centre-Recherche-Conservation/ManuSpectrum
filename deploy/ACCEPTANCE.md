@@ -734,6 +734,15 @@ All from the workstation, name resolved to the VM. Codes are the whole expectati
     `9 / p95` per second, which keeps ~11 of the 20 threads free. When it differs from the current
     `20r/s` in `snippets/ratelimit.conf`, change it there and the « rate x service time » line of the
     `iiifannotations` comment in `snippets/edge-rules.conf`, then run `test_edge.sh` again.
+- [ ] *(service account)* Annotation batches: open five large manuscripts at once from one address, in the reports of
+  their Documents. From the nginx JSON access log, record the `upstream_time` p50 and p95 of
+  `/iiifannotations/batch`.
+  - Expected: only `200` on that path, an `upstream_time` p95 under 0.6 s (the development figure is 0.25 to 0.5 s
+    per batch), and at most about 130 GETs on `/iiifannotations` per manuscript opened, usually 6 to 12. Thousands
+    mean the viewer fell back to one request per page and per annotation field. Above 0.6 s, lower the
+    `annotations_batch_site` rate in `snippets/ratelimit.conf` to `3 / p95` per second, rounded down (nginx takes
+    whole numbers; below 1 r/s, write `180 / p95` per minute), and the figures of the location's comment in
+    `snippets/edge-rules.conf`, then run `test_edge.sh` again.
 - [ ] Mirador on one large manuscript (4.5): `grep -c '"status":429' $LOG/access.log` → `0` after the visit.
 
 ### 4.4 Error pages

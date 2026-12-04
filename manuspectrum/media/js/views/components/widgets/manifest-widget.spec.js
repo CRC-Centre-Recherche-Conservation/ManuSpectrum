@@ -29,6 +29,7 @@ vi.mock('uuid', () => ({ default: { generate: () => 'uid' } }));
 vi.mock('dropzone', () => ({ default: {} }));
 vi.mock('bindings/select2-query', () => ({ default: {} }));
 vi.mock('bindings/dropzone', () => ({ default: {} }));
+vi.mock('views/components/iiif-viewer', () => ({ default: {} }));
 vi.mock('templates/views/components/widgets/manifest-widget.htm', () => ({
     default: '',
 }));
