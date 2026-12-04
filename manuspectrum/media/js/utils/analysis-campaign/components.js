@@ -3,18 +3,6 @@ import arches from "arches";
 import { t, tv } from "../i18n";
 import { has } from "./labels";
 
-/**
- * Case- and accent-insensitive form of a text (compatibility decomposition,
- * case folding, no combining mark), the form the grid sorts and searches in.
- */
-export const fold = (text) =>
-    String(text === null || text === undefined ? "" : text)
-        .normalize("NFKD")
-        .toLowerCase()
-        .replace(/ß/g, "ss")
-        .replace(/ς/g, "σ")
-        .replace(/[\u0300-\u036f]/g, "");
-
 const firstWord = (word) => {
     const first = Array.isArray(word) ? word[0] : word;
     return typeof first === "string" ? first.trim() : "";

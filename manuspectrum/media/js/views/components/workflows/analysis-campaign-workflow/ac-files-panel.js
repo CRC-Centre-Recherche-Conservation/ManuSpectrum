@@ -32,6 +32,7 @@ import {
     errorText,
     plural,
 } from "utils/measurement-files/messages";
+import { createToaster } from "utils/measurement-files/toast";
 import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import { createDisplayControls } from "views/components/workflows/measurement-files-workflow/display-controls";
 import "views/components/workflows/measurement-files-workflow/mf-display-create";
@@ -49,7 +50,6 @@ const viewModel = function (params) {
     const api = store.api;
     const row = params.row && params.row.id ? params.row : null;
     let disposed = false;
-    let toastTimer = null;
     let latest = 0;
     panels += 1;
 
@@ -94,14 +94,8 @@ const viewModel = function (params) {
         () => !self.loading() && !self.error() && !self.files().length,
     );
 
-    const showToast = (text) => {
-        if (toastTimer) clearTimeout(toastTimer);
-        self.toast(text);
-        toastTimer = setTimeout(() => {
-            toastTimer = null;
-            self.toast(null);
-        }, TOAST_MS);
-    };
+    const toaster = createToaster((value) => self.toast(value), TOAST_MS);
+    const showToast = toaster.show;
 
     const load = async () => {
         const mine = (latest += 1);
@@ -228,11 +222,7 @@ const viewModel = function (params) {
         self.page(self.page() + 1);
         load();
     };
-    self.dismissToast = () => {
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = null;
-        self.toast(null);
-    };
+    self.dismissToast = toaster.dismiss;
     self.close = () => params.onClose();
     self.opener = params.opener;
     self.title = row
@@ -241,7 +231,7 @@ const viewModel = function (params) {
 
     self.dispose = () => {
         disposed = true;
-        if (toastTimer) clearTimeout(toastTimer);
+        toaster.stop();
     };
 
     display

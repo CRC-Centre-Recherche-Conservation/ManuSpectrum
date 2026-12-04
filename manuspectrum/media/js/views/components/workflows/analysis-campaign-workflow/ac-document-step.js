@@ -155,7 +155,7 @@ const viewModel = function (params) {
             saveDocument({ api, workflowId, draft, options: optionsNow() }),
         lockOf: (runOrError) => ({
             locked: lockOf(runOrError).document,
-            gone: phase(runOrError) === "gone",
+            gone: ["gone", "undone"].includes(phase(runOrError)),
         }),
         onRun: (run) => {
             applyForm(formOf(run.options));

@@ -10,7 +10,6 @@ import {
     createError,
     decisionBody,
     defaultName,
-    fold,
     groupRows,
     selectOptions,
     selectValue,
@@ -55,14 +54,6 @@ const targets = {
     ],
     colours: [{ id: "k1", labels: { en: "Red", fr: "Rouge" } }],
 };
-
-describe("fold", () => {
-    it("folds case and accents as the server does", () => {
-        expect(fold("  Éléphant ")).toBe("  elephant ");
-        expect(fold("Straße")).toBe("strasse");
-        expect(fold(null)).toBe("");
-    });
-});
 
 describe("groupRows", () => {
     const rows = [

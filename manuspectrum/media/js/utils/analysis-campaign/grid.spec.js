@@ -12,7 +12,6 @@ import {
     COLUMNS,
     PAGE_SIZE,
     STATE_FILTERS,
-    afterRebuild,
     bulkState,
     chooseText,
     componentOf,
@@ -423,18 +422,6 @@ describe("pageOf", () => {
             to: 0,
         });
         expect(pageOf(list, 2, 10).rows[0].id).toBe(10);
-    });
-});
-
-describe("afterRebuild", () => {
-    it("keeps the ids still there and lists those gone", () => {
-        expect(
-            afterRebuild(["a", "b", "c"], [{ id: "b" }, { id: "d" }]),
-        ).toEqual({
-            kept: ["b"],
-            gone: ["a", "c"],
-        });
-        expect(afterRebuild([], [{ id: "x" }])).toEqual({ kept: [], gone: [] });
     });
 });
 

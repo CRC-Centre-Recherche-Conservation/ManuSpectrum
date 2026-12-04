@@ -24,11 +24,12 @@ import {
     rowLines,
     statusTitle,
     uncheckedText,
-    stoppedNote,
+    STOPPED_SENTENCE,
     stateNote,
     visibilityText,
     warningLines,
 } from "./plan";
+import { stoppedNote } from "../measurement-files/run-step";
 
 beforeEach(() => {
     mocked.default.activeLanguage = "en";
@@ -500,11 +501,15 @@ describe("the state of the write", () => {
     it("words the progress and the stop", () => {
         expect(progressLine(progress)).toBe("2 of 5 analyses");
         expect(progressLine({ done: 0, total: 1 })).toBe("0 of 1 analysis");
-        expect(stoppedNote(progress)).toBe(
+        expect(stoppedNote(progress, STOPPED_SENTENCE)).toBe(
             "The campaign was stopped: 2 of 5 rows written.",
         );
-        expect(stoppedNote({ ...progress, failed: 1 })).toBe("");
-        expect(stoppedNote({ ...progress, done: 5 })).toBe("");
+        expect(stoppedNote({ ...progress, failed: 1 }, STOPPED_SENTENCE)).toBe(
+            "",
+        );
+        expect(stoppedNote({ ...progress, done: 5 }, STOPPED_SENTENCE)).toBe(
+            "",
+        );
     });
 });
 

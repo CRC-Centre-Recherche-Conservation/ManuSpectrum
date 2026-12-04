@@ -2,7 +2,8 @@ import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { cellText, degreeOf, editorOf } from "./cells";
 import { has } from "./labels";
-import { choiceLabel, fold } from "./components";
+import { foldText } from "../measurement-files/displays";
+import { choiceLabel } from "./components";
 
 export const PAGE_SIZE = 100;
 /** The most rows one `PATCH rows` takes (`MAX_BULK_ROWS` of the server). */
@@ -193,7 +194,7 @@ export const rowView = (row, context) => {
     const sort = Object.fromEntries(
         entries.map((e) => [
             e.column,
-            e.column === "files" ? files.length : fold(e.text),
+            e.column === "files" ? files.length : foldText(e.text),
         ]),
     );
     return {
@@ -204,7 +205,7 @@ export const rowView = (row, context) => {
         component,
         cells: entries,
         files: files.length,
-        search: fold(
+        search: foldText(
             [
                 ...Object.values(textOf),
                 ...files.map((file) => file.name),
@@ -245,7 +246,7 @@ export const sortRows = (views, sort) => {
 
 /** The views in a state (`all` keeps every one) whose text holds every word of the search. */
 export const filterRows = (views, { state = "all", text = "" } = {}) => {
-    const words = fold(text).split(/\s+/).filter(Boolean);
+    const words = foldText(text).split(/\s+/).filter(Boolean);
     return views.filter(
         (view) =>
             (state === "all" || view.badge.key === state) &&
@@ -277,15 +278,6 @@ export const pageOf = (list, page, size = PAGE_SIZE) => {
         total,
         from: rows.length ? start + 1 : 0,
         to: start + rows.length,
-    };
-};
-
-/** Splits the ids a selection held (`previousIds`) into those the rebuilt rows still hold and those gone. */
-export const afterRebuild = (previousIds, rows) => {
-    const present = new Set(rows.map((row) => row.id));
-    return {
-        kept: previousIds.filter((id) => present.has(id)),
-        gone: previousIds.filter((id) => !present.has(id)),
     };
 };
 

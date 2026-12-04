@@ -35,19 +35,20 @@ import {
     rowLines,
     stateNote,
     statusTitle,
-    stoppedNote,
+    STOPPED_SENTENCE,
     uncheckedText,
     visibilityText,
     warningLines,
 } from "utils/analysis-campaign/plan";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { stepComplete, writeProgress } from "utils/analysis-campaign/run";
-import { errorText } from "utils/measurement-files/messages";
+import { errorText, undoFailedText } from "utils/measurement-files/messages";
 import {
     canRetry,
     clockText,
     failureLine,
     startedAtOf,
+    stoppedNote,
 } from "utils/measurement-files/run-step";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
 import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
@@ -94,7 +95,12 @@ const viewModel = function (params) {
     this.before = ko.observable(announcedOf(saved()));
 
     const counts = () => (self.plan() && self.plan().counts) || {};
-    this.note = ko.pureComputed(() => stateNote(self.run()));
+    this.undoFailed = ko.observable(false);
+    this.note = ko.pureComputed(() =>
+        self.undoFailed() && self.phase() === "undoing"
+            ? { text: undoFailedText(), step: null }
+            : stateNote(self.run()),
+    );
     this.progress = ko.pureComputed(() => writeProgress(self.run()));
     this.stopped = ko.pureComputed(() =>
         isStopped(self.phase(), self.progress()),
@@ -147,7 +153,7 @@ const viewModel = function (params) {
         }),
     );
     this.stoppedNote = ko.pureComputed(() =>
-        self.stopped() ? stoppedNote(self.progress()) : "",
+        self.stopped() ? stoppedNote(self.progress(), STOPPED_SENTENCE) : "",
     );
     this.clock = ko.pureComputed(() => clockText(self.startedAt(), self.now()));
     this.bar = ko.pureComputed(() => ({
@@ -292,8 +298,25 @@ const viewModel = function (params) {
         }
     };
 
+    /** A delete that ended on failures stays `undoing`: says so and stops following it. */
+    const checkUndo = async () => {
+        try {
+            const answer = await api.report(runId);
+            const failed = answer && answer.report && answer.report.failed;
+            if (disposed || self.phase() !== "undoing" || !(failed > 0)) {
+                return;
+            }
+            self.undoFailed(true);
+            driver.poller.stop();
+        } catch {
+            /* the next read of the run asks again */
+        }
+    };
+
     const applyRun = (run) => {
         const next = phaseOf(run);
+        if (next === "undoing") checkUndo();
+        else self.undoFailed(false);
         if (next) self.phase(next);
         self.run(run);
         if (next !== "writing") self.stopRequested(false);
@@ -383,7 +406,7 @@ const viewModel = function (params) {
             applyRun(run);
             const now = self.phase();
             if (now === "review" && !self.note()) await loadReview();
-            if (now === "writing") {
+            if (now === "writing" || now === "undoing") {
                 driver.poller.start();
                 await refreshRows();
             }

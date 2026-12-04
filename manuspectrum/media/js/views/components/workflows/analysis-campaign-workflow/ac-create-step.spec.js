@@ -601,6 +601,40 @@ describe("check and create step", () => {
         expect(mounted.goToStep).toHaveBeenCalledWith("ac-document");
     });
 
+    it("follows a run being deleted until it is deleted", async () => {
+        vi.useFakeTimers();
+        fakeTimers = true;
+        S.state = "undoing";
+        S.counts = { undone: 1, written: 3 };
+        ({ el } = await mount());
+        expect(el.textContent).toContain("This campaign is being deleted.");
+        const before = reads("").length;
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(reads("").length).toBeGreaterThan(before);
+        S.state = "undone";
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(el.textContent).toContain("This campaign has been deleted.");
+        const after = reads("").length;
+        await vi.advanceTimersByTimeAsync(6000);
+        expect(reads("").length).toBe(after);
+    });
+
+    it("says the delete stopped on failures, and stops following, when the undo report holds some", async () => {
+        vi.useFakeTimers();
+        fakeTimers = true;
+        S.state = "undoing";
+        S.counts = { undone: 1, written: 3, failed: 2 };
+        S.report = { removed: {}, kept: [], failed: 2 };
+        ({ el } = await mount());
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(el.textContent).toContain(
+            "Some additions could not be removed. The workflow is kept: delete again to retry.",
+        );
+        const after = reads("").length;
+        await vi.advanceTimersByTimeAsync(6000);
+        expect(reads("").length).toBe(after);
+    });
+
     it("lists the first hundred rows and the rest on request", async () => {
         S.rows = Array.from({ length: 130 }, (_, i) => ({
             id: `r${i}`,

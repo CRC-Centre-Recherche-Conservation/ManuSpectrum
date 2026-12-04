@@ -394,6 +394,21 @@ describe("the Document step of the analysis campaign", () => {
         expect(form.complete()).toBe(false);
     });
 
+    it("says the batch is gone, and completes nothing, when the saved run was deleted (undone)", async () => {
+        server({ run: { ...RUN, state: "undone" } });
+        const { el, form } = await mount({
+            seed: (f) => {
+                f.value(SAVED);
+                f.savedData(SAVED);
+                return f;
+            },
+        });
+        expect(el.querySelector(".mf-alert").textContent).toContain(
+            "« Delete », top right, erases it",
+        );
+        expect(form.complete()).toBe(false);
+    });
+
     it("keeps the typed options across the rebuild Arches does around a save", async () => {
         server();
         const { form, el, runStore } = await mount();

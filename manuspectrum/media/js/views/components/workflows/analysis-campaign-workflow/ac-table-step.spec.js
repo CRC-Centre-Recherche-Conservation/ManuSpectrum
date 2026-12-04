@@ -115,8 +115,12 @@ import { createCampaignApi } from "utils/analysis-campaign/api";
 import { campaignStores } from "utils/analysis-campaign/run-store";
 import "./ac-table-step";
 
+let fakeTimers = false;
 const settle = async () => {
-    for (let i = 0; i < 30; i += 1) await new Promise((r) => setTimeout(r, 0));
+    for (let i = 0; i < 30; i += 1) {
+        if (fakeTimers) await vi.advanceTimersByTimeAsync(0);
+        else await new Promise((r) => setTimeout(r, 0));
+    }
 };
 
 const reply = (status, body) => ({
@@ -411,8 +415,11 @@ describe("the table step of the analysis campaign", () => {
     beforeEach(() => {
         pickers.length = 0;
         vi.useRealTimers();
+        fakeTimers = false;
     });
     afterEach(() => {
+        vi.useRealTimers();
+        fakeTimers = false;
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
     });
 
@@ -1058,6 +1065,22 @@ describe("the table step of the analysis campaign", () => {
         });
     });
 
+    it("stops listening to the Component card picker once the step is unmounted", async () => {
+        const { calls } = server();
+        const { el } = await mount();
+        await click(
+            [...el.querySelectorAll(".ac-groups button")].find((b) =>
+                /Full card/.test(b.textContent),
+            ),
+        );
+        const picker = pickers.find((p) => p.graphids[0] === "gc");
+        ko.cleanNode(el);
+        calls.length = 0;
+        picker.value("c1");
+        await settle();
+        expect(calls).toEqual([]);
+    });
+
     describe("the files of a row", () => {
         const panel = (el) => el.querySelector("dialog");
         const filesCell = (el) => cellOf(el, 1, "files");
@@ -1186,6 +1209,73 @@ describe("the table step of the analysis campaign", () => {
             "DELETE /runs/r1/rows/row-3",
         ]);
         expect(rowsShown(el)).toHaveLength(1);
+    });
+
+    it("is not left busy when the reload after a refused removal fails", async () => {
+        const { calls, fail } = server({
+            rows: [makeRow(1, { origin: "typed", state: "draft" }), makeRow(2)],
+            toDecide: [],
+        });
+        const real = window.fetch;
+        let offline = false;
+        window.fetch = vi.fn(async (url, init = {}) => {
+            if (
+                offline &&
+                (init.method || "GET") === "GET" &&
+                /\/runs\/r1\/rows$/.test(url.split("?")[0])
+            ) {
+                throw new TypeError("offline");
+            }
+            return real(url, init);
+        });
+        const { el, model } = await mount();
+        await check(el.querySelector("tr.mf-row input[type=checkbox]"));
+        offline = true;
+        fail.set("DELETE /runs/r1/rows/row-1", 409);
+        await click(
+            [...el.querySelectorAll(".mf-bulk button")].find(
+                (b) => b.textContent.trim() === "Delete",
+            ),
+        );
+        expect(writes(calls)).toEqual(["DELETE /runs/r1/rows/row-1"]);
+        expect(model.busy()).toBe(false);
+    });
+
+    it("keeps the newest rows when an older read of them answers last", async () => {
+        const { world } = server({ state: "writing", toDecide: [] });
+        const held = [];
+        const real = window.fetch;
+        let gate = false;
+        window.fetch = vi.fn(async (url, init = {}) => {
+            if (
+                gate &&
+                (init.method || "GET") === "GET" &&
+                /\/runs\/r1\/rows$/.test(url.split("?")[0])
+            ) {
+                const snapshot = [...world.rows];
+                return new Promise((resolve) =>
+                    held.push(() => resolve(reply(200, { rows: snapshot }))),
+                );
+            }
+            return real(url, init);
+        });
+        vi.useFakeTimers();
+        fakeTimers = true;
+        const { el } = await mount();
+        expect(rowsShown(el)).toHaveLength(3);
+        gate = true;
+        world.state = "written";
+        await vi.advanceTimersByTimeAsync(2000);
+        await settle();
+        expect(held).toHaveLength(1);
+        world.rows = world.rows.filter((r) => r.id !== "row-1");
+        await click(cellOf(el, 1, "files"));
+        expect(held).toHaveLength(2);
+        held[1]();
+        await settle();
+        held[0]();
+        await settle();
+        expect(rowsShown(el)).toHaveLength(2);
     });
 
     it("opens the instruments dialog for the families present and saves them with one request", async () => {

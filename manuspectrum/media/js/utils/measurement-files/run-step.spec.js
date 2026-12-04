@@ -135,6 +135,12 @@ describe("progress", () => {
             "3 of 8",
         );
         expect(stoppedNote({ done: 8, total: 8, failed: 0 })).toBe("");
+        expect(
+            stoppedNote({ done: 3, total: 8, failed: 0 }, [
+                "acStoppedNote",
+                "Stopped: {done} of {total} rows",
+            ]),
+        ).toBe("Stopped: 3 of 8 rows");
         expect(stoppedNote({ done: 3, total: 8, failed: 1 })).toBe("");
     });
 });

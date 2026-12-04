@@ -39,7 +39,6 @@ import {
     BULK_MAX,
     COLUMNS,
     STATE_FILTERS,
-    afterRebuild,
     bulkState,
     chooseText,
     filterCounts,
@@ -58,6 +57,7 @@ import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { t, tv } from "utils/i18n";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
 import { errorText, plural } from "utils/measurement-files/messages";
+import { createLatest } from "utils/measurement-files/document-step";
 import { createRunPoller } from "utils/measurement-files/poll";
 import {
     groupSelection,
@@ -339,20 +339,21 @@ const viewModel = function (params) {
         if (!disposed) setDecisions(answer);
     };
 
+    const nextLoad = createLatest();
     const loadTable = async ({ fresh = false } = {}) => {
+        const isLatest = nextLoad();
         if (fresh) store.drop(rowsKey, keys.toDecide);
         const [rowsAnswer, decideAnswer] = await Promise.all([
             store.memo(rowsKey, () => api.rows(runId)),
             store.memo(keys.toDecide, () => api.toDecide(runId)),
         ]);
-        if (disposed) return;
+        if (disposed || !isLatest()) return;
         const next = rowsAnswer.rows || [];
-        const { kept } = afterRebuild([...self.selected()], next);
         const present = new Set(next.map((row) => row.id));
         claims.clear();
         self.rows(next);
         setDecisions(decideAnswer);
-        self.selected(new Set(kept));
+        self.selected(pruneSelection(self.selected(), next));
         if (self.why() && !present.has(self.why().id)) self.why(null);
         if (self.editing() && !present.has(self.editing().id)) {
             self.editing(null);
@@ -393,7 +394,12 @@ const viewModel = function (params) {
         const run = await readRun();
         updateComplete();
         if (!run || !SHOWN_PHASES.includes(phaseOf(run))) return;
-        await loadTable({ fresh: true });
+        try {
+            await loadTable({ fresh: true });
+        } catch (error) {
+            errors.action(errorText(error));
+            return;
+        }
         self.editing(null);
         self.notice(
             t(
@@ -735,6 +741,8 @@ const viewModel = function (params) {
                 }
             } catch (error) {
                 await failure(error);
+            } finally {
+                self.busy(false);
             }
             if (removed.size) {
                 setRows(self.rows().filter((row) => !removed.has(row.id)));
@@ -749,7 +757,6 @@ const viewModel = function (params) {
                     ),
                 );
             }
-            self.busy(false);
         });
 
     self.addRow = () =>

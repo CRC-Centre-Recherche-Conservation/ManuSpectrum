@@ -429,15 +429,11 @@ export const progressLine = (progress) =>
         { done: progress.done },
     );
 
-/** The note of a stopped run: how many rows are written of those to write. */
-export const stoppedNote = (progress) =>
-    progress.failed === 0 && progress.done < progress.total
-        ? tv(
-              "acStoppedNote",
-              "The campaign was stopped: {done} of {total} rows written.",
-              { done: progress.done, total: progress.total },
-          )
-        : "";
+/** The sentence of a stopped campaign for the shared `stoppedNote`: how many rows are written of those to write. */
+export const STOPPED_SENTENCE = [
+    "acStoppedNote",
+    "The campaign was stopped: {done} of {total} rows written.",
+];
 
 /** The fixed sentence on who sees the analyses once created, by `options.embargo`. */
 export const visibilityText = (options) =>
