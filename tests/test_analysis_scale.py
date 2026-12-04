@@ -38,6 +38,35 @@ BOUNDS = {
     "14 PATCH row (word)": 30,
 }
 BUILD_BOUND = 40
+BULK_ROWS = 100
+WRITTEN_ROWS = 80
+"""Rows of the written run the report is measured on (the Analyses of the fixture, one each)."""
+# Measured on the manuscript-sized campaign, process memos warm, + 15 %.
+ROUTE_BOUNDS = {
+    "GET fields": 4,
+    "GET settings": 9,
+    "GET techniques?family=": 4,
+    "GET tables": 7,
+    "GET targets": 14,
+    "GET files (page 1)": 9,
+    "GET files?row=": 7,
+    "GET rows?row=&claims=1": 7,
+    "PATCH rows (note, 100 rows)": 17,
+    "PATCH rows (word, 100 rows)": 28,
+    "POST rows": 13,
+    "DELETE rows/<id>": 14,
+    "POST decisions (component, pending)": 41,
+    "POST decisions (component, decided again)": 40,
+    "GET to-decide (with decided)": 7,
+    "GET plan (a named difference)": 50,
+    "GET report (written)": 18,
+    "GET report?format=csv (written)": 15,
+    "POST undo (nothing written)": 22,
+    "GET report (undone)": 7,
+}
+GROWS = {
+    "POST undo (nothing written)": "one DELETE per 100 items and per 100 rows (Django's delete_batch); a run holds at most run_files files",
+}
 ANALYSES = 80
 UNFILED = 20
 PAGES = 15
@@ -69,11 +98,26 @@ def mca(page, number):
     return elio_mca([generator.randint(1, 999) for _ in range(60)])
 
 
-def table_xlsx():
+def campaign_names(divisor=1):
+    """The measurement and image names of a campaign of ``1 / divisor`` of the manuscript."""
+    measures = [
+        f"S1_f{page}v_X{number:02d}.mca"
+        for page in range(1, PAGES + 1)
+        for number in range(1, PER_PAGE + 1)
+    ]
+    images = [
+        (f"cartes{folder}", f"S1_f{folder}v_map{folder}-{element}.png")
+        for folder in (1, 2)
+        for element in ELEMENTS
+    ]
+    return measures[: len(measures) // divisor], images[: len(images) // divisor]
+
+
+def table_xlsx(lines=TABLE_LINES):
     book = Workbook()
     sheet = book.active
     sheet.append(["Code", "Folio", "Zone", "Date", "Prélèvement", "Technique"])
-    for n in range(TABLE_LINES):
+    for n in range(lines):
         page = n % PAGES + 1
         sheet.append(
             [
@@ -90,9 +134,9 @@ def table_xlsx():
     return out.getvalue()
 
 
-def annotate_export():
+def annotate_export(count=EXPORT_LINES):
     lines = []
-    for n in range(EXPORT_LINES):
+    for n in range(count):
         page = n % PAGES + 1
         fields = {
             "Name": f"XRF_{n % PER_PAGE + 1:02d}",
@@ -121,6 +165,7 @@ class ScaleMeasure(prepared.PrepareCase):
                 comp, "item_visual_is_part_of_document", cls.refs(cls.big_document)
             )
             components[page] = comp
+        cls.other_operator = cls.new_resource("person", "Other, A.")
         cls.analyses = []
         for n in range(ANALYSES):
             page = n // PER_PAGE + 1
@@ -131,6 +176,7 @@ class ScaleMeasure(prepared.PrepareCase):
             )
             cls.tile(analysis, "component_observed", cls.refs(components[page]))
             cls.tile(analysis, "analysis_technique_used", [cls.technique_entry("xrf")])
+            cls.tile(analysis, "performed_by_actor", cls.refs(cls.operator))
             if n % 2 == 0:
                 cls.tile(analysis, "analysis_by_project", cls.refs(cls.big_project))
             cls.analyses.append(analysis)
@@ -170,6 +216,36 @@ class ScaleMeasure(prepared.PrepareCase):
             content_type="application/json",
         )
 
+    def deposit(self, run, divisor, skip=0):
+        """Deposit a campaign of ``1 / divisor`` of the manuscript, its two table files included, from the *skip*-th measurement and image on."""
+        measures, images = campaign_names(divisor)
+        for name in measures[skip:]:
+            page, number = int(name.split("_f")[1].split("v")[0]), int(name[-6:-4])
+            result = batch_intake.accept(run, name, "", io.BytesIO(mca(page, number)))
+            self.assertIsInstance(result, MeasurementItem, result)
+        for count, (folder, name) in enumerate(images[skip:], skip):
+            result = batch_intake.accept(
+                run, name, folder, io.BytesIO(b"\x89PNG-%d" % count)
+            )
+            self.assertIsInstance(result, MeasurementItem, result)
+        for name, data in (
+            ("points.xlsx", table_xlsx(TABLE_LINES // divisor)),
+            ("export.csv", annotate_export(EXPORT_LINES // divisor)),
+        ):
+            result = batch_intake.accept(run, name, "", io.BytesIO(data))
+            self.assertIsInstance(result, MeasurementItem, result)
+
+    def prepare_all(self, run, build_rows=None):
+        """``POST prepare``, then the pipeline run in this process; *build_rows* replaces ``rows.build_rows`` while it runs."""
+        with mock.patch.object(intake, "current_app"):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post(self.url("prepare", run))
+        with mock.patch.object(rows, "build_rows", build_rows or rows.build_rows):
+            while prepare.prepare_run(run):
+                pass
+        run.refresh_from_db()
+        return response
+
     def test_measure_sql_per_call(self):
         created = self.record(
             "1 POST runs",
@@ -187,19 +263,7 @@ class ScaleMeasure(prepared.PrepareCase):
         )
         run = MeasurementRun.objects.get(pk=created.json()["run"]["id"])
 
-        measure_names = [
-            f"S1_f{page}v_X{number:02d}.mca"
-            for page in range(1, PAGES + 1)
-            for number in range(1, PER_PAGE + 1)
-        ]
-        image_names = [
-            (f"cartes{folder}", f"S1_f{folder}v_map{folder}-{element}.png")
-            for folder in (1, 2)
-            for element in ELEMENTS
-        ]
-
-        def page_of(name):
-            return int(re.search(r"_f(\d+)v_", name).group(1))
+        measure_names, image_names = campaign_names()
 
         self.record(
             "2a POST files (1 measurement)",
@@ -223,23 +287,7 @@ class ScaleMeasure(prepared.PrepareCase):
                 },
             ),
         )
-        for name in measure_names[1:]:
-            number = int(name[-6:-4])
-            result = batch_intake.accept(
-                run, name, "", io.BytesIO(mca(page_of(name), number))
-            )
-            self.assertIsInstance(result, MeasurementItem, result)
-        for count, (folder, name) in enumerate(image_names[1:], 1):
-            result = batch_intake.accept(
-                run, name, folder, io.BytesIO(b"\x89PNG-%d" % count)
-            )
-            self.assertIsInstance(result, MeasurementItem, result)
-        for name, data in (
-            ("points.xlsx", table_xlsx()),
-            ("export.csv", annotate_export()),
-        ):
-            result = batch_intake.accept(run, name, "", io.BytesIO(data))
-            self.assertIsInstance(result, MeasurementItem, result)
+        self.deposit(run, 1, skip=1)
 
         build = {}
         real_build = rows.build_rows
@@ -254,17 +302,10 @@ class ScaleMeasure(prepared.PrepareCase):
                 shape(q["sql"]) for q in captured.captured_queries
             ).most_common(3)
 
-        def prepare_all():
-            with mock.patch.object(intake, "current_app"):
-                with self.captureOnCommitCallbacks(execute=True):
-                    response = self.client.post(self.url("prepare", run))
-            with mock.patch.object(rows, "build_rows", timed_build):
-                while prepare.prepare_run(run):
-                    pass
-            run.refresh_from_db()
-            return response
-
-        self.record("3 prepare (pipeline + build_rows)", prepare_all)
+        self.record(
+            "3 prepare (pipeline + build_rows)",
+            lambda: self.prepare_all(run, timed_build),
+        )
         self.assertEqual(run.state, "review")
         self.records.insert(
             len(self.records),
@@ -397,6 +438,186 @@ class ScaleMeasure(prepared.PrepareCase):
         for name, bound in BOUNDS.items():
             self.assertLessEqual(found[name], bound, name)
         self.assertLessEqual(build["sql"], BUILD_BOUND, "build_rows")
+
+    def counted(self, found, name, call):
+        with CaptureQueriesContext(connection) as captured:
+            result = call()
+        found[name] = len(captured)
+        status = getattr(result, "status_code", None)
+        self.assertTrue(status is None or 200 <= status < 300, (name, status))
+        return result
+
+    def route_counts(self, divisor):
+        """The SQL count of each route of ``ROUTE_BOUNDS`` on a campaign of ``1 / divisor`` of the manuscript."""
+        found = {}
+        created = self.send(
+            "post",
+            self.url("run-create"),
+            {
+                "workflow_id": str(uuid.uuid4()),
+                "document_id": str(self.big_document.pk),
+                "project_id": str(self.big_project.pk),
+                "language": "en",
+                "options": {"date_start": "2026-02-10", "date_end": "2026-02-12"},
+            },
+        )
+        run = MeasurementRun.objects.get(pk=created.json()["run"]["id"])
+        self.deposit(run, divisor)
+        self.prepare_all(run)
+        self.assertEqual(run.state, "review")
+        get = self.client.get
+        for name, path, query in (
+            ("GET fields", self.url("fields"), ""),
+            ("GET settings", self.url("settings"), ""),
+            ("GET techniques?family=", self.url("techniques"), "?family=xrf"),
+            ("GET tables", self.url("tables", run), ""),
+            ("GET targets", self.url("targets", run), ""),
+            ("GET files (page 1)", self.url("files", run), ""),
+        ):
+            self.counted(found, name, lambda: get(path + query))
+        listing = get(self.url("rows", run)).json()["rows"]
+        self.assertGreaterEqual(len(listing), BULK_ROWS // divisor)
+        row_id = next(r["id"] for r in listing if r["files"])
+        self.counted(
+            found,
+            "GET files?row=",
+            lambda: get(f"{self.url('files', run)}?row={row_id}"),
+        )
+        self.counted(
+            found,
+            "GET rows?row=&claims=1",
+            lambda: get(f"{self.url('rows', run)}?row={row_id}&claims=1"),
+        )
+        ids = [r["id"] for r in listing[: BULK_ROWS // divisor]]
+        self.counted(
+            found,
+            "PATCH rows (note, 100 rows)",
+            lambda: self.send(
+                "patch",
+                self.url("rows", run),
+                {"rows": ids, "field": "note", "value": "checked"},
+            ),
+        )
+        self.counted(
+            found,
+            "PATCH rows (word, 100 rows)",
+            lambda: self.send(
+                "patch",
+                self.url("rows", run),
+                {"rows": ids, "field": "word", "value": "Lettrine"},
+            ),
+        )
+        added = self.counted(
+            found, "POST rows", lambda: self.send("post", self.url("rows", run), {})
+        )
+        self.counted(
+            found,
+            "DELETE rows/<id>",
+            lambda: self.client.delete(
+                self.url("row", run, row_id=added.json()["row"]["id"])
+            ),
+        )
+        pending = get(self.url("to-decide", run)).json()["items"]
+        group = next(i["key"] for i in pending if i["kind"] == "component")
+        for name in (
+            "POST decisions (component, pending)",
+            "POST decisions (component, decided again)",
+        ):
+            self.counted(
+                found,
+                name,
+                lambda: self.send(
+                    "post",
+                    self.url("decisions", run),
+                    {"kind": "component", "key": group, "action": "document"},
+                ),
+            )
+        answer = self.counted(
+            found,
+            "GET to-decide (with decided)",
+            lambda: get(self.url("to-decide", run)),
+        )
+        self.assertTrue(answer.json()["decided"])
+        self.send(
+            "patch",
+            self.url("options", run),
+            {
+                "include_existing": True,
+                "operators": [str(self.other_operator.pk)],
+            },
+        )
+        planned = self.counted(
+            found, "GET plan (a named difference)", lambda: get(self.url("plan", run))
+        )
+        named = [
+            d
+            for r in planned.json()["rows"]
+            for d in r["differences"]
+            if d["field"] == "operators"
+        ]
+        self.assertTrue(named and named[0]["stored_names"][0])
+        self.counted(
+            found,
+            "POST undo (nothing written)",
+            lambda: self.send("post", self.url("undo", run)),
+        )
+        run.refresh_from_db()
+        self.assertEqual(run.state, "undone")
+        self.counted(found, "GET report (undone)", lambda: get(self.url("report", run)))
+        written = self.written_run(WRITTEN_ROWS // divisor)
+        self.counted(
+            found, "GET report (written)", lambda: get(self.url("report", written))
+        )
+        self.counted(
+            found,
+            "GET report?format=csv (written)",
+            lambda: get(self.url("report", written) + "?format=csv"),
+        )
+        return found
+
+    def written_run(self, count):
+        """A run in ``written`` whose *count* rows each created one stored Analysis, as their journals say."""
+        run = MeasurementRun.objects.create(
+            id=uuid.uuid4(),
+            user=self.editor,
+            document_id=self.big_document.pk,
+            project_id=self.big_project.pk,
+            language="en",
+            kind="analyses",
+            state="written",
+        )
+        for position, analysis in enumerate(self.analyses[:count]):
+            AnalysisRow.objects.create(
+                run=run,
+                position=position,
+                key=f"written-{position}",
+                origin="sources",
+                cells={
+                    "code": {"value": f"X{position}", "claims": []},
+                    "technique": {"value": "xrf", "claims": []},
+                },
+                state="written",
+                written={
+                    "action": "create",
+                    "resources": [{"model": "analysis", "id": str(analysis.pk)}],
+                },
+            )
+        return run
+
+    def test_bounds_of_the_routes_the_screens_use(self):
+        self.route_counts(
+            2
+        )  # process memos (graphs, lists, permissions) warm before counting
+        full, half = self.route_counts(1), self.route_counts(2)
+        report = os.environ.get("ANALYSIS_SCALE_ROUTES")
+        if report:
+            with open(report, "w", encoding="utf-8") as handle:
+                for name in ROUTE_BOUNDS:
+                    handle.write(f"{name}\t{full[name]}\t{half[name]}\n")
+        for name, bound in ROUTE_BOUNDS.items():
+            self.assertLessEqual(full[name], bound, name)
+            if name not in GROWS:
+                self.assertEqual(full[name], half[name], f"{name} grows with the rows")
 
     def write_report(self, path, facts):
         commit = subprocess.run(
