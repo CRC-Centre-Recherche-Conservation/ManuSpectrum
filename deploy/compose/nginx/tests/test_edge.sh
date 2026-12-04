@@ -734,7 +734,7 @@ assert not any(r["uri"] in ("/_errors/429.html", "/_errors/50x.html") for r in r
     bash -c 'grep -q "limit_req zone=annotations burst=600;" <<<"$1" && grep -q "limit_req zone=annotations_site burst=1200;" <<<"$1" && ! grep -q nodelay <<<"$1"' _ "$block"
   check "annotations: the safety connection bound stays above the viewer's peak of 120" \
     bash -c 'n="$(sed -n "s/.*limit_conn annotations_conn \([0-9]*\);.*/\1/p" <<<"$1")"; [ "${n:-0}" -ge 150 ]' _ "$block"
-  # The batch route queues behind 2 r/s per address (the first 10 pass at once).
+  # The batch route queues behind 2 r/s per address (the first 11 pass at once).
   sleep 8
   equals "a small POST to the batch route: 200" 200 "$(code /fr/iiifannotations/batch -X POST -d '{}')"
   equals "a GET to the batch route: 405" 405 "$(code /fr/iiifannotations/batch)"
@@ -755,11 +755,12 @@ assert not any(r["uri"] in ("/_errors/429.html", "/_errors/50x.html") for r in r
   sleep 3
   get_many 25 "/api/site-notice?slow=1" 25 >/dev/null &
   sleep 0.2
+  equals "control: /healthz is refused by perip alone while the 20 slots are held" 429 "$(code /healthz)"
   equals "a batch POST while the address holds its perip slots with ordinary calls: 200" 200 \
     "$(code /fr/iiifannotations/batch -X POST -d '{}')"
   wait
   block="$(location_block 'iiifannotations/batch' < <(docker exec "$NGINX" nginx -T 2>&1))"
-  check "batch: both zones are delayed after 10 requests (no nodelay)" \
+  check "batch: both zones are delayed after 11 requests (no nodelay)" \
     bash -c 'grep -q "limit_req zone=annotations_batch burst=60 delay=10;" <<<"$1" && grep -q "limit_req zone=annotations_batch_site burst=120 delay=10;" <<<"$1" && ! grep -q nodelay <<<"$1"' _ "$block"
   check "batch: its own connection zone, not perip" \
     bash -c 'grep -q "limit_conn annotations_batch_conn 20;" <<<"$1" && ! grep -q perip <<<"$1"' _ "$block"

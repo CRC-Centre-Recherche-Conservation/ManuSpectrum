@@ -19,8 +19,7 @@ Special routes:
   .../iiifannotations       answered after 0.5 s; the highest number of them in
                             flight at once is read, and reset, at /__peak_annotations
   .../iiifannotations/batch answered after 0.5 s (not counted in that peak)
-  /api/spectrum-preview/... answered after 0.5 s when the query holds slow=1
-  any other path           answered after 0.5 s when the query holds slow=1
+  any path                 answered after 0.5 s when the query holds slow=1
 """
 
 import json
