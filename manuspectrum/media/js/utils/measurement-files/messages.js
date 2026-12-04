@@ -160,6 +160,18 @@ export const undoSlowText = () =>
 export const undoingText = () =>
     t("mfDeleteUndoing", "Removing what this batch added…");
 
+/** The same, with the share undone: « … 40 / 144 (28 %) », from `undoProgress`. */
+export const undoingProgressText = (progress) =>
+    tv(
+        "mfDeleteProgress",
+        "Removing what this batch added… {done} / {n} ({percent} %)",
+        {
+            done: progress.done,
+            n: progress.total,
+            percent: progress.percent,
+        },
+    );
+
 /** Shown when the undo ended with additions it could not remove. */
 export const undoFailedText = () =>
     t(

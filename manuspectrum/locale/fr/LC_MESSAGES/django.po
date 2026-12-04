@@ -12269,3 +12269,7 @@ msgstr "{n} cause tranchée"
 
 msgid "{n} causes settled"
 msgstr "{n} causes tranchées"
+
+# analysis campaign: progress of the undo
+msgid "Removing what this batch added… {done} / {n} ({percent} %)"
+msgstr "Retrait de ce que ce lot a ajouté… {done} / {n} ({percent} %)"

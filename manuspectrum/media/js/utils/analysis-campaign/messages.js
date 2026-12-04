@@ -1,5 +1,6 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
+import { undoProgress } from "../measurement-files/run-state";
 
 const MODELS = {
     analysis: "analyses",
@@ -194,4 +195,5 @@ export const campaignRead = {
             ? undoReportLines(report)
             : [],
     failed: (report) => Boolean(report && report.failed > 0),
+    progress: (run) => undoProgress(run && run.rows, ["undone", "kept"]),
 };

@@ -7,7 +7,8 @@ vi.mock("arches", () => mocked);
 
 import { ApiError } from "./api";
 import { createAlertOf, showUndoReport } from "./alerts";
-import { deleteBatch } from "./delete-batch";
+import { defaultRead, deleteBatch } from "./delete-batch";
+import { undoProgress } from "./run-state";
 import {
     busyText,
     deleteWarning,
@@ -16,6 +17,7 @@ import {
     noBatchText,
     undoFailedText,
     undoingText,
+    undoingProgressText,
     undoSlowText,
 } from "./messages";
 
@@ -268,6 +270,52 @@ describe("deleteBatch", () => {
         expect(t.onWait).toHaveBeenCalledWith(undoingText());
         expect(t.onReport).toHaveBeenCalledTimes(1);
         expect(t.calls.at(-1)).toBe("forget");
+    });
+
+    it("shows the progress at each poll when the run carries counts", async () => {
+        const t = setup({
+            runs: [
+                RUN("written"),
+                RUN("undoing", { counts: { written: 3, removed: 1 } }),
+                RUN("undoing", { counts: { written: 1, removed: 3 } }),
+                RUN("undone", { counts: { removed: 4 } }),
+            ],
+            undo: { state: "undoing" },
+        });
+        expect(await t.start()).toEqual({ leave: true });
+        expect(t.onWait.mock.calls).toEqual([
+            [undoingText()],
+            [undoingProgressText({ done: 1, total: 4, percent: 25 })],
+            [undoingProgressText({ done: 3, total: 4, percent: 75 })],
+        ]);
+    });
+
+    it("reads the counts through the adapter's own rule", async () => {
+        const t = setup({
+            runs: [
+                RUN("written"),
+                RUN("undoing", { rows: { written: 1, undone: 1 } }),
+                RUN("undone"),
+            ],
+            undo: { state: "undoing" },
+        });
+        const read = {
+            ...defaultRead,
+            progress: (run) => undoProgress(run.rows, ["undone", "kept"]),
+        };
+        await t.start({ read });
+        expect(t.onWait).toHaveBeenCalledWith(
+            undoingProgressText({ done: 1, total: 2, percent: 50 }),
+        );
+    });
+
+    it("keeps the fixed text when the answer carries no count", async () => {
+        const t = setup({
+            runs: [RUN("written"), RUN("undoing"), RUN("undone")],
+            undo: { state: "undoing" },
+        });
+        await t.start();
+        expect(t.onWait.mock.calls).toEqual([[undoingText()]]);
     });
 
     it("keeps the history when the undo ends with failed items", async () => {

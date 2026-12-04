@@ -217,6 +217,7 @@
     mf-delete-written='{% trans "This batch added {raw} and {csv}: only those will be removed. The analyses, their earlier files and everything not added here stay as they are. An addition someone has changed since is kept and reported." as mfDeleteWritten %} "{{ mfDeleteWritten|escapejs }}"'
     mf-delete-gone='{% trans "This batch no longer exists on the server (erased after 30 days without activity, or deleted from another tab). Only this workflow will be erased." as mfDeleteGone %} "{{ mfDeleteGone|escapejs }}"'
     mf-delete-undoing='{% trans "Removing what this batch added…" as mfDeleteUndoing %} "{{ mfDeleteUndoing|escapejs }}"'
+    mf-delete-progress='{% trans "Removing what this batch added… {done} / {n} ({percent} %)" as mfDeleteProgress %} "{{ mfDeleteProgress|escapejs }}"'
     mf-delete-failed='{% trans "Some additions could not be removed. The workflow is kept: delete again to retry." as mfDeleteFailed %} "{{ mfDeleteFailed|escapejs }}"'
     mf-delete-no-batch='{% trans "This workflow has not started a batch yet. Only this workflow will be erased." as mfDeleteNoBatch %} "{{ mfDeleteNoBatch|escapejs }}"'
     mf-delete-slow='{% trans "The removal is taking longer than expected. The workflow is kept: delete again later to check it." as mfDeleteSlow %} "{{ mfDeleteSlow|escapejs }}"'

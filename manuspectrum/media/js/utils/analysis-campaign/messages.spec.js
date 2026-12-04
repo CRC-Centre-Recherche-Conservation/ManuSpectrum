@@ -136,6 +136,21 @@ describe("undoReportLines", () => {
 
 const answerOf = (report) => ({ state: "undone", report });
 
+describe("campaignRead.progress", () => {
+    it("counts the rows the undo has dealt with, removed or kept", () => {
+        expect(
+            campaignRead.progress({
+                rows: { written: 2, undone: 5, kept: 1, failed: 1 },
+            }),
+        ).toEqual({ done: 6, total: 8, percent: 75 });
+    });
+
+    it("is null without rows to undo", () => {
+        expect(campaignRead.progress({ rows: {} })).toBeNull();
+        expect(campaignRead.progress(null)).toBeNull();
+    });
+});
+
 describe("campaignRead", () => {
     const fakeApi = (overrides = {}) => ({
         run: vi.fn(async () => ({ state: "review", rows: { written: 0 } })),

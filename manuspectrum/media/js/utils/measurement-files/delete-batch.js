@@ -5,11 +5,12 @@ import {
     goneText,
     noBatchText,
     undoFailedText,
+    undoingProgressText,
     undoingText,
     undoReportLines,
     undoSlowText,
 } from "./messages";
-import { phase } from "./run-state";
+import { phase, undoProgress } from "./run-state";
 
 const NETWORK_RETRIES = 3;
 const UNDO_WAIT_MS = 300000;
@@ -27,6 +28,8 @@ const reasonOf = (error) => (error && error.reason) || "bad_response";
  * - `warning(run)`: the text of the confirmation.
  * - `lines(report)`: the lines to show when something was kept (none: nothing).
  * - `failed(report)`: true when the undo left failures.
+ * - `progress(run)`: `{done, total, percent}` of the undo from a polled run
+ *   (`undoProgress`), or null; shown at each poll.
  */
 export const defaultRead = {
     run: (api, runId) => api.run(runId),
@@ -37,6 +40,7 @@ export const defaultRead = {
             ? undoReportLines(report)
             : [],
     failed: (report) => Boolean(report && report.failed > 0),
+    progress: (run) => undoProgress(run && run.counts),
 };
 
 let running = null;
@@ -57,6 +61,8 @@ let running = null;
  * 4. `api.undo`. `undoing` is polled every `pollMs` (`sleep` first, then
  *    read) until `undone`, or until `undoing` with `report.failed > 0`: the
  *    history is kept, and another call asks again and retries the failures.
+ *    `onWait` gets `undoingText()` first, then the progress line of
+ *    `read.progress(run)` at each poll that has one.
  *    A run that vanishes meanwhile counts as undone. The wait is bounded by
  *    `maxWaitMs`: past it the history is kept with `undoSlowText()`.
  * 5. A report with items kept is shown through `onReport(lines)`.
@@ -152,6 +158,8 @@ const sequence = async ({
             }
             failures = 0;
             if (phase(polled) === "undone") break;
+            const progress = read.progress && read.progress(polled);
+            if (progress) onWait(undoingProgressText(progress));
             if (phase(polled) === "undoing" && read.failed(report)) {
                 return { leave: false, message: undoFailedText() };
             }
