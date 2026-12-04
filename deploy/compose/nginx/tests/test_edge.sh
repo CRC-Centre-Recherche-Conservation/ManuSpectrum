@@ -747,13 +747,22 @@ assert not any(r["uri"] in ("/_errors/429.html", "/_errors/50x.html") for r in r
   elapsed="$(python3 -I -c 'import sys; print(float(sys.argv[1]) - float(sys.argv[2]))' "$(date +%s.%N)" "$began")"
   wait
   equals "40 batch POSTs sent at once: all answer 200" "40" "$(grep -c '^200$' <<<"$out")"
-  check "the batch POSTs are queued (40 at 2 r/s, the first 10 at once, take at least 10 s; took $elapsed)" \
+  check "the batch POSTs are queued (40 at 2 r/s, the first 11 at once, take at least 10 s; took $elapsed)" \
     python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= 10 else 1)' "$elapsed"
   check "ordinary calls made during the batch queue are 200" \
     bash -c '[ "$(wc -l <"$1")" -ge 10 ] && ! awk "\$1 != 200 {bad=1} END {exit !bad}" "$1"' _ "$side"
+  # Ordinary calls hold the address's perip slots; the batch has its own connection zone.
+  sleep 3
+  get_many 25 "/api/site-notice?slow=1" 25 >/dev/null &
+  sleep 0.2
+  equals "a batch POST while the address holds its perip slots with ordinary calls: 200" 200 \
+    "$(code /fr/iiifannotations/batch -X POST -d '{}')"
+  wait
   block="$(location_block 'iiifannotations/batch' < <(docker exec "$NGINX" nginx -T 2>&1))"
   check "batch: both zones are delayed after 10 requests (no nodelay)" \
     bash -c 'grep -q "limit_req zone=annotations_batch burst=60 delay=10;" <<<"$1" && grep -q "limit_req zone=annotations_batch_site burst=120 delay=10;" <<<"$1" && ! grep -q nodelay <<<"$1"' _ "$block"
+  check "batch: its own connection zone, not perip" \
+    bash -c 'grep -q "limit_conn annotations_batch_conn 20;" <<<"$1" && ! grep -q perip <<<"$1"' _ "$block"
   sleep 8
   out="$(get_many 110 "/fr/mvt/$FILE_A/5/16/11.pbf" 110)"
   check "110 concurrent map tiles (a zoom of a many-layer map): none is 429 (tiles zone)" bash -c '! grep -q 429 <<<"$1"' _ "$out"

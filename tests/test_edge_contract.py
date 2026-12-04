@@ -343,9 +343,12 @@ class EdgeContractTests(SimpleTestCase):
                 batch, r"limit_req zone=annotations_batch_site burst=\d+ delay=\d+;"
             )
             self.assertNotIn("nodelay", batch)
+            self.assertIn("limit_conn annotations_batch_conn", batch)
+            self.assertNotIn("perip", batch)
         zones = (NGINX_DIR / "snippets/ratelimit.conf").read_text()
         self.assertIn("zone=annotations_batch:", zones)
         self.assertIn("zone=annotations_batch_site:", zones)
+        self.assertIn("zone=annotations_batch_conn:", zones)
 
     def test_module_scripts_are_served_as_javascript(self):
         text = (NGINX_DIR / "nginx.conf").read_text()
