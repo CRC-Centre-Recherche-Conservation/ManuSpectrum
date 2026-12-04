@@ -329,6 +329,22 @@ describe("campaign summary step", () => {
         );
     });
 
+    it("closes the error of a failed publication, and keeps the one of a failed read", async () => {
+        publishAnswer = {
+            status: 500,
+            json: { error: "boom", message: "The server broke." },
+        };
+        const mounted = await mount();
+        el = mounted.el;
+        el.querySelector(".ac-sum-publish button").click();
+        await settle();
+        const alert = el.querySelector(".mf-alert");
+        expect(alert.textContent).toContain("The server broke.");
+        alert.querySelector(".close").click();
+        await settle();
+        expect(alert.style.display).toBe("none");
+    });
+
     it("points back to the creation step while the campaign is still being written", async () => {
         run.state = "writing";
         const mounted = await mount();
@@ -398,9 +414,9 @@ describe("campaign summary step", () => {
         document.body.appendChild(el);
         ko.applyBindings({ form }, el);
         await settle();
-        expect(el.querySelector(".alert-danger").textContent).toBe(
-            "The server broke.",
-        );
+        const alert = el.querySelector(".alert-danger");
+        expect(alert.textContent.trim()).toBe("The server broke.");
+        expect(alert.querySelector(".close")).toBeNull();
     });
 
     it("shares the run store: a second visit asks nothing the store holds", async () => {

@@ -10,7 +10,12 @@
             </div>
         </div>
 
-        <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error, text: error"></div>
+        <div class="alert alert-danger mf-alert d-flex gap-8" role="alert" data-bind="visible: error">
+            <span class="flex-1" data-bind="text: error"></span>
+            <!-- ko if: canDismiss -->
+            <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: dismissError"><span aria-hidden="true">&times;</span></button>
+            <!-- /ko -->
+        </div>
 
         <!-- ko if: view() === 'gone' || view() === 'closed' -->
         <div class="mf-note" role="status">

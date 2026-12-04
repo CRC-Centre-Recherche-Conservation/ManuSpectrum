@@ -105,11 +105,18 @@ export const createDisplayControls = ({
     self.togglePreview = (row) =>
         self.openPreview(self.openPreview() === row.id ? null : row.id);
 
-    /** The Close button goes with the preview: the focus returns to the row's eye. */
+    /**
+     * The Close button goes with the preview: the focus returns to the row's
+     * eye, which sits in the row above a table's detail row or, in a list, is
+     * the one expandable button of the same item.
+     */
     self.closePreview = (row, event) => {
-        const eye = event.target
-            .closest("tr")
-            .previousElementSibling?.querySelector(".mf-eye");
+        const detail = event.target.closest("tr");
+        const eye = detail
+            ? detail.previousElementSibling?.querySelector(".mf-eye")
+            : event.target
+                  .closest(".mf-pk-item")
+                  ?.querySelector("[aria-expanded]");
         self.openPreview(null);
         eye?.focus();
     };

@@ -6,8 +6,11 @@
 
             <div class="mf-status">
                 <h3 class="sr-only">{% trans "The table" %}</h3>
-                <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error">
-                    <span data-bind="text: error"></span>
+                <div class="alert alert-danger mf-alert d-flex gap-8" role="alert" data-bind="visible: error">
+                    <span class="flex-1" data-bind="text: error"></span>
+                    <!-- ko if: canDismiss -->
+                    <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: dismissError"><span aria-hidden="true">&times;</span></button>
+                    <!-- /ko -->
                 </div>
                 <div class="mf-note" role="status" data-bind="visible: notice, text: notice"></div>
                 <div class="mf-note" role="status" data-bind="visible: closedNote, text: closedNote"></div>

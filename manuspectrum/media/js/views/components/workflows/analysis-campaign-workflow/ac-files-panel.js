@@ -32,6 +32,7 @@ import {
     errorText,
     plural,
 } from "utils/measurement-files/messages";
+import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import { createDisplayControls } from "views/components/workflows/measurement-files-workflow/display-controls";
 import "views/components/workflows/measurement-files-workflow/mf-display-create";
 import "views/components/workflows/measurement-files-workflow/mf-display-menu";
@@ -62,7 +63,11 @@ const viewModel = function (params) {
     self.files = ko.observableArray([]);
     self.loading = ko.observable(true);
     self.busy = ko.observable(false);
-    self.error = ko.observable(null);
+    // A failed decision's error stays until it is closed; the list's, until a read succeeds.
+    const errors = createStepErrors();
+    self.error = errors.error;
+    self.canDismiss = errors.canDismiss;
+    self.dismissError = errors.dismiss;
     self.toast = ko.observable(null);
     self.filters = FILTERS.map((key) => ({ key, label: filterLabel(key) }));
     self.byRow = Boolean(row);
@@ -116,13 +121,13 @@ const viewModel = function (params) {
             self.files(answer.files || []);
             self.total(answer.total || 0);
             self.pages(answer.pages || 1);
-            self.error(null);
+            errors.poll(null);
         } catch (error) {
             if (mine === latest && !disposed) {
                 if (row && error && error.reason === "gone" && params.onGone) {
                     params.onGone();
                 } else {
-                    self.error(errorText(error));
+                    errors.poll(errorText(error));
                 }
             }
         } finally {
@@ -138,7 +143,7 @@ const viewModel = function (params) {
     const decide = async (action, ids, config) => {
         if (!editable()) return { ok: false };
         self.busy(true);
-        self.error(null);
+        errors.action(null);
         try {
             const answer = await api.decideFiles(runId, action, ids, config);
             showToast(actionToast(action, answer));
@@ -147,8 +152,10 @@ const viewModel = function (params) {
             return { ok: true };
         } catch (error) {
             const text = errorText(error);
-            self.error(text);
-            if (error && error.reason !== "nothing_changed") {
+            if (error && error.reason === "nothing_changed") {
+                showToast(text);
+            } else {
+                errors.action(text);
                 await reload();
                 await params.onChanged();
             }
@@ -175,7 +182,7 @@ const viewModel = function (params) {
                 : [],
         allRows: () => self.files(),
         previewOf: (id) => api.preview(runId, id),
-        setError: (text) => self.error(text),
+        setError: (text) => errors.action(text),
         isDisposed: () => disposed,
         restoreTechnique: false,
     });
@@ -194,6 +201,7 @@ const viewModel = function (params) {
     self.canPreview = (file) => Boolean(file.id) && canPreview(file);
     self.chooseDisplay = (file, event) => display.chooseDisplay([file], event);
     self.togglePreview = display.togglePreview;
+    self.closePreview = display.closePreview;
     self.previewParams = (file) =>
         display.previewParams(
             { ...file, cause: (file.cause && file.cause.code) || "" },
@@ -239,7 +247,7 @@ const viewModel = function (params) {
     display
         .loadConfigs()
         .catch(() =>
-            self.error(
+            errors.action(
                 t("mfDisplaysFailed", "The displays could not be loaded."),
             ),
         );

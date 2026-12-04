@@ -18,7 +18,12 @@
                 <!-- /ko -->
             </div>
             <!-- /ko -->
-            <p class="mf-note" role="alert" data-bind="visible: error, text: error"></p>
+            <div class="mf-note d-flex gap-8" role="alert" data-bind="visible: error">
+                <span class="flex-1" data-bind="text: error"></span>
+                <!-- ko if: canDismiss -->
+                <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: dismissError"><span aria-hidden="true">&times;</span></button>
+                <!-- /ko -->
+            </div>
         </div>
 
         <div class="mf-pk-list list-group" aria-live="polite" data-bind="attr: { 'aria-busy': loading() ? 'true' : 'false' }">
@@ -53,6 +58,10 @@
                     <!-- /ko -->
                     <!-- /ko -->
                     <!-- ko if: $component.openPreview() === id -->
+                    <div class="d-flex align-items-center gap-8">
+                        <strong class="text-ellipsis min-w-0" data-bind="text: name"></strong>
+                        <button type="button" class="mf-pv-close btn btn-default btn-sm" data-bind="click: $component.closePreview"><i class="fa fa-times" aria-hidden="true"></i> {% trans "Close" %}</button>
+                    </div>
                     <!-- ko component: { name: 'mf-file-preview', params: $component.previewParams($data) } --><!-- /ko -->
                     <!-- /ko -->
                 </div>

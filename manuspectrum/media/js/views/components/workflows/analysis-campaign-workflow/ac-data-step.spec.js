@@ -333,6 +333,23 @@ describe("the Your data step of the analysis campaign", () => {
         expect(el.textContent).not.toContain("How your files are named");
     });
 
+    it("closes the error of a refused decision with its Close button", async () => {
+        const { el } = await mount();
+        const working = window.fetch;
+        window.fetch = vi.fn(async (url, init) =>
+            init && init.method === "POST" && /decisions$/.test(url)
+                ? reply(409, { error: "busy", message: "Busy." })
+                : working(url, init),
+        );
+        await press(el, "That's right");
+        const alert = el.querySelector(".mf-alert");
+        expect(alert.textContent).toContain("Busy");
+        alert.querySelector(".close").click();
+        await settle();
+        expect(alert.style.display).toBe("none");
+        expect(alert.querySelector(".close")).toBeNull();
+    });
+
     it("maps a column only once a field is chosen, and re-reads the tables", async () => {
         const { el } = await mount();
         const associate = [...el.querySelectorAll("button")].find(

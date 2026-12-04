@@ -974,6 +974,19 @@ describe("the table step of the analysis campaign", () => {
             );
         });
 
+        it("closes the error of a refused decision with its Close button", async () => {
+            const { fail } = decidedWorld();
+            const { el } = await mount();
+            fail.set("POST /runs/r1/decisions", 500);
+            await type(el.querySelector(".ac-groups select"), "document");
+            const alert = el.querySelector(".mf-alert");
+            expect(alert.textContent.trim()).not.toBe("");
+            alert.querySelector(".close").click();
+            await settle();
+            expect(alert.style.display).toBe("none");
+            expect(alert.querySelector(".close")).toBeNull();
+        });
+
         it("keeps a group with a written row read-only: the server does not list it as decided", async () => {
             decidedWorld({ decided: [] });
             const { el } = await mount();

@@ -100,6 +100,7 @@ const mount = async ({
     state = "review",
     files = [file()],
     gone = false,
+    post = null,
     extra = {},
 } = {}) => {
     calls = [];
@@ -110,7 +111,9 @@ const mount = async ({
             method,
             body: init.body ? JSON.parse(init.body) : undefined,
         });
-        if (method === "POST") return reply(200, { changed: 1, skipped: [] });
+        if (method === "POST") {
+            return post || reply(200, { changed: 1, skipped: [] });
+        }
         if (gone) return reply(404, undefined);
         return reply(200, { files, total: files.length, page: 1, pages: 1 });
     });
@@ -177,6 +180,96 @@ describe("the files panel of the analysis campaign", () => {
         expect(labels).not.toContain("Put back");
     });
 
+    describe("what a person can close", () => {
+        const putBack = (el) =>
+            [...el.querySelectorAll("button")]
+                .find((b) => b.textContent.trim() === "Put back")
+                .click();
+        const closeLine = (el) =>
+            el.querySelector(".mf-note[role=alert] .close");
+
+        it("shows « Nothing changed. » as a toast, not as an error", async () => {
+            const { el } = await mount({
+                files: [file({ alert: true })],
+                post: reply(422, {
+                    error: "nothing_changed",
+                    message: "Nothing changed.",
+                }),
+            });
+            putBack(el);
+            await settle();
+            expect(el.querySelector(".mf-toast").textContent).toContain(
+                "Nothing changed.",
+            );
+            expect(el.querySelector("[role=alert]").textContent.trim()).toBe(
+                "",
+            );
+        });
+
+        it("keeps a failed decision's error until its Close button is used", async () => {
+            const { el } = await mount({
+                files: [file({ alert: true })],
+                post: reply(500, { error: "boom", message: "It broke." }),
+            });
+            putBack(el);
+            await settle();
+            const line = el.querySelector("[role=alert]");
+            expect(line.textContent).toContain("It broke.");
+            closeLine(el).click();
+            await settle();
+            expect(line.textContent.trim()).toBe("");
+            expect(closeLine(el)).toBeNull();
+        });
+
+        it("keeps the error of a list that could not be read, with no Close button", async () => {
+            window.fetch = vi.fn(async () =>
+                reply(500, { error: "boom", message: "It broke." }),
+            );
+            const el = document.createElement("div");
+            const params = {
+                store: campaignStores(
+                    createCampaignApi({
+                        transactionReverseUrl: (id) => "/tx/" + id,
+                    }),
+                )("r1"),
+                runId: "r1",
+                run: ko.observable({ id: "r1", state: "review" }),
+                onClose: vi.fn(),
+                onChanged: vi.fn(),
+            };
+            el.innerHTML =
+                '<!-- ko component: { name: "ac-files-panel", params: params } --><!-- /ko -->';
+            document.body.appendChild(el);
+            ko.applyBindings({ params }, el);
+            await settle();
+            expect(el.querySelector("[role=alert]").textContent).toContain(
+                "It broke.",
+            );
+            expect(closeLine(el)).toBeNull();
+        });
+    });
+
+    describe("the preview", () => {
+        it("has a Close button that closes it and returns the focus to the eye", async () => {
+            ko.components.register("mf-file-preview", {
+                template: "<div class='stub-preview'></div>",
+            });
+            const { el } = await mount();
+            const eye = el.querySelector(".mf-pk-item [aria-expanded]");
+            eye.click();
+            await settle();
+            expect(el.querySelector(".stub-preview")).not.toBeNull();
+            const close = el.querySelector(".mf-pv-close");
+            expect(close.parentElement.textContent).toContain("<i>a</i>.mca");
+            close.click();
+            await settle();
+            expect(el.querySelector(".stub-preview")).toBeNull();
+            expect(eye.getAttribute("aria-expanded")).toBe("false");
+            expect(document.activeElement).toBe(eye);
+            ko.components.unregister("mf-file-preview");
+        });
+    });
+
     describe("opened on one row", () => {
         const row = { id: "row-1", label: "FORS1" };
 
@@ -213,7 +306,9 @@ describe("the files panel of the analysis campaign", () => {
             const onGone = vi.fn();
             const { el } = await mount({ gone: true, extra: { row, onGone } });
             expect(onGone).toHaveBeenCalledTimes(1);
-            expect(el.querySelector("[role=alert]").textContent).toBe("");
+            expect(el.querySelector("[role=alert]").textContent.trim()).toBe(
+                "",
+            );
         });
 
         it("keeps each row's page under its own key", async () => {

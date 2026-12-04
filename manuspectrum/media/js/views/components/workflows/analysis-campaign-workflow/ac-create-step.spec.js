@@ -474,6 +474,18 @@ describe("check and create step", () => {
         expect(button(el, "Create").disabled).toBe(false);
     });
 
+    it("closes the sentence of a refused write with its Close button", async () => {
+        S.refuse = { url: /\/write$/, status: 409, body: BUSY };
+        ({ el } = await mount());
+        await click(el, "Create");
+        const alert = el.querySelector(".mf-alert");
+        expect(alert.textContent).toContain("The campaign is being processed");
+        alert.querySelector(".close").click();
+        await settle();
+        expect(alert.style.display).toBe("none");
+        expect(alert.querySelector(".close")).toBeNull();
+    });
+
     it("keeps « Create » refused once the server answered nothing_to_write", async () => {
         S.refuse = {
             url: /\/write$/,

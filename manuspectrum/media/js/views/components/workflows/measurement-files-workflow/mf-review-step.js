@@ -614,9 +614,7 @@ const viewModel = function (params) {
     const showToast = (text, undoable) => toaster.show({ text, undoable });
 
     // A batch gone from the server leaves nothing behind its error.
-    this.canDismiss = ko.pureComputed(
-        () => Boolean(actionError()) && actionError() !== errorText("gone"),
-    );
+    this.canDismiss = errors.canDismiss;
     this.dismissError = () => {
         setError(null);
         keepFocus();

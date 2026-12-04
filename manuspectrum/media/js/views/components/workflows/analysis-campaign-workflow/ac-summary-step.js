@@ -24,6 +24,7 @@ import {
     undoneView,
 } from "utils/analysis-campaign/summary";
 import { errorText } from "utils/measurement-files/messages";
+import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
 import { stepNameOf } from "utils/measurement-files/steps";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-summary-step.htm";
@@ -42,7 +43,10 @@ const viewModel = function (params) {
 
     this.complete = form?.complete || ko.observable(false);
     this.ready = ko.observable(false);
-    this.error = ko.observable(null);
+    const errors = createStepErrors();
+    this.error = errors.error;
+    this.canDismiss = errors.canDismiss;
+    this.dismissError = errors.dismiss;
     this.run = ko.observable(null);
     this.failure = ko.observable(null);
     this.report = ko.observable(null);
@@ -109,7 +113,7 @@ const viewModel = function (params) {
             if (error && error.reason === "not_reviewer") {
                 self.refused(true);
             } else {
-                self.error(errorText(error));
+                errors.action(errorText(error));
             }
         }
         self.publishing(false);
@@ -149,7 +153,7 @@ const viewModel = function (params) {
             if (phaseOf(error) === "gone") {
                 self.failure(error);
             } else {
-                self.error(errorText(error));
+                errors.poll(errorText(error));
             }
         }
         self.ready(true);
