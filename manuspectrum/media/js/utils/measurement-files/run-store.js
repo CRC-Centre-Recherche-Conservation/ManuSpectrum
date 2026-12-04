@@ -14,6 +14,7 @@ export const KEYS = {
     pending: "review:pending",
     ready: "review:ready",
     last: "review:last",
+    decisions: "review:decisions",
 };
 
 const RESET_ON_NEW_STATE = ["uploads", "stored", "status:", "review:"];

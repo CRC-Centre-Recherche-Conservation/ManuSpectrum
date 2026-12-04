@@ -214,6 +214,8 @@ export const createDocumentPicker = ({
         });
     };
 
+    self.restoring = () => restoring;
+
     self.set = (selection, projectName) => {
         restoring = true;
         self.projectName(projectName);

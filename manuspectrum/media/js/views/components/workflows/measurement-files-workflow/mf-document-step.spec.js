@@ -314,3 +314,81 @@ describe("document step draws what the document already holds", () => {
         expect(hint(el).style.display).toBe("none");
     });
 });
+
+describe("document step with a choice that is not saved", () => {
+    beforeEach(() => {
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+    });
+
+    const saved = async (seed = {}) => {
+        const mounted = await mount((form) => {
+            form.value(DRAFT);
+            form.savedData(DRAFT);
+            form.complete(true);
+            return Object.assign(form, seed);
+        });
+        const vm = ko.dataFor(mounted.el.querySelector(".mf-document"));
+        return { ...mounted, vm };
+    };
+
+    it("another document, another project or none closes the next steps until it is saved or undone", async () => {
+        const { form, vm } = await saved();
+        expect(form.complete()).toBe(true);
+        vm.documentId("d2");
+        expect(form.complete()).toBe(false);
+        vm.documentId("d1");
+        expect(form.complete()).toBe(true);
+        vm.projectId("p1");
+        expect(form.complete()).toBe(false);
+        vm.projectId(null);
+        expect(form.complete()).toBe(true);
+        vm.documentId(null);
+        expect(form.complete()).toBe(false);
+    });
+
+    it("closes the tabs Arches already opened: it never closes one itself", async () => {
+        const furthestValidStepIndex = ko.observable(1);
+        const form = {
+            workflowId: "r1",
+            complete: ko.observable(true),
+            value: ko.observable(DRAFT),
+            savedData: ko.observable(DRAFT),
+            error: ko.observable(null),
+            dirty: ko.observable(false),
+            AlertViewModel: FakeAlert,
+        };
+        window.fetch = vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            text: async () => "{}",
+        }));
+        const el = document.createElement("div");
+        el.innerHTML =
+            '<!-- ko with: { form: form } --><mf-document-step params="form: form, pageVm: {}"></mf-document-step><!-- /ko -->';
+        document.body.appendChild(el);
+        ko.applyBindings({ form, furthestValidStepIndex }, el);
+        await settle();
+        const vm = ko.dataFor(el.querySelector(".mf-document"));
+        vm.documentId("d2");
+        expect(furthestValidStepIndex()).toBe(0);
+        furthestValidStepIndex(1);
+        vm.documentId("d1");
+        expect(furthestValidStepIndex()).toBe(1);
+    });
+
+    it("« Undo » puts the saved document back and opens the next steps again", async () => {
+        const { form, vm } = await saved();
+        vm.documentId("d2");
+        await form.reset();
+        await settle();
+        expect(vm.documentId()).toBe("d1");
+        expect(form.complete()).toBe(true);
+    });
+
+    it("a first choice does not complete the step before it is saved", async () => {
+        const { form, el } = await mount();
+        const vm = ko.dataFor(el.querySelector(".mf-document"));
+        vm.documentId("d1");
+        expect(form.complete()).toBe(false);
+    });
+});

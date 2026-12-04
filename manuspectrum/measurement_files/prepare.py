@@ -28,6 +28,7 @@ import os
 import tempfile
 from collections import defaultdict
 
+import filetype
 from celery.exceptions import SoftTimeLimitExceeded
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -38,6 +39,7 @@ from django.utils import timezone
 from arches.app.models.models import File
 
 from manuspectrum.constants.analysis_batches import RUN_KIND
+from manuspectrum.constants.measurement_files import DOCUMENT_EXTENSIONS
 from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.measurement_files import catalogue, matching, staging
 from manuspectrum.measurement_files.converters import (
@@ -315,13 +317,21 @@ def _format_key(name):
     return "opus" if extension.isdigit() else extension
 
 
+def _is_document(data):
+    """Whether the bytes carry the signature of an image or a document type, whatever the file is called."""
+    kind = filetype.guess(data)
+    return kind is not None and f".{kind.extension}" in DOCUMENT_EXTENSIONS
+
+
 def _convert(item, data):
     """Fill the conversion fields of *item* from its bytes; returns the content family or None."""
     try:
         reading = convert(data)
     except UnsupportedFormat as error:
         if error.format is None:
-            item.outcome, item.reason = "not_measure", "no_reader"
+            item.outcome, item.reason = "not_measure", (
+                "document_content" if _is_document(data) else "no_reader"
+            )
         else:
             item.outcome, item.reason = "unsupported", "no_reader"
             item.detected_format = error.format
@@ -636,7 +646,11 @@ def _pair_csv_files(items, by_id):
             target = unread.proposed_analysis_id or csv.proposed_analysis_id
             csv.paired_item, unread.paired_item = unread, csv
             csv.proposed_analysis_id = unread.proposed_analysis_id = target
-            csv.cause = "" if target else (unread.cause or csv.cause)
+            if target:
+                confirm = "to_confirm" in (csv.cause, unread.cause)
+                csv.cause = "to_confirm" if confirm else ""
+            else:
+                csv.cause = unread.cause or csv.cause
             apply_target(csv, by_id.get(str(target)))
             unread.cause = csv.cause
 
@@ -674,9 +688,14 @@ def finish_run(run, cards=None):
                 drop_hidden_target(item)
         _pair_csv_files(items, by_id)
         live = [i for i in items if i.decision != "aside"]
+        by_pk = {i.pk: i for i in items}
         for item in live:
             if item.proposed_analysis_id and item.cause in SOFT_CAUSES:
-                if _already_provided(item, by_id.get(str(item.proposed_analysis_id))):
+                card = by_id.get(str(item.proposed_analysis_id))
+                partner = by_pk.get(item.paired_item_id)
+                if _already_provided(item, card) or (
+                    partner is not None and _already_provided(partner, card)
+                ):
                     item.cause = "already_provided"
         groups = defaultdict(list)
         for item in live:

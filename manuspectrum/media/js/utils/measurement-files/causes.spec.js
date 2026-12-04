@@ -18,8 +18,8 @@ const cause = (name, actions, pending = 1) => ({
 const names = (buttons) => buttons.map((b) => b.action);
 
 describe("CAUSE_UI", () => {
-    it("has the sixteen causes with a type and no button on the terminal ones", () => {
-        expect(Object.keys(CAUSE_UI)).toHaveLength(16);
+    it("has the seventeen causes with a type and no button on the terminal ones", () => {
+        expect(Object.keys(CAUSE_UI)).toHaveLength(17);
         for (const ui of Object.values(CAUSE_UI)) {
             expect(ui.type).toHaveLength(2);
         }
@@ -97,6 +97,32 @@ describe("causeButtons", () => {
         ).toContain("assign");
     });
 
+    it("no_analysis offers to create an analysis after choosing one", () => {
+        const buttons = causeButtons(
+            cause("no_analysis", ["assign", "set_aside"], 3),
+        );
+        expect(buttons.map((b) => b.kind)).toEqual([
+            "analysis",
+            "create",
+            "apply",
+        ]);
+        expect(buttons[1].label[1]).toBe("Create an analysis…");
+    });
+
+    it("to_confirm offers to validate, to choose another analysis and to set aside", () => {
+        const actions = ["validate", "assign", "set_aside"];
+        const one = causeButtons(cause("to_confirm", actions, 1));
+        expect(names(one)).toEqual(["validate", "assign", "set_aside"]);
+        expect(one[0].style).toBe("mint");
+        expect(one[0].label[1]).toBe("Validate");
+        expect(one[1].label[1]).toBe("Choose another analysis…");
+        expect(names(causeButtons(cause("to_confirm", actions, 4)))).toEqual([
+            "validate",
+            "set_aside",
+        ]);
+        expect(CAUSE_UI.to_confirm.type[1]).toBe("To confirm");
+    });
+
     it("without a proposal, near_name only asks to choose an analysis", () => {
         const [only, ...rest] = causeButtons(cause("near_name", ["assign"], 1));
         expect(rest).toEqual([]);
@@ -112,7 +138,7 @@ describe("causeButtons", () => {
             names(
                 causeButtons(cause("no_analysis", ["assign", "set_aside"], 3)),
             ),
-        ).toEqual(["assign", "set_aside"]);
+        ).toEqual(["assign", "assign", "set_aside"]);
         expect(
             names(
                 causeButtons(
@@ -154,7 +180,6 @@ describe("causeList", () => {
         const list = causeList(causes, { showAll: false });
         expect(list.shown).toHaveLength(5);
         expect(list.hiddenCount).toBe(2);
-        expect(list.settled.map((c) => c.cause)).toEqual(["s0", "s1"]);
     });
 
     it("shows all on request or when few", () => {

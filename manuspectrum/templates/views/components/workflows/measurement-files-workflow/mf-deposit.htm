@@ -35,10 +35,6 @@
 
                 <p class="mf-zip help-block" role="status" data-bind="visible: zipText, text: zipText"></p>
 
-                <!-- ko if: state() === 'empty' && ready() && !hasStored() -->
-                <p class="mf-no-stored help-block">{% trans "No raw file without a CSV on this document" %}</p>
-                <!-- /ko -->
-
                 <!-- ko if: refusalView().total && state() !== 'sending' -->
                 <div class="mf-refusals well well-sm" data-bind="with: refusalView">
                     <span class="mf-refusal-head" data-bind="text: $component.refusedHead"></span>

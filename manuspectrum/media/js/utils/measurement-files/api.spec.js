@@ -335,6 +335,7 @@ describe("every endpoint", () => {
         ["stored", ["r1"], "GET", `${base}/runs/r1/stored`],
         ["prepare", ["r1"], "POST", `${base}/runs/r1/prepare`],
         ["causes", ["r1"], "GET", `${base}/runs/r1/causes`],
+        ["decisions", ["r1"], "GET", `${base}/runs/r1/decisions`],
         ["undoDecision", ["r1"], "POST", `${base}/runs/r1/decisions/undo`],
         ["preview", ["r1", "i1"], "GET", `${base}/runs/r1/items/i1/preview`],
         ["write", ["r1"], "POST", `${base}/runs/r1/write`],
@@ -348,6 +349,24 @@ describe("every endpoint", () => {
         const { api, fetchImpl } = make(ok());
         await api[name](...args);
         expect(urlAndMethod(fetchImpl)).toEqual([method, url]);
+    });
+
+    it("undoDecision sends the decision or « all » and the newest one seen", async () => {
+        const { api, fetchImpl } = make(ok());
+        await api.undoDecision("r1", { decision: 4, last: 9 });
+        expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({
+            decision: 4,
+            last: 9,
+        });
+        const everything = make(ok());
+        await everything.api.undoDecision("r1", { all: true, last: 9 });
+        expect(JSON.parse(everything.fetchImpl.mock.calls[0][1].body)).toEqual({
+            all: true,
+            last: 9,
+        });
+        const plain = make(ok());
+        await plain.api.undoDecision("r1");
+        expect(JSON.parse(plain.fetchImpl.mock.calls[0][1].body)).toEqual({});
     });
 
     it("analyses and items pass their filters in the query", async () => {

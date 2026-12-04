@@ -2,7 +2,7 @@
 
 <div class="mf-review-root">
     <div class="mf-review-frame" data-bind="attr: { id: frameId }">
-        <div class="mf-review" data-bind="css: { 'has-causes': hasCauses() && !closed() }">
+        <div class="mf-review" data-bind="css: { 'has-causes': blockShown, 'is-collapsed': blockShown() && !panelOpen() }">
 
             <div class="mf-status">
                 <div class="alert alert-danger mf-alert d-flex gap-8" role="alert" data-bind="visible: error">
@@ -38,7 +38,6 @@
                         <div class="progress-bar mf-bar-none" data-bind="style: { width: bar().widths.aside }"></div>
                     </div>
                     <span class="text-muted text-sm" data-bind="visible: afterLine, text: afterLine"></span>
-                    <span class="sr-only" role="status"><!-- ko if: nothingLeft() && !closed() -->{% trans "Nothing left to decide." %}<!-- /ko --></span>
                     <span class="mf-next" role="status" data-bind="visible: hint().text, css: { 'mf-next-ok': hint().ok, 'mf-next-warn': !hint().ok }, text: hint().text"></span>
                 </div>
                 <!-- /ko -->
@@ -100,17 +99,35 @@
                 <!-- /ko -->
             </div>
 
-            <!-- ko if: shown() && !closed() && hasCauses() -->
-            <div class="mf-causes" data-bind="css: { 'is-open': causesOpen }">
-                <div class="mf-causes-head d-flex flex-wrap align-items-center gap-8">
-                    <strong>{% trans "Causes to settle" %}</strong>
-                    <span class="mf-count" data-bind="text: pendingCauses"></span>
-                    <button type="button" class="mf-linkbtn btn btn-link btn-xs mf-causes-toggle" data-bind="click: toggleCauses, attr: { 'aria-expanded': causesOpen() ? 'true' : 'false', 'aria-controls': causesId }">
-                        <span data-bind="visible: !causesOpen()">{% trans "Show" %}</span><span data-bind="visible: causesOpen">{% trans "Hide" %}</span>
-                    </button>
+            <!-- ko if: blockShown -->
+            <!-- ko ifnot: panelOpen -->
+            <div class="mf-causes-rail" role="group" aria-label="{% trans 'Causes and decisions' %}">
+                <button type="button" class="mf-rail-btn mf-rail-settle" aria-expanded="false" data-bind="css: { 'is-warn': pendingCauses() > 0 }, click: function() { openPanel('settle'); }, attr: { 'aria-label': railSettle, title: railSettle }">
+                    <i class="fa fa-exclamation-triangle" aria-hidden="true"></i>
+                    <span class="mf-rail-n" data-bind="text: pendingCauses" aria-hidden="true"></span>
+                </button>
+                <button type="button" class="mf-rail-btn mf-rail-decisions" aria-expanded="false" data-bind="click: function() { openPanel('decisions'); }, attr: { 'aria-label': railDecisions, title: railDecisions }">
+                    <i class="fa fa-history" aria-hidden="true"></i>
+                    <span class="mf-rail-n" data-bind="text: decisionTotal" aria-hidden="true"></span>
+                </button>
+                <button type="button" class="mf-rail-btn mf-rail-dict" data-bind="click: openDictionary, attr: { 'aria-label': dictionaryText, title: dictionaryText }">
+                    <i class="fa fa-book" aria-hidden="true"></i>
+                </button>
+            </div>
+            <!-- /ko -->
+            <!-- ko if: panelOpen -->
+            <div class="mf-causes" data-bind="css: { 'is-calm': !hasCauses() }">
+                <div class="mf-causes-head d-flex align-items-center gap-8">
+                    <div class="mf-tabs" role="tablist" aria-label="{% trans 'Causes and decisions' %}" data-bind="event: { keydown: onTabKey }">
+                        <button type="button" role="tab" class="mf-tab mf-tab-settle" data-bind="css: { 'is-warn': pendingCauses() > 0 }, attr: { id: tabId.settle, 'aria-selected': activeTab() === 'settle' ? 'true' : 'false', 'aria-controls': panelId.settle, tabindex: activeTab() === 'settle' ? 0 : -1 }, click: function() { selectTab('settle'); }, text: tabSettle"></button>
+                        <button type="button" role="tab" class="mf-tab mf-tab-decisions" data-bind="attr: { id: tabId.decisions, 'aria-selected': activeTab() === 'decisions' ? 'true' : 'false', 'aria-controls': panelId.decisions, tabindex: activeTab() === 'decisions' ? 0 : -1 }, click: function() { selectTab('decisions'); }, text: tabDecisions"></button>
+                    </div>
+                    <button type="button" class="mf-linkbtn btn btn-link btn-xs mf-collapse" aria-expanded="true" aria-label="{% trans 'Reduce this panel' %}" title="{% trans 'Reduce this panel' %}" data-bind="click: collapsePanel"><i class="fa fa-angle-double-left" aria-hidden="true"></i></button>
                 </div>
 
-                <div class="mf-causes-list" data-bind="attr: { id: causesId }">
+                <div class="mf-panel mf-panel-settle" role="tabpanel" data-bind="attr: { id: panelId.settle, 'aria-labelledby': tabId.settle }, visible: activeTab() === 'settle'">
+                    <p class="mf-panel-empty text-muted" data-bind="visible: !hasCauses()">{% trans "Nothing to settle." %}</p>
+                    <div class="mf-causes-list">
                     <!-- ko foreach: causeLines().shown -->
                     <div class="mf-crow">
                         <div class="mf-crow-head d-flex flex-wrap align-items-center gap-8">
@@ -123,7 +140,7 @@
                             <div class="mf-crow-acts d-inline-flex flex-wrap align-items-center gap-6">
                                 <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.seeCause, text: see"></button>
                                 <!-- ko foreach: buttons -->
-                                <button type="button" class="btn btn-sm" data-bind="css: style === 'mint' ? 'btn-success' : 'btn-default', text: $component.buttonLabel($data), enable: !$component.busy() && ($data.kind !== 'display' || $component.displayAvailable()) && ($data.kind !== 'codes' || $component.canValidateCodes()), click: function(data, event) { return $component.onCauseButton($parent, $data, event); }"></button>
+                                <button type="button" class="btn btn-sm" data-bind="css: style === 'mint' ? 'btn-success' : 'btn-default', text: $component.buttonLabel($data), visible: $data.kind !== 'create' || $component.canCreate(), enable: !$component.busy() && ($data.kind !== 'display' || $component.displayAvailable()) && ($data.kind !== 'codes' || $component.canValidateCodes()), click: function(data, event) { return $component.onCauseButton($parent, $data, event); }"></button>
                                 <!-- /ko -->
                             </div>
                         </div>
@@ -168,39 +185,43 @@
                     <button type="button" class="btn btn-default btn-sm mf-more-causes" data-bind="click: function() { showAllCauses(true); }, text: moreCausesText"></button>
                     <!-- /ko -->
 
-                    <!-- ko if: causeLines().settled.length -->
-                    <div class="mf-settled d-flex flex-wrap align-items-center gap-8 text-success text-sm">
-                        <i class="fa fa-check" aria-hidden="true"></i>
-                        <span data-bind="text: settledText"></span>
-                        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: function() { showSettled(!showSettled()); }, attr: { 'aria-expanded': showSettled() ? 'true' : 'false' }">{% trans "Look again" %}</button>
-                    </div>
-                    <!-- ko if: showSettled -->
-                    <!-- ko foreach: causeLines().settled -->
-                    <div class="mf-crow">
-                        <div class="mf-crow-head d-flex flex-wrap align-items-center gap-8">
-                            <div class="mf-crow-title">
-                                <span class="mf-cause-type" data-bind="text: type"></span>
-                                <span data-bind="text: title"></span>
-                            </div>
-                            <div class="mf-crow-acts d-inline-flex flex-wrap align-items-center gap-6">
-                                <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.seeCause, text: see"></button>
-                            </div>
-                        </div>
-                    </div>
-                    <!-- /ko -->
-                    <!-- /ko -->
-                    <!-- /ko -->
                 </div>
 
-                <div class="mf-causes-foot d-flex flex-wrap align-items-center gap-8">
-                    <button type="button" class="mf-linkbtn btn btn-link btn-xs mf-dict-link" data-bind="click: openDictionary"><i class="fa fa-book" aria-hidden="true"></i> <span data-bind="text: dictionaryText"></span></button>
-                    <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="enable: !busy(), click: setAsideAll, text: setAsideAllText"></button>
-                    <span class="mf-last-action d-flex align-items-center gap-8 text-muted min-w-0" data-bind="visible: lastText">
-                        <span class="text-ellipsis min-w-0" data-bind="text: lastText"></span>
-                        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="enable: !busy(), click: undoLast">{% trans "Cancel" %}</button>
-                    </span>
+
+                    <div class="mf-causes-foot d-flex flex-wrap align-items-center gap-8">
+                        <button type="button" class="mf-linkbtn btn btn-link btn-xs mf-dict-link" data-bind="click: openDictionary"><i class="fa fa-book" aria-hidden="true"></i> <span data-bind="text: dictionaryText"></span></button>
+                        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="visible: hasCauses, enable: !busy(), click: setAsideAll, text: setAsideAllText"></button>
+                    </div>
+                </div>
+
+                <div class="mf-panel mf-panel-decisions" role="tabpanel" data-bind="attr: { id: panelId.decisions, 'aria-labelledby': tabId.decisions }, visible: activeTab() === 'decisions'">
+                    <p class="mf-panel-empty text-muted" data-bind="visible: !hasDecisions() && decisionsRead() && !decisionsStale()">{% trans "No decision yet." %}</p>
+                    <p class="mf-panel-stale text-muted" role="status" data-bind="visible: decisionsStale">{% trans "The list could not be refreshed." %}</p>
+                    <ul class="list-unstyled mf-choices-lines">
+                        <!-- ko foreach: decisionLines().shown -->
+                        <li class="mf-choice">
+                            <div class="mf-choice-head d-flex flex-wrap align-items-center gap-6">
+                                <span class="mf-choice-what" data-bind="text: text"></span>
+                                <button type="button" class="btn btn-default btn-xs mf-choice-back" data-bind="enable: !$component.busy(), click: $component.removeDecision, attr: { 'aria-label': remove }">{% trans "Remove" %}</button>
+                            </div>
+                            <div class="mf-choice-sub text-muted" data-bind="visible: names || analysis">
+                                <span class="mf-choice-names" data-bind="visible: names, text: names, attr: { title: title }"></span>
+                                <span class="mf-choice-analysis" data-bind="visible: analysis, text: analysis"></span>
+                            </div>
+                        </li>
+                        <!-- /ko -->
+                    </ul>
+                    <!-- ko if: decisionLines().hiddenCount > 0 -->
+                    <button type="button" class="btn btn-default btn-sm mf-choices-more" data-bind="click: function() { showAllDecisions(true); }, text: moreDecisionsText"></button>
+                    <!-- /ko -->
+                    <!-- ko if: decisionTotal() >= 2 -->
+                    <div class="mf-panel-foot">
+                        <button type="button" class="btn btn-default btn-sm mf-remove-all" data-bind="enable: !busy(), click: removeAll">{% trans "Remove all the decisions" %}</button>
+                    </div>
+                    <!-- /ko -->
                 </div>
             </div>
+            <!-- /ko -->
             <!-- /ko -->
 
             <!-- ko if: shown -->
@@ -229,13 +250,8 @@
                             <select class="form-control input-sm" data-bind="options: causeOptions, optionsText: 'text', optionsValue: 'cause', value: causeChoice, valueAllowUnset: true"></select>
                         </label>
                         <button type="button" class="btn btn-default btn-sm" data-bind="visible: mode() === 'file' && group(), click: foldEverything">{% trans "Fold or unfold all" %}</button>
-                        <!-- ko if: !hasCauses() && !closed() -->
+                        <!-- ko if: !blockShown() && !closed() -->
                         <div class="mf-done d-flex flex-wrap align-items-center gap-8">
-                            <span class="mf-last-action d-flex align-items-center gap-8 text-muted min-w-0" data-bind="visible: lastText">
-                                <span class="text-ellipsis min-w-0" data-bind="text: lastText"></span>
-                                <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="enable: !busy(), click: undoLast">{% trans "Cancel" %}</button>
-                            </span>
-                            <span class="mf-done-line" aria-hidden="true" data-bind="visible: nothingLeft"><i class="fa fa-check" aria-hidden="true"></i> {% trans "Nothing left to decide." %}</span>
                             <button type="button" class="mf-linkbtn btn btn-link btn-xs mf-dict-link" data-bind="click: openDictionary"><i class="fa fa-book" aria-hidden="true"></i> <span data-bind="text: dictionaryText"></span></button>
                         </div>
                         <!-- /ko -->
@@ -309,7 +325,7 @@
                             <!-- /ko -->
                             <!-- ko foreach: visible -->
                             <tr class="mf-row" data-bind="css: { 'mf-row-sel': $component.rowState($data) === 'all' }">
-                                <td><input type="checkbox" data-bind="mfState: $component.rowState($data), event: { change: function(d, e) { $component.toggleRow($data, e.target.checked); } }, enable: !$component.view($data).locked, attr: { 'aria-label': $component.selectLabel($data) }" /></td>
+                                <td><input type="checkbox" title="{% trans 'Shift + click: select up to another row' %}" data-bind="mfState: $component.rowState($data), event: { mousedown: $component.onRowPress, click: $component.onRowClick, change: function(d, e) { $component.toggleRow($data, e.target.checked); } }, enable: !$component.view($data).locked, attr: { 'aria-label': $component.selectLabel($data) }" /></td>
                                 <td>
                                     <div class="mf-one d-flex align-items-center gap-6 min-w-0">
                                         <span class="text-ellipsis min-w-0" data-bind="text: name, attr: { title: $component.rowName($data) }"></span>
@@ -325,10 +341,10 @@
                                     </div>
                                     <!-- /ko -->
                                     <!-- ko ifnot: $component.view($data).fixedAnalysis -->
-                                    <!-- ko if: $component.view($data).locked -->
+                                    <!-- ko if: $component.view($data).fixedCell -->
                                     <span class="mf-ana-l text-ellipsis min-w-0 text-bold" data-bind="text: $component.analysisLabel($data)"></span>
                                     <!-- /ko -->
-                                    <!-- ko ifnot: $component.view($data).locked -->
+                                    <!-- ko ifnot: $component.view($data).fixedCell -->
                                     <button type="button" class="mf-ana-btn" data-bind="css: { 'mf-ana-empty': !analysis }, enable: !$component.busy(), click: function(d, e) { $component.pickRow($data, e); }">
                                         <span class="mf-ana-l text-ellipsis min-w-0 text-bold" data-bind="visible: analysis, text: $component.analysisLabel($data)"></span>
                                         <span class="mf-ana-l text-ellipsis min-w-0 text-bold" data-bind="visible: !analysis">{% trans "Choose an analysis…" %}</span>
@@ -445,6 +461,12 @@
         </div>
     </div>
 
+    <div class="create-resource-instance-card-component rr-table-pop" aria-label="{% trans 'Create an analysis…' %}" data-bind="attr: { role: creator() ? 'dialog' : null, tabindex: creator() ? -1 : null, 'aria-hidden': creator() ? null : 'true' }, event: { keydown: onCreatorKey }, style: { transform: creator() ? 'translate(0,0)' : 'translate(100%,0)' }">
+        <!-- ko with: creator -->
+        <!-- ko component: { name: 'related-instance-creator', params: $data } --><!-- /ko -->
+        <!-- /ko -->
+    </div>
+
     <div class="mf-overlays">
         <!-- ko if: picker -->
         <!-- ko component: { name: 'mf-analysis-picker', params: picker() } --><!-- /ko -->
@@ -461,7 +483,7 @@
         <!-- ko if: toast -->
         <div class="mf-toast" role="status">
             <span data-bind="text: toast().text"></span>
-            <button type="button" data-bind="visible: toast().undoable, enable: !busy(), click: undoLast">{% trans "Cancel" %}</button>
+            <button type="button" data-bind="visible: toast().undoable, enable: !busy(), click: undoLast">{% trans "Remove this decision" %}</button>
             <button type="button" class="mf-toast-x" aria-label="{% trans 'Close' %}" data-bind="click: dismissToast"><i class="fa fa-times" aria-hidden="true"></i></button>
         </div>
         <!-- /ko -->

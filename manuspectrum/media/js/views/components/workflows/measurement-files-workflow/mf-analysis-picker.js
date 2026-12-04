@@ -5,6 +5,13 @@
  * proposal tags need exactly one),
  * `onPick(analysisId | null)` resolving to `{ok, text}`, `onClose`, and
  * optionally `opener` (the element to give the focus back to).
+ *
+ * Creating an Analysis: `create` (`{graph_id, name}` or null: the last item
+ * « Create a new analysis… » shows only when set) with `onCreate()`, which the picker
+ * calls after closing itself. `focusId` opens the picker on an Analysis just
+ * made: the chips are off, it is selected and scrolled into view when listed;
+ * when it is not, the picker says it is not linked to the batch's document
+ * (and project, `hasProject`) and `onReopen(focusId)` reopens the panel on it.
  */
 import ko from "knockout";
 import _ from "underscore";
@@ -34,15 +41,29 @@ const viewModel = function (params) {
     this.titleId = `mf-picker-title-${Math.random().toString(36).slice(2)}`;
     this.fileName = row ? row.name : "";
     this.chipList = pickerChips(row);
+    const focusId = params.focusId || null;
     this.chipsOn = ko.observable(
-        Object.fromEntries(this.chipList.map((chip) => [chip.key, true])),
+        Object.fromEntries(this.chipList.map((chip) => [chip.key, !focusId])),
     );
+    this.create = params.create || null;
+    this.unlinked = ko.observable(false);
+    this.createText = t("mfPickerCreate", "Create a new analysis…");
+    this.unlinkedText = params.hasProject
+        ? t(
+              "mfPickerUnlinkedProject",
+              "This analysis is not linked to this document and project yet. Open it again and fill in what it observes and its project.",
+          )
+        : t(
+              "mfPickerUnlinked",
+              "This analysis is not linked to this document yet. Open it again and fill in what it observes.",
+          );
     this.q = ko.observable("");
     this.list = ko.observableArray([]);
     this.hidden = ko.observable(0);
     this.loading = ko.observable(true);
     this.saving = ko.observable(false);
-    this.error = ko.observable(null);
+    let openError = params.error || null;
+    this.error = ko.observable(openError);
     this.selected = ko.observable(null);
 
     this.title = ko.pureComputed(() =>
@@ -77,6 +98,14 @@ const viewModel = function (params) {
         () => Boolean(self.selected()) && !self.saving(),
     );
 
+    let focused = false;
+    this.itemRendered = (elements, analysis) => {
+        if (analysis.id !== focusId) return;
+        const node = elements.find((element) => element.nodeType === 1);
+        if (node && node.scrollIntoView)
+            node.scrollIntoView({ block: "nearest" });
+    };
+
     const load = async () => {
         const mine = next();
         self.loading(true);
@@ -88,7 +117,14 @@ const viewModel = function (params) {
             if (!mine()) return;
             self.list(answer.analyses || []);
             self.hidden(answer.hidden || 0);
-            self.error(null);
+            self.error(openError);
+            openError = null;
+            if (focusId && !focused) {
+                focused = true;
+                const found = self.list().find((a) => a.id === focusId);
+                if (found && found.editable) self.selected(focusId);
+                self.unlinked(!found);
+            }
         } catch (error) {
             if (mine()) self.error(errorText(error));
         } finally {
@@ -133,6 +169,14 @@ const viewModel = function (params) {
     };
     this.attachNone = () => send(null);
     this.close = () => params.onClose();
+    this.createNew = () => {
+        params.onClose();
+        params.onCreate();
+    };
+    this.reopen = () => {
+        params.onClose();
+        params.onReopen(focusId);
+    };
 
     load();
 

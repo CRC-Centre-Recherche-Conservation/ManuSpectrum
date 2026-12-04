@@ -759,6 +759,17 @@ class DottedNameTests(IntakeCase):
 
 
 class TypeWhitelistTests(IntakeCase):
+    def test_a_workbook_is_judged_by_its_own_extension(self):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr("[Content_Types].xml", "<Types/>")
+            archive.writestr("xl/workbook.xml", "<workbook/>")
+        self.assertTrue(intake._archive_allowed(data.getvalue(), "x.xlsx"))
+        self.assertFalse(intake._archive_allowed(data.getvalue(), "x.zip"))
+
+    def test_bytes_that_only_start_like_a_zip_are_refused(self):
+        self.assertFalse(intake.content_allowed(b"PK\x03\x04" + b"\x00" * 40, "x.zip"))
+
     def test_an_extension_outside_the_site_whitelist_is_refused(self):
         run = self.make_run()
         body = self.upload(
@@ -806,6 +817,82 @@ class TypeWhitelistTests(IntakeCase):
             ).json()
         self.assertEqual(
             bare(body["rejected"]), [{"name": "b.csv", "reason": "type_not_allowed"}]
+        )
+
+    def test_opus_numbers_follow_the_site_setting(self):
+        run = self.make_run()
+        files = lambda: [SimpleUploadedFile(n, n.encode()) for n in ("a.0", "a.12")]
+        with override_settings(FILE_TYPES=["mca"]):
+            refused = self.upload(run, files()).json()
+        self.assertEqual(
+            sorted((r["name"], r["reason"]) for r in bare(refused["rejected"])),
+            [("a.0", "type_not_allowed"), ("a.12", "type_not_allowed")],
+        )
+        with override_settings(FILE_TYPES=["0"]):
+            accepted = self.upload(run, files()).json()["accepted"]
+        self.assertEqual(sorted(i["name"] for i in accepted), ["a.0", "a.12"])
+
+    def test_a_content_of_another_type_is_refused_whatever_its_name(self):
+        run = self.make_run()
+        body = self.upload(
+            run,
+            [
+                SimpleUploadedFile("renamed.mca", b"MZ" + bytes(64)),
+                SimpleUploadedFile("renamed.0", b"\x7fELF" + bytes(64)),
+                SimpleUploadedFile("program.exe.txt", b"MZ" + bytes(64)),
+                SimpleUploadedFile("real.mca", b"<<PMCA SPECTRUM>>"),
+                SimpleUploadedFile("note.pdf", b"%PDF-1.4 x"),
+            ],
+        ).json()
+        self.assertEqual(
+            sorted((r["name"], r["reason"]) for r in bare(body["rejected"])),
+            [
+                ("program.exe.txt", "content_not_allowed"),
+                ("renamed.0", "content_not_allowed"),
+                ("renamed.mca", "content_not_allowed"),
+            ],
+        )
+        self.assertEqual(
+            sorted(i["name"] for i in body["accepted"]), ["note.pdf", "real.mca"]
+        )
+
+    def test_the_content_rule_is_the_site_setting(self):
+        pdf = lambda: [SimpleUploadedFile("a.mca", b"%PDF-1.4 x")]
+        run = self.make_run()
+        with override_settings(FILE_TYPES=["mca"]):
+            body = self.upload(run, pdf()).json()
+        self.assertEqual(
+            bare(body["rejected"]), [{"name": "a.mca", "reason": "content_not_allowed"}]
+        )
+        with override_settings(FILE_TYPES=["mca"], FILE_TYPE_CHECKING=False):
+            self.assertEqual(len(self.upload(run, pdf()).json()["accepted"]), 1)
+
+    def test_an_archive_passes_only_with_allowed_members(self):
+        run = self.make_run()
+        good = zip_bytes([("a.mca", b"1")])
+        bad = zip_bytes([("a.mca", b"1"), ("d/x.exe", b"2")])
+        body = self.upload(
+            run,
+            [
+                SimpleUploadedFile("good.mca", good),
+                SimpleUploadedFile("bad.mca", bad),
+                SimpleUploadedFile("cut.mca", bad[:60]),
+            ],
+        ).json()
+        self.assertEqual([i["name"] for i in body["accepted"]], ["good.mca"])
+        self.assertEqual(
+            sorted((r["name"], r["reason"]) for r in bare(body["rejected"])),
+            [("bad.mca", "content_not_allowed"), ("cut.mca", "content_not_allowed")],
+        )
+
+    def test_a_zip_member_content_is_judged_too(self):
+        run = self.make_run()
+        archive = zip_bytes([("ok.mca", b"1"), ("renamed.mca", b"MZ" + bytes(64))])
+        body = self.upload(run, [SimpleUploadedFile("p.zip", archive)]).json()
+        self.assertEqual([i["name"] for i in body["accepted"]], ["ok.mca"])
+        self.assertEqual(
+            bare(body["rejected"]),
+            [{"name": "renamed.mca", "reason": "content_not_allowed"}],
         )
 
     def test_a_zip_member_is_judged_like_an_upload_and_the_zip_itself_is_not(self):

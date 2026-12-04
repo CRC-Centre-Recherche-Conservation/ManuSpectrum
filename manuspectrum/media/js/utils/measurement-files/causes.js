@@ -15,6 +15,10 @@ const button = (action, label, extra = {}) => ({
 const mint = { style: "mint" };
 const CHOOSE_ANALYSIS = ["mfActionChooseAnalysis", "Choose an analysis…"];
 const pickAnalysis = (label) => button("assign", label, { kind: "analysis" });
+const createAnalysis = () =>
+    button("assign", ["mfActionCreateAnalysis", "Create an analysis…"], {
+        kind: "create",
+    });
 const pickDisplay = () =>
     button("apply_display", ["mfActionChooseDisplay", "Choose a display…"], {
         kind: "display",
@@ -23,8 +27,9 @@ const pickDisplay = () =>
 /**
  * What the cause list shows for each cause the server names: the short label
  * and the buttons it offers, in order. `kind` says what a button opens:
- * `apply` posts at once, `analysis` and `display` open their picker, `codes`
- * the code table. The server's `actions` decide which of them are shown
+ * `apply` posts at once, `analysis` and `display` open their picker, `create`
+ * Arches' panel to make an Analysis (shown only when the server offers it),
+ * `codes` the code table. The server's `actions` decide which of them are shown
  * (`causeButtons`).
  */
 export const CAUSE_UI = {
@@ -88,6 +93,17 @@ export const CAUSE_UI = {
             ]),
         ],
     },
+    to_confirm: {
+        type: type("mfCauseToConfirm", "To confirm"),
+        buttons: [
+            button("validate", ["mfActionValidate", "Validate"], mint),
+            pickAnalysis([
+                "mfActionAnotherAnalysis",
+                "Choose another analysis…",
+            ]),
+            button("set_aside", SET_ASIDE),
+        ],
+    },
     format_vs_technique: {
         type: type("mfCauseFormatVsTechnique", "Format vs technique"),
         buttons: [
@@ -125,6 +141,7 @@ export const CAUSE_UI = {
         type: type("mfCauseNoAnalysis", "No analysis"),
         buttons: [
             pickAnalysis(CHOOSE_ANALYSIS),
+            createAnalysis(),
             button("set_aside", SET_ASIDE),
         ],
     },
@@ -184,7 +201,8 @@ export const causeButtons = (causeRow) => {
         .map((b) => ({ ...b, params: { ...b.params } }))
         .map((b) =>
             b.action === "assign" &&
-            causeRow.cause === "near_name" &&
+            (causeRow.cause === "near_name" ||
+                causeRow.cause === "to_confirm") &&
             !allowed.has("validate")
                 ? { ...b, label: CHOOSE_ANALYSIS }
                 : b,
@@ -192,9 +210,8 @@ export const causeButtons = (causeRow) => {
 };
 
 /**
- * Splits the causes into the ones still to decide (`shown`, the first
- * `limit` unless `showAll`; `hiddenCount` is how many the limit hides) and
- * the settled ones (`pending === 0`).
+ * The causes still to decide (`pending > 0`): `shown`, the first `limit`
+ * unless `showAll`, and `hiddenCount`, how many the limit hides.
  */
 export const causeList = (causes, { showAll = false, limit = 5 } = {}) => {
     const open = causes.filter((c) => c.pending > 0);
@@ -202,7 +219,6 @@ export const causeList = (causes, { showAll = false, limit = 5 } = {}) => {
     return {
         shown,
         hiddenCount: open.length - shown.length,
-        settled: causes.filter((c) => c.pending === 0),
     };
 };
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+    askInPage,
     createAlertOf,
     savedAlert,
     saveFailedAlert,
@@ -163,5 +164,33 @@ describe("page alerts for a save", () => {
         const p = { pageVm: { alert: vi.fn() }, form: {} };
         saveFailedAlert(p, "x");
         expect(p.pageVm.alert).not.toHaveBeenCalled();
+    });
+});
+
+describe("askInPage", () => {
+    const params = () => ({
+        pageVm: { alert: vi.fn() },
+        form: { AlertViewModel: FakeAlert },
+    });
+
+    it("asks in the page's alert and resolves with the answer", async () => {
+        const p = params();
+        const answer = askInPage(p, "Title", `Sure? ${HOSTILE}`);
+        const alert = p.pageVm.alert.mock.calls[0][0];
+        expect(alert.title).toBe("Title");
+        expect(alert.text).toContain("&lt;img");
+        alert.ok();
+        expect(await answer).toBe(true);
+        const refused = askInPage(p, "Title", "Sure?");
+        p.pageVm.alert.mock.calls[1][0].cancel();
+        expect(await refused).toBe(false);
+        const crossed = askInPage(p, "Title", "Sure?");
+        p.pageVm.alert.mock.calls[2][0].close();
+        expect(await crossed).toBe(false);
+    });
+
+    it("goes on without asking when the page offers no alert", async () => {
+        expect(await askInPage(undefined, "T", "x")).toBe(true);
+        expect(await askInPage({ pageVm: {}, form: {} }, "T", "x")).toBe(true);
     });
 });

@@ -42,6 +42,7 @@ from manuspectrum.models import (
 from manuspectrum.views import measurement_files as views
 from tests import test_measurement_prepare as base
 from tests.measurement_fixtures import elio_mca
+from tests.measurement_invariants import assert_nothing_unasked
 
 counts = base.counts
 ELIO = base.ELIO
@@ -263,11 +264,11 @@ class ActionTests(ReviewCase):
         self.act("raw_only", [item])
         item = self.item(item)
         self.assertEqual((item.outcome, item.reason), ("raw_only", "kept_raw"))
-        self.assertEqual((item.decision, item.cause), ("ready", ""))
+        self.assertEqual((item.decision, item.cause), ("ready", "unreadable_raw"))
         self.assertEqual(item.display_source, "none")
         self.assertEqual(
             self.changed_fields(before, item),
-            {"chosen_analysis_id", "outcome", "reason", "decision", "cause"},
+            {"chosen_analysis_id", "outcome", "reason", "decision"},
         )
 
     def test_each_action_writes_exactly_one_row(self):
@@ -327,6 +328,224 @@ class ActionTests(ReviewCase):
         self.reviewed()
         self.assertEqual(self.act("explode", []).status_code, 400)
         self.assertEqual(self.act("set_aside", []).status_code, 400)
+
+
+UNREAD = b"OMNI-like \xff\xfe\x00 stream"
+PDF = b"%PDF-1.4\n%binary \xff\xfe\x00 stream"
+
+
+class KeptNotMeasureTests(ReviewCase):
+    """A file no converter recognises starts set aside; assigning it to an Analysis keeps it as it is.
+
+    A document or an image stays aside.
+    """
+
+    def unread(self, name="notes.spa", data=UNREAD):
+        return self.upload(name, data)
+
+    def assign(self, item, key="xrf7"):
+        return self.act("assign", [item], {"analysis_id": self.target(key)})
+
+    def test_assigning_a_set_aside_file_keeps_it_raw_and_ready(self):
+        item = self.unread()
+        self.reviewed()
+        self.assertEqual(
+            (self.item(item).decision, self.item(item).cause),
+            ("aside", "not_measure"),
+        )
+        response = self.assign(item)
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertEqual((body["changed"], body["skipped"]), (1, []))
+        item = self.item(item)
+        self.assertEqual(
+            (item.outcome, item.reason, item.decision, item.cause),
+            ("raw_only", decisions.KEPT_RAW, "ready", ""),
+        )
+        self.assertEqual(str(item.chosen_analysis_id), self.target("xrf7"))
+        self.assertEqual((item.display_config_id, item.display_source), (None, "none"))
+
+    def test_without_an_analysis_or_with_another_action_it_stays_settled(self):
+        item = self.unread()
+        self.reviewed()
+        before = self.fields(item)
+        cases = [
+            ("assign", {"analysis_id": None}),
+            ("validate", {}),
+            ("set_aside", {}),
+            ("restore_proposal", {}),
+            ("raw_only", {}),
+            ("keep_replicas", {}),
+            ("add_anyway", {}),
+            ("apply_display", {"none": True}),
+        ]
+        for action, params in cases:
+            with self.subTest(action=action):
+                response = self.act(action, [item], params)
+                self.assertEqual(response.status_code, 422, response.content)
+                self.assertEqual(self.fields(item), before)
+        self.assertEqual(MeasurementDecision.objects.count(), 0)
+
+    def test_the_skip_reason_is_settled_when_the_action_does_not_apply(self):
+        item = self.unread()
+        plain = self.upload("Zz_f1r.mca", ELIO)
+        self.reviewed()
+        response = self.act("raw_only", [item, plain])
+        skipped = [(s["id"], s["reason"]) for s in response.json()["skipped"]]
+        self.assertEqual(skipped, [(str(item.id), "settled")])
+
+    def test_an_unknown_analysis_is_refused_and_changes_nothing(self):
+        item = self.unread()
+        self.reviewed()
+        before = self.fields(item)
+        response = self.act("assign", [item], {"analysis_id": str(uuid.uuid4())})
+        self.assertEqual(
+            (response.status_code, response.json()["error"]),
+            (400, "unknown_analysis"),
+        )
+        self.assertEqual(self.fields(item), before)
+        self.assertEqual(MeasurementDecision.objects.count(), 0)
+
+    def test_bytes_the_analysis_already_holds_set_it_aside_as_in_database(self):
+        self.stored_file(self.targets["xrf7"], "old.spa", UNREAD)
+        item = self.unread()
+        self.reviewed()
+        response = self.assign(item)
+        self.assertEqual(response.status_code, 200, response.content)
+        item = self.item(item)
+        self.assertEqual(
+            (item.outcome, item.reason, item.decision, item.cause),
+            ("raw_only", decisions.KEPT_RAW, "aside", "in_database"),
+        )
+
+    def test_a_file_held_by_another_analysis_does_not_block_it(self):
+        self.stored_file(self.targets["xrf9"], "old.spa", UNREAD)
+        item = self.unread()
+        self.reviewed()
+        self.assign(item)
+        self.assertEqual(
+            (self.item(item).cause, self.item(item).decision), ("", "ready")
+        )
+
+    def test_two_kept_files_for_one_analysis_are_same_target(self):
+        first = self.unread("a.spa", UNREAD + b"1")
+        second = self.unread("b.spa", UNREAD + b"2")
+        self.reviewed()
+        self.assign(first)
+        self.assertEqual(self.item(first).decision, "ready")
+        self.assign(second)
+        for item in (first, second):
+            item = self.item(item)
+            self.assertEqual((item.cause, item.decision), ("same_target", "pending"))
+
+    def test_undo_restores_the_item_exactly(self):
+        item = self.unread()
+        self.reviewed()
+        original = self.fields(item)
+        self.assign(item)
+        self.assertNotEqual(self.fields(item), original)
+        self.assertEqual(self.undo().json()["undone"], "assign")
+        self.assertEqual(self.fields(item), original)
+        self.assertEqual(self.item(item).chosen_analysis_id, None)
+
+    def test_set_aside_then_assign_again_works(self):
+        item = self.unread()
+        self.reviewed()
+        self.assign(item)
+        self.assertEqual(self.act("set_aside", [item]).status_code, 200)
+        self.assertEqual(self.item(item).decision, "aside")
+        self.assertEqual(self.item(item).cause, "")
+        response = self.assign(item, "xrf9")
+        self.assertEqual(response.status_code, 200, response.content)
+        item = self.item(item)
+        self.assertEqual(
+            (item.decision, str(item.chosen_analysis_id)),
+            ("ready", self.target("xrf9")),
+        )
+
+    def test_restore_proposal_keeps_it_kept(self):
+        item = self.unread()
+        plain = self.upload("Zz_f1r.mca", ELIO)
+        self.reviewed()
+        self.act("assign", [item, plain], {"analysis_id": self.target("xrf9")})
+        response = self.act("restore_proposal", [item, plain])
+        skipped = [(s["id"], s["reason"]) for s in response.json()["skipped"]]
+        self.assertEqual(skipped, [(str(item.id), "raw_only_kept")])
+        kept = self.item(item)
+        self.assertEqual((kept.outcome, kept.reason), ("raw_only", decisions.KEPT_RAW))
+        self.assertEqual(str(kept.chosen_analysis_id), self.target("xrf9"))
+
+    def test_a_batch_changes_the_unread_file_and_the_measurement_alike(self):
+        item = self.unread()
+        plain = self.upload("Zz_f1r.mca", ELIO)
+        self.reviewed()
+        response = self.act(
+            "assign", [item, plain], {"analysis_id": self.target("xrf7")}
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["skipped"], [])
+        item, plain = self.item(item), self.item(plain)
+        self.assertEqual(response.json()["changed"], 2)
+        self.assertEqual(
+            [(i.outcome, i.cause) for i in (item, plain)],
+            [("raw_only", "same_target"), ("csv", "same_target")],
+        )
+
+    def test_a_document_or_an_image_stays_aside(self):
+        items = [
+            self.upload(name, PDF + name.encode())
+            for name in ("report.pdf", "REPORT2.PDF", "notes.md", "page.rtf")
+        ]
+        png = self.upload("photo.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+        self.reviewed()
+        for item in [*items, png]:
+            with self.subTest(name=item.source_name):
+                before = self.fields(item)
+                response = self.assign(item)
+                self.assertEqual(response.status_code, 422, response.content)
+                self.assertEqual(self.fields(item), before)
+        self.assertEqual(MeasurementDecision.objects.count(), 0)
+
+    def test_the_bytes_of_an_image_or_a_pdf_under_another_name_stay_aside(self):
+        items = [
+            self.upload("photo.spa", b"\x89PNG\r\n\x1a\n" + b"\x00" * 32),
+            self.upload("scan.spx", PDF + b"x"),
+        ]
+        self.reviewed()
+        for item in items:
+            with self.subTest(name=item.source_name):
+                row = self.item(item)
+                self.assertEqual(
+                    (row.decision, row.cause, row.reason),
+                    ("aside", "not_measure", "document_content"),
+                )
+                before = self.fields(item)
+                response = self.assign(item)
+                self.assertEqual(response.status_code, 422, response.content)
+                self.assertEqual(self.fields(item), before)
+        rows = self.client.get(
+            reverse("api-measurement-items", args=[self.run.id])
+        ).json()["items"]
+        self.assertEqual({r["assignable"] for r in rows}, {False})
+        self.assertTrue(all(r["reason_label"] for r in rows))
+
+    def test_a_row_says_whether_it_can_go_to_an_analysis(self):
+        unread, pdf = self.unread(), self.upload("report.pdf", PDF)
+        self.reviewed()
+        rows = self.client.get(
+            reverse("api-measurement-items", args=[self.run.id])
+        ).json()["items"]
+        self.assertEqual(
+            {row["id"]: row["assignable"] for row in rows},
+            {str(unread.id): True, str(pdf.id): False},
+        )
+
+    def test_the_batch_run_is_ready_to_write(self):
+        item = self.unread()
+        self.reviewed()
+        self.assertTrue(decisions.ready_to_write(self.run))
+        self.assign(item)
+        self.assertTrue(decisions.ready_to_write(self.run))
 
 
 class FileMakers:
@@ -1470,6 +1689,20 @@ class ReadingTests(ReviewCase):
 
 
 class PickerTests(ReviewCase):
+    def test_a_search_does_not_compute_the_creation_offer(self):
+        self.reviewed()
+        url = self.url("analyses")
+        with mock.patch.object(
+            views, "_creation", return_value={"graph_id": "g"}
+        ) as spy:
+            plain = self.client.get(url).json()
+            searched = self.client.get(url, {"q": "x"}).json()
+            refreshed = self.client.get(url, {"refresh": str(uuid.uuid4())}).json()
+        self.assertEqual(plain["create"], {"graph_id": "g"})
+        self.assertIsNone(searched["create"])
+        self.assertEqual(refreshed["create"], {"graph_id": "g"})
+        self.assertEqual(spy.call_count, 2)
+
     def test_counts_filters_and_proposal(self):
         self.stored_file(self.targets["xrf9"], "old.mca", elio_mca(counts(5)))
         item = self.upload("X7_f1r.mca", ELIO)
@@ -1885,6 +2118,7 @@ class GoldenTests(ReviewCase):
                 "items": [
                     {
                         "analysis": None,
+                        "assignable": True,
                         "cause": "no_analysis",
                         "cause_label": "No analysis matches this file.",
                         "content_family": None,
@@ -1917,6 +2151,7 @@ class GoldenTests(ReviewCase):
                     },
                     {
                         "analysis": {"id": "<analysis>", "label": "X 7"},
+                        "assignable": True,
                         "cause": "",
                         "cause_label": "",
                         "content_family": "xrf",
@@ -1978,3 +2213,1212 @@ class GoldenTests(ReviewCase):
         self.assertIsInstance(preview["display"]["config"], dict)
         self.assertEqual(preview["facts"], self.item(item).facts)
         self.assertEqual(preview["warnings"], self.item(item).warnings)
+
+
+class ChoicesCase(ReviewCase):
+    def files(self, count):
+        items = [
+            self.upload(f"Zz{n}_f1r.mca", elio_mca(counts(n))) for n in range(count)
+        ]
+        self.reviewed()
+        return items
+
+    def assign(self, items, key):
+        response = self.act("assign", items, {"analysis_id": self.target(key)})
+        self.assertEqual(response.status_code, 200, response.content)
+
+    def listing(self):
+        response = self.client.get(self.url("decisions"))
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def undo_body(self, **body):
+        return self.client.post(
+            self.url("decisions-undo"),
+            json.dumps(body),
+            content_type="application/json",
+        )
+
+    def newest_id(self):
+        return self.run.decisions.first().pk
+
+    def remove(self, decision, last="newest", **extra):
+        last = self.newest_id() if last == "newest" else last
+        return self.undo_body(decision=decision.pk, last=last, **extra)
+
+    def remove_all(self, last="newest"):
+        last = self.newest_id() if last == "newest" else last
+        return self.undo_body(all=True, last=last)
+
+    def decision_of(self, action, nth=0):
+        return MeasurementDecision.objects.filter(action=action)[nth]
+
+    def journal(self):
+        return [
+            (d.pk, d.action, sorted(d.before.get("items", {})), d.before.get("codes"))
+            for d in self.run.decisions.all()
+        ]
+
+    def all_fields(self, items):
+        return {i.pk: self.fields(i) for i in items}
+
+
+class ChoicesListTests(ChoicesCase):
+    def test_the_list_is_empty_before_any_choice(self):
+        self.files(1)
+        self.assertEqual(self.listing(), {"decisions": [], "total": 0})
+
+    def test_the_list_holds_each_choice_newest_first(self):
+        first, second = self.files(2)
+        self.assign([first], "xrf7")
+        self.act("set_aside", [second])
+        data = self.listing()
+        newest, oldest = MeasurementDecision.objects.all()
+        self.assertEqual(data["total"], 2)
+        self.assertEqual(
+            data["decisions"],
+            [
+                {
+                    "id": newest.pk,
+                    "action": "set_aside",
+                    "items": 1,
+                    "codes": 0,
+                    "names": [second.source_name],
+                    "analysis": None,
+                    "created_at": newest.created_at.isoformat(),
+                },
+                {
+                    "id": oldest.pk,
+                    "action": "assign",
+                    "items": 1,
+                    "codes": 0,
+                    "names": [first.source_name],
+                    "analysis": "X 7",
+                    "created_at": oldest.created_at.isoformat(),
+                },
+            ],
+        )
+
+    def test_the_names_are_the_first_three_in_name_order(self):
+        items = self.files(4)
+        self.act("set_aside", items)
+        row = self.listing()["decisions"][0]
+        self.assertEqual(row["items"], 4)
+        self.assertEqual(row["names"], sorted(i.source_name for i in items)[:3])
+
+    def test_the_analysis_is_the_one_the_choice_led_to_after_a_later_choice(self):
+        first, second = self.files(2)
+        self.assign([first, second], "xrf7")
+        self.assign([first], "xrf8")
+        rows = self.listing()["decisions"]
+        self.assertEqual([r["analysis"] for r in rows], ["X 8", "X 7"])
+
+    def test_an_assign_to_nothing_names_no_analysis(self):
+        (item,) = self.files(1)
+        self.assign([item], "xrf7")
+        self.act("assign", [item], {"analysis_id": None})
+        self.assertIsNone(self.listing()["decisions"][0]["analysis"])
+
+    def test_a_dictionary_choice_counts_its_codes(self):
+        self.upload("f1r_Xq8.mca", elio_mca(counts(1)))
+        self.reviewed()
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        self.assertEqual(self.listing()["decisions"][0]["codes"], 1)
+
+    def test_the_list_is_bounded_and_says_how_many_there_are(self):
+        items = self.files(3)
+        for item in items:
+            self.act("set_aside", [item])
+            self.act("restore_proposal", [item])
+        with mock.patch.object(decisions, "LIST_LIMIT", 4):
+            data = self.listing()
+        self.assertEqual((len(data["decisions"]), data["total"]), (4, 6))
+        self.assertEqual(
+            data["decisions"][0]["id"], MeasurementDecision.objects.first().pk
+        )
+
+    def test_the_number_of_queries_does_not_grow_with_the_choices(self):
+        items = self.files(4)
+        self.assign(items[:1], "xrf7")
+        with CaptureQueriesContext(connection) as one:
+            self.listing()
+        for item in items[1:]:
+            self.assign([item], "xrf8")
+            self.act("set_aside", [item])
+        with CaptureQueriesContext(connection) as several:
+            self.listing()
+        self.assertEqual(len(one), len(several))
+
+    def test_another_user_and_an_unknown_run_get_a_404(self):
+        self.files(1)
+        stranger = User.objects.create_user("stranger", password="x")
+        stranger.groups.add(Group.objects.get(name="Resource Editor"))
+        self.client.force_login(stranger)
+        self.assertEqual(self.client.get(self.url("decisions")).status_code, 404)
+        self.client.force_login(self.editor)
+        missing = reverse("api-measurement-decisions", args=[uuid.uuid4()])
+        self.assertEqual(self.client.get(missing).status_code, 404)
+
+
+class ReplayTests(FileMakers, ChoicesCase):
+    def stamp(self):
+        return [(d.pk, d.action, d.created_at) for d in self.run.decisions.all()]
+
+    def test_removing_the_older_leaves_the_newer_as_it_was_and_keeps_the_journal(self):
+        first, second = self.files(2)
+        original = self.fields(first)
+        self.act("set_aside", [first])
+        self.act("set_aside", [second])
+        after_second = self.fields(second)
+        newer = self.run.decisions.first()
+        newer_stamp = (newer.pk, newer.created_at)
+        response = self.remove(self.run.decisions.last())
+        self.assertEqual(response.status_code, 200, response.content)
+        data = response.json()
+        self.assertEqual(
+            (data["undone"], data["undone_count"], data["dropped"]),
+            ("set_aside", 1, 0),
+        )
+        self.assertNotIn("also", data)
+        self.assertEqual(self.fields(first), original)
+        self.assertEqual(self.fields(second), after_second)
+        (kept,) = self.run.decisions.all()
+        self.assertEqual((kept.pk, kept.created_at), newer_stamp)
+        self.assertEqual(list(kept.before["items"]), [str(second.pk)])
+
+    def test_the_same_file_decided_again_is_replayed_on_the_restored_state(self):
+        (item,) = self.files(1)
+        self.assign([item], "xrf7")
+        self.act("set_aside", [item])
+        later = self.run.decisions.first()
+        data = self.remove(self.run.decisions.last()).json()
+        self.assertEqual((data["undone_count"], data["dropped"]), (1, 0))
+        self.assertEqual(self.item(item).decision, "aside")
+        self.assertIsNone(self.item(item).chosen_analysis_id)
+        (kept,) = self.run.decisions.all()
+        self.assertEqual(kept.pk, later.pk)
+        self.assertEqual(kept.before["items"][str(item.pk)]["decision"], "pending")
+
+    def test_a_replayed_decision_that_changes_nothing_is_dropped(self):
+        (item,) = self.files(1)
+        original = self.fields(item)
+        self.act("set_aside", [item])
+        self.act("restore_proposal", [item])
+        data = self.remove(self.run.decisions.last()).json()
+        self.assertEqual((data["undone_count"], data["dropped"]), (2, 1))
+        self.assertEqual(self.fields(item), original)
+        self.assertEqual(self.run.decisions.count(), 0)
+
+    def test_a_replay_refused_by_the_server_refuses_the_whole_removal(self):
+        first, second = self.files(2)
+        self.act("set_aside", [first])
+        self.act("set_aside", [second])
+        snapshot = (self.all_fields([first, second]), self.journal())
+
+        def refuse(run, action, ids, params, *skip):
+            raise decisions.ActionError("unknown_analysis")
+
+        with mock.patch.object(decisions, "_run_action", refuse):
+            response = self.remove(self.run.decisions.last())
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (409, "cannot_replay")
+        )
+        self.assertEqual((self.all_fields([first, second]), self.journal()), snapshot)
+
+    def test_a_validation_is_not_cancelled_by_removing_a_later_decision(self):
+        (item,) = self.files(1)
+        self.assign([item], "blank")
+        self.act("validate", [item])
+        validated = self.fields(item)
+        self.act("set_aside", [item])
+        self.remove(self.run.decisions.first())
+        self.assertEqual(self.fields(item), validated)
+
+    def test_a_removal_never_leaves_two_ready_files_on_one_analysis(self):
+        first = self.upload("X7_f1r.mca", elio_mca(counts(1)))
+        second = self.upload("X7_f1r_bis.mca", elio_mca(counts(2)))
+        self.reviewed()
+        originals = self.all_fields([first, second])
+        self.act("keep_replicas", [second])
+        self.assign([first], "xrf8")
+        self.remove(self.run.decisions.last())
+        self.assertEqual(
+            (self.item(second).cause, self.item(second).decision),
+            ("same_target", "pending"),
+        )
+        self.undo()
+        self.assertEqual(self.all_fields([first, second]), originals)
+
+    def test_an_undo_after_a_removal_never_settles_a_conflict_by_itself(self):
+        first = self.upload("X7_f1r.mca", elio_mca(counts(1)))
+        second = self.upload("Zz_f1r.mca", elio_mca(counts(2)))
+        self.reviewed()
+        originals = self.all_fields([first, second])
+        self.assign([first], "xrf8")
+        self.assign([second], "xrf7")
+        self.act("set_aside", [second])
+        self.remove(self.run.decisions.last())
+        self.undo()
+        rows = [self.item(first), self.item(second)]
+        self.assertNotEqual([(r.cause, r.decision) for r in rows], [("", "ready")] * 2)
+        self.remove_all()
+        self.assertEqual(self.all_fields([first, second]), originals)
+
+    def test_an_unreadable_raw_is_never_pending_without_a_cause(self):
+        first = self.unreadable("X7_f1r.mca", 1)
+        second = self.unreadable("X7_f1r_bis.mca", 2)
+        self.reviewed()
+        self.act("set_aside", [first])
+        self.act("raw_only", [second])
+        self.undo()
+        for item in (first, second):
+            row = self.item(item)
+            self.assertFalse(
+                row.decision == "pending" and row.cause == "", item.source_name
+            )
+
+    def test_assigning_an_unreadable_raw_asks_for_what_to_do_with_it(self):
+        item = self.unreadable("X7_f1r.mca", 1)
+        self.reviewed()
+        self.assign([item], "xrf8")
+        row = self.item(item)
+        self.assertEqual((row.cause, row.decision), ("unreadable_raw", "pending"))
+
+    def test_set_everything_aside_replays_the_files_it_was_recorded_with(self):
+        a, b, c = self.files(3)
+        self.assign([a], "xrf7")
+        response = self.client.post(
+            self.url("decisions"),
+            json.dumps({"action": "set_aside", "all_pending": True}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        recorded = self.run.decisions.first().before["selected"]
+        self.assertEqual(sorted(recorded), sorted(str(i.pk) for i in (b, c)))
+        self.remove(self.run.decisions.last())
+        self.assertEqual(self.item(a).decision, "pending")
+        for item in (b, c):
+            self.assertEqual(self.item(item).decision, "aside")
+
+    def test_a_decision_without_what_it_needs_to_replay_is_refused(self):
+        first, second = self.files(2)
+        self.act("set_aside", [first])
+        self.act("set_aside", [second])
+        newest = self.run.decisions.first()
+        before = dict(newest.before)
+        before.pop("params")
+        before.pop("selected")
+        newest.before = before
+        newest.save()
+        snapshot = self.all_fields([first, second])
+        response = self.remove(self.run.decisions.last())
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (409, "old_decision")
+        )
+        self.assertEqual(self.all_fields([first, second]), snapshot)
+        self.assertEqual(self.run.decisions.count(), 2)
+        self.assertEqual(self.remove(newest).status_code, 200)
+        self.assertEqual(self.remove_all().status_code, 200)
+
+    def test_every_decision_records_what_it_takes_to_replay_it(self):
+        a, b = self.files(2)
+        self.assign([a], "xrf7")
+        self.act("apply_display", [a], {"config_id": str(self.config("xrf"))})
+        self.act("set_aside", [b])
+        rows = {d.action: d.before for d in self.run.decisions.all()}
+        self.assertEqual(rows["assign"]["params"], {"analysis_id": self.target("xrf7")})
+        self.assertEqual(rows["assign"]["selected"], [str(a.pk)])
+        self.assertEqual(
+            rows["apply_display"]["params"], {"config_id": str(self.config("xrf"))}
+        )
+        json.dumps(rows)
+
+    def test_a_pair_goes_back_together_and_is_a_rival_in_the_replay(self):
+        raw, csv = self.pair()
+        other = self.upload("Zz_f1r.mca", elio_mca(counts(2)))
+        self.reviewed()
+        originals = self.all_fields([raw, csv, other])
+        self.act("set_aside", [raw])
+        self.assign([other], "xrf7")
+        self.remove(self.run.decisions.last())
+        for item in (raw, csv, other):
+            self.assertEqual(self.item(item).cause, "same_target", item.source_name)
+        self.remove_all()
+        self.assertEqual(self.all_fields([raw, csv, other]), originals)
+
+    def test_a_kept_not_measure_file_and_a_raw_only_come_back(self):
+        item = self.upload("notes.spa", UNREAD)
+        other = self.upload("Zz_f1r.mca", elio_mca(counts(2)))
+        self.reviewed()
+        originals = self.all_fields([item, other])
+        self.assign([item], "xrf7")
+        self.act("raw_only", [other])
+        self.remove(self.run.decisions.last())
+        self.assertEqual(self.fields(item), originals[item.pk])
+        self.assertEqual(self.item(other).outcome, "raw_only")
+        self.remove_all()
+        self.assertEqual(self.all_fields([item, other]), originals)
+
+    def test_a_dictionary_choice_is_removed_and_the_later_decision_replayed(self):
+        self.upload("f1r_Xq8.mca", elio_mca(counts(1)))
+        other = self.upload("Zz_f1r.mca", elio_mca(counts(2)))
+        self.reviewed()
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        self.act("set_aside", [other])
+        data = self.remove(self.run.decisions.last()).json()
+        self.assertEqual(data["undone"], "validate_codes")
+        self.assertEqual(MeasurementNameCode.objects.count(), 0)
+        self.assertEqual(self.item(other).decision, "aside")
+
+    def test_a_code_changed_elsewhere_is_left_alone_by_the_undo_and_the_replay(self):
+        self.upload("f1r_Xq8.mca", elio_mca(counts(1)))
+        self.reviewed()
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        self.act("validate_codes", [], {"Xq": "ignore"})
+        MeasurementNameCode.objects.filter(code="Xq").update(family="fors")
+        data = self.remove(self.run.decisions.last()).json()
+        self.assertEqual((data["undone_count"], data["dropped"]), (2, 1))
+        self.assertEqual(MeasurementNameCode.objects.get().family, "fors")
+
+    def test_do_then_remove_is_the_identity(self):
+        a, b, c = self.files(3)
+        self.assign([a], "xrf7")
+        before = self.all_fields([a, b, c])
+        for action, items, params in (
+            ("set_aside", [b, c], {}),
+            ("assign", [b], {"analysis_id": self.target("xrf7")}),
+            ("raw_only", [c], {}),
+        ):
+            self.act(action, items, params)
+            self.remove(self.run.decisions.first())
+            self.assertEqual(self.all_fields([a, b, c]), before, action)
+
+
+class RemoveAllTests(FileMakers, ChoicesCase):
+    def test_all_gives_the_state_right_after_the_read(self):
+        a, b, c = self.files(3)
+        originals = self.all_fields([a, b, c])
+        self.act("set_aside", [a])
+        self.assign([b], "xrf7")
+        self.assign([c], "xrf7")
+        self.act("apply_display", [b], {"none": True})
+        data = self.remove_all().json()
+        self.assertEqual((data["undone_count"], data["dropped"]), (4, 0))
+        self.assertEqual(self.all_fields([a, b, c]), originals)
+        self.assertEqual(MeasurementDecision.objects.count(), 0)
+        self.assertIsNone(data["last_action"])
+
+    def test_all_takes_the_dictionary_back_too(self):
+        self.upload("f1r_Xq8.mca", elio_mca(counts(1)))
+        self.reviewed()
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        self.remove_all()
+        self.assertEqual(MeasurementNameCode.objects.count(), 0)
+
+    def test_all_goes_beyond_the_listed_decisions(self):
+        items = self.files(3)
+        originals = self.all_fields(items)
+        for item in items:
+            self.act("set_aside", [item])
+            self.act("restore_proposal", [item])
+        with mock.patch.object(decisions, "LIST_LIMIT", 2):
+            self.assertEqual(len(self.listing()["decisions"]), 2)
+            data = self.remove_all().json()
+        self.assertEqual(data["undone_count"], 6)
+        self.assertEqual(self.all_fields(items), originals)
+
+    def test_all_with_a_written_item_changes_nothing(self):
+        first, second = self.files(2)
+        self.act("set_aside", [first])
+        self.act("set_aside", [second])
+        MeasurementItem.objects.filter(pk=first.pk).update(state="written")
+        response = self.remove_all()
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (409, "written")
+        )
+        self.assertEqual(MeasurementDecision.objects.count(), 2)
+
+
+class RemoveRefusalTests(FileMakers, ChoicesCase):
+    def setUp(self):
+        super().setUp()
+        self.first, self.second = self.files(2)
+        self.act("set_aside", [self.first])
+        self.act("set_aside", [self.second])
+        self.snapshot = (self.journal(), self.all_fields([self.first, self.second]))
+
+    def refused(self, response, status, code):
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (status, code)
+        )
+        self.assertEqual(
+            (self.journal(), self.all_fields([self.first, self.second])),
+            self.snapshot,
+        )
+
+    def test_a_newer_decision_elsewhere_refuses(self):
+        older = MeasurementDecision.objects.last()
+        self.refused(self.remove(older, last=older.pk), 409, "journal_changed")
+        self.refused(self.remove_all(last=older.pk), 409, "journal_changed")
+
+    def test_a_written_item_of_the_decision_refuses(self):
+        MeasurementItem.objects.filter(pk=self.first.pk).update(state="written")
+        older = MeasurementDecision.objects.last()
+        response = self.remove(older)
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (409, "written")
+        )
+        self.assertEqual(MeasurementDecision.objects.count(), 2)
+        self.assertEqual(self.item(self.second).decision, "aside")
+
+    def test_a_decision_of_another_run_is_unknown(self):
+        foreign_run = MeasurementRun.objects.create(
+            id=uuid.uuid4(),
+            user=self.editor,
+            document_id=self.document.pk,
+            language="en",
+            state="review",
+        )
+        foreign = MeasurementDecision.objects.create(
+            run=foreign_run, action="set_aside", before={"items": {}}
+        )
+        self.refused(
+            self.remove(foreign, last=self.run.decisions.first().pk),
+            404,
+            "unknown_decision",
+        )
+        self.refused(
+            self.undo_body(decision=999999999, last=self.newest_id()),
+            404,
+            "unknown_decision",
+        )
+
+    def test_a_malformed_body_is_a_bad_request(self):
+        newest = self.newest_id()
+        for body in (
+            {"decision": "x"},
+            {"decision": True},
+            {"decision": newest, "last": "x"},
+            {"all": False},
+            {"all": "yes"},
+            {"decision": newest, "all": True},
+            {"to": newest},
+        ):
+            self.refused(self.undo_body(**body), 400, "bad_request")
+        raw = self.client.post(
+            self.url("decisions-undo"), "[1]", content_type="application/json"
+        )
+        self.assertEqual(raw.status_code, 400)
+
+    def test_it_is_refused_outside_review(self):
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="writing")
+        response = self.remove(MeasurementDecision.objects.last())
+        self.assertEqual(
+            (response.status_code, response.json()["error"]),
+            (409, "run_not_in_review"),
+        )
+
+    def test_without_a_body_it_still_takes_the_newest(self):
+        data = self.undo().json()
+        self.assertEqual((data["undone"], data["undone_count"]), ("set_aside", 1))
+        self.assertEqual(self.item(self.second).decision, "pending")
+        self.assertEqual(self.item(self.first).decision, "aside")
+
+
+class ToConfirmTests(FileMakers, ChoicesCase):
+    def test_a_name_with_a_letter_after_its_number_is_proposed_to_be_confirmed(self):
+        item = self.upload("f1r_XRF_07_000x.mca", elio_mca(counts(1)))
+        self.reviewed()
+        row = self.item(item)
+        self.assertEqual(
+            (row.cause, row.decision, str(row.proposed_analysis_id)),
+            ("to_confirm", "pending", self.target("xrf7")),
+        )
+        self.assertEqual(row.display_config_id, self.config("xrf"))
+
+    def test_two_numbers_for_one_family_and_one_analysis_are_to_be_confirmed(self):
+        item = self.upload("f1r_XRF_07_XRF_77.mca", elio_mca(counts(1)))
+        self.reviewed()
+        row = self.item(item)
+        self.assertEqual(
+            (row.cause, str(row.proposed_analysis_id)),
+            ("to_confirm", self.target("xrf7")),
+        )
+
+    def test_validating_clears_the_cause_and_makes_the_file_ready(self):
+        item = self.upload("f1r_XRF_07_000x.mca", elio_mca(counts(1)))
+        self.reviewed()
+        self.assertEqual(self.act("validate", [item]).status_code, 200)
+        row = self.item(item)
+        self.assertEqual((row.cause, row.decision), ("", "ready"))
+        self.undo()
+        self.assertEqual(self.item(item).cause, "to_confirm")
+
+    def test_validating_many_files_to_one_analysis_asks_about_the_replicas(self):
+        items = [
+            self.upload(f"f1r_XRF_07_000{letter}.mca", elio_mca(counts(n)))
+            for n, letter in enumerate("abcdefghij")
+        ]
+        self.reviewed()
+        self.assertEqual(self.act("validate", items).status_code, 200)
+        for item in items:
+            row = self.item(item)
+            self.assertEqual((row.cause, row.decision), ("same_target", "pending"))
+        self.act("keep_replicas", items)
+        for item in items:
+            self.assertEqual(self.item(item).decision, "ready")
+
+    def test_a_technique_mismatch_still_wins(self):
+        item = self.upload("F7a_f1r.mca", elio_mca(counts(1)))
+        self.reviewed()
+        self.assertEqual(self.item(item).cause, "format_vs_technique")
+
+    def test_a_pair_follows_the_validation(self):
+        raw = self.unreadable("f1r_XRF_07_000x.mca", 1)
+        csv = self.upload(
+            "f1r_XRF_07_000x.csv", (base.CONTRACT / "xrf.csv").read_bytes()
+        )
+        self.reviewed()
+        self.assertEqual(self.item(csv).cause, "to_confirm")
+        self.act("validate", [csv])
+        for item in (raw, csv):
+            row = self.item(item)
+            self.assertEqual((row.cause, row.decision), ("", "ready"), item.source_name)
+
+    def test_the_cause_lists_its_actions_in_order(self):
+        self.upload("f1r_XRF_07_000x.mca", elio_mca(counts(1)))
+        self.reviewed()
+        rows = {r["cause"]: r for r in self.client.get(self.url("causes")).json()}
+        self.assertEqual(
+            rows["to_confirm"]["actions"], ["validate", "assign", "set_aside"]
+        )
+        self.assertEqual(
+            rows["to_confirm"]["label"],
+            "The name is close to one analysis: to be confirmed.",
+        )
+
+    def test_a_validation_is_replayed_after_an_earlier_removal(self):
+        first = self.upload("f1r_XRF_07_000x.mca", elio_mca(counts(1)))
+        second = self.upload("Zz_f1r.mca", elio_mca(counts(2)))
+        self.reviewed()
+        self.act("set_aside", [second])
+        self.act("validate", [first])
+        self.remove(self.run.decisions.last())
+        self.assertEqual(
+            (self.item(first).cause, self.item(first).decision), ("", "ready")
+        )
+        self.assertEqual(self.item(second).decision, "pending")
+
+
+class AnswerGuardTests(FileMakers, ChoicesCase):
+    def where(self, item):
+        item = self.item(item)
+        target = item.chosen_analysis_id or item.proposed_analysis_id
+        key = next((k for k, v in self.targets.items() if v.pk == target), None)
+        return (key, item.cause, item.decision)
+
+    def test_a_validation_is_not_replayed_on_another_analysis(self):
+        item = self.upload("f1r_XRF_07_000x.mca", elio_mca(counts(1)))
+        self.reviewed()
+        self.assertEqual(self.where(item), ("xrf7", "to_confirm", "pending"))
+        self.assign([item], "blank")
+        self.act("validate", [item])
+        data = self.remove(self.run.decisions.last()).json()
+        self.assertEqual(self.where(item), ("xrf7", "to_confirm", "pending"))
+        self.assertEqual((data["dropped"], data["asked_again"]), (1, 1))
+
+    def test_add_anyway_is_not_replayed_on_another_analysis(self):
+        self.stored_file(self.targets["xrf9"], "old.MCA", elio_mca(counts(5)))
+        self.stored_file(self.targets["xrf8"], "old.MCA", elio_mca(counts(6)))
+        item = self.upload("X9_f1r.mca", elio_mca(counts(9)))
+        self.reviewed()
+        self.assertEqual(self.where(item), ("xrf9", "already_provided", "pending"))
+        self.assign([item], "xrf8")
+        self.act("add_anyway", [item])
+        self.assertEqual(self.item(item).decision, "ready")
+        self.remove(self.run.decisions.last())
+        self.assertEqual(self.where(item), ("xrf9", "already_provided", "pending"))
+
+    def test_keep_replicas_is_not_replayed_on_other_files(self):
+        first = self.upload("X7_f1r.mca", elio_mca(counts(1)))
+        second = self.upload("X7_f1r_bis.mca", elio_mca(counts(2)))
+        third = self.upload("X8_f1r.mca", elio_mca(counts(3)))
+        self.reviewed()
+        self.assign([first], "xrf8")
+        self.act("keep_replicas", [first, third])
+        self.remove(self.run.decisions.last())
+        self.assertEqual(self.where(first), ("xrf7", "same_target", "pending"))
+        self.assertEqual(self.where(second), ("xrf7", "same_target", "pending"))
+        self.assertEqual(self.where(third), ("xrf8", "", "ready"))
+
+    def test_a_replay_skips_a_file_already_written_instead_of_refusing(self):
+        first = self.upload("X7_f1r.mca", elio_mca(counts(1)))
+        second = self.upload("Zz_f1r.mca", elio_mca(counts(2)))
+        third = self.upload("X8_f1r.mca", elio_mca(counts(3)))
+        self.reviewed()
+        self.assign([second], "blank")
+        self.act("set_aside", [third])
+        self.act("validate", [first, second])
+        MeasurementItem.objects.filter(pk=first.pk).update(state="written")
+        aside = [d for d in self.run.decisions.all() if d.action == "set_aside"][0]
+        response = self.remove(aside)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertNotEqual(self.item(third).decision, "aside")
+        self.assertEqual(self.item(second).decision, "ready")
+
+
+class SharedRawHelperTests(FileMakers, ChoicesCase):
+    def test_validating_an_unreadable_raw_asks_what_to_do_with_it(self):
+        item = self.unreadable("f1r_XRF_07_000x.mca", 1)
+        self.reviewed()
+        self.assertEqual(self.item(item).cause, "to_confirm")
+        self.act("validate", [item])
+        row = self.item(item)
+        self.assertEqual((row.cause, row.decision), ("unreadable_raw", "pending"))
+
+    def test_a_file_whose_csv_is_too_large_is_asked_about_again(self):
+        item = self.upload("f1r_XRF_07_000x.mca", elio_mca(counts(1)))
+        with mock.patch.object(prepare, "fits_viewer", return_value=False):
+            self.reviewed()
+        self.assertEqual(self.item(item).outcome, "raw_only")
+        self.act("validate", [item])
+        row = self.item(item)
+        self.assertEqual((row.cause, row.decision), ("too_large", "pending"))
+        self.act("set_aside", [item])
+        self.act("restore_proposal", [item])
+        self.assign([item], "xrf8")
+        self.assertEqual(self.item(item).cause, "too_large")
+
+    def pair_with_a_stored_raw(self):
+        self.stored_file(self.targets["xrf7"], "old.MCA", elio_mca(counts(5)))
+        raw = self.unreadable("f1r_XRF_07_000x.mca", 1)
+        csv = self.upload(
+            "f1r_XRF_07_000x.csv", (base.CONTRACT / "xrf.csv").read_bytes()
+        )
+        self.reviewed()
+        return raw, csv
+
+    def validate_pair(self, first):
+        raw, csv = self.pair_with_a_stored_raw()
+        for member in (raw, csv):
+            self.assertEqual(self.item(member).cause, "to_confirm")
+
+        def order(items, key=None):
+            items = list(items)
+            if items and hasattr(items[0], "source_name"):
+                return sorted(
+                    items,
+                    key=lambda i: i.source_name.endswith(".csv") != (first == "csv"),
+                )
+            return sorted(items)
+
+        with mock.patch.object(decisions, "sorted", order, create=True):
+            self.act("validate", [raw, csv])
+        for member in (raw, csv):
+            row = self.item(member)
+            self.assertEqual(
+                (row.cause, row.decision),
+                ("already_provided", "pending"),
+                (first, member.source_name),
+            )
+
+    def test_validating_a_pair_raw_first_asks_about_the_stored_raw(self):
+        self.validate_pair("raw")
+
+    def test_validating_a_pair_csv_first_asks_about_the_stored_raw(self):
+        self.validate_pair("csv")
+
+
+class CodesRecordTests(FileMakers, ChoicesCase):
+    def codes(self):
+        return dict(
+            MeasurementNameCode.objects.filter(user=self.run.user).values_list(
+                "code", "family"
+            )
+        )
+
+    def test_a_second_removal_cannot_bring_back_a_code_changed_elsewhere(self):
+        self.upload("f1r_Xq8.mca", elio_mca(counts(1)))
+        first = self.upload("Zz_f1r.mca", elio_mca(counts(2)))
+        second = self.upload("Zy_f1r.mca", elio_mca(counts(3)))
+        self.reviewed()
+        self.act("set_aside", [first])
+        self.act("set_aside", [second])
+        self.act("validate_codes", [], {"Xq": "xrf", "Yy": "fors"})
+        MeasurementNameCode.objects.filter(code="Xq").update(family="raman")
+        self.remove(self.run.decisions.last())
+        replayed = self.run.decisions.get(action="validate_codes")
+        self.assertEqual(replayed.before["params"], {"Yy": "fors"})
+        self.assertEqual(self.codes(), {"Xq": "raman", "Yy": "fors"})
+        self.remove(self.run.decisions.last())
+        self.assertEqual(self.codes(), {"Xq": "raman", "Yy": "fors"})
+
+    def test_a_code_the_decision_left_as_it_was_is_still_recorded(self):
+        self.upload("f1r_Xq8.mca", elio_mca(counts(1)))
+        other = self.upload("Zz_f1r.mca", elio_mca(counts(2)))
+        self.reviewed()
+        MeasurementNameCode.objects.create(user=self.run.user, code="Xq", family="xrf")
+        self.act("set_aside", [other])
+        self.act("validate_codes", [], {"Xq": "xrf", "Yy": "fors"})
+        row = self.run.decisions.first()
+        self.assertEqual(row.before["codes_written"], {"Xq": "xrf", "Yy": "fors"})
+        MeasurementNameCode.objects.filter(code="Xq").update(family="raman")
+        self.remove(self.run.decisions.last())
+        self.assertEqual(self.codes().get("Xq"), "raman")
+
+    def test_a_code_deleted_elsewhere_is_not_created_again(self):
+        self.upload("f1r_Xq8.mca", elio_mca(counts(1)))
+        other = self.upload("Zz_f1r.mca", elio_mca(counts(2)))
+        self.reviewed()
+        self.act("set_aside", [other])
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        MeasurementNameCode.objects.filter(code="Xq").delete()
+        self.remove(self.run.decisions.last())
+        self.assertEqual(self.codes(), {})
+
+
+class ParamsTests(FileMakers, ChoicesCase):
+    def test_only_the_keys_an_action_uses_are_kept(self):
+        a, b = self.files(2)
+        self.act("set_aside", [a], {"junk": "x" * 100000})
+        self.assertEqual(self.run.decisions.first().before["params"], {})
+        self.act("assign", [b], {"analysis_id": self.target("xrf7"), "junk": 1})
+        self.assertEqual(
+            self.run.decisions.first().before["params"],
+            {"analysis_id": self.target("xrf7")},
+        )
+
+    def raw(self, body):
+        return self.client.post(
+            self.url("decisions"), body, content_type="application/json"
+        )
+
+    def test_a_nul_character_or_a_nan_is_a_bad_request(self):
+        (item,) = self.files(1)
+        ids = '"item_ids":["%s"]' % item.pk
+        for body in (
+            '{"action":"assign",%s,"params":{"analysis_id":"\\u0000"}}' % ids,
+            '{"action":"assign",%s,"params":{"analysis_id":NaN}}' % ids,
+            '{"action":"validate_codes","params":{"a\\u0000":"xrf"}}',
+            '{"action":"set_aside",%s,"params":{"x":1e999}}' % ids,
+        ):
+            with self.subTest(body=body):
+                response = self.raw(body)
+                self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(self.run.decisions.count(), 0)
+
+    def test_a_finite_number_is_read(self):
+        (item,) = self.files(1)
+        ids = '"item_ids":["%s"]' % item.pk
+        response = self.raw('{"action":"set_aside",%s,"params":{"x":1.5}}' % ids)
+        self.assertEqual(response.status_code, 200, response.content)
+
+    def test_parameters_that_are_not_a_mapping_or_too_many_are_refused(self):
+        for action, params in (
+            ("assign", []),
+            (
+                "validate_codes",
+                {f"C{n}": "xrf" for n in range(decisions.MAX_CODES + 1)},
+            ),
+        ):
+            with self.subTest(action=action):
+                with self.assertRaises(decisions.ActionError) as refused:
+                    decisions._clean_params(action, params)
+                self.assertEqual(refused.exception.reason, "bad_request")
+
+
+class PartnerTests(FileMakers, ChoicesCase):
+    """A raw file acted on gives its CSV the same Analysis, with the display question of that Analysis."""
+
+    def test_the_csv_of_a_raw_sent_elsewhere_asks_for_its_display(self):
+        raw, csv = self.pair()
+        self.reviewed()
+        ctx = decisions.Context(self.run)
+        raw, csv = ctx.by_pk[str(raw.pk)], ctx.by_pk[str(csv.pk)]
+        raw.chosen_analysis_id = self.targets["blank"].pk
+        raw.cause, raw.decision = "", "ready"
+        decisions._sync_partner(ctx, raw)
+        self.assertEqual(str(csv.chosen_analysis_id), str(self.targets["blank"].pk))
+        for item in (raw, csv):
+            self.assertEqual((item.cause, item.decision), ("no_display", "pending"))
+
+    def test_a_too_large_file_that_still_waits_keeps_its_question(self):
+        item = MeasurementItem(
+            outcome="raw_only",
+            reason="too_large",
+            cause="same_target",
+            decision="pending",
+        )
+        decisions._ask_about_raw(item, answered=True)
+        self.assertEqual((item.cause, item.decision), ("same_target", "pending"))
+
+
+class UnaskedTests(FileMakers, ChoicesCase):
+    """Findings of the last review: a file never becomes ready before its question is asked."""
+
+    def where(self, item):
+        item = self.item(item)
+        target = item.chosen_analysis_id or item.proposed_analysis_id
+        key = next((k for k, v in self.targets.items() if v.pk == target), None)
+        return (key, item.cause, item.decision)
+
+    def settled(self):
+        assert_nothing_unasked(self, self.run)
+
+    def brought_back(self, action, params):
+        first = self.upload("X7_f1r.mca", elio_mca(counts(1)))
+        second = self.upload("Zz_f1r.mca", elio_mca(counts(2)))
+        self.reviewed()
+        self.act("set_aside", [first])
+        self.assign([second], "xrf7")
+        self.act(action, [first], params)
+        self.assertEqual(self.item(first).cause, "same_target")
+        self.assertEqual(self.item(second).cause, "same_target")
+        self.settled()
+
+    def test_1_a_file_set_aside_then_validated_is_checked_again(self):
+        self.brought_back("validate", {})
+
+    def test_1_a_file_set_aside_then_given_a_display_is_checked_again(self):
+        self.brought_back("apply_display", {"none": True})
+
+    def test_1_the_same_after_a_removal(self):
+        first = self.upload("X8_f1r.mca", elio_mca(counts(1)))
+        second = self.upload("f1r_Xq8.mca", elio_mca(counts(2)))
+        third = self.upload("X7b_f1r.mca", elio_mca(counts(3)))
+        self.reviewed()
+        self.act("set_aside", [first])
+        self.act("set_aside", [second])
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        self.act("validate", [first])
+        self.remove(self.run.decisions.order_by("pk")[1])
+        self.settled()
+        self.assertTrue(third)
+
+    def test_4_a_pair_assigned_to_an_analysis_holding_its_raw_is_asked(self):
+        self.stored_file(self.targets["xrf8"], "old.MCA", elio_mca(counts(5)))
+        raw, csv = self.pair()
+        self.reviewed()
+        for label, ids in (("csv", [csv]), ("raw", [raw]), ("both", [raw, csv])):
+            with self.subTest(label):
+                self.assign(ids, "xrf8")
+                for member in (raw, csv):
+                    self.assertEqual(
+                        self.where(member), ("xrf8", "already_provided", "pending")
+                    )
+                self.settled()
+                self.undo()
+
+    def test_12_a_live_pair_is_a_rival_when_another_file_takes_its_analysis(self):
+        raw, csv = self.pair()
+        other = self.upload("Zz_f1r.mca", elio_mca(counts(2)))
+        self.reviewed()
+        self.assign([other], "xrf7")
+        for item in (raw, csv, other):
+            self.assertEqual(self.item(item).cause, "same_target", item.source_name)
+        self.settled()
+
+    def too_large(self, name, number):
+        item = self.upload(name, elio_mca(counts(number)))
+        return item
+
+    def test_7_add_anyway_still_asks_about_a_too_large_file(self):
+        self.stored_file(self.targets["xrf7"], "old.MCA", elio_mca(counts(5)))
+        item = self.too_large("f1r_XRF_07_000x.mca", 1)
+        with mock.patch.object(prepare, "fits_viewer", return_value=False):
+            self.reviewed()
+        self.act("validate", [item])
+        self.assertEqual(self.item(item).cause, "already_provided")
+        self.act("add_anyway", [item])
+        row = self.item(item)
+        self.assertEqual((row.cause, row.decision), ("too_large", "pending"))
+        self.settled()
+
+    def test_7_keep_replicas_still_asks_about_a_too_large_file(self):
+        first = self.too_large("X7_f1r.mca", 1)
+        second = self.upload("X7_f1r_bis.mca", elio_mca(counts(2)))
+        with mock.patch.object(prepare, "fits_viewer", return_value=False):
+            self.reviewed()
+        self.act("keep_replicas", [first, second])
+        for item in (first, second):
+            row = self.item(item)
+            self.assertEqual((row.cause, row.decision), ("too_large", "pending"))
+        self.settled()
+
+    def test_2_a_code_is_judged_once_on_the_newest_decision_that_holds_it(self):
+        self.upload("f1r_Xq8.mca", elio_mca(counts(1)))
+        self.reviewed()
+        self.act("validate_codes", [], {"Xq": "fors"})
+        MeasurementNameCode.objects.filter(code="Xq").update(family="raman")
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        self.remove(self.run.decisions.last())
+        codes = dict(MeasurementNameCode.objects.values_list("code", "family"))
+        self.assertEqual(codes, {"Xq": "xrf"})
+        self.assertEqual(self.run.decisions.count(), 1)
+
+    def test_2_all_never_deletes_an_entry_set_elsewhere(self):
+        self.upload("f1r_Xq8.mca", elio_mca(counts(1)))
+        self.reviewed()
+        self.act("validate_codes", [], {"Xq": "fors"})
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        MeasurementNameCode.objects.filter(code="Xq").update(family="fors")
+        self.remove_all()
+        codes = dict(MeasurementNameCode.objects.values_list("code", "family"))
+        self.assertEqual(codes, {"Xq": "fors"})
+
+    def test_3_a_replay_refused_refuses_the_whole_removal(self):
+        first = self.upload("X7_f1r.mca", elio_mca(counts(1)))
+        second = self.upload("X8_f1r.mca", elio_mca(counts(2)))
+        self.reviewed()
+        self.act("set_aside", [second])
+        self.assign([first], "xrf9")
+        before = self.all_fields([first, second])
+        stamps = self.journal()
+        gone = self.target("xrf9")
+        real = prepare.load_snapshot
+        with mock.patch.object(
+            prepare,
+            "load_snapshot",
+            lambda run: ([c for c in real(run)[0] if c.id != gone], real(run)[1]),
+        ):
+            response = self.remove(self.run.decisions.last())
+        self.assertEqual(
+            (response.status_code, response.json()["error"]),
+            (409, "cannot_replay"),
+        )
+        self.assertEqual(self.all_fields([first, second]), before)
+        self.assertEqual(self.journal(), stamps)
+
+    def test_6_a_chosen_display_survives_the_validation_of_its_pair(self):
+        raw = self.unreadable("f1r_XRF_07_000x.mca", 1)
+        csv = self.upload(
+            "f1r_XRF_07_000x.csv", (base.CONTRACT / "xrf.csv").read_bytes()
+        )
+        self.reviewed()
+        fors = self.config("fors")
+        self.act("apply_display", [csv], {"config_id": str(fors)})
+        self.act("validate", [raw, csv])
+        self.assertEqual(self.item(csv).display_config_id, fors)
+        self.assertEqual(self.item(csv).display_source, "chosen")
+        self.settled()
+
+    def test_8_asked_again_counts_only_files_left_pending(self):
+        raw = self.unreadable("f1r_XRF_07_000x.mca", 1)
+        csv = self.upload(
+            "f1r_XRF_07_000x.csv", (base.CONTRACT / "xrf.csv").read_bytes()
+        )
+        other = self.upload("X8_f1r.mca", elio_mca(counts(3)))
+        self.reviewed()
+        self.act("set_aside", [other])
+        self.act("validate", [raw, csv])
+        data = self.remove(self.run.decisions.last()).json()
+        pending = [m for m in (raw, csv) if self.item(m).decision == "pending"]
+        self.assertEqual(data["asked_again"], len(pending))
+
+    def test_9_codes_that_change_nothing_are_nothing_changed(self):
+        self.files(1)
+        MeasurementNameCode.objects.create(user=self.run.user, code="Yy", family="fors")
+        response = self.act("validate_codes", [], {"Yy": "fors"})
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (422, "nothing_changed")
+        )
+        self.assertEqual(self.run.decisions.count(), 0)
+
+    def test_10_and_11_bad_text_and_huge_numbers_are_bad_requests(self):
+        (item,) = self.files(1)
+        ids = '"item_ids":["%s"]' % item.pk
+        bodies = (
+            '{"action":"validate_codes","params":{"\\ud800":"xrf"}}',
+            '{"action":"assign",%s,"params":{"analysis_id":"\\ud800"}}' % ids,
+            '{"action":"assign",%s,"params":{"analysis_id":1e999}}' % ids,
+            '{"action":"set_aside",%s,"params":{"a":1e999}}' % ids,
+        )
+        for body in bodies:
+            with self.subTest(body=body):
+                response = self.client.post(
+                    self.url("decisions"), body, content_type="application/json"
+                )
+                self.assertEqual(response.status_code, 400, response.content)
+        response = self.client.post(
+            self.url("decisions-undo"),
+            '{"last":1e999}',
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+
+class QuestionsEndTests(FileMakers, ChoicesCase):
+    """Answering each question once settles a file: the gate never asks the same one for ever."""
+
+    ANSWERS = {
+        "same_target": ("keep_replicas", {}),
+        "already_provided": ("add_anyway", {}),
+        "content_vs_display": ("validate", {}),
+        "no_display": ("apply_display", {"none": True}),
+    }
+
+    def opus(self, number):
+        return base.OPUS + bytes([number])
+
+    def answer_all(self, items, answers=None, bound=None):
+        answers = answers or self.ANSWERS
+        given = []
+        for _ in range(bound or 2 * len(items) + 2):
+            rows = [self.item(i) for i in items]
+            causes = sorted({r.cause for r in rows if r.decision == "pending"})
+            if not causes:
+                break
+            action, params = answers[causes[0]]
+            targets = [i for i in items if self.item(i).cause == causes[0]]
+            response = self.act(action, targets, params)
+            self.assertEqual(response.status_code, 200, (causes, response.content))
+            given.append(causes[0])
+        rows = [self.item(i) for i in items]
+        self.assertEqual([r.decision for r in rows], ["ready"] * len(items), given)
+        self.assertLessEqual(len(given), 2 * len(items) + 2, given)
+        assert_nothing_unasked(self, self.run)
+        return given
+
+    def test_replicas_of_a_ftir_analysis_end_after_one_answer_per_question(self):
+        first = self.upload("IR3_f1r.0", self.opus(1))
+        second = self.upload("IR3_f1r.1", self.opus(2))
+        self.reviewed()
+        self.answer_all([first, second])
+
+    def test_the_same_with_the_display_of_the_technique(self):
+        first = self.upload("IR3_f1r.0", self.opus(1))
+        second = self.upload("IR3_f1r.1", self.opus(2))
+        self.reviewed()
+        answers = {
+            **self.ANSWERS,
+            "content_vs_display": ("apply_display", {"technique": True}),
+        }
+        self.answer_all([first, second], answers)
+
+    def test_a_file_the_analysis_already_holds_ends_after_add_anyway_and_a_display(
+        self,
+    ):
+        self.stored_file(self.targets["ir3"], "old.0", self.opus(9))
+        item = self.upload("IR3_f1r.0", self.opus(1))
+        self.reviewed()
+        self.answer_all([item])
+
+    def test_replicas_on_an_analysis_without_technique_end(self):
+        first = self.upload("Zz_f1r.mca", elio_mca(counts(1)))
+        second = self.upload("Zy_f1r.mca", elio_mca(counts(2)))
+        self.reviewed()
+        self.assign([first, second], "blank")
+        self.answer_all([first, second])
+
+    def test_a_held_format_on_an_analysis_without_technique_ends(self):
+        self.stored_file(self.targets["blank"], "old.mca", elio_mca(counts(5)))
+        item = self.upload("Zz_f1r.mca", elio_mca(counts(1)))
+        self.reviewed()
+        self.assign([item], "blank")
+        self.answer_all([item])
+
+    def test_a_validated_file_then_a_second_one_assigned_end(self):
+        first = self.upload("IR3_f1r.0", self.opus(1))
+        second = self.upload("Zz_f1r.0", self.opus(2))
+        self.reviewed()
+        self.act("validate", [first])
+        self.assign([second], "ir3")
+        self.answer_all([first, second])
+
+    def assign_pair_first(self, first):
+        raw, csv = self.pair()
+        self.reviewed()
+
+        def order(items, key=None):
+            items = list(items)
+            if items and hasattr(items[0], "source_name"):
+                return sorted(
+                    items,
+                    key=lambda i: i.source_name.endswith(".csv") != (first == "csv"),
+                )
+            return sorted(items, key=key)
+
+        with mock.patch.object(decisions, "sorted", order, create=True):
+            self.assign([raw, csv], "blank")
+        for member in (raw, csv):
+            row = self.item(member)
+            self.assertEqual((row.cause, row.decision), ("no_display", "pending"))
+
+    def test_assigning_a_pair_asks_the_display_raw_first(self):
+        self.assign_pair_first("raw")
+
+    def test_assigning_a_pair_asks_the_display_csv_first(self):
+        self.assign_pair_first("csv")
+
+    def test_a_stored_file_brought_back_makes_the_uploads_on_its_analysis_rivals(self):
+        stored = self.stored("xrf11")
+        upload = self.upload("Zz_f1r.csv", (base.CONTRACT / "xrf.csv").read_bytes())
+        self.reviewed()
+        for action, params in (
+            ("restore_proposal", {}),
+            ("validate", {}),
+            ("apply_display", {"none": True}),
+        ):
+            with self.subTest(action=action):
+                self.act("set_aside", [stored])
+                self.assign([upload], "xrf11")
+                self.assertEqual(self.item(upload).decision, "ready")
+                response = self.act(action, [stored], params)
+                self.assertEqual(response.status_code, 200, response.content)
+                self.assertEqual(self.item(upload).cause, "same_target")
+                self.assertEqual(self.item(stored).cause, "")
+                assert_nothing_unasked(self, self.run)
+                for _ in range(3):
+                    self.undo()
+
+    def test_keeping_the_raw_of_a_too_large_file_asks_about_its_rivals(self):
+        self.stored_file(self.targets["xrf7"], "old.mca", elio_mca(counts(5)))
+        item = self.upload("X7_f1r.mca", elio_mca(counts(1)))
+        with mock.patch.object(prepare, "fits_viewer", return_value=False):
+            self.reviewed()
+        self.assertEqual(self.item(item).cause, "too_large")
+        self.act("raw_only", [item])
+        row = self.item(item)
+        self.assertEqual((row.cause, row.decision), ("already_provided", "pending"))
+        assert_nothing_unasked(self, self.run)
+
+    def test_add_anyway_on_an_unreadable_raw_asks_what_to_do_with_it(self):
+        self.stored_file(self.targets["xrf7"], "old.mca", elio_mca(counts(5)))
+        item = self.unreadable("X7_f1r.mca", 1)
+        self.reviewed()
+        self.assertEqual(self.item(item).cause, "already_provided")
+        response = self.act("add_anyway", [item])
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(
+            (self.item(item).cause, self.item(item).decision),
+            ("unreadable_raw", "pending"),
+        )
+
+    def test_answering_on_the_raw_of_a_pair_asks_the_display_on_its_csv(self):
+        raw, csv = self.pair()
+        other = self.upload("Zz_f1r.mca", elio_mca(counts(2)))
+        self.reviewed()
+        self.assign([csv], "blank")
+        self.act("apply_display", [csv], {"none": True})
+        self.assign([other], "blank")
+        self.act("apply_display", [other], {"none": True})
+        self.act("keep_replicas", [raw])
+        for member in (raw, csv):
+            row = self.item(member)
+            self.assertEqual(
+                (row.cause, row.decision), ("no_display", "pending"), member.source_name
+            )
+
+    def test_a_code_left_alone_by_an_older_decision_is_never_deleted_by_remove_all(
+        self,
+    ):
+        self.upload("f1r_Xq8.mca", elio_mca(counts(1)))
+        self.reviewed()
+        rows = MeasurementNameCode.objects
+        self.act("validate_codes", [], {"Xq": "fors"})
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        rows.filter(code="Xq").update(family="fors")
+        self.act("validate_codes", [], {"Xq": "xrf"})
+        rows.filter(code="Xq").update(family="xrf")
+        self.remove_all()
+        self.assertEqual(dict(rows.values_list("code", "family")), {"Xq": "fors"})

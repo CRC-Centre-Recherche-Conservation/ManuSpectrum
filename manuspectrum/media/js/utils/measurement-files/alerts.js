@@ -67,3 +67,21 @@ export const savedAlert = (params, text) =>
         t("mfSavedTitle", "Step saved"),
         text,
     );
+
+/**
+ * A question in the page's alert (`params` as for `showPageAlert`): resolves
+ * true on OK, false on the other button or the ×. A page with no alert
+ * resolves true: there is nobody to ask. `text` is plain text, escaped here.
+ */
+export const askInPage = (params, title, text) => {
+    const pageVm = params && params.pageVm;
+    const form = params && params.form;
+    if (!pageVm || !pageVm.alert || !form || !form.AlertViewModel) {
+        return Promise.resolve(true);
+    }
+    return createAlertOf({
+        AlertViewModel: form.AlertViewModel,
+        show: (alert) => pageVm.alert(alert),
+        title,
+    })("ep-alert-blue", text, true);
+};

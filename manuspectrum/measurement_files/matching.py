@@ -327,9 +327,20 @@ def _scan(text, shelfmark, tables, source, folder_has_folio=False, check_other=T
             fam = family_of(family)
             scan.families.append(fam)
             if nxt is not None:
-                mark(i, i + 1, "code", origin)
+                after = runs[i + 2] if i + 2 < count else None
+                glued = (
+                    after is not None
+                    and not meaning[i + 2]
+                    and not after.digit
+                    and after.piece == nxt.piece
+                    and after.last
+                    and len(after.text) == 1
+                )
+                mark(i, i + 2 if glued else i + 1, "code", origin)
                 scan.pairs.append((fam, _norm_number(nxt.text)))
-                i += 2
+                if glued:
+                    scan.near = True
+                i += 3 if glued else 2
                 continue
             mark(i, i, "code", origin)
         elif source == "folder":
@@ -427,6 +438,11 @@ def keyed_cards(cards, codes, shelfmark=""):
 def propose(reading, content_family, cards, codes, shelfmark="", keyed=None):
     """Propose one Analysis for a file, or say why not (``cause`` is a ``CAUSES`` key).
 
+    A single candidate is the proposal, with the cause ``to_confirm`` when the
+    name only nearly fits it (a trailing letter after the number, or several
+    numbers for the family); two candidates or more are ``near_name``, with no
+    proposal.
+
     *keyed* is ``keyed_cards(cards, codes, shelfmark)`` when the caller holds it.
     """
     if reading.other_shelfmark:
@@ -465,11 +481,9 @@ def propose(reading, content_family, cards, codes, shelfmark="", keyed=None):
         return Proposal(None, "no_analysis")
     numbers = numbers_of(family)
     matches = fits(family, numbers)
-    if len(numbers) > 1 and matches:
-        return Proposal(None, "near_name", matches)
     if len(matches) == 1:
-        if reading.near:
-            return Proposal(None, "near_name", matches)
+        if reading.near or len(numbers) > 1:
+            return Proposal(matches[0], "to_confirm", matches)
         return Proposal(matches[0], None, matches)
     if matches:
         return Proposal(None, "near_name", matches)

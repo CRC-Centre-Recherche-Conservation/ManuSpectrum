@@ -74,10 +74,43 @@ export const createDocumentHost = (
 
     let saved = null;
     let disposed = false;
+    let gone = false;
 
     const watch = () => {
         picker.watch();
-        draft.subscribe((value) => form?.value?.(value));
+        draft.subscribe((value) => {
+            form?.value?.(value);
+            holdNextSteps(value);
+        });
+    };
+
+    /**
+     * Arches keeps nothing of a step left without saving: a choice that differs
+     * from the saved one closes the next steps until it is saved or undone.
+     */
+    const holdNextSteps = (value) => {
+        const kept = form?.savedData?.();
+        if (!kept || gone || picker.restoring()) return;
+        const same =
+            Boolean(value) &&
+            value.document_id === kept.document_id &&
+            (value.project_id || null) === (kept.project_id || null);
+        form.complete(same);
+        if (!same) closeNextTabs();
+    };
+
+    // Arches opens the tab after a complete step and never closes it again
+    // (`furthestValidStepIndex` of its workflow, 8.2).
+    const closeNextTabs = () => {
+        const select = document.getElementById(self.documentSelectId);
+        const context = select && ko.contextFor(select);
+        const workflow =
+            context &&
+            context.$parents.find(
+                (parent) =>
+                    parent && ko.isObservable(parent.furthestValidStepIndex),
+            );
+        if (workflow) workflow.furthestValidStepIndex(0);
     };
 
     const apply = async (selection, projectName) => {
@@ -85,7 +118,8 @@ export const createDocumentHost = (
         await picker.apply(selection, projectName);
     };
 
-    const gone = () => {
+    const goneDocument = () => {
+        gone = true;
         self.complete(false);
         self.runError(documentGoneText());
     };
@@ -95,10 +129,10 @@ export const createDocumentHost = (
             const run = await store.run();
             const state = lockOf(run);
             self.locked(state.locked);
-            if (state.gone) gone();
+            if (state.gone) goneDocument();
             else onRun(run);
         } catch (error) {
-            if (lockOf(error).gone) gone();
+            if (lockOf(error).gone) goneDocument();
         }
     };
 
@@ -106,9 +140,10 @@ export const createDocumentHost = (
         form.reset = () => {
             const kept = form.savedData?.() || saved;
             const selection = initialSelection(kept, "");
-            return apply(selection, saved?.project_name).then(() =>
-                form.value(kept),
-            );
+            return apply(selection, saved?.project_name).then(() => {
+                form.value(kept);
+                holdNextSteps(draft());
+            });
         };
 
         const saveNow = async () => {

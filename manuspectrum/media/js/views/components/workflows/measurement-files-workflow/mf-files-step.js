@@ -155,6 +155,10 @@ const viewModel = function (params) {
         () => new Map(self.uploads().map((item) => [item.id, item])),
     );
 
+    this.noStoredText = t(
+        "mfNoStoredCard",
+        "No file to convert on this document",
+    );
     this.storedSummary = ko.pureComputed(() =>
         plural(
             totals().count,

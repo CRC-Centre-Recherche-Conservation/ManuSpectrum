@@ -56,7 +56,7 @@ class ProposalTests(SimpleTestCase):
             ("Ab12f1v_Ffsc11test", "fors", "", {}, None, "unknown_codes"),
             ("Ab12f1v_Ffsc11test", "fors", "", {"ffsc": "fors"}, None, "name_alert"),
             ("Ab12f1v_Ffsc11test", "fors", "", {"ffsc": "ignore"}, None, "name_alert"),
-            ("Ab12f31v_09b_rouge_64sc.0", "ftir", "", {}, None, "near_name"),
+            ("Ab12f31v_09b_rouge_64sc.0", "ftir", "", {}, "a6", "to_confirm"),
             ("2031-0042-AB12-f1V-bleu-X01_spectrum.mca", "xrf", "", {}, "a5", None),
             ("AB12_F07", "fors", "f1v", {}, "a3", None),
             ("F11", "fors", "AB12/f1v/FORS", {}, "a8", None),
@@ -113,7 +113,7 @@ class ProposalTests(SimpleTestCase):
             ("AB12_f1v_F07", "fors", "f2r", {}, None, "no_analysis"),
             ("AB12_f1v_F07", "fors", "f1v", {}, "a3", None),
             ("AB12_f1_F07_IR07", "fors", "", {}, None, "format_vs_technique"),
-            ("AB12_f1_F07_F08", "fors", "", {}, None, "near_name"),
+            ("AB12_f1_F07_F08", "fors", "", {}, "a2", "to_confirm"),
             ("AB12_f1v_07", "xrf", "", {}, None, "format_vs_technique"),
             ("AB12_fol_F07", "fors", "", {}, None, "no_analysis"),
         ]
@@ -128,9 +128,34 @@ class ProposalTests(SimpleTestCase):
         self.assertIsNone(proposal.analysis_id)
         self.assertEqual(proposal.candidates, ("a10", "a9"))
 
-    def test_near_name_names_its_candidate(self):
+    def test_a_single_close_candidate_is_proposed_to_be_confirmed(self):
         proposal = run("Ab12f31v_09b_rouge_64sc.0", "ftir")
-        self.assertEqual(proposal.candidates, ("a6",))
+        self.assertEqual(
+            (proposal.analysis_id, proposal.cause, proposal.candidates),
+            ("a6", "to_confirm", ("a6",)),
+        )
+
+    def test_a_single_candidate_with_two_numbers_is_proposed_to_be_confirmed(self):
+        reading = matching.read_name("AB12_f1_F07_F08", "", SHELFMARK, {})
+        keyed = matching.keyed_cards(CARDS, {}, SHELFMARK)
+        one = [(c, k) for c, k in keyed if c.id == "a2"]
+        proposal = matching.propose(reading, "fors", CARDS, {}, SHELFMARK, one)
+        self.assertEqual((proposal.analysis_id, proposal.cause), ("a2", "to_confirm"))
+
+    def test_two_candidates_with_two_numbers_stay_a_similar_name(self):
+        cards = [
+            card("b1", "AB12 f1 F07", "fors"),
+            card("b2", "AB12 f1 F08", "fors"),
+        ]
+        proposal = run("AB12_f1_F07_F08", "fors", cards=cards)
+        self.assertEqual(
+            (proposal.analysis_id, proposal.cause, proposal.candidates),
+            (None, "near_name", ("b1", "b2")),
+        )
+
+    def test_no_candidate_proposes_nothing(self):
+        proposal = run("AB12_f1_F99", "fors")
+        self.assertEqual((proposal.analysis_id, proposal.cause), (None, "no_analysis"))
 
     def test_format_mismatch_names_candidates(self):
         proposal = run("AB12_f1v_F07", "ftir")
@@ -139,6 +164,68 @@ class ProposalTests(SimpleTestCase):
     def test_no_card_at_all(self):
         proposal = run("AB12_f1_F07", "fors", cards=[])
         self.assertEqual(proposal.cause, "no_analysis")
+
+
+class GluedLetterTests(SimpleTestCase):
+    def read(self, name):
+        return matching.read_name(name, "", SHELFMARK, {})
+
+    def test_a_letter_glued_to_the_number_of_a_code_is_a_near_name(self):
+        for name in (
+            "AB12_f1v_XRF_01a",
+            "AB12_f1v_XRF01a",
+            "AB12_f1v_XRF 01a",
+            "AB12_f1_F07b",
+            "AB12_f1v_XRF01f",
+            "AB12_f1v_XRF01x",
+            "AB12_f1v_XRF01r",
+        ):
+            with self.subTest(name=name):
+                reading = self.read(name)
+                self.assertTrue(reading.near)
+        proposal = run("AB12_f1v_XRF01a", "xrf")
+        self.assertEqual((proposal.analysis_id, proposal.cause), ("a5", "to_confirm"))
+        proposal = run("AB12_f1_F07b", "fors")
+        self.assertEqual((proposal.analysis_id, proposal.cause), ("a2", "to_confirm"))
+
+    def test_a_one_letter_code_of_the_user_as_last_letter_is_a_near_name(self):
+        reading = matching.read_name("AB12_f1v_XRF01b", "", SHELFMARK, {"b": "xrf"})
+        self.assertTrue(reading.near)
+
+    def test_the_letter_joins_the_code_token(self):
+        reading = self.read("AB12_f1v_XRF01a")
+        code = [t for t in reading.tokens if t.meaning == "code"]
+        self.assertEqual([t.piece for t in code], ["XRF01a"])
+        self.assertEqual(reading.pairs, (("xrf", "1"),))
+        self.assertEqual(reading.pairs, self.read("AB12_f1v_XRF01").pairs)
+
+    def test_what_is_not_a_glued_letter_stays_exact(self):
+        for name in (
+            "AB12_f1v_XRF_01",
+            "AB12_f1v_XRF_01_a",
+            "AB12_f1v_XRF01sc",
+            "AB12_f1v_XRF01scans",
+            "AB12_f1v_XRF01ab",
+        ):
+            with self.subTest(name=name):
+                self.assertFalse(self.read(name).near)
+
+    def test_a_folio_side_already_taken_is_not_a_glued_letter(self):
+        reading = self.read("AB12_f1v_F07")
+        self.assertFalse(reading.near)
+        self.assertEqual(reading.folio, "f1v")
+
+    def test_an_analysis_name_reads_the_same_numbers_with_or_without_the_letter(self):
+        plain = matching.analysis_keys(
+            card("x", "AB12 f1v XRF 01", "xrf"), {}, SHELFMARK
+        )
+        glued = matching.analysis_keys(
+            card("y", "AB12 f1v XRF 01", "xrf", sources=["AB12 f1v XRF 01a"]),
+            {},
+            SHELFMARK,
+        )
+        self.assertEqual(plain.numbers, glued.numbers)
+        self.assertEqual(glued.numbers, frozenset({"1"}))
 
 
 class FolioConflictTests(SimpleTestCase):
