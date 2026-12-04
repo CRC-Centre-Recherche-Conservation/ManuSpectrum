@@ -40,6 +40,7 @@ from manuspectrum.constants.measurement_files import (
 from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.measurement_files import catalogue, decisions, intake, matching
 from manuspectrum.measurement_files import prepare, staging, undo, writer
+from manuspectrum.measurement_files import technique as technique_rules
 from manuspectrum.measurement_files.catalogue import analysis_state
 from manuspectrum.measurement_files.converters.base import UNREADABLE_LABELS
 from manuspectrum.permissions.memo import resource_permission_memo
@@ -1100,6 +1101,10 @@ class RunAnalysesView(RunBase):
     ``1r`` or ``f1r``; ``item`` marks the analysis proposed for that item and
     warns when it already holds a file of the item's format. ``hidden`` counts
     analyses matching ``q`` that the technique and folio filters leave out.
+    ``technique_editable`` says whether the run's user may change its technique
+    now (``technique.editable_ids``: shown to nobody whose change would wait for
+    a reviewer); ``techniques`` lists the items of the technique list, in the
+    run's language, only when one card is.
     ``files`` lists what it holds (``name``, ``raw``, ``csv_twin``);
     ``incoming`` the items of this batch it receives that are not set aside and
     are ``prepared``, ``claimed``, ``written`` or ``failed`` (each with its
@@ -1144,6 +1149,7 @@ class RunAnalysesView(RunBase):
         incoming = _incoming(run)
         out, hidden = [], 0
         totals = _totals_of(cards, incoming)
+        changeable = technique_rules.editable_ids(run, cards)
         with translation.override(run.language):
             for card in cards:
                 if needle and needle not in catalogue.fold(
@@ -1170,6 +1176,7 @@ class RunAnalysesView(RunBase):
                                 translation.get_language()
                             )
                             or next(iter(card.technique_label.values()), ""),
+                            "ids": list(card.technique_ids),
                         },
                         "folios": sorted(keys.folios),
                         "already": len(card.files),
@@ -1181,6 +1188,7 @@ class RunAnalysesView(RunBase):
                             item and prepare._already_provided(item, card)
                         ),
                         "editable": card.editable,
+                        "technique_editable": card.id in changeable,
                         "files": [
                             {
                                 "name": f.name,
@@ -1213,6 +1221,9 @@ class RunAnalysesView(RunBase):
                 "totals": totals,
                 "create": None if request.GET.get("q") else _creation(run),
                 "project": bool(run.project_id),
+                "techniques": (
+                    technique_rules.list_items(run.language) if changeable else []
+                ),
             }
         )
 
@@ -1221,7 +1232,7 @@ class RunDecisionsView(RunBase):
     """``POST {action, item_ids | cause | all_pending, params}``: one action, one journal row; see ``decisions``.
 
     Exactly one of ``item_ids``, ``cause`` and ``all_pending`` selects the
-    items; ``validate_codes`` takes none. The answer carries what the review
+    items; ``validate_codes`` and ``technique`` take none. The answer carries what the review
     screen shows (``review``, ``causes``, ``totals``). ``GET`` lists the
     choices made (``decisions.list_decisions``), newest first.
     """
@@ -1237,10 +1248,10 @@ class RunDecisionsView(RunBase):
         if run is None:
             return HttpResponseNotFound()
         data = _body(request)
-        if data is None:
+        if data is None or not isinstance(data.get("action"), str):
             return _error("bad_request", 400, run.language)
         selectors = [k for k in ("item_ids", "cause", "all_pending") if k in data]
-        if data.get("action") == "validate_codes" and not data.get("item_ids"):
+        if data.get("action") in decisions.NO_SELECTION and not data.get("item_ids"):
             selectors = [k for k in selectors if k != "item_ids"]
             if selectors:
                 return _error("bad_request", 400, run.language)

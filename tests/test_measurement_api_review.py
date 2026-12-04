@@ -328,6 +328,14 @@ class ActionTests(ReviewCase):
         self.reviewed()
         self.assertEqual(self.act("explode", []).status_code, 400)
         self.assertEqual(self.act("set_aside", []).status_code, 400)
+        for action in (["set_aside"], {"a": 1}):
+            with self.subTest(action=action):
+                response = self.client.post(
+                    self.url("decisions"),
+                    {"action": action, "item_ids": []},
+                    content_type="application/json",
+                )
+                self.assertEqual(response.status_code, 400, response.content)
 
 
 UNREAD = b"OMNI-like \xff\xfe\x00 stream"
@@ -2160,6 +2168,7 @@ class ChoicesListTests(ChoicesCase):
                     "names": [second.source_name],
                     "analysis": None,
                     "created_at": newest.created_at.isoformat(),
+                    "removable": True,
                 },
                 {
                     "id": oldest.pk,
@@ -2169,6 +2178,7 @@ class ChoicesListTests(ChoicesCase):
                     "names": [first.source_name],
                     "analysis": "X 7",
                     "created_at": oldest.created_at.isoformat(),
+                    "removable": True,
                 },
             ],
         )

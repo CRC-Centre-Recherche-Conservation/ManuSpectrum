@@ -32,8 +32,18 @@ kept: ``assign`` with an Analysis turns it into a raw file written as it is
 (``raw_only``, no CSV). A document or an image cannot, whatever its name says.
 A partner of a CSV/raw pair follows the item acted on (analysis, cause,
 decision). An action that changes nothing writes no row.
+
+``technique`` is the one action that writes to the database of resources: it
+changes the technique of an Analysis (``technique.change``) and asks again,
+for every prepared file whose Analysis it is, what the new technique changes
+(the format against the technique, the display). Its ``before`` also holds
+``technique``, the account of the write. It is never undone: the newest
+``technique`` decision and every decision before it stay (``technique_kept``),
+so an undo, a removal or « all » never crosses a technique change. The
+catalogue snapshot is read again after the write.
 """
 
+import contextlib
 import os
 import uuid
 
@@ -61,6 +71,7 @@ ACTIONS = (
     "keep_replicas",
     "raw_only",
     "validate_codes",
+    "technique",
 )
 FIELDS = (
     "chosen_analysis_id",
@@ -95,6 +106,7 @@ REREAD_CAUSES = frozenset(
     {"unknown_codes", "no_analysis", "near_name", "to_confirm", "format_vs_technique"}
 )
 KEPT_RAW = "kept_raw"
+RAW_QUESTIONS = frozenset({"unreadable_raw", "too_large"})
 FAMILIES = frozenset(
     {matching.family_of(key) for key in XY_PRESETS} | set(COMMON_CODES.values())
 )
@@ -583,6 +595,23 @@ def _sync_partner(ctx, item):
             prepare.settle(partner)
 
 
+@contextlib.contextmanager
+def _technique_guard(held):
+    """Forget the catalogue snapshot when the call fails after it wrote a technique.
+
+    *held* gets the locked run; the rollback undoes the write but not the
+    snapshot file read after it.
+    """
+    try:
+        yield
+    except BaseException:
+        from manuspectrum.measurement_files import technique
+
+        if held and technique.touched(held[0]):
+            technique.drop_snapshot(held[0])
+        raise
+
+
 def _lock(run_id):
     run = MeasurementRun.objects.select_for_update().get(pk=run_id)
     if run.state != "review":
@@ -701,6 +730,8 @@ def _is_uuid(value):
     return True
 
 
+NO_SELECTION = frozenset({"validate_codes", "technique"})
+"""Actions that take no selection of items."""
 ANSWERS = frozenset(
     {"validate", "add_anyway", "keep_replicas", "raw_only", "apply_display"}
 )
@@ -737,6 +768,14 @@ def _clean_params(action, params):
         if len(params) > MAX_CODES:
             raise ActionError("bad_request")
         return {_text(code): _text(family) for code, family in params.items()}
+    if action == "technique":
+        try:
+            return {
+                key: str(uuid.UUID(str(params.get(key))))
+                for key in ("analysis_id", "technique")
+            }
+        except ValueError:
+            raise ActionError("bad_request")
     return {}
 
 
@@ -749,6 +788,97 @@ def _same_question(action, item, held):
     ):
         return False
     return action != "raw_only" or held.get("outcome") == item.outcome
+
+
+def _reevaluate(ctx, item, card, old_card):
+    """Ask *item* again what a new technique of its Analysis (*card*, was *old_card*) changes.
+
+    The format against the technique: a ``format_vs_technique`` that no longer
+    holds is cleared, one that still holds and was answered is asked again, a
+    new one is asked whatever the file was answered before (a raw-file question
+    excepted). The display that comes from the technique is computed again
+    unless the reviewer chose one; a display cause appears on a file waiting
+    with no question or already ready, and goes with it.
+    """
+    family = item.content_preset or None
+    mismatch = prepare.format_vs_technique(card, family)
+    cause = item.cause
+    if item.cause == "format_vs_technique":
+        if not mismatch:
+            item.cause = ""
+        elif item.decision == "ready":
+            item.decision = "pending"
+    elif (
+        mismatch
+        and not prepare.format_vs_technique(old_card, family)
+        and item.cause not in RAW_QUESTIONS
+    ):
+        item.cause = "format_vs_technique"
+    if item.outcome == "csv" and item.display_source != "chosen":
+        config_id, source, display_cause = prepare.display_for(
+            card, item.content_preset
+        )
+        config_id = str(config_id) if config_id else None
+        held = str(item.display_config_id) if item.display_config_id else None
+        if (config_id, source) != (held, item.display_source):
+            item.display_config_id, item.display_source = config_id, source
+            if display_cause and (
+                item.cause in prepare.SOFT_CAUSES or item.decision == "ready"
+            ):
+                item.cause = display_cause
+            elif not display_cause and item.cause in DISPLAY_CAUSES:
+                item.cause = ""
+    if item.cause != cause:
+        _settle(item)
+        if cause == "format_vs_technique" and not item.cause:
+            _display_followup(ctx, item)
+
+
+def _retechnique(ctx, old_card, analysis_id):
+    """Re-evaluate every prepared file of the Analysis after its technique changed (a pair through its CSV)."""
+    card = ctx.cards.get(analysis_id)
+    if card is None:
+        return
+    for item in sorted(ctx.items(), key=lambda i: str(i.pk)):
+        if (
+            str(effective_analysis(item)) != analysis_id
+            or item.decision == "aside"
+            or item.cause in TERMINAL_CAUSES
+            or str(item.pk) in ctx.handled
+        ):
+            continue
+        partner = (
+            ctx.by_pk.get(str(item.paired_item_id)) if item.paired_item_id else None
+        )
+        if partner is not None and _is_raw_of_pair(item):
+            item, partner = partner, item
+        ctx.mark(item)
+        ctx.handled.add(str(item.pk))
+        if partner is not None:
+            ctx.mark(partner)
+            ctx.handled.add(str(partner.pk))
+        _reevaluate(ctx, item, card, old_card)
+        if partner is not None:
+            _sync_partner(ctx, item)
+
+
+def _change_technique(run, params):
+    """Change the technique of the Analysis of *params*; returns ``(ctx, record)``.
+
+    *ctx* holds the files marked for the re-evaluation, read against the
+    catalogue snapshot built again after the write.
+    """
+    from manuspectrum.measurement_files import technique
+
+    analysis_id = params["analysis_id"]
+    old_card = Context(run).cards.get(analysis_id)
+    if old_card is None:
+        raise ActionError("unknown_analysis", 409)
+    record = technique.change(run, analysis_id, params["technique"])
+    technique.drop_snapshot(run)
+    ctx = Context(run)
+    _retechnique(ctx, old_card, analysis_id)
+    return ctx, record
 
 
 def _run_action(
@@ -772,12 +902,14 @@ def _run_action(
     skipped = []
     before_codes, written_codes = {}, {}
     codes_changed = False
-    selected = None
+    selected = record = None
     params = _clean_params(action, params)
     if action == "validate_codes":
         ctx = Context(run)
         before_codes, written_codes, params = _validate_codes(ctx, params, skip_codes)
         codes_changed = any(before_codes[c] != written_codes[c] for c in before_codes)
+    elif action == "technique":
+        ctx, record = _change_technique(run, params)
     else:
         if not isinstance(item_ids, list) or not item_ids:
             raise ActionError("bad_request")
@@ -842,7 +974,7 @@ def _run_action(
         params = recorded
     _ask_unasked(ctx)
     changed = ctx.changed()
-    if not changed and not codes_changed:
+    if not changed and not codes_changed and record is None:
         raise ActionError("nothing_changed", 422)
     for _, item in changed:
         item.save(update_fields=list(FIELDS))
@@ -852,6 +984,8 @@ def _run_action(
     if before_codes:
         entry["codes"] = before_codes
         entry["codes_written"] = written_codes
+    if record is not None:
+        entry["technique"] = record
     return entry, len(changed), skipped
 
 
@@ -882,10 +1016,12 @@ def apply_action(run_id, action, item_ids, params, *, cause=None, all_pending=Fa
             raise ActionError("bad_request")
         if action != "set_aside":
             raise ActionError("bad_action")
-    if action == "validate_codes" and (cause is not None or all_pending or item_ids):
+    if action in NO_SELECTION and (cause is not None or all_pending or item_ids):
         raise ActionError("bad_request")
-    with transaction.atomic():
+    held = []
+    with _technique_guard(held), transaction.atomic():
         run = _lock(run_id)
+        held.append(run)
         if cause is not None or all_pending:
             pending = run.items.filter(state="prepared", decision="pending")
             if cause is not None:
@@ -961,6 +1097,11 @@ def _journal(run, last):
     return rows
 
 
+def _kept(rows):
+    """How many of *rows* (newest first) may be undone: those after the newest ``technique`` decision."""
+    return next((i for i, d in enumerate(rows) if d.action == "technique"), len(rows))
+
+
 def _refuse_written(run, span):
     ids = {i for d in span for i in d.before.get("items", {})}
     if MeasurementItem.objects.filter(run=run, pk__in=ids, state="written").exists():
@@ -975,10 +1116,14 @@ def undo_decisions(run_id, everything=False, last=None):
     decision the caller saw: another one makes it ``journal_changed`` (409)
     with nothing undone. An item already written makes it ``written`` (409).
     """
-    with transaction.atomic():
+    held = []
+    with _technique_guard(held), transaction.atomic():
         run = _lock(run_id)
+        held.append(run)
         rows = _journal(run, last)
-        chosen = rows if everything else rows[:1]
+        chosen = rows[: _kept(rows)] if everything else rows[: min(1, _kept(rows))]
+        if not chosen:
+            raise ActionError("technique_kept", 409)
         _refuse_written(run, chosen)
         _undo_span(run, chosen)
         MeasurementDecision.objects.filter(pk__in=[d.pk for d in chosen]).delete()
@@ -988,7 +1133,7 @@ def undo_decisions(run_id, everything=False, last=None):
 def _replayable(decision):
     before = decision.before
     return "params" in before and (
-        decision.action == "validate_codes" or "selected" in before
+        decision.action in NO_SELECTION or "selected" in before
     )
 
 
@@ -1008,13 +1153,17 @@ def remove_decision(run_id, decision_id, last=None):
     ``old_decision`` (409: a later decision recorded nothing to run it again) and
     ``cannot_replay`` (409: a later decision is refused when run again).
     """
-    with transaction.atomic():
+    held = []
+    with _technique_guard(held), transaction.atomic():
         run = _lock(run_id)
+        held.append(run)
         rows = _journal(run, last)
         ids = [d.pk for d in rows]
         if decision_id not in ids:
             raise ActionError("unknown_decision", 404)
         index = ids.index(decision_id)
+        if index >= _kept(rows):
+            raise ActionError("technique_kept", 409)
         target, later = rows[index], rows[:index]
         if not all(_replayable(d) for d in later):
             raise ActionError("old_decision", 409)
@@ -1052,14 +1201,32 @@ LIST_LIMIT = 100
 LIST_NAMES = 3
 
 
+def _technique_line(record, cards, language):
+    """``{analysis, before, after}`` of a ``technique`` decision, the labels in *language* (else any)."""
+
+    def label(texts):
+        return texts.get(language) or next(iter(texts.values()), "")
+
+    return {
+        "analysis": cards.get(record["analysis_id"], ""),
+        "before": label(record["labels"]["before"]),
+        "after": label(record["labels"]["after"]),
+    }
+
+
 def list_decisions(run):
     """``{"decisions", "total"}``: the newest ``LIST_LIMIT`` decisions of *run*, newest first.
 
-    Each is ``{id, action, items, codes, names, analysis, created_at}``:
+    Each is ``{id, action, items, codes, names, analysis, created_at,
+    removable}``, and ``technique`` for a ``technique`` decision only.
+    ``removable`` is false for the newest ``technique`` decision and every one
+    before it (``_kept``):
     ``names`` the first ``LIST_NAMES`` source names of its items (name order),
     ``analysis`` the label of the Analysis an ``assign`` led to when it is the
     same for every item it touched and the items were not set aside, else
-    ``None``. The journal keeps only the ``before`` of each item, so the state
+    ``None``; ``technique`` is ``{analysis, before, after}``.
+
+    The journal keeps only the ``before`` of each item, so the state
     after a decision is found walking from the newest one: start from the
     items as they are, then take each decision's ``before``. Labels come from
     the run's catalogue snapshot. The number of queries does not depend on the
@@ -1075,11 +1242,12 @@ def list_decisions(run):
         ).values_list("pk", "source_name", "chosen_analysis_id", "decision")
     }
     cards = {}
-    if any(d.action == "assign" for d in rows):
+    if any(d.action in ("assign", "technique") for d in rows):
         cards = {c.id: c.name for c in prepare.load_snapshot(run)[0]}
     state = {pk: (chosen, decision) for pk, (_, chosen, decision) in items.items()}
     out = []
-    for decision in rows:
+    kept = _kept(rows)
+    for index, decision in enumerate(rows):
         before = decision.before.get("items", {})
         known = [pk for pk in before if pk in items]
         analysis = None
@@ -1094,15 +1262,19 @@ def list_decisions(run):
             old = before[pk]
             state[pk] = (old.get("chosen_analysis_id"), old.get("decision"))
         names = sorted(((items[pk][0], pk) for pk in known))[:LIST_NAMES]
-        out.append(
-            {
-                "id": decision.pk,
-                "action": decision.action,
-                "items": len(before),
-                "codes": len(decision.before.get("codes", {})),
-                "names": [name for name, _ in names],
-                "analysis": analysis,
-                "created_at": decision.created_at.isoformat(),
-            }
-        )
+        row = {
+            "id": decision.pk,
+            "action": decision.action,
+            "items": len(before),
+            "codes": len(decision.before.get("codes", {})),
+            "names": [name for name, _ in names],
+            "analysis": analysis,
+            "created_at": decision.created_at.isoformat(),
+            "removable": index < kept,
+        }
+        if "technique" in decision.before:
+            row["technique"] = _technique_line(
+                decision.before["technique"], cards, run.language
+            )
+        out.append(row)
     return {"decisions": out, "total": total}

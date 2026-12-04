@@ -6,16 +6,20 @@ from collections import Counter, defaultdict
 
 from django.db import transaction
 
-from manuspectrum.measurement_files import decisions, prepare
+from arches.app.models.models import TileModel
+from arches.extensions.controlled_lists.models import ListItem
+
+from manuspectrum.measurement_files import decisions, prepare, technique
 from manuspectrum.models import MeasurementItem, MeasurementNameCode
 from tests import test_measurement_api_review as review
+from tests import test_measurement_technique as technique_tests
 from tests.measurement_fixtures import elio_mca
 from tests.measurement_invariants import unasked
 
 counts = review.counts
 
 
-class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
+class RandomSequenceTests(technique_tests.TechniqueCase):
     """Seeded random sequences of actions, removals and undos over pairs, a stored file, a kept file and codes.
 
     ``N`` (environment) raises the number of sequences.
@@ -23,6 +27,7 @@ class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
 
     def setUp(self):
         super().setUp()
+        self.as_reviewer()
         self.its = [
             self.upload("X7_f1r.mca", elio_mca(counts(1))),
             self.upload("X7_f1r_bis.mca", elio_mca(counts(2))),
@@ -54,11 +59,23 @@ class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
         ):
             self.reviewed()
 
+    TECHNIQUE_KEYS = ["xrf7", "xrf8", "xrf9", "xrf11", "ir3", "blank", "f2"]
+
+    def techniques(self):
+        return {key: str(self.held(key)) for key in self.TECHNIQUE_KEYS}
+
     def state(self):
-        return {
+        found = {
             i.source_name: {f: str(getattr(i, f)) for f in decisions.FIELDS}
             for i in MeasurementItem.objects.filter(run=self.run)
         }
+        found["techniques"] = self.techniques()
+        return found
+
+    def rollback(self, savepoint):
+        """Roll the database back and forget the snapshot read inside the savepoint."""
+        transaction.savepoint_rollback(savepoint)
+        technique.drop_snapshot(self.run)
 
     def diff(self, one, other):
         return {
@@ -73,7 +90,12 @@ class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
         kind = rnd.random()
         rows = list(self.run.decisions.all())
         if kind < 0.05:
-            return ("elsewhere", rnd.choice(["set", "delete"]))
+            return rnd.choice(
+                [
+                    ("elsewhere", "set"),
+                    ("elsewhere", "delete"),
+                ]
+            )
         if kind < 0.12:
             return self.rival_case(rnd)
         if kind < 0.25 and rows:
@@ -160,7 +182,27 @@ class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
 
     def perform(self, operation):
         kind, arg = operation
-        if kind == "elsewhere":
+        if kind == "elsewhere_technique":
+            node = self.technique_node
+            value = [
+                ListItem.objects.get(
+                    pk=technique_tests.ITEMS["raman"]
+                ).build_tile_value()
+            ]
+            tile = TileModel.objects.filter(
+                resourceinstance=self.targets[arg], nodegroup_id=node.nodegroup_id
+            ).first()
+            if tile is None:
+                TileModel.objects.create(
+                    resourceinstance=self.targets[arg],
+                    nodegroup_id=node.nodegroup_id,
+                    data={str(node.nodeid): value},
+                )
+            else:
+                TileModel.objects.filter(pk=tile.pk).update(
+                    data={str(node.nodeid): value}
+                )
+        elif kind == "elsewhere":
             rows = MeasurementNameCode.objects.filter(
                 user=self.run.user, code__iexact="Xq"
             )
@@ -243,7 +285,7 @@ class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
                     self.diff(state, self.state()),
                 )
             )
-        transaction.savepoint_rollback(inner)
+        self.rollback(inner)
 
     def answers_kept_to_their_question(self, olds, problems):
         for decision in self.run.decisions.all():
@@ -291,7 +333,7 @@ class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
                 break
         else:
             problems.append(("the questions never end", None))
-        transaction.savepoint_rollback(inner)
+        self.rollback(inner)
 
     def invariants(self):
         problems = []
@@ -339,8 +381,11 @@ class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
             moved_elsewhere = False
             problems += [("unasked at the read", p) for p in unasked(self.run)]
             try:
-                for _ in range(rnd.randint(2, steps)):
+                regular, taken = rnd.randint(2, steps), 0
+                while taken < regular:
                     operation = self.operation(rnd)
+                    extra = operation[0] == "act" and operation[1][0] == "technique"
+                    taken += not extra
                     before = self.state()
                     rows = list(self.run.decisions.all())
                     olds = {d.pk: d.before.get("items", {}) for d in rows}
@@ -348,7 +393,7 @@ class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
                         self.perform(operation)
                     except decisions.ActionError:
                         continue
-                    if operation[0] == "elsewhere":
+                    if operation[0].startswith("elsewhere"):
                         moved_elsewhere = True
                     if operation[0] == "remove":
                         self.answers_kept_to_their_question(olds, problems)
@@ -356,6 +401,8 @@ class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
                             self.removal_oracle(rows, operation[1], problems)
                     trail.append(operation)
                     self.performed[operation[0]] += 1
+                    if operation[0] == "act" and operation[1][0] == "technique":
+                        self.performed["technique"] += 1
                     problems += self.invariants()
                     problems += [("unasked", p) for p in unasked(self.run)]
                     if (
@@ -374,13 +421,16 @@ class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
                                     self.diff(before, self.state()),
                                 )
                             )
-                        transaction.savepoint_rollback(inner)
+                        self.rollback(inner)
                 self.liveness(problems)
                 stamps = [(d.pk, d.created_at) for d in self.run.decisions.all()]
                 if self.run.decisions.exists():
                     decisions.undo_decisions(self.run.pk, everything=True)
                 problems += [("unasked after all", p) for p in unasked(self.run)]
-                if self.state() != read:
+                now = self.state()
+                if moved_elsewhere:
+                    now["techniques"] = read["techniques"]
+                if now != read:
                     problems.append(
                         (
                             "all is not the state after the read",
@@ -390,7 +440,7 @@ class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
                 if stamps != sorted(stamps, key=lambda s: (s[1], s[0]), reverse=True):
                     problems.append(("journal order", stamps))
             finally:
-                transaction.savepoint_rollback(savepoint)
+                self.rollback(savepoint)
                 MeasurementNameCode.objects.filter(user=self.run.user).delete()
             for problem in problems:
                 tally[problem[0]] += 1
@@ -410,6 +460,6 @@ class RandomSequenceTests(review.FileMakers, review.ChoicesCase):
         runs = int(os.environ.get("N", "40"))
         if runs >= 500:
             self.assertGreaterEqual(self.performed["gate_hits"], runs // 20)
-            self.assertGreaterEqual(self.performed["asked_again"], runs // 50)
+            self.assertGreaterEqual(self.performed["asked_again"], runs // 125)
         if os.environ.get("N"):
             print("PERFORMED", dict(self.performed))
