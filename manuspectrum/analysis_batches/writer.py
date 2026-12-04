@@ -54,7 +54,7 @@ from dataclasses import dataclass, field
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
-from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction
 from django.db.models import F, Func, JSONField, Value
 
@@ -857,20 +857,20 @@ def _read_frames(run, rows):
 
 
 def index_resources(touched):
-    """Index each resource of *touched* once through Arches; returns the ids that are done (indexed, or gone), a failure being logged and left out."""
-    done = set()
-    for resource_id in sorted(touched):
-        try:
-            Resource.objects.get(pk=resource_id).index()
-        except ObjectDoesNotExist:
-            pass
-        except SoftTimeLimitExceeded:
-            raise
-        except Exception:
-            logger.exception("analysis write: indexing failed")
-            continue
-        done.add(resource_id)
-    return done
+    """Index the resources of *touched* in one bulk pass (``files_writer.index_batch``); returns the ids that are done.
+
+    The pass is all-or-nothing: done is every id (indexed, or gone from the
+    database) or, after a failure, which is logged, none, and the rows whose
+    records are not all done stay unmarked for ``_index_pending``.
+    ``SoftTimeLimitExceeded`` is raised.
+    """
+    try:
+        return files_writer.index_batch(touched)
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception:
+        logger.exception("analysis write: indexing failed")
+        return set()
 
 
 def _mark_indexed(rows, done):

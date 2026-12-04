@@ -55,6 +55,16 @@ class WriteRunCase(WriteCase):
             self.addCleanup(patcher.stop)
             if patcher.attribute == "index":
                 self.index = started
+            elif patcher.attribute == "index_resources_using_singleprocessing":
+                self.batch = started
+
+    def batched(self):
+        """The ids of the resources the bulk indexer was given, call after call."""
+        return [
+            str(resource.pk)
+            for call in self.batch.call_args_list
+            for resource in call.args[0]
+        ]
 
     def commit_at_once(self):
         return mock.patch(
@@ -263,14 +273,15 @@ class IndexTests(WriteRunCase):
     def test_every_touched_resource_is_indexed_once_at_the_end_of_the_chunk(self):
         self.started(3)
         self.drive()
-        indexed = [call.args[0].pk for call in self.index.call_args_list]
+        indexed = self.batched()
         created = {
             made["id"]
             for row in AnalysisRow.objects.filter(run=self.run)
             for made in row.written["resources"]
         }
-        self.assertEqual(sorted(map(str, indexed)), sorted(created))
+        self.assertEqual(sorted(indexed), sorted(created))
         self.assertEqual(len(indexed), len(set(indexed)))
+        self.assertEqual(self.index.call_count, 0)
 
     def test_a_written_row_is_marked_indexed_once_its_resources_are(self):
         self.started(2)
@@ -292,12 +303,11 @@ class IndexTests(WriteRunCase):
                     writer.write_run(self.run)
         found = AnalysisRow.objects.filter(run=self.run)
         self.assertEqual(self.states(), ["written"] * 2)
-        self.assertEqual(self.index.call_count, 0)
+        self.assertEqual(self.batch.call_count, 0)
         self.assertFalse(any("indexed" in row.written for row in found))
         self.drive()
         created = {made["id"] for row in found for made in row.written["resources"]}
-        indexed = [str(call.args[0].pk) for call in self.index.call_args_list]
-        self.assertEqual(sorted(indexed), sorted(created))
+        self.assertEqual(sorted(self.batched()), sorted(created))
         self.assertTrue(
             all(
                 row.written["indexed"] is True
@@ -307,7 +317,7 @@ class IndexTests(WriteRunCase):
 
     def test_a_failed_index_leaves_the_row_unmarked_for_the_next_call(self):
         self.started(1)
-        self.index.side_effect = RuntimeError("elasticsearch is down")
+        self.batch.side_effect = RuntimeError("elasticsearch is down")
         with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
             with self.commit_at_once():
                 writer.write_run(self.run)
@@ -316,7 +326,7 @@ class IndexTests(WriteRunCase):
 
     def test_an_index_failure_does_not_fail_the_chunk(self):
         self.started(2)
-        self.index.side_effect = RuntimeError("elasticsearch is down")
+        self.batch.side_effect = RuntimeError("elasticsearch is down")
         with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
             self.drive()
         self.assertEqual(self.states(), ["written", "written"])
@@ -450,10 +460,7 @@ class StopAndTimeLimitTests(WriteRunCase):
         self.assertEqual(ResourceInstance.objects.count(), before + 2)
         third = self.rows[2]
         self.assertEqual(self.row_now(third).written, {})
-        self.assertEqual(
-            [r for r in self.index.call_args_list if r], self.index.call_args_list
-        )
-        self.assertEqual(len(self.index.call_args_list), 2, "the index pass still ran")
+        self.assertEqual(len(self.batched()), 2, "the index pass still ran")
         self.drive()
         self.assertEqual(self.states(), ["written"] * 5)
         self.assertEqual(len(set(self.analyses_of())), 5)

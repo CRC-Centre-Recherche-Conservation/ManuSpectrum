@@ -54,6 +54,11 @@ class UndoCase(WriteRunCase):
         self.deleted = mock.patch.object(Resource, "delete_index", autospec=True)
         self.deleted.start()
         self.addCleanup(self.deleted.stop)
+        unindexing = mock.patch.object(
+            files_writer, "unindex_resources", return_value=set()
+        )
+        self.unindexed = unindexing.start()
+        self.addCleanup(unindexing.stop)
         notifying = mock.patch("arches.app.tasks.notify_completion")
         self.notify = notifying.start()
         self.addCleanup(notifying.stop)
@@ -314,7 +319,7 @@ class UntouchedCampaignTests(UndoCase):
         self.assertEqual(delete.call_count, 3 + 1 + 1)
         for call in delete.call_args_list:
             self.assertNotIn("user", call.kwargs)
-            self.assertIs(call.kwargs["index"], True)
+            self.assertIs(call.kwargs["index"], False)
             self.assertEqual(
                 call.kwargs["transaction_id"], files_undo.undo_transaction_id(self.run)
             )
@@ -968,10 +973,9 @@ class StoredResourceTests(UndoCase):
     def test_a_stored_resource_is_indexed_once_after_its_fields_are_put_back(self):
         stored = self.stored_analysis()
         self.completion(stored)
-        self.index.reset_mock()
+        self.batch.reset_mock()
         self.undo()
-        indexed = [call.args[0].pk for call in self.index.call_args_list]
-        self.assertEqual(indexed, [stored.pk])
+        self.assertEqual(self.batched(), [str(stored.pk)])
 
 
 class AddedParentTileTests(UndoCase):
@@ -1180,8 +1184,7 @@ class FailureTests(UndoCase):
         ):
             self.undo()
         self.assertTrue(self.exists(failing))
-        indexed = [call.args[0].pk for call in self.index.call_args_list]
-        self.assertIn(uuid.UUID(failing), indexed)
+        self.assertIn(failing, self.batched())
 
     def test_the_time_limit_rolls_the_row_back_and_is_raised(self):
         self.campaign()

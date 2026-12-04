@@ -73,6 +73,7 @@ from manuspectrum.analysis_batches.intake import check_kind
 from manuspectrum.constants.analysis_batches import UNDO_REASONS
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import undo as files_undo
+from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.writer import (
     digest,
     permitted_nodegroups,
@@ -222,7 +223,7 @@ def _verdict(instance, facts, drafts):
     return None
 
 
-def _delete_resource(run, instance, tx, restricted, attempted):
+def _delete_resource(run, instance, tx, restricted, attempted, related):
     """Delete *instance* through Arches; returns whether it went.
 
     The permission framework is asked first (``user_can_delete_resource`` for
@@ -230,6 +231,11 @@ def _delete_resource(run, instance, tx, restricted, attempted):
     user, as the workflow reversal and the workflow cleanup do, and the user is
     named on its ``delete`` row afterwards. The visitor's restriction is removed
     first when the journal names the resource; both happen in one savepoint.
+
+    The delete defers its indexing (``index=False``): the resource's index
+    entries go in the same savepoint (``unindex_resources``) and the
+    resources whose documents cite it are added to *related*, for the caller
+    to index in one pass once the transaction has committed.
     """
     if not user_can_delete_resource(run.user, resource=instance):
         return False
@@ -238,7 +244,8 @@ def _delete_resource(run, instance, tx, restricted, attempted):
     with transaction.atomic():
         if restricted:
             embargo.remove_visitor_grants(instance)
-        resource.delete(index=True, transaction_id=tx)
+        resource.delete(index=False, transaction_id=tx)
+        related.update(files_writer.unindex_resources([instance.pk]))
         attribute_resource(tx, instance.pk, run.user, "delete")
     return True
 
@@ -306,7 +313,7 @@ def _row_undo(run, row, facts, drafts, tx, attempted, touched):
             continue
         reason = _verdict(instance, facts, drafts)
         if reason is None and not _delete_resource(
-            run, instance, tx, entry["id"] in restricted, attempted
+            run, instance, tx, entry["id"] in restricted, attempted, touched
         ):
             reason = NOT_EDITABLE
         if reason:
@@ -400,10 +407,10 @@ def _record(row, model, resource_id, reason):
     row.state = "kept"
 
 
-def _undo_resource(run, row_id, resource_id, facts, drafts):
-    """Decide one Sample or Component of the run in one transaction (run, owner row, resource)."""
+def _undo_resource(run, row_id, resource_id, facts, drafts, touched):
+    """Decide one Sample or Component of the run in one transaction (run, owner row, resource); the resources to index afterwards are added to *touched*."""
     tx = files_undo.undo_transaction_id(run)
-    attempted = []
+    attempted, related = [], set()
     try:
         with transaction.atomic():
             MeasurementRun.objects.select_for_update().filter(pk=run.pk).first()
@@ -421,11 +428,12 @@ def _undo_resource(run, row_id, resource_id, facts, drafts):
             reason = _verdict(instance, facts, drafts)
             restricted = resource_id in set(row.written.get("embargo", []))
             if reason is None and not _delete_resource(
-                run, instance, tx, restricted, attempted
+                run, instance, tx, restricted, attempted, related
             ):
                 reason = NOT_EDITABLE
             _record(row, model, resource_id, reason)
             row.save(update_fields=["state", "written", "updated_at"])
+        touched.update(related)
     except SoftTimeLimitExceeded:
         writer.index_resources(attempted)
         raise
@@ -527,8 +535,12 @@ def _undo_resources(run, chunk):
                 _fail_row(row_id)
             return True
         if pending:
-            for row_id, resource_id in pending[: chunk or UNDO_CHUNK]:
-                _undo_resource(run, row_id, resource_id, facts, drafts)
+            touched = set()
+            try:
+                for row_id, resource_id in pending[: chunk or UNDO_CHUNK]:
+                    _undo_resource(run, row_id, resource_id, facts, drafts, touched)
+            finally:
+                writer.index_resources(touched)
             return True
     return False
 

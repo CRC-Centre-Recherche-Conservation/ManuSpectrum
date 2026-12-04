@@ -60,7 +60,12 @@ from django.utils import timezone, translation
 from django.utils.translation import gettext
 
 from arches.app.models.models import File, NodeGroup, ResourceInstance, TileModel
+from arches.app.models.system_settings import settings as arches_settings
 from arches.app.models.tile import Tile
+from arches.app.utils import import_class_from_string
+from arches.app.search.elasticsearch_dsl_builder import Bool, Ids, Nested, Query, Terms
+from arches.app.search.mappings import RESOURCES_INDEX, TERMS_INDEX
+from arches.app.search.search_engine_factory import SearchEngineInstance as se
 from arches.app.utils.index_database import index_resources_using_singleprocessing
 from arches.app.utils.permission_backend import (
     get_nodegroups_by_perm,
@@ -187,27 +192,104 @@ def _index_after_commit(analysis_id, touched):
         transaction.on_commit(lambda: touched.add(analysis_id))
 
 
-def index_touched(analysis_ids):
-    """Index the Analyses *analysis_ids* in one bulk pass.
+def index_batch(resource_ids):
+    """Index the resources *resource_ids* in one bulk pass; returns the ids that are done.
 
     ``Resource.index()`` (``arches/app/models/resource.py``, Arches 8.2.0a27)
     pings Celery once per resource in its custom-index branch
     (``task_management.check_if_celery_available``, about 1 s each).
     ``index_resources_using_singleprocessing``
     (``arches/app/utils/index_database.py``) indexes the resources and their
-    terms with no ping and one refresh. It skips the custom ``ReferenceIndex``:
-    a file tile carries no reference. A failure is logged, never raised.
+    terms with no ping, one refresh and the stored descriptors, and its
+    documents equal those of ``Resource.index()`` (``root_ontology_class``
+    included; the ``resource_indexed`` signal ``index()`` sends has no
+    receiver). It skips the custom indexes, which are fed here the way
+    ``Resource.index()`` feeds them without a worker: each entry of
+    ``ELASTICSEARCH_CUSTOM_INDEXES`` gets ``get_documents_to_index(resource,
+    tiles)`` and ``index_document`` for every resource, whatever
+    ``should_update_asynchronously`` says.
+
+    A resource that is gone from the database is done. The pass is
+    all-or-nothing: an exception (not caught here) means none of the ids is
+    done. Returns a new set of *resource_ids*.
     """
-    if not analysis_ids:
+    done = set(resource_ids)
+    if not done:
+        return done
+    from arches.app.models.resource import Resource
+
+    index_resources_using_singleprocessing(
+        Resource.objects.filter(pk__in=done),
+        batch_size=max(len(done), 1),
+        quiet=True,
+    )
+    _feed_custom_indexes(done)
+    return done
+
+
+def _feed_custom_indexes(resource_ids):
+    """Give each custom index the documents of the resources *resource_ids*, in the process (see ``index_batch``)."""
+    entries = arches_settings.ELASTICSEARCH_CUSTOM_INDEXES
+    if not entries:
         return
     from arches.app.models.resource import Resource
 
+    tiles = defaultdict(list)
+    for tile in TileModel.objects.filter(resourceinstance_id__in=resource_ids):
+        tiles[str(tile.resourceinstance_id)].append(tile)
+    indexes = [
+        import_class_from_string(entry["module"])(entry["name"]) for entry in entries
+    ]
+    for resource in Resource.objects.filter(pk__in=resource_ids):
+        for es_index in indexes:
+            document, document_id = es_index.get_documents_to_index(
+                resource, tiles[str(resource.pk)]
+            )
+            es_index.index_document(document=document, id=document_id)
+
+
+RELATED_LIMIT = 10000
+"""Most resources ``unindex_resources`` reads back as citing the deleted ones (Elasticsearch's ``max_result_window``)."""
+
+
+def unindex_resources(resource_ids):
+    """Remove the index entries of the resources *resource_ids*, which are being deleted; returns the ids of the other resources whose documents cite them.
+
+    The part of ``Resource.delete_index`` (``arches/app/models/resource.py``,
+    Arches 8.2.0a27) that does not index: it deletes their terms, their
+    document and their documents in every custom index, and reads the
+    documents that cite them (nested ``ids``). ``delete_index`` re-indexes
+    each of those through ``Resource.index()`` (a Celery ping each, and only
+    the first 10 hits); the caller gives the returned ids to ``index_batch``
+    once the resources are gone. Use it with ``Resource.delete(index=False)``,
+    as Arches' comment there requires. A failure is raised.
+    """
+    ids = sorted({str(pk) for pk in resource_ids})
+    if not ids:
+        return set()
+    terms = Query(se)
+    terms.add_query(Bool().filter(Terms(field="resourceinstanceid", terms=ids)))
+    terms.delete(index=TERMS_INDEX)
+    citing = Query(se, limit=RELATED_LIMIT)
+    citing.add_query(
+        Bool().filter(Nested(path="ids", query=Terms(field="ids.id", terms=ids)))
+    )
+    related = {
+        hit["_id"] for hit in citing.search(index=RESOURCES_INDEX)["hits"]["hits"]
+    } - set(ids)
+    documents = Query(se)
+    documents.add_query(Ids(ids=ids))
+    documents.delete(index=RESOURCES_INDEX)
+    for entry in arches_settings.ELASTICSEARCH_CUSTOM_INDEXES:
+        index = import_class_from_string(entry["module"])(entry["name"])
+        index.delete_resources(resources=[ResourceInstance(pk=pk) for pk in ids])
+    return related
+
+
+def index_touched(analysis_ids):
+    """Index the Analyses *analysis_ids* in one bulk pass (``index_batch``); a failure is logged, never raised."""
     try:
-        index_resources_using_singleprocessing(
-            Resource.objects.filter(pk__in=analysis_ids),
-            batch_size=max(len(analysis_ids), 1),
-            quiet=True,
-        )
+        index_batch(analysis_ids)
     except SoftTimeLimitExceeded:
         raise
     except Exception:
