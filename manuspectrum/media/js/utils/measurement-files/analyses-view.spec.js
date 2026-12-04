@@ -113,8 +113,20 @@ describe("analysisRowView", () => {
             ],
             after: { kind: "ok", text: "complete" },
             dimmed: false,
+            techniqueEditable: false,
             note: "",
         });
+    });
+
+    it("says whether the technique pencil is offered", () => {
+        expect(
+            analysisRowView({ ...full, technique_editable: true })
+                .techniqueEditable,
+        ).toBe(true);
+        expect(
+            analysisRowView({ ...full, technique_editable: "yes" })
+                .techniqueEditable,
+        ).toBe(false);
     });
 
     it("dims an analysis the editor cannot edit and says so", () => {

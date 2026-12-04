@@ -39,6 +39,7 @@ import { createLatest } from "utils/measurement-files/document-step";
 import {
     actionToast,
     errorText,
+    notEditableText,
     notInReviewText,
     plural,
 } from "utils/measurement-files/messages";
@@ -100,6 +101,13 @@ import {
     recognisedTable,
 } from "utils/measurement-files/recognised";
 import {
+    editableIds,
+    pencilLabel,
+    showsPencil,
+    techniqueTarget,
+    techniqueToast,
+} from "utils/measurement-files/technique";
+import {
     nextHint,
     phase as phaseOf,
     prepareProgress,
@@ -128,6 +136,7 @@ import "views/components/workflows/measurement-files-workflow/mf-display-create"
 import "views/components/workflows/measurement-files-workflow/mf-display-menu";
 import "views/components/workflows/measurement-files-workflow/mf-file-preview";
 import "views/components/workflows/measurement-files-workflow/mf-state-binding";
+import "views/components/workflows/measurement-files-workflow/mf-technique-picker";
 import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import mfStepTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-review-step.htm";
 
@@ -188,6 +197,10 @@ const viewModel = function (params) {
     this.openCauses = ko.observable(new Set());
     this.decisions = ko.observableArray([]);
     this.decisionTotal = ko.observable(0);
+    // Decisions up to a technique change stay: the server marks them `removable: false`.
+    this.removableTotal = ko.pureComputed(
+        () => self.decisions().filter((row) => row.removable !== false).length,
+    );
     this.decisionsStale = ko.observable(false);
     this.decisionsRead = ko.observable(false);
     this.showAllDecisions = ko.observable(false);
@@ -205,6 +218,7 @@ const viewModel = function (params) {
     this.detailRows = ko.observable({});
     this.choices = ko.observable({});
     this.picker = ko.observable(null);
+    this.techniquePicker = ko.observable(null);
     this.creator = ko.observable(null);
     this.dictionary = ko.observable(false);
     this.toast = ko.observable(null);
@@ -731,7 +745,11 @@ const viewModel = function (params) {
                 : scope.allPending
                   ? await api.setAsideAllPending(runId)
                   : await api.decide(runId, action, ids, actionParams);
-            showToast(actionToast(action, answer), true, answer.last_action);
+            showToast(
+                scope.toast || actionToast(action, answer),
+                true,
+                answer.last_action,
+            );
             await applyDecision(answer);
             if (action === "validate_codes") await loadCodes({ refresh: true });
             return { ok: true };
@@ -855,9 +873,9 @@ const viewModel = function (params) {
 
     this.removeAll = async () => {
         const rows = self.decisions();
-        if (self.busy() || self.closed() || rows.length < 2) return;
+        if (self.busy() || self.closed() || self.removableTotal() < 2) return;
         const title = t("mfRemoveAllTitle", "Remove all the decisions");
-        const question = removeAllAsk(self.decisionTotal());
+        const question = removeAllAsk(self.removableTotal());
         if (!(await confirmed(question, title))) return;
         await serial.run(() =>
             undoNow({ all: true, last: rows[0].id }, { all: true }),
@@ -973,6 +991,39 @@ const viewModel = function (params) {
             rows.map((row) => row.id),
             { analysis_id: analysisId },
         );
+
+    const techniqueIds = ko.pureComputed(() => editableIds(self.analyses()));
+    this.canChangeTechnique = (row) =>
+        showsPencil(row, techniqueIds(), self.view(row).locked);
+    this.pencilLabel = pencilLabel;
+
+    /** Reads the analyses again (the technique held now and the list come from it), then opens the picker. */
+    this.changeTechnique = async (analysisId, event) => {
+        if (self.closed()) return;
+        const opener = event && event.currentTarget;
+        const fresh = await withBusy(() => api.analyses(runId));
+        if (!fresh || disposed) return;
+        store.put(KEYS.analyses, fresh);
+        self.analyses(fresh);
+        const card = (fresh.analyses || []).find((a) => a.id === analysisId);
+        if (!card || card.technique_editable !== true) {
+            setError(notEditableText());
+            return;
+        }
+        self.techniquePicker({
+            analysis: techniqueTarget(card),
+            techniques: fresh.techniques || [],
+            opener,
+            onPick: (technique, label) =>
+                perform(
+                    "technique",
+                    [],
+                    { analysis_id: card.id, technique },
+                    { toast: techniqueToast(card.name, label) },
+                ),
+            onClose: () => self.techniquePicker(null),
+        });
+    };
 
     this.pickRow = (row, event) =>
         openPicker([row], assignTo([row]), event && event.currentTarget);

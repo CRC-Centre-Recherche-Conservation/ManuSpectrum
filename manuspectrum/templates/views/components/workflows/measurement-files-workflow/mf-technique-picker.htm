@@ -1,0 +1,36 @@
+{% load i18n %}
+
+<dialog class="mf-modal" data-bind="mfModal: close, modalOpener: opener, attr: { 'aria-labelledby': titleId }">
+    <div class="modal-header">
+        <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: close"><span aria-hidden="true">&times;</span></button>
+        <h4 class="modal-title" data-bind="attr: { id: titleId }, text: title"></h4>
+    </div>
+    <div class="modal-body">
+        <div class="mf-pk-tools">
+            <input type="search" class="form-control input-sm" autofocus placeholder="{% trans 'Name of a technique…' %}" aria-label="{% trans 'Search a technique' %}" data-bind="textInput: q" />
+        </div>
+
+        <div class="mf-pk-list list-group" aria-live="polite">
+            <!-- ko foreach: options -->
+            <button type="button" class="list-group-item mf-pk-item" data-bind="css: { 'mf-pk-on': $parent.selected() === id }, attr: { 'aria-pressed': $parent.selected() === id ? 'true' : 'false' }, disable: current, click: $parent.choose">
+                <span class="mf-pk-text mf-tq-label" data-bind="style: { paddingLeft: $parent.indent($data) }">
+                    <strong data-bind="text: label"></strong>
+                </span>
+                <span class="d-flex flex-wrap justify-content-end gap-4">
+                    <span class="mf-pk-tag mf-pk-tag-prop" data-bind="visible: current, text: $parent.currentText"></span>
+                </span>
+            </button>
+            <!-- /ko -->
+            <p class="mf-pk-empty text-center text-muted" data-bind="visible: !options().length">{% trans "No technique matches." %}</p>
+        </div>
+
+        <p class="mf-note mf-pk-note" data-bind="text: note"></p>
+        <p class="mf-note mf-pk-note" role="alert" data-bind="visible: error, text: error"></p>
+    </div>
+
+    <div class="modal-footer mf-modal-foot">
+        <span class="flex-1"></span>
+        <button type="button" class="btn btn-default btn-sm" data-bind="click: close">{% trans "Cancel" %}</button>
+        <button type="button" class="btn btn-primary btn-sm" data-bind="enable: canChange, click: change">{% trans "Change" %}</button>
+    </div>
+</dialog>

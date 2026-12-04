@@ -202,7 +202,7 @@
                         <li class="mf-choice">
                             <div class="mf-choice-head d-flex flex-wrap align-items-center gap-6">
                                 <span class="mf-choice-what" data-bind="text: text"></span>
-                                <button type="button" class="btn btn-default btn-xs mf-choice-back" data-bind="enable: !$component.busy(), click: $component.removeDecision, attr: { 'aria-label': remove }">{% trans "Remove" %}</button>
+                                <button type="button" class="btn btn-default btn-xs mf-choice-back" data-bind="visible: removable, enable: !$component.busy(), click: $component.removeDecision, attr: { 'aria-label': remove }">{% trans "Remove" %}</button>
                             </div>
                             <div class="mf-choice-sub text-muted" data-bind="visible: names || analysis">
                                 <span class="mf-choice-names" data-bind="visible: names, text: names, attr: { title: title }"></span>
@@ -214,7 +214,7 @@
                     <!-- ko if: decisionLines().hiddenCount > 0 -->
                     <button type="button" class="btn btn-default btn-sm mf-choices-more" data-bind="click: function() { showAllDecisions(true); }, text: moreDecisionsText"></button>
                     <!-- /ko -->
-                    <!-- ko if: decisionTotal() >= 2 -->
+                    <!-- ko if: removableTotal() >= 2 -->
                     <div class="mf-panel-foot">
                         <button type="button" class="btn btn-default btn-sm mf-remove-all" data-bind="enable: !busy(), click: removeAll">{% trans "Remove all the decisions" %}</button>
                     </div>
@@ -354,7 +354,7 @@
                                     <!-- /ko -->
                                     <span class="mf-ana-warn" data-bind="visible: $component.view($data).sameFormat"><i class="fa fa-exclamation-triangle" aria-hidden="true"></i> <span data-bind="text: $component.sameFormatText(name)"></span></span>
                                 </td>
-                                <td class="mf-hide-tech" data-bind="text: technique ? technique.label : '', attr: { title: technique ? technique.label : null }"></td>
+                                <td class="mf-hide-tech" data-bind="attr: { title: technique ? technique.label : null }"><span data-bind="text: technique ? technique.label : ''"></span><!-- ko if: $component.canChangeTechnique($data) --><button type="button" class="mf-tech-pencil" data-bind="attr: { 'aria-label': $component.pencilLabel(analysis.label) }, enable: !$component.busy(), click: function(d, e) { $component.changeTechnique(analysis.id, e); }"><i class="fa fa-pencil" aria-hidden="true"></i></button><!-- /ko --></td>
                                 <td class="mf-cell-display">
                                     <!-- ko let: { cell: $component.cell($data) } -->
                                     <!-- ko if: $component.canChoose($data) -->
@@ -430,7 +430,12 @@
                             <tr data-bind="css: { 'mf-alist-dim': dimmed }">
                                 <td>
                                     <strong data-bind="text: name"></strong>
-                                    <div class="text-muted text-xs" data-bind="visible: sub, text: sub"></div>
+                                    <div class="text-muted text-xs d-flex align-items-center gap-6">
+                                        <span data-bind="visible: sub, text: sub"></span>
+                                        <!-- ko if: techniqueEditable && !$component.closed() -->
+                                        <button type="button" class="mf-tech-pencil" data-bind="attr: { 'aria-label': $component.pencilLabel(name) }, enable: !$component.busy(), click: function(d, e) { $component.changeTechnique(id, e); }"><i class="fa fa-pencil" aria-hidden="true"></i></button>
+                                        <!-- /ko -->
+                                    </div>
                                     <div class="text-warning text-xs" data-bind="visible: note, text: note"></div>
                                 </td>
                                 <td>
@@ -470,6 +475,9 @@
     <div class="mf-overlays">
         <!-- ko if: picker -->
         <!-- ko component: { name: 'mf-analysis-picker', params: picker() } --><!-- /ko -->
+        <!-- /ko -->
+        <!-- ko if: techniquePicker -->
+        <!-- ko component: { name: 'mf-technique-picker', params: techniquePicker() } --><!-- /ko -->
         <!-- /ko -->
         <!-- ko if: menu -->
         <!-- ko component: { name: 'mf-display-menu', params: menu() } --><!-- /ko -->

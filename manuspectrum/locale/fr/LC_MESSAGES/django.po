@@ -8824,6 +8824,10 @@ msgstr "Affichage inconnu."
 msgid "Unknown analysis."
 msgstr "Analyse inconnue."
 
+#: constants/measurement_files.py
+msgid "Unknown technique."
+msgstr "Technique inconnue."
+
 #: templates/javascript.htm
 msgid "Too many codes at once."
 msgstr "Trop de codes à la fois."
@@ -10352,6 +10356,10 @@ msgstr "La rouvrir"
 msgid "An analysis created from the Review step stays in the database when the batch is deleted."
 msgstr "Une analyse créée depuis l'étape « Vérifier » reste dans la base lorsque le lot est supprimé."
 
+#: templates/help/measurement-files-workflow-help.htm
+msgid "At the Review step, a pencil next to the technique of an analysis changes that technique for the whole site, at once. It is offered only to a Resource Reviewer and to the person who created the analysis. To go back, choose the previous technique again; the decisions made before the change can no longer be removed, and « Delete » does not touch the technique."
+msgstr "À l'étape « Vérifier », un crayon à côté de la technique d'une analyse change cette technique pour tout le site, aussitôt. Il n'est proposé qu'à un relecteur de ressources et à la personne qui a créé l'analyse. Pour revenir en arrière, choisis à nouveau l'ancienne technique ; les décisions prises avant ce changement ne peuvent plus être retirées, et « Supprimer » ne touche pas à la technique."
+
 #: templates/javascript.htm
 msgid "Create a new analysis…"
 msgstr "Créer une nouvelle analyse…"
@@ -10465,5 +10473,53 @@ msgid "The file is not in the state this answer was given for."
 msgstr "Le fichier n'est plus dans l'état pour lequel cette réponse a été donnée."
 
 #: constants/measurement_files.py
+msgid "A technique was changed after this decision: the decisions up to that change stay."
+msgstr "Une technique a été changée après cette décision : les décisions jusqu'à ce changement restent."
+
+#: constants/measurement_files.py
 msgid "A later decision can no longer be done again. You can remove all the decisions."
 msgstr "Une décision suivante ne peut plus être refaite. Vous pouvez retirer toutes les décisions."
+
+#: templates/javascript.htm
+msgid "Technique changed"
+msgstr "Technique modifiée"
+
+#: templates/javascript.htm
+msgid "{label} · {analysis}: {before} → {after}"
+msgstr "{label} · {analysis} : {before} → {after}"
+
+#: templates/javascript.htm
+msgid "Change the technique of {name}"
+msgstr "Changer la technique de {name}"
+
+#: templates/javascript.htm
+msgid "Technique of {name}"
+msgstr "Technique de {name}"
+
+#: templates/javascript.htm
+msgid "The technique changes for the whole analysis, here and everywhere on the site. To go back, choose the previous technique again; the decisions made before this change can no longer be removed."
+msgstr "La technique change pour toute l’analyse, ici et partout sur le site. Pour revenir en arrière, choisis à nouveau l’ancienne technique ; les décisions prises avant ce changement ne pourront plus être retirées."
+
+#: templates/javascript.htm
+msgid "current"
+msgstr "actuelle"
+
+#: templates/javascript.htm
+msgid "Technique changed: {name} → {label}"
+msgstr "Technique modifiée : {name} → {label}"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-technique-picker.htm
+msgid "Name of a technique…"
+msgstr "Nom d’une technique…"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-technique-picker.htm
+msgid "Search a technique"
+msgstr "Rechercher une technique"
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-technique-picker.htm
+msgid "No technique matches."
+msgstr "Aucune technique ne correspond."
+
+#: templates/views/components/workflows/measurement-files-workflow/mf-technique-picker.htm
+msgid "Change"
+msgstr "Changer"

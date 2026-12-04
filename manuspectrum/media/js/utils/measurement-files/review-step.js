@@ -86,6 +86,7 @@ const ACTION_LABELS = {
     keep_replicas: ["mfLastReplicas", "Kept as replicas"],
     raw_only: ["mfLastRawOnly", "Raw file only"],
     validate_codes: ["mfLastCodes", "Codes validated"],
+    technique: ["mfLastTechnique", "Technique changed"],
 };
 
 const DECISION_LIMIT = 5;
@@ -93,6 +94,19 @@ const DECISION_LIMIT = 5;
 const decisionText = (row) => {
     const entry = ACTION_LABELS[row.action];
     const label = entry ? t(entry[0], entry[1]) : row.action;
+    if (row.action === "technique") {
+        if (!row.technique) return label;
+        return tv(
+            "mfDecisionTechnique",
+            "{label} · {analysis}: {before} → {after}",
+            {
+                label,
+                analysis: row.technique.analysis,
+                before: row.technique.before || "—",
+                after: row.technique.after,
+            },
+        );
+    }
     const count =
         row.action === "validate_codes"
             ? plural(
@@ -130,6 +144,7 @@ export const decisionRowView = (row) => {
               })
             : "",
         remove: tv("mfRemoveLabel", "Remove this decision: {text}", { text }),
+        removable: row.removable !== false,
     };
 };
 

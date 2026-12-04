@@ -33,6 +33,7 @@ const tpl = vi.hoisted(() => async () => {
     return {
         "mf-review-step": read("mf-review-step"),
         "mf-analysis-picker": read("mf-analysis-picker"),
+        "mf-technique-picker": read("mf-technique-picker"),
         "mf-codes-dialog": read("mf-codes-dialog"),
         "mf-display-menu": read("mf-display-menu"),
         "mf-display-create": read("mf-display-create"),
@@ -71,6 +72,10 @@ vi.mock(
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-analysis-picker.htm",
     async () => ({ default: (await tpl())["mf-analysis-picker"] }),
+);
+vi.mock(
+    "templates/views/components/workflows/measurement-files-workflow/mf-technique-picker.htm",
+    async () => ({ default: (await tpl())["mf-technique-picker"] }),
 );
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-codes-dialog.htm",
@@ -205,6 +210,12 @@ let askedAnswer = 0;
 let createOffer = null;
 let projectScoped = false;
 let madeAnalyses = [];
+let techniqueRights = new Set();
+const TECHNIQUES = [
+    { id: "t-fors", label: "FORS", depth: 0 },
+    { id: "t-xrf", label: "X-ray fluorescence", depth: 0 },
+    { id: "t-raman", label: "Raman spectroscopy", depth: 1 },
+];
 const PREVIEW = {
     csv: "wavelength (nm),reflectance\n400,0.1\n410,0.2\n420,0.3\n",
     description: { en: "English description", fr: "Description française" },
@@ -323,7 +334,12 @@ const answer = (url, init) => {
                 {
                     id: "a1",
                     name: "Analysis 1",
-                    technique: { preset: "fors", label: "FORS" },
+                    technique: {
+                        preset: "fors",
+                        label: "FORS",
+                        ids: ["t-fors"],
+                    },
+                    technique_editable: techniqueRights.has("a1"),
                     folios: ["f1r"],
                     already: 1,
                     receives: 2,
@@ -364,6 +380,7 @@ const answer = (url, init) => {
             ],
             hidden: 2,
             totals: { analyses: 5, complete_before: 1, complete_after: 3 },
+            techniques: techniqueRights.size ? TECHNIQUES : [],
         };
     if (/\/items\?/.test(url))
         return {
@@ -438,6 +455,7 @@ const settle = async () => {
 };
 
 const mount = async ({
+    technique = [],
     rebuildable = false,
     runStore = null,
     lastAction = null,
@@ -448,6 +466,7 @@ const mount = async ({
     journal = 0;
     calls = [];
     bodies = [];
+    techniqueRights = new Set(technique);
     hooked.plots.length = 0;
     hooked.invalidated.length = 0;
     hooked.importer = null;
@@ -2545,5 +2564,263 @@ describe("review step: the side panel and the decisions", () => {
             expect(el.querySelector(gone)).toBeNull();
         }
         expect(el.textContent).not.toContain("Look again");
+    });
+});
+
+describe("technique pencil", () => {
+    beforeEach(() => {
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+    });
+
+    const pencils = (el) => [
+        ...el.querySelectorAll(".mf-review-table .mf-tech-pencil"),
+    ];
+    const open = async (el) => {
+        pencils(el)[0].click();
+        await settle();
+        return el.querySelector("dialog.mf-modal");
+    };
+    const byLabel = (dialog, text) =>
+        [...dialog.querySelectorAll(".mf-pk-item")].find((b) =>
+            b.textContent.includes(text),
+        );
+    const button = (dialog, text) =>
+        [...dialog.querySelectorAll(".modal-footer button")].find(
+            (b) => b.textContent.trim() === text,
+        );
+
+    it("shows no pencil to a person whose change would wait for a reviewer", async () => {
+        const { el } = await mount();
+        expect(pencils(el)).toHaveLength(0);
+        expect(el.querySelector(".mf-alist .mf-tech-pencil")).toBeNull();
+    });
+
+    it("shows the pencil on the rows of an analysis the server lets the person change, named after it", async () => {
+        const { el } = await mount({ technique: ["a1"] });
+        expect(pencils(el)).toHaveLength(3);
+        expect(pencils(el)[0].getAttribute("aria-label")).toBe(
+            "Change the technique of Analysis 1",
+        );
+        const cells = [
+            ...el.querySelectorAll(".mf-review-table tbody tr.mf-row"),
+        ];
+        const without = cells.find((tr) => tr.textContent.includes("r4.asd"));
+        expect(without.querySelector(".mf-tech-pencil")).toBeNull();
+    });
+
+    it("has none on a row that is written", async () => {
+        ROWS.push(
+            row("r9", { state: "written", decision: "ready", cause: "" }),
+        );
+        try {
+            const { el } = await mount({ technique: ["a1"] });
+            const written = [
+                ...el.querySelectorAll(".mf-review-table tr.mf-row"),
+            ].find((tr) => tr.textContent.includes("r9.asd"));
+            expect(written.querySelector(".mf-tech-pencil")).toBeNull();
+            expect(pencils(el)).toHaveLength(3);
+        } finally {
+            ROWS.pop();
+        }
+    });
+
+    it("puts the pencil next to the technique of the analysis in the per-analysis view, for that analysis only", async () => {
+        const { el } = await mount({ technique: ["a1"] });
+        [...el.querySelectorAll(".mf-segctl button")]
+            .find((b) => b.textContent.includes("By analysis"))
+            .click();
+        await settle();
+        const rows = el.querySelectorAll(".mf-alist tbody tr");
+        expect(rows[0].querySelector(".mf-tech-pencil")).not.toBeNull();
+        expect(rows[1].querySelector(".mf-tech-pencil")).toBeNull();
+        rows[0].querySelector(".mf-tech-pencil").click();
+        await settle();
+        expect(el.querySelector("dialog.mf-modal").textContent).toContain(
+            "Technique of Analysis 1",
+        );
+    });
+
+    it("opens a modal named after the analysis, with its note, the current technique marked and the focus in the search field", async () => {
+        const { el } = await mount({ technique: ["a1"] });
+        const trigger = pencils(el)[0];
+        const dialog = await open(el);
+        expect(dialog.open).toBe(true);
+        expect(
+            document.getElementById(dialog.getAttribute("aria-labelledby"))
+                .textContent,
+        ).toBe("Technique of Analysis 1");
+        expect(dialog.querySelector("[autofocus]")).not.toBeNull();
+        expect(dialog.querySelector(".mf-pk-note").textContent).toBe(
+            "The technique changes for the whole analysis, here and everywhere on the site. To go back, choose the previous technique again; the decisions made before this change can no longer be removed.",
+        );
+        expect(byLabel(dialog, "FORS").disabled).toBe(true);
+        expect(byLabel(dialog, "FORS").textContent).toContain("current");
+        expect(byLabel(dialog, "Raman").disabled).toBe(false);
+        expect(button(dialog, "Change").disabled).toBe(true);
+        expect(
+            dialog.querySelector(".mf-pk-list").children.length,
+        ).toBeGreaterThanOrEqual(3);
+        expect(trigger).toBeTruthy();
+    });
+
+    it("reads the analyses again when it opens, so the technique and the list are the server's now", async () => {
+        const { el } = await mount({ technique: ["a1"] });
+        const before = calls.filter((c) => /\/analyses/.test(c)).length;
+        await open(el);
+        expect(calls.filter((c) => /\/analyses/.test(c)).length).toBe(
+            before + 1,
+        );
+    });
+
+    it("searches the list, accents and case ignored", async () => {
+        const { el } = await mount({ technique: ["a1"] });
+        const dialog = await open(el);
+        const input = dialog.querySelector("input[type=search]");
+        input.value = "RAMAN";
+        input.dispatchEvent(new Event("input"));
+        await settle();
+        const shown = [...dialog.querySelectorAll(".mf-pk-item")];
+        expect(shown).toHaveLength(1);
+        expect(shown[0].textContent).toContain("Raman spectroscopy");
+        input.value = "nothing like it";
+        input.dispatchEvent(new Event("input"));
+        await settle();
+        expect(dialog.querySelector(".mf-pk-empty").style.display).not.toBe(
+            "none",
+        );
+    });
+
+    it("sends the technique with no files, shows « Technique changed » and reloads the screens", async () => {
+        const { el } = await mount({ technique: ["a1"] });
+        const dialog = await open(el);
+        byLabel(dialog, "Raman").click();
+        await settle();
+        expect(button(dialog, "Change").disabled).toBe(false);
+        calls.length = 0;
+        bodies.length = 0;
+        button(dialog, "Change").click();
+        await settle();
+        expect(bodies[0]).toEqual({
+            action: "technique",
+            item_ids: [],
+            params: { analysis_id: "a1", technique: "t-raman" },
+        });
+        expect(el.querySelector("dialog.mf-modal")).toBeNull();
+        expect(el.querySelector(".mf-toast").textContent).toContain(
+            "Technique changed: Analysis 1 → Raman spectroscopy",
+        );
+        expect(calls.some((c) => /\/items\?/.test(c))).toBe(true);
+        expect(
+            calls.some((c) => /\/causes$/.test(c) || /decisions$/.test(c)),
+        ).toBe(true);
+    });
+
+    it("words the decision in the list and in the history", async () => {
+        const { el } = await mount({
+            technique: ["a1"],
+            decisions: [
+                {
+                    id: 5,
+                    action: "technique",
+                    items: 2,
+                    codes: 0,
+                    names: [],
+                    analysis: null,
+                    technique: {
+                        analysis: "X 7",
+                        before: "XRF",
+                        after: "FORS",
+                    },
+                    created_at: "",
+                },
+            ],
+            lastAction: {
+                id: 5,
+                action: "technique",
+                items: 2,
+                codes: 0,
+                journal: 1,
+                created_at: "",
+            },
+        });
+        const tab =
+            el.querySelector(".mf-rail-decisions") ||
+            el.querySelector(".mf-tab-decisions");
+        tab.click();
+        await settle();
+        expect(
+            el.querySelector(".mf-panel-decisions .mf-choice").textContent,
+        ).toContain("Technique changed · X 7: XRF → FORS");
+    });
+
+    it("closes on Cancel without sending anything and gives the focus back to the pencil", async () => {
+        const { el } = await mount({ technique: ["a1"] });
+        const trigger = pencils(el)[0];
+        trigger.focus();
+        const dialog = await open(el);
+        bodies.length = 0;
+        button(dialog, "Cancel").click();
+        await settle();
+        expect(el.querySelector("dialog.mf-modal")).toBeNull();
+        expect(bodies).toEqual([]);
+        expect(document.activeElement).toBe(trigger);
+    });
+
+    it("closes on Escape and on the backdrop, focus back to the pencil", async () => {
+        const { el } = await mount({ technique: ["a1"] });
+        const trigger = pencils(el)[0];
+        trigger.focus();
+        let dialog = await open(el);
+        trigger.blur();
+        dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+        await settle();
+        expect(el.querySelector("dialog.mf-modal")).toBeNull();
+        expect(document.activeElement).toBe(trigger);
+        dialog = await open(el);
+        dialog.click();
+        await settle();
+        expect(el.querySelector("dialog.mf-modal")).toBeNull();
+    });
+
+    it("shows the server's refusal inside the modal and keeps it open", async () => {
+        const { el } = await mount({ technique: ["a1"] });
+        const dialog = await open(el);
+        byLabel(dialog, "Raman").click();
+        await settle();
+        const working = window.fetch;
+        window.fetch = vi.fn(async (url, init) => {
+            if (/\/decisions$/.test(url) && init && init.method === "POST") {
+                return {
+                    ok: false,
+                    status: 403,
+                    text: async () =>
+                        JSON.stringify({
+                            error: "not_editable",
+                            message: "You can no longer edit this analysis.",
+                        }),
+                };
+            }
+            return working(url, init);
+        });
+        button(dialog, "Change").click();
+        await settle();
+        const still = el.querySelector("dialog.mf-modal");
+        expect(still).not.toBeNull();
+        expect(still.querySelector("[role=alert]").textContent).toContain(
+            "edit",
+        );
+        expect(button(still, "Change").disabled).toBe(false);
+        expect(el.querySelector(".mf-toast")).toBeNull();
+    });
+
+    it("says the analysis can no longer be changed when the fresh answer withdrew the right", async () => {
+        const { el } = await mount({ technique: ["a1"] });
+        techniqueRights = new Set();
+        pencils(el)[0].click();
+        await settle();
+        expect(el.querySelector("dialog.mf-modal")).toBeNull();
+        expect(el.querySelector(".mf-review").textContent).toContain(
+            "You cannot edit this analysis.",
+        );
     });
 });
