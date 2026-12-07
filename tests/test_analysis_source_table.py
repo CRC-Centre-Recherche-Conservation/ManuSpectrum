@@ -1,6 +1,5 @@
 import datetime
 import re
-import time
 import zipfile
 from io import BytesIO
 from unittest import mock
@@ -8,6 +7,7 @@ from unittest import mock
 from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase
 from openpyxl import Workbook
+from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
 from manuspectrum.analysis_batches import settings_store
 from manuspectrum.analysis_batches.sources import table
@@ -132,11 +132,18 @@ def million_row_sheet():
 
 
 class LimitsTests(SimpleTestCase):
-    def test_a_sheet_declaring_a_million_rows_is_read_up_to_the_scan_fast(self):
+    def test_a_sheet_declaring_a_million_rows_is_read_up_to_the_scan_only(self):
         data = million_row_sheet()
-        started = time.monotonic()
-        read = table.read_table(data, "huge.xlsx")
-        self.assertLess(time.monotonic() - started, 2.0)
+        real, seen = ReadOnlyWorksheet.iter_rows, []
+
+        def counted(sheet, *args, **kwargs):
+            for row in real(sheet, *args, **kwargs):
+                seen.append(row)
+                yield row
+
+        with mock.patch.object(ReadOnlyWorksheet, "iter_rows", counted):
+            read = table.read_table(data, "huge.xlsx")
+        self.assertLessEqual(len(seen), TABLE_SCAN_ROWS)
         self.assertEqual(
             (read.headers, read.rows), (("Code", "Zone"), (("X03", "rouge"),))
         )
