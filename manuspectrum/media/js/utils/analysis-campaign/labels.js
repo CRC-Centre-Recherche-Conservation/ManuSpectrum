@@ -26,6 +26,7 @@ const FIELDS = {
     date_end: ["acFieldDateEnd", "End date"],
     operators: ["acFieldOperators", "Operators"],
     place: ["acFieldPlace", "Place"],
+    target: ["acColumnComponent", "Component"],
 };
 
 const SOURCES = {
@@ -66,7 +67,7 @@ export const labelOf = (table, key) => {
 
 /**
  * The label of a field of a row (`code`, `date`, `word`…) or of the analysis
- * a plan compares (`date_end`, `operators`, `place`): the name of the column
+ * a plan compares (`date_end`, `operators`, `place`, `target`): the name of the column
  * of the table that shows it, the field's own name when it has none. With
  * `cell` (the editor and the « why » line of one cell) the word of the cell:
  * « Lab word » for `word`, the column's name for every other field.

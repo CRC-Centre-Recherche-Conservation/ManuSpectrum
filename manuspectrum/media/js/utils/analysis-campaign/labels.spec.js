@@ -55,11 +55,9 @@ describe("fieldLabel", () => {
     });
 
     it("names the fields of an analysis a plan compares", () => {
-        expect(["date_end", "operators", "place"].map(fieldLabel)).toEqual([
-            "End date",
-            "Operators",
-            "Place",
-        ]);
+        expect(
+            ["date_end", "operators", "place", "target"].map(fieldLabel),
+        ).toEqual(["End date", "Operators", "Place", "Component"]);
     });
 
     it("calls the word the lab's word where the cell itself is edited or explained", () => {

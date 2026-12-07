@@ -182,27 +182,32 @@ def _component_choice(entry, types):
     return False
 
 
-def _component_parts(document_id, user, language):
-    """``[(component id, {folded first part of each of its names}, name in *language*)]`` for the Document's Components."""
-    ids = catalogue.document_components(document_id)
-    if not ids:
-        return []
+def component_parts(names, language):
+    """``[(component id, {folded first part of each of its names}, name in *language*)]`` of *names* (``{id: language map}``)."""
     return [
         (
             component,
             {
                 fold(text.split(" - ")[0])
-                for texts in names.values()
+                for texts in found.values()
                 for text in texts
                 if text
             },
-            lang.text_in(names, language),
+            lang.text_in(found, language),
         )
-        for component, names in names_of(ids, readable_nodegroup_ids(user)).items()
+        for component, found in names.items()
     ]
 
 
-def _proposals(parts, folio, word, zones):
+def _component_parts(document_id, user, language):
+    """``component_parts`` of the Document's Components."""
+    ids = catalogue.document_components(document_id)
+    if not ids:
+        return []
+    return component_parts(names_of(ids, readable_nodegroup_ids(user)), language)
+
+
+def component_proposals(parts, folio, word, zones):
     """The Components among *parts* that may be the one *word* names.
 
     A name matches when it holds the word or the word holds its first part. The
@@ -283,7 +288,7 @@ def to_decide(cells_of_rows, options, user, keys=None, document_id=None, languag
     for key, group in groups.items():
         if _component_choice(components.get(key), types):
             continue
-        proposals = _proposals(parts, group["folio"], group["word"], zones)
+        proposals = component_proposals(parts, group["folio"], group["word"], zones)
         decide.append(
             ToDecide(
                 "component",

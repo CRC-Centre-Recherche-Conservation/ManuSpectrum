@@ -424,6 +424,18 @@ class EditableDocumentsTests(CatalogueCase):
     def test_lists_documents_with_an_editable_analysis(self):
         self.assertIn("Catalogue manuscript", self.names(self.editor))
 
+    def test_an_analysis_observing_two_components_lists_its_document_once(self):
+        document = self.new_resource("document", "Twin manuscript")
+        first = self.new_resource("component", "f. 3r")
+        second = self.new_resource("component", "f. 3v")
+        for component in (first, second):
+            self.tile(component, "item_visual_is_part_of_document", self.refs(document))
+        analysis = self.new_resource("analysis", "Twin analysis")
+        self.tile(analysis, "component_observed", self.refs(first, second))
+        self.assertEqual(self.names(self.editor, query="twin"), ["Twin manuscript"])
+        cards = catalogue.document_analyses(document.pk, self.editor)
+        self.assertEqual([card.name for card in cards], ["Twin analysis"])
+
     def test_project_restricts_to_its_studied_documents(self):
         self.assertEqual(
             self.names(self.editor, project_id=self.p1.pk), ["Catalogue manuscript"]

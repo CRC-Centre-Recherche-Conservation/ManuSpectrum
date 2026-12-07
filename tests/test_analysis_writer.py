@@ -6,6 +6,7 @@ Usage:
 
 import threading
 import uuid
+from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
@@ -55,6 +56,28 @@ def stored_tiles(resource, alias, slug="analysis", case=None):
             resourceinstance_id=resource, nodegroup_id=node.nodegroup_id
         ).order_by("sortorder", "tileid")
     )
+
+
+def two_targets(case):
+    """Patch ``plan.plan_row`` so every ``target`` of a tile op lists the Document then the Component of *case* (``case.second``), as an Analysis observing two targets."""
+    real = plan.plan_row
+
+    def listing(ctx, row):
+        found = real(ctx, row)
+        found.ops = [
+            (
+                replace(
+                    op,
+                    values={**op.values, "target": [op.values["target"], case.second]},
+                )
+                if "target" in op.values
+                else op
+            )
+            for op in found.ops
+        ]
+        return found
+
+    return mock.patch.object(plan, "plan_row", listing)
 
 
 class WriteFixtures:
@@ -496,6 +519,64 @@ class StoredAnalysisTests(WriteCase):
         )
         edit = EditLog.objects.get(tileinstanceid=entry["id"])
         self.assertNotEqual(edit.note, "resource creation")
+
+
+class SeveralTargetsTests(WriteCase):
+    def links_of(self, analysis):
+        return sorted(
+            str(x.to_resource_id)
+            for x in ResourceXResource.objects.filter(from_resource_id=analysis)
+            if x.tile_id
+            and str(x.tile.nodegroup_id)
+            == str(self.nodes[("analysis", "component_observed")].nodegroup_id)
+        )
+
+    def test_a_created_analysis_with_two_targets_has_one_relation_row_each(self):
+        for bulk in (False, True):
+            with (
+                self.subTest(bulk=bulk),
+                override_settings(ANALYSIS_BATCH_BULK_WRITE=bulk),
+            ):
+                self.second = str(self.part.pk)
+                run = self.writing()
+                row = self.new_row(run, code=f"X1{int(bulk)}")
+                with two_targets(self):
+                    result = self.write(run, row)
+                self.assertEqual((result.state, result.error), ("written", ""))
+                analysis = self.row_now(row).written["analysis"]
+                (observed,) = self.values_of(analysis, "component_observed")
+                self.assertEqual(
+                    [r["resourceId"] for r in observed],
+                    [str(self.document.pk), str(self.part.pk)],
+                )
+                self.assertEqual(
+                    self.links_of(analysis),
+                    sorted([str(self.document.pk), str(self.part.pk)]),
+                )
+
+    def test_a_stored_analysis_with_two_components_keeps_both_when_completed(self):
+        other = self.new_resource("component", "Other")
+        self.tile(other, "item_visual_is_part_of_document", self.refs(self.document))
+        analysis = self.new_resource("analysis", "X05 - f12v")
+        self.tile(analysis, "component_observed", self.refs(other, self.part))
+        run = self.writing()
+        row = self.row(
+            run,
+            analysis_id=analysis.pk,
+            technique="xrf",
+            folio="12v",
+            position=position(),
+        )
+        self.write(run, row)
+        written = self.row_now(row).written
+        self.assertEqual(len(written["fills"]), 1)
+        (observed,) = self.values_of(analysis, "component_observed")
+        self.assertEqual(
+            [r["resourceId"] for r in observed], [str(other.pk), str(self.part.pk)]
+        )
+        self.assertEqual(
+            self.links_of(analysis), sorted([str(other.pk), str(self.part.pk)])
+        )
 
 
 class EmbargoTests(WriteCase):

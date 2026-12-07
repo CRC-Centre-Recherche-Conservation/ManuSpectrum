@@ -787,6 +787,152 @@ class ExistingAnalysisTests(PlanCase):
         self.assertEqual(fill.values, {"an_name": {"fr": "X08 - lettrine - f12v"}})
         self.assertTrue(fill.tile)
 
+    def listed(self, *targets, name="X08 - f12v"):
+        """A stored analysis named in English only whose observed node lists *targets* in order."""
+        analysis = self.new_resource("analysis", name)
+        self.tile(analysis, "component_observed", self.refs(*targets))
+        return analysis
+
+    def named_component(self, en, fr):
+        component = self.new_resource("component", "x")
+        TileModel.objects.filter(
+            resourceinstance=component,
+            nodegroup=self.nodes[("component", "label_of_name")].nodegroup,
+        ).update(
+            data={
+                str(self.nodes[("component", "label_of_name")].nodeid): {
+                    "en": {"value": en, "direction": "ltr"},
+                    "fr": {"value": fr, "direction": "ltr"},
+                }
+            }
+        )
+        self.tile(
+            component, "item_visual_is_part_of_document", self.refs(self.document)
+        )
+        return component
+
+    def name_fill(self, analysis, run=None, **cells):
+        cells.setdefault("code", "X08")
+        cells.setdefault("folio", "12v")
+        cells.setdefault("date", "2025-11-03")
+        (fill,) = self.plan_of(
+            self.existing_row(run or self.run_of(), analysis, **cells)
+        ).ops_for("name")
+        return fill.values["an_name"]["fr"]
+
+    def test_with_several_targets_the_first_component_names_the_analysis(self):
+        pigment = self.named_component("Pigment - f12v", "Pigment - f12v")
+        initial = self.named_component("Initial - f12v", "Lettrine - f12v")
+        analysis = self.listed(self.document, pigment, initial)
+        self.assertEqual(self.name_fill(analysis), "X08 - pigment - f12v")
+
+    def test_with_several_targets_the_component_the_row_names_wins(self):
+        pigment = self.named_component("Pigment - f12v", "Pigment - f12v")
+        initial = self.named_component("Initial - f12v", "Lettrine - f12v")
+        analysis = self.listed(pigment, initial)
+        run = self.run_of(
+            components={
+                "12v|lettrine": {"action": "existing", "component": str(initial.pk)}
+            }
+        )
+        self.assertEqual(
+            self.name_fill(analysis, run, word="lettrine"), "X08 - lettrine - f12v"
+        )
+
+    def test_a_word_naming_a_component_the_list_lacks_falls_back_to_the_first(self):
+        pigment = self.named_component("Pigment - f12v", "Pigment - f12v")
+        initial = self.named_component("Initial - f12v", "Lettrine - f12v")
+        analysis = self.listed(pigment)
+        run = self.run_of(
+            components={
+                "12v|lettrine": {"action": "existing", "component": str(initial.pk)}
+            }
+        )
+        self.assertEqual(
+            self.name_fill(analysis, run, word="lettrine"), "X08 - pigment - f12v"
+        )
+
+    def test_a_list_holding_the_document_and_a_component_takes_the_component(self):
+        initial = self.named_component("Initial - f12v", "Lettrine - f12v")
+        analysis = self.listed(self.document, initial)
+        self.assertEqual(self.name_fill(analysis), "X08 - lettrine - f12v")
+
+    def test_a_list_of_the_document_alone_or_a_foreign_target_adds_no_zone_name(self):
+        foreign = self.new_resource("component", "Elsewhere")
+        for targets in ((self.document,), (foreign, self.document)):
+            analysis = self.listed(*targets)
+            self.assertEqual(self.name_fill(analysis), "X08 - f12v")
+
+    def test_a_completed_analysis_with_two_components_gets_no_op_on_its_targets(self):
+        first = self.named_component("Pigment - f12v", "Pigment - f12v")
+        second = self.named_component("Initial - f12v", "Lettrine - f12v")
+        analysis = self.listed(first, second)
+        self.tile(analysis, "analysis_start_date", "2025-11-03")
+        run = self.run_of()
+        found = self.plan_of(
+            self.existing_row(
+                run,
+                analysis,
+                code="X08",
+                folio="12v",
+                date="2025-11-03",
+                position=position(),
+            ),
+            plan.context(run, frames={SERVICE: FRAME}),
+        )
+        self.assertEqual(found.differences, [])
+        self.assertTrue(found.ops)
+        self.assertFalse([op for op in found.ops if "target" in op.values])
+        self.assertEqual(
+            {op.role for op in found.ops if op.kind == "fill"} - {"name", "observed"},
+            set(),
+        )
+        (fill,) = found.ops_for("observed")
+        self.assertEqual(list(fill.values), ["zone"])
+
+    def target_differences(self, analysis, run=None, **cells):
+        cells.setdefault("folio", "12v")
+        cells.setdefault("date", "2025-11-03")
+        found = self.plan_of(self.existing_row(run or self.run_of(), analysis, **cells))
+        self.assertFalse([op for op in found.ops if "target" in op.values])
+        return [d for d in found.differences if d["field"] == "target"]
+
+    def test_a_word_naming_a_component_the_analysis_does_not_observe_is_a_difference(
+        self,
+    ):
+        first = self.named_component("Pigment - f12v", "Pigment - f12v")
+        second = self.named_component("Border - f12v", "Bordure - f12v")
+        third = self.named_component("Initial - f12v", "Lettrine - f12v")
+        analysis = self.listed(first, second)
+        (found,) = self.target_differences(analysis, word="initial")
+        self.assertEqual(found["stored"], [str(first.pk), str(second.pk)])
+        self.assertEqual(found["yours"], [str(third.pk)])
+
+    def test_a_word_naming_an_observed_component_or_none_is_no_difference(self):
+        first = self.named_component("Pigment - f12v", "Pigment - f12v")
+        second = self.named_component("Border - f12v", "Bordure - f12v")
+        analysis = self.listed(first, second)
+        self.assertEqual(self.target_differences(analysis, word="border"), [])
+        self.assertEqual(self.target_differences(analysis), [])
+
+    def test_a_word_matching_no_component_is_carried_as_typed(self):
+        first = self.named_component("Pigment - f12v", "Pigment - f12v")
+        analysis = self.listed(first)
+        (found,) = self.target_differences(analysis, word="Marginalia")
+        self.assertEqual((found["yours"], found["yours_names"]), ([], ["Marginalia"]))
+
+    def test_the_component_chosen_for_the_word_is_the_one_compared(self):
+        first = self.named_component("Pigment - f12v", "Pigment - f12v")
+        other = self.named_component("Initial - f12v", "Lettrine - f12v")
+        analysis = self.listed(first)
+        run = self.run_of(
+            components={
+                "12v|lettrine": {"action": "existing", "component": str(other.pk)}
+            }
+        )
+        (found,) = self.target_differences(analysis, run, word="lettrine")
+        self.assertEqual(found["yours"], [str(other.pk)])
+
     def test_a_name_missing_in_one_language_of_a_row_without_code_is_left(self):
         found = self.plan_of(
             self.existing_row(self.run_of(), folio="12v", date="2025-11-03")

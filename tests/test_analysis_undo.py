@@ -44,6 +44,7 @@ from manuspectrum.utils.public_visibility import anonymous_user, draft_state_id_
 from tests.explorer_fixtures import ACTIVE
 from tests.test_analysis_plan import position
 from tests.test_measurement_writer import publish_graph
+from tests.test_analysis_writer import two_targets
 from tests.test_analysis_write_run import WriteRunCase
 
 
@@ -193,6 +194,24 @@ class StoppedCampaignTests(UndoCase):
         MeasurementRun.objects.filter(pk=self.run.pk).update(state="writing")
         self.run.refresh_from_db()
         self.drive()
+
+    def test_the_undo_removes_the_relations_of_an_analysis_with_two_targets(self):
+        self.second = str(self.part.pk)
+        run = self.writing()
+        self.run = run
+        self.new_row(run)
+        with two_targets(self):
+            self.drive()
+        (analysis,) = self.made("analysis")
+        links = ResourceXResource.objects.filter(from_resource_id=analysis)
+        self.assertEqual(
+            {str(x.to_resource_id) for x in links},
+            {str(self.document.pk), str(self.part.pk)},
+        )
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertFalse(self.exists(analysis))
+        self.assertFalse(ResourceXResource.objects.filter(from_resource_id=analysis))
 
     def test_a_row_written_before_a_stop_cannot_be_deleted_and_the_undo_removes_it(
         self,

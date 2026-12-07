@@ -283,6 +283,7 @@ class Context:
     parents: dict
     readable: frozenset
     samples: set = field(default_factory=set)
+    component_names: dict = field(default_factory=dict)
     planned_components: set = field(default_factory=set)
     planned_samples: set = field(default_factory=set)
     planned_spots: dict = field(default_factory=dict)
@@ -402,6 +403,7 @@ def context(run, frames=None):
         items=targets.items_of("technique"),
         cards=cards,
         components={c: _per_language(found.get(c, {})) for c in component_ids},
+        component_names=found,
         taken=[text for card in cards.values() for text in card.identifiers],
         manifest_url=manifest_url,
         canvases=canvases,
@@ -915,9 +917,7 @@ def _build_existing(ctx, draft):
     span = _span(_cell(row, "date"))
     assumed = (row.cells.get("date") or {}).get("degree") == "assumed"
 
-    observed_target = next(
-        iter(refs(next(iter(stored("component_observed")), None))), None
-    )
+    observed_target = _stored_target(ctx, row, stored("component_observed"))
     for tile, value in _stored(ctx, analysis, "an_name")[:1]:
         texts = {
             language: found[0]
@@ -1003,6 +1003,7 @@ def _build_existing(ctx, draft):
 
     _campaign_tiles(ctx, draft, analysis, _cell(row, "technique"), missing)
     _differences(ctx, plan, analysis)
+    _target_difference(ctx, plan, row, [r for v in observed for r in refs(v[1])])
 
     spot, identifier = _spot(ctx, draft, folio_text)
     if identifier and not any(
@@ -1040,10 +1041,74 @@ def _plain(value):
     return next((texts[0] for texts in maps.values() if texts), "")
 
 
+def _stored_target(ctx, row, values):
+    """The one target of a stored Analysis whose observed *values* may list several, or ``None`` when it observes nothing.
+
+    The Component the row's own word names (its choice in the run's options,
+    or the Component the run created for it) when the list holds it; else the
+    first Component of the run's Document in stored order; else the Document
+    when the list holds it; else the first reference. Never changes the list.
+    """
+    found = [r for value in values for r in refs(value)]
+    if not found:
+        return None
+    key = targets.component_key(_cell(row, "folio"), _cell(row, "word"))
+    if key is not None:
+        choice = ctx.options.get("components", {}).get(key) or {}
+        named = ctx.resolved.get(f"new:component:{key}") or (
+            choice.get("component") if choice.get("action") == "existing" else None
+        )
+        if named in found and named in ctx.components:
+            return named
+    for target in found:
+        if target in ctx.components:
+            return target
+    return ctx.document_id if ctx.document_id in found else found[0]
+
+
 def _stored_zone_names(ctx, target, folio_text):
     if target is None or target not in ctx.components:
         return _both("")
     return _zones_of(ctx, target, folio_text)
+
+
+def _target_difference(ctx, plan, row, held):
+    """Add a ``target`` difference when the row's word names a Component of the Document that the stored Analysis does not observe (*held*: its stored targets).
+
+    The Component is the one chosen for the row's group in the options, else
+    the ones ``targets.component_proposals`` offers for the word; a word that matches
+    none is carried as typed (``yours`` empty, ``yours_names`` the word). A
+    Component already among *held*, or no word, adds nothing. Never an op.
+    """
+    key = targets.component_key(_cell(row, "folio"), _cell(row, "word"))
+    if key is None or not held:
+        return
+    choice = ctx.options.get("components", {}).get(key) or {}
+    if choice.get("action") == "existing":
+        found = [choice["component"]]
+    elif choice.get("action"):
+        return
+    else:
+        found = [
+            p["component"]
+            for p in targets.component_proposals(
+                targets.component_parts(ctx.component_names, ctx.run.language),
+                _cell(row, "folio"),
+                targets._word(_cell(row, "word")),
+                ctx.options.get("component_zones") or (),
+            )
+        ]
+    if set(found) & set(held):
+        return
+    typed = [targets._word(_cell(row, "word"))] if not found else []
+    plan.differences.append(
+        {
+            "field": "target",
+            "stored": list(dict.fromkeys(held)),
+            "yours": found,
+            **({"yours_names": typed} if typed else {}),
+        }
+    )
 
 
 def _differences(ctx, plan, analysis):
@@ -1100,6 +1165,7 @@ _DIFFERENCE_ROLES = {
     "date_end": "end",
     "operators": "operators",
     "place": "an_place",
+    "target": "component_observed",
 }
 
 

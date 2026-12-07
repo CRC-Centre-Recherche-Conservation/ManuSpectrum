@@ -1054,7 +1054,7 @@ def _unique(found):
     return list(dict.fromkeys(found))
 
 
-NAMED_DIFFERENCES = ("operators", "place")
+NAMED_DIFFERENCES = ("operators", "place", "target")
 
 
 def _named(differences, names):
@@ -1064,7 +1064,8 @@ def _named(differences, names):
             {
                 **d,
                 "stored_names": [names.get(i, "") for i in d["stored"]],
-                "yours_names": [names.get(i, "") for i in d["yours"]],
+                "yours_names": d.get("yours_names")
+                or [names.get(i, "") for i in d["yours"]],
             }
             if d["field"] in NAMED_DIFFERENCES
             else d
