@@ -109,7 +109,7 @@ IIIF manifest widget, which then shows « An error occurred while creating the m
 Arches opens a tool page only for a holder of `view_plugin` on that tool, and lists a bulk data
 manager module only for a holder of `view_etlmodule` on that module; a superuser holds both
 everywhere. Behind the pages, Arches lets only `Resource Editor` write records, keep a
-workflow's progress and run the bulk data manager. The grants (migration `0016`, `0021` for the measurement files workflow, `0024` for the analysis campaign workflow, and `0018` for
+workflow's progress and run the bulk data manager. The grants (migration `0016`, `0021` for the measurement files workflow, `0025` for the analysis campaign workflow, and `0018` for
 the Arches JSON importer) are the reference:
 
 | Tool | Groups |
@@ -535,7 +535,7 @@ batch is writing. The uploaded bytes stay in the staging area for 30 days (daily
 ### Analysis campaign workflow
 
 The screens are the workflow « Analysis campaign » (slug `analysis-campaign-workflow`, same group of
-the workflows page; migration 0024 registers it and grants `view_plugin` to `Resource Editor`).
+the workflows page; migration 0025 registers it and grants `view_plugin` to `Resource Editor`).
 A campaign run is seen only by its creator, like a measurement batch, and shares its staging area and
 daily purge. The cleanup of abandoned workflows and the monthly report know it by its slug. « Delete »
 acts on what the write journalled: a resource the campaign created is deleted unless something was

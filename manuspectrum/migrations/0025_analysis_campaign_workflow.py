@@ -45,7 +45,7 @@ def register(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("manuspectrum", "0023_analysis_batch_choices"),
+        ("manuspectrum", "0024_analysis_batch_choices"),
     ]
 
     operations = [migrations.RunPython(register, migrations.RunPython.noop)]

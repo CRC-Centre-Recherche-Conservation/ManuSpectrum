@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("manuspectrum", "0022_analysis_batches"),
+        ("manuspectrum", "0023_analysis_batches"),
     ]
 
     operations = [

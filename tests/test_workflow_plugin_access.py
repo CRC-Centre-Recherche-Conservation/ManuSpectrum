@@ -32,7 +32,7 @@ measurement_migration = importlib.import_module(
 )
 
 campaign_migration = importlib.import_module(
-    "manuspectrum.migrations.0024_analysis_campaign_workflow"
+    "manuspectrum.migrations.0025_analysis_campaign_workflow"
 )
 
 json_importer_migration = importlib.import_module(
@@ -373,6 +373,6 @@ class CampaignWorkflowGrantTests(TestCase):
 
     def test_it_follows_the_batch_choices_migration(self):
         self.assertIn(
-            ("manuspectrum", "0023_analysis_batch_choices"),
+            ("manuspectrum", "0024_analysis_batch_choices"),
             campaign_migration.Migration.dependencies,
         )

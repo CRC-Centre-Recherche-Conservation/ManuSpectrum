@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("manuspectrum", "0021_measurement_files_workflow"),
+        ("manuspectrum", "0022_merge_measurement_files"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
