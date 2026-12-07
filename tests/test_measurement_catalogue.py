@@ -240,11 +240,21 @@ class DocumentAnalysesTests(CatalogueCase):
         self.assertFalse(stored.has_csv_twin)
 
     def test_stored_sha256_reads_the_bytes_once_asked(self):
-        file_id = self.cards()["C raw"].files[0].file_id
+        card = self.cards()["C raw"]
+        file_id = card.files[0].file_id
         self.assertEqual(
-            catalogue.stored_sha256(file_id), hashlib.sha256(b"raw").hexdigest()
+            catalogue.stored_sha256(file_id, card.id),
+            hashlib.sha256(b"raw").hexdigest(),
         )
-        self.assertIsNone(catalogue.stored_sha256(uuid.uuid4()))
+        self.assertIsNone(catalogue.stored_sha256(uuid.uuid4(), card.id))
+
+    def test_a_file_of_another_analysis_is_not_read(self):
+        cards = self.cards()
+        file_id = cards["C raw"].files[0].file_id
+        self.assertIsNone(catalogue.stored_file(file_id, cards["A link"].id))
+        self.assertIsNone(catalogue.stored_sha256(file_id, cards["A link"].id))
+        File.objects.filter(pk=file_id).update(tile=None)
+        self.assertIsNone(catalogue.stored_file(file_id, cards["C raw"].id))
 
     def test_unreadable_document_is_refused(self):
         outsider = User.objects.create_user("catalogue_outsider", password="pw")
@@ -332,10 +342,11 @@ class UnresolvedRoleTests(CatalogueCase):
 
 class FileEdgeTests(CatalogueCase):
     def test_a_stored_file_whose_bytes_are_gone_has_no_hash(self):
-        file_id = self.cards()["C raw"].files[0].file_id
+        card = self.cards()["C raw"]
+        file_id = card.files[0].file_id
         row = File.objects.get(pk=file_id)
         row.path.storage.delete(row.path.name)
-        self.assertIsNone(catalogue.stored_sha256(file_id))
+        self.assertIsNone(catalogue.stored_sha256(file_id, card.id))
 
     def test_a_name_in_a_language_other_than_english_is_still_shown(self):
         self.assertEqual(catalogue._plain({"fr": ["Seul"], "de": ["Allein"]}), "Seul")
@@ -372,6 +383,14 @@ class DocumentStatusTests(CatalogueCase):
             status["other_projects"],
             [{"project_id": str(self.p2.pk), "name": "Project two", "analyses": 2}],
         )
+
+    def test_an_unreadable_analysis_of_another_project_is_not_counted(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            assign_perm("no_access_to_resourceinstance", self.editor, self.a_name)
+        status = catalogue.document_status(
+            self.document.pk, self.editor, project_id=self.p1.pk
+        )
+        self.assertEqual(status["other_projects"][0]["analyses"], 1)
 
     def test_without_project_both_studying_projects_are_listed(self):
         status = catalogue.document_status(self.document.pk, self.editor)

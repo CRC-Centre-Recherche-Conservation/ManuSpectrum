@@ -139,6 +139,7 @@ class _Scope:
     file_group: str
     parent_group: str | None
     languages: list = field(default_factory=configured_languages)
+    hashes: dict = field(default_factory=dict)
 
 
 def digest(data) -> str:
@@ -265,21 +266,27 @@ def _entries(scope):
     ]
 
 
-def _already_there(item, entries, *, own_bytes):
+def _already_there(item, entries, scope, *, own_bytes):
     """Whether the Analysis already holds the bytes of *item*.
 
     A CSV converted from the same source says so in ``msSourceSha256``;
     *own_bytes* (a raw file kept alone, a lab CSV) is looked up by the hash of
-    the stored files.
+    the stored files of the same size, each hashed once per ``write_analysis``
+    (``scope.hashes``).
     """
     if any(e.get("msSourceSha256") == item.sha256 for e in entries):
         return True
     if not own_bytes:
         return False
-    return any(
-        e.get("file_id") and catalogue.stored_sha256(e["file_id"]) == item.sha256
-        for e in entries
-    )
+    for entry in entries:
+        file_id = entry.get("file_id")
+        if not file_id or entry.get("size") not in (None, item.size):
+            continue
+        if file_id not in scope.hashes:
+            scope.hashes[file_id] = catalogue.stored_sha256(file_id, scope.resource_id)
+        if scope.hashes[file_id] == item.sha256:
+            return True
+    return False
 
 
 def _stored(created, name, data):
@@ -494,7 +501,7 @@ def _write_item(run, scope, item, lab_csv):
                 if name is not None and not intake.type_allowed(name):
                     raise _Refused("type_not_allowed")
             own = item.origin == "upload" and (spec is None or not spec[3])
-            if _already_there(item, entries, own_bytes=own):
+            if _already_there(item, entries, scope, own_bytes=own):
                 return {"skipped": ALREADY_WRITTEN}
             raw_id = item.source_file_id if item.origin == "stored" else None
             licence = _raw_license(entries, raw_id) if raw_id else None

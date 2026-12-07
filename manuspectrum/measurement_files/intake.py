@@ -28,7 +28,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
-from arches.app.models.models import CardXNodeXWidget, File
+from arches.app.models.models import CardXNodeXWidget
 
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
 from manuspectrum.measurement_files import catalogue, staging
@@ -503,7 +503,7 @@ def select_stored(run, user, file_ids):
         elif file_id in taken:
             rejected.append(Rejection(stored.name, "duplicate"))
         else:
-            row = File.objects.filter(pk=file_id).first()
+            row = catalogue.stored_file(file_id, card.id)
             try:
                 size = row.path.size if row is not None and row.path else None
             except OSError:
@@ -535,7 +535,7 @@ def _stored_item(run, card, stored, file_id, size):
         or used + size > settings.MEASUREMENT_MAX_RUN_BYTES
     ):
         return Rejection(name, "run_full")
-    sha = catalogue.stored_sha256(file_id)
+    sha = catalogue.stored_sha256(file_id, card.id)
     if sha is None:
         return Rejection(name, "missing")
     item = MeasurementItem(

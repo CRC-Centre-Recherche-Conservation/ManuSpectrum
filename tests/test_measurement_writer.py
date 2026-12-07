@@ -666,6 +666,29 @@ class AlreadyThereTests(WriterCase):
         self.assertEqual(TileModel.objects.count(), before)
         self.assertEqual(self.fresh(item).written, {"skipped": writer.ALREADY_WRITTEN})
 
+    def test_each_stored_file_of_the_same_size_is_hashed_once_per_analysis(self):
+        same = self.stored_file(self.target, "a.mca", b"1234567")
+        other = self.stored_file(self.target, "b.mca", b"other size")
+        for index in range(3):
+            self.make_item(
+                self.target,
+                f"new{index}.mca",
+                raw=f"abcdef{index}".encode(),
+                outcome="raw_only",
+                reason="kept_raw",
+            )
+        with mock.patch.object(
+            writer.catalogue, "stored_sha256", wraps=writer.catalogue.stored_sha256
+        ) as hashing:
+            self.write()
+        hashed = [c.args[0] for c in hashing.call_args_list]
+        self.assertEqual(hashed.count(same), 1)
+        self.assertEqual(len(hashed), len(set(hashed)))
+        self.assertNotIn(other, hashed)
+        self.assertEqual(
+            {c.args[1] for c in hashing.call_args_list}, {str(self.target.pk)}
+        )
+
 
 class RecheckTests(WriterCase):
     def test_retired_deleted_and_unwritable_analyses_fail_the_others_go_on(self):

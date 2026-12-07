@@ -122,9 +122,18 @@ def file_allowed(resource_id, nodegroup_id, reader, version=None):
     Modification or Alteration is refused though the Explorer shows them.
     *version* is the ``data_version()`` the request read, else read here.
     """
-    if not visible_set(reader, version).holds_files(str(resource_id)):
+    return files_readable(
+        visible_set(reader, version),
+        readable_nodegroups(reader),
+        resource_id,
+        nodegroup_id,
+    )
+
+
+def files_readable(visible, nodegroups, resource_id, nodegroup_id):
+    """The rule of ``file_allowed`` on a reader's ``VisibleSet`` and readable nodegroups, read once by the caller."""
+    if not visible.holds_files(str(resource_id)):
         return False
-    nodegroups = readable_nodegroups(reader)
     return nodegroups is None or str(nodegroup_id) in nodegroups
 
 
