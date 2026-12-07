@@ -83,6 +83,31 @@ class StructureTests(TwoComponentCase):
             (str(self.documents["open"].pk), ()),
         )
 
+    def bundle_without_names_of(self, *keys):
+        from manuspectrum.views.explorer import service
+
+        gone = {str(self.components[k].pk) for k in keys}
+        real = service.names
+
+        def names(ids, language, user):
+            return {k: v for k, v in real(ids, language, user).items() if k not in gone}
+
+        with mock.patch.object(service, "names", names):
+            return self.bundle()
+
+    def test_a_row_whose_components_all_lack_a_name_is_left_out(self):
+        bundle = self.bundle_without_names_of("open", "second")
+
+        self.assertNotIn(self.multi_id, bundle.by_id)
+
+    def test_a_row_keeps_the_components_that_have_a_name(self):
+        bundle = self.bundle_without_names_of("second")
+
+        self.assertEqual(
+            bundle.by_id[self.multi_id]["components"],
+            [str(self.components["open"].pk)],
+        )
+
     def test_a_component_of_another_document_is_left_out_of_the_chain(self):
         elsewhere = self.components["embargoed"]
         self.tile(
