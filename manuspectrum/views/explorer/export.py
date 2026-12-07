@@ -306,7 +306,8 @@ def analyses_table(scope, content, zones):
     condition_columns, rows = [], []
     for row in content.rows:
         analysis_id = row["id"]
-        document, components = bundle.chains.get(analysis_id, (None, ()))
+        document = bundle.chains.get(analysis_id, (None, ()))[0]
+        components = row["components"]
         conditions = {}
         if content_node:
             for condition in conditions_of(

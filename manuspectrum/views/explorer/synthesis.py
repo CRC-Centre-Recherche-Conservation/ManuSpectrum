@@ -19,9 +19,10 @@ Selection's ``ExportScope`` (``resolve_scope``), with the visitor's rights
   cite its analyses is not.
 - Every aggregate names the ids it gathers (canvases, pairs, elements,
   ``materials``), so the client links them without another request.
-- A coverage row is split by the component its analyses observe; each
-  identified material carries its ``CharacterizationSummary``
-  (``characterization_summaries``, one call for all of them).
+- A coverage row is split by the components its analyses observe: an analysis
+  counts in the cell of each of its components; each identified material
+  carries its ``CharacterizationSummary`` (``characterization_summaries``,
+  one call for all of them).
 """
 
 import dataclasses
