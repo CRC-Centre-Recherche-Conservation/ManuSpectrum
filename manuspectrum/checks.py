@@ -351,7 +351,7 @@ def check_null_semantic_keys(app_configs, databases, **kwargs):
             f"null ({listing}). Such a tile cannot be saved again. The keys carry "
             "no value and can be removed: delete from tiles.tiledata the keys of "
             "nodes with datatype 'semantic' and isrequired whose value is JSON "
-            "null (migration 0020 does it once).",
+            "null.",
             id="manuspectrum.W007",
         )
     ]
