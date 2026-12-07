@@ -278,3 +278,20 @@ $ac-typed: #7b4bb0;
         overflow-wrap: break-word;
     }
 }
+
+// playwright fixes D
+// Under 1000 px the group table fits its box: the measurements are cut with an
+// ellipsis (their full list is the cell's title) and « Why » wraps within a
+// narrower column, the Component select keeping its minimum width.
+@media (max-width: 1000px) {
+    .ac-groups-table.table {
+        td.text-ellipsis {
+            max-width: 150px;
+        }
+
+        td.text-muted {
+            min-width: 90px;
+            max-width: 160px;
+        }
+    }
+}

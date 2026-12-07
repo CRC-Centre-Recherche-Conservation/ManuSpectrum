@@ -57,34 +57,56 @@ export const heroOf = (run, report, documentName) => {
  */
 export const metrics = (report) => {
     const counts = createdCounts(report && report.resources);
+    const files = (report && report.files) || 0;
+    const failed = (report && report.failed) || 0;
     const out = [
         {
             key: "analyses",
             value: counts.analyses,
-            label: t("acSumMetricAnalyses", "analyses created"),
+            label: plural(
+                counts.analyses,
+                "acSumMetricAnalyses",
+                "analysis created",
+                "analyses created",
+            ),
             tone: "primary",
         },
         {
             key: "components",
             value: counts.components,
-            label: t("acSumMetricComponents", "components created"),
+            label: plural(
+                counts.components,
+                "acSumMetricComponents",
+                "component created",
+                "components created",
+            ),
             tone: "plain",
         },
         {
             key: "samples",
             value: counts.samples,
-            label: t("acSumMetricSamples", "samples created"),
+            label: plural(
+                counts.samples,
+                "acSumMetricSamples",
+                "sample created",
+                "samples created",
+            ),
             tone: "plain",
         },
         {
             key: "files",
-            value: (report && report.files) || 0,
-            label: t("acSumMetricFiles", "files added"),
+            value: files,
+            label: plural(
+                files,
+                "acSumMetricFiles",
+                "file added",
+                "files added",
+            ),
             tone: "plain",
         },
         {
             key: "failed",
-            value: (report && report.failed) || 0,
+            value: failed,
             label: t("mfSumMetricErrors", "errors"),
             tone: "alert",
         },
@@ -94,7 +116,12 @@ export const metrics = (report) => {
         out.push({
             key: "held",
             value: held,
-            label: t("acSumMetricHeld", "files left out"),
+            label: plural(
+                held,
+                "acSumMetricHeld",
+                "file left out",
+                "files left out",
+            ),
             tone: "warn",
         });
     }

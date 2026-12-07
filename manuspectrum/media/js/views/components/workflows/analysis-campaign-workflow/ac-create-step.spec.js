@@ -178,7 +178,7 @@ const answer = (url, init) => {
         S.state = "writing";
         return reply(202, { ...runBody(), retried: { rows: 1, files: 0 } });
     }
-    if (url === "/runs/r1/report") {
+    if (url === "/runs/r1/report?lang=en") {
         return reply(200, { state: "written", report: S.report });
     }
     throw new Error("unexpected " + method + " " + url);

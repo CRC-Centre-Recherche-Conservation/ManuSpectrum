@@ -190,8 +190,8 @@ def _build_failure(run):
 def _write_progress(run):
     """``(rows: {state: count}, phase)`` of the write: ``"rows"`` while a row is ready, ``"files"`` once none is, ``None`` unless the run is ``writing``.
 
-    While writing, the rows the plan blocks (``options["write_skipped"]``) are
-    not counted ``ready``: the write does not attempt them.
+    The rows the plan blocks (``options["write_skipped"]``) are not counted
+    ``ready`` in any state: the write does not attempt them.
     """
     counts = dict(
         AnalysisRow.objects.filter(run=run)
@@ -199,14 +199,14 @@ def _write_progress(run):
         .annotate(total=Count("pk"))
         .order_by()
     )
-    if run.state != "writing":
-        return counts, None
     skipped = run.options.get("write_skipped") or ()
-    if skipped:
+    if skipped and run.state in ("writing", "written", "review"):
         counts["ready"] = (
             counts.get("ready", 0)
             - AnalysisRow.objects.filter(run=run, state="ready", pk__in=skipped).count()
         )
+    if run.state != "writing":
+        return counts, None
     return counts, "rows" if counts.get("ready") else "files"
 
 

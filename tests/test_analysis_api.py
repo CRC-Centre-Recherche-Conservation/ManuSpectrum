@@ -2434,6 +2434,21 @@ class WriteRouteTests(ApiCase):
             ({"written": 1, "failed": 1}, "files"),
         )
 
+    def test_the_rows_a_write_left_out_are_never_counted_ready(self):
+        run = self.typed_run()
+        left_out = batch_rows.add_row(run)
+        AnalysisRow.objects.filter(pk=left_out.pk).update(state="ready")
+        AnalysisRow.objects.filter(run=run).exclude(pk=left_out.pk).update(
+            state="written"
+        )
+        batch_rows.set_options(run, write_skipped=[str(left_out.pk)])
+        for state in ("writing", "written", "review"):
+            MeasurementRun.objects.filter(pk=run.pk).update(state=state)
+            with mock.patch.object(intake, "resume_if_stalled"):
+                shown = self.client.get(self.name("run", run)).json()["run"]
+            self.assertEqual(shown["rows"].get("ready", 0), 0, state)
+            self.assertEqual(shown["rows"]["written"], 1, state)
+
     def test_stop_asks_a_writing_run_to_stop(self):
         run = self.typed_run()
         MeasurementRun.objects.filter(pk=run.pk).update(state="writing")

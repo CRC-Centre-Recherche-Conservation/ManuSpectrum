@@ -12716,3 +12716,24 @@ msgstr "La fiche n'a pas pu être ajoutée au projet."
 #: templates/javascript.htm
 msgid "{status} · written: {n}"
 msgstr "{status} · écrites : {n}"
+
+# analysis campaign: summary plurals
+#: templates/javascript.htm
+msgid "analysis created"
+msgstr "analyse créée"
+
+#: templates/javascript.htm
+msgid "component created"
+msgstr "composant créé"
+
+#: templates/javascript.htm
+msgid "sample created"
+msgstr "échantillon créé"
+
+#: templates/javascript.htm
+msgid "file added"
+msgstr "fichier ajouté"
+
+#: templates/javascript.htm
+msgid "file left out"
+msgstr "fichier laissé de côté"

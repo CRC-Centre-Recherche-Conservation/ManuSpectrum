@@ -159,7 +159,7 @@ const respond = (url, init = {}) => {
                 rows: { total: 3, ready: 0 },
                 to_decide: 0,
             };
-        if (/\/runs\/r1\/report$/.test(url)) {
+        if (/\/runs\/r1\/report\?lang=en$/.test(url)) {
             return { state: run.state, report };
         }
         if (/\/runs\/r1\/rows$/.test(url)) return { rows: ROWS };
@@ -267,7 +267,7 @@ describe("campaign summary step", () => {
         el = mounted.el;
         expect(requests).toEqual([
             "GET /api/analysis-batches/runs/r1",
-            "GET /api/analysis-batches/runs/r1/report",
+            "GET /api/analysis-batches/runs/r1/report?lang=en",
             "GET /api/analysis-batches/runs/r1/rows",
         ]);
     });
@@ -281,7 +281,9 @@ describe("campaign summary step", () => {
         ko.removeNode(first.el);
         const second = await mount(runStore);
         el = second.el;
-        expect(requests).toContain("GET /api/analysis-batches/runs/r1/report");
+        expect(requests).toContain(
+            "GET /api/analysis-batches/runs/r1/report?lang=en",
+        );
         expect(requests).toContain("GET /api/analysis-batches/runs/r1/rows");
     });
 

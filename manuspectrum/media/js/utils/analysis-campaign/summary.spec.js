@@ -107,6 +107,37 @@ describe("metrics", () => {
         expect(found.samples.value).toBe(0);
     });
 
+    it("words each tile's label for its count, in both languages", () => {
+        const labels = (report) =>
+            Object.fromEntries(metrics(report).map((m) => [m.key, m.label]));
+        const one = {
+            ...REPORT,
+            resources: [made("analysis", "a1"), made("sample", "s1")],
+            files: 1,
+            held: 1,
+        };
+        expect(labels(one)).toMatchObject({
+            analyses: "analysis created",
+            samples: "sample created",
+            components: "components created",
+            files: "file added",
+            held: "file left out",
+        });
+        expect(labels(REPORT).analyses).toBe("analyses created");
+        mocked.default.activeLanguage = "fr";
+        mocked.default.translations = {
+            acSumMetricSamplesOne: "échantillon créé",
+            acSumMetricSamples: "échantillons créés",
+            acSumMetricComponentsOne: "composant créé",
+            acSumMetricComponents: "composants créés",
+        };
+        expect(labels(one)).toMatchObject({
+            samples: "échantillon créé",
+            components: "composant créé",
+        });
+        expect(labels(REPORT).samples).toBe("échantillon créé");
+    });
+
     it("shows the files held back only when there are some", () => {
         const found = byKey(metrics({ ...REPORT, held: 2, failed: 1 }));
         expect(found.held).toMatchObject({ value: 2, tone: "warn" });
