@@ -1668,22 +1668,7 @@ select.mf-code-select {
         overflow: visible;
     }
 
-    .mf-main {
-        flex: none;
-    }
-
-    .mf-tools {
-        position: sticky;
-        top: 0;
-        z-index: 6;
-        padding-bottom: 6px;
-    }
-
-    .mf-table {
-        flex: none;
-        overflow-x: auto;
-        overflow-y: hidden;
-    }
+    @include mf-single-scroll-parts;
 
     .mf-pv-foot {
         display: block;
@@ -1977,6 +1962,16 @@ select.mf-code-select {
 }
 
 @container mf-review (max-width: 760px) {
+    .mf-pv-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+// In a picker list the preview takes the whole row, its columns stacked: the
+// list sits in a side panel, outside the `mf-review` container.
+.mf-pk-list > .mf-pk-item:has(.mf-pv-grid) {
+    grid-template-columns: minmax(0, 1fr);
+
     .mf-pv-grid {
         grid-template-columns: minmax(0, 1fr);
     }

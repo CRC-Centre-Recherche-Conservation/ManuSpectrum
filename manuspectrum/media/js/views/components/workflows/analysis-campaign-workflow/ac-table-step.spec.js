@@ -97,11 +97,13 @@ vi.mock("utils/resource", () => ({
     },
 }));
 const pickers = vi.hoisted(() => []);
+const instances = vi.hoisted(() => []);
 vi.mock("viewmodels/resource-instance-select", async () => {
     const ko = (await import("knockout")).default;
     return {
         default: function (params) {
             pickers.push(params);
+            instances.push(this);
             this.value = params.value;
             this.select2Config = { onSelect: vi.fn() };
             this.graphLookup = {};
@@ -414,6 +416,7 @@ const writes = (calls) =>
 describe("the table step of the analysis campaign", () => {
     beforeEach(() => {
         pickers.length = 0;
+        instances.length = 0;
         vi.useRealTimers();
         fakeTimers = false;
     });
@@ -708,6 +711,48 @@ describe("the table step of the analysis campaign", () => {
         ).toHaveLength(1);
         await click(cellOf(el, 1, "folio"));
         expect(calls.filter((c) => /claims=1/.test(c.url))).toHaveLength(1);
+    });
+
+    it("closes the « Copy a value » form on Escape and gives the focus back to the button that opened it", async () => {
+        const { calls } = server();
+        const { el } = await mount();
+        const boxes = [
+            ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+        ];
+        await check(boxes[0]);
+        const opener = [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+            /Copy a value/.test(b.textContent),
+        );
+        opener.focus();
+        await click(opener);
+        await settle();
+        const form = el.querySelector(".ac-copy");
+        expect(form.contains(document.activeElement)).toBe(true);
+        calls.length = 0;
+        document.activeElement.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key: "Escape",
+                bubbles: true,
+                cancelable: true,
+            }),
+        );
+        await settle();
+        expect(el.querySelector(".ac-copy")).toBeNull();
+        expect(document.activeElement).toBe(opener);
+        expect(writes(calls)).toEqual([]);
+    });
+
+    it("drops the « why » notice of a cell once its value is typed", async () => {
+        server();
+        const { el } = await mount();
+        await click(cellOf(el, 1, "technique"));
+        expect(el.querySelector(".ac-why")).not.toBeNull();
+        await type(el.querySelector(".ac-editor select"), "raman");
+        await submit(el.querySelector(".ac-editor"));
+        expect(cellOf(el, 1, "technique").textContent.trim()).toContain(
+            "Raman",
+        );
+        expect(el.querySelector(".ac-why")).toBeNull();
     });
 
     it("types a value into three rows with one request", async () => {
@@ -1063,6 +1108,36 @@ describe("the table step of the analysis campaign", () => {
             action: "existing",
             value: "c1",
         });
+    });
+
+    it("closes the full Component card on Escape as its close button does, and gives the focus back", async () => {
+        server();
+        const { el } = await mount();
+        const fiche = [...el.querySelectorAll(".ac-groups button")].find((b) =>
+            /Full card/.test(b.textContent),
+        );
+        fiche.focus();
+        await click(fiche);
+        if (!ko.components.isRegistered("related-instance-creator")) {
+            ko.components.register("related-instance-creator", {
+                template: "<i></i>",
+            });
+        }
+        const panel = { graphid: "gc", complete: ko.observable(false) };
+        instances[instances.length - 1].newResourceInstance(panel);
+        await settle();
+        const host = el.querySelector("#resource-creator-panel");
+        expect(host.getAttribute("role")).toBe("dialog");
+        host.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key: "Escape",
+                bubbles: true,
+                cancelable: true,
+            }),
+        );
+        await settle();
+        expect(panel.complete()).toBe(true);
+        expect(document.activeElement).toBe(fiche);
     });
 
     it("stops listening to the Component card picker once the step is unmounted", async () => {

@@ -100,7 +100,7 @@ const viewModel = function (params) {
         if (await params.onDecide(line, choice)) self.drafting(null);
     };
 
-    self.fiche = (line) => params.onFiche(line);
+    self.fiche = (line, event) => params.onFiche(line, event);
 
     self.dispose = () => {
         typeOptions.dispose();

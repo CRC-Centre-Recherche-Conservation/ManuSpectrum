@@ -2,7 +2,7 @@
 
 <div class="mf-review-root">
     <div class="mf-review-frame">
-        <div class="mf-review">
+        <div class="mf-review ac-review">
 
             <div class="mf-status">
                 <h3 class="sr-only">{% trans "The table" %}</h3>
@@ -90,7 +90,7 @@
                         </label>
                         <!-- ko component: { name: 'ac-cell-editor', params: { editor: editor } } --><!-- /ko -->
                         <button type="submit" class="btn btn-primary btn-sm" data-bind="enable: !$component.busy()">{% trans "Apply" %}</button>
-                        <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.closeCopy">{% trans "Cancel" %}</button>
+                        <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.cancelCopy">{% trans "Cancel" %}</button>
                     </form>
                     <!-- /ko -->
                 </div>
@@ -180,8 +180,8 @@
     </div>
 
     <!-- Creation panel of the Arches resource-instance-select picker behind « Full card… » -->
-    <div class="create-resource-instance-card-component rr-table-pop" id="resource-creator-panel"
-         data-bind="style: { transform: activeNewResourceInstance() ? 'translate(0,0)' : 'translate(100%,0)' }">
+    <div class="create-resource-instance-card-component rr-table-pop" id="resource-creator-panel" aria-label="{% trans 'Full card…' %}"
+         data-bind="attr: { role: activeNewResourceInstance() ? 'dialog' : null, tabindex: activeNewResourceInstance() ? -1 : null, 'aria-hidden': activeNewResourceInstance() ? null : 'true' }, event: { keydown: onFicheKey }, style: { transform: activeNewResourceInstance() ? 'translate(0,0)' : 'translate(100%,0)' }">
         <!-- ko if: activeNewResourceInstance -->
         <!-- ko with: activeNewResourceInstance -->
         <!-- ko component: {

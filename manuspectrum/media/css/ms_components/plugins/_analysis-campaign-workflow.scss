@@ -215,3 +215,53 @@ $ac-typed: #7b4bb0;
 .ac-settled {
     padding: 6px 12px 8px;
 }
+
+// playwright fixes A
+// Step 3 under 800 px of height scrolls as one page, as the measurement
+// review does when it is too small for three regions.
+@container mf-review (max-height: 799px) {
+    .mf-review.ac-review {
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+
+        @include mf-single-scroll-parts;
+
+        .mf-tools {
+            background: #fff;
+        }
+    }
+}
+
+.ac-groups-table.table {
+    th,
+    td:last-child {
+        white-space: nowrap;
+    }
+}
+
+.ac-grid.table .c-tech {
+    width: 130px;
+}
+
+// The editor of a cell opens over the rows below it, wide enough for its inputs.
+.ac-grid.table tr.mf-row td:has(.ac-editor) {
+    position: relative;
+}
+
+.ac-grid.table .ac-editor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 5;
+    flex-wrap: wrap;
+    width: max-content;
+    min-width: 260px;
+    max-width: 380px;
+    padding: 6px;
+    border: 1px solid $mf-border;
+    border-radius: 4px;
+    background: #fff;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+    white-space: normal;
+}

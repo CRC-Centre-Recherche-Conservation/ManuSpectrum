@@ -33,3 +33,24 @@ $mf-mono: Menlo, Consolas, monospace;
         border-color: $line;
     }
 }
+
+// The parts of a review step that scrolls as one page: the main region keeps its height,
+// the tools stay pinned at the top, the table keeps its rows.
+@mixin mf-single-scroll-parts {
+    .mf-main {
+        flex: none;
+    }
+
+    .mf-tools {
+        position: sticky;
+        top: 0;
+        z-index: 6;
+        padding-bottom: 6px;
+    }
+
+    .mf-table {
+        flex: none;
+        overflow-x: auto;
+        overflow-y: hidden;
+    }
+}

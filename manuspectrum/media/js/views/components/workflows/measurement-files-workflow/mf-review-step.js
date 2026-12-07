@@ -943,6 +943,7 @@ const viewModel = function (params) {
 
     const openPicker = (targets, onPick, opener, extra = {}) => {
         const again = { targets, onPick, opener };
+        display.openPreview(null);
         self.picker({
             api,
             runId,

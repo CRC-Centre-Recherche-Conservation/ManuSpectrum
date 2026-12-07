@@ -578,6 +578,7 @@ const viewModel = function (params) {
                     value,
                 );
                 replaceRows([answer.row]);
+                if (self.why() && self.why().id === view.id) self.why(null);
                 closeEditor();
                 notify(t("acToastEdited", "Value changed"), {
                     field: editor.field,
@@ -658,20 +659,33 @@ const viewModel = function (params) {
         rebuild(model.field());
         return model;
     };
+    let copyOpener = null;
     self.closeCopy = () => {
         const open = self.copy();
         if (open) open.subscription.dispose();
         self.copy(null);
     };
-    self.openCopy = () => {
+    self.openCopy = (data, event) => {
+        copyOpener = event ? event.currentTarget : null;
         self.editing(null);
         self.closeCopy();
         self.copy(copyModel());
+        ko.tasks.schedule(() =>
+            copyOpener
+                ?.closest(".mf-tools")
+                ?.querySelector(".ac-copy select")
+                ?.focus(),
+        );
+    };
+    self.cancelCopy = () => {
+        const opener = copyOpener;
+        self.closeCopy();
+        if (opener && opener.isConnected) opener.focus();
     };
     self.copyKey = (data, event) => {
         if (event.key !== "Escape") return true;
         event.stopPropagation();
-        self.closeCopy();
+        self.cancelCopy();
         return false;
     };
 
@@ -704,6 +718,9 @@ const viewModel = function (params) {
                     valueOf(editor),
                 );
                 replaceRows(answer.rows);
+                if (self.why() && targets.some((v) => v.id === self.why().id)) {
+                    self.why(null);
+                }
                 self.closeCopy();
                 notify(
                     plural(
@@ -850,6 +867,19 @@ const viewModel = function (params) {
     self.graphNameOf = (graphid) =>
         self.fichePicker()?.graphLookup?.[graphid]?.name || "";
 
+    let ficheOpener = null;
+    // Escape closes the panel as its own close button does.
+    self.onFicheKey = (data, event) => {
+        const panel = self.activeNewResourceInstance();
+        if (event.key !== "Escape" || !panel || event.defaultPrevented) {
+            return true;
+        }
+        panel.complete(true);
+        const opener = ficheOpener;
+        if (opener && opener.isConnected) opener.focus();
+        return false;
+    };
+
     const created = async (id) => {
         const key = ficheKey;
         ficheKey = null;
@@ -889,8 +919,9 @@ const viewModel = function (params) {
         return picker;
     };
 
-    self.openFiche = async (line) => {
+    self.openFiche = async (line, event) => {
         if (!self.editable() || self.busy()) return;
+        ficheOpener = event ? event.currentTarget : null;
         reset();
         try {
             const fields = await store.memo(keys.fields, () => api.fields());
