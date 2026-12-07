@@ -19,6 +19,7 @@ resources as ids or placeholders, dates as ISO days, a zone as the feature
 ``geometry.feature`` returns. Turning them into tile data is the writer's.
 """
 
+import os
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Mapping
@@ -31,6 +32,7 @@ from arches.app.utils.permission_backend import (
 
 from manuspectrum.analysis_batches import geometry, names, placement, targets
 from manuspectrum.constants.analysis_batches import (
+    MANIFEST_SUFFIXES,
     IDENTIFIER_INTERNAL_ITEM,
     NAME_TYPE_PREFERRED_ITEM,
     REQUIRED_FIELDS,
@@ -62,6 +64,7 @@ BLOCK_NOT_CREATABLE = "not_creatable"
 BLOCK_OTHER_PROJECT = "other_project"
 BLOCK_SAMPLE_UNKNOWN = "sample_unknown"
 BLOCK_POSITION_UNCHECKED = "position_unchecked"
+BLOCK_IMAGE_FORMAT = "image_format"
 
 WARN_TARGETS_DOCUMENT = "targets_document"
 WARN_ZONE_NOT_IN_DOCUMENT = "zone_not_in_document"
@@ -100,6 +103,7 @@ WRITTEN_ROLES = (
     "comp_type",
     "item_visual_is_part_of_document",
     "comp_colour",
+    "imaging",
 )
 MODELS = ("analysis", "sample", "component")
 SETTLED_STATES = ("written", "undone", "kept")
@@ -111,7 +115,8 @@ JOURNALED_STATES = ("written", "kept")
 def journal_counts(run):
     """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held", "whole_document"}``.
 
-    A ``written`` row counts by the ``action`` of its journal, a ``written``
+    A ``written`` row counts by the ``action`` of its journal (one whose
+    images failed to publish counts failed too), a ``written``
     file as one file whatever it stored (the unit of the plan's ``files``), a
     ``failed`` row or file as failed. ``held``
     counts the files left out because the Analysis already holds one: a
@@ -131,8 +136,8 @@ def journal_counts(run):
         "held": 0,
         "whole_document": 0,
     }
-    for state, written in run.rows.values_list("state", "written"):
-        out["failed"] += state == "failed"
+    for state, written, error in run.rows.values_list("state", "written", "error"):
+        out["failed"] += state == "failed" or (state == "written" and bool(error))
         if state == "written":
             action = (written or {}).get("action")
             out["created"] += action == "create"
@@ -225,6 +230,12 @@ class RowPlan:
     warnings: list = field(default_factory=list)
     analysis_id: str | None = None
     zone_state: str = ""
+    images: int = 0
+
+    @property
+    def public_at_creation(self):
+        """Whether writing this row publishes images: they are online (Cantaloupe has no access control) as soon as the manifest is made, embargo or not."""
+        return self.images > 0
 
     def ops_for(self, role):
         """The ops of the card *role*, in order."""
@@ -294,6 +305,7 @@ class Context:
     undecided: set
     parents: dict
     readable: frozenset
+    images: dict = field(default_factory=dict)
     samples: set = field(default_factory=set)
     component_names: dict = field(default_factory=dict)
     planned_components: set = field(default_factory=set)
@@ -431,11 +443,22 @@ def context(run, frames=None):
         undecided=_undecided(options),
         parents=parents,
         readable=readable,
+        images=_row_images(run),
         samples=document_samples(user, document, component_ids, nodes["sample_from"]),
     )
     _seed_spots(ctx)
     _seed_written(ctx)
     return ctx
+
+
+def _row_images(run):
+    """``{row id: [image item]}``: the deposited images each row of *run* holds, in name order, one query."""
+    found = defaultdict(list)
+    for item in MeasurementItem.objects.filter(
+        run=run, nature="image", state="prepared", row__isnull=False
+    ).order_by("relative_dir", "source_name", "id"):
+        found[str(item.row_id)].append(item)
+    return found
 
 
 def read_tiles(analyses, groups):
@@ -618,6 +641,31 @@ def _has_zone(ctx, analysis):
     )
 
 
+def _manifest_items(ctx, row):
+    """The deposited images the manifest of *row* would be made of: those of an imaging row whose Analysis holds no manifest yet."""
+    if row.kind != "imaging":
+        return []
+    if row.analysis_id and any(
+        present(value) for value in _stored_values(ctx, str(row.analysis_id), "imaging")
+    ):
+        return []
+    return ctx.images.get(str(row.id), [])
+
+
+def _manifest_op(ctx, draft, resource):
+    """The tile that names the manifest the row's images make, written once they are made; ``images`` counts them."""
+    items = _manifest_items(ctx, draft.row)
+    if items:
+        draft.op(
+            "tile",
+            "analysis",
+            "imaging",
+            resource,
+            {"imaging": f"new:manifest:{draft.row.key}"},
+        )
+        draft.plan.images = len(items)
+
+
 def _blockers(ctx, row, existing):
     found = []
     if any((cell or {}).get("conflict") for cell in row.cells.values()):
@@ -630,6 +678,11 @@ def _blockers(ctx, row, existing):
             found.append(BLOCK_REQUIRED_MISSING)
     if row.key in ctx.undecided:
         found.append(BLOCK_PAIR_UNDECIDED)
+    if any(
+        os.path.splitext(item.source_name)[1].lower() not in MANIFEST_SUFFIXES
+        for item in _manifest_items(ctx, row)
+    ):
+        found.append(BLOCK_IMAGE_FORMAT)
     ask = _cell(row, "sample")
     if isinstance(ask, Mapping) and ask.get("resource") not in ctx.samples:
         found.append(BLOCK_SAMPLE_UNKNOWN)
@@ -910,6 +963,7 @@ def _build_new(ctx, draft):
             "tile", "analysis", "note", analysis, {"statement_content": _both(note)}
         )
     _campaign_tiles(ctx, draft, analysis, _cell(row, "technique"), lambda role: True)
+    _manifest_op(ctx, draft, analysis)
     if sample:
         draft.op("tile", "analysis", "sample_used", analysis, {"sample_used": sample})
     draft.plan.action = "create"
@@ -1038,6 +1092,7 @@ def _build_existing(ctx, draft):
         return not stored(key)
 
     _campaign_tiles(ctx, draft, analysis, _cell(row, "technique"), missing)
+    _manifest_op(ctx, draft, analysis)
     _differences(ctx, plan, analysis)
     _target_difference(ctx, plan, row, [r for v in observed for r in refs(v[1])])
 
@@ -1328,12 +1383,17 @@ def plan_run(run, frames=None):
         zones_estimated=0,
         zones_unchecked=0,
         zones_to_check=0,
+        manifests=0,
+        images=0,
+        photos=0,
     )
     for found in plans:
         counts[found.action] += 1
         for op in found.ops:
             if op.kind == "resource" and op.model in ("component", "sample"):
                 counts[f"{op.model}s"] += 1
+        counts["manifests"] += bool(found.images)
+        counts["images"] += found.images
         if found.zone_state in ("placed", "estimated"):
             counts["zones"] += 1
         if found.zone_state == "estimated":
@@ -1344,10 +1404,10 @@ def plan_run(run, frames=None):
             counts["zones_to_check"] += 1
     counts["written"] = sum(1 for row in ctx.rows if row.state == "written")
     result = RunPlan(plans, counts, [])
-    counts["files"] = (
-        MeasurementItem.objects.filter(run=run, row__isnull=False)
-        .exclude(row_id__in=blocked_ids(result))
-        .count()
+    attached = MeasurementItem.objects.filter(run=run, row__isnull=False).exclude(
+        row_id__in=blocked_ids(result)
     )
+    counts["files"] = attached.exclude(nature="image").count()
+    counts["photos"] = attached.filter(nature="image", row__kind="point").count()
     result.warnings = _close_spots(ctx) + _shared_names(plans, run.language)
     return result

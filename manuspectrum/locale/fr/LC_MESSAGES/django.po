@@ -12962,3 +12962,73 @@ msgid ""
 msgstr ""
 "Cette mesure est déjà placée sur une autre page : choisissez-la dans la liste "
 "pour revenir à cette page."
+# analysis campaign: images, plan and writer
+msgid ""
+"An image of this acquisition is in a format the image viewer does not take: "
+"use JPEG, TIFF or PNG."
+msgstr ""
+"Une image de cette acquisition est dans un format que la visionneuse ne "
+"prend pas : utilisez JPEG, TIFF ou PNG."
+
+msgid "You may no longer publish images: the analysis is written without them."
+msgstr ""
+"Vous ne pouvez plus publier d'images : l'analyse est écrite sans elles."
+
+msgid ""
+"The images could not be published; the analysis is written without them: try "
+"again."
+msgstr ""
+"Les images n'ont pas pu être publiées ; l'analyse est écrite sans elles : "
+"réessayez."
+
+msgid "An image is in a format the image viewer does not take."
+msgstr "Une image est dans un format que la visionneuse ne prend pas."
+
+# analysis campaign: task-7
+# analysis campaign: the Document's manifest
+msgid "This document already has a manifest."
+msgstr "Ce document a déjà un manifeste."
+
+msgid ""
+"You cannot add a manifest to this document: its record or its facsimile "
+"field is closed to you."
+msgstr ""
+"Vous ne pouvez pas ajouter de manifeste à ce document : sa fiche ou son "
+"champ de fac-similé vous est fermé."
+
+msgid "This manifest was not started by this campaign."
+msgstr "Ce manifeste n'a pas été commencé par cette campagne."
+
+msgid "This manifest has no image."
+msgstr "Ce manifeste ne contient aucune image."
+
+msgid "This is not a valid manifest address."
+msgstr "Ce n'est pas une adresse de manifeste valide."
+
+msgid "This address cannot be used."
+msgstr "Cette adresse ne peut pas être utilisée."
+
+msgid "This address could not be reached: try again later."
+msgstr "Cette adresse n'a pas pu être jointe : réessayez plus tard."
+
+msgid "This address does not give a IIIF manifest."
+msgstr "Cette adresse ne donne pas de manifeste IIIF."
+
+msgid "This manifest does not hold the expected images."
+msgstr "Ce manifeste ne contient pas les images attendues."
+
+
+# analysis campaign: task-upload
+# deposit: byte progress
+msgid "{n} KB"
+msgstr "{n} Ko"
+
+msgid "{n} MB"
+msgstr "{n} Mo"
+
+msgid "{n} GB"
+msgstr "{n} Go"
+
+msgid "{sent} / {total} · {pct} % · {time}"
+msgstr "{sent} / {total} · {pct} % · {time}"
+

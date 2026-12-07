@@ -163,7 +163,7 @@ class ManifestManagerWriteTests(TestCase):
         media.enable()
         self.addCleanup(media.disable)
         fetch = mock.patch.object(
-            CoreManifestManagerView,
+            ManifestManagerView,
             "fetch",
             return_value={"width": 10, "height": 10},
         )

@@ -20,9 +20,14 @@ from django.http import HttpResponse, HttpResponseNotFound
 from django.urls import reverse
 from django.utils import timezone, translation
 from django.utils.http import content_disposition_header
-from django.utils.translation import gettext
+from django.utils.translation import gettext, gettext_noop
 
-from arches.app.utils.permission_backend import user_is_resource_reviewer
+from arches.app.models.models import IIIFManifest, ResourceInstance, TileModel
+from arches.app.models.tile import Tile
+from arches.app.utils.permission_backend import (
+    user_can_edit_resource,
+    user_is_resource_reviewer,
+)
 
 from manuspectrum.analysis_batches import geometry, placement
 from manuspectrum.analysis_batches import intake as batch_intake
@@ -57,6 +62,7 @@ from manuspectrum.constants.analysis_batches import (
 )
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif.facts import names_of
+from manuspectrum.iiif.sources import canvases_of
 from manuspectrum.measurement_files import (
     catalogue,
     decisions,
@@ -70,8 +76,11 @@ from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import measurement_files as measurement_views
 from manuspectrum.views.explorer import export
 from manuspectrum.permissions.memo import resource_permission_memo
+from manuspectrum.utils import manifest_registry
 from manuspectrum.utils.dates import valid_day
 from manuspectrum.utils.public_visibility import readable_nodegroup_ids
+from manuspectrum.utils.role_links import role_node
+from manuspectrum.utils.roles import ROLES
 from manuspectrum.utils.uuids import as_uuid
 from manuspectrum.views.measurement_files import (
     RunBase,
@@ -189,7 +198,7 @@ def _build_failure(run):
 
 
 def _write_progress(run):
-    """``(rows: {state: count}, phase)`` of the write: ``"rows"`` while a row is ready, ``"files"`` once none is, ``None`` unless the run is ``writing``.
+    """``(rows: {state: count}, phase)`` of the write: ``"rows"`` while a row is ready, ``"images"`` while a written row waits for its images, ``"files"`` once none does, ``None`` unless the run is ``writing``.
 
     The rows the plan blocks (``options["write_skipped"]``) are not counted
     ``ready`` in any state: the write does not attempt them.
@@ -208,7 +217,11 @@ def _write_progress(run):
         )
     if run.state != "writing":
         return counts, None
-    return counts, "rows" if counts.get("ready") else "files"
+    if counts.get("ready"):
+        return counts, "rows"
+    if AnalysisRow.objects.filter(run=run).filter(intake.IMAGES_WAITING).exists():
+        return counts, "images"
+    return counts, "files"
 
 
 def _publishable(run):
@@ -1125,6 +1138,233 @@ class BatchPagesView(BatchBase):
         return _json(found)
 
 
+DOCUMENT_MANIFEST_LABELS = {
+    "has_manifest": gettext_noop("This document already has a manifest."),
+    "not_editable": gettext_noop(
+        "You cannot add a manifest to this document: its record or its "
+        "facsimile field is closed to you."
+    ),
+    "unknown_manifest": gettext_noop("This manifest was not started by this campaign."),
+    "empty_manifest": gettext_noop("This manifest has no image."),
+    "invalid_url": gettext_noop("This is not a valid manifest address."),
+    "rejected": gettext_noop("This address cannot be used."),
+    "unreachable": gettext_noop("This address could not be reached: try again later."),
+    "not_iiif": gettext_noop("This address does not give a IIIF manifest."),
+    "canvas_mismatch": gettext_noop("This manifest does not hold the expected images."),
+}
+"""Wording of the refusals of ``document-manifest``; the other codes are the campaign's and the measurement ones."""
+MANIFEST_ADDRESS_MAX = 2000
+REGISTRATION_STATUS = {manifest_registry.UNREACHABLE: 502}
+"""The status of a registry failure; the others are a 400."""
+
+
+def _manifest_label(reason):
+    if reason in DOCUMENT_MANIFEST_LABELS:
+        return gettext(DOCUMENT_MANIFEST_LABELS[reason])
+    return _label(reason)
+
+
+_manifest_error = partial(measurement_views._error, label=_manifest_label)
+
+
+def document_manifest_transaction(run):
+    """The transaction id the manifest of the run's Document is created under (``transaction_id`` of the core route).
+
+    Distinct from the run's own ``transaction_id``, which names what the write
+    publishes: the Document's manifest is created outside the run and a delete
+    never takes it away.
+    """
+    return uuid.uuid5(run.transaction_id, "document-manifest")
+
+
+def _facsimile_tiles(document_id):
+    """``(node, [tile rows])``: the Document's facsimile node and its tiles, in stored order."""
+    node = role_node(*ROLES["doc_manifest"])
+    tiles = TileModel.objects.filter(
+        resourceinstance_id=document_id, nodegroup_id=node.nodegroup_id
+    ).order_by("sortorder", "tileid")
+    return node, list(tiles)
+
+
+def _holds_facsimile(node, tiles):
+    return any((tile.data or {}).get(str(node.nodeid)) for tile in tiles)
+
+
+def _manifest_state(run):
+    """``{state, manifest, views, transaction_id}`` of the run's Document: ``attached`` (it holds a facsimile), ``started`` (this run created a manifest nothing names yet) or ``none``."""
+    transaction_id = document_manifest_transaction(run)
+    node, tiles = _facsimile_tiles(run.document_id)
+    found = {
+        "state": "none",
+        "manifest": None,
+        "views": None,
+        "transaction_id": str(transaction_id),
+    }
+    if _holds_facsimile(node, tiles):
+        url, canvases = geometry.document_canvases(run.document_id)
+        found.update(
+            state="attached", manifest=url or None, views=len(canvases) if url else None
+        )
+        return found
+    started = IIIFManifest.objects.filter(transactionid=transaction_id).last()
+    if started is not None:
+        found.update(
+            state="started",
+            manifest=started.url,
+            views=len(canvases_of(started.manifest)),
+        )
+    return found
+
+
+class BatchDocumentManifestView(BatchBase):
+    """``GET``: ``{state, manifest, views, transaction_id}`` of the Document's manifest, in any state of the run.
+
+    ``state`` is ``attached`` (the Document holds a facsimile; ``manifest`` is
+    its stored address and ``views`` its image count, both ``null`` when the
+    facsimile is not a manifest), ``started`` (this run created a manifest
+    through the core route under ``transaction_id`` and nothing names it yet)
+    or ``none``. ``transaction_id`` is the one the core route is posted with.
+
+    ``POST``: attach a manifest to the Document, ``{"url": <address>}`` (read
+    and registered through ``manifest_registry.register_remote_manifest``) or
+    ``{"manifest": <stored address>}`` (a manifest this run started). Answers
+    ``{state: "attached", manifest, views, placeable, transaction_id}``
+    (``placeable``: the views with an image service). 400 ``bad_request``, the
+    registry's ``invalid_url``, ``rejected``, ``not_iiif``, ``canvas_mismatch``
+    (502 for ``unreachable``), ``unknown_manifest``; 422 ``empty_manifest``; 403
+    ``not_editable`` unless the user may edit the Document and write its
+    facsimile nodegroup; 404 ``document_unavailable``; 409 ``has_manifest``
+    (checked before any network read) and ``busy`` (the run is neither
+    ``collecting`` nor ``review``). The tile is final (not a provisional edit),
+    saved under its own transaction id and attributed to the user in the edit
+    log; the Document is indexed after the commit.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        return _json(_manifest_state(run))
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = json_body(request)
+        address = self._address(data)
+        if address is None:
+            return _manifest_error("bad_request", 400, run.language)
+        if run.state not in EDITABLE_STATES:
+            return self.busy(run)
+        refusal = self._refusal(run)
+        if refusal is not None:
+            return refusal
+        row = self._manifest(run, address, "url" in data)
+        if not isinstance(row, IIIFManifest):
+            return row
+        views = canvases_of(row.manifest)
+        if not views:
+            return _manifest_error("empty_manifest", 422, run.language)
+        with transaction.atomic():
+            try:
+                rows.editable_run(run.pk)
+            except ValueError:
+                return self.busy(run)
+            ResourceInstance.objects.select_for_update().get(pk=run.document_id)
+            node, tiles = _facsimile_tiles(run.document_id)
+            if _holds_facsimile(node, tiles):
+                return _manifest_error("has_manifest", 409, run.language)
+            self._save(run, node, tiles, row)
+        transaction.on_commit(
+            lambda: files_writer.index_touched([str(run.document_id)])
+        )
+        return _json(
+            {
+                "state": "attached",
+                "manifest": row.url,
+                "views": len(views),
+                "placeable": sum(1 for v in views if v["image"]["service"]),
+                "transaction_id": str(document_manifest_transaction(run)),
+            }
+        )
+
+    @staticmethod
+    def _address(data):
+        """The one address of the body (``url`` or ``manifest``), or ``None``."""
+        if data is None or len(data) != 1 or set(data) - {"url", "manifest"}:
+            return None
+        (value,) = data.values()
+        if (
+            not isinstance(value, str)
+            or not 0 < len(value.strip()) <= MANIFEST_ADDRESS_MAX
+        ):
+            return None
+        return value.strip()
+
+    def _refusal(self, run):
+        """The answer that stops the call before any network read, or ``None``: an unreadable Document, one the user may not edit, one that already holds a facsimile."""
+        try:
+            catalogue.document_name(run.document_id, run.user)
+        except PermissionDenied:
+            return _manifest_error("document_unavailable", 404, run.language)
+        node, tiles = _facsimile_tiles(run.document_id)
+        document = ResourceInstance.objects.filter(pk=run.document_id).first()
+        if (
+            document is None
+            or not user_can_edit_resource(run.user, resource=document)
+            or str(node.nodegroup_id)
+            not in files_writer.permitted_nodegroups(run, "models.write_nodegroup")
+        ):
+            return _manifest_error("not_editable", 403, run.language)
+        if _holds_facsimile(node, tiles):
+            return _manifest_error("has_manifest", 409, run.language)
+        return None
+
+    def _manifest(self, run, address, remote):
+        """The registered ``IIIFManifest`` *address* names, or the refusal to answer.
+
+        A remote *address* is read outside any transaction; a stored one must
+        be a manifest created under the run's Document transaction.
+        """
+        if remote:
+            try:
+                row, _outcome = manifest_registry.register_remote_manifest(address)
+            except manifest_registry.ManifestRegistrationError as refused:
+                return _manifest_error(
+                    refused.reason,
+                    REGISTRATION_STATUS.get(refused.reason, 400),
+                    run.language,
+                )
+        else:
+            _local, row = manifest_registry.local_row(address)
+            if row is not None and row.transactionid != document_manifest_transaction(
+                run
+            ):
+                row = None
+        if row is None:
+            return _manifest_error("unknown_manifest", 400, run.language)
+        return row
+
+    @staticmethod
+    def _save(run, node, tiles, row):
+        """Write the facsimile value into the Document's empty tile, or a new one."""
+        value = f"/manifest/{row.globalid}"
+        if tiles:
+            tile = Tile.objects.get(pk=tiles[0].pk)
+            tile.data[str(node.nodeid)] = value
+            edit = "tile edit"
+        else:
+            tile = Tile(
+                tileid=uuid.uuid4(),
+                resourceinstance_id=run.document_id,
+                nodegroup_id=node.nodegroup_id,
+                data={str(node.nodeid): value},
+                sortorder=0,
+            )
+            edit = "tile create"
+        files_writer.save_tile(tile, uuid.uuid4(), run.user, edit)
+
+
 def _unique(found):
     return list(dict.fromkeys(found))
 
@@ -1161,6 +1401,8 @@ def _planned_row(found, names):
         "zone_state": found.zone_state,
         "creates": _unique(op.model for op in found.ops if op.kind == "resource"),
         "tiles": _unique(op.role for op in found.ops if op.kind != "resource"),
+        "images": found.images,
+        "public_at_creation": found.public_at_creation,
     }
 
 
@@ -1180,8 +1422,11 @@ class BatchPlanView(BatchBase):
     """``GET``: the dry run, what the campaign would create, complete, leave alone or refuse.
 
     ``{counts, warnings, rows: [{row, analysis_id, name, action, blockers,
-    differences, warnings, zone_state, creates, tiles}], labels: {blockers,
-    warnings}}``; ``zone_state`` is what became of the row's position
+    differences, warnings, zone_state, creates, tiles, images,
+    public_at_creation}], labels: {blockers, warnings}}``; ``images`` is the
+    number of images the row publishes and ``public_at_creation`` says they are
+    online (served by the image server, embargo or not) once the row is
+    written; ``zone_state`` is what became of the row's position
     (``placed``, ``estimated``, ``unchecked``, ``unplaced``, ``to_check``,
     ``none`` or empty) and ``counts.zones_to_check`` the rows blocked by an
     export position nobody confirmed; a
@@ -1299,7 +1544,8 @@ class BatchStopView(BatchBase, measurement_views.RunStopView):
 class BatchRetryView(BatchBase):
     """``POST``: put the rows and files the writer failed back and write again.
 
-    Rows ``failed`` with a writer error go back to ``ready``, files as the
+    Rows ``failed`` with a writer error go back to ``ready``, written rows whose
+    images could not be published go back to waiting for them, files as the
     measurement retry puts them back; allowed from ``review`` and ``written``
     (409 ``run_not_retryable``), 409 ``nothing_to_retry`` when nothing failed.
     The answer is the run and the numbers put back.
@@ -1317,6 +1563,7 @@ class BatchRetryView(BatchBase):
             rows_back = AnalysisRow.objects.filter(
                 run=locked, state="failed", error__in=batch_writer.ROW_ERRORS
             ).update(state="ready", error="", updated_at=now)
+            rows_back += batch_writer.reset_image_failures(locked)
             files_back = files_writer.reset_write_failures(locked, now)
             if not (rows_back or files_back):
                 return _error("nothing_to_retry", 409, run.language)

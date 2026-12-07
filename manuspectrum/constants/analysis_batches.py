@@ -63,6 +63,8 @@ TO_DECIDE = (
     "component",
 )
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
+MANIFEST_SUFFIXES = (".jpg", ".jpeg", ".tif", ".tiff", ".png")
+"""The images Arches' Image Service Manager turns into a canvas (it skips the others silently): the acquisition images of an imaging row."""
 DOCUMENT_SUFFIXES = (".pdf", ".ppt", ".pptx", ".doc", ".docx", ".odt", ".odp")
 TABLE_MAX_BYTES = 20 * 1024 * 1024
 TABLE_MAX_ROWS = 5000
@@ -205,6 +207,10 @@ PLAN_BLOCKERS = {
     "sample_unknown": gettext_noop(
         "The sample named is not a sample of this document you can read."
     ),
+    "image_format": gettext_noop(
+        "An image of this acquisition is in a format the image viewer does not "
+        "take: use JPEG, TIFF or PNG."
+    ),
 }
 PLAN_WARNINGS = {
     "targets_document": gettext_noop(
@@ -248,6 +254,16 @@ ROW_ERROR_LABELS = {
     ),
     "list_item_missing": gettext_noop("A term of a list no longer exists."),
     "write_failed": gettext_noop("The write failed; try again."),
+    "not_permitted": gettext_noop(
+        "You may no longer publish images: the analysis is written without them."
+    ),
+    "image_service": gettext_noop(
+        "The images could not be published; the analysis is written without "
+        "them: try again."
+    ),
+    "image_format": gettext_noop(
+        "An image is in a format the image viewer does not take."
+    ),
     "undo_failed": gettext_noop("The removal failed; try again."),
 }
 """Sentence of each ``AnalysisRow.error`` code, ``ROW_ERRORS`` of the writer and

@@ -109,6 +109,7 @@ class AnalysisLabelTests(SimpleTestCase):
                 "other_project",
                 "sample_unknown",
                 "position_unchecked",
+                "image_format",
             },
         )
         self.assertEqual(

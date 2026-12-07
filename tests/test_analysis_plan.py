@@ -1665,6 +1665,134 @@ class WrittenRowTests(PlanCase):
         )
 
 
+class ImagingPlanTests(PlanCase):
+    def imaging_row(self, run, images=("Ca K.tif", "Fe K.tif"), **cells):
+        row = self.new_row(run, **cells)
+        AnalysisRow.objects.filter(pk=row.pk).update(kind="imaging")
+        row.refresh_from_db()
+        for name in images:
+            self.image(run, row, name)
+        return row
+
+    def image(self, run, row, name):
+        return MeasurementItem.objects.create(
+            run=run,
+            origin="upload",
+            source_name=name,
+            sha256=uuid.uuid4().hex * 2,
+            size=1,
+            nature="image",
+            state="prepared",
+            outcome="not_measure",
+            decision="aside",
+            row=row,
+            touched_at=timezone.now(),
+        )
+
+    def test_an_imaging_row_plans_its_manifest_tile_after_the_others(self):
+        run = self.run_of()
+        found = self.plan_of(self.imaging_row(run))
+        self.assertEqual(found.action, "create")
+        (op,) = found.ops_for("imaging")
+        self.assertEqual(op.kind, "tile")
+        self.assertEqual(
+            op.values, {"imaging": f"new:manifest:{op.resource.split(':', 2)[2]}"}
+        )
+        self.assertGreater(
+            found.ops.index(op), found.ops.index(found.ops_for("statement")[0])
+        )
+
+    def test_the_row_says_its_images_become_public_at_creation(self):
+        run = self.run_of(embargo=True)
+        found = self.plan_of(self.imaging_row(run))
+        self.assertEqual((found.images, found.public_at_creation), (2, True))
+
+    def test_an_imaging_row_without_image_plans_no_manifest(self):
+        run = self.run_of()
+        found = self.plan_of(self.imaging_row(run, images=()))
+        self.assertEqual(found.ops_for("imaging"), [])
+        self.assertEqual((found.images, found.public_at_creation), (0, False))
+
+    def test_a_point_row_plans_no_manifest_whatever_its_images(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        self.image(run, row, "close-up.jpg")
+        found = self.plan_of(row)
+        self.assertEqual(found.ops_for("imaging"), [])
+
+    def test_the_counts_name_manifests_images_and_photos(self):
+        run = self.run_of()
+        self.imaging_row(run, point="a")
+        self.imaging_row(run, point="b", images=("Cu K.png",))
+        photo = self.new_row(run, point="c")
+        self.image(run, photo, "close-up.jpg")
+        counts = plan.plan_run(run).counts
+        self.assertEqual(
+            (counts["manifests"], counts["images"], counts["photos"]), (2, 3, 1)
+        )
+
+    def test_the_images_are_not_counted_among_the_files(self):
+        run = self.run_of()
+        self.imaging_row(run)
+        self.assertEqual(plan.plan_run(run).counts["files"], 0)
+
+    def test_a_format_the_manifest_view_skips_blocks_the_row(self):
+        run = self.run_of()
+        found = self.plan_of(self.imaging_row(run, images=("Ca K.tif", "map.bmp")))
+        self.assertEqual(found.action, "blocked")
+        self.assertIn("image_format", found.blockers)
+
+    def test_a_blocked_row_counts_no_manifest_and_no_image(self):
+        run = self.run_of()
+        self.imaging_row(run, images=("map.bmp",))
+        counts = plan.plan_run(run).counts
+        self.assertEqual((counts["manifests"], counts["images"]), (0, 0))
+
+    def test_a_bmp_is_no_blocker_of_a_point_row(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        self.image(run, row, "close-up.bmp")
+        self.assertNotEqual(self.plan_of(row).action, "blocked")
+
+    def test_an_analysis_that_holds_a_manifest_plans_no_second_one(self):
+        self.tile(
+            self.stored, "chemical_imaging_manifest", "/manifest/" + str(uuid.uuid4())
+        )
+        run = self.run_of()
+        row = self.imaging_row(run, analysis_id=self.stored.pk, images=("map.bmp",))
+        found = self.plan_of(row)
+        self.assertEqual(found.ops_for("imaging"), [])
+        self.assertNotIn("image_format", found.blockers)
+
+    def test_an_analysis_without_manifest_gets_one(self):
+        run = self.run_of()
+        row = self.imaging_row(run, analysis_id=self.stored.pk)
+        found = self.plan_of(row)
+        self.assertEqual(found.action, "complete")
+        self.assertEqual(len(found.ops_for("imaging")), 1)
+
+    def test_the_manifest_tile_needs_the_nodegroup_to_be_writable(self):
+        run = self.run_of()
+        row = self.imaging_row(run)
+        ctx = plan.context(run)
+        node = ctx.nodes["imaging"]
+        ctx.writable.discard(str(node.nodegroup_id))
+        self.assertEqual(plan.plan_row(ctx, row).action, "blocked")
+
+    def test_the_images_are_read_once_for_the_whole_plan(self):
+        run = self.run_of()
+        for n in range(3):
+            self.imaging_row(run, point=f"p{n}")
+        plan.plan_run(run)
+        with CaptureQueriesContext(connection) as three:
+            plan.plan_run(run)
+        for n in range(4):
+            self.imaging_row(run, point=f"q{n}")
+        with CaptureQueriesContext(connection) as seven:
+            plan.plan_run(run)
+        self.assertEqual(len(three), len(seven))
+
+
 class RolesTests(PlanCase):
     def test_every_new_role_resolves_to_a_node(self):
         for role in NEW_ROLES:

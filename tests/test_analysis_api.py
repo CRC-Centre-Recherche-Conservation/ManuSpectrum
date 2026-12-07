@@ -1617,6 +1617,34 @@ class PlanTests(ApiCase):
         self.assertIn("targets_document", row["warnings"])
         self.assertEqual(row["row"], str(AnalysisRow.objects.get(run=run).pk))
 
+    def test_an_imaging_row_says_how_many_images_it_makes_public(self):
+        run = self.typed_run(techniques={"xrf": XRF_ITEMS[0]})
+        row = AnalysisRow.objects.get(run=run)
+        AnalysisRow.objects.filter(pk=row.pk).update(kind="imaging")
+        for name in ("Ca K.tif", "Fe K.tif"):
+            MeasurementItem.objects.create(
+                run=run,
+                origin="upload",
+                source_name=name,
+                sha256=name[0] * 64,
+                size=1,
+                nature="image",
+                state="prepared",
+                row=row,
+            )
+        body = self.plan(run).json()
+        (shown,) = body["rows"]
+        self.assertEqual((shown["images"], shown["public_at_creation"]), (2, True))
+        self.assertEqual(shown["tiles"][-1], "imaging")
+        self.assertEqual(
+            (body["counts"]["manifests"], body["counts"]["images"]), (1, 2)
+        )
+
+    def test_a_row_without_images_makes_nothing_public(self):
+        run = self.typed_run(techniques={"xrf": XRF_ITEMS[0]})
+        (shown,) = self.plan(run).json()["rows"]
+        self.assertEqual((shown["images"], shown["public_at_creation"]), (0, False))
+
     def stored_with(self, alias, people, slug="analysis"):
         stored = self.new_resource("analysis", "X05 - f12v")
         self.tile(stored, "component_observed", self.refs(self.document))
@@ -2439,6 +2467,34 @@ class WriteRouteTests(ApiCase):
             (shown["rows"], shown["phase"]),
             ({"written": 1, "failed": 1}, "files"),
         )
+
+    def test_the_phase_is_images_while_a_written_row_waits_for_its_images(self):
+        run = self.typed_run()
+        MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
+        waiting = {"manifest": {"globalid": None, "done": False, "todo": ["x"]}}
+        AnalysisRow.objects.filter(run=run).update(state="written", written=waiting)
+        with mock.patch.object(intake, "resume_if_stalled"):
+            shown = self.client.get(self.name("run", run)).json()["run"]
+            self.assertEqual(shown["phase"], "images")
+            AnalysisRow.objects.filter(run=run).update(error="image_service")
+            shown = self.client.get(self.name("run", run)).json()["run"]
+        self.assertEqual(shown["phase"], "files")
+
+    def test_retry_puts_a_row_whose_images_failed_back_to_waiting(self):
+        run = self.typed_run(state="written")
+        failed = {"manifest": {"globalid": None, "done": False, "todo": ["x"]}}
+        AnalysisRow.objects.filter(run=run).update(
+            state="written", written=failed, error="image_service"
+        )
+        answer, send = self.call("retry", run)
+        self.assertEqual(answer.status_code, 202)
+        self.assertEqual(
+            (answer.json()["state"], answer.json()["retried"]),
+            ("writing", {"rows": 1, "files": 0}),
+        )
+        send.assert_called_once_with(intake.ANALYSIS_WRITE_TASK, run.id)
+        row = AnalysisRow.objects.get(run=run)
+        self.assertEqual((row.state, row.error), ("written", ""))
 
     def test_the_rows_a_write_left_out_are_never_counted_ready(self):
         run = self.typed_run()

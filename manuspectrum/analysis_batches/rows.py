@@ -15,6 +15,7 @@ import logging
 import math
 import uuid
 from collections import Counter
+from functools import partial
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.db import transaction
@@ -853,10 +854,34 @@ def _clean_word(value):
     raise ValueError("bad_value")
 
 
-def clean_value(field, value):
+def _page_labels(run_id):
+    """The labels of the pages of the run's Document manifest (read only when asked)."""
+    document_id = (
+        MeasurementRun.objects.filter(pk=run_id).values_list("document_id", flat=True)
+    ).first()
+    _url, canvases = geometry.document_canvases(document_id)
+    return [canvas["label"] for canvas in canvases]
+
+
+def _page_label(value, labels):
+    """The label of the manifest page *value* names (same folded words), else ``ValueError("bad_value")``."""
+
+    def words(text):
+        return " ".join(fold(text).split())
+
+    wanted = words(value) if _text(value) else ""
+    for label in labels() if wanted and labels else ():
+        if words(label) == wanted:
+            return label
+    raise ValueError("bad_value")
+
+
+def clean_value(field, value, labels=None):
     """*value* as the cell *field* stores it, or ``ValueError("bad_value")``.
 
-    ``folio`` is stored as the page key ``folio_key`` reads; ``date`` is an ISO
+    ``folio`` is stored as the page key ``folio_key`` reads; a text without a
+    digit is stored as the label of the Document's manifest page it names
+    (*labels* gives the page labels); ``date`` is an ISO
     day or ``{"start", "end"}`` of ISO days in order; ``sample`` a bool or ``{"resource": id}`` (a stored Sample);
     ``technique`` a family; ``code``, ``file``, ``note`` and ``point`` short texts;
     ``word`` a short text or a short list of them; ``instrument`` and
@@ -864,9 +889,7 @@ def clean_value(field, value):
     """
     if field == "folio":
         key = folio_key(value) if _text(value) else None
-        if key is None:
-            raise ValueError("bad_value")
-        return key
+        return key if key is not None else _page_label(value, labels)
     if field == "date":
         return _clean_date(value)
     if field == "sample":
@@ -925,10 +948,12 @@ def _typed(current, field, value, options, priority):
     return cells, state
 
 
-def _checked(field, value):
+def _checked(field, value, run_id):
     if field not in FIELDS:
         raise ValueError("unknown_field")
-    return value if value is None else clean_value(field, value)
+    if value is None:
+        return value
+    return clean_value(field, value, partial(_page_labels, run_id))
 
 
 def set_cell(row, field, value):
@@ -968,7 +993,7 @@ def _set_cells(run_id, row_ids, field, value):
     ):
         raise ValueError("bad_request")
     ids = list(dict.fromkeys(ids))
-    value = _checked(field, value)
+    value = _checked(field, value, run_id)
     with transaction.atomic():
         locked = editable_run(run_id)
         found = list(
@@ -993,7 +1018,7 @@ def _set_cells(run_id, row_ids, field, value):
 PLACE_KEYS = {"row", "position", "point", "folio", "confirm"}
 
 
-def _place_entries(items):
+def _place_entries(items, run_id):
     """``[(row id, {field: value or None}, confirm)]`` of the *items* of ``place``, each value checked; ``ValueError("bad_request")`` for a malformed call, ``ValueError("bad_value")`` for a value a field does not take."""
     if (
         not isinstance(items, (list, tuple))
@@ -1014,7 +1039,7 @@ def _place_entries(items):
         ):
             raise ValueError("bad_request")
         entries.append(
-            (row_id, {f: _checked(f, v) for f, v in fields.items()}, confirm)
+            (row_id, {f: _checked(f, v, run_id) for f, v in fields.items()}, confirm)
         )
     if len({e[0] for e in entries}) != len(entries):
         raise ValueError("bad_request")
@@ -1041,7 +1066,7 @@ def place(run, items):
     or a row holds a journal (``FIXED_STATES``);
     ``AnalysisRow.DoesNotExist`` when a row is gone or of another run.
     """
-    entries = _place_entries(items)
+    entries = _place_entries(items, run.pk)
     ids = [e[0] for e in entries]
     with transaction.atomic():
         locked = editable_run(run.pk)

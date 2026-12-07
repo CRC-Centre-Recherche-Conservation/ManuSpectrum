@@ -689,10 +689,15 @@ def task_for(run):
     return phase[0] if phase else None
 
 
+IMAGES_WAITING = Q(state="written", error="", written__manifest__done=False)
+"""The rows of an analyses run that are written but whose images are not published yet and have not failed."""
+
+
 def work_remains(run):
     """Whether the run's current phase still has items for a worker (free, or claimed).
 
-    An analyses run in ``writing`` also has work while a row is ``ready``, one
+    An analyses run in ``writing`` also has work while a row is ``ready`` or
+    waits for its images (``IMAGES_WAITING``), one
     in ``undoing`` while a row is ``written`` and has not failed its undo.
     """
     phase = PHASES.get(run.state)
@@ -700,6 +705,8 @@ def work_remains(run):
         return False
     if run.kind == RUN_KIND and run.state == "writing":
         if run.rows.filter(state="ready").exists():
+            return True
+        if run.rows.filter(IMAGES_WAITING).exists():
             return True
     if run.kind == RUN_KIND and run.state == "undoing":
         if run.rows.filter(state="written", error="").exists():
