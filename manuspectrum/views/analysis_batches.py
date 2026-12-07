@@ -188,7 +188,11 @@ def _build_failure(run):
 
 
 def _write_progress(run):
-    """``(rows: {state: count}, phase)`` of the write: ``"rows"`` while a row is ready, ``"files"`` once none is, ``None`` unless the run is ``writing``."""
+    """``(rows: {state: count}, phase)`` of the write: ``"rows"`` while a row is ready, ``"files"`` once none is, ``None`` unless the run is ``writing``.
+
+    While writing, the rows the plan blocks (``options["write_skipped"]``) are
+    not counted ``ready``: the write does not attempt them.
+    """
     counts = dict(
         AnalysisRow.objects.filter(run=run)
         .values_list("state")
@@ -197,6 +201,12 @@ def _write_progress(run):
     )
     if run.state != "writing":
         return counts, None
+    skipped = run.options.get("write_skipped") or ()
+    if skipped:
+        counts["ready"] = (
+            counts.get("ready", 0)
+            - AnalysisRow.objects.filter(run=run, state="ready", pk__in=skipped).count()
+        )
     return counts, "rows" if counts.get("ready") else "files"
 
 
@@ -1179,7 +1189,8 @@ class BatchWriteView(BatchBase):
     ``writing``), 409 ``nothing_to_write`` unless a ready row would create or
     complete an Analysis or a row is ``written`` (a stopped campaign is always
     finished by writing again: its files and its end step remain). The dry run
-    is the plan's, with no network.
+    is the plan's, with no network; the rows it blocks are left out of the write
+    (``options["write_skipped"]``) and stay in the table.
     """
 
     def post(self, request, run_id):
@@ -1204,6 +1215,7 @@ class BatchWriteView(BatchBase):
             )
             if not moved:
                 return self.busy(run)
+            rows.set_options(run, write_skipped=sorted(plan.blocked_ids(result)))
             transaction.on_commit(
                 lambda: intake.send(intake.ANALYSIS_WRITE_TASK, run.id)
             )
@@ -1247,6 +1259,7 @@ class BatchRetryView(BatchBase):
                 finished_at=None,
                 heartbeat_at=now,
             )
+            rows.set_options(locked, write_skipped=None)
             transaction.on_commit(
                 lambda: intake.send(intake.ANALYSIS_WRITE_TASK, run.id)
             )
@@ -1344,12 +1357,18 @@ class BatchPublishView(BatchBase):
 CREATED_CSV_COLUMNS = ("code", "name", "technique", "folio", "action", "address")
 
 
-def _reader_language(run):
-    """The language the page is read in (``en`` or ``fr``), the run's when the request carries none."""
+def _reader_language(request, run):
+    """The language the page is read in (``en`` or ``fr``): ``?lang=`` of the request, else the negotiated one, else the run's; ``None`` for a ``?lang=`` that is no site language.
+
+    The route sits below the language boundary, so the page's language
+    reaches it only through ``?lang=``.
+    """
+    known = {code for code, _ in settings.LANGUAGES}
+    asked = request.GET.get("lang")
+    if asked is not None:
+        return asked if asked in known else None
     active = (translation.get_language() or "").split("-")[0]
-    return (
-        active if active in {code for code, _ in settings.LANGUAGES} else run.language
-    )
+    return active if active in known else run.language
 
 
 def _created_csv(run, user):
@@ -1398,8 +1417,9 @@ class BatchReportView(BatchBase):
     """``GET``: the report of the campaign.
 
     ``undoing`` and ``undone``: what the undo removed and what it kept, each
-    with its reason (``undo.report``); ``written``: what the write did; 409
-    ``busy`` in any other state.
+    with its reason (``undo.report``); ``written``: what the write did, the
+    resource names in the language of ``?lang=`` (400 ``bad_request`` for an
+    unknown one); 409 ``busy`` in any other state.
     """
 
     def get(self, request, run_id):
@@ -1414,11 +1434,12 @@ class BatchReportView(BatchBase):
             return _created_csv(run, request.user)
         if request.GET.get("format"):
             return _error("bad_request", 400, run.language)
+        language = _reader_language(request, run)
+        if language is None:
+            return _error("bad_request", 400, run.language)
         report = {
             **plan.journal_counts(run),
-            "resources": plan.journal_resources(
-                run, request.user, _reader_language(run)
-            ),
+            "resources": plan.journal_resources(run, request.user, language),
         }
         return _json({"state": run.state, "report": report})
 

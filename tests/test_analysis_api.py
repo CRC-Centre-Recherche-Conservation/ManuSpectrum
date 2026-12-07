@@ -2353,6 +2353,22 @@ class WriteRouteTests(ApiCase):
         self.assertEqual((run.state, run.stop_requested), ("writing", False))
         self.assertIsNotNone(run.heartbeat_at)
 
+    def test_the_write_counts_only_the_rows_the_plan_lets_through(self):
+        run = self.typed_run()
+        other = batch_rows.add_row(run)
+        for field, value in (
+            ("code", "X4"),
+            ("technique", "xrf"),
+            ("folio", "12v"),
+            ("word", "lettrine"),
+        ):
+            batch_rows.set_cell(other, field, value)
+        answer, _ = self.call("write", run)
+        body = answer.json()
+        self.assertEqual((body["rows"]["ready"], body["phase"]), (1, "rows"))
+        run.refresh_from_db()
+        self.assertEqual(run.options["write_skipped"], [str(other.pk)])
+
     def test_a_second_write_is_busy(self):
         run = self.typed_run()
         self.call("write", run)
@@ -3836,6 +3852,25 @@ class ReportResourcesTests(ApiCase):
         self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "fr"
         (found,) = self.report().json()["report"]["resources"]
         self.assertEqual(found["name"], "Prélèvement X03 - f12v")
+
+    def test_the_names_follow_the_language_the_page_asks_for(self):
+        sample = ResourceInstance.objects.create(
+            graph=self.graphs["sample"], resource_instance_lifecycle_state_id=ACTIVE
+        )
+        self.tile(
+            sample,
+            "label_of_name",
+            self.string_value("Sample X03 - f12v", "Prélèvement X03 - f12v"),
+        )
+        self.written(1, "create", [("sample", sample)], sample, code="X03")
+        (found,) = self.report("?lang=fr").json()["report"]["resources"]
+        self.assertEqual(found["name"], "Prélèvement X03 - f12v")
+        (found,) = self.report("?lang=en").json()["report"]["resources"]
+        self.assertEqual(found["name"], "Sample X03 - f12v")
+
+    def test_an_unknown_language_is_a_bad_request(self):
+        self.campaign()
+        self.assertEqual(self.report("?lang=xx").status_code, 400)
 
     def test_a_resource_the_user_can_no_longer_read_is_listed_without_its_name(self):
         self.campaign()

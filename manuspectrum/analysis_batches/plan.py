@@ -244,11 +244,20 @@ class RowPlan:
 
 @dataclass
 class RunPlan:
-    """The plans of every row, the counts the dry run shows and the run-level warnings."""
+    """The plans of every row, the counts the dry run shows and the run-level warnings.
+
+    ``counts["files"]`` holds the files of the rows a write attempts, those of
+    a blocked row left out.
+    """
 
     rows: list
     counts: dict
     warnings: list
+
+
+def blocked_ids(result):
+    """The ids (text) of the rows *result* blocks: the rows a write leaves alone."""
+    return {found.row_id for found in result.rows if found.action == "blocked"}
 
 
 @dataclass
@@ -1299,6 +1308,11 @@ def plan_run(run, frames=None):
         if found.zone_state == "unchecked":
             counts["zones_unchecked"] += 1
     counts["written"] = sum(1 for row in ctx.rows if row.state == "written")
-    counts["files"] = MeasurementItem.objects.filter(run=run, row__isnull=False).count()
-    warnings = _close_spots(ctx) + _shared_names(plans, run.language)
-    return RunPlan(plans, counts, warnings)
+    result = RunPlan(plans, counts, [])
+    counts["files"] = (
+        MeasurementItem.objects.filter(run=run, row__isnull=False)
+        .exclude(row_id__in=blocked_ids(result))
+        .count()
+    )
+    result.warnings = _close_spots(ctx) + _shared_names(plans, run.language)
+    return result

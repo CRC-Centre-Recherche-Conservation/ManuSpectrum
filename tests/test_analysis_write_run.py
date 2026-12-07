@@ -8,6 +8,7 @@ import hashlib
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, nullcontext
 from unittest import mock
 
 from celery.exceptions import SoftTimeLimitExceeded
@@ -97,6 +98,22 @@ class WriteRunCase(WriteCase):
             .order_by("position")
             .values_list("state", flat=True)
         )
+
+    def failing(self, row):
+        """A block in which writing *row* raises, so the writer fails it (``write_failed``)."""
+        real = writer._execute
+
+        def execute(run, ctx, found, fresh):
+            if found.pk == row.pk:
+                raise RuntimeError("boom")
+            return real(run, ctx, found, fresh)
+
+        stack = ExitStack()
+        stack.enter_context(mock.patch.object(writer, "_execute", execute))
+        stack.enter_context(
+            self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR")
+        )
+        return stack
 
     def analyses_of(self, run=None):
         return [
@@ -203,6 +220,41 @@ class ChunkTests(WriteRunCase):
         self.started(2)
         self.drive()
         self.assertEqual(self.reads, [])
+
+
+class BlockedRowTests(WriteRunCase):
+    def blocked_run(self):
+        run = self.started(2)
+        self.blocked = self.new_row(run, code="X90", point="p90", word="lettrine")
+        self.deposit(self.blocked, "b.csv")
+        return run
+
+    def test_a_row_the_plan_blocks_is_not_attempted_nor_failed(self):
+        run = self.blocked_run()
+        self.drive()
+        self.assertEqual(self.states(), ["written", "written", "ready"])
+        self.assertEqual(run.state, "written")
+        self.assertEqual(self.row_now(self.blocked).error, "")
+
+    def test_the_files_of_a_blocked_row_stay_out(self):
+        self.blocked_run()
+        self.drive()
+        item = MeasurementItem.objects.get(row=self.blocked)
+        self.assertEqual((item.state, item.decision), ("prepared", "pending"))
+
+    def test_a_row_that_stops_being_blocked_is_written_by_the_next_write(self):
+        run = self.blocked_run()
+        self.drive()
+        MeasurementRun.objects.filter(pk=run.pk).update(
+            state="writing",
+            options={
+                **{k: v for k, v in run.options.items() if k != "write_skipped"},
+                "components": self.create_component(),
+            },
+        )
+        run.refresh_from_db()
+        self.drive(run)
+        self.assertEqual(self.states(), ["written"] * 3)
 
 
 class UserRightsTests(WriteRunCase):
@@ -470,7 +522,7 @@ class StopAndTimeLimitTests(WriteRunCase):
 class FilesPhaseTests(WriteRunCase):
     def test_the_files_of_a_failed_row_are_not_written(self):
         run = self.started(2)
-        gone = self.row(run, analysis_id=uuid.uuid4(), technique="xrf")
+        gone = self.new_row(run, code="X91", point="p91")
         lost = self.deposit(gone, "lost.csv", decision="ready")
         kept = self.deposit(self.rows[0], "kept.csv")
         orphan = MeasurementItem.objects.get(
@@ -478,7 +530,8 @@ class FilesPhaseTests(WriteRunCase):
         )
         MeasurementItem.objects.filter(pk=orphan.pk).update(row=None)
         stored_before = File.objects.count()
-        self.drive()
+        with self.failing(gone):
+            self.drive()
         self.assertEqual(self.row_now(gone).state, "failed")
         lost.refresh_from_db()
         orphan.refresh_from_db()
@@ -649,11 +702,14 @@ class FilesPhaseTests(WriteRunCase):
 
 
 class NoticeTests(WriteRunCase):
+    broken = None
+
     def message_after(self, language="en"):
         MeasurementRun.objects.filter(pk=self.run.pk).update(language=language)
         self.run.refresh_from_db()
         with mock.patch("arches.app.tasks.notify_completion") as notify:
-            self.drive()
+            with self.failing(self.broken) if self.broken else nullcontext():
+                self.drive()
         notify.assert_called_once()
         return notify.call_args.args[0]
 
@@ -662,10 +718,10 @@ class NoticeTests(WriteRunCase):
         done = self.row(
             run, analysis_id=self.stored.pk, technique="xrf", code="X05", folio="12v"
         )
-        broken = self.row(run, analysis_id=uuid.uuid4(), technique="xrf")
+        self.broken = self.new_row(run, code="X92", point="p92")
         self.deposit(self.rows[0])
         self.deposit(done, "second.csv")
-        self.deposit(broken, "lost.csv", decision="ready")
+        self.deposit(self.broken, "lost.csv", decision="ready")
         return run
 
     def test_the_notice_counts_created_completed_files_and_failed(self):

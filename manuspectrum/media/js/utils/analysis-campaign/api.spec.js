@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("arches", () => ({
     default: {
+        activeLanguage: "en",
         urls: {
             measurement_runs: "/api/measurement-files/runs",
             measurement_codes: "/api/measurement-files/codes",
@@ -14,6 +15,8 @@ vi.mock("arches", () => ({
     },
 }));
 vi.mock("js-cookie", () => ({ default: { get: vi.fn(() => "cookie") } }));
+
+import arches from "arches";
 
 import { ApiError } from "../measurement-files/api";
 import { campaignUrls, createCampaignApi, flat } from "./api";
@@ -417,8 +420,19 @@ describe("the campaign's own routes", () => {
             ["GET", `${RUNS}/r1/tables`],
             ["GET", `${RUNS}/r1/targets`],
             ["GET", `${RUNS}/r1/plan`],
-            ["GET", `${RUNS}/r1/report`],
+            ["GET", `${RUNS}/r1/report?lang=en`],
         ]);
+    });
+
+    it("report names the page language so the names are read in it", async () => {
+        const { api, fetchImpl } = make(json({ state: "written", report: {} }));
+        arches.activeLanguage = "fr";
+        try {
+            await api.report("r1");
+        } finally {
+            arches.activeLanguage = "en";
+        }
+        expect(sent(fetchImpl, 0).url).toBe(`${RUNS}/r1/report?lang=fr`);
     });
 
     it("decide posts kind, key, action and a value only when given", async () => {

@@ -193,7 +193,13 @@ export const createCampaignApi = ({
 
         plan: (runId) => get(run(runId, "/plan")),
         publish: (runId) => send("POST", run(runId, "/publish")),
-        report: (runId) => get(run(runId, "/report")),
+        report: (runId) =>
+            get(
+                run(
+                    runId,
+                    `/report${query({ lang: arches.activeLanguage === "fr" ? "fr" : "en" })}`,
+                ),
+            ),
         reportCsvUrl: (runId) => run(runId, "/report?format=csv"),
 
         techniques: (family) => get(`${urls.techniques}${query({ family })}`),

@@ -1276,6 +1276,26 @@ class RunPlanTests(PlanCase):
         )
         self.assertEqual(plan.plan_run(run).counts["files"], 1)
 
+    def test_the_files_of_a_blocked_row_are_not_counted(self):
+        run = self.run_of()
+        ready = self.new_row(run, point="a")
+        blocked = self.new_row(run, word="lettrine", point="b")
+        for row, name in ((ready, "a.csv"), (blocked, "b.csv")):
+            MeasurementItem.objects.create(
+                run=run,
+                origin="upload",
+                source_name=name,
+                sha256=name[0] * 64,
+                size=1,
+                nature="measure",
+                row=row,
+                touched_at=timezone.now(),
+            )
+        result = plan.plan_run(run)
+        self.assertEqual(result.counts["blocked"], 1)
+        self.assertEqual(result.counts["files"], 1)
+        self.assertEqual(plan.blocked_ids(result), {str(blocked.id)})
+
     def test_planning_writes_nothing(self):
         run = self.run_of(components=self.create_component())
         self.new_row(run, word="lettrine", sample=True, point="a")

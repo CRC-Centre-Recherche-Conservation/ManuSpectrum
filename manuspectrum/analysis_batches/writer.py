@@ -77,6 +77,7 @@ from arches.extensions.controlled_lists.models import ListItem
 
 from manuspectrum.accounts import embargo
 from manuspectrum.analysis_batches import geometry, plan
+from manuspectrum.analysis_batches import rows as batch_rows
 from manuspectrum.analysis_batches.intake import check_kind
 from manuspectrum.analysis_batches.sources.files import READABLE_OUTCOMES
 from manuspectrum.iiif import frame_writes
@@ -841,11 +842,29 @@ def write_key(run):
     return f"ms-analysis-write:doc:{run.document_id}"
 
 
-def _ready_rows(run, count):
+def _skipped(run):
+    """The ids of the rows the write leaves alone: those the plan blocks.
+
+    Read from ``run.options["write_skipped"]``, which the write and retry
+    routes set (the dry run's blocked rows, or ``None``); when it is absent
+    the run is planned once and the answer kept. A Document the user can no
+    longer read plans nothing: no row is skipped and the chunk fails its rows.
+    """
+    found = run.options.get("write_skipped")
+    if found is None:
+        try:
+            found = sorted(plan.blocked_ids(plan.plan_run(run)))
+        except PermissionDenied:
+            return []
+        batch_rows.set_options(run, write_skipped=found)
+    return found
+
+
+def _ready_rows(run, count, skipped=()):
     return list(
-        AnalysisRow.objects.filter(run=run, state="ready").order_by("position", "id")[
-            :count
-        ]
+        AnalysisRow.objects.filter(run=run, state="ready")
+        .exclude(pk__in=skipped)
+        .order_by("position", "id")[:count]
     )
 
 
@@ -1031,7 +1050,7 @@ def _fail_rows(rows, error):
 
 
 def _write_phase(run, chunk):
-    """One call of the write phase: rows while some are ``ready``, else the hand-over and the files.
+    """One call of the write phase: rows while some are ``ready`` and not blocked by the plan (``_skipped``), else the hand-over and the files.
 
     A stop request always puts the run back to ``review`` (``pause``),
     whatever rows or files are left; writing it again takes up what remains.
@@ -1041,10 +1060,11 @@ def _write_phase(run, chunk):
     if stop_requested(run):
         return pause(run)
     _index_pending(run)
-    rows = _ready_rows(run, chunk or ROW_CHUNK)
-    if rows and not files_writer.user_may_work(run):
+    if AnalysisRow.objects.filter(
+        run=run, state="ready"
+    ).exists() and not files_writer.user_may_work(run):
         _fail_rows(AnalysisRow.objects.filter(run=run, state="ready"), "not_editable")
-        rows = []
+    rows = _ready_rows(run, chunk or ROW_CHUNK, _skipped(run))
     if not rows:
         _hand_files(run)
         return files_writer.write_run(run, chunk=chunk)
