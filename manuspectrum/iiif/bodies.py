@@ -1,6 +1,6 @@
 """Annotation bodies and links of the files of an analysis.
 
-A measurement file with a clean CSV (``data.clean_series_available``) is a
+A measurement file with a clean CSV it can serve (``data.series_available``) is a
 ``Dataset`` body at ``/iiif/data/<file>/series.csv``, ``text/csv``, carrying
 its ``xyReading``. Any other measurement file is a ``Dataset`` body at its
 ``/iiif/data/<file>/raw`` route with its true media type
@@ -20,8 +20,8 @@ from manuspectrum.constants.licenses import (
 )
 from manuspectrum.iiif import ids, services
 from manuspectrum.iiif import language as lang
-from manuspectrum.iiif.data import clean_series_available
-from manuspectrum.iiif.xy_reading import raw_label, raw_reading, xy_reading
+from manuspectrum.iiif.data import series_available
+from manuspectrum.iiif.xy_reading import raw_label, raw_reading, width_of, xy_reading
 from manuspectrum.utils.spectrum_preview import is_supported
 
 
@@ -56,7 +56,7 @@ def licence_fields(entry):
 
 def file_body(file):
     """The body of one ``FileFact``."""
-    if file.kind == "measurement" and clean_series_available(file):
+    if file.kind == "measurement" and series_available(file):
         body = {
             "id": ids.data_series(file.id),
             "type": "Dataset",
@@ -76,7 +76,7 @@ def file_body(file):
     body.update(licence_fields(file.entry))
     body["service"] = services.dataset_services(file.id)
     if file.kind == "measurement" and file.config and is_supported(file.name):
-        body["xyReading"] = raw_reading(file.config)
+        body["xyReading"] = raw_reading(file.config, width_of(file))
     return body
 
 

@@ -709,7 +709,16 @@ export interface Series {
     n_source: number;
     decimated: boolean;
     x_reversed: boolean;
+    /** What the server applied to the file; absent in an answer cached before the key existed. */
+    processing?: SeriesProcessing;
 }
+
+/**
+ * `computed`: reflectance computed from the target and white reference
+ * columns; `supplied`: the values as they stand; `mismatch`: as they stand,
+ * the configuration expecting a white reference column the file lacks.
+ */
+export type SeriesProcessing = "computed" | "supplied" | "mismatch";
 
 export const SHAPE_KEYS = {
     Label: { value: true, lang: true } satisfies Record<keyof Label, true>,

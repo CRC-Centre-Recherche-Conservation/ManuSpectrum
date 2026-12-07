@@ -62,12 +62,15 @@ const derivative = (order) =>
         { type: TRANSFORM_DERIVATIVE, order: order, window: 9, polyOrder: 2 },
     ]);
 
+const FORS_VIEWS = [PSEUDO_ABSORBANCE, KUBELKA_MUNK, derivative(1), derivative(2)];
+
 export const VIEWS_BY_PRESET = {
     // Reflectance spectroscopy. Pseudo-absorbance and derivatives are protocol
     // here rather than garnish: for dye identification, first-derivative
     // features are more reliable markers than raw reflectance minima, because
     // absorption band positions shift with the substrate.
-    fors: [PSEUDO_ABSORBANCE, KUBELKA_MUNK, derivative(1), derivative(2)],
+    fors: FORS_VIEWS,
+    fors_reflectance: FORS_VIEWS,
     colorimetry: [PSEUDO_ABSORBANCE, KUBELKA_MUNK],
 
     // Reflection-mode infrared holds a reflectance, so it gets the reflectance
@@ -106,9 +109,35 @@ export const viewsFor = (config) => {
     return [view(BASE_VIEW, []), ...palette];
 };
 
+/**
+ * Whether two stored configurations read the same on the chart: same axis
+ * titles, same x direction and same offered views, in order. Who computed the
+ * values is not part of it.
+ */
+export const sameReading = (configA, configB) => {
+    const a = configA?.display || {};
+    const b = configB?.display || {};
+    const keys = (config) => viewsFor(config).map((v) => v.key);
+    const viewsA = keys(configA);
+    const viewsB = keys(configB);
+    return (
+        a.xAxisLabel === b.xAxisLabel &&
+        a.yAxisLabel === b.yAxisLabel &&
+        !!a.xReversed === !!b.xReversed &&
+        viewsA.length === viewsB.length &&
+        viewsA.every((key, i) => key === viewsB[i])
+    );
+};
+
 /** Look a view up by key, falling back to the base rather than throwing. */
 export const findView = (config, key) =>
     viewsFor(config).find((candidate) => candidate.key === key) ||
     view(BASE_VIEW, []);
 
-export default { VIEWS_BY_PRESET, viewsFor, findView, BASE_VIEW };
+export default {
+    VIEWS_BY_PRESET,
+    viewsFor,
+    findView,
+    sameReading,
+    BASE_VIEW,
+};

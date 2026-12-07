@@ -12,6 +12,8 @@
  *     instead of keeping the last file's answer; a staged tile with an empty
  *     file list is skipped instead of raising a TypeError.
  *   - applyRendererToStaged: a staged tile with an empty file list is skipped.
+ *   - Imports views/components/ms-file-license, which ms-file-workbench.htm
+ *     mounts by name.
  *   - The unused jQuery import and catch binding are dropped (project lint).
  */
 import ko from 'knockout';
@@ -28,6 +30,7 @@ import 'bindings/fadeVisible';
 import 'bindings/scroll-to-file';
 import 'dropzone';
 import 'bindings/dropzone';
+import 'views/components/ms-file-license';
 
 
 const viewModel = function(params) {

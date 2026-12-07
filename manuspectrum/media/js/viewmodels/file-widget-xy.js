@@ -6,14 +6,16 @@ import XyParser from 'utils/xy-parser';
 import {
     TRANSFORM_ANNOTATION_KEYS,
     TRANSFORM_TRANSLATION_KEYS,
+    appliedConfig,
     applyTransforms,
     deriveAxisLabel,
     deriveXAxisLabel,
     describeChain,
     expandStoredConfig,
+    expectsMissingReference,
     seriesRoles,
 } from 'utils/xy-transforms';
-import { BASE_VIEW, findView, viewsFor } from 'utils/xy-views';
+import { BASE_VIEW, findView, sameReading, viewsFor } from 'utils/xy-views';
 import { canUseLogScale } from 'utils/xy-scale';
 import dispose from 'utils/dispose';
 import { getRendererConfig, parseOverrides } from 'utils/renderer-cache';
@@ -77,6 +79,14 @@ const getOrCreateRegistry = (nodeId) => {
             // What the configuration applied, stated under the chart. Null
             // renders as "none" rather than as nothing at all.
             processing: ko.observable(null),
+            // `processing` holds one statement per file, not one chain.
+            processingPerFile: ko.observable(false),
+            // A parsed file lacks the reference column its configuration
+            // divides by.
+            referenceMissing: ko.observable(false),
+            // The caption of the configuration as stored, undefined until one
+            // has been read.
+            configCaption: undefined,
             // The reader's lens. Always opens on the base quantity: a
             // remembered default would read as "the official view".
             selectedView: ko.observable(BASE_VIEW),
@@ -88,8 +98,10 @@ const getOrCreateRegistry = (nodeId) => {
             // Descending X axis, as FTIR, NMR and XPS are conventionally plotted.
             chartXReversed: ko.observable(false),
             // The chart has one set of axes, so the first configuration to
-            // arrive sets them. `mixed` records that a later one disagreed.
+            // arrive sets them. `mixed` records that a later one read
+            // differently; `governing` is the configuration that set them.
             configId: null,
+            governing: null,
             mixed: ko.observable(false)
         };
     }
@@ -150,6 +162,9 @@ const FileWidgetXYViewModel = function (params) {
         ? registry.chartXReversed
         : ko.observable(false);
     this.processing = registry ? registry.processing : ko.observable(null);
+    this.referenceMissing = registry
+        ? registry.referenceMissing
+        : ko.observable(false);
     this.selectedView = registry
         ? registry.selectedView
         : ko.observable(BASE_VIEW);
@@ -204,12 +219,16 @@ const FileWidgetXYViewModel = function (params) {
         if (self.mixedConfigurations()) {
             return arches.translations.xyMixedConfigurations;
         }
-        const applied = [
-            self.processing(),
-            describeChain(
-                { transforms: self.currentView().transforms },
-                stepLabels(), windowWord()),
-        ].filter(Boolean);
+        const view = describeChain(
+            { transforms: self.currentView().transforms },
+            stepLabels(), windowWord());
+        // A per-file caption is parenthesised so the view reads as applied to
+        // the whole chart, not to the last file named.
+        const caption =
+            registry && registry.processingPerFile() && view
+                ? '(' + self.processing() + ')'
+                : self.processing();
+        const applied = [caption, view].filter(Boolean);
         return applied.length ? applied.join(' -> ') : null;
     });
 
@@ -353,6 +372,11 @@ const FileWidgetXYViewModel = function (params) {
                     ko.unwrap(file.name) ||
                     'File ' + (currentCount + index + 1),
                 parsed: ko.observable(null),
+                // What the parse found (null until parsed): whether the file
+                // lacks the reference column its configuration divides by, and
+                // the caption of the chain that ran on it.
+                lacksReference: null,
+                appliedCaption: null,
                 colorIndex: currentCount + index,
                 selected: ko.observable(true),
                 loading: ko.observable(true),
@@ -407,6 +431,39 @@ const FileWidgetXYViewModel = function (params) {
         self._loadEntryData(all.slice(all.length - xyFiles.length));
     };
 
+    // The warning stands while any parsed file lacks the reference column its
+    // configuration names. The caption is the chain that ran on the parsed
+    // files when they all ran the same one, else one statement per file.
+    this._refreshReferenceState = () => {
+        if (!registry) return;
+        const parsedEntries = registry
+            .entries()
+            .filter((e) => e.lacksReference !== null);
+        registry.referenceMissing(parsedEntries.some((e) => e.lacksReference));
+        if (registry.configCaption === undefined) return;
+        if (parsedEntries.length === 0) {
+            registry.processingPerFile(false);
+            registry.processing(registry.configCaption);
+            return;
+        }
+        const captions = parsedEntries.map((e) => e.appliedCaption);
+        const perFile = !captions.every((c) => c === captions[0]);
+        registry.processingPerFile(perFile);
+        registry.processing(
+            !perFile
+                ? captions[0]
+                : parsedEntries
+                      .map(
+                          (e) =>
+                              e.fileName +
+                              ': ' +
+                              (e.appliedCaption ||
+                                  arches.translations.xyProcessingNone)
+                      )
+                      .join('; ')
+        );
+    };
+
     // Fetch renderer config, download files, parse XY data
     this._loadEntryData = (entries) => {
         getRendererConfig(XY_RENDERER_UUID)
@@ -429,7 +486,8 @@ const FileWidgetXYViewModel = function (params) {
 
                         if (
                             registry.configId &&
-                            registry.configId !== config.configid
+                            registry.configId !== config.configid &&
+                            !sameReading(registry.governing, config.config)
                         ) {
                             // Two quantities cannot share one Y axis. Rather
                             // than let the first file's label describe the
@@ -441,11 +499,27 @@ const FileWidgetXYViewModel = function (params) {
                             registry.storedConfig(null);
                             registry.chartYAxisLabel(arches.translations.yAxis);
                             registry.baseYAxisLabel('');
+                        } else if (
+                            registry.configId &&
+                            registry.configId !== config.configid
+                        ) {
+                            // The chart title names the governing
+                            // configuration's reading; a file whose
+                            // configuration titles it differently leaves the
+                            // axis titles to describe the chart.
+                            const t =
+                                config.config &&
+                                config.config.display &&
+                                config.config.display.chartTitle;
+                            if (t && t !== registry.chartTitle()) {
+                                registry.chartTitle('');
+                            }
                         } else if (!registry.configId) {
                             // Recorded whatever the configuration carries: the
                             // identity is which one governs the chart, not
                             // whether it happens to bring labels.
                             registry.configId = config.configid;
+                            registry.governing = config.config;
                             const d = config.config && config.config.display;
                             if (d) {
                                 if (d.chartTitle)
@@ -474,11 +548,10 @@ const FileWidgetXYViewModel = function (params) {
                                             annotationLabels()
                                         )
                                     );
-                                registry.processing(
-                                    describeChain(
-                                        expandStoredConfig(config.config),
-                                        stepLabels(), windowWord())
-                                );
+                                registry.configCaption = describeChain(
+                                    expandStoredConfig(config.config),
+                                    stepLabels(), windowWord());
+                                registry.processing(registry.configCaption);
                                 registry.baseYAxisLabel(d.yAxisLabel || '');
                                 registry.storedConfig(config.config);
                                 if (d.yAxisRightLabel)
@@ -521,10 +594,19 @@ const FileWidgetXYViewModel = function (params) {
                             return;
                         }
 
-                        const parsed = applyTransforms(
-                            XyParser.parse(r.text, effectiveConfig),
-                            effectiveConfig
+                        const rawParsed = XyParser.parse(r.text, effectiveConfig);
+                        const seriesCount = Array.isArray(rawParsed?.ys)
+                            ? rawParsed.ys.length
+                            : 1;
+                        r.entry.lacksReference = expectsMissingReference(
+                            effectiveConfig,
+                            seriesCount
                         );
+                        r.entry.appliedCaption = describeChain(
+                            appliedConfig(effectiveConfig, seriesCount),
+                            stepLabels(), windowWord());
+
+                        const parsed = applyTransforms(rawParsed, effectiveConfig);
 
                         r.entry.parsed(parsed);
                     } catch (e) {
@@ -533,6 +615,7 @@ const FileWidgetXYViewModel = function (params) {
                     }
                     r.entry.loading(false);
                 });
+                self._refreshReferenceState();
             })
             .catch((err) => {
                 console.error('XY chart init failed:', err);
@@ -557,8 +640,11 @@ const FileWidgetXYViewModel = function (params) {
                 registry.hostWidget = null;
             }
 
+            self._refreshReferenceState();
+
             if (registry.entries().length === 0) {
                 registry.configId = null;
+                registry.governing = null;
                 registry.mixed(false);
                 delete nodeChartRegistries[nodeId];
             }

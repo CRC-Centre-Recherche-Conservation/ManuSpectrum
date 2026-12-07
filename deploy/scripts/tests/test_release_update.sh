@@ -97,6 +97,7 @@ echo "make $target head=$head_tag env=$last lock=$lock inflight=$inflight :: $*"
 case "$target" in
   backup)
     [ ! -e "$FAKE_DIR/backup_fail" ] || exit 1
+    [ ! -e "$FAKE_DIR/rm_held" ] || rm -f "$FAKE_STATE/held-notice"
     [ ! -e "$FAKE_DIR/backup_closes_window" ] || sed -i 's/^WINDOW_END_EPOCH=.*/WINDOW_END_EPOCH=1790003050/' "$FAKE_STATE/scheduled" ;;
   up)
     if [ -e "$FAKE_DIR/up_slow_$last" ]; then touch "$FAKE_DIR/up_started"; sleep 2; touch "$FAKE_DIR/up_finished"; fi
@@ -432,6 +433,38 @@ setup; sched; touch "$W/f/notice_fail"; engine v1.1.0
 setup; sched; touch "$W/f/notice_fail"; sed -i '1s/^[0-9a-f]*/0000000000000000000000000000000000000000000000000000000000000000/' "$W/managed"; engine v1.1.0
 equals "a failing notice command does not change a refusal" 1 "$RC"
 
+# --- held announcement (--hold-notice)
+held() { release_state_w held-notice TAG=v1.1.0 NOTICE_ID=9 BY=op; }
+setup; sched; held; engine v1.1.0
+{ [ "$RC" = 0 ] && has 'ARGS=end 7 --at \+24h$' && ! has 'ARGS=end 7 --at now$'; } && ok "hold, scheduled success: the notice is extended 24 h, not ended" || not_ok "hold, scheduled success" "$RC $(grep site-notice "$LOG")"
+equals "hold, scheduled success: SINCE is the install time" "$RNOW" "$(sget held-notice SINCE)"
+equals "hold, scheduled success: UNTIL_EPOCH is 24 h on" "$((RNOW + 86400))" "$(sget held-notice UNTIL_EPOCH)"
+equals "hold, scheduled success: NOTIFIED is 0" 0 "$(sget held-notice NOTIFIED)"
+equals "hold, scheduled success: the record names the notice actually extended" "v1.1.0 7" "$(sget held-notice TAG) $(sget held-notice NOTICE_ID)"
+check "hold, scheduled success: scheduled removed" test ! -e "$W/state/scheduled"
+grep -q 'sudo manuspectrum-update --end-notice' <<<"$(mails)" && ok "hold success: the installed mail says how to end it" || not_ok "hold success mail" "$(mails)"
+setup; held; engine v1.1.0
+{ [ "$RC" = 0 ] && has 'ARGS=end 9 --at \+24h$' && [ -n "$(sget held-notice SINCE)" ]; } && ok "hold, --now success: the planned notice is extended and held" || not_ok "hold, --now success" "$RC $(grep site-notice "$LOG")"
+setup; held; touch "$W/f/notice_fail"; engine v1.1.0
+{ [ "$RC" = 0 ] && [ -n "$(sget held-notice SINCE)" ] && [ "$(sget held-notice UNTIL_EPOCH)" = 0 ]; } && ok "hold: a failed extension still holds, UNTIL_EPOCH 0 for the watch to renew" || not_ok "hold, failed extension" "$RC $(cat "$W/state/held-notice")"
+setup; sched; held; printf 500 >"$W/f/ready_2"; engine v1.1.0
+{ [ "$RC" = 3 ] && has 'ARGS=end 7 --at now$' && [ ! -e "$W/state/held-notice" ] && [ ! -e "$W/state/scheduled" ]; } && ok "hold, scheduled exit 3: notice ended, hold dropped" || not_ok "hold, scheduled exit 3" "$RC $(grep site-notice "$LOG")"
+setup; held; printf 500 >"$W/f/ready_2"; engine v1.1.0
+{ [ "$RC" = 3 ] && has 'ARGS=end 9 --at now$' && [ ! -e "$W/state/held-notice" ]; } && ok "hold, --now exit 3: notice ended, hold dropped" || not_ok "hold, --now exit 3" "$RC $(grep site-notice "$LOG")"
+setup; held; printf 500 >"$W/f/ready_2"; printf 500 >"$W/f/ready_1"; engine v1.1.0
+{ [ "$RC" = 4 ] && has 'ARGS=end 9 --at \+24h$' && [ ! -e "$W/state/held-notice" ]; } && ok "hold, --now exit 4: notice extended 24 h as before, hold dropped" || not_ok "hold, --now exit 4" "$RC $(grep site-notice "$LOG")"
+setup; sched; held; sed -i '1s/^[0-9a-f]*/0000000000000000000000000000000000000000000000000000000000000000/' "$W/managed"; engine v1.1.0
+{ [ "$RC" = 1 ] && has 'ARGS=withdraw 7$' && [ ! -e "$W/state/held-notice" ] && [ "$(sget scheduled OUTCOME)" = refused ]; } && ok "hold, scheduled refusal: notice withdrawn, hold dropped, schedule kept refused" || not_ok "hold, scheduled refusal" "$RC $(cat "$LOG")"
+setup; held; sed -i '1s/^[0-9a-f]*/0000000000000000000000000000000000000000000000000000000000000000/' "$W/managed"; engine v1.1.0
+{ [ "$RC" = 1 ] && has 'ARGS=withdraw 9$' && [ ! -e "$W/state/held-notice" ]; } && ok "hold, --now refusal: notice withdrawn, hold dropped" || not_ok "hold, --now refusal" "$RC $(cat "$LOG")"
+setup; sched; held; sed -i 's/^WINDOW_END_EPOCH=.*/WINDOW_END_EPOCH=1790003050/' "$W/state/scheduled"; engine v1.1.0
+{ [ "$RC" = 1 ] && [ "$(sget scheduled OUTCOME)" = missed ] && [ ! -e "$W/state/held-notice" ]; } && ok "hold, missed slot: hold dropped" || not_ok "hold, missed slot" "$RC $(ls "$W/state")"
+setup; held; sed -i 's/^TAG=.*/TAG=v1.2.0/' "$W/state/held-notice"; engine v1.1.0
+{ [ "$RC" = 0 ] && [ -e "$W/state/held-notice" ] && ! has 'site-notice' && [ -z "$(sget held-notice SINCE)" ]; } && ok "a hold request for another tag is left alone" || not_ok "hold for another tag" "$RC $(grep site-notice "$LOG")"
+setup; engine v1.1.0
+{ [ "$RC" = 0 ] && [ ! -e "$W/state/held-notice" ]; } && ok "no hold request: nothing is held" || not_ok "no hold request" "$RC"
+setup; held; engine --check-only v1.1.0
+{ [ "$RC" = 0 ] && [ -z "$(sget held-notice SINCE)" ] && ! has 'site-notice'; } && ok "check-only never touches a hold request" || not_ok "check-only hold" "$RC"
 # --- readiness wait is capped
 setup; sed -i 's/^RELEASE_READY_WAIT_SECONDS=.*/RELEASE_READY_WAIT_SECONDS=1801/' "$ENVF"; refusal_case "wait above the maximum" env_keys "1800"
 setup; sed -i 's/^RELEASE_READY_WAIT_SECONDS=.*/RELEASE_READY_WAIT_SECONDS=1800/' "$ENVF"; engine --check-only v1.1.0
@@ -549,5 +582,32 @@ setup; printf 500 >"$W/f/ready_2"; printf 500 >"$W/f/ready_1"; INVOCATION_ID=not
 equals "an invalid INVOCATION_ID is recorded empty" "" "$(sget inflight INVOCATION_ID)"
 equals "an invalid INVOCATION_ID does not stop the update" 4 "$RC"
 
+# --- held announcement, interrupted unit
+setup; sched; held; release_state_w inflight FROM_TAG=v1.0.0 TO_TAG=v1.1.0 STARTED_AT=1790001000 INVOCATION_ID="$INV"; after_stop timeout TERM
+{ has 'ARGS=end 7 --at \+24h$' && [ ! -e "$W/state/held-notice" ] && [ ! -e "$W/state/scheduled" ]; } && ok "hold, after-stop interrupted: notice extended 24 h, hold dropped" || not_ok "hold, after-stop scheduled" "$(grep site-notice "$LOG")"
+setup; held; release_state_w inflight FROM_TAG=v1.0.0 TO_TAG=v1.1.0 STARTED_AT=1790001000 INVOCATION_ID="$INV"; after_stop timeout TERM
+{ has 'ARGS=end 9 --at \+24h$' && [ ! -e "$W/state/held-notice" ]; } && ok "hold, --now after-stop interrupted: notice extended 24 h, hold dropped" || not_ok "hold, after-stop now" "$(grep site-notice "$LOG")"
+
+setup; held; after_stop timeout TERM
+{ has 'ARGS=withdraw 9$' && [ ! -e "$W/state/held-notice" ] && [ ! -e "$W/state/inflight" ]; } && ok "hold, after-stop with a request and no inflight: notice withdrawn, request removed" || not_ok "hold, after-stop no inflight" "$(cat "$LOG")"
+setup; sched; held; after_stop timeout TERM
+{ ! has 'ARGS=withdraw' && [ ! -e "$W/state/held-notice" ] && [ -e "$W/state/scheduled" ]; } && ok "hold, after-stop no inflight, scheduled: request removed, the schedule's notice left to it" || not_ok "hold, after-stop sched" "$(cat "$LOG")"
+setup; held; SERVICE_RESULT=success engine --after-stop v1.1.0
+{ [ -e "$W/state/held-notice" ] && ! has 'site-notice'; } && ok "hold, after-stop of a successful unit: untouched" || not_ok "hold after-stop success"
+setup; release_state_w held-notice TAG=v1.1.0 NOTICE_ID=9 BY=op SINCE=1790000000 UNTIL_EPOCH=1790086400 NOTIFIED=0; after_stop timeout TERM
+{ [ -e "$W/state/held-notice" ] && ! has 'ARGS=withdraw'; } && ok "hold, after-stop: a held record is not a request" || not_ok "held record after-stop"
+setup; held; rm "$W/state/held-notice"; sched; engine v1.1.0
+{ [ "$RC" = 0 ] && [ ! -e "$W/state/held-notice" ]; } && ok "hold_done never recreates a record that is gone" || not_ok "hold_done recreate" "$RC"
+setup; held; touch "$W/f/notice_fail"; engine v1.1.0
+grep -q 'could not be extended' <<<"$(mails)" && ok "hold, failed extension: the installed mail does not claim it stays up" || not_ok "hold, failed extension mail" "$(mails)"
+setup; sched; held; touch "$W/f/rm_held"; engine v1.1.0
+{ [ "$RC" = 0 ] && [ ! -e "$W/state/scheduled" ] && [ ! -e "$W/state/held-notice" ] && has 'ARGS=end 7 --at now$'; } && ok "hold, record removed during a scheduled run: scheduled removed, notice ended as for a plain update" || not_ok "hold, record vanished" "$RC $(ls "$W/state") $(grep site-notice "$LOG")"
+grep -q 'hold request was removed' <<<"$(mails)" && ! grep -q 'watch retries' <<<"$(mails)" && ok "hold, record removed: the installed mail does not promise a retry" || not_ok "hold, record vanished mail" "$(mails)"
+setup; sched; held; printf 500 >"$W/f/ready_2"; printf 500 >"$W/f/ready_1"; engine v1.1.0
+grep -q 'announcement (id 7) was extended by 24 hours' <<<"$(mails)" && grep -qF 'site-notice ARGS="end 7"' <<<"$(mails)" && ok "hold, exit 4: the ROLLBACK FAILED mail names the announcement and how to end it" || not_ok "hold exit 4 mail" "$(mails)"
+setup; sched; printf 500 >"$W/f/ready_2"; printf 500 >"$W/f/ready_1"; engine v1.1.0
+! grep -q 'announcement (id' <<<"$(mails)" && ok "no hold, exit 4: the mail is unchanged" || not_ok "no hold exit 4 mail"
+setup; sched; held; release_state_w inflight FROM_TAG=v1.0.0 TO_TAG=v1.1.0 STARTED_AT=1790001000 INVOCATION_ID="$INV"; after_stop timeout TERM
+grep -q 'announcement (id 7) was extended by 24 hours' <<<"$(mails)" && ok "hold, interrupted: the mail names the announcement" || not_ok "hold interrupted mail" "$(mails)"
 echo "1..$N"
 [ "$FAILED" -eq 0 ] || { echo "# FAILED"; exit 1; }

@@ -15,8 +15,10 @@ import {
     applyTransforms,
     deriveAxisLabel,
     deriveXAxisLabel,
+    appliedConfig,
     describeChain,
     expandStoredConfig,
+    expectsMissingReference,
     seriesRoles,
 } from 'utils/xy-transforms';
 import { canUseLogScale } from 'utils/xy-scale';
@@ -117,11 +119,15 @@ export default ko.components.register('xy-reader', {
             this.commonData.xReversed = ko.observable(false);
             // What the configuration applied, stated under the chart.
             this.commonData.processing = ko.observable(null);
+            // The displayed file lacks the reference column the configuration
+            // divides by.
+            this.commonData.referenceMissing = ko.observable(false);
             // Logarithmic Y axis: display only, off until the reader asks.
             this.commonData.yLog = ko.observable(false);
         }
         this.xReversed = this.commonData.xReversed;
         this.processing = this.commonData.processing;
+        this.referenceMissing = this.commonData.referenceMissing;
         this.yLog = this.commonData.yLog;
         this.canLogScale = ko.pureComputed(() => {
             const data = self.chartData();
@@ -203,6 +209,8 @@ export default ko.components.register('xy-reader', {
             self.yAxisRightLabel(display?.yAxisRightLabel || '');
             self.xReversed(!!display?.xReversed);
             self.processing(describeChain(expanded, stepLabels(), windowWord()));
+            // Settled again by parse() once the displayed file is read.
+            self.referenceMissing(false);
         };
 
         this.disposables.push(this.selectedConfig.subscribe((config) => {
@@ -791,10 +799,23 @@ export default ko.components.register('xy-reader', {
                 // reference-normalised FORS acquisition loses its reference and
                 // dark columns here, so the routing below sees only the series
                 // that are actually plotted.
-                const parsedData = applyTransforms(
-                    XyParser.parse(text, effectiveConfig),
-                    effectiveConfig
+                const rawParsed = XyParser.parse(text, effectiveConfig);
+                const seriesCount = Array.isArray(rawParsed?.ys)
+                    ? rawParsed.ys.length
+                    : 1;
+                const missingReference = expectsMissingReference(
+                    effectiveConfig,
+                    seriesCount
                 );
+                this.referenceMissing(missingReference);
+                this.processing(
+                    describeChain(
+                        appliedConfig(effectiveConfig, seriesCount),
+                        stepLabels(),
+                        windowWord()
+                    )
+                );
+                const parsedData = applyTransforms(rawParsed, effectiveConfig);
                 this.invalidDelimiter(false);
                 const assignments = this._columnAssignments;
 

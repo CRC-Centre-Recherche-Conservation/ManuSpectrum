@@ -5,7 +5,28 @@ export const NAV_JS_CLASS = 'ms-nav--js';
 /** Class on the header while the mobile drawer is open: it raises the header above the drawer. */
 export const MENU_OPEN_CLASS = 'ms-header--menu-open';
 
+/**
+ * The skip link moves the focus to `<main>` without a history entry or a hash
+ * change. `<main>` is focusable only for that move: its tabindex goes away on
+ * the next blur, so a click on plain text never lands the focus on it. A
+ * modified or non-primary click keeps the link's own behaviour.
+ */
+function initSkipLink() {
+    const link = document.querySelector('.ms-skip-link');
+    if (!link) return;
+    link.addEventListener('click', (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        const main = document.getElementById('ms-main');
+        if (!main) return;
+        e.preventDefault();
+        main.setAttribute('tabindex', '-1');
+        main.addEventListener('blur', () => main.removeAttribute('tabindex'), { once: true });
+        main.focus();
+    });
+}
+
 export default function initMsNav() {
+    initSkipLink();
     const header = document.getElementById('ms-header');
     if (header) {
         header.classList.add(NAV_JS_CLASS);

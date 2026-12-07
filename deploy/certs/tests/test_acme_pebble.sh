@@ -20,6 +20,7 @@ RUN_ID="msacme-$$"
 image_of() { # image_of SERVICE-COMMENT-FREE-PATTERN
   grep -oE "image: $1[^ ]*@sha256:[0-9a-f]{64}" "$COMPOSE_FILE" | head -n 1 | sed 's/^image: //'
 }
+read -r -a KEY_FLAGS < <(sed -n 's/^CERTBOT_KEY := //p' "$DEPLOY/Makefile")
 CERTBOT_IMAGE="$(image_of certbot/certbot)"
 NGINX_IMAGE="$(image_of nginx/nginx-unprivileged)"
 PEBBLE_IMAGE="ghcr.io/letsencrypt/pebble@sha256:68cf1ec8a8db96f64244d5f559c448bc8e54f2934e0dd53a414eabffda7a6f22" # 2.10.0
@@ -43,6 +44,8 @@ trap cleanup EXIT
 
 [ -n "$CERTBOT_IMAGE" ] && [ -n "$NGINX_IMAGE" ]
 assert "compose.yaml pins the certbot and nginx images" $?
+[ "${KEY_FLAGS[*]}" = "--key-type ecdsa --elliptic-curve secp384r1" ]
+assert "the Makefile CERTBOT_KEY asks for an ECDSA P-384 key" $?
 
 issuer_served() { # issuer_served -> issuer of what nginx serves on 8443
   ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$RUN_ID-nginx")"
@@ -111,7 +114,8 @@ assert "the placeholder is served before issuance" $?
 
 out="$(certbot certonly --webroot -w /certs/acme-webroot --cert-name manuspectrum -d "$NAME" \
   --email ops@manuspectrum.test --agree-tos --no-eff-email --non-interactive \
-  --server https://pebble:14000/dir --deploy-hook /hooks/deploy-hook.sh 2>&1)"
+  --server https://pebble:14000/dir --deploy-hook /hooks/deploy-hook.sh \
+  --key-type ecdsa --elliptic-curve secp256r1 2>&1)"
 rc=$?
 [ "$rc" -eq 0 ] || echo "$out" >&2
 assert "certbot certonly --webroot issues a certificate from Pebble" "$rc"
@@ -127,6 +131,9 @@ assert "fullchain.pem and privkey.pem are mode 0640" $?
 assert "the installed key matches the installed certificate" $?
 [ -z "$(find "$CERTS/live" -maxdepth 1 -name '.*.new')" ]
 assert "the hook leaves no temporary file" $?
+cert_curve() { openssl x509 -in "$CERTS/live/fullchain.pem" -noout -text | sed -n 's/.*ASN1 OID: //p'; }
+[ "$(cert_curve)" = prime256v1 ]
+assert "the first certificate is a P-256 lineage" $?
 
 docker exec "$RUN_ID-nginx" nginx -s reload 2>/dev/null
 assert "nginx reloads" $?
@@ -135,15 +142,20 @@ sleep 1
 assert "after the reload nginx serves the certificate issued by Pebble" $?
 
 issued_sum="$(cksum <"$CERTS/live/fullchain.pem")"
-out="$(certbot renew --non-interactive 2>&1)"
+out="$(certbot renew --non-interactive "${KEY_FLAGS[@]}" 2>&1)"
 [ "$(cksum <"$CERTS/live/fullchain.pem")" = "$issued_sum" ] && [[ "$out" != *"installed /certs/letsencrypt"* ]]
 assert "certbot renew leaves a certificate that is not due alone, hook not run" $?
 
-out="$(certbot renew --non-interactive --force-renewal --no-random-sleep-on-renew 2>&1)"
+out="$(certbot renew --non-interactive --force-renewal --no-random-sleep-on-renew "${KEY_FLAGS[@]}" 2>&1)"
 rc=$?
 [ "$rc" -eq 0 ] || echo "$out" >&2
 [[ "$out" == *"installed /certs/letsencrypt/live/manuspectrum into /certs/live"* ]] && [ "$(cksum <"$CERTS/live/fullchain.pem")" != "$issued_sum" ]
 assert "certbot renew --force-renewal runs the hook again and replaces the files" $?
+[ "$(cert_curve)" = secp384r1 ]
+assert "the renewed certificate carries a P-384 key" $?
+[ "$(openssl x509 -in "$CERTS/live/fullchain.pem" -noout -pubkey)" = \
+  "$(openssl pkey -in "$CERTS/live/privkey.pem" -pubout)" ]
+assert "the installed key still matches the renewed certificate" $?
 
 # systemd units, placeholders substituted, checked by systemd-analyze.
 mkdir -p "$TMP/units"

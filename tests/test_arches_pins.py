@@ -1060,3 +1060,228 @@ class CoreWidgetTemplateTests(unittest.TestCase):
             "manuspectrum/templates/views/components/widgets/text.htm and rich-text.htm "
             "(they read languages, currentLanguage and displayValue).",
         )
+
+
+class ControlledListUriContractTests(unittest.TestCase):
+    """What the public concept URIs (`views/concept_uris.py`) rely on."""
+
+    MANAGER = (
+        Path(arches.__file__).parent
+        / "extensions/controlled_lists/src/arches_controlled_lists/routes.ts"
+    )
+
+    def test_a_local_item_uri_is_the_public_server_address_and_the_item_path(self):
+        from arches.extensions.controlled_lists.models import ListItem
+        from django.test import override_settings
+
+        identifier = "0f3a9c2d-0000-4000-8000-0000000000c7"
+        with override_settings(
+            PUBLIC_SERVER_ADDRESS="https://pins.example/", FORCE_SCRIPT_NAME=None
+        ):
+            uri = ListItem(id=identifier).generate_uri()
+
+        self.assertEqual(
+            uri,
+            f"https://pins.example/plugins/controlled-list-manager/item/{identifier}",
+            "ListItem.generate_uri changed: re-check the routes of "
+            "manuspectrum/views/concept_uris.py and iiif.facts.BACK_OFFICE_ITEM.",
+        )
+
+    def test_the_manager_still_routes_an_item_and_a_list_by_id(self):
+        source = self.MANAGER.read_text()
+        missing = [
+            route
+            for route in (
+                'arches.urls.plugin("controlled-list-manager/item/:id")',
+                'arches.urls.plugin("controlled-list-manager/list/:id")',
+            )
+            if route not in source
+        ]
+        self.assertEqual(
+            missing,
+            [],
+            "The controlled list manager's routes changed: re-check the "
+            "redirects of manuspectrum/views/concept_uris.py.",
+        )
+
+
+class CoreReportTemplateTests(unittest.TestCase):
+    TEMPLATES = Path(arches.__file__).parent / "app/templates"
+
+    def test_core_report_template_keeps_the_title_block(self):
+        source = (self.TEMPLATES / "views/resource/report.htm").read_text()
+        self.assertIn(
+            "{% block title %}",
+            source,
+            "Arches' report template changed: re-check "
+            "manuspectrum/templates/views/resource/report.htm against it.",
+        )
+
+    def test_core_report_chain_keeps_the_css_block_inside_the_head(self):
+        root = (self.TEMPLATES / "base-root.htm").read_text()
+        head = root[root.index("<head>") : root.index("</head>")]
+        recheck = "re-check templates/views/resource/report.htm at an Arches upgrade"
+        self.assertIn("{% block css %}", head, recheck)
+        self.assertIn("{% block title %}", head, recheck)
+        for name in ("base.htm", "base-manager.htm"):
+            source = (self.TEMPLATES / name).read_text()
+            self.assertNotIn("<head>", source, f"{name}: {recheck}")
+        self.assertIn(
+            "{% block css %}", (self.TEMPLATES / "base.htm").read_text(), recheck
+        )
+        self.assertIn(
+            '{% extends "base-manager.htm" %}',
+            (self.TEMPLATES / "views/resource/report.htm").read_text(),
+            recheck,
+        )
+
+    def test_core_report_view_checks_the_read_permission(self):
+        source = (Path(arches.__file__).parent / "app/views/resource.py").read_text()
+        self.assertRegex(
+            source,
+            r'@method_decorator\(can_read_resource_instance, name="dispatch"\)\s+'
+            r"class ResourceReportView\(",
+            "ResourceReportView lost can_read_resource_instance: the share card "
+            "(templatetags/share_card.py) relies on it to render only for readers.",
+        )
+
+
+class CoreBaseRootTemplateTests(unittest.TestCase):
+    TEMPLATES = Path(arches.__file__).parent / "app/templates"
+    RECHECK = "re-check manuspectrum/templates/base-root.htm at an Arches upgrade"
+
+    def test_core_root_keeps_a_head_block_and_a_hard_coded_language(self):
+        source = (self.TEMPLATES / "base-root.htm").read_text()
+        self.assertIn("{% block head %}", source, self.RECHECK)
+        self.assertIn('<html lang="en">', source, self.RECHECK)
+        head = source[source.index("{% block head %}") : source.index("</head>")]
+        self.assertIn("<head>", head, self.RECHECK)
+
+    def test_every_arches_page_family_extends_the_root_through_base(self):
+        base = (self.TEMPLATES / "base.htm").read_text()
+        self.assertIn('{% extends "base-root.htm" %}', base, self.RECHECK)
+        self.assertNotIn("{% block head %}", base, self.RECHECK)
+        for name, parent in (
+            ("base-manager.htm", "base.htm"),
+            ("login.htm", "base.htm"),
+            ("registration/base.html", "base.htm"),
+        ):
+            self.assertIn(
+                '{% extends "' + parent + '" %}',
+                (self.TEMPLATES / name).read_text(),
+                f"{name}: {self.RECHECK}",
+            )
+
+
+class CoreLoginTemplateTests(unittest.TestCase):
+    TEMPLATES = Path(arches.__file__).parent / "app/templates"
+
+    def test_core_login_title_comes_from_base_and_is_not_set_by_login(self):
+        recheck = "re-check manuspectrum/templates/login.htm at an Arches upgrade"
+        login = (self.TEMPLATES / "login.htm").read_text()
+        self.assertIn('{% extends "base.htm" %}', login, recheck)
+        self.assertNotIn("{% block title %}", login, recheck)
+        self.assertIn(
+            "{% block title %}{{ app_settings.APP_NAME }} - {% endblock title %}",
+            (self.TEMPLATES / "base.htm").read_text(),
+            recheck,
+        )
+
+
+class CoreTwoFactorLoginTemplateTests(unittest.TestCase):
+    def test_core_second_factor_page_gets_its_title_from_base(self):
+        templates = Path(arches.__file__).parent / "app/templates"
+        recheck = (
+            "re-check manuspectrum/templates/two_factor_authentication_login.htm "
+            "at an Arches upgrade"
+        )
+        source = (templates / "two_factor_authentication_login.htm").read_text()
+        self.assertIn('{% extends "base.htm" %}', source, recheck)
+        self.assertNotIn("{% block title %}", source, recheck)
+        self.assertIn("{% block title %}", (templates / "base-root.htm").read_text())
+
+
+class PermissionsManagerShadowTests(unittest.TestCase):
+    """The shadow of the permission tab is Arches' file plus one failure handler."""
+
+    RELATIVE = "media/js/views/resource/permissions-manager.js"
+    FAILURE_HANDLER = (
+        "                }).fail(function (response) {\n"
+        "                    self.alert(\n"
+        "                        new JsonErrorAlertViewModel(\n"
+        '                            "ep-alert-red",\n'
+        "                            response.responseJSON,\n"
+        "                        ),\n"
+        "                    );\n"
+    )
+    EDITS = (
+        (FAILURE_HANDLER, ""),
+        (
+            'import JsonErrorAlertViewModel from "viewmodels/alert-json";',
+            'import AlertViewModel from "viewmodels/alert";',
+        ),
+        (
+            "                            return;\n",
+            "                            return\n",
+        ),
+    )
+
+    def test_shadow_differs_from_the_core_file_by_the_listed_edits_only(self):
+        core = (Path(arches.__file__).parent / "app" / self.RELATIVE).read_text()
+        shadow = (ROOT / "manuspectrum" / self.RELATIVE).read_text()
+        header, _, body = shadow.partition(" */\n")
+        self.assertTrue(header.startswith("/**\n * Shadow of arches/app/"))
+        for ours, theirs in self.EDITS:
+            self.assertEqual(body.count(ours), 1, ours)
+            body = body.replace(ours, theirs)
+        self.assertEqual(
+            body,
+            core,
+            "Arches changed views/resource/permissions-manager.js: copy the new "
+            "core file over manuspectrum/" + self.RELATIVE + ", keep the header, "
+            "apply the edits it lists again, and drop the shadow if the core now "
+            "shows a failed save by itself",
+        )
+
+
+class PermissionTabPayloadTests(unittest.TestCase):
+    RECHECK = "re-check manuspectrum/permissions/middleware.py at an Arches upgrade"
+
+    def test_core_apply_permissions_reads_the_keys_the_middleware_reads(self):
+        source = (Path(arches.__file__).parent / "app/views/resource.py").read_text()
+        body = source.partition("def apply_permissions(")[2].partition("\n    def ")[0]
+        view = source.partition("class ResourcePermissionDataView(")
+        self.assertIn(
+            '@method_decorator(group_required("Resource Editor"), name="dispatch")',
+            view[0][-200:],
+            f"ResourcePermissionDataView lost group_required: {self.RECHECK}",
+        )
+        post = view[2].partition("    def post(")[2].partition("\n    def ")[0]
+        self.assertIn(
+            "JSONDeserializer().deserialize(request.body)",
+            post,
+            f"post no longer parses request.body: {self.RECHECK}",
+        )
+        for snippet in (
+            'data["selectedInstances"]',
+            'instance["resourceinstanceid"]',
+            'data["selectedIdentities"]',
+            'identity["selectedPermissions"]',
+        ):
+            self.assertIn(snippet, body, f"{snippet}: {self.RECHECK}")
+        for call in ("apb.remove_perm(", "apb.assign_perm("):
+            self.assertIn(call, body, f"{call}: {self.RECHECK}")
+        self.assertLess(
+            body.index("apb.remove_perm("),
+            body.index("apb.assign_perm("),
+            f"apply_permissions no longer removes before it assigns: {self.RECHECK}",
+        )
+
+    def test_core_names_the_permission_tab_route(self):
+        source = (Path(arches.__file__).parent / "urls.py").read_text()
+        self.assertRegex(
+            source,
+            r'r"\^resource/permissions\$",\s+ResourcePermissionDataView\.as_view\(\),\s+'
+            r'name="resource_permission_data"',
+            self.RECHECK,
+        )

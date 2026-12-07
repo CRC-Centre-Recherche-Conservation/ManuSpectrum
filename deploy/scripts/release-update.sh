@@ -57,6 +57,18 @@
 # that context (and for the result of a run), through release_mail. A failing
 # notice or mail command is logged and never changes the exit code.
 #
+# Held announcement: STATE_DIR/held-notice names TAG and NOTICE_ID (written by
+# the front for --hold-notice, with no SINCE yet) and gives the run a notice of
+# its own when nothing is scheduled (--now). On success the notice is extended
+# once, by 24 hours from then, instead of ended; SINCE, UNTIL_EPOCH (0 when the
+# extension failed) and the notice id actually extended are written and the file
+# stays: release-watch.sh retries a failed extension and sends one reminder, and
+# manuspectrum-update --end-notice ends it. A refusal, exit 3, exit 4 and an
+# interrupted run end, withdraw or extend the notice as above and remove the
+# file; --after-stop also withdraws the notice of a request left by a unit that
+# died before writing `inflight`. The engine never runs the data steps of a
+# release.
+#
 # Configuration (environment, defaults for the host): APP_DIR, STATE_DIR,
 # ENV_FILE (APP_DIR/deploy/compose/.env), MANAGED_SOURCES, RELEASE_LIB_DIR,
 # UPDATE_LOCK_WAIT (900), BACKUP_LOCK_WAIT (600), RELEASE_READY_INTERVAL (10),
@@ -96,7 +108,7 @@ case "${1-}" in
   *) TAG="${1-}"; [ "$#" -eq 1 ] || { echo "usage: release-update.sh [--check-only|--after-stop] TAG" >&2; exit 2; } ;;
 esac
 
-SCHED=0 NOTICE_ID="" HAVE_LOCK=0 LOCK_REFUSAL=0 TERMINATED=0
+SCHED=0 HOLD=0 HOLD_NOTICE=0 HOLD_UNTIL=0 HOLD_GONE=0 NOTICE_ID="" HAVE_LOCK=0 LOCK_REFUSAL=0 TERMINATED=0
 CUR_TAG="" CUR_IMAGE="" CUR_COMMIT=""
 ARMED_IMAGE="" ARMED_COMMIT=""
 CHANNEL=prod WAIT=600
@@ -120,14 +132,34 @@ send_mail() { # send_mail SUBJECT BODY
 }
 
 notice() { # notice ARGS...: one site-notice command, failures are logged
-  [ "$SCHED" = 1 ] && [ -n "$NOTICE_ID" ] || return 0
+  { [ "$SCHED" = 1 ] || [ "$HOLD_NOTICE" = 1 ]; } && [ -n "$NOTICE_ID" ] || return 0
   make -C "$APP_DIR/deploy" site-notice ENV_FILE="$ENV_FILE" ARGS="$*" || log "site notice: 'site-notice $*' failed"
 }
 
-scheduled_done() { # scheduled_done end-args...: end the notice, drop the scheduled record
-  [ "$SCHED" = 1 ] || return 0
+scheduled_done() { # scheduled_done end-args...: end the notice, drop the scheduled record and the hold request
+  [ "$SCHED" = 1 ] || [ "$HOLD_NOTICE" = 1 ] || return 0
   notice "$@"
-  rm -f "$STATE_DIR/scheduled"
+  [ "$SCHED" = 0 ] || rm -f "$STATE_DIR/scheduled"
+  [ "$HOLD" = 0 ] || rm -f "$STATE_DIR/held-notice"
+}
+
+# Success with a hold request: the notice stays up another 24 hours and the hold
+# is recorded; UNTIL_EPOCH is 0 when the extension failed. A record that
+# vanished meanwhile is handled as a plain success (HOLD_GONE).
+hold_done() {
+  local now until=0
+  if [ ! -f "$STATE_DIR/held-notice" ]; then
+    HOLD_GONE=1
+    scheduled_done end "$NOTICE_ID" --at now
+    return 0
+  fi
+  now="$(now_epoch)"
+  if [ -n "$NOTICE_ID" ]; then
+    if make -C "$APP_DIR/deploy" site-notice ENV_FILE="$ENV_FILE" ARGS="end $NOTICE_ID --at +24h"; then until=$((now + 86400)); else log "site notice: 'site-notice end $NOTICE_ID --at +24h' failed"; fi
+  fi
+  HOLD_UNTIL="$until"
+  release_state_set "$STATE_DIR/held-notice" NOTICE_ID "$NOTICE_ID" SINCE "$now" UNTIL_EPOCH "$until" NOTIFIED 0 || log "state: held-notice not written"
+  [ "$SCHED" = 0 ] || rm -f "$STATE_DIR/scheduled"
 }
 
 history() { # history OUTCOME FROM TO
@@ -149,7 +181,10 @@ refuse() { # refuse REASON MESSAGE
 $*
 
 Details: journalctl -u manuspectrum-update@$TAG.service"
+    elif [ "$HOLD_NOTICE" = 1 ]; then
+      notice withdraw "$NOTICE_ID"
     fi
+    [ "$HOLD" = 0 ] || rm -f "$STATE_DIR/held-notice"
     if [ "$reason" = verify ]; then write_metrics verification_failed=1; else write_metrics; fi
   fi
   echo "REASON=$reason"
@@ -178,6 +213,13 @@ run_verify() { # run_verify IMAGE TAG COMMIT
 if [ "$AFTER_STOP" = 1 ]; then
   release_tag_valid "$TAG" || { log "after-stop: '$TAG' is not a release tag"; exit 0; }
   HOST_NAME="$(release_env_get "$ENV_FILE" PUBLIC_HOST 2>/dev/null || hostname)"
+  if [ "${SERVICE_RESULT:-}" != success ] && [ ! -e "$STATE_DIR/inflight" ] && release_hold_requested "$STATE_DIR/held-notice" "$TAG"; then
+    stray_id="$(release_state_get "$STATE_DIR/held-notice" NOTICE_ID 2>/dev/null || true)"
+    if [ -n "$stray_id" ] && ! { release_state_get "$STATE_DIR/scheduled" TAG 2>/dev/null | grep -qx "$TAG"; }; then
+      make -C "$APP_DIR/deploy" site-notice ENV_FILE="$ENV_FILE" ARGS="withdraw $stray_id" || log "site notice: 'withdraw $stray_id' failed"
+    fi
+    rm -f "$STATE_DIR/held-notice"
+  fi
   if [ "${SERVICE_RESULT:-}" = success ] || [ ! -e "$STATE_DIR/inflight" ]; then exit 0; fi
   if [ "${EXIT_CODE:-}" = exited ]; then case "${EXIT_STATUS:-}" in 0 | 3 | 4) exit 0 ;; esac; fi
   own_id="$(release_state_get "$STATE_DIR/inflight" INVOCATION_ID 2>/dev/null)" || own_id=""
@@ -194,9 +236,20 @@ if [ "$AFTER_STOP" = 1 ]; then
     && [ -z "$(release_state_get "$STATE_DIR/scheduled" OUTCOME 2>/dev/null)" ]; then
     SCHED=1
     NOTICE_ID="$(release_state_get "$STATE_DIR/scheduled" NOTICE_ID 2>/dev/null || true)"
-    scheduled_done end "$NOTICE_ID" --at +24h
   fi
+  if release_hold_requested "$STATE_DIR/held-notice" "$TAG"; then
+    HOLD=1
+    if [ "$SCHED" = 0 ]; then
+      HOLD_NOTICE=1
+      NOTICE_ID="$(release_state_get "$STATE_DIR/held-notice" NOTICE_ID 2>/dev/null || true)"
+    fi
+  fi
+  scheduled_done end "$NOTICE_ID" --at +24h
   write_metrics
+  hold_text=""
+  [ "$HOLD" = 0 ] || [ -z "$NOTICE_ID" ] || hold_text="
+The maintenance announcement (id $NOTICE_ID) was extended by 24 hours. Once the site is repaired, end it: make -C deploy site-notice ARGS=\"end $NOTICE_ID\"
+"
   send_mail "update of $TAG interrupted" "The update to $TAG on $HOST_NAME ended without finishing (${SERVICE_RESULT:-unknown}, exit ${EXIT_STATUS:-unknown}); it was neither completed nor rolled back by the engine.
 The site may be down or half switched. Nothing was restored automatically and $STATE_DIR/inflight is kept: no update runs until it is removed.
 
@@ -207,7 +260,7 @@ Check the site first (sudo manuspectrum-update --status, make -C deploy status).
 
 Read deploy/BACKUP.md (\"Restore the stack\", \"Personal data\") before the restore: it replaces the database and the uploads. Then follow deploy/runbooks/release.md (UpdateInterrupted).
 
-Details: journalctl -u manuspectrum-update@$TAG.service"
+Details: journalctl -u manuspectrum-update@$TAG.service$hold_text"
   exit 0
 fi
 
@@ -223,6 +276,13 @@ if [ "$CHECK_ONLY" = 0 ] && [ -f "$STATE_DIR/scheduled" ] \
   && [ -z "$(release_state_get "$STATE_DIR/scheduled" OUTCOME 2>/dev/null)" ]; then
   SCHED=1
   NOTICE_ID="$(release_state_get "$STATE_DIR/scheduled" NOTICE_ID 2>/dev/null || true)"
+fi
+if [ "$CHECK_ONLY" = 0 ] && release_hold_requested "$STATE_DIR/held-notice" "$TAG"; then
+  HOLD=1
+  if [ "$SCHED" = 0 ]; then
+    HOLD_NOTICE=1
+    NOTICE_ID="$(release_state_get "$STATE_DIR/held-notice" NOTICE_ID 2>/dev/null || true)"
+  fi
 fi
 
 # --- 1 lock, bootstrap
@@ -435,8 +495,23 @@ if [ "$switched" = 0 ]; then
   if [ -f "$STATE_DIR/rollbacks" ]; then release_state_set "$STATE_DIR/rollbacks" ROLLBACK_FAILED 0 || true; fi
   history installed "$CUR_TAG" "$TAG"
   prune_images
-  scheduled_done end "$NOTICE_ID" --at now
-  send_mail "$TAG installed on $HOST_NAME" "$TAG is installed on $HOST_NAME (it was $CUR_TAG) and the application answers /readyz."
+  held_text=""
+  if [ "$HOLD" = 1 ]; then
+    hold_done
+    if [ "$HOLD_GONE" = 1 ]; then
+      held_text="
+The hold request was removed during the update: the announcement ended as for a plain update."
+    elif [ "$HOLD_UNTIL" != 0 ]; then
+      held_text="
+The maintenance announcement stays up for the data steps of the release notes (until $(TZ=Europe/Paris date -d "@$HOLD_UNTIL" '+%Y-%m-%d %H:%M') Paris). End it once they are done: sudo manuspectrum-update --end-notice"
+    else
+      held_text="
+The maintenance announcement could not be extended and may end on its own; the watch retries for 24 hours. End it once the data steps of the release notes are done: sudo manuspectrum-update --end-notice"
+    fi
+  else
+    scheduled_done end "$NOTICE_ID" --at now
+  fi
+  send_mail "$TAG installed on $HOST_NAME" "$TAG is installed on $HOST_NAME (it was $CUR_TAG) and the application answers /readyz.$held_text"
   finish 0
 fi
 
@@ -465,6 +540,10 @@ fi
 release_state_set "$STATE_DIR/rollbacks" ROLLBACK_FAILED 1 || log "state: ROLLBACK_FAILED not written"
 history rollback_failed "$CUR_TAG" "$TAG"
 scheduled_done end "$NOTICE_ID" --at +24h
+hold_text=""
+[ "$HOLD" = 0 ] || [ -z "$NOTICE_ID" ] || hold_text="
+The maintenance announcement (id $NOTICE_ID) was extended by 24 hours. Once the site is repaired, end it: make -C deploy site-notice ARGS=\"end $NOTICE_ID\"
+"
 send_mail "$TAG ROLLBACK FAILED" "The update to $TAG on $HOST_NAME failed ($reason) and $CUR_TAG could not be brought back.
 The site may be down. Nothing was restored automatically and $STATE_DIR/inflight is kept: no update runs until it is removed.
 
@@ -475,5 +554,5 @@ Repair by hand from the checkout, or restore the backup taken just before the up
 
 Read deploy/BACKUP.md (\"Restore the stack\", \"Personal data\") before the restore: it replaces the database and the uploads.
 
-Details: journalctl -u manuspectrum-update@$TAG.service"
+Details: journalctl -u manuspectrum-update@$TAG.service$hold_text"
 finish 4

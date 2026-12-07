@@ -656,6 +656,93 @@ describe("XyWorkshop", () => {
         );
     });
 
+    it("shows no different-configurations note for presets that offer the same treatments", async () => {
+        const view = await mountWorkshop([
+            curve(0, 1, { presetKey: "fors" }),
+            curve(1, 2, { presetKey: "fors_reflectance" }),
+        ]);
+        expect(view.find(".mixed").exists()).toBe(false);
+    });
+
+    it("states how the values were obtained when every drawn file agrees", async () => {
+        answer(1, jsonResponse({ ...SERIES, processing: "computed" }));
+        const view = await mountWorkshop([curve(0, 1)]);
+        expect(view.find(".processing").text()).toBe(
+            "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
+        );
+    });
+
+    it("warns for a file whose white reference column is missing", async () => {
+        answer(1, jsonResponse({ ...SERIES, processing: "mismatch" }));
+        const view = await mountWorkshop([curve(0, 1)]);
+        expect(view.find(".processing").text()).toBe(
+            "Values as supplied in the file, no calculation by ManuSpectrum",
+        );
+        expect(view.find(".mismatch").text()).toBe(
+            "A1 · S1.csv: values as supplied in the file. The configuration expects a white reference column this file does not hold.",
+        );
+    });
+
+    it("reads each curve's own processing when a file before it has nothing to draw", async () => {
+        answer(1, {
+            ok: true,
+            status: 204,
+            json: async () => ({}),
+        } as Response);
+        answer(2, jsonResponse({ ...SERIES, processing: "mismatch" }));
+        answer(3, jsonResponse({ ...SERIES, processing: "supplied" }));
+        const view = await mountWorkshop([
+            curve(0, 1),
+            curve(1, 2),
+            curve(2, 3),
+        ]);
+        expect(view.find(".processing").text()).toBe(
+            "Values as supplied in the file, no calculation by ManuSpectrum",
+        );
+        expect(view.findAll(".mismatch")).toHaveLength(1);
+        expect(view.find(".mismatch").text()).toContain(
+            "A2 · S2.csv: values as supplied",
+        );
+    });
+
+    it("names the files of each kind when a window mixes computed and supplied curves", async () => {
+        answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
+        answer(2, jsonResponse({ ...SERIES, processing: "computed" }));
+        answer(3, jsonResponse({ ...SERIES, processing: "mismatch" }));
+        const view = await mountWorkshop([
+            curve(0, 1),
+            curve(1, 2),
+            curve(2, 3),
+        ]);
+        expect(view.findAll(".processing").map((line) => line.text())).toEqual([
+            "A2 · S2.csv — Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
+            "A1 · S1.csv — Values as supplied in the file, no calculation by ManuSpectrum",
+        ]);
+        expect(view.findAll(".mismatch")).toHaveLength(1);
+    });
+
+    it("puts the statement and the warning above the plot, with no notes list", async () => {
+        answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
+        answer(2, jsonResponse({ ...SERIES, processing: "mismatch" }));
+        const view = await mountWorkshop([curve(0, 1), curve(1, 2)]);
+        const plot = view.find(".plot-area").element;
+        for (const line of [
+            view.find(".processing").element,
+            view.find(".mismatch").element,
+        ]) {
+            expect(
+                line.compareDocumentPosition(plot) &
+                    Node.DOCUMENT_POSITION_FOLLOWING,
+            ).toBeTruthy();
+        }
+        expect(view.find("ul.notes").exists()).toBe(false);
+    });
+
+    it("states nothing for a file whose answer carries no processing", async () => {
+        const view = await mountWorkshop([curve(0, 1)]);
+        expect(view.find(".processing").exists()).toBe(false);
+    });
+
     it("offers no treatment menu for a preset without views", async () => {
         const view = await mountWorkshop([curve(0, 1, { presetKey: null })]);
         expect(view.find("select").exists()).toBe(false);

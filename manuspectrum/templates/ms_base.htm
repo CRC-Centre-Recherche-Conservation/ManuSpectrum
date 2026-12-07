@@ -35,7 +35,7 @@
     <meta property="og:site_name" content="ManuSpectrum">
     <meta property="og:title" content="{% block og_title %}ManuSpectrum{% endblock %}">
     <meta property="og:description" content="{% block og_description %}{% trans 'ManuSpectrum — interoperable database for physicochemical analysis of written cultural heritage.' %}{% endblock %}">
-    {% if MS_ORIGIN and not personal_link %}<meta property="og:url" content="{{ MS_ORIGIN }}{{ request.path }}">{% endif %}
+    {% if MS_ORIGIN and not personal_link %}<meta property="og:url" content="{{ MS_ORIGIN }}{% block og_url %}{{ request.path }}{% endblock %}">{% endif %}
     {% if LANGUAGE_CODE|slice:":2" == "fr" %}
     <meta property="og:locale" content="fr_FR">
     {% else %}

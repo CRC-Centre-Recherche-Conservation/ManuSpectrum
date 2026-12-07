@@ -99,6 +99,22 @@ for key in sys.argv[1:]:
 print(d)' "$@"
 }
 
+# tls_client ARGS... : openssl s_client of the Python image (OpenSSL 3.5, the
+# host's may lack ML-KEM) against the edge on the test network.
+tls_client() {
+  docker run --rm --network "$NET" --cap-drop ALL --entrypoint openssl \
+    -v "$CERTS/ca/ca.crt:/ca.crt:ro" "$PYTHON_IMAGE" \
+    s_client -CAfile /ca.crt -verify_hostname "$HOST" -connect "$NGINX:443" -servername "$HOST" "$@" 2>&1 </dev/null
+}
+tls_group_of() { # tls_group_of ARGS... : the negotiated key-exchange group
+  tls_client "$@" | sed -n -e 's/^Negotiated TLS1.3 group: //p' -e 's/^Peer Temp Key: \(ECDH, \)\{0,1\}\([^,]*\),.*/\2/p' | head -1
+}
+tls_field() { # tls_field PATTERN ARGS... : what the first sed group of PATTERN captures
+  local pattern="$1"
+  shift
+  tls_client "$@" | sed -n "s/$pattern/\\1/p" | head -1
+}
+
 start_stub() { # start_stub NAME PORT
   docker run -d --name "$RUN-$1" --network "$NET" --network-alias "$1" \
     --user "$USER_SPEC" --read-only --cap-drop ALL --security-opt no-new-privileges \
@@ -243,6 +259,25 @@ group_tls() {
   check "TLS 1.3 is accepted" bash -c 'grep -q "New, TLSv1.3," <<<"$1"' _ "$out"
   out="$(docker exec "$NGINX" nginx -T 2>&1)"
   check "no ssl_stapling directive" bash -c '! grep -q "^[[:space:]]*ssl_stapling" <<<"$1"' _ "$out"
+  equals "a client with default groups gets X25519MLKEM768" X25519MLKEM768 "$(tls_group_of -tls1_3)"
+  equals "a client whose key share is X25519 still gets X25519MLKEM768" X25519MLKEM768 \
+    "$(tls_group_of -tls1_3 -groups X25519:X25519MLKEM768)"
+  equals "a client offering only SecP384r1MLKEM1024 gets it" SecP384r1MLKEM1024 \
+    "$(tls_group_of -tls1_3 -groups SecP384r1MLKEM1024)"
+  equals "a client with key shares for both hybrids gets SecP384r1MLKEM1024" SecP384r1MLKEM1024 \
+    "$(tls_group_of -tls1_3 -groups '*X25519MLKEM768:*SecP384r1MLKEM1024')"
+  equals "a classical TLS 1.3 client offering X25519, P-256, P-384 gets secp384r1" secp384r1 \
+    "$(tls_group_of -tls1_3 -groups X25519:P-256:P-384)"
+  equals "a classical TLS 1.3 client with only X25519 still connects, on X25519" X25519 \
+    "$(tls_group_of -tls1_3 -groups X25519)"
+  equals "a TLS 1.3 client preferring AES-128 gets TLS_AES_256_GCM_SHA384" TLS_AES_256_GCM_SHA384 \
+    "$(tls_field '^New, TLSv1.3, Cipher is \(.*\)$' -tls1_3 -ciphersuites TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384)"
+  check "a TLS 1.2 client preferring AES-128 gets an AES-256 suite" bash -c '[[ "$1" == *AES256-GCM-SHA384 ]]' _ \
+    "$(tls_field '^New, TLSv1.2, Cipher is \(.*\)$' -tls1_2 -cipher ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES256-GCM-SHA384)"
+  check "a TLS 1.2 session is resumed" docker run --rm --network "$NET" --cap-drop ALL "$PYTHON_IMAGE" sh -c '
+    openssl s_client -tls1_2 -connect "$0" -servername "$1" -sess_out /tmp/s </dev/null >/dev/null 2>&1
+    openssl s_client -tls1_2 -connect "$0" -servername "$1" -sess_in /tmp/s </dev/null 2>&1 | grep -q "^Reused, TLSv1.2"' \
+    "$NGINX:443" "$HOST"
 }
 
 group_default_servers() {
@@ -344,6 +379,9 @@ group_log() {
   get '/query?r=4' -e 'https://elsewhere.example/fr/account/two-factor/reset/tok-ref-4' >/dev/null
   get '/query?r=5' -e 'https://elsewhere.example/en/%61ccount%2Factivate/Mg/tok-ref-5' >/dev/null
   get '/query?r=6' -e 'https://elsewhere.example/en/account/two-factor?q=1' >/dev/null
+  printf 'GET /hybrid-probe HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$HOST" |
+    docker run --rm -i --network "$NET" --cap-drop ALL --entrypoint openssl \
+      "$PYTHON_IMAGE" s_client -quiet -tls1_3 -groups X25519MLKEM768 -connect "$NGINX:443" -servername "$HOST" >/dev/null 2>&1
   sleep 1
   local request_id seen
   seen="$(get '/rid?x=1')"
@@ -395,6 +433,14 @@ assert "tok-ref" not in text
 rows = [json.loads(l) for l in text.splitlines()]
 assert sum(r["referer"] == "[redacted]" for r in rows) == 5
 assert any(r["referer"] == "https://elsewhere.example/en/account/two-factor" for r in rows)' "$LOGS/access.log"
+  check "every HTTPS access.log line names the TLS group it negotiated" python3 -I -c '
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()]
+assert rows and all(r["tls_group"] for r in rows if r["tls"])' "$LOGS/access.log"
+  check "a hybrid client is logged with X25519MLKEM768" python3 -I -c '
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()]
+assert [r["tls_group"] for r in rows if r["uri"] == "/hybrid-probe"] == ["X25519MLKEM768"]' "$LOGS/access.log"
   check "error.log exists in the same directory" test -f "$LOGS/error.log"
 }
 
@@ -445,10 +491,10 @@ get_many() { # get_many COUNT PATH [PARALLEL=40] [MAX-TIME=30] : the statuses of
   curl -sS -Z --parallel-max "${3:-40}" --max-time "${4:-30}" --resolve "$HOST:$HTTPS_PORT:127.0.0.1" --cacert "$CERTS/ca/ca.crt" \
     -w '%{http_code}\n' "${urls[@]}"
 }
-get_post_many() { # get_post_many COUNT PATH : the statuses of COUNT small POSTs sent in parallel
+get_post_many() { # get_post_many COUNT PATH [PARALLEL=25] [MAX-TIME=30] : the statuses of COUNT small POSTs sent in parallel
   local urls=() i
   for ((i = 0; i < $1; i++)); do urls+=(-o /dev/null "https://$HOST:$HTTPS_PORT$2"); done
-  curl -sS -Z --parallel-max 25 --max-time 30 --resolve "$HOST:$HTTPS_PORT:127.0.0.1" --cacert "$CERTS/ca/ca.crt" \
+  curl -sS -Z --parallel-max "${3:-25}" --max-time "${4:-30}" --resolve "$HOST:$HTTPS_PORT:127.0.0.1" --cacert "$CERTS/ca/ca.crt" \
     -X POST -d '{}' -w '%{http_code}\n' "${urls[@]}"
 }
 # location_block FILE-SECTION PATTERN < nginx -T : the text of one location
@@ -690,6 +736,36 @@ assert not any(r["uri"] in ("/_errors/429.html", "/_errors/50x.html") for r in r
     bash -c 'grep -q "limit_req zone=annotations burst=600;" <<<"$1" && grep -q "limit_req zone=annotations_site burst=1200;" <<<"$1" && ! grep -q nodelay <<<"$1"' _ "$block"
   check "annotations: the safety connection bound stays above the viewer's peak of 120" \
     bash -c 'n="$(sed -n "s/.*limit_conn annotations_conn \([0-9]*\);.*/\1/p" <<<"$1")"; [ "${n:-0}" -ge 150 ]' _ "$block"
+  # The batch route queues behind 2 r/s per address (the first 11 pass at once).
+  sleep 8
+  equals "a small POST to the batch route: 200" 200 "$(code /fr/iiifannotations/batch -X POST -d '{}')"
+  equals "a GET to the batch route: 405" 405 "$(code /fr/iiifannotations/batch)"
+  equals "a POST over 256 KB to the batch route: 413" 413 \
+    "$(head -c 270000 /dev/zero | tr '\0' 'a' >"$TMP/big-body"; code /fr/iiifannotations/batch -X POST --data-binary "@$TMP/big-body")"
+  sleep 5
+  (for _ in $(seq 20); do get /fr/ -o /dev/null -w '%{http_code} %{time_total}\n'; sleep 0.5; done >"$side") &
+  began="$(date +%s.%N)"
+  out="$(get_post_many 40 /fr/iiifannotations/batch 40 60)"
+  elapsed="$(python3 -I -c 'import sys; print(float(sys.argv[1]) - float(sys.argv[2]))' "$(date +%s.%N)" "$began")"
+  wait
+  equals "40 batch POSTs sent at once: all answer 200" "40" "$(grep -c '^200$' <<<"$out")"
+  check "the batch POSTs are queued (40 at 2 r/s, the first 11 at once, take at least 10 s; took $elapsed)" \
+    python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= 10 else 1)' "$elapsed"
+  check "ordinary calls made during the batch queue are 200" \
+    bash -c '[ "$(wc -l <"$1")" -ge 10 ] && ! awk "\$1 != 200 {bad=1} END {exit !bad}" "$1"' _ "$side"
+  # Ordinary calls hold the address's perip slots; the batch has its own connection zone.
+  sleep 3
+  get_many 25 "/api/site-notice?slow=1" 25 >/dev/null &
+  sleep 0.2
+  equals "control: /healthz is refused by perip alone while the 20 slots are held" 429 "$(code /healthz)"
+  equals "a batch POST while the address holds its perip slots with ordinary calls: 200" 200 \
+    "$(code /fr/iiifannotations/batch -X POST -d '{}')"
+  wait
+  block="$(location_block 'iiifannotations/batch' < <(docker exec "$NGINX" nginx -T 2>&1))"
+  check "batch: both zones are delayed after 11 requests (no nodelay)" \
+    bash -c 'grep -q "limit_req zone=annotations_batch burst=60 delay=10;" <<<"$1" && grep -q "limit_req zone=annotations_batch_site burst=120 delay=10;" <<<"$1" && ! grep -q nodelay <<<"$1"' _ "$block"
+  check "batch: its own connection zone, not perip" \
+    bash -c 'grep -q "limit_conn annotations_batch_conn 20;" <<<"$1" && ! grep -q perip <<<"$1"' _ "$block"
   sleep 8
   out="$(get_many 110 "/fr/mvt/$FILE_A/5/16/11.pbf" 110)"
   check "110 concurrent map tiles (a zoom of a many-layer map): none is 429 (tiles zone)" bash -c '! grep -q 429 <<<"$1"' _ "$out"

@@ -8,6 +8,8 @@ The unit log of an update (or of a scheduled slot) is `journalctl -u manuspectru
 
 `sudo manuspectrum-update --status` prints the current release, the armed one, how long it has waited, the schedule and the last rollback; start every diagnosis with it.
 
+A held maintenance announcement (`--hold-notice`, `deploy/ADMIN.md` « The announcement ») has no alert. Its only signal is the mail `announcement of <tag> still held on <host>`, sent once after it has been held 4 hours (an internal default of the watch). It means the post-update data steps of the release notes are not finished or the announcement was not ended: finish them, then `sudo manuspectrum-update --end-notice`; if they need longer, the mail gives the `site-notice` command that extends the announcement. `--status` shows `held notice:` with when it was held since and when the announcement ends (or ended). The watch never renews the announcement and sends nothing when it lapses; the record stays until `--end-notice`. A rollback, a failed update, a refusal or a missed slot never leaves one held.
+
 ## ReleaseVerificationFailed
 
 Severity: critical. A release failed its signature or revision check.

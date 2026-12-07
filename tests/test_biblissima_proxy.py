@@ -2121,10 +2121,11 @@ class LinkToProjectIdempotenceTests(TestCase):
 
 
 class BiblissimaLinkToProjectViewTests(TestCase):
+    @patch("manuspectrum.views.biblissima_proxy._can_edit", return_value=True)
     @patch(
         "manuspectrum.views.biblissima_proxy.BiblissimaCreateResourceView._link_to_project"
     )
-    def test_calls_link_helper_with_validated_inputs(self, mock_link):
+    def test_calls_link_helper_with_validated_inputs(self, mock_link, _can_edit):
         from django.test import RequestFactory
         import json
         from manuspectrum.views.biblissima_proxy import BiblissimaLinkToProjectView
@@ -2147,13 +2148,14 @@ class BiblissimaLinkToProjectViewTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         mock_link.assert_called_once()
 
+    @patch("manuspectrum.views.biblissima_proxy._can_edit", return_value=True)
     @patch(
         "manuspectrum.views.biblissima_proxy.BiblissimaCreateResourceView._defer_indexing"
     )
     @patch(
         "manuspectrum.views.biblissima_proxy.BiblissimaCreateResourceView._link_to_project"
     )
-    def test_defers_project_reindex(self, mock_link, mock_defer):
+    def test_defers_project_reindex(self, mock_link, mock_defer, _can_edit):
         """The endpoint must re-index the project post-commit (finding #6)."""
         from django.test import RequestFactory
         import json

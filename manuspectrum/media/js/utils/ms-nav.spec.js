@@ -301,3 +301,52 @@ describe("CSS default hand-over", () => {
         expect(header.classList.contains(NAV_JS_CLASS)).toBe(true);
     });
 });
+
+describe("skip link", () => {
+    function bootSkip() {
+        document.body.innerHTML =
+            '<a class="ms-skip-link" href="#ms-main">Skip</a>' +
+            NAV +
+            '<main id="ms-main"><p>text</p></main>';
+        window.matchMedia = vi.fn().mockReturnValue({ matches: false });
+        initMsNav();
+        return {
+            link: document.querySelector(".ms-skip-link"),
+            main: document.getElementById("ms-main"),
+        };
+    }
+
+    it("focuses main without a hash change or a history entry", () => {
+        const { link, main } = bootSkip();
+        const length = window.history.length;
+        const hash = window.location.hash;
+        const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+        link.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(main);
+        expect(window.location.hash).toBe(hash);
+        expect(window.history.length).toBe(length);
+    });
+
+    it("leaves main out of the tab order again on blur", () => {
+        const { link, main } = bootSkip();
+        expect(main.hasAttribute("tabindex")).toBe(false);
+        link.click();
+        expect(main.getAttribute("tabindex")).toBe("-1");
+        main.blur();
+        expect(main.hasAttribute("tabindex")).toBe(false);
+    });
+
+    it("lets a modified click keep the link's own behaviour", () => {
+        const { link, main } = bootSkip();
+        const event = new MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            ctrlKey: true,
+        });
+        link.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+        expect(main.hasAttribute("tabindex")).toBe(false);
+    });
+});

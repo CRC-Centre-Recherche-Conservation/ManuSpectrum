@@ -84,6 +84,11 @@ from manuspectrum.views.explorer.export import ExplorerExportView
 from manuspectrum.views.explorer.series import ExplorerSeriesView
 from manuspectrum.views.graph_nodes import RelatableNodesView
 from manuspectrum.views.health import HealthzView, ReadyzView
+from manuspectrum.iiif.facts import BACK_OFFICE_ITEM
+from manuspectrum.views.concept_uris import (
+    ControlledListItemView,
+    SkosConceptView,
+)
 from manuspectrum.views.knockout_templates import knockout_template
 from manuspectrum.views.manifest_manager import ManifestManagerView
 from manuspectrum.views.measurement_files import (
@@ -227,6 +232,7 @@ for _slug, _name, _tpl in [
     ("about/legal", "about-legal", "views/pages/legal.htm"),
     ("about/privacy", "about-privacy", "views/pages/privacy.htm"),
     ("about/terms", "about-terms", "views/pages/terms.htm"),
+    ("accessibilite", "about-accessibility", "views/pages/accessibility.htm"),
 ]:
     urlpatterns.append(
         path(_slug, LegalPageView.as_view(template_name=_tpl), name=_name)
@@ -439,11 +445,13 @@ if settings.ROOT_URLCONF == __name__:
 # ============================================================================
 # LANGUAGE BOUNDARY — everything appended BELOW this line sits OUTSIDE
 # i18n_patterns and is therefore language-NEUTRAL: one URL, no /en/ or /fr/
-# twin, and no redirect either — the path resolves, so LocaleMiddleware never
-# sees the 404 it would rewrite. Correct for machine endpoints: Biblissima
-# proxy, IIIF, robots.txt, sitemap.xml. Anything a HUMAN reads in a language
-# (pages, or APIs whose payload is localised like model-graph) must be
-# registered ABOVE the wrap.
+# twin. Correct for machine endpoints: Biblissima proxy, IIIF, robots.txt,
+# sitemap.xml. Anything a HUMAN reads in a language (pages, or APIs whose
+# payload is localised like model-graph) must be registered ABOVE the wrap.
+# LocaleMiddleware turns a 404 on a bare path into a redirect to /<lang><path>
+# when that path resolves; a bare route whose /<lang> twin exists (Arches'
+# ``plugins``) answers its 404 through ProjectLocaleMiddleware, with the
+# ``language_neutral`` mark of its response.
 # ============================================================================
 
 ### Manuspectrum URL - Biblissima proxy
@@ -771,6 +779,22 @@ urlpatterns += [
     re_path(
         r"^renderer_config/$", RendererConfigView.as_view(), name="renderer_config"
     ),
+]
+
+
+### Public URIs of controlled-list items and lists (views/concept_uris.py).
+### ``plugins/controlled-list-manager/item/<uuid>`` is the URI Arches stores for
+### an item without an external one; ``<uuid>`` is the SKOS namespace form.
+### The bare ``plugins/`` path does not match Arches' ``plugins`` route, which
+### lives under ``/en|fr/`` only. The item route takes any tail: the view's own
+### bodyless 404 (not the generic one) relies on ``ProjectLocaleMiddleware``.
+urlpatterns += [
+    path(
+        BACK_OFFICE_ITEM.lstrip("/") + "<path:item_id>",
+        ControlledListItemView.as_view(),
+        name="concept-uri-item",
+    ),
+    path("<uuid:concept_id>", SkosConceptView.as_view(), name="concept-uri"),
 ]
 
 

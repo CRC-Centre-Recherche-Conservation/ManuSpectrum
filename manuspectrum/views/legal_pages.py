@@ -16,7 +16,7 @@ def _days_text(days):
 
 
 class LegalPageView(TemplateView):
-    """Legal notice, privacy policy and terms of use.
+    """Legal notice, privacy policy, terms of use and accessibility statement.
 
     Every duration printed on these pages is read from the settings that
     enforce it, so a change of setting changes the page.

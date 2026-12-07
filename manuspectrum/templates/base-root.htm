@@ -1,0 +1,16 @@
+{% extends "base-root.htm" %}
+{% load i18n %}
+
+{% comment %}
+Extends Arches 8.2 core base-root.htm, which hard-codes `<html lang="en">`
+outside any block. The `head` block is filled with the core head followed by
+one script that sets the document language to the active one. Every Arches page
+(base.htm, base-manager.htm, login, registration) reaches this template.
+`tests/test_arches_pins.py` (CoreBaseRootTemplateTests) pins what this relies on.
+{% endcomment %}
+
+{% block head %}
+{{ block.super }}
+{% get_current_language as ms_lang %}
+<script>document.documentElement.lang = "{{ ms_lang|escapejs }}";</script>
+{% endblock head %}

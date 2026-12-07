@@ -17,6 +17,7 @@ import {
     sample,
     technique,
     uuid,
+    valueRef,
 } from "@/manuspectrum/pages/AnalysisExplorer/testing/fixtures.ts";
 
 let pinia = createPinia();
@@ -446,6 +447,85 @@ describe("OnThisPage", () => {
         expect(wrapper.emitted("select")?.[0]).toEqual([
             { kind: "characterization", id: summary.id },
         ]);
+    });
+
+    describe("previewing an identified material", () => {
+        const materials = () => [characterization(1), characterization(2)];
+        const rows = (wrapper: ReturnType<typeof mountList>) =>
+            wrapper.findAll(".materials li");
+
+        it("asks to light a material on hover and on focus, and to stop when it leaves", async () => {
+            const wrapper = mountList({
+                characterizations: materials(),
+                view: "characterizations",
+            });
+            const [first, second] = rows(wrapper).map((row) =>
+                row.find("button"),
+            );
+            await first.trigger("mouseenter");
+            await first.trigger("mouseleave");
+            await second.trigger("focus");
+            await second.trigger("blur");
+            expect(wrapper.emitted("preview")).toEqual([
+                [uuid(501)],
+                [null],
+                [uuid(502)],
+                [null],
+            ]);
+        });
+
+        it("keeps the preview of a focused row when the pointer leaves it", async () => {
+            const wrapper = mountList({
+                characterizations: materials(),
+                view: "characterizations",
+            });
+            document.body.append(wrapper.element);
+            const button = rows(wrapper)[0].find("button");
+            (button.element as HTMLElement).focus();
+            await button.trigger("mouseleave");
+            expect(wrapper.emitted("preview")).toEqual([[uuid(501)]]);
+            (button.element as HTMLElement).blur();
+            expect(wrapper.emitted("preview")?.at(-1)).toEqual([null]);
+            wrapper.element.remove();
+        });
+
+        it("marks the row the folio is lighting, and only that one", async () => {
+            const wrapper = mountList({
+                characterizations: materials(),
+                view: "characterizations",
+                preview: uuid(502),
+            });
+            expect(
+                rows(wrapper).map((row) => row.classes("is-previewed")),
+            ).toEqual([false, true]);
+            await wrapper.setProps({ preview: null });
+            expect(
+                rows(wrapper).some((row) => row.classes("is-previewed")),
+            ).toBe(false);
+        });
+
+        it("shows the swatch of the first colour that has one before the name", () => {
+            const colours = [
+                { ...valueRef("http://example.org/a", "A"), swatch: null },
+                { ...valueRef("http://example.org/b", "B"), swatch: "#cc0000" },
+            ];
+            const wrapper = mountList({
+                characterizations: [
+                    characterization(1, { colours }),
+                    characterization(2, { colours: colours.slice(0, 1) }),
+                ],
+                view: "characterizations",
+            });
+            const [coloured, plain] = rows(wrapper);
+            const swatch = coloured.find(".facet-mark.swatch");
+            expect(swatch.exists()).toBe(true);
+            expect(swatch.attributes("style")).toContain("#cc0000");
+            expect(swatch.attributes("aria-hidden")).toBe("true");
+            expect(coloured.find("button").element.firstElementChild).toBe(
+                swatch.element,
+            );
+            expect(plain.find(".facet-mark").exists()).toBe(false);
+        });
     });
 
     it("lists only the analyses in the analyses view", () => {

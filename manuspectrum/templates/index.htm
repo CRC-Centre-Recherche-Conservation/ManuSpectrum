@@ -122,7 +122,7 @@ Homepage — Prismatic Luminescence aesthetic
          ============================================================ -->
     {% include 'includes/ms_header.htm' %}
 
-    <main>
+    <main id="ms-main">
     <!-- ============================================================
          HERO SECTION
          ============================================================ -->
@@ -348,7 +348,7 @@ Homepage — Prismatic Luminescence aesthetic
 
             <!-- Showcase carousel -->
             <div class="ms-showcase-carousel reveal-scale" id="ms-showcase" role="region" aria-roledescription="{% trans 'carousel' context 'aria-roledescription' %}" aria-label="{% trans 'Analysis techniques in pictures' %}">
-                <div class="ms-showcase-track" id="ms-showcase-track">
+                <div class="ms-showcase-track" id="ms-showcase-track" tabindex="0" role="group" aria-label="{% trans 'Slides' %}">
                     <div class="ms-showcase-slide" role="group" aria-roledescription="{% trans 'slide' context 'aria-roledescription' %}" aria-label="{% blocktrans with n=1 total=3 %}{{ n }} of {{ total }}{% endblocktrans %}">
                         <img src="{% static 'img/landing/bible-msm-scanx.jpg' %}" alt="{% trans 'A manuscript on the motorised stage of a macro-XRF scanner, which maps chemical elements across the page without touching it' %}" width="2000" height="1161" loading="lazy">
                         <div class="ms-showcase-caption">
@@ -667,16 +667,19 @@ Homepage — Prismatic Luminescence aesthetic
                 <a class="ms-partner-link ms-partner-link--crc reveal-d4" href="https://crc.mnhn.fr" target="_blank" rel="noopener" title="CRC — Centre de Recherche sur la Conservation">
                     <img src="{% static 'img/landing/logo-crc.svg' %}" alt="CRC" width="1229" height="377" loading="lazy">
                 </a>
-                <a class="ms-partner-link ms-partner-link--anr reveal-d5" href="https://anr.fr" target="_blank" rel="noopener" title="ANR — Agence Nationale de la Recherche">
+                <a class="ms-partner-link ms-partner-link--irht reveal-d5" href="https://www.irht.cnrs.fr" target="_blank" rel="noopener" title="IRHT — Institut de Recherche et d'Histoire des Textes">
+                    <img src="{% static 'img/landing/logo-irht.png' %}" alt="IRHT" width="960" height="336" loading="lazy">
+                </a>
+                <a class="ms-partner-link ms-partner-link--anr reveal-d6" href="https://anr.fr" target="_blank" rel="noopener" title="ANR — Agence Nationale de la Recherche">
                     <img src="{% static 'img/landing/logo-ANR.png' %}" alt="ANR" width="1211" height="461" loading="lazy">
                 </a>
-                <a class="ms-partner-link ms-partner-link--biblissima reveal-d6" href="https://biblissima.fr" target="_blank" rel="noopener" title="Biblissima+">
+                <a class="ms-partner-link ms-partner-link--biblissima reveal-d7" href="https://biblissima.fr" target="_blank" rel="noopener" title="Biblissima+">
                     <img src="{% static 'img/landing/logo-biblissima.svg' %}" alt="Biblissima+" width="2417" height="996" loading="lazy">
                 </a>
-                <a class="ms-partner-link ms-partner-link--humanum reveal-d7" href="https://www.huma-num.fr" target="_blank" rel="noopener" title="Huma-Num">
+                <a class="ms-partner-link ms-partner-link--humanum reveal-d8" href="https://www.huma-num.fr" target="_blank" rel="noopener" title="Huma-Num">
                     <img src="{% static 'img/landing/logo-humanum.png' %}" alt="Huma-Num" width="3296" height="1055" loading="lazy">
                 </a>
-                <a class="ms-partner-link ms-partner-link--arches reveal-d8" href="https://www.archesproject.org" target="_blank" rel="noopener" title="Arches">
+                <a class="ms-partner-link ms-partner-link--arches reveal-d9" href="https://www.archesproject.org" target="_blank" rel="noopener" title="Arches">
                     <img src="{% static 'img/landing/logo-arches.svg' %}" alt="Arches" width="564" height="141" loading="lazy">
                 </a>
             </div>

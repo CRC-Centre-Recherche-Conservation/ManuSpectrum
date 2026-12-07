@@ -1896,14 +1896,6 @@ msgstr ""
 " <code>headerRowCount</code>, <code>encoding</code>. Donné pour les fichiers"
 " qu'écrit ManuSpectrum."
 
-#: templates/iiif/xy_reading_1.htm:30
-msgid ""
-"The columns read, in order: <code>index</code> (from 0) and "
-"<code>role</code>."
-msgstr ""
-"Les colonnes lues, dans l'ordre : <code>index</code> (à partir de 0) et "
-"<code>role</code>."
-
 #: templates/iiif/xy_reading_1.htm:32
 msgid "Zero-based index of a column."
 msgstr "Index d'une colonne, à partir de 0."
@@ -1996,11 +1988,27 @@ msgstr ""
 "ne trace pas un Dataset de plus de 5 Mo ; un tel fichier se trace toujours "
 "dans le Laboratoire des données ManuSpectrum."
 
+#: templates/iiif/xy_reading_1.htm:53
+msgid ""
+"A concept body of an interpretation annotation names its concept in "
+"<code>source</code>. When that is a URI of this site "
+"(<code>…/plugins/controlled-list-manager/item/&lt;uuid&gt;</code> or "
+"<code>…/&lt;uuid&gt;</code>), it answers a SKOS description as JSON-LD to "
+"any reader that does not ask for HTML; external URIs (INHA, Loterre, AAT…)"
+" are not served by this site."
+msgstr ""
+"Un corps de concept d'annotation de caractérisation nomme son concept dans"
+" <code>source</code>. Lorsque c'est une URI de ce site "
+"(<code>…/plugins/controlled-list-manager/item/&lt;uuid&gt;</code> ou "
+"<code>…/&lt;uuid&gt;</code>), elle répond par une description SKOS en "
+"JSON-LD à tout lecteur qui ne demande pas de HTML ; les URI externes "
+"(INHA, Loterre, AAT…) ne sont pas servies par ce site."
+
 #: templates/iiif/xy_reading_1.htm:51
 msgid "Restricted data (IIIF Authorization)"
 msgstr "Données restreintes (IIIF Authorization)"
 
-#: templates/iiif/xy_reading_1.htm:52
+#: templates/iiif/xy_reading_1.htm:53
 msgid ""
 "Open data needs no credential. A restricted spectrum, annotation or content "
 "state answers <code>401</code> with a description that names the IIIF "
@@ -2223,13 +2231,13 @@ msgstr "Légal"
 
 #: templates/includes/ms_footer.htm:39 templates/views/pages/legal.htm:3
 #: templates/views/pages/legal.htm:4 templates/views/pages/legal.htm:7
-#: templates/views/pages/privacy.htm:151 templates/views/pages/terms.htm:87
+#: templates/views/pages/privacy.htm:151 templates/views/pages/terms.htm:88
 msgid "Legal notice"
 msgstr "Mentions légales"
 
 #: templates/includes/ms_footer.htm:40 templates/views/pages/privacy.htm:3
 #: templates/views/pages/privacy.htm:4 templates/views/pages/privacy.htm:7
-#: templates/views/pages/terms.htm:87
+#: templates/views/pages/terms.htm:88
 msgid "Privacy policy"
 msgstr "Politique de confidentialité"
 
@@ -3890,10 +3898,6 @@ msgstr "Référence blanche"
 msgid "Dark current"
 msgstr "Courant d'obscurité"
 
-#: templates/javascript.htm:120 templates/javascript.htm:221
-msgid "Configuration deduced from the analysis technique"
-msgstr "Configuration déduite de la technique d'analyse"
-
 #: templates/javascript.htm:124 templates/javascript.htm:225
 msgid "The summary could not be loaded."
 msgstr "La fiche n'a pas pu être chargée."
@@ -3993,15 +3997,6 @@ msgstr ""
 #: templates/views/components/cards/file-renderers/xy-reader.htm:27
 msgid "XY file(s) selected"
 msgstr "fichier(s) XY sélectionné(s)"
-
-#: templates/views/components/cards/file-renderers/xy-reader.htm:154
-#: templates/views/components/cards/file-renderers/xy-reader.htm:46
-msgid ""
-"Deduced from the analysis technique. Change it here if the technique is "
-"wrong."
-msgstr ""
-"Déduite de la technique d'analyse. Modifiez-la ici si la technique est "
-"erronée."
 
 #: templates/views/components/cards/file-renderers/xy-reader.htm:155
 #: templates/views/components/cards/file-renderers/xy-reader.htm:47
@@ -6275,13 +6270,53 @@ msgstr[1] "%(n)s mois (%(days)s jours), puis supprimés."
 msgid "Access log"
 msgstr "Journal d'accès"
 
-#: templates/views/pages/privacy.htm:56 templates/views/pages/privacy.htm:60
-msgid "30 days, then deleted."
-msgstr "30 jours, puis supprimé."
+#: templates/views/pages/privacy.htm:57 templates/views/pages/privacy.htm:61
+#: templates/views/pages/privacy.htm:65
+msgid ""
+"About one month on the server, then one year in the backup of the host of "
+"the platform; at most about thirteen months in all."
+msgstr ""
+"Environ un mois sur le serveur, puis un an dans la sauvegarde de "
+"l'hébergeur de la plateforme ; treize mois environ au plus."
 
 #: templates/views/pages/privacy.htm:59
 msgid "Error log"
 msgstr "Journal d'erreurs"
+
+#: templates/views/pages/privacy.htm:38
+msgid ""
+"Application log: sign-ins, failed sign-ins and lockouts, with the user "
+"name, IP address and browser identification, kept for the security of the "
+"service and not shared."
+msgstr ""
+"Journal de l'application : connexions, échecs de connexion et blocages, "
+"avec l'identifiant, l'adresse IP et l'identification du navigateur, "
+"conservé pour la sécurité du service et non partagé."
+
+#: templates/views/pages/privacy.htm:64
+msgid "Application log"
+msgstr "Journal de l'application"
+
+#: templates/views/pages/privacy.htm:39
+msgid ""
+"Server system logs: the mails the platform sends (recipient address, date "
+"and delivery result) and the administrators' connections, kept for the "
+"security and operation of the service and not shared."
+msgstr ""
+"Journaux système du serveur : les mails envoyés par la plateforme (adresse"
+" du destinataire, date et résultat de la remise) et les connexions des "
+"administrateurs, conservés pour la sécurité et l'exploitation du service "
+"et non partagés."
+
+#: templates/views/pages/privacy.htm:88
+msgid ""
+"The server logs, system logs included, follow the same rule: about one "
+"month on the server, then one year in the backup of the host of the "
+"platform, which the server cannot delete."
+msgstr ""
+"Les journaux du serveur, journaux système compris, suivent la même règle : "
+"environ un mois sur le serveur, puis un an dans la sauvegarde de "
+"l'hébergeur de la plateforme, que le serveur ne peut pas supprimer."
 
 #: templates/views/pages/privacy.htm:63
 msgid "Accounts"
@@ -6988,11 +7023,19 @@ msgstr[1] ""
 "lendemain de la date de fin. Une restriction sans date de fin n'est pas "
 "levée toute seule, et l'équipe en tient la liste."
 
-#: templates/views/pages/terms.htm:74
+#: templates/views/pages/terms.htm:73
+msgid ""
+"Documents, components, places, persons and groups are shared records: "
+"everyone can see them and they cannot be restricted."
+msgstr ""
+"Les documents, composants, lieux, personnes et groupes sont des fiches "
+"partagées : tout le monde les voit et elles ne peuvent pas être restreintes."
+
+#: templates/views/pages/terms.htm:75
 msgid "7. Unfinished workflows are cleaned"
 msgstr "7. Les workflows inachevés sont nettoyés"
 
-#: templates/views/pages/terms.htm:75
+#: templates/views/pages/terms.htm:76
 #, python-format
 msgid ""
 "A workflow left untouched for %(days)s days is cleaned. We write to you "
@@ -7005,11 +7048,11 @@ msgstr ""
 "workflow a lui-même créé, et seulement tant que c'est un brouillon, inchangé"
 " ailleurs et lié à rien. Les workflows terminés ne sont jamais touchés."
 
-#: templates/views/pages/terms.htm:81
+#: templates/views/pages/terms.htm:82
 msgid "8. Misuse"
 msgstr "8. Mauvais usage"
 
-#: templates/views/pages/terms.htm:82
+#: templates/views/pages/terms.htm:83
 msgid ""
 "The team may suspend an account that misuses the platform (false "
 "descriptions on purpose, files you have no right to, attempts to get around "
@@ -7019,11 +7062,11 @@ msgstr ""
 "volontairement fausses, fichiers sans droits, tentatives de contourner les "
 "limites d'accès). Nous vous disons pourquoi."
 
-#: templates/views/pages/terms.htm:84
+#: templates/views/pages/terms.htm:85
 msgid "9. These terms can change"
 msgstr "9. Ces conditions peuvent changer"
 
-#: templates/views/pages/terms.htm:85
+#: templates/views/pages/terms.htm:86
 msgid ""
 "When the terms change, the version above changes too, and you accept the new"
 " version the next time you sign in."
@@ -7031,11 +7074,11 @@ msgstr ""
 "Quand les conditions changent, la version ci-dessus change aussi, et vous "
 "acceptez la nouvelle version à votre prochaine connexion."
 
-#: templates/views/pages/terms.htm:87
+#: templates/views/pages/terms.htm:88
 msgid "Questions about these terms or about your data:"
 msgstr "Questions sur ces conditions ou sur vos données :"
 
-#: templates/views/pages/terms.htm:87
+#: templates/views/pages/terms.htm:88
 msgid "contact the team"
 msgstr "contactez l'équipe"
 
@@ -10523,3 +10566,343 @@ msgstr "Aucune technique ne correspond."
 #: templates/views/components/workflows/measurement-files-workflow/mf-technique-picker.htm
 msgid "Change"
 msgstr "Changer"
+
+#: templates/views/pages/legal.htm:62
+msgid "Use of generative AI"
+msgstr "Usage de l'IA générative"
+
+#: templates/views/pages/legal.htm:64
+msgid "Generative artificial intelligence tools helped write part of the platform's source code and translate its interface and vocabularies between French and English. The team reviewed this work. The records, images and analysis files are not generated by AI."
+msgstr "Des outils d'intelligence artificielle générative ont aidé à écrire une partie du code source de la plateforme et à traduire son interface et ses vocabulaires entre le français et l'anglais. L'équipe a relu ce travail. Les fiches, les images et les fichiers d'analyse ne sont pas générés par IA."
+
+#: templates/views/components/widgets/manifest-widget.htm
+msgid "Images to add"
+msgstr "Images à ajouter"
+
+#: templates/views/components/widgets/manifest-widget.htm
+msgid "Remove this image"
+msgstr "Retirer cette image"
+
+#: templates/views/components/widgets/manifest-widget.htm
+msgid "Create the manifest"
+msgstr "Créer le manifeste"
+
+#: templates/views/components/widgets/manifest-widget.htm
+msgid "A title and at least one image are required."
+msgstr "Un titre et au moins une image sont obligatoires."
+
+#: templates/javascript.htm
+msgid "Search for a manifest or enter a URL..."
+msgstr "Rechercher un manifeste ou saisir une URL..."
+
+#: templates/javascript.htm
+msgid "No manifests found. Enter a full URL starting with http:// or https://"
+msgstr "Aucun manifeste trouvé. Saisissez une URL complète commençant par http:// ou https://"
+
+#: templates/javascript.htm
+msgid "Loading more results..."
+msgstr "Chargement de résultats supplémentaires..."
+
+#: templates/javascript.htm
+msgid "Only JPEG, PNG and TIFF images can be added."
+msgstr "Seules les images JPEG, PNG et TIFF peuvent être ajoutées."
+
+#: templates/javascript.htm
+msgid "The manifests could not be loaded."
+msgstr "Les manifestes n'ont pas pu être chargés."
+
+#: templates/javascript.htm
+msgid "Use this URL:"
+msgstr "Utiliser cette URL :"
+
+#: templates/iiif/xy_reading_1.htm:32
+msgid ""
+"The columns read, in order: <code>index</code> (from 0) and "
+"<code>role</code>. Only columns the file holds are listed: a reference "
+"column that the configuration names and the file does not hold is not "
+"listed, no correction is applied and the y axis title is not published."
+msgstr ""
+"Les colonnes lues, dans l'ordre : <code>index</code> (à partir de 0) et "
+"<code>role</code>. Seules les colonnes présentes dans le fichier sont "
+"listées : une colonne de référence que la configuration nomme et que le "
+"fichier ne contient pas n'est pas listée, aucune correction n'est appliquée "
+"et le titre de l'axe y n'est pas publié."
+
+#: templates/javascript.htm:120
+#: templates/views/components/cards/file-renderers/xy-reader.htm:46
+#: templates/views/components/cards/file-renderers/xy-reader.htm:154
+msgid ""
+"Deduced from the analysis technique and the file's columns. Change it here "
+"if it is wrong."
+msgstr ""
+"Déduite de la technique d'analyse et des colonnes du fichier. Modifiez-la "
+"ici si elle est erronée."
+
+#: permissions/shared_records.py:35
+msgid "Permissions not saved"
+msgstr "Autorisations non enregistrées"
+
+#: permissions/shared_records.py:36
+msgid ""
+"Records of this model are shared: everyone sees them, and permissions "
+"cannot be set on a single record."
+msgstr ""
+"Les fiches de ce modèle sont partagées : tout le monde les voit, et les "
+"autorisations ne se règlent pas fiche par fiche."
+
+#: templates/views/components/cards/file-renderers/afs-reader.htm:47
+#: templates/views/components/widgets/file-xy.htm:125
+#: utils/xy_transforms.py:43
+msgid ""
+"Values as supplied in the file. The configuration expects a white reference "
+"column this file does not hold."
+msgstr ""
+"Valeurs telles que fournies dans le fichier. La configuration attend une "
+"colonne de référence blanche que ce fichier ne contient pas."
+
+#: templates/views/components/functions/xy-technique-config.htm:19
+msgid ""
+"A file under a configuration that expects a white\n"
+"            reference column, but that holds only a wavelength and values\n"
+"            between 0 and 1, is moved to the matching \"already computed\"\n"
+"            configuration when it is saved."
+msgstr ""
+"Un fichier dont la configuration attend une colonne de référence blanche, "
+"mais qui ne contient qu'une longueur d'onde et des valeurs entre 0 et 1, "
+"passe à la configuration « déjà calculée » correspondante à son "
+"enregistrement."
+
+#: utils/xy_transforms.py:37
+msgid "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)"
+msgstr ""
+"Calculé par ManuSpectrum : (cible − noir) ÷ (référence blanche − noir)"
+
+#: utils/xy_transforms.py:40
+msgid "Values as supplied in the file, no calculation by ManuSpectrum"
+msgstr ""
+"Valeurs telles que fournies dans le fichier, sans calcul par ManuSpectrum"
+
+#: views/explorer/series.py:108
+#, python-format
+msgid "processing %(statement)s"
+msgstr "traitement %(statement)s"
+
+#: templates/includes/ms_header.htm:2
+msgid "Skip to main content"
+msgstr "Aller au contenu principal"
+
+#: templates/includes/ms_footer.htm:42 templates/views/pages/accessibility.htm:3
+msgid "Accessibility: not compliant"
+msgstr "Accessibilité : non conforme"
+
+#: templates/views/pages/accessibility.htm:5
+msgid "Accessibility statement of the ManuSpectrum platform: compliance status, known defects, how to report one and how to appeal."
+msgstr "Déclaration d'accessibilité de la plateforme ManuSpectrum : état de conformité, défauts connus, comment en signaler un et comment faire un recours."
+
+#: templates/views/pages/accessibility.htm
+msgid "The Centre national de la recherche scientifique (CNRS) is committed to making its websites, intranets, extranets and software packages accessible in accordance with article 47 of law no. 2005-102 of 11 February 2005."
+msgstr "Le Centre national de la recherche scientifique (CNRS) s'engage à rendre ses sites internet, intranet, extranet et ses progiciels accessibles conformément à l'article 47 de la loi n° 2005-102 du 11 février 2005."
+
+#: templates/views/pages/accessibility.htm
+msgid "To this end, it implements the following strategy and actions:"
+msgstr "À cette fin, il met en œuvre la stratégie et les actions suivantes :"
+
+#: templates/views/pages/accessibility.htm
+msgid "CNRS multi-year digital accessibility scheme and action plans"
+msgstr "Schéma pluriannuel d'accessibilité numérique et plans d'action du CNRS"
+
+#: templates/views/pages/accessibility.htm
+msgid "This accessibility statement applies to ManuSpectrum (https://manuspectrum.huma-num.fr), published for the UAR 3224 Centre de recherche sur la conservation (CRC)."
+msgstr "Cette déclaration d'accessibilité s'applique à ManuSpectrum (https://manuspectrum.huma-num.fr), publié pour l'UAR 3224 Centre de recherche sur la conservation (CRC)."
+
+#: templates/views/pages/accessibility.htm
+msgid "Compliance status"
+msgstr "État de conformité"
+
+#: templates/views/pages/accessibility.htm
+msgid "ManuSpectrum (https://manuspectrum.huma-num.fr) is not compliant with the Référentiel général d'amélioration de l'accessibilité (RGAA), version 4.1.2, because there is no valid audit result against which to measure compliance with the criteria."
+msgstr "ManuSpectrum (https://manuspectrum.huma-num.fr) est non conforme avec le référentiel général d'amélioration de l'accessibilité (RGAA), version 4.1.2, car il n'existe aucun résultat d'audit en cours de validité permettant de mesurer le respect des critères."
+
+#: templates/views/pages/accessibility.htm
+msgid "Test results"
+msgstr "Résultats des tests"
+
+#: templates/views/pages/accessibility.htm
+msgid "The site has not yet been audited for compliance. A preliminary internal check, partial and without a compliance rate, was carried out on 2 December 2026 on the pages listed below. It covered neither the Data Lab comparison nor the administration pages, and no content was checked with a screen reader. It does not replace an audit."
+msgstr "Le site n'a pas encore fait l'objet d'un audit de conformité. Une vérification préliminaire interne, partielle et sans taux de conformité, a été menée le 2 décembre 2026 sur les pages listées plus bas. Elle n'a couvert ni la comparaison du Laboratoire des données, ni les pages d'administration, et aucun contenu n'a été vérifié avec un lecteur d'écran. Elle ne remplace pas un audit."
+
+#: templates/views/pages/accessibility.htm
+msgid "Non-accessible content"
+msgstr "Contenus non accessibles"
+
+#: templates/views/pages/accessibility.htm
+msgid "The content listed below is not accessible, for the following reasons. The list is not exhaustive."
+msgstr "Les contenus listés ci-dessous ne sont pas accessibles pour les raisons suivantes. La liste n'est pas exhaustive."
+
+#: templates/views/pages/accessibility.htm
+msgid "Non-compliances"
+msgstr "Non-conformités"
+
+#: templates/views/pages/accessibility.htm
+msgid "Derogations for disproportionate burden"
+msgstr "Dérogations pour charge disproportionnée"
+
+#: templates/views/pages/accessibility.htm
+msgid "Content not subject to the accessibility obligation"
+msgstr "Contenus non soumis à l'obligation d'accessibilité"
+
+#: templates/views/pages/accessibility.htm
+msgid "Digital reproductions of manuscripts and other pieces of heritage collections, where they cannot be made fully accessible."
+msgstr "Les reproductions numériques de manuscrits et d'autres pièces de collections patrimoniales, lorsqu'elles ne peuvent être rendues totalement accessibles."
+
+#: templates/views/pages/accessibility.htm
+msgid "Third-party content that is neither funded nor developed by the CNRS and is not under its control, such as images served by other institutions."
+msgstr "Les contenus de tiers qui ne sont ni financés ni développés par le CNRS et qui ne sont pas sous son contrôle, comme les images servies par d'autres institutions."
+
+#: templates/views/pages/accessibility.htm
+msgid "Preparation of this accessibility statement"
+msgstr "Établissement de cette déclaration d'accessibilité"
+
+#: templates/views/pages/accessibility.htm
+msgid "This statement was prepared on 2 December 2026."
+msgstr "Cette déclaration a été établie le 2 décembre 2026."
+
+#: templates/views/pages/accessibility.htm
+msgid "Technologies used to build the site"
+msgstr "Technologies utilisées pour la réalisation du site"
+
+#: templates/views/pages/accessibility.htm
+msgid "Test environment"
+msgstr "Environnement de test"
+
+#: templates/views/pages/accessibility.htm
+msgid "The checks were made with Chromium, using the keyboard, without a screen reader."
+msgstr "Les vérifications ont été faites avec Chromium, au clavier, sans lecteur d'écran."
+
+#: templates/views/pages/accessibility.htm
+msgid "Tools used to assess accessibility"
+msgstr "Outils pour évaluer l'accessibilité"
+
+#: templates/views/pages/accessibility.htm
+msgid "Pages covered by the preliminary check"
+msgstr "Pages du site ayant fait l'objet de la vérification préliminaire"
+
+#: templates/views/pages/accessibility.htm
+msgid "Home, About and team, Contact, Legal notice, Reuse the data, Graph Explorer, Advanced search, Sign in, Forgotten password, a resource page, Data Lab (home, results, document, map and timeline), 404 error page."
+msgstr "Accueil, À propos et équipe, Contact, Mentions légales, Réutiliser les données, Explorateur de graphe, Recherche avancée, Connexion, Mot de passe oublié, une fiche de ressource, Laboratoire des données (accueil, résultats, document, carte et chronologie), page d'erreur 404."
+
+#: templates/views/pages/accessibility.htm
+msgid "Feedback and contact"
+msgstr "Retour d'information et contact"
+
+#: templates/views/pages/accessibility.htm
+msgid "If you cannot access a content or a service, you can contact the person in charge of ManuSpectrum to be directed to an accessible alternative or to obtain the content in another form."
+msgstr "Si vous n'arrivez pas à accéder à un contenu ou à un service, vous pouvez contacter le responsable de ManuSpectrum pour être orienté vers une alternative accessible ou obtenir le contenu sous une autre forme."
+
+#: templates/views/pages/accessibility.htm
+msgid "Send a message:"
+msgstr "Envoyer un message :"
+
+#: templates/views/pages/accessibility.htm
+msgid "contact page"
+msgstr "page de contact"
+
+#: templates/views/pages/accessibility.htm
+msgid "Contact the CNRS:"
+msgstr "Contacter le CNRS :"
+
+#: templates/views/pages/accessibility.htm
+msgid "Means of appeal"
+msgstr "Voies de recours"
+
+#: templates/views/pages/accessibility.htm
+msgid "Use this procedure in the following case: you have reported to the person in charge of the website an accessibility defect that prevents you from accessing a content or one of the services of the portal, and you have not received a satisfactory reply."
+msgstr "Cette procédure est à utiliser dans le cas suivant : vous avez signalé au responsable du site internet un défaut d'accessibilité qui vous empêche d'accéder à un contenu ou à un des services du portail et vous n'avez pas obtenu de réponse satisfaisante."
+
+#: templates/views/pages/accessibility.htm
+msgid "You can:"
+msgstr "Vous pouvez :"
+
+#: templates/views/pages/accessibility.htm
+msgid "Write a message to the Défenseur des droits"
+msgstr "Écrire un message au Défenseur des droits"
+
+#: templates/views/pages/accessibility.htm
+msgid "Contact the delegate of the Défenseur des droits in your region"
+msgstr "Contacter le délégué du Défenseur des droits dans votre région"
+
+#: templates/views/pages/accessibility.htm
+msgid "Send a letter by post (free, no stamp needed):"
+msgstr "Envoyer un courrier par la poste (gratuit, ne pas mettre de timbre) :"
+
+#: templates/views/pages/legal.htm:50
+msgid "Accessibility"
+msgstr "Accessibilité"
+
+#: templates/views/pages/legal.htm:51
+msgid "The accessibility statement of the platform:"
+msgstr "La déclaration d'accessibilité de la plateforme :"
+
+#: templates/index.htm:351
+msgid "Slides"
+msgstr "Diapositives"
+
+#: templates/views/pages/accessibility.htm
+msgid "The preliminary check found the following non-compliances, in the pages that come from the Arches software. The numbers refer to the RGAA criteria."
+msgstr "La vérification préliminaire a relevé les non-conformités suivantes, dans les pages issues du logiciel Arches. Les numéros renvoient aux critères du RGAA."
+
+#: templates/views/pages/accessibility.htm
+msgid "Colours:"
+msgstr "Couleurs :"
+
+#: templates/views/pages/accessibility.htm
+msgid "insufficient contrast of some texts and buttons (criterion 3.2). Pages: advanced search, resource page, sign in, forgotten password."
+msgstr "contraste insuffisant de certains textes et boutons (critère 3.2). Pages : recherche avancée, fiche, connexion, mot de passe oublié."
+
+#: templates/views/pages/accessibility.htm
+msgid "Scripts:"
+msgstr "Scripts :"
+
+#: templates/views/pages/accessibility.htm
+msgid "incorrect rendering of some components by assistive technologies (criterion 7.1). Pages: advanced search, resource page."
+msgstr "restitution incorrecte de certains composants par les technologies d'assistance (critère 7.1). Pages : recherche avancée, fiche."
+
+#: templates/views/pages/accessibility.htm
+msgid "Mandatory elements:"
+msgstr "Éléments obligatoires :"
+
+#: templates/views/pages/accessibility.htm
+msgid "duplicate identifiers in the source code (criterion 8.2). Page: advanced search. Language changes not indicated (criterion 8.7). Pages: advanced search, resource page, sign in, forgotten password."
+msgstr "identifiants dupliqués dans le code source (critère 8.2). Page : recherche avancée. Changements de langue non signalés (critère 8.7). Pages : recherche avancée, fiche, connexion, mot de passe oublié."
+
+#: templates/views/pages/accessibility.htm
+msgid "Information structure:"
+msgstr "Structuration de l'information :"
+
+#: templates/views/pages/accessibility.htm
+msgid "incomplete heading hierarchy (criterion 9.1). Pages: resource page, forgotten password. Incomplete document structure (criterion 9.2). Page: forgotten password. Badly structured lists (criterion 9.3). Pages: advanced search, resource page."
+msgstr "hiérarchie de titres incomplète (critère 9.1). Pages : fiche, mot de passe oublié. Structure du document incomplète (critère 9.2). Page : mot de passe oublié. Listes mal structurées (critère 9.3). Pages : recherche avancée, fiche."
+
+#: templates/views/pages/accessibility.htm
+msgid "Forms:"
+msgstr "Formulaires :"
+
+#: templates/views/pages/accessibility.htm
+msgid "purpose of the username field not declared (criterion 11.13). Page: sign in."
+msgstr "finalité du champ d'identifiant non déclarée (critère 11.13). Page : connexion."
+
+#: templates/views/pages/accessibility.htm
+msgid "At the date of this statement, no derogation for disproportionate burden is claimed."
+msgstr "À la date d'établissement de la présente déclaration, aucune dérogation pour charge disproportionnée n'est invoquée."
+
+#: templates/views/pages/accessibility.htm
+msgid "The online maps of the Data Lab. The location information is also provided as a list and as files to download."
+msgstr "Les cartes en ligne du Laboratoire des données. Les informations de localisation sont aussi proposées sous forme de liste et de fichiers téléchargeables."
+
+#: templates/javascript.htm
+msgid "This record could not be added to the project: you are not allowed to edit this project."
+msgstr "Cette fiche n'a pas pu être ajoutée au projet : vous n'avez pas le droit de modifier ce projet."
+
+#: templates/javascript.htm
+msgid "The record could not be added to the project."
+msgstr "La fiche n'a pas pu être ajoutée au projet."

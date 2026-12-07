@@ -67,6 +67,7 @@ import {
 import {
     ANNOUNCE_KEY,
     CURTAIN_KEY,
+    DOCUMENT_NAME_KEY,
     FOLIO_CANVAS_KEY,
     FOLIO_ZONES_KEY,
     RESULTS_MEMO_KEY,
@@ -177,10 +178,17 @@ onScopeDispose(() => {
     mounted = false;
 });
 const announce = inject(ANNOUNCE_KEY, () => undefined);
+const documentName = inject(
+    DOCUMENT_NAME_KEY,
+    () => ref<string | null>(null),
+    true,
+);
 let pageToFollow = store.focus !== null;
 /** The document whose first payload has placed the page. */
 let landedOn: string | null = null;
 let openedOver: string | null = null;
+/** The identified material lit on the folio and in the list: under the pointer or the focus in one of them. */
+const preview = ref<string | null>(null);
 /** The `data-focus` of the list entry that opened the card, if a list entry did. */
 let openedFrom: string | null = null;
 
@@ -190,6 +198,16 @@ const data = computed(() =>
         ? documentView(payload.data.value, currentMatch.value)
         : null,
 );
+watch(
+    () => data.value?.name.value ?? null,
+    (name) => {
+        documentName.value = name;
+    },
+    { immediate: true },
+);
+onScopeDispose(() => {
+    documentName.value = null;
+});
 /** The publisher's manifest URL, only when it is an http(s) address. */
 const manifestSourceHref = computed(() => {
     const source = data.value?.manifestSource;
@@ -713,6 +731,9 @@ watch(
 watch([() => currentCanvas.value?.id, focusedAnalysis], () => {
     captureSaved.value = false;
 });
+watch([() => currentCanvas.value?.id, folioView, () => store.focus], () => {
+    preview.value = null;
+});
 watch(overlays, (laid) => {
     if (
         adjusting.value &&
@@ -986,16 +1007,19 @@ function onSelect(focus: Focus): void {
 
 /**
  * Clears the focus and gives the keyboard focus back to what opened the card:
- * the list entry, else the marker of the analysis or sample the card showed;
- * the document name takes it when neither is there (an identified material,
- * an analysis without a zone on this page). The page does not scroll to it.
+ * the list entry, else the marker of the analysis or sample the card showed,
+ * or the tag of the identified material; the document name takes it when
+ * none is there (an analysis without a zone on this page). The page does not scroll to it.
  * When the card was opened over an entry that is this screen without a card,
  * the history steps back to it, so Back does not show the same screen twice.
  */
 async function closeCard(): Promise<void> {
     const returnTo =
         focusedAnalysis.value ??
-        (openSample.value ? `sample:${openSample.value.id}` : null);
+        (openSample.value ? `sample:${openSample.value.id}` : null) ??
+        (openCharacterization.value
+            ? `material:${openCharacterization.value.id}`
+            : null);
     const entry = openedFrom;
     openedFrom = null;
     const goBack = openedOver !== null && openedOver === addressWithoutCard();
@@ -1264,8 +1288,10 @@ function goHome(): void {
                             :capturing="capturing"
                             :turning="turning"
                             :caption="folioCaption"
+                            :preview="preview"
                             stage="soft"
                             @select="onSelect"
+                            @preview="preview = $event"
                             @live-unit="liveReport = $event"
                             @layer-adjust="onLayerAdjust"
                             @layer-turn="onLayerTurn"
@@ -1364,7 +1390,9 @@ function goHome(): void {
                         :view="folioView"
                         :page-label="currentCanvas?.label ?? ''"
                         :document-name="data.name.value"
+                        :preview="preview"
                         @select="onSelect"
+                        @preview="preview = $event"
                     />
                 </aside>
             </div>

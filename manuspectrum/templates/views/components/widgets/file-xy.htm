@@ -121,6 +121,9 @@
         <!-- ko if: processingNote --><span data-bind="text: processingNote"></span><!-- /ko -->
         <!-- ko ifnot: processingNote --><span class="xy-processing-none">{% trans "none applied" %}</span><!-- /ko -->
     </p>
+    <!-- ko if: referenceMissing -->
+    <p class="text-warning xy-reference-missing">{% trans "Values as supplied in the file. The configuration expects a white reference column this file does not hold." %}</p>
+    <!-- /ko -->
     <!-- /ko -->
 
 </dd>

@@ -6,6 +6,15 @@ from django.template import Context, Template
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
+EN_LOG_RETENTION = (
+    r"About one month on the server, then one year in the backup of the host "
+    r"of the platform; at most about thirteen months in all\."
+)
+FR_LOG_RETENTION = (
+    r"Environ un mois sur le serveur, puis un an dans la sauvegarde de "
+    r"l(?:'|&#x27;)hébergeur de la plateforme ; treize mois environ au plus\."
+)
+
 
 class ContactEmailTagTests(SimpleTestCase):
     def render(self):
@@ -569,14 +578,14 @@ class LegalPagesTests(TestCase):
             / "logrotate"
             / "manuspectrum-nginx.in"
         ).read_text()
-        days = re.search(r"^\s*maxage (\d+)", rule, re.M).group(1)
+        self.assertRegex(rule, r"(?m)^\s*maxage 30$")
         for lang, label, text in (
-            ("en", "Access log", f"{days} days, then deleted."),
-            ("fr", "Journal d", f"{days} jours"),
+            ("en", "Access log", EN_LOG_RETENTION),
+            ("fr", "Journal d", FR_LOG_RETENTION),
         ):
             html = self.get("about-privacy", lang)
             self.assertIn(label, html)
-            self.assertIn(text, html)
+            self.assertRegex(html, text)
 
     def test_privacy_error_log_is_listed_with_the_same_retention_as_the_access_log(
         self,
@@ -588,15 +597,15 @@ class LegalPagesTests(TestCase):
             / "manuspectrum-nginx.in"
         ).read_text()
         self.assertRegex(rule, r"error\.log \{")
-        days = re.search(r"^\s*maxage (\d+)", rule, re.M).group(1)
+        self.assertRegex(rule, r"(?m)^\s*maxage 30$")
         for lang, kept, label, text in (
             (
                 "en",
                 "web server's error log",
                 "Error log",
-                f"{days} days, then deleted.",
+                EN_LOG_RETENTION,
             ),
-            ("fr", "journal d", "Journal d.erreurs", f"{days} jours"),
+            ("fr", "journal d", "Journal d.erreurs", FR_LOG_RETENTION),
         ):
             html = self.get("about-privacy", lang)
             self.assertIn(kept, html, lang)
@@ -721,7 +730,7 @@ class LegalPagesProductionCheckTests(SimpleTestCase):
 
         pages = Path(root, "templates", "views", "pages")
         pages.mkdir(parents=True)
-        for name in ("legal.htm", "terms.htm"):
+        for name in ("legal.htm", "terms.htm", "accessibility.htm"):
             (pages / name).write_text("done", encoding="utf-8")
         (pages / "privacy.htm").write_text(privacy, encoding="utf-8")
 
@@ -803,4 +812,130 @@ class TermsDigestTests(SimpleTestCase):
             "The terms changed: bump TERMS_VERSION if users must accept them "
             "again, then update TERMS_DIGEST (for a typo fix, update "
             "TERMS_DIGEST only).",
+        )
+
+
+class AccessibilityPageTests(TestCase):
+    TITLES = {
+        "en": "Accessibility: not compliant",
+        "fr": "Accessibilité : non conforme",
+    }
+
+    def get(self, path):
+        resp = self.client.get(path)
+        self.assertEqual(resp.status_code, 200, path)
+        return resp.content.decode()
+
+    def test_route_is_the_rgaa_address_under_the_language_prefix(self):
+        self.assertEqual(reverse("about-accessibility"), "/en/accessibilite")
+        self.assertEqual(
+            self.client.get("/accessibilite")["Location"], "/en/accessibilite"
+        )
+
+    def test_page_answers_in_both_languages_with_its_headings(self):
+        for lang, title in self.TITLES.items():
+            html = self.get(f"/{lang}/accessibilite").replace("&#x27;", "'")
+            self.assertIn(f'<h1 class="ms-page-hero__title">{title}</h1>', html)
+            self.assertIn(f'<html lang="{lang}">', html)
+        en = self.get("/en/accessibilite")
+        fr = self.get("/fr/accessibilite").replace("&#x27;", "'")
+        for heading in (
+            "Compliance status",
+            "Test results",
+            "Non-accessible content",
+            "Preparation of this accessibility statement",
+            "Feedback and contact",
+            "Means of appeal",
+        ):
+            self.assertIn(f"<h2>{heading}</h2>", en)
+        for heading in (
+            "État de conformité",
+            "Résultats des tests",
+            "Contenus non accessibles",
+            "Établissement de cette déclaration d'accessibilité",
+            "Retour d'information et contact",
+            "Voies de recours",
+        ):
+            self.assertIn(f"<h2>{heading}</h2>", fr)
+        for heading in ("Non-compliances", "Test environment"):
+            self.assertIn(f"<h3>{heading}</h3>", en)
+        for heading in ("Non-conformités", "Environnement de test"):
+            self.assertIn(f"<h3>{heading}</h3>", fr)
+
+    def test_page_links_the_cnrs_scheme_the_ombudsman_and_the_contact(self):
+        for lang in ("en", "fr"):
+            html = self.get(f"/{lang}/accessibilite")
+            for needle in (
+                "https://www.cnrs.fr/fr/accessibilite-numerique",
+                "https://formulaire.defenseurdesdroits.fr/",
+                "https://www.defenseurdesdroits.fr/saisir/delegues",
+                "mailto:cnrs-accessibilite-numerique@cnrs.fr",
+                reverse("about-contact"),
+            ):
+                self.assertIn(needle, html, lang)
+            self.assertNotIn("[À CONFIRMER]", html)
+
+    @override_settings(CONTACT_EMAIL="a11y@manuspectrum.test")
+    def test_page_prints_the_contact_setting_when_set(self):
+        self.assertIn("mailto:a11y@manuspectrum.test", self.get("/en/accessibilite"))
+
+    @override_settings(CONTACT_EMAIL="", DEFAULT_FROM_EMAIL="")
+    def test_page_has_no_site_mailbox_when_none_is_set(self):
+        html = self.get("/en/accessibilite")
+        self.assertEqual(html.count("mailto:"), 1)
+
+    def test_footer_mention_is_on_every_public_page(self):
+        for lang, title in self.TITLES.items():
+            link = re.compile(
+                r'<a href="'
+                + re.escape(f"/{lang}/accessibilite")
+                + r'">\s*'
+                + re.escape(title).replace("\\ ", " ")
+                + r"\s*</a>"
+            )
+            for path in (
+                f"/{lang}/",
+                f"/{lang}/about/team",
+                f"/{lang}/discover",
+            ):
+                html = self.get(path).replace("&#x27;", "'")
+                self.assertRegex(html, link, path)
+
+    def test_legal_notice_links_the_statement(self):
+        self.assertIn('href="/en/accessibilite"', self.get("/en/about/legal"))
+
+    def test_sitemap_lists_the_page(self):
+        self.assertIn("/en/accessibilite", self.get("/sitemap.xml"))
+
+
+class SkipLinkTests(TestCase):
+    def test_skip_link_targets_a_main_without_a_permanent_tabindex_on_home_and_about_pages(
+        self,
+    ):
+        for path in ("/en/", "/fr/", "/en/about/team", "/en/accessibilite"):
+            html = self.client.get(path).content.decode()
+            self.assertEqual(
+                html.count('class="ms-skip-link" href="#ms-main"'), 1, path
+            )
+            self.assertIn('<main id="ms-main">', html, path)
+            self.assertLess(
+                html.index("ms-skip-link"), html.index('<header class="ms-header')
+            )
+
+    def test_skip_link_text_is_translated(self):
+        self.assertIn(
+            "Aller au contenu principal", self.client.get("/fr/").content.decode()
+        )
+
+
+class ArchesPageLanguageTests(TestCase):
+    def test_login_page_declares_its_language_and_title(self):
+        for lang in ("en", "fr"):
+            html = self.client.get(f"/{lang}/auth/").content.decode()
+            self.assertIn(f'document.documentElement.lang = "{lang}"', html)
+            self.assertIn(
+                "— ManuSpectrum</title>", html.replace("\n", "").replace("  ", "")
+            )
+        self.assertNotRegex(
+            self.client.get("/en/auth/").content.decode(), r"<title>\s*Manuspectrum -"
         )

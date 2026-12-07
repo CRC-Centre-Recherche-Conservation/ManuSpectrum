@@ -21,7 +21,8 @@ from django.views import View
 
 from manuspectrum.iiif.sources import absolute_url
 from manuspectrum.iiif.xy_reading import axes
-from manuspectrum.utils.spectrum_preview import is_readable, read_series
+from manuspectrum.utils.spectrum_preview import file_shape, is_readable, read_series
+from manuspectrum.utils.xy_transforms import processing, processing_statement
 from manuspectrum.views.explorer.api import _not_found
 from manuspectrum.views.explorer.scopes import (
     ScopeError,
@@ -84,7 +85,7 @@ def _file_url(entry, entries):
     return absolute_url((paired or entry).get("downloadUrl")) or ""
 
 
-def _curve_line(number, name, entry, entries, config, config_id):
+def _curve_line(number, name, entry, entries, config, config_id, width):
     licence = entry.get("license") or {}
     parts = [f"c{number}: {name} — {entry.get('name') or ''}"]
     if licence:
@@ -101,8 +102,12 @@ def _curve_line(number, name, entry, entries, config, config_id):
     x_label, y_label = axes(config)
     if x_label:
         parts.append(_("x axis %(label)s") % {"label": x_label})
-    if y_label:
+    applied = processing(config, width)
+    if y_label and applied != "mismatch":
         parts.append(_("y axis %(label)s") % {"label": y_label})
+    parts.append(
+        _("processing %(statement)s") % {"statement": processing_statement(applied)}
+    )
     parts.append(_("raw file %(url)s") % {"url": _file_url(entry, entries)})
     return "; ".join(parts)
 
@@ -112,9 +117,12 @@ def _plan(scope):
 
     A readable XY entry ``scope_files`` refuses is left out without a line.
     One under a no-derivatives licence, one in a format ``read_series`` does
-    not read (``is_readable``) or over ``SPECTRUM_PREVIEW_MAX_BYTES`` gets a
-    comment line naming its file and is never read. Each curve's line names
-    its axes when its configuration states them.
+    not read (``is_readable``), over ``SPECTRUM_PREVIEW_MAX_BYTES`` or holding
+    fewer than two points (``file_shape``) gets a comment line naming its file
+    and is never read whole. Each curve's line names its axes when its
+    configuration states them and what the configuration did to its values
+    (``processing``); the y title is left out when the file lacks the
+    reference column its configuration expects (``mismatch``).
     """
     values = Values(list(scope.analyses), ["files", "micro", "imaging"], scope.reader)
     configs = renderer_configs(values, scope.analyses)
@@ -178,7 +186,16 @@ def _plan(scope):
                 too_large = os.path.getsize(path) > settings.SPECTRUM_PREVIEW_MAX_BYTES
             except OSError:
                 continue
-            if too_large or not is_readable(path, entry.get("name")):
+            config_id = (entry.get("viewer") or {}).get("rendererConfigId")
+            stored = configs.get(config_id)
+            config = stored.config if stored else {}
+            shape = None
+            if not too_large and is_readable(path, entry.get("name")):
+                try:
+                    shape = file_shape(path, config)
+                except OSError:
+                    shape = None
+            if shape is None or not shape[1]:
                 per_curve.append(
                     _("not in the CSV: %(file)s; file: %(url)s")
                     % {
@@ -187,12 +204,9 @@ def _plan(scope):
                     }
                 )
                 continue
-            config_id = (entry.get("viewer") or {}).get("rendererConfigId")
-            stored = configs.get(config_id)
-            config = stored.config if stored else {}
             number = len(curves) + 1
             per_curve.append(
-                _curve_line(number, name, entry, entries, config, config_id)
+                _curve_line(number, name, entry, entries, config, config_id, shape[0])
             )
             curves.append((f"c{number}", analysis_id, entry["id"], path, config))
         if listed:

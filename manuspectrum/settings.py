@@ -19,7 +19,7 @@ except ImportError:
     pass
 
 APP_NAME = "manuspectrum"
-APP_VERSION = semantic_version.Version(major=1, minor=0, patch=3)
+APP_VERSION = semantic_version.Version(major=1, minor=0, patch=5)
 APP_ROOT = os.path.dirname(os.path.abspath(inspect.getfile(inspect.currentframe())))
 
 WEBPACK_LOADER = {
@@ -35,6 +35,10 @@ SEARCH_COMPONENT_LOCATIONS.append("manuspectrum.search_components")
 
 # Resolved under manuspectrum/permissions/ (see the module docstring).
 PERMISSION_FRAMEWORK = "default_allow.ManuSpectrumDefaultAllowPermissionFramework"
+
+# Resource models whose records carry no per-record permission: everyone sees
+# them (permissions/shared_records.py; the terms of use, rule 6, name them).
+SHARED_RECORD_GRAPH_SLUGS = ("document", "component", "group", "person", "place")
 
 LOCALE_PATHS.insert(0, os.path.join(APP_ROOT, "locale"))
 
@@ -276,7 +280,7 @@ MIDDLEWARE = [
     #'arches.app.utils.middleware.TokenMiddleware',
     # Before LocaleMiddleware: drops the language headers it adds to /iiif/.
     "manuspectrum.utils.iiif_middleware.IIIFLanguageNeutralMiddleware",
-    "django.middleware.locale.LocaleMiddleware",
+    "manuspectrum.utils.locale_middleware.ProjectLocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "arches.app.utils.middleware.ModifyAuthorizationHeader",
@@ -290,6 +294,7 @@ MIDDLEWARE = [
     "manuspectrum.accounts.lockout.TwoFactorLoginMiddleware",
     "manuspectrum.accounts.activation.TermsAcceptanceMiddleware",
     "manuspectrum.accounts.twofactor.RequireTwoFactorMiddleware",
+    "manuspectrum.permissions.middleware.SharedRecordPermissionMiddleware",
     # "silk.middleware.SilkyMiddleware",
 ]
 
@@ -1160,7 +1165,10 @@ IIIF_AUTH_TOKEN_RATE = "30/m"
 # django-cors-headers leaves /iiif/ and the bare /manifest/<uuid> redirect
 # alone: every IIIF view answers its own CORS (Access-Control-Allow-Origin: *,
 # preflight with Authorization, on every status) and the auth pages answer none.
-CORS_URLS_REGEX = r"^(?!/iiif/|/manifest/).*$"
+# The public concept URIs (views/concept_uris.py) answer theirs the same way.
+CORS_URLS_REGEX = (
+    r"^(?!/iiif/|/manifest/|/plugins/controlled-list-manager/item/|/[0-9a-f-]{36}$).*$"
+)
 
 ####### PASSWORDS #######
 # Argon2 first. A PBKDF2 hash stays valid and is rehashed at the next sign-in;

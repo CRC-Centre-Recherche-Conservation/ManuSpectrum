@@ -7,7 +7,10 @@ import {
 } from "@/manuspectrum/pages/AnalysisExplorer/xy/plot-theme.ts";
 
 import type { XyView } from "utils/xy-views";
-import type { Label } from "@/manuspectrum/pages/AnalysisExplorer/api/types.ts";
+import type {
+    Label,
+    SeriesProcessing,
+} from "@/manuspectrum/pages/AnalysisExplorer/api/types.ts";
 import type { NodeId } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/linked/node-id.ts";
 import type { RelationLevel } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/linked/related.ts";
 
@@ -531,8 +534,9 @@ export function extent(values: readonly number[]): Extent | null {
 
 /**
  * The treatments offered for spectra of these presets (`utils/xy-views.js`):
- * the views every preset offers, base first. `mixed` is set when the spectra
- * come from more than one preset, a spectrum without preset counting as one.
+ * the views every preset offers, base first. `mixed` is set when the presets
+ * do not all offer the same views, a spectrum without preset offering the base
+ * alone.
  */
 export function sharedViews(presetKeys: readonly (string | null)[]): {
     views: XyView[];
@@ -547,7 +551,11 @@ export function sharedViews(presetKeys: readonly (string | null)[]): {
                 palette.some((other) => other.key === view.key),
             ),
         ),
-        mixed: distinct.length > 1,
+        mixed: palettes.some(
+            (palette) =>
+                palette.length !== first.length ||
+                palette.some((view, i) => view.key !== first[i].key),
+        ),
     };
 }
 
@@ -684,7 +692,8 @@ function csvNumber(value: number | undefined): string {
 
 /**
  * The curves as CSV, after the UTF-8 byte order mark: `note`, when given,
- * on a first line starting with `#`, then one pair of columns per curve,
+ * on a first line starting with `#` and `furtherNotes` on the lines after
+ * it, then one pair of columns per curve,
  * headed « label · X title » and « label · Y title »; a shorter curve
  * leaves its cells empty.
  */
@@ -693,6 +702,7 @@ export function workshopCsv(
     xTitle: string,
     yTitle: string,
     note = "",
+    furtherNotes: readonly string[] = [],
 ): string {
     const header = columns.flatMap((column) => [
         csvCell(`${column.label} · ${xTitle}`),
@@ -700,7 +710,9 @@ export function workshopCsv(
     ]);
     let rows = 0;
     for (const column of columns) rows = Math.max(rows, column.x.length);
-    const lines = note ? [`# ${neutraliseText(note)}`] : [];
+    const lines = (note ? [note] : [])
+        .concat(furtherNotes)
+        .map((text) => `# ${neutraliseText(text)}`);
     lines.push(header.join(","));
     for (let row = 0; row < rows; row += 1) {
         lines.push(
@@ -713,4 +725,46 @@ export function workshopCsv(
         );
     }
     return `${UTF8_BOM}${lines.join("\r\n")}\r\n`;
+}
+
+/** What a window says of the calculation behind its drawn files. */
+export interface ProcessingStatement {
+    /** `null` when the files disagree or none states its processing. */
+    kind: "computed" | "supplied" | null;
+    /** The names of the files ManuSpectrum computed, in drawing order. */
+    computed: string[];
+    /** The names of the files whose values are as supplied, a mismatch file left out. */
+    supplied: string[];
+    /** The names of the files whose configuration expects a missing reference column. */
+    mismatches: string[];
+}
+
+/**
+ * The statement of an XY window from its drawn files: one kind when every
+ * file with a known `processing` agrees (a `mismatch` file counts as
+ * `supplied` for that test), none when they differ, with the names of each
+ * kind so a mixed window can say which file is which. A file without the key
+ * is not counted.
+ */
+export function processingStatement(
+    files: readonly { name: string; processing?: SeriesProcessing }[],
+): ProcessingStatement {
+    const kinds = new Set<"computed" | "supplied">();
+    const computed: string[] = [];
+    const supplied: string[] = [];
+    const mismatches: string[] = [];
+    for (const { name, processing } of files) {
+        if (!processing) continue;
+        kinds.add(processing === "computed" ? "computed" : "supplied");
+        if (processing === "computed") computed.push(name);
+        else if (processing === "mismatch") mismatches.push(name);
+        else supplied.push(name);
+    }
+    const [only] = kinds;
+    return {
+        kind: kinds.size === 1 ? only : null,
+        computed,
+        supplied,
+        mismatches,
+    };
 }

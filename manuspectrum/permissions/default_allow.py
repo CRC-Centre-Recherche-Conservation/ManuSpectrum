@@ -1,11 +1,14 @@
 """Arches' default-allow permission framework, with a bounded restricted-ids search and a request memo.
 
 Subclass of ``arches.app.permissions.arches_default_allow.
-ArchesDefaultAllowPermissionFramework`` (Arches 8.2.0a27), selected by ``PERMISSION_FRAMEWORK``. Four
+ArchesDefaultAllowPermissionFramework`` (Arches 8.2.0a27), selected by ``PERMISSION_FRAMEWORK``. Five
 methods differ; every other path is the parent's.
 
 ``get_restricted_instances`` differs only in its Elasticsearch branch (a
 non-superuser, ``allresources=False``).
+
+``assign_perm`` refuses an object grant on one shared record and leaves shared
+records out of a list or QuerySet (``shared_records``).
 
 ``get_perms``, ``user_has_resource_model_permissions`` and
 ``user_in_group_by_name`` are the three primitives core's per-resource checks
@@ -29,7 +32,7 @@ it, clearing the context when it is done. The ids returned are the core's.
 
 Drop ``get_restricted_instances`` once Arches releases one that does not leave
 a scroll open, and the three memo overrides once core offers a batch
-resource check; remove this module and ``PERMISSION_FRAMEWORK`` when none is left.
+resource check; the module stays for ``assign_perm``.
 """
 
 import logging
@@ -43,6 +46,7 @@ from arches.app.search.mappings import RESOURCES_INDEX
 from arches.app.models.models import ResourceInstance
 
 from manuspectrum.permissions import memo
+from manuspectrum.permissions.shared_records import grantable
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +94,9 @@ class ManuSpectrumDefaultAllowPermissionFramework(
         if held.groups is None:
             held.groups = frozenset(user.groups.values_list("name", flat=True))
         return any(name in names for name in held.groups)
+
+    def assign_perm(self, perm, user_or_group, obj=None):
+        return super().assign_perm(perm, user_or_group, grantable(obj))
 
     def get_restricted_instances(
         self, user, search_engine=None, allresources=False, resources=None
