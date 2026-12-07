@@ -13044,3 +13044,202 @@ msgstr "Une annotation utilise son image : conservée."
 msgid "This image cannot be read or is too large."
 msgstr "Cette image ne peut pas être lue ou est trop volumineuse."
 
+
+# analysis campaign: document images (step 1 panel)
+# analysis campaign: document images (step 1 panel)
+msgid ""
+"A document that lacks an image can be given one once this step is saved."
+msgstr ""
+"Un document sans image peut en recevoir une une fois cette étape "
+"enregistrée."
+
+msgid "Images of the document"
+msgstr "Images du document"
+
+msgid "How to give the document an image"
+msgstr "Comment donner une image au document"
+
+msgid "Upload photos"
+msgstr "Envoyer des photos"
+
+msgid "Use a manifest address"
+msgstr "Utiliser l'adresse d'un manifeste"
+
+msgid "These photos become public as soon as they are sent."
+msgstr "Ces photos deviennent publiques dès leur envoi."
+
+msgid ""
+"Anyone who knows the address can read them, with or without an embargo. The "
+"files keep their metadata, GPS position included, and their names become the"
+" labels of the views."
+msgstr ""
+"Toute personne qui connaît l'adresse peut les lire, sous embargo ou non. Les"
+" fichiers gardent leurs métadonnées, position GPS comprise, et leurs noms "
+"deviennent les libellés des vues."
+
+msgid ""
+"Sending also attaches the manifest to the document at once: it is saved as a"
+" final change in your name, listed in the document's edit log, and « Delete "
+"» of this campaign does not remove it."
+msgstr ""
+"L'envoi rattache aussi le manifeste au document aussitôt : il est enregistré"
+" comme une modification définitive à votre nom, inscrite au journal du "
+"document, et « Supprimer » de cette campagne ne le retire pas."
+
+msgid ""
+"The views follow the order of the list below; it cannot be changed after "
+"sending."
+msgstr ""
+"Les vues suivent l'ordre de la liste ci-dessous ; il ne peut plus être "
+"changé après l'envoi."
+
+msgid "Choose photos"
+msgstr "Choisir des photos"
+
+msgid "JPEG, PNG or TIFF, 100 MB at most each."
+msgstr "JPEG, PNG ou TIFF, 100 Mo au plus chacune."
+
+msgid "Not added:"
+msgstr "Non ajoutées :"
+
+msgid "Credit (author, institution)"
+msgstr "Crédit (auteur, institution)"
+
+msgid "Shown with the images in the viewers."
+msgstr "Affiché avec les images dans les visionneuses."
+
+msgid ""
+"I may publish these photos, and I know they become public as soon as they "
+"are sent."
+msgstr ""
+"J'ai le droit de publier ces photos, et je sais qu'elles deviennent "
+"publiques dès leur envoi."
+
+msgid "Send the photos"
+msgstr "Envoyer les photos"
+
+msgid ""
+"Paste the address of a IIIF manifest. It is read and checked, then saved as "
+"the document's image: a final change in your name, listed in the document's "
+"edit log, that « Delete » of this campaign does not remove."
+msgstr ""
+"Collez l'adresse d'un manifeste IIIF. Il est lu et vérifié, puis enregistré "
+"comme image du document : une modification définitive à votre nom, inscrite "
+"au journal du document, que « Supprimer » de cette campagne ne retire pas."
+
+msgid "Manifest address"
+msgstr "Adresse du manifeste"
+
+msgid "Check and use this manifest"
+msgstr "Vérifier et utiliser ce manifeste"
+
+msgid "Reading the manifest…"
+msgstr "Lecture du manifeste…"
+
+msgid "Only JPEG, PNG and TIFF images are accepted."
+msgstr "Seules les images JPEG, PNG et TIFF sont acceptées."
+
+msgid "This image is too large to be sent (100 MB at most)."
+msgstr "Cette image est trop volumineuse pour être envoyée (100 Mo au plus)."
+
+msgid "This image is already in the list."
+msgstr "Cette image est déjà dans la liste."
+
+msgid "Two photos have the same name: the views must be told apart."
+msgstr "Deux photos portent le même nom : les vues doivent se distinguer."
+
+msgid "Give the credit of these photos (author, institution)."
+msgstr "Indiquez le crédit de ces photos (auteur, institution)."
+
+msgid "The credit is too long."
+msgstr "Le crédit est trop long."
+
+msgid "Choose the photos."
+msgstr "Choisissez les photos."
+
+msgid "Confirm that you may publish these photos."
+msgstr "Confirmez que vous pouvez publier ces photos."
+
+msgid ""
+"The server could not read one of these images. Check the image service, then"
+" try again."
+msgstr ""
+"Le serveur n'a pas pu lire l'une de ces images. Vérifiez le service "
+"d'images, puis réessayez."
+
+msgid "The document now holds a manifest of {n} views."
+msgstr "Le document porte maintenant un manifeste de {n} vues."
+
+msgid "The document now holds a manifest of {n} view."
+msgstr "Le document porte maintenant un manifeste de {n} vue."
+
+msgid "{n} views have no image service: they cannot carry a position."
+msgstr ""
+"{n} vues n'ont pas de service d'images : elles ne peuvent pas porter de "
+"position."
+
+msgid "{n} view has no image service: it cannot carry a position."
+msgstr ""
+"{n} vue n'a pas de service d'images : elle ne peut pas porter de position."
+
+msgid ""
+"A manifest of {n} views was started by this campaign and is not yet attached"
+" to the document. Send again to attach it, adding the photos you choose."
+msgstr ""
+"Un manifeste de {n} vues a été commencé par cette campagne et n'est pas "
+"encore rattaché au document. Envoyez à nouveau pour le rattacher, en "
+"ajoutant les photos choisies."
+
+msgid ""
+"A manifest of {n} view was started by this campaign and is not yet attached "
+"to the document. Send again to attach it, adding the photos you choose."
+msgstr ""
+"Un manifeste d'une vue a été commencé par cette campagne et n'est pas encore"
+" rattaché au document. Envoyez à nouveau pour le rattacher, en ajoutant les "
+"photos choisies."
+
+msgid ""
+"{n} of {total} photos were sent and the document holds them. Choose the "
+"others again to add them."
+msgstr ""
+"{n} photos sur {total} ont été envoyées et le document les porte. Choisissez"
+" à nouveau les autres pour les ajouter."
+
+msgid ""
+"{n} photos were sent but the document does not hold them yet. Send again to "
+"continue."
+msgstr ""
+"{n} photos ont été envoyées mais le document ne les porte pas encore. "
+"Envoyez à nouveau pour continuer."
+
+msgid ""
+"{n} photo was sent but the document does not hold it yet. Send again to "
+"continue."
+msgstr ""
+"{n} photo a été envoyée mais le document ne la porte pas encore. Envoyez à "
+"nouveau pour continuer."
+
+msgid "Name of photo {n}"
+msgstr "Nom de la photo {n}"
+
+msgid "Move photo {n} up"
+msgstr "Monter la photo {n}"
+
+msgid "Move photo {n} down"
+msgstr "Descendre la photo {n}"
+
+msgid "Remove photo {n}"
+msgstr "Retirer la photo {n}"
+
+msgid "Creating the manifest…"
+msgstr "Création du manifeste…"
+
+msgid "Saving the credit…"
+msgstr "Enregistrement du crédit…"
+
+msgid "Attaching it to the document…"
+msgstr "Rattachement au document…"
+
+msgid "Adding the next photos…"
+msgstr "Ajout des photos suivantes…"
+

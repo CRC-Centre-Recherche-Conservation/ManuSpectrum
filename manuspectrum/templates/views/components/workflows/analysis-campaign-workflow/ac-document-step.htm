@@ -15,6 +15,8 @@
 
     <p class="help-block" role="status" data-bind="visible: imageText, text: imageText"></p>
 
+    <!-- ko component: { name: 'ac-document-image', params: { api: imageApi, runId: savedRunId, documentName: documentName, onAttached: imageAttached } } --><!-- /ko -->
+
     <!-- ko if: fieldsReady -->
     <div>
         <div class="mf-section-head d-flex align-items-center gap-12">

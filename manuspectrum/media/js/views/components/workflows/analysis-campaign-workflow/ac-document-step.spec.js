@@ -38,6 +38,12 @@ vi.mock(
     }),
 );
 vi.mock(
+    "templates/views/components/workflows/analysis-campaign-workflow/ac-document-image.htm",
+    async () => ({
+        default: await read("analysis-campaign-workflow/ac-document-image.htm"),
+    }),
+);
+vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-document-picker.htm",
     async () => ({
         default: await read(
@@ -110,8 +116,10 @@ const server = ({
     counts = { total: 0 },
     manifest = 404,
     existing = false,
+    documentManifest = null,
 } = {}) => {
     const calls = [];
+    let attached = false;
     window.fetch = vi.fn(async (url, init = {}) => {
         const method = init.method || "GET";
         const body = init.body ? JSON.parse(init.body) : undefined;
@@ -123,8 +131,20 @@ const server = ({
                 place: { graphids: ["plg"] },
             });
         }
+        if (/runs\/r1\/document-manifest$/.test(url) && documentManifest) {
+            if (method === "POST") {
+                attached = true;
+                return reply(200, {
+                    state: "attached",
+                    manifest: "/manifest/m",
+                    views: 1,
+                    placeable: 1,
+                });
+            }
+            return reply(200, documentManifest);
+        }
         if (/\/iiif\/v3\/manifest\//.test(url)) {
-            return manifest === 200
+            return manifest === 200 || attached
                 ? reply(200, {
                       items: [{ type: "Canvas", id: "c1", label: {} }],
                   })
@@ -366,6 +386,42 @@ describe("the Document step of the analysis campaign", () => {
         expect(el.textContent).not.toContain("Document image");
         expect(el.textContent).not.toContain("has no image");
         expect(ko.dataFor(el.querySelector(".mf-col")).imageText()).toBeNull();
+    });
+
+    it("offers the image panel once the run exists for the picked Document, and refreshes the image line after an address is attached", async () => {
+        const calls = server({
+            documentManifest: { state: "none", transaction_id: "tx" },
+        });
+        const { el } = await mount({
+            seed: (f) => (f.value(SAVED), f.savedData(SAVED), f),
+        });
+        expect(el.querySelector(".ac-doc-image")).not.toBeNull();
+        expect(el.textContent).toContain("This document has no image");
+        [...el.querySelectorAll("button")]
+            .find((b) => b.textContent.includes("Use a manifest address"))
+            .click();
+        await settle();
+        const input = el.querySelector('input[type="url"]');
+        input.value = "https://example.test/m.json";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        [...el.querySelectorAll("button")]
+            .find((b) => b.textContent.includes("Check and use"))
+            .click();
+        await settle();
+        expect(
+            calls.some(
+                (c) => c.method === "POST" && /document-manifest$/.test(c.url),
+            ),
+        ).toBe(true);
+        expect(el.textContent).toContain("Document image: 1 view");
+        expect(el.textContent).toContain("The document now holds a manifest");
+    });
+
+    it("offers no image panel before the run exists", async () => {
+        server({ documentManifest: { state: "none" } });
+        const { el } = await mount({ seed: (f) => (f.value(SAVED), f) });
+        expect(el.querySelector(".ac-doc-image")).toBeNull();
+        expect(el.textContent).toContain("once this step is saved");
     });
 
     it("prefills the Document from ?document= and names it from its search entry", async () => {

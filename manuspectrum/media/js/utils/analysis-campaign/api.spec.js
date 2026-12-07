@@ -11,6 +11,7 @@ vi.mock("arches", () => ({
             analysis_fields: "/api/analysis-batches/fields",
             analysis_techniques: "/api/analysis-batches/techniques",
             analysis_settings: "/api/analysis-batches/settings",
+            manifest_manager: "/en/image-service-manager",
         },
     },
 }));
@@ -447,6 +448,37 @@ describe("the campaign's own routes", () => {
             body: { items },
             csrf: "tok",
         });
+    });
+
+    it("documentManifest reads the state, attachManifest posts the address, sendManifestForm posts a form to Arches' manifest route", async () => {
+        const { api, fetchImpl } = make(
+            json({ state: "none", manifest: null, views: null }),
+            json({ state: "attached", manifest: "/manifest/m", views: 2 }),
+            json({ url: "/manifest/m" }),
+        );
+        expect((await api.documentManifest("r1")).state).toBe("none");
+        await api.attachManifest("r1", { url: "https://example.test/m.json" });
+        const form = new FormData();
+        form.append("operation", "create");
+        expect(await api.sendManifestForm(form)).toEqual({
+            url: "/manifest/m",
+        });
+        expect(sent(fetchImpl, 0)).toMatchObject({
+            method: "GET",
+            url: `${RUNS}/r1/document-manifest`,
+        });
+        expect(sent(fetchImpl, 1)).toMatchObject({
+            method: "POST",
+            url: `${RUNS}/r1/document-manifest`,
+            body: { url: "https://example.test/m.json" },
+            csrf: "tok",
+        });
+        const [url, init] = fetchImpl.mock.calls[2];
+        expect(url).toBe("/en/image-service-manager");
+        expect(init.method).toBe("POST");
+        expect(init.body).toBe(form);
+        expect(init.headers["X-CSRFToken"]).toBe("tok");
+        expect(init.headers["Content-Type"]).toBeUndefined();
     });
 
     it("report names the page language so the names are read in it", async () => {

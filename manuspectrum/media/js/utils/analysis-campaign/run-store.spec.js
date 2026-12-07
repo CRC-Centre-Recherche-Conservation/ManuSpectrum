@@ -102,6 +102,7 @@ const STALE = {
     setCells: RUN_READS,
     deleteRow: RUN_READS,
     place: RUN_READS,
+    attachManifest: ["manifest", "pages"],
     decide: [...RUN_READS, "settings"],
     write: [...RUN_READS, "targets"],
     retry: [...RUN_READS, "targets"],

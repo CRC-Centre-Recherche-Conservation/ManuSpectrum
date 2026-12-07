@@ -8,6 +8,9 @@
  * `{run_id, document_id, document_name, project_id}`, read by the next steps as
  * `params.documentStep`. Decisions live in `utils/analysis-campaign/document`.
  *
+ * A Document without an image gets one through the panel `ac-document-image`
+ * once the run exists for the picked Document.
+ *
  * Operators and place are Arches' `resource-instance-select`, the dates its
  * `datepicker` binding and the embargo its `simple-switch`.
  */
@@ -32,6 +35,7 @@ import { phase } from "utils/measurement-files/run-state";
 import { heldOn } from "utils/measurement-files/step-state";
 import { t } from "utils/i18n";
 import { createDocumentHost } from "views/components/workflows/measurement-files-workflow/document-host";
+import "views/components/workflows/analysis-campaign-workflow/ac-document-image";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm";
 
 let instances = 0;
@@ -164,6 +168,18 @@ const viewModel = function (params) {
         onLoaded: () => load(),
     });
 
+    self.imageApi = host.store.api;
+    self.savedRunId = ko.pureComputed(() => {
+        const kept = form?.savedData?.();
+        return kept && kept.run_id && kept.document_id === self.documentId()
+            ? kept.run_id
+            : null;
+    });
+    self.imageAttached = () => {
+        host.store.drop(host.store.keys.manifest(self.documentId()));
+        return loadImage();
+    };
+
     const buildFields = async () => {
         let fields = {};
         try {
@@ -232,6 +248,7 @@ const viewModel = function (params) {
         disposed = true;
         subscriptions.forEach((subscription) => subscription.dispose());
         self.spanError.dispose();
+        self.savedRunId.dispose();
         self.activeNewResourceInstance.dispose();
     };
 };

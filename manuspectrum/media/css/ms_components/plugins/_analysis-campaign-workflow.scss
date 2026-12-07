@@ -528,3 +528,32 @@ $ac-typed: #7b4bb0;
         height: 28px;
     }
 }
+
+// Step 1: the Document's photos
+.ac-doc-image {
+    margin-top: 12px;
+}
+
+.ac-photo-list {
+    margin: 8px 0;
+}
+
+.ac-photo-row {
+    margin-bottom: 4px;
+
+    input {
+        flex: 1;
+        min-width: 0;
+    }
+}
+
+.ac-photo-rank {
+    min-width: 24px;
+    text-align: right;
+}
+
+.ac-photo-size {
+    min-width: 64px;
+    text-align: right;
+    white-space: nowrap;
+}
