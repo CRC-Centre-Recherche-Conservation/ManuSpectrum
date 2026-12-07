@@ -9,6 +9,7 @@ import uuid
 from unittest import mock
 
 from django.core.management import call_command
+from django.db import ProgrammingError
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 
 from arches.app.models import models
@@ -90,6 +91,25 @@ class NullSemanticCheckTests(TestCase):
         self.resource = models.ResourceInstance.objects.create(
             graph_id=self.ids["graph"]
         )
+
+    def _null_key_tile(self):
+        models.TileModel.objects.create(
+            resourceinstance=self.resource,
+            nodegroup_id=self.ids["group"],
+            data={str(self.ids["group"]): None},
+        )
+
+    def test_silent_without_the_default_database(self):
+        self._null_key_tile()
+        self.assertEqual(check_null_semantic_keys(None, None), [])
+
+    def test_silent_when_the_tables_cannot_be_read(self):
+        self._null_key_tile()
+        with mock.patch(
+            "django.db.backends.utils.CursorWrapper.execute",
+            side_effect=ProgrammingError("relation does not exist"),
+        ):
+            self.assertEqual(self.run_check(), [])
 
     def test_silent_on_a_clean_database(self):
         models.TileModel.objects.create(
