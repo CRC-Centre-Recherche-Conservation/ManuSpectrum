@@ -4031,7 +4031,7 @@ class PagesRouteTests(ApiCase):
                 "manifest": None,
                 "viewer_manifest": None,
                 "pages": [],
-                "export": {"zones": 0, "matched": 0},
+                "export": {"zones": 0, "matched": 0, "component_zones": []},
             },
         )
 
@@ -4050,7 +4050,43 @@ class PagesRouteTests(ApiCase):
         self.position_row(run, "c", on_page, source="typed")
         self.position_row(run, "d", {"shape": "none"})
         body = self.pages(run, manifest_of(3)).json()
-        self.assertEqual(body["export"], {"zones": 2, "matched": 1})
+        self.assertEqual(
+            {k: body["export"][k] for k in ("zones", "matched")},
+            {"zones": 2, "matched": 1},
+        )
+
+    def test_the_export_lists_its_component_zones_with_the_page_they_sit_on(self):
+        run = self.make_batch(state="review")
+        zone = {
+            "image": "https://h/iiif/3/p2",
+            "width": 100,
+            "height": 200,
+            "shape": "rect",
+            "x": 1,
+            "y": 2,
+            "w": 30,
+            "h": 40,
+        }
+        MeasurementRun.objects.filter(pk=run.pk).update(
+            options={
+                "component_zones": [
+                    {"label": "Initial", "folio": "2r", "position": zone},
+                    {"label": "Lost", "folio": None, "position": None},
+                ]
+            }
+        )
+        body = self.pages(run, manifest_of(3)).json()
+        self.assertEqual(
+            body["export"]["component_zones"],
+            [
+                {
+                    "label": "Initial",
+                    "folio": "2r",
+                    "canvas": "https://h/canvas/2",
+                    "position": zone,
+                }
+            ],
+        )
 
     def test_a_position_counts_on_the_page_its_row_sits_on_like_the_step_groups_it(
         self,
@@ -4068,7 +4104,10 @@ class PagesRouteTests(ApiCase):
         self.position_row(run, "b", elsewhere, folio="9z")
         self.position_row(run, "c", elsewhere)
         body = self.pages(run, manifest_of(3)).json()
-        self.assertEqual(body["export"], {"zones": 3, "matched": 1})
+        self.assertEqual(
+            {k: body["export"][k] for k in ("zones", "matched")},
+            {"zones": 3, "matched": 1},
+        )
 
     def test_the_sql_count_does_not_grow_with_the_canvases(self):
         counts = []

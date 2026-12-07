@@ -95,6 +95,16 @@ def position(x=100, y=200, image=SERVICE, width=729, height=1000):
     }
 
 
+def export_zone(label="Lettrine", folio="12v", image=SERVICE):
+    """A component zone as an Annotate-On export leaves it in ``options["component_zones"]``."""
+    return {
+        "label": label,
+        "folio": folio,
+        "position": {**position(100, 200, image), "shape": "rect", "w": 50, "h": 80},
+        "export": "export.csv",
+    }
+
+
 def of_model(row_plan, model, role):
     return [op for op in row_plan.ops_for(role) if op.model == model]
 
@@ -1663,6 +1673,83 @@ class WrittenRowTests(PlanCase):
         self.assertEqual(
             (counts["written"], counts["nothing"], counts["create"]), (1, 2, 1)
         )
+
+
+class ComponentZoneTests(PlanCase):
+    def planned(self, zones, choice=None, rows=1, frames=True):
+        run = self.run_of(
+            components=choice or self.create_component(), component_zones=zones
+        )
+        made = [self.new_row(run, word="lettrine") for _ in range(rows)]
+        ctx = plan.context(run, frames=self.frames() if frames else None)
+        return [plan.plan_row(ctx, r) for r in made]
+
+    def frames(self):
+        return {SERVICE: FRAME}
+
+    def zone_ops(self, found):
+        return [op for p in found for op in p.ops if op.role == "location"]
+
+    def test_comp_zone_is_a_role_the_plan_writes(self):
+        self.assertIn("comp_zone", plan.WRITTEN_ROLES)
+
+    def test_a_created_component_takes_the_zone_of_its_word_and_page(self):
+        found = self.planned([export_zone()])
+        (op,) = self.zone_ops(found)
+        self.assertEqual(
+            (op.kind, op.model, op.resource),
+            ("tile", "component", "new:component:12v|lettrine"),
+        )
+        feature = op.values["comp_zone"]
+        self.assertEqual(feature["geometry"]["type"], "Polygon")
+        self.assertEqual(feature["properties"]["msFrame"], "read")
+        self.assertEqual(
+            feature["properties"]["nodeId"],
+            str(self.nodes[("component", "location_in_document")].nodeid),
+        )
+
+    def test_the_zone_comes_after_the_component_it_belongs_to(self):
+        (first,) = self.planned([export_zone()])
+        roles = [op.role for op in first.ops if op.model == "component"]
+        self.assertEqual(roles[0], "")
+        self.assertLess(roles.index("part_of"), roles.index("location"))
+
+    def test_twelve_rows_of_the_group_write_one_zone(self):
+        found = self.planned([export_zone()], rows=12)
+        self.assertEqual(len(self.zone_ops(found)), 1)
+
+    def test_a_zone_of_another_word_or_page_is_not_taken(self):
+        for zone in (
+            export_zone(label="Initial"),
+            export_zone(folio="13r"),
+        ):
+            self.assertEqual(self.zone_ops(self.planned([zone])), [], zone)
+
+    def test_an_existing_component_keeps_its_own_zone(self):
+        choice = {
+            "12v|lettrine": {"action": "existing", "component": str(self.part.pk)}
+        }
+        self.assertEqual(self.zone_ops(self.planned([export_zone()], choice)), [])
+
+    def test_the_dry_run_without_a_kept_read_plans_no_zone(self):
+        with mock.patch.object(units, "known_info", return_value=None):
+            found = self.planned([export_zone()], frames=False)
+        self.assertEqual(self.zone_ops(found), [])
+
+    def test_a_zone_the_document_does_not_hold_is_a_warning_not_a_tile(self):
+        other = export_zone(image="https://h.example/iiif/3/other.tif")
+        (found,) = self.planned([other])
+        self.assertEqual(self.zone_ops([found]), [])
+        self.assertIn("zone_not_in_document", found.warnings)
+
+    def test_the_services_of_the_zones_are_read_with_those_of_the_rows(self):
+        run = self.run_of(
+            components=self.create_component(), component_zones=[export_zone()]
+        )
+        self.new_row(run, word="lettrine")
+        with mock.patch.object(units, "known_info", return_value=None) as known:
+            plan.context(run)
+        known.assert_called_once_with(SERVICE)
 
 
 class RolesTests(PlanCase):

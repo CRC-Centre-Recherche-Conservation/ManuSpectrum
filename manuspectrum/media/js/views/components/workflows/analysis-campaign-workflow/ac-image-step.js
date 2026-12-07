@@ -50,7 +50,12 @@ import {
     rovingOrder,
     stateOf,
 } from "utils/analysis-campaign/image-list";
-import { drawMarks, marksOf } from "utils/analysis-campaign/image-marks";
+import {
+    drawMarks,
+    drawZones,
+    marksOf,
+    zonesOf,
+} from "utils/analysis-campaign/image-marks";
 import { imageNote, imageValue } from "utils/analysis-campaign/image-step";
 import { frameOf } from "utils/analysis-campaign/place";
 import { editable, stepComplete, whereTo } from "utils/analysis-campaign/run";
@@ -97,6 +102,8 @@ const viewModel = function (params) {
     let rectangle = null;
     let aimMarker = null;
     let markGroup = null;
+    let zoneGroup = null;
+    let zonesEffect = null;
     let marksEffect = null;
     let frameToken = 0;
 
@@ -133,6 +140,7 @@ const viewModel = function (params) {
     self.source = ko.observable(null);
     self.rows = ko.observable([]);
     self.pages = ko.observable([]);
+    self.componentZones = ko.observable([]);
     self.toast = ko.observable(null);
     self.live = ko.observable("");
     self.aim = ko.observable(false);
@@ -249,6 +257,9 @@ const viewModel = function (params) {
         if (!answer.manifest) store.drop(key);
         if (disposed) return;
         self.pages(answer.manifest ? answer.pages || [] : []);
+        self.componentZones(
+            (answer.export && answer.export.component_zones) || [],
+        );
         if (answer.viewer_manifest && self.pages().length) {
             self.manifest(answer.viewer_manifest);
             self.getManifestData();
@@ -617,9 +628,22 @@ const viewModel = function (params) {
         }
     };
 
+    const redrawZones = () => {
+        if (zoneGroup) {
+            drawZones(
+                L,
+                zoneGroup,
+                zonesOf(self.componentZones(), self.frame(), currentPage()),
+            );
+        }
+    };
+
     const wireMap = (map) => {
         if (!map) return;
         if (marksEffect) marksEffect.dispose();
+        if (zonesEffect) zonesEffect.dispose();
+        zoneGroup = L.featureGroup().addTo(map);
+        zonesEffect = ko.computed(redrawZones);
         markGroup = L.featureGroup().addTo(map);
         marksEffect = ko.computed(redrawMarks);
         map.on("click", mapClick);
@@ -690,6 +714,7 @@ const viewModel = function (params) {
         toaster.stop();
         subscriptions.forEach((subscription) => subscription.dispose());
         if (marksEffect) marksEffect.dispose();
+        if (zonesEffect) zonesEffect.dispose();
         const map = self.map();
         if (map) {
             map.off("click", mapClick);

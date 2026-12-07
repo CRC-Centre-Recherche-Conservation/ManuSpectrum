@@ -1106,7 +1106,10 @@ class BatchPagesView(BatchBase):
     ``viewer_manifest`` ``null`` and no page. ``export`` counts the positions
     an annotation export gave the rows (``zones``) and those that sit on a
     page (``matched``: the position names its image, else its row's folio is
-    the page's). Database only: nothing is fetched.
+    the page's), and lists its Component zones (``component_zones``:
+    ``{label, folio, canvas, position}``, the position in the pixels of its
+    image, ``canvas`` the page it sits on or ``null``). Database only:
+    nothing is fetched.
     """
 
     def get(self, request, run_id):
@@ -1121,7 +1124,12 @@ class BatchPagesView(BatchBase):
             )
             if (cell := cells.get("position")) and cell.get("source") == "annotations"
         ]
-        found["export"] = geometry.export_counts(entries, found["pages"])
+        found["export"] = {
+            **geometry.export_counts(entries, found["pages"]),
+            "component_zones": geometry.export_zones(
+                run.options.get("component_zones") or (), found["pages"]
+            ),
+        }
         return _json(found)
 
 

@@ -84,3 +84,48 @@ export const drawMarks = (L, group, marks) => {
         group.addLayer(layer);
     }
 };
+
+/**
+ * The Component zones of an export to outline on *page* (a `pages` entry): the
+ * zones whose `canvas` is the page's, `{label, bounds}` with the Leaflet
+ * bounds of `place.boundsOf` in *frame*. A zone without a rectangle, one on
+ * another page and a page shown without a frame draw nothing.
+ */
+export const zonesOf = (zones, frame, page) => {
+    if (!frame || !page) return [];
+    const found = [];
+    for (const zone of zones || []) {
+        if (zone.canvas !== page.canvas) continue;
+        const position = zone.position;
+        if (!position || position.shape !== "rect") continue;
+        const bounds = boundsOf(position, frame);
+        if (bounds) {
+            found.push({
+                label: typeof zone.label === "string" ? zone.label : "",
+                bounds,
+            });
+        }
+    }
+    return found;
+};
+
+/**
+ * Replaces the layers of *group* by dashed outlines of the *zones* of
+ * `zonesOf`: no fill, not interactive, so a click on one is a click on the
+ * page. The label goes through an element's `textContent`.
+ */
+export const drawZones = (L, group, zones) => {
+    group.clearLayers();
+    for (const zone of zones) {
+        const layer = L.rectangle(zone.bounds, {
+            interactive: false,
+            className: "ac-zone",
+        });
+        if (zone.label) {
+            const label = document.createElement("span");
+            label.textContent = zone.label;
+            layer.bindTooltip(label, { permanent: false, direction: "top" });
+        }
+        group.addLayer(layer);
+    }
+};

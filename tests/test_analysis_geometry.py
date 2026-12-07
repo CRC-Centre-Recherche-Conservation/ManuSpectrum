@@ -388,6 +388,89 @@ class SavedZoneTests(reg.AnnotationFixtures):
         )
 
 
+class ComponentZoneTests(SimpleTestCase):
+    def zone(self, label, position, folio="12v"):
+        return {"label": label, "folio": folio, "position": position}
+
+    def test_a_point_inside_a_rectangle_of_its_image_is_inside(self):
+        box = rect(10, 20, 100, 200, 729, 1000)
+        self.assertTrue(geometry.inside(box, point(50, 100, 729, 1000)))
+        self.assertTrue(geometry.inside(box, point(10, 20, 729, 1000)))
+        self.assertFalse(geometry.inside(box, point(111, 100, 729, 1000)))
+        self.assertFalse(geometry.inside(box, point(50, 221, 729, 1000)))
+
+    def test_a_rectangle_is_inside_by_its_centre(self):
+        box = rect(10, 20, 100, 200, 729, 1000)
+        self.assertTrue(geometry.inside(box, rect(80, 180, 40, 40, 729, 1000)))
+        self.assertFalse(geometry.inside(box, rect(95, 180, 40, 40, 729, 1000)))
+
+    def test_the_sizes_of_the_two_images_are_compared_as_fractions(self):
+        box = rect(10, 20, 100, 200, 729, 1000)
+        self.assertTrue(geometry.inside(box, point(100, 200, 1458, 2000)))
+        self.assertFalse(geometry.inside(box, point(240, 200, 1458, 2000)))
+
+    def test_a_point_zone_holds_nothing_and_another_image_neither(self):
+        self.assertFalse(
+            geometry.inside(point(10, 20, 729, 1000), point(10, 20, 729, 1000))
+        )
+        other = rect(0, 0, 729, 1000, 729, 1000, "https://h/iiif/3/other")
+        self.assertFalse(geometry.inside(other, point(5, 5, 729, 1000)))
+
+    def test_the_image_is_compared_by_its_service(self):
+        box = rect(0, 0, 729, 1000, 729, 1000, SERVICE + "/info.json")
+        self.assertTrue(geometry.inside(box, point(5, 5, 729, 1000)))
+
+    def test_a_degenerate_size_holds_nothing(self):
+        box = {**rect(0, 0, 10, 10, 0, 0)}
+        self.assertFalse(geometry.inside(box, point(5, 5, 729, 1000)))
+
+    def test_the_smallest_zone_that_holds_the_point_wins(self):
+        large = self.zone("Page", rect(0, 0, 700, 900, 729, 1000))
+        small = self.zone("Initial", rect(40, 40, 100, 100, 729, 1000))
+        there = point(60, 60, 729, 1000)
+        self.assertIs(geometry.containing_zone(there, [large, small]), small)
+        self.assertIs(geometry.containing_zone(there, [small, large]), small)
+
+    def test_no_zone_holds_a_point_outside_or_on_another_page(self):
+        zones = [
+            self.zone("Initial", rect(40, 40, 100, 100, 729, 1000)),
+            self.zone(
+                "Border", rect(0, 0, 729, 1000, 729, 1000, "https://h/other"), "13r"
+            ),
+        ]
+        self.assertIsNone(geometry.containing_zone(point(400, 400, 729, 1000), zones))
+        self.assertIsNone(geometry.containing_zone(point(60, 60, 729, 1000), zones[1:]))
+
+    def test_a_zone_without_position_is_skipped(self):
+        zones = [{"label": "Initial", "folio": "12v", "position": None}]
+        self.assertIsNone(geometry.containing_zone(point(1, 1, 729, 1000), zones))
+
+    def test_the_services_of_the_zones_are_read_with_those_of_the_rows(self):
+        found = geometry.services_of(
+            [], [CANVAS], extra=[rect(0, 0, 5, 5, 729, 1000), None]
+        )
+        self.assertEqual(found, [SERVICE])
+
+    def test_the_export_zones_name_the_page_they_sit_on(self):
+        pages = [
+            {"canvas": "c1", "service": SERVICE, "folio": "12v"},
+            {"canvas": "c2", "service": "https://h/iiif/3/b", "folio": "13r"},
+        ]
+        zones = [
+            {**self.zone("Initial", rect(1, 2, 3, 4, 729, 1000)), "export": "a.csv"},
+            self.zone("Lost", rect(1, 2, 3, 4, 729, 1000, "https://h/zzz"), "13r"),
+            self.zone("Bare", rect(1, 2, 3, 4, 729, 1000, "https://h/yyy"), None),
+            {"label": "No position", "folio": "12v", "position": None},
+        ]
+        found = geometry.export_zones(zones, pages)
+        self.assertEqual(
+            [(z["label"], z["canvas"]) for z in found],
+            [("Initial", "c1"), ("Lost", "c2"), ("Bare", None)],
+        )
+        self.assertEqual(found[0]["position"], rect(1, 2, 3, 4, 729, 1000))
+        self.assertEqual(set(found[0]), {"label", "folio", "canvas", "position"})
+
+
 class SourceTests(SimpleTestCase):
     def test_only_the_writer_inserts_tiles_in_bulk_and_in_one_place(self):
         root = Path(geometry.__file__).parent

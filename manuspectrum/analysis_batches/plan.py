@@ -100,6 +100,7 @@ WRITTEN_ROLES = (
     "comp_type",
     "item_visual_is_part_of_document",
     "comp_colour",
+    "comp_zone",
 )
 MODELS = ("analysis", "sample", "component")
 SETTLED_STATES = ("written", "undone", "kept")
@@ -353,10 +354,15 @@ def _stored_values(ctx, analysis, role):
     return [value for _, value in _stored(ctx, analysis, role) if present(value)]
 
 
-def _frames_known(rows, canvases):
-    """``{service: Frame | None}`` from the kept image descriptions of the services the rows' positions name; nothing is requested."""
+def zone_positions(options):
+    """The positions of the export's component zones held in *options*."""
+    return [z.get("position") for z in options.get("component_zones") or ()]
+
+
+def _frames_known(rows, canvases, extra=()):
+    """``{service: Frame | None}`` from the kept image descriptions of the services the rows' positions and *extra* positions name; nothing is requested."""
     found = {}
-    for service in geometry.services_of(rows, canvases):
+    for service in geometry.services_of(rows, canvases, extra):
         info = units.known_info(service)
         frame = None
         if info is not None:
@@ -426,7 +432,11 @@ def context(run, frames=None):
         creatable={str(g.pk) for g in get_createable_resource_models(user)},
         graphs={slug: graph_id_of(slug) for slug in MODELS},
         tiles=tiles,
-        frames=_frames_known(rows, canvases) if frames is None else frames,
+        frames=(
+            _frames_known(rows, canvases, zone_positions(options))
+            if frames is None
+            else frames
+        ),
         dry=frames is None,
         undecided=_undecided(options),
         parents=parents,
@@ -774,6 +784,17 @@ def _component(ctx, draft, folio_text):
                 placeholder,
                 {"comp_colour": choice["colour"]},
             )
+        export_zone = targets.named_zone(
+            ctx.options.get("component_zones") or (),
+            _cell(row, "folio"),
+            _cell(row, "word"),
+        )
+        if export_zone is not None:
+            feature, _ = _zone(ctx, draft, export_zone["position"], "comp_zone")
+            if feature is not None:
+                draft.op(
+                    "tile", "component", "location", placeholder, {"comp_zone": feature}
+                )
     return placeholder, zone
 
 

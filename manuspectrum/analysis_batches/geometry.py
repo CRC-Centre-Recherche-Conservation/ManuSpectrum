@@ -161,6 +161,81 @@ def export_counts(entries, pages):
     return {"zones": len(zones), "matched": len(matched)}
 
 
+def _span(position):
+    """``(left, top, right, bottom)`` of *position* as fractions of its image, ``None`` when its size or a coordinate is unusable."""
+    try:
+        width, height = position["width"], position["height"]
+        x, y = position["x"], position["y"]
+        w = position["w"] if position["shape"] == "rect" else 0
+        h = position["h"] if position["shape"] == "rect" else 0
+    except (KeyError, TypeError):
+        return None
+    if not (width > 0 and height > 0):
+        return None
+    return x / width, y / height, (x + w) / width, (y + h) / height
+
+
+def inside(zone, position):
+    """Whether *position* (a point, or a rectangle by its centre) lies within the rectangle *zone*, both on the same image service.
+
+    Sizes are compared as fractions of each position's own image, edges
+    included. A point or a missing size holds nothing.
+    """
+    if not (isinstance(zone, Mapping) and isinstance(position, Mapping)):
+        return False
+    if zone.get("shape") != "rect" or service_of(zone.get("image")) != service_of(
+        position.get("image")
+    ):
+        return False
+    box, there = _span(zone), _span(position)
+    if box is None or there is None:
+        return False
+    x, y = (there[0] + there[2]) / 2, (there[1] + there[3]) / 2
+    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+
+def zone_area(zone):
+    """The area of the rectangle *zone* (``{"position": …}``) as a fraction of its image."""
+    left, top, right, bottom = _span(zone["position"])
+    return (right - left) * (bottom - top)
+
+
+def containing_zone(position, zones):
+    """The zone of *zones* (``{"label", "folio", "position", ...}``) that holds *position* on its page, the smallest when several do; ``None`` when none."""
+    held = [z for z in zones if inside(z.get("position"), position)]
+    return min(held, key=zone_area, default=None)
+
+
+def export_zones(zones, pages):
+    """``[{"label", "folio", "canvas", "position"}]``: the component *zones* of an export that have a position, each with the canvas of the page it sits on (``None`` when no page of *pages* is its image's or, failing that, its folio's)."""
+    by_image = {}
+    by_folio = {}
+    for page in pages:
+        by_image.setdefault(service_of(page["canvas"]), page["canvas"])
+        if page["service"]:
+            by_image.setdefault(service_of(page["service"]), page["canvas"])
+        if page["folio"]:
+            by_folio.setdefault(str(page["folio"]).strip().lower(), page["canvas"])
+    found = []
+    for zone in zones:
+        position = zone.get("position")
+        if not isinstance(position, Mapping):
+            continue
+        folio = zone.get("folio")
+        canvas = by_image.get(service_of(position.get("image"))) or (
+            by_folio.get(str(folio).strip().lower()) if folio else None
+        )
+        found.append(
+            {
+                "label": zone.get("label"),
+                "folio": folio,
+                "canvas": canvas,
+                "position": position,
+            }
+        )
+    return found
+
+
 def canvas_for(position, canvases):
     """The canvas of *canvases* whose image service or id is the image of *position*; the first match wins.
 
@@ -180,11 +255,11 @@ def canvas_for(position, canvases):
     raise Unplaced("zone_not_in_document")
 
 
-def services_of(rows, canvases):
-    """The distinct image services the *rows*' positions name, in row order; a position no canvas matches names none."""
+def services_of(rows, canvases, extra=()):
+    """The distinct image services the *rows*' positions and the positions *extra* name, in that order; a position no canvas matches names none."""
     found = {}
-    for row in rows:
-        position = (row.cells.get("position") or {}).get("value")
+    positions = [(row.cells.get("position") or {}).get("value") for row in rows]
+    for position in [*positions, *extra]:
         if not isinstance(position, Mapping):
             continue
         try:

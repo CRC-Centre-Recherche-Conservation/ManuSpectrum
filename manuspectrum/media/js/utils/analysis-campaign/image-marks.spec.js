@@ -4,7 +4,7 @@ vi.mock("arches", () => ({
     default: { activeLanguage: "en", translations: {}, urls: {} },
 }));
 
-import { drawMarks, marksOf } from "./image-marks";
+import { drawMarks, drawZones, marksOf, zonesOf } from "./image-marks";
 
 const FRAME = {
     image: "https://iiif.test/image/1",
@@ -174,5 +174,74 @@ describe("drawMarks", () => {
         expect(point.tooltip.content.nodeType).toBe(1);
         expect(point.tooltip.content.textContent).toBe("<b>x</b>");
         expect(point.tooltip.content.children).toHaveLength(0);
+    });
+});
+
+describe("zonesOf", () => {
+    const PAGE = { canvas: "https://iiif.test/canvas/1" };
+    const zone = (label, canvas, position) => ({ label, canvas, position });
+
+    it("outlines the rectangles of the page, in the frame's Leaflet units", () => {
+        const found = zonesOf(
+            [
+                zone("Initial", PAGE.canvas, at("rect", { w: 64, h: 32 })),
+                zone("Other page", "https://iiif.test/canvas/2", at("rect")),
+            ],
+            FRAME,
+            PAGE,
+        );
+        expect(found).toEqual([
+            {
+                label: "Initial",
+                bounds: [
+                    [-(640 + 32) / UNIT, 320 / UNIT],
+                    [-640 / UNIT, (320 + 64) / UNIT],
+                ],
+            },
+        ]);
+    });
+
+    it("skips a zone without a rectangle, a zone of no page and a page without frame", () => {
+        const zones = [
+            zone("Point", PAGE.canvas, at("point")),
+            zone("Bare", PAGE.canvas, null),
+            zone("Nowhere", null, at("rect", { w: 1, h: 1 })),
+        ];
+        expect(zonesOf(zones, FRAME, PAGE)).toEqual([]);
+        expect(zonesOf(zones, null, PAGE)).toEqual([]);
+        expect(zonesOf(zones, FRAME, null)).toEqual([]);
+        expect(zonesOf(undefined, FRAME, PAGE)).toEqual([]);
+    });
+});
+
+describe("drawZones", () => {
+    it("draws a dashed class, never interactive, labelled through textContent", () => {
+        const { L, made } = fakeL();
+        const group = { clearLayers: vi.fn(), addLayer: vi.fn() };
+        drawZones(L, group, [
+            {
+                label: "<i>x</i>",
+                bounds: [
+                    [0, 0],
+                    [1, 1],
+                ],
+            },
+            {
+                label: "",
+                bounds: [
+                    [2, 2],
+                    [3, 3],
+                ],
+            },
+        ]);
+        expect(group.clearLayers).toHaveBeenCalledTimes(1);
+        expect(group.addLayer).toHaveBeenCalledTimes(2);
+        expect(made[0].options).toEqual({
+            interactive: false,
+            className: "ac-zone",
+        });
+        expect(made[0].tooltip.content.textContent).toBe("<i>x</i>");
+        expect(made[0].tooltip.content.children).toHaveLength(0);
+        expect(made[1].tooltip).toBeNull();
     });
 });
