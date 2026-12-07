@@ -274,6 +274,7 @@ UNDO_REASONS = {
     "kept_modified": gettext_noop("Changed since: kept."),
     "kept_linked": gettext_noop("Another record refers to it: kept."),
     "not_editable": gettext_noop("You may no longer remove it."),
+    "manifest_annotated": gettext_noop("An annotation uses its image: kept."),
 }
 """Why « Remove this batch » kept something, by reason code (msgids, French in the
 catalogue)."""

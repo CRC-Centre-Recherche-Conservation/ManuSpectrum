@@ -13032,3 +13032,15 @@ msgstr "{n} Go"
 msgid "{sent} / {total} · {pct} % · {time}"
 msgstr "{sent} / {total} · {pct} % · {time}"
 
+
+# analysis campaign: task-3
+# analysis campaign: undo of the images
+msgid "An annotation uses its image: kept."
+msgstr "Une annotation utilise son image : conservée."
+
+
+# analysis campaign: task-5
+# analysis campaign: private image preview
+msgid "This image cannot be read or is too large."
+msgstr "Cette image ne peut pas être lue ou est trop volumineuse."
+

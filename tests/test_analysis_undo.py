@@ -22,11 +22,13 @@ from arches.app.models.models import (
     EditLog,
     CardModel,
     File,
+    IIIFManifest,
     Node,
     NodeGroup,
     ResourceInstance,
     ResourceXResource,
     TileModel,
+    VwAnnotation,
 )
 from arches.app.models.resource import Resource
 
@@ -34,7 +36,7 @@ from arches.app.utils.permission_backend import assign_perm
 
 from manuspectrum import tasks
 from manuspectrum.accounts.embargo import NO_ACCESS
-from manuspectrum.analysis_batches import rows, undo, writer
+from manuspectrum.analysis_batches import manifests, rows, undo, writer
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import undo as files_undo
 from manuspectrum.measurement_files import writer as files_writer
@@ -45,7 +47,7 @@ from tests.explorer_fixtures import ACTIVE
 from tests.test_analysis_plan import position
 from tests.test_measurement_writer import publish_graph
 from tests.test_analysis_writer import two_targets
-from tests.test_analysis_write_run import WriteRunCase
+from tests.test_analysis_write_run import ImagesPhaseCase, WriteRunCase
 
 
 class UndoCase(WriteRunCase):
@@ -666,6 +668,7 @@ class KeptTests(UndoCase):
                 "tiles": 0,
                 "fills": 0,
                 "files": 0,
+                "manifests": 0,
             },
         )
         entries = {e["id"]: e for e in report["kept"] if e["kind"] == "analysis"}
@@ -1317,6 +1320,182 @@ class DispatchTests(UndoCase):
         send.assert_called_once_with(intake.ANALYSIS_UNDO_TASK, self.run.pk)
         self.assertEqual(self.row_states().count("undone"), 3)
         MeasurementItem.objects.filter(run=self.run).delete()
+
+
+class ImagesUndoTests(ImagesPhaseCase, UndoCase):
+    def imaged(self, *names, **cells):
+        """An imaging row written to the end, with two layer tiles under its manifest tile."""
+        self.with_layers()
+        self.run = self.writing()
+        row = self.imaging(
+            self.run, *(names or ("X05-2 Ca K.tif",)), point="a", **cells
+        )
+        self.drive()
+        self.assertEqual(self.row_now(row).error, "")
+        return row
+
+    def layers_of(self, row):
+        return [
+            t["id"] for t in self.row_now(row).written["tiles"] if t["role"] == "layer"
+        ]
+
+    def test_a_created_analysis_goes_with_its_manifest_its_file_rows_and_bytes(self):
+        row = self.imaged("X05-2 Ca K.tif", "X05-2 Fe K.tif")
+        self.assertEqual(len(self.uploaded()), 2)
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertFalse(IIIFManifest.objects.exists())
+        self.assertEqual(File.objects.count(), self.files_before)
+        self.assertEqual(self.uploaded(), [])
+        self.assertFalse(self.exists(self.row_now(row).written["analysis"]))
+        self.assertEqual(undo.report(self.run)["removed"]["manifests"], 1)
+
+    def test_an_edited_layer_keeps_the_analysis_and_its_manifest(self):
+        row = self.imaged("X05-2 Ca K.tif")
+        layer = TileModel.objects.get(pk=self.layers_of(row)[0])
+        TileModel.objects.filter(pk=layer.pk).update(data={**layer.data, "x": 1})
+        self.undo()
+        self.assertEqual(IIIFManifest.objects.count(), 1)
+        self.assertEqual(File.objects.count(), self.files_before + 1)
+        self.assertEqual(len(self.uploaded()), 1)
+        self.assertTrue(self.exists(self.row_now(row).written["analysis"]))
+        self.assertEqual(self.row_states(), ["kept"])
+
+    def test_a_canvas_that_carries_an_annotation_keeps_the_manifest_and_says_why(self):
+        row = self.imaged("X05-2 Ca K.tif")
+        service = self.canvases(self.manifest_of(row))[0]["images"][0]["resource"][
+            "service"
+        ]["@id"]
+        with mock.patch.object(
+            VwAnnotation.objects, "all", return_value=[mock.Mock(canvas=service)]
+        ):
+            self.undo()
+        self.assertEqual(IIIFManifest.objects.count(), 1)
+        self.assertEqual(len(self.uploaded()), 1)
+        self.assertFalse(self.exists(self.row_now(row).written["analysis"]))
+        (kept,) = undo.report(self.run)["kept"]
+        self.assertEqual(kept["kind"], "manifest")
+        self.assertEqual(kept["reason"], "manifest_annotated")
+        self.assertEqual(self.row_states(), ["kept"])
+        self.assertEqual(self.run.state, "undone")
+
+    def test_a_stored_analysis_loses_its_layers_then_its_manifest_tile_then_the_manifest(
+        self,
+    ):
+        self.with_layers()
+        self.run = self.writing()
+        row = self.imaging(self.run, "X05-2 Ca K.tif", analysis_id=self.stored.pk)
+        self.drive()
+        self.assertEqual(len(self.layers_of(row)), 2)
+        self.undo()
+        self.assertEqual(self.tiles_of(self.stored, "chemical_imaging_manifest"), [])
+        self.assertFalse(TileModel.objects.filter(pk__in=self.layers_of(row)).exists())
+        self.assertFalse(IIIFManifest.objects.exists())
+        self.assertEqual(self.uploaded(), [])
+        self.assertTrue(self.exists(self.stored.pk))
+        self.assertEqual(self.row_states(), ["undone"])
+
+    def test_a_stored_analysis_with_an_edited_layer_keeps_that_layer_the_manifest_tile_and_the_manifest(
+        self,
+    ):
+        self.with_layers()
+        self.run = self.writing()
+        row = self.imaging(self.run, "X05-2 Ca K.tif", analysis_id=self.stored.pk)
+        self.drive()
+        first, second = self.layers_of(row)
+        edited = TileModel.objects.get(pk=first)
+        TileModel.objects.filter(pk=first).update(data={**edited.data, "x": 1})
+        self.undo()
+        self.assertTrue(TileModel.objects.filter(pk=first).exists())
+        self.assertFalse(TileModel.objects.filter(pk=second).exists())
+        self.assertEqual(
+            len(self.tiles_of(self.stored, "chemical_imaging_manifest")), 1
+        )
+        self.assertEqual(IIIFManifest.objects.count(), 1)
+        self.assertEqual(len(self.uploaded()), 1)
+        self.assertEqual(self.row_states(), ["kept"])
+
+    def test_a_manifest_the_row_changed_since_is_kept(self):
+        row = self.imaged("X05-2 Ca K.tif")
+        manifest = self.manifest_of(row)
+        manifests.add(
+            self.run,
+            manifest,
+            MeasurementItem.objects.get(row=self.imaging(self.run, "X06-1 Cu K.png")),
+        )
+        self.undo()
+        self.assertEqual(IIIFManifest.objects.count(), 1)
+        self.assertEqual(
+            [(k["kind"], k["reason"]) for k in undo.report(self.run)["kept"]],
+            [("manifest", "kept_modified")],
+        )
+
+    def test_a_manifest_another_record_names_is_kept(self):
+        row = self.imaged("X05-2 Ca K.tif")
+        manifest = self.manifest_of(row)
+        self.tile(
+            self.stored, "chemical_imaging_manifest", f"/manifest/{manifest.globalid}"
+        )
+        self.undo()
+        self.assertEqual(IIIFManifest.objects.count(), 1)
+        self.assertEqual(
+            [(k["kind"], k["reason"]) for k in undo.report(self.run)["kept"]],
+            [("manifest", "kept_linked")],
+        )
+
+    def test_a_manifest_made_before_its_tile_goes_with_the_row(self):
+        self.run = self.writing()
+        row = self.imaging(self.run, "X05-2 Ca K.tif", "X05-2 Fe K.tif", point="a")
+        real = manifests.create
+
+        def stopping(*args, **kwargs):
+            found = real(*args, **kwargs)
+            MeasurementRun.objects.filter(pk=self.run.pk).update(stop_requested=True)
+            return found
+
+        with mock.patch.object(manifests, "create", stopping):
+            with self.commit_at_once():
+                while writer.write_run(self.run):
+                    pass
+        self.assertFalse(self.row_now(row).written["manifest"]["done"])
+        self.assertEqual(IIIFManifest.objects.count(), 1)
+        self.undo()
+        self.assertFalse(IIIFManifest.objects.exists())
+        self.assertEqual(self.uploaded(), [])
+        self.assertEqual(self.run.state, "undone")
+
+    def test_a_manifest_no_journal_names_is_removed_and_the_documents_stays(self):
+        self.run = self.writing()
+        self.imaging(self.run, "X05-2 Ca K.tif", point="a")
+        self.drive()
+        loose = manifests.create(
+            self.run,
+            "loose",
+            MeasurementItem.objects.get(row=self.imaging(self.run, "loose.tif")),
+        )
+        own = IIIFManifest.objects.create(
+            label="doc",
+            url=f"/manifest/{uuid.uuid4()}",
+            manifest={},
+            transactionid=uuid.uuid5(self.run.transaction_id, "document-manifest"),
+        )
+        self.undo()
+        self.assertFalse(IIIFManifest.objects.filter(pk=loose.pk).exists())
+        self.assertTrue(IIIFManifest.objects.filter(pk=own.pk).exists())
+        self.assertEqual(IIIFManifest.objects.count(), 1)
+
+    def test_a_row_whose_manifest_removal_fails_is_rolled_back_and_retried(self):
+        row = self.imaged("X05-2 Ca K.tif")
+        with mock.patch.object(manifests, "remove", side_effect=RuntimeError("x")):
+            self.undo()
+        self.assertEqual(self.row_now(row).state, "written")
+        self.assertTrue(self.exists(self.row_now(row).written["analysis"]))
+        self.assertEqual(self.row_now(row).error, "undo_failed")
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="undoing")
+        undo.reset_failed(self.run)
+        self.undo()
+        self.assertFalse(IIIFManifest.objects.exists())
+        self.assertEqual(self.run.state, "undone")
 
 
 class UndoAgainstWriteTests(TransactionTestCase):

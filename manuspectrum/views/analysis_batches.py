@@ -19,6 +19,7 @@ from django.db.models import Count, Q
 from django.http import HttpResponse, HttpResponseNotFound
 from django.urls import reverse
 from django.utils import timezone, translation
+from django.utils.cache import patch_cache_control
 from django.utils.http import content_disposition_header
 from django.utils.translation import gettext, gettext_noop
 
@@ -33,6 +34,7 @@ from manuspectrum.analysis_batches import geometry, placement
 from manuspectrum.analysis_batches import intake as batch_intake
 from manuspectrum.analysis_batches import names as batch_names
 from manuspectrum.analysis_batches import plan, rows, settings_store, targets
+from manuspectrum.analysis_batches import previews as batch_previews
 from manuspectrum.analysis_batches import publish as batch_publish
 from manuspectrum.analysis_batches import undo as batch_undo
 from manuspectrum.analysis_batches import writer as batch_writer
@@ -742,6 +744,36 @@ class BatchFilePreviewView(BatchBase):
         if payload is None:
             return HttpResponseNotFound()
         return _json(payload)
+
+
+class BatchImageView(BatchBase):
+    """``GET ?w=256|1024``: the JPEG preview of one deposited image, ``private, no-store``.
+
+    Built once when the run is prepared (``analysis_batches.previews``) from
+    the staged file, which is never served. A bodyless 404 for another size,
+    an unknown file, a file of another run or user or that is not an image,
+    and an image that has no preview (``image_unreadable``). Allowed in any
+    state.
+    """
+
+    def get(self, request, run_id, item_id):
+        run = self.own_run(request, run_id)
+        size = request.GET.get("w", "")
+        if run is None or size not in map(str, batch_previews.SIZES):
+            return HttpResponseNotFound()
+        item = run.items.filter(pk=item_id, nature="image").first()
+        if item is None:
+            return HttpResponseNotFound()
+        try:
+            with staging.open_stream(
+                run.id, batch_previews.name_of(item.id, int(size))
+            ) as handle:
+                body = handle.read()
+        except OSError:
+            return HttpResponseNotFound()
+        response = HttpResponse(body, content_type="image/jpeg")
+        patch_cache_control(response, private=True, no_store=True)
+        return response
 
 
 class BatchFileDecisionsView(BatchBase):

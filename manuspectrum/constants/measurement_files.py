@@ -114,6 +114,7 @@ CAUSES = {
         "The CSV does not follow the format the viewer reads."
     ),
     "too_large": gettext_noop("The converted CSV is too large to be stored."),
+    "image_unreadable": gettext_noop("This image cannot be read or is too large."),
 }
 
 REASON_LABELS = {
