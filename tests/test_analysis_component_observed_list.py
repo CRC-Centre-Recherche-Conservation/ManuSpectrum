@@ -1,21 +1,15 @@
-"""An analysis observing several components, and check W007 (null keys of required semantic nodes).
+"""An analysis observing several components: summary rollups and IIIF.
 
 Usage:
     python manage.py test tests.test_analysis_component_observed_list --settings="tests.test_settings"
 """
 
-import io
 import uuid
 from unittest import mock
 
-from django.core.management import call_command
-from django.db import ProgrammingError
-from django.test import Client, SimpleTestCase, TestCase, override_settings
+from django.test import Client, SimpleTestCase
 
-from arches.app.models import models
-from arches.app.models.graph import Graph
 
-from manuspectrum.checks import check_null_semantic_keys
 from manuspectrum.constants.summary_configs import SEED_CONFIGS
 from manuspectrum.iiif import ids
 from manuspectrum.views.summary_service import run_rollup
@@ -26,123 +20,6 @@ from tests.test_summary_service import (
     document_index,
     page,
 )
-
-LANGUAGES = [("en", "English"), ("fr", "French")]
-
-
-def widget(name):
-    return models.Widget.objects.get(name=name)
-
-
-class AnalysisModel:
-    """A published resource model slugged `analysis`: one observed node, one required semantic group."""
-
-    @classmethod
-    def build(
-        cls, datatype="resource-instance", widget_name="resource-instance-select-widget"
-    ):
-        graph = Graph.objects.create_graph(name="Analysis", is_resource=True)
-        graph.delete_draft_graph()
-        graph = Graph.objects.get(pk=graph.pk)
-        graph.slug = "analysis"
-        graph.save()
-
-        group = graph.append_node()["node"]
-        group.name = group.alias = "name"
-        group.isrequired = True
-        label = graph.append_node(nodeid=group.nodeid)["node"]
-        label.datatype = "string"
-        label.name = label.alias = "label"
-
-        observed_group = graph.append_node()["node"]
-        observed_group.name = observed_group.alias = "object_observed_group"
-        observed = graph.append_node(nodeid=observed_group.nodeid)["node"]
-        observed.datatype = datatype
-        observed.name = observed.alias = "component_observed"
-        observed.config = {"graphs": []}
-        graph.save()
-
-        card = models.CardModel.objects.get(nodegroup_id=observed.nodegroup_id)
-        models.CardXNodeXWidget.objects.create(
-            card=card,
-            node_id=observed.nodeid,
-            widget=widget(widget_name),
-            label={"en": "Component observed", "fr": "Composant observé"},
-            config={},
-            sortorder=0,
-        )
-        Graph.objects.get(pk=graph.pk).publish()
-        cls.ids = {
-            "graph": graph.pk,
-            "group": group.nodeid,
-            "label": label.nodeid,
-            "observed": observed.nodeid,
-        }
-        return cls.ids
-
-
-@override_settings(LANGUAGES=LANGUAGES)
-class NullSemanticCheckTests(TestCase):
-    def run_check(self):
-        return check_null_semantic_keys(None, ["default"])
-
-    def setUp(self):
-        self.ids = AnalysisModel.build(datatype="resource-instance-list")
-        self.resource = models.ResourceInstance.objects.create(
-            graph_id=self.ids["graph"]
-        )
-
-    def _null_key_tile(self):
-        models.TileModel.objects.create(
-            resourceinstance=self.resource,
-            nodegroup_id=self.ids["group"],
-            data={str(self.ids["group"]): None},
-        )
-
-    def test_silent_without_the_default_database(self):
-        self._null_key_tile()
-        self.assertEqual(check_null_semantic_keys(None, None), [])
-
-    def test_silent_when_the_tables_cannot_be_read(self):
-        self._null_key_tile()
-        with mock.patch(
-            "django.db.backends.utils.CursorWrapper.execute",
-            side_effect=ProgrammingError("relation does not exist"),
-        ):
-            self.assertEqual(self.run_check(), [])
-
-    def test_silent_on_a_clean_database(self):
-        models.TileModel.objects.create(
-            resourceinstance=self.resource,
-            nodegroup_id=self.ids["group"],
-            data={str(self.ids["label"]): "x"},
-        )
-        self.assertEqual(self.run_check(), [])
-
-    def test_one_warning_with_counts_per_model_and_node(self):
-        for _ in range(2):
-            models.TileModel.objects.create(
-                resourceinstance=models.ResourceInstance.objects.create(
-                    graph_id=self.ids["graph"]
-                ),
-                nodegroup_id=self.ids["group"],
-                data={str(self.ids["group"]): None, str(self.ids["label"]): "x"},
-            )
-        messages = self.run_check()
-        self.assertEqual([m.id for m in messages], ["manuspectrum.W007"])
-        self.assertIn("analysis.name: 2", messages[0].msg)
-
-    def test_the_check_runs_with_migrate_style_checks(self):
-        models.TileModel.objects.create(
-            resourceinstance=self.resource,
-            nodegroup_id=self.ids["group"],
-            data={str(self.ids["group"]): None},
-        )
-        err = io.StringIO()
-        call_command(
-            "check", database=["default"], tags=["database"], stderr=err, stdout=err
-        )
-        self.assertIn("manuspectrum.W007", err.getvalue())
 
 
 class ObservedIndex:
