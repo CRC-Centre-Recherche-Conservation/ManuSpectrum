@@ -701,10 +701,11 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
     (empty at document level); one without a name is left out of the row.
     Its ``places`` are the production places of every component and of its
     document with their visible ancestors (sorted ids); its ``periods`` hold
-    the production bounds in years: the envelope (earliest start, latest end,
-    approximate when one is) of the components that have one, else the
-    document's. The envelope is one range, so the period filter, the counts
-    and the bounds read it as they read a single component's.
+    the production spans in years, a sorted list of ``(start, end,
+    approximate)``: one per component that has dates, else the document's.
+    The period filter keeps a row when any span meets it, the counts file it
+    once in each century any span overlaps, and the bounds take the extremes
+    of every span.
 
     A row's ``characterizations`` hold one entry per (identified material it
     cites, component), plus one per component with a colour when nothing
@@ -787,18 +788,12 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
                 for s in (_production_of(produced["comp"], c, "comp") for c in comps)
                 if s
             ]
-            period = (
-                (
-                    min(s[0] for s in spans),
-                    max(s[1] for s in spans),
-                    any(s[2] for s in spans),
-                )
-                if spans
-                else None
-            ) or _production_of(produced["doc"], document, "doc")
+            if not spans:
+                found = _production_of(produced["doc"], document, "doc")
+                spans = [found] if found else []
             produced_by_chain[key] = (
                 sorted(places),
-                {"production": period, "modification": None},
+                {"production": sorted(set(spans)) or None, "modification": None},
             )
         return produced_by_chain[key]
 
@@ -1193,7 +1188,7 @@ def build_bundle(user, language, visible):
     names_folded = {d: folded(label_of[d]["value"]) for d in documents}
     placed = {place for row in rows for place in row["places"]}
     drafts = unpublished_resource_ids(placed)
-    produced = [r["periods"]["production"] for r in rows if r["periods"]["production"]]
+    produced = [span for r in rows for span in (r["periods"]["production"] or ())]
     order = {
         row["id"]: (
             folded(label_of[row["document"]]["value"]),
@@ -1539,6 +1534,15 @@ def meets(values, wanted):
     return all(values[key] & selected for key, selected in wanted)
 
 
+def spans_meet(spans, filters):
+    """Whether any of *spans* (``(start, end, approximate)``, None or empty without a date) meets the ``period`` of *filters* (``bounds_meet``)."""
+    if not filters["period"]:
+        return True
+    if not spans:
+        return filters["undated"]
+    return any(bounds_meet(span, filters) for span in spans)
+
+
 def bounds_meet(bounds, filters):
     """Whether years ``(start, end)`` meet the ``period`` of *filters*: true without one.
 
@@ -1559,7 +1563,7 @@ def in_period(row, filters):
     """Whether *row* meets the ``period`` of *filters* for its ``periodEvent`` (``bounds_meet``)."""
     if not filters["period"]:
         return True
-    return bounds_meet(row["periods"].get(filters["periodEvent"]), filters)
+    return spans_meet(row["periods"].get(filters["periodEvent"]), filters)
 
 
 def row_filter(rows, query, universe=None):
@@ -1715,7 +1719,7 @@ def century(year):
 
 def period_bounds_of(rows, event):
     """``(min start, max end)`` years of the *rows* dated for *event*; None without one."""
-    dated = [row["periods"][event] for row in rows if row["periods"].get(event)]
+    dated = [span for row in rows for span in (row["periods"].get(event) or ())]
     if not dated:
         return None
     return min(p[0] for p in dated), max(p[1] for p in dated)
@@ -1726,7 +1730,7 @@ def period_facet(rows, keep, event, bounds):
 
     One bucket per century from the one of ``min`` to the one of ``max``. A row
     kept by ``keep(row, skip="period")`` (the other selections, the period
-    left out) counts in every century its years overlap; ``undated`` counts
+    left out) counts once in every century one of its spans overlaps; ``undated`` counts
     the kept rows without a date for *event*.
     """
     if bounds is None:
@@ -1738,14 +1742,18 @@ def period_facet(rows, keep, event, bounds):
     for row in rows:
         if not keep(row, "period"):
             continue
-        years = row["periods"].get(event)
-        if years is None:
+        spans = row["periods"].get(event)
+        if not spans:
             undated += 1
             continue
-        for index in range(
-            max(first, century(years[0])), min(last, century(years[1])) + 1
-        ):
-            counts[index] += 1
+        indexes = {
+            index
+            for years in spans
+            for index in range(
+                max(first, century(years[0])), min(last, century(years[1])) + 1
+            )
+        }
+        counts.update(indexes)
     return {
         "key": "period",
         "group": "document",

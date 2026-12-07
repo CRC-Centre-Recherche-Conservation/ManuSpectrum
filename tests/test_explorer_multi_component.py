@@ -148,6 +148,65 @@ class SearchTests(TwoComponentCase):
         self.assertTrue(set(self.both) <= {v["id"] for v in facet["values"]})
 
 
+class PeriodTests(TwoComponentCase):
+    """``open`` is produced 801-900 and ``second`` 1401-1500: no span in between."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        for key, start, end in (("open", "0801", "0900"), ("second", "1401", "1500")):
+            cls.tile_values(
+                cls.components[key],
+                "component",
+                date_start_of_production_time=start,
+                date_end_of_production_time=end,
+                type_of_production_time=False,
+            )
+
+    def found(self, text):
+        payload = search_payload(self.query(f"{text}&size=50"), self.anonymous, "en")
+        return {r["id"] for r in payload["results"]}
+
+    def test_the_row_carries_one_span_per_dated_component(self):
+        rows = {r["id"]: r for r in self.bundle().rows}
+
+        self.assertEqual(
+            rows[self.multi_id]["periods"]["production"],
+            [(801, 900, False), (1401, 1500, False)],
+        )
+
+    def test_a_century_between_the_spans_does_not_match(self):
+        self.assertNotIn(self.multi_id, self.found("period=1101,1200"))
+        self.assertIn(self.multi_id, self.found("period=801,900"))
+        self.assertIn(self.multi_id, self.found("period=1450,1460"))
+
+    def test_within_one_span_keeps_the_row(self):
+        self.assertIn(self.multi_id, self.found("period=801,900&periodMatch=within"))
+        self.assertNotIn(
+            self.multi_id, self.found("period=1101,1200&periodMatch=within")
+        )
+
+    def test_the_range_facet_counts_the_row_once_in_each_century_it_spans(self):
+        facet = search_payload(self.query("size=50"), self.anonymous, "en")["period"]
+        rows = self.bundle().rows
+        spans = {r["id"]: r["periods"]["production"] or () for r in rows}
+
+        def holding(bucket):
+            return {
+                i
+                for i, found in spans.items()
+                if any(s[0] <= bucket["to"] and s[1] >= bucket["from"] for s in found)
+            }
+
+        self.assertEqual((facet["min"], facet["max"]), (801, 1500))
+        for bucket in facet["buckets"]:
+            self.assertEqual(bucket["count"], len(holding(bucket)), bucket)
+        in_buckets = [
+            b["from"] for b in facet["buckets"] if self.multi_id in holding(b)
+        ]
+        self.assertEqual(in_buckets, [801, 1401])
+
+
 class DocumentTests(TwoComponentCase):
     def test_the_document_row_lists_both_components(self):
         payload = document_payload(self.documents["open"].pk, self.anonymous, "en")
