@@ -58,7 +58,7 @@ ROLE_NODES = [
     ("component", "type", "reference", "comp_type"),
     ("component", "color_features", "reference", "comp_colour"),
     ("analysis", "label_of_name", "string", "an_name"),
-    ("analysis", "component_observed", "resource-instance", "an_observed"),
+    ("analysis", "component_observed", "resource-instance-list", "an_observed"),
     ("analysis", "analysis_by_project", "resource-instance", "an_project"),
     ("analysis", "sample_used", "resource-instance", "an_sample"),
     ("analysis", "analysis_technique_used", "reference", "an_technique"),
@@ -339,6 +339,28 @@ class ExplorerCase(TestCase):
             "evidence_analyses",
             cls.refs(cls.analyses["open"], cls.analyses["on_document"]),
         )
+
+    @classmethod
+    def add_two_component_analysis(cls):
+        """An analysis ``multi`` observing two components of the open Document: ``components["open"]`` and the new ``components["second"]``.
+
+        Added on demand so the counts of the base corpus stay what they are.
+        """
+        second = cls.components["second"] = cls.new_resource(
+            "component", "f. 2r — second"
+        )
+        cls.tile(
+            second,
+            "item_visual_is_part_of_document",
+            cls.refs(cls.documents["open"]),
+        )
+        multi = cls.analyses["multi"] = cls.new_resource("analysis", "X04 — two parts")
+        cls.tile(
+            multi,
+            "component_observed",
+            cls.refs(cls.components["open"], second),
+        )
+        return multi
 
     @classmethod
     def new_resource(cls, slug, name, state=ACTIVE):

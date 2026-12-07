@@ -87,7 +87,7 @@ const DOCUMENT: DocumentPayload = documentPayload({
             technique: XRF_URI,
             dataKind: "xy",
             unpublished: false,
-            component: null,
+            components: [],
             zones: [
                 {
                     canvas: 0,
@@ -103,7 +103,7 @@ const DOCUMENT: DocumentPayload = documentPayload({
             technique: XRF_URI,
             dataKind: "xy",
             unpublished: false,
-            component: null,
+            components: [],
             zones: [
                 {
                     canvas: 1,

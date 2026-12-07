@@ -1,0 +1,57 @@
+{% load i18n %}
+
+<div class="mf-pv" data-bind="attr: { 'aria-busy': loading() ? 'true' : 'false' }">
+    <div class="mf-pv-loading d-flex flex-wrap align-items-center gap-8 text-muted text-sm" role="status" data-bind="visible: loading">
+        <span class="ms-spinner ms-spinner--sm" aria-hidden="true"></span>{% trans "Loading the preview…" %}
+    </div>
+    <p class="mf-pv-error text-danger" role="alert" data-bind="visible: error, text: error"></p>
+
+    <div class="mf-pv-grid" data-bind="visible: !loading() && !error()">
+        <div class="min-w-0">
+            <h5>{% trans "Curve" %}</h5>
+            <div class="mf-pv-disp d-flex flex-wrap align-items-center gap-8 text-sm">
+                <span class="text-muted" data-bind="visible: cell().choosable">{% trans "Display" %}</span>
+                <!-- ko if: cell().choosable && canChange -->
+                <button type="button" class="mf-disp-btn mf-pv-pick" aria-haspopup="dialog" data-bind="css: { 'mf-disp-none': cell().kind === 'none' }, click: choose">
+                    <span class="text-ellipsis min-w-0" data-bind="text: cell().text"></span>
+                    <span class="mf-disp-auto" data-bind="visible: cell().badge, text: cell().badge"></span>
+                    <i class="fa fa-chevron-down mf-disp-pen" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: create">{% trans "Create a display…" %}</button>
+                <!-- /ko -->
+                <!-- ko if: cell().choosable && !canChange -->
+                <span class="mf-pv-fixed" data-bind="text: cell().text"></span>
+                <!-- /ko -->
+            </div>
+            <!-- ko foreach: charts -->
+            <div class="mf-pv-chart" data-bind="plotly: $data"></div>
+            <!-- /ko -->
+            <p class="mf-pv-note text-warning text-sm" role="status" data-bind="visible: note, text: note"></p>
+            <h5 class="mf-pv-h" data-bind="text: csvHeading"></h5>
+            <pre class="mf-pv-csv" data-bind="text: excerpt"></pre>
+        </div>
+        <div class="min-w-0">
+            <h5>{% trans "Description written in “Additional metadata” of the CSV" %}</h5>
+            <div class="mf-segctl" role="group" aria-label="{% trans 'Language' %}">
+                <!-- ko foreach: languages -->
+                <button type="button" data-bind="text: label, attr: { 'aria-pressed': $component.language() === key ? 'true' : 'false' }, click: $component.setLanguage"></button>
+                <!-- /ko -->
+            </div>
+            <div class="mf-pv-desc" data-bind="visible: hasDescription, text: descriptionText"></div>
+            <p class="mf-pv-none text-muted text-sm" data-bind="visible: !hasDescription()">{% trans "No description for this file." %}</p>
+            <!-- ko if: facts().length -->
+            <h5 class="mf-pv-h">{% trans "Facts read from the file" %}</h5>
+            <dl class="mf-pv-facts" data-bind="foreach: facts">
+                <dt data-bind="text: label"></dt>
+                <dd data-bind="text: text"></dd>
+            </dl>
+            <!-- /ko -->
+            <!-- ko if: warnings().length -->
+            <h5 class="mf-pv-h">{% trans "Warnings" %}</h5>
+            <ul class="mf-pv-warn" data-bind="foreach: warnings">
+                <li data-bind="text: $data"></li>
+            </ul>
+            <!-- /ko -->
+        </div>
+    </div>
+</div>

@@ -209,6 +209,19 @@ describe('saveConfigEdit', () => {
         expect(getRendererConfig).toHaveBeenCalledTimes(1);
     });
 
+    it('hands the alert the server message as escaped text, never markup', async () => {
+        respondWith(409, {
+            saved: false,
+            reason: 'not_found',
+            message: '<img src=x onerror="alert(1)">',
+        });
+
+        await vm.saveConfigEdit();
+
+        expect(alerts[0].text).not.toContain('<img');
+        expect(alerts[0].text).toContain('&lt;img');
+    });
+
     it('still reports a failure that carries no body', async () => {
         // A 500 from RendererConfig.DoesNotExist has no JSON to read.
         respondWith(500, undefined);
@@ -342,5 +355,74 @@ describe('performDelete', () => {
         expect(alerts[0].title).toBe('Protected configuration');
         expect(alerts[0].text).toBe('This configuration cannot be deleted.');
         expect(invalidate).not.toHaveBeenCalled();
+    });
+});
+
+describe('what the host is told', () => {
+    it('hands the saved row to onConfigSaved', async () => {
+        const onConfigSaved = vi.fn();
+        const vm = new ImporterConfigurationViewModel({
+            rendererConfigs: ko.observableArray([]),
+            onConfigSaved,
+        });
+        respondWith(200, { configid: 'new-id', name: 'N' });
+
+        await vm.saveConfigEdit();
+
+        expect(onConfigSaved).toHaveBeenCalledWith({ configid: 'new-id', name: 'N' });
+    });
+
+    it('calls onConfigSaved with no argument after a delete', async () => {
+        const onConfigSaved = vi.fn();
+        const vm = new ImporterConfigurationViewModel({
+            rendererConfigs: ko.observableArray([]),
+            onConfigSaved,
+        });
+        respondWith(200, { deleted: true });
+
+        await vm.performDelete({ configid: 'x', name: 'N' });
+
+        expect(onConfigSaved).toHaveBeenCalledTimes(1);
+        expect(onConfigSaved.mock.calls[0]).toEqual([]);
+    });
+
+    it('does not throw without a host callback', async () => {
+        const vm = new ImporterConfigurationViewModel({ rendererConfigs: ko.observableArray([]) });
+        respondWith(200, { configid: 'x' });
+        await expect(vm.saveConfigEdit()).resolves.toBeUndefined();
+    });
+});
+
+describe('startNew and initialName', () => {
+    it('opens the panel for a new configuration', () => {
+        const vm = new ImporterConfigurationViewModel({
+            rendererConfigs: ko.observableArray([]),
+            startNew: true,
+        });
+        expect(vm.showConfigurationPanel()).toBe(true);
+        expect(vm.editConfigurationId()).toBeUndefined();
+    });
+
+    it('prefills the name after the reset', () => {
+        const vm = new ImporterConfigurationViewModel({
+            rendererConfigs: ko.observableArray([]),
+            startNew: true,
+            initialName: 'XRF canal',
+        });
+        expect(vm.configurationName()).toBe('XRF canal');
+    });
+
+    it('leaves the panel closed by default', () => {
+        const vm = new ImporterConfigurationViewModel({ rendererConfigs: ko.observableArray([]) });
+        expect(vm.showConfigurationPanel()).toBeFalsy();
+    });
+
+    it('prefills the name without opening the panel when startNew is absent', () => {
+        const vm = new ImporterConfigurationViewModel({
+            rendererConfigs: ko.observableArray([]),
+            initialName: 'X',
+        });
+        expect(vm.configurationName()).toBe('X');
+        expect(vm.showConfigurationPanel()).toBeFalsy();
     });
 });

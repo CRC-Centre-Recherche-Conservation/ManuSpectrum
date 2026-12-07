@@ -324,6 +324,7 @@ class BufferIsolationTests(CreateAllBase):
         self.assertEqual(results[1]["error"], "Creation failed for this item.")
         self.assertNotIn("Client Error", json.dumps(payload))
         self.assertNotIn("Forbidden", json.dumps(payload))
+        self.assertNotIn("403", json.dumps(results[1]))
 
         # Survivors are items 0 and 2; item 1 failed and has no resourceId.
         survivor_ids = {r["resourceId"] for r in results if r["status"] == "created"}

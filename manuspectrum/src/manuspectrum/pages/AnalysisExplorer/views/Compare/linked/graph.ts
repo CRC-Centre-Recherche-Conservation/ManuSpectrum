@@ -74,8 +74,8 @@ class GraphBuilder {
     readonly places = new Map<NodeId, NodePlace[]>();
     readonly itemPlaces = new Map<NodeId, NodePlace[]>();
     readonly techniqueOf = new Map<string, string>();
-    /** The component each analysis of the Selection observes, null for none. */
-    readonly componentOf = new Map<string, string | null>();
+    /** The components each analysis of the Selection observes, none for the document itself. */
+    readonly componentsOf = new Map<string, string[]>();
     /** The canvases of the synthesis each analysis is placed on. */
     readonly canvasesOf = new Map<string, string[]>();
     readonly components = new Set<string>();
@@ -158,14 +158,13 @@ function addAnalysis(builder: GraphBuilder, hit: AnalysisHit): NodeId {
         );
     }
     builder.link(record, documentNode(hit.document.id), hit.document.name);
-    builder.componentOf.set(hit.id, hit.component?.id ?? null);
-    if (hit.component) {
-        builder.components.add(hit.component.id);
-        builder.link(
-            record,
-            componentNode(hit.component.id),
-            hit.component.name,
-        );
+    builder.componentsOf.set(
+        hit.id,
+        hit.components.map((component) => component.id),
+    );
+    for (const component of hit.components) {
+        builder.components.add(component.id);
+        builder.link(record, componentNode(component.id), component.name);
     }
     if (hit.canvas) builder.link(record, canvasNode(hit.canvas));
     for (const material of hit.materials) {
@@ -251,8 +250,9 @@ function addSynthesis(
                 ...(builder.canvasesOf.get(id) ?? []),
                 entry.canvas,
             ]);
-            const cell = analysisCell(builder, id, entry.canvas);
-            if (cell) builder.link(record, cell);
+            for (const cell of analysisCells(builder, id, entry.canvas)) {
+                builder.link(record, cell);
+            }
         }
         for (const id of entry.materials) {
             builder.link(materialNode(id), canvas);
@@ -299,8 +299,9 @@ function addSynthesis(
         for (const id of material.evidence) {
             builder.cite(analysisNode(id), record);
             for (const canvas of builder.canvasesOf.get(id) ?? []) {
-                const cell = analysisCell(builder, id, canvas);
-                if (cell) builder.link(record, cell);
+                for (const cell of analysisCells(builder, id, canvas)) {
+                    builder.link(record, cell);
+                }
             }
         }
         for (const id of material.objects) {
@@ -314,18 +315,17 @@ function addSynthesis(
     }
 }
 
-/** The coverage cell of an analysis on `canvas`: its component and technique; null when its technique is unknown. */
-function analysisCell(
+/** The coverage cells of an analysis on `canvas`: one per component it observes (one without component for the document itself), with its technique; none when its technique is unknown. */
+function analysisCells(
     builder: GraphBuilder,
     analysis: string,
     canvas: string,
-): NodeId | null {
+): NodeId[] {
     const technique = builder.techniqueOf.get(analysis);
-    if (!technique) return null;
-    return cellNode(
-        canvas,
-        builder.componentOf.get(analysis) ?? null,
-        technique,
+    if (!technique) return [];
+    const components = builder.componentsOf.get(analysis) ?? [];
+    return (components.length > 0 ? components : [null]).map((component) =>
+        cellNode(canvas, component, technique),
     );
 }
 

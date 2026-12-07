@@ -11,6 +11,7 @@ import uuid
 from django.utils.decorators import method_decorator
 from arches.app.utils.decorators import group_required
 from arches.app.views.api import APIBase
+from manuspectrum.measurement_files import matching
 from manuspectrum.models import RendererConfig
 from manuspectrum.constants.xy_presets import (
     canonical_config_id,
@@ -27,8 +28,27 @@ from arches.app.utils.betterJSONSerializer import JSONSerializer
 logger = logging.getLogger(__name__)
 
 
+def configuration_family(row):
+    """Matching family of a stored configuration row (``None`` when unknown).
+
+    Read from the row's ``config``: its ``presetKey``, else the unit of
+    ``display.xAxisLabel``. One rule with the review rows
+    (``matching.family_of``).
+    """
+    config = row.get("config")
+    if not isinstance(config, dict):
+        return None
+    display = config.get("display")
+    label = display.get("xAxisLabel") if isinstance(display, dict) else None
+    return matching.family_of(
+        config.get("presetKey"), label if isinstance(label, str) else None
+    )
+
+
 class RendererView(APIBase):
     """The configurations stored for a renderer.
+
+    Each configuration carries ``protected`` and ``family``.
 
     A renderer without configurations (every renderer but the XY one) answers
     200 with an empty ``configs`` list.
@@ -47,7 +67,11 @@ class RendererView(APIBase):
             # real barrier is server-side, below; this only spares a curator
             # a click that was always going to be refused.
             renderer["configs"] = [
-                {**config, "protected": is_seeded_preset(config["configid"])}
+                {
+                    **config,
+                    "protected": is_seeded_preset(config["configid"]),
+                    "family": configuration_family(config),
+                }
                 for config in renderer_config.values()
             ]
             return JSONResponse(renderer)

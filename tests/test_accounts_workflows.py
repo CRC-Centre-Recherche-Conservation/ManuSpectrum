@@ -273,6 +273,29 @@ class NoticeTests(PassCase):
         self.assertTrue(self.exists(made))
 
 
+class MeasurementWorkflowTests(PassCase):
+    NAME = "measurement-files-workflow"
+
+    def test_every_cleaned_kind_has_a_label(self):
+        self.assertEqual(set(workflows.KIND_LABELS), set(workflows.KINDS))
+        self.assertIn(self.NAME, workflows.KIND_LABELS)
+
+    def test_an_abandoned_run_loses_its_history_and_nothing_else(self):
+        workflow = self.begin(idle=100, name=self.NAME)
+        existing = self.made(uuid.uuid4(), self.creator, state=ACTIVE, idle=400)
+        self.go(NOW)
+        report = self.go(NOW + timedelta(days=7))
+        self.assertEqual(report.cleaned, [str(workflow)])
+        self.assertFalse(WorkflowHistory.objects.filter(pk=workflow).exists())
+        self.assertTrue(self.exists(existing))
+        self.assertEqual(EditLog.objects.filter(edittype="delete").count(), 0)
+
+    def test_an_abandoned_run_has_nobody_to_notify(self):
+        self.begin(idle=100, name=self.NAME)
+        self.go(NOW)
+        self.assertEqual([m for m in mail.outbox if m.to != SUMMARY], [])
+
+
 class CleanupTests(PassCase):
     def clean(self, idle=100, **made):
         workflow = self.begin(idle=idle)

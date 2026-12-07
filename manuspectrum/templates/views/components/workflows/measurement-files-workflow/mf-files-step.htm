@@ -1,0 +1,183 @@
+{% load i18n %}
+
+<div class="mf-step mf-files" data-bind="css: { 'mf-files-both': a() && b() }">
+    <div class="mf-col">
+        <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error, text: error"></div>
+
+        <!-- ko ifnot: readOnly -->
+        <!-- ko if: ready -->
+        <div class="mf-switcher" role="group" aria-label="{% trans 'What you want to do' %}">
+            <button type="button" class="mf-opt" data-bind="css: { 'mf-opt-on': a }, attr: { 'aria-pressed': a() ? 'true' : 'false' }, click: function() { toggle('a'); }">
+                <span class="mf-tick"><i class="fa fa-check" aria-hidden="true"></i></span>
+                <i class="fa fa-upload mf-opt-icon" aria-hidden="true"></i>
+                <span class="mf-opt-title">{% trans "Drop files" %}</span>
+                <small>{% trans "A folder or a ZIP of a campaign" %}</small>
+            </button>
+            <button type="button" class="mf-opt" data-bind="css: { 'mf-opt-on': b }, disable: !hasStored(), attr: { 'aria-pressed': b() ? 'true' : 'false' }, click: function() { toggle('b'); }">
+                <span class="mf-tick"><i class="fa fa-check" aria-hidden="true"></i></span>
+                <i class="fa fa-refresh mf-opt-icon" aria-hidden="true"></i>
+                <span class="mf-opt-title">{% trans "Convert the files already stored" %}</span>
+                <small data-bind="text: hasStored() ? storedSummary() : noStoredText"></small>
+            </button>
+        </div>
+        <!-- /ko -->
+        <!-- /ko -->
+
+        <p class="mf-note mf-launched" role="status" data-bind="visible: launched">{% trans "Reading started — see « Review »" %}</p>
+        <p class="mf-note mf-closed" role="status" data-bind="visible: closedNote, text: closedNote"></p>
+
+        <div class="mf-intake" role="status" data-bind="visible: showRail">
+            <span class="sr-only" data-bind="text: announcement"></span>
+            <!-- ko if: sending -->
+            <div aria-live="off">
+                <p class="mf-intake-count" data-bind="text: sendText"></p>
+                <div class="progress mf-intake-bar">
+                    <div class="progress-bar progress-bar-striped active" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-bind="style: { width: uploadPercent() }, attr: { 'aria-valuenow': uploadNow }"></div>
+                </div>
+                <p class="help-block">{% trans "Stay on this step until sending ends." %}</p>
+            </div>
+            <!-- /ko -->
+            <!-- ko ifnot: sending -->
+            <p class="mf-intake-count" data-bind="text: intakeText"></p>
+            <!-- /ko -->
+            <p class="help-block mf-read-help" data-bind="visible: canRead">{% trans "Saving this step, at the bottom of the page, reads the files on the server and opens « Review »." %}</p>
+        </div>
+
+        <!-- ko if: unsent -->
+        <div class="mf-note mf-refused mf-unsent" role="alert" data-bind="foreach: unsentLines">
+            <p class="mf-unsent-line">
+                <!-- ko if: stopped --><strong>{% trans "Sending stopped." %}</strong><!-- /ko -->
+                <span data-bind="text: text"></span>
+                {% trans "These files were not sent:" %}
+                <span class="mf-mono" data-bind="text: names"></span>
+            </p>
+        </div>
+        <!-- /ko -->
+
+        <div class="mf-files-cols" data-bind="visible: !readOnly()">
+            <!-- ko if: a -->
+            <div class="mf-block">
+                <div class="mf-dropwrap" data-bind="dropzone: dropOptions">
+                    <!-- ko if: state() === 'empty' -->
+                    <div class="mf-drop mf-drop-large" data-bind="css: { 'mf-drop-over': dragging }">
+                        <i class="fa fa-cloud-upload mf-drop-icon" aria-hidden="true"></i>
+                        <div>{% trans "Drop a folder or a ZIP file here" %}</div>
+                        <div class="d-flex flex-wrap align-items-center justify-content-center gap-8">
+                            <button type="button" class="btn btn-sm" data-bind="css: canRead() ? 'btn-default' : 'btn-primary', enable: !locked(), click: pickFolder">{% trans "Choose a folder" %}</button>
+                            <span class="text-muted">{% trans "or" %}</span>
+                            <button type="button" class="btn btn-link btn-sm" data-bind="enable: !locked(), click: pickZip">{% trans "a ZIP file" %}</button>
+                        </div>
+                        <small class="mf-limits" data-bind="text: limitsText"></small>
+                    </div>
+                    <!-- /ko -->
+
+                    <!-- ko if: state() === 'received' -->
+                    <div class="mf-drop mf-drop-strip" data-bind="css: { 'mf-drop-over': dragging }">
+                        <span>{% trans "Add files: drop them here, or" %}</span>
+                        <button type="button" class="btn btn-link btn-sm" data-bind="enable: !locked(), click: pickFolder">{% trans "choose a folder" %}</button>
+                        <span aria-hidden="true">·</span>
+                        <button type="button" class="btn btn-link btn-sm" data-bind="enable: !locked(), click: pickZip">{% trans "a ZIP file" %}</button>
+                    </div>
+                    <!-- /ko -->
+
+                    <!-- ko if: state() === 'sending' -->
+                    <div class="mf-drop mf-drop-strip mf-drop-idle">
+                        <span>{% trans "Add files: drop them here, or" %} {% trans "choose a folder" %} · {% trans "a ZIP file" %}</span>
+                    </div>
+                    <!-- /ko -->
+                </div>
+
+                <input type="file" class="hidden" multiple webkitdirectory data-bind="attr: { id: folderInputId }, event: { change: onPicked }" />
+                <input type="file" class="hidden" accept=".zip" data-bind="attr: { id: zipInputId }, event: { change: onPicked }" />
+
+                <p class="mf-zip help-block" role="status" data-bind="visible: zipText, text: zipText"></p>
+
+                <!-- ko if: refusalView().total && state() !== 'sending' -->
+                <div class="mf-refusals well well-sm" data-bind="with: refusalView">
+                    <span class="mf-refusal-head" data-bind="text: $component.refusedHead"></span>
+                    <!-- ko foreach: parts -->
+                    <span class="mf-refusal-part" data-bind="text: $component.partText($data)"></span>
+                    <!-- /ko -->
+                    <button type="button" class="btn btn-link btn-xs" data-bind="click: $component.toggleRefusalNames, attr: { 'aria-expanded': $component.refusalsOpen() ? 'true' : 'false', 'aria-controls': $component.refusalNamesId }">
+                        <span data-bind="visible: !$component.refusalsOpen()">{% trans "See the names" %}</span>
+                        <span data-bind="visible: $component.refusalsOpen()">{% trans "Hide the names" %}</span>
+                    </button>
+                    <div class="mf-refusal-names" data-bind="attr: { id: $component.refusalNamesId }, css: { hidden: !$component.refusalsOpen() }">
+                        <!-- ko foreach: parts -->
+                        <div>
+                            <strong data-bind="text: label"></strong>
+                            <span class="mf-mono" data-bind="text: names.join(', ')"></span>
+                        </div>
+                        <!-- /ko -->
+                    </div>
+                </div>
+                <!-- /ko -->
+
+                <!-- ko if: state() === 'received' -->
+                <!-- ko ifnot: selectedCount -->
+                <div class="mf-section-head d-flex flex-wrap align-items-center gap-10">
+                    <i class="fa fa-folder-open-o" aria-hidden="true"></i>
+                    <h4>{% trans "Files received" %}</h4>
+                </div>
+                <!-- /ko -->
+                <!-- ko if: selectedCount -->
+                <div class="mf-section-head mf-selection-bar d-flex flex-wrap align-items-center gap-10">
+                    <span class="mf-bar-count" data-bind="text: checkedText"></span>
+                    <button type="button" class="btn btn-default btn-sm mf-remove-selected" data-bind="enable: !locked(), click: removeSelected">{% trans "Remove from the batch" %}</button>
+                    <button type="button" class="btn btn-link btn-sm mf-clear-selected" data-bind="click: clearSelection">{% trans "Untick all" %}</button>
+                </div>
+                <!-- /ko -->
+                <ul class="mf-groups" aria-label="{% trans 'Files received' %}" data-bind="foreach: folders">
+                    <li class="mf-grp">
+                        <div class="mf-grp-row d-flex align-items-center gap-8">
+                            <input type="checkbox" data-bind="mfState: $component.stateOf($data), attr: { 'aria-label': $component.folderLabel($data) }, enable: !$component.locked(), event: { change: $component.toggleFolder }" />
+                            <button type="button" class="mf-grp-toggle" data-bind="click: $component.toggleOpen, attr: { 'aria-expanded': $component.isOpen($data) ? 'true' : 'false', 'aria-controls': $component.listId($data) }">
+                                <i class="fa" aria-hidden="true" data-bind="css: $component.isOpen($data) ? 'fa-caret-down' : 'fa-caret-right'"></i>
+                                <span class="mf-grp-name mf-mono" data-bind="text: label"></span>
+                                <span class="mf-count" data-bind="text: $component.folderDetail($data)"></span>
+                            </button>
+                        </div>
+                        <!-- ko if: $component.isOpen($data) -->
+                        <ul class="mf-files-in" data-bind="attr: { id: $component.listId($data) }, foreach: $component.itemsOf($data)">
+                            <li class="mf-file-row">
+                                <label>
+                                    <input type="checkbox" data-bind="mfState: $component.fileState($data), enable: !$component.locked(), event: { change: $component.toggleFile }" />
+                                    <span class="mf-mono" data-bind="text: name"></span>
+                                </label>
+                            </li>
+                        </ul>
+                        <!-- /ko -->
+                    </li>
+                </ul>
+                <!-- /ko -->
+            </div>
+            <!-- /ko -->
+
+            <!-- ko if: b -->
+            <div class="mf-block">
+                <div class="mf-section-head d-flex flex-wrap align-items-center gap-10">
+                    <i class="fa fa-refresh" aria-hidden="true"></i>
+                    <h4>{% trans "Files already stored, without a CSV" %}</h4>
+                    <span class="mf-count" data-bind="text: selectedText"></span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-condensed mf-tech-table">
+                        <thead><tr><th></th><th>{% trans "Format" %}</th><th class="text-right">{% trans "Files" %}</th><th class="text-right">{% trans "Analyses" %}</th><th>{% trans "Example" %}</th></tr></thead>
+                        <tbody data-bind="foreach: groups">
+                            <tr>
+                                <td><input type="checkbox" data-bind="attr: { checked: checked, 'aria-label': $parent.groupLabel($data) }, enable: !$parent.locked(), event: { change: $parent.toggleGroup }" /></td>
+                                <td data-bind="text: label"></td>
+                                <td class="text-right" data-bind="text: count"></td>
+                                <td class="text-right" data-bind="text: analyses"></td>
+                                <td class="mf-mono" data-bind="text: example"></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="help-block" data-bind="visible: skippedText, text: skippedText"></p>
+                <p class="help-block">{% trans "A group is selected as a whole; a file can be set aside afterwards at the « Review » step." %}</p>
+            </div>
+            <!-- /ko -->
+        </div>
+    </div>
+</div>

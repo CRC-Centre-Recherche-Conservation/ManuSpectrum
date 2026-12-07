@@ -78,6 +78,7 @@ OPTIONAL_METRICS = LABELLED_APP_METRICS | frozenset(
         "manuspectrum_release_schedule_failed",
         "manuspectrum_login_records_prune_timestamp_seconds",
         "manuspectrum_workflow_cleanup_timestamp_seconds",
+        "manuspectrum_measurement_purge_timestamp_seconds",
         "manuspectrum_tsm_check_enabled",
         "manuspectrum_tsm_log_include_ok",
         "manuspectrum_tsm_backup_last_success_timestamp_seconds",
