@@ -29,7 +29,7 @@ from arches.app.utils.permission_backend import (
     get_nodegroups_by_perm,
 )
 
-from manuspectrum.analysis_batches import geometry, names, targets
+from manuspectrum.analysis_batches import geometry, names, placement, targets
 from manuspectrum.constants.analysis_batches import (
     IDENTIFIER_INTERNAL_ITEM,
     NAME_TYPE_PREFERRED_ITEM,
@@ -61,6 +61,7 @@ BLOCK_NOT_EDITABLE = "not_editable"
 BLOCK_NOT_CREATABLE = "not_creatable"
 BLOCK_OTHER_PROJECT = "other_project"
 BLOCK_SAMPLE_UNKNOWN = "sample_unknown"
+BLOCK_POSITION_UNCHECKED = "position_unchecked"
 
 WARN_TARGETS_DOCUMENT = "targets_document"
 WARN_ZONE_NOT_IN_DOCUMENT = "zone_not_in_document"
@@ -211,7 +212,9 @@ class RowPlan:
 
     ``differences`` are ``{"field", "stored", "yours"}``; ``zone_state`` says
     what became of the position (``placed``, ``estimated``, ``unchecked``,
-    ``unplaced``, or empty when the row has none or keeps a stored one).
+    ``unplaced``, ``to_check`` for an export position nobody confirmed (its
+    row is blocked), ``none`` for the decision « no position », or empty when
+    the row has none or keeps a stored one).
     """
 
     row_id: str
@@ -607,6 +610,14 @@ def _folio_text(row):
     return names.folio_text(folio) if _text(folio) else ""
 
 
+def _has_zone(ctx, analysis):
+    """Whether the stored Analysis *analysis* holds a zone feature."""
+    return any(
+        isinstance(value, Mapping) and value.get("features")
+        for value in _stored_values(ctx, analysis, "zone")
+    )
+
+
 def _blockers(ctx, row, existing):
     found = []
     if any((cell or {}).get("conflict") for cell in row.cells.values()):
@@ -622,6 +633,13 @@ def _blockers(ctx, row, existing):
     ask = _cell(row, "sample")
     if isinstance(ask, Mapping) and ask.get("resource") not in ctx.samples:
         found.append(BLOCK_SAMPLE_UNKNOWN)
+    zoned = (
+        {str(row.analysis_id)}
+        if existing and _has_zone(ctx, str(row.analysis_id))
+        else ()
+    )
+    if placement.state_of(row.cells, row.analysis_id, zoned) == "to_check":
+        found.append(BLOCK_POSITION_UNCHECKED)
     if existing:
         card = ctx.cards.get(str(row.analysis_id))
         if card is None or not card.editable:
@@ -815,8 +833,13 @@ def _sample(ctx, draft, spot, code, zone, folio_text, target, feature_of, date):
 
 
 def _position_cell(row):
+    """The position of *row*, ``None`` for a row without one or decided to have none."""
     position = _cell(row, "position")
-    return position if isinstance(position, Mapping) else None
+    return position if placement.is_position(position) else None
+
+
+def _no_position(row):
+    return placement.is_none(_cell(row, "position"))
 
 
 def _build_new(ctx, draft):
@@ -831,6 +854,8 @@ def _build_new(ctx, draft):
     feature, state = (None, "")
     if position is not None:
         feature, state = _zone(ctx, draft, position, "zone")
+    elif _no_position(row):
+        state = "none"
     draft.plan.zone_state = state
 
     def feature_of(role):
@@ -951,6 +976,8 @@ def _build_existing(ctx, draft):
 
     position = _position_cell(row)
     observed = _stored(ctx, analysis, "component_observed")
+    if _no_position(row):
+        plan.zone_state = "none"
     if position is not None:
         feature, state = _zone(ctx, draft, position, "zone")
         features = [
@@ -1226,6 +1253,7 @@ def plan_row(ctx, row):
             "blocked",
             blockers=list(dict.fromkeys(blockers)),
             analysis_id=draft.plan.analysis_id,
+            zone_state="to_check" if BLOCK_POSITION_UNCHECKED in blockers else "",
         )
     draft.commit()
     return draft.plan
@@ -1294,7 +1322,12 @@ def plan_run(run, frames=None):
     plans = [plan_row(ctx, row) for row in ctx.rows]
     counts = {"create": 0, "complete": 0, "nothing": 0, "blocked": 0}
     counts.update(
-        components=0, samples=0, zones=0, zones_estimated=0, zones_unchecked=0
+        components=0,
+        samples=0,
+        zones=0,
+        zones_estimated=0,
+        zones_unchecked=0,
+        zones_to_check=0,
     )
     for found in plans:
         counts[found.action] += 1
@@ -1307,6 +1340,8 @@ def plan_run(run, frames=None):
             counts["zones_estimated"] += 1
         if found.zone_state == "unchecked":
             counts["zones_unchecked"] += 1
+        if found.zone_state == "to_check":
+            counts["zones_to_check"] += 1
     counts["written"] = sum(1 for row in ctx.rows if row.state == "written")
     result = RunPlan(plans, counts, [])
     counts["files"] = (

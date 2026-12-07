@@ -112,6 +112,12 @@ ERROR_LABELS = {
     "table_too_long": gettext_noop("This table has too many lines to be read."),
     "table_too_wide": gettext_noop("This table has too many columns to be read."),
     "bad_value": gettext_noop("This value does not fit this field."),
+    "zone_not_in_document": gettext_noop(
+        "The image of this position is not in the manifest of the document."
+    ),
+    "zone_without_service": gettext_noop(
+        "The image of this position has no image service."
+    ),
     "too_many": gettext_noop("Too many entries for one campaign."),
     "staged_missing": gettext_noop("This file is no longer held: deposit it again."),
     "storage_unavailable": gettext_noop(
@@ -192,6 +198,10 @@ PLAN_BLOCKERS = {
     ),
     "not_creatable": gettext_noop("You may not create this kind of record."),
     "other_project": gettext_noop("This analysis belongs to another project."),
+    "position_unchecked": gettext_noop(
+        "The position of this measurement comes from an annotation export and "
+        "nobody has checked it yet."
+    ),
     "sample_unknown": gettext_noop(
         "The sample named is not a sample of this document you can read."
     ),

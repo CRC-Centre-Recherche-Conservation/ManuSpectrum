@@ -12737,3 +12737,20 @@ msgstr "fichier ajouté"
 #: templates/javascript.htm
 msgid "file left out"
 msgstr "fichier laissé de côté"
+
+# analysis campaign: image step, server
+#: constants/analysis_batches.py
+msgid "The image of this position is not in the manifest of the document."
+msgstr "L'image de cette position n'est pas dans le manifeste du document."
+
+#: constants/analysis_batches.py
+msgid "The image of this position has no image service."
+msgstr "L'image de cette position n'a pas de service d'image."
+
+#: constants/analysis_batches.py
+msgid ""
+"The position of this measurement comes from an annotation export and nobody "
+"has checked it yet."
+msgstr ""
+"La position de cette mesure vient d'un export d'annotations et personne ne "
+"l'a encore vérifiée."

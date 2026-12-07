@@ -272,6 +272,83 @@ class DocumentTests(reg.AnnotationFixtures):
             self.assertEqual(geometry.document_canvases(self.resource.pk), ("", []))
 
 
+def manifest_of(count, version=2, unserved=()):
+    """A Presentation 2 (or 3) manifest of *count* canvases named ``f<n>r``; those in *unserved* have no image service."""
+    if version == 3:
+        return {
+            "@context": "http://iiif.io/api/presentation/3/context.json",
+            "id": "https://h/m",
+            "type": "Manifest",
+            "items": [],
+        }
+    canvases = []
+    for n in range(1, count + 1):
+        resource = (
+            {} if n in unserved else {"service": {"@id": f"https://h/iiif/3/p{n}"}}
+        )
+        canvases.append(
+            {
+                "@id": f"https://h/canvas/{n}",
+                "label": f"f{n}r",
+                "width": 100,
+                "height": 200,
+                "images": [{"resource": resource}],
+            }
+        )
+    return {
+        "@context": "http://iiif.io/api/presentation/2/context.json",
+        "@type": "sc:Manifest",
+        "@id": MANIFEST,
+        "sequences": [{"canvases": canvases}],
+    }
+
+
+class PagesTests(SimpleTestCase):
+    def pages(self, url, manifest, document="d1"):
+        with mock.patch.object(
+            geometry, "_stored_manifest", return_value=(url, manifest)
+        ):
+            return geometry.document_pages(document)
+
+    def test_each_canvas_is_a_page_with_its_folio_key_and_service(self):
+        found = self.pages(MANIFEST, manifest_of(2))
+        self.assertEqual(found["manifest"], MANIFEST)
+        first = found["pages"][0]
+        self.assertEqual(first["canvas"], "https://h/canvas/1")
+        self.assertEqual((first["label"], first["folio"]), ("f1r", "1r"))
+        self.assertEqual(first["service"], "https://h/iiif/3/p1")
+        self.assertEqual((first["width"], first["height"]), (100, 200))
+        self.assertEqual((first["placeable"], first["reason"]), (True, None))
+
+    def test_a_label_without_a_digit_has_no_folio_key(self):
+        manifest = manifest_of(1)
+        manifest["sequences"][0]["canvases"][0]["label"] = "front cover"
+        (page,) = self.pages(MANIFEST, manifest)["pages"]
+        self.assertIsNone(page["folio"])
+
+    def test_a_canvas_without_image_service_is_not_placeable(self):
+        found = self.pages(MANIFEST, manifest_of(2, unserved=(2,)))
+        second = found["pages"][1]
+        self.assertEqual((second["placeable"], second["reason"]), (False, "no_service"))
+        self.assertIsNone(second["service"])
+
+    def test_a_document_without_manifest_has_no_page(self):
+        found = self.pages("", None)
+        self.assertEqual(
+            (found["manifest"], found["viewer_manifest"], found["pages"]),
+            (None, None, []),
+        )
+
+    def test_a_stored_v2_manifest_is_what_the_viewer_reads(self):
+        found = self.pages(MANIFEST, manifest_of(1))
+        self.assertEqual(found["viewer_manifest"], MANIFEST)
+
+    def test_a_stored_v3_manifest_is_read_through_the_projects_v2_route(self):
+        found = self.pages(MANIFEST, manifest_of(0, version=3), document="d1")
+        self.assertEqual(found["manifest"], MANIFEST)
+        self.assertTrue(found["viewer_manifest"].endswith("/iiif/v2/manifest/d1"))
+
+
 class SavedZoneTests(reg.AnnotationFixtures):
     def test_a_saved_zone_keeps_the_stamp_the_batch_wrote(self):
         made = geometry.feature(

@@ -108,6 +108,7 @@ class AnalysisLabelTests(SimpleTestCase):
                 "not_creatable",
                 "other_project",
                 "sample_unknown",
+                "position_unchecked",
             },
         )
         self.assertEqual(

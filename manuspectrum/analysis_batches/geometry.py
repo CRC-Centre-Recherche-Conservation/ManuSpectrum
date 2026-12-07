@@ -14,9 +14,12 @@ from typing import Mapping
 
 from arches.app.models.models import TileModel
 
+from manuspectrum.analysis_batches.sources.base import folio_key
+from manuspectrum.iiif import ids
 from manuspectrum.iiif.frame_writes import frame_for_service
 from manuspectrum.iiif.frames import leaflet_round
 from manuspectrum.iiif.sources import canvases_of
+from manuspectrum.utils.iiif_tools import CanvasIIIF
 from manuspectrum.utils.manifest_registry import find_registered
 from manuspectrum.utils.manifest_values import first_manifest_url
 from manuspectrum.utils.role_links import role_node
@@ -62,15 +65,14 @@ def service_of(address):
     return service.rstrip("/")
 
 
-def document_canvases(document_id):
-    """``(manifest URL, canvases)`` of the Document's manifest as stored (role ``doc_manifest``) and ``canvases_of`` its registered row; ``("", [])`` when it has none.
+def _stored_manifest(document_id):
+    """``(manifest URL, manifest)`` of the Document's manifest as stored (role ``doc_manifest``) and its registered row's body; ``("", None)`` when it has none, ``(URL, None)`` when the URL is not registered.
 
-    Reads the database only: a manifest that is not registered is not fetched
-    and has no canvas.
+    Reads the database only: a manifest that is not registered is not fetched.
     """
     node = role_node(*ROLES["doc_manifest"])
     if node is None or not node.nodegroup_id:
-        return "", []
+        return "", None
     tiles = TileModel.objects.filter(
         resourceinstance_id=document_id, nodegroup_id=node.nodegroup_id
     ).order_by("sortorder", "tileid")
@@ -80,9 +82,69 @@ def document_canvases(document_id):
         values.extend(raw if isinstance(raw, list) else [raw])
     url = first_manifest_url(values)
     if not url:
-        return "", []
+        return "", None
     row, _outcome = find_registered(url)
-    return url, canvases_of(getattr(row, "manifest", None))
+    return url, getattr(row, "manifest", None)
+
+
+def document_canvases(document_id):
+    """``(manifest URL, canvases)`` of the Document's stored manifest and ``canvases_of`` its registered row; ``("", [])`` when it has none."""
+    url, manifest = _stored_manifest(document_id)
+    return url, canvases_of(manifest)
+
+
+def document_pages(document_id):
+    """``{"manifest", "viewer_manifest", "pages"}`` of the Document: what the step « On the image » lists.
+
+    ``pages`` has one entry per canvas, ``{canvas, label, folio, service,
+    width, height, placeable, reason}`` (``folio`` the page key of the label,
+    ``reason`` ``"no_service"`` for a canvas without image service).
+    ``viewer_manifest`` is the stored URL when it is a Presentation 2
+    manifest (the one the Arches viewer reads), else the project's own
+    Presentation 2 route of the Document. A Document without a registered
+    manifest has ``manifest`` and ``viewer_manifest`` ``None`` and no page.
+    """
+    url, manifest = _stored_manifest(document_id)
+    if manifest is None:
+        return {"manifest": None, "viewer_manifest": None, "pages": []}
+    pages = []
+    for canvas in canvases_of(manifest):
+        image = canvas["image"]
+        placeable = bool(image["service"])
+        pages.append(
+            {
+                "canvas": canvas["id"],
+                "label": canvas["label"],
+                "folio": folio_key(canvas["label"]),
+                "service": image["service"],
+                "width": image["width"],
+                "height": image["height"],
+                "placeable": placeable,
+                "reason": None if placeable else "no_service",
+            }
+        )
+    viewer = (
+        url
+        if CanvasIIIF.detect_version(manifest) == 2
+        else ids.manifest(document_id, 2)
+    )
+    return {"manifest": url, "viewer_manifest": viewer, "pages": pages}
+
+
+def export_counts(positions, pages):
+    """``{"zones", "matched"}``: how many of *positions* (cell values) are zones, and how many of those name an image of *pages* (``document_pages`` entries)."""
+    named = set()
+    for page in pages:
+        named.add(service_of(page["canvas"]))
+        if page["service"]:
+            named.add(service_of(page["service"]))
+    zones = [
+        p
+        for p in positions
+        if isinstance(p, Mapping) and p.get("shape") in ("point", "rect")
+    ]
+    matched = [p for p in zones if service_of(p.get("image")) in named]
+    return {"zones": len(zones), "matched": len(matched)}
 
 
 def canvas_for(position, canvases):

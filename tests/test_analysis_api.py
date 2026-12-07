@@ -21,6 +21,7 @@ from arches.app.models.models import Node, NodeGroup, ResourceInstance, TileMode
 from arches.app.models.resource import Resource
 from arches.app.utils.permission_backend import assign_perm
 
+from manuspectrum.analysis_batches import geometry, placement
 from manuspectrum.analysis_batches import rows as batch_rows
 from manuspectrum.analysis_batches import undo as batch_undo
 from manuspectrum.analysis_batches import settings_store, writer
@@ -43,6 +44,7 @@ from manuspectrum.views import analysis_batches as batch_views
 from manuspectrum.views import measurement_files as measurement_views
 from tests.explorer_fixtures import ACTIVE, DRAFT
 from tests.test_analysis_source_annotate_on import export_bytes, line
+from tests.test_analysis_geometry import MANIFEST, manifest_of
 from tests.test_analysis_plan import add_plan_nodes
 from tests.test_analysis_targets import XRF_ITEMS, make_lists
 from tests.test_measurement_api_intake import IntakeCase, zip_bytes
@@ -1773,6 +1775,8 @@ class GuardTests(ApiCase):
             ("get", self.name("to-decide", run)),
             ("post", self.name("decisions", run)),
             ("get", self.name("plan", run)),
+            ("get", self.name("pages", run)),
+            ("post", self.name("placements", run)),
         ]
 
     def test_another_user_gets_404_on_every_route(self):
@@ -1814,7 +1818,9 @@ class GuardTests(ApiCase):
             ("get", self.name("rows", run)),
             ("get", self.name("to-decide", run)),
             ("get", self.name("plan", run)),
+            ("get", self.name("pages", run)),
             ("get", self.name("settings")),
+            ("post", self.name("placements", run)),
             ("patch", self.name("options", run)),
             ("post", self.name("decisions", run)),
             ("post", self.name("files", run)),
@@ -3978,3 +3984,231 @@ class ReportResourcesTests(ApiCase):
         self.assertEqual(
             (answer.status_code, answer.json()["error"]), (400, "bad_request")
         )
+
+
+class PagesRouteTests(ApiCase):
+    def pages(self, run, manifest=None, url=MANIFEST):
+        stored = (url, manifest) if manifest is not None else ("", None)
+        with mock.patch.object(geometry, "_stored_manifest", return_value=stored):
+            return self.client.get(self.name("pages", run))
+
+    def position_row(self, run, key, position, source="annotations"):
+        return AnalysisRow.objects.create(
+            run=run,
+            position=AnalysisRow.objects.filter(run=run).count(),
+            key=key,
+            origin="sources",
+            cells={
+                "position": {
+                    "value": position,
+                    "degree": "read",
+                    "source": source,
+                    "conflict": False,
+                    "claims": [],
+                }
+            },
+            state="draft",
+        )
+
+    def test_the_pages_of_the_document_are_listed_in_any_state(self):
+        for state in ("collecting", "review", "written"):
+            response = self.pages(self.make_batch(state=state), manifest_of(3))
+            self.assertEqual(response.status_code, 200, state)
+            self.assertIn("no-store", response.headers["Cache-Control"])
+            body = response.json()
+            self.assertEqual(body["manifest"], MANIFEST)
+            self.assertEqual(body["viewer_manifest"], MANIFEST)
+            self.assertEqual([p["folio"] for p in body["pages"]], ["1r", "2r", "3r"])
+
+    def test_a_document_without_manifest_has_no_page_and_no_manifest(self):
+        body = self.pages(self.make_batch()).json()
+        self.assertEqual(
+            body,
+            {
+                "manifest": None,
+                "viewer_manifest": None,
+                "pages": [],
+                "export": {"zones": 0, "matched": 0},
+            },
+        )
+
+    def test_the_export_counts_its_zones_and_those_that_name_a_page(self):
+        run = self.make_batch(state="review")
+        on_page = {
+            "image": "https://h/iiif/3/p2",
+            "width": 100,
+            "height": 200,
+            "shape": "point",
+            "x": 1,
+            "y": 2,
+        }
+        self.position_row(run, "a", on_page)
+        self.position_row(run, "b", {**on_page, "image": "https://h/iiif/3/other"})
+        self.position_row(run, "c", on_page, source="typed")
+        self.position_row(run, "d", {"shape": "none"})
+        body = self.pages(run, manifest_of(3)).json()
+        self.assertEqual(body["export"], {"zones": 2, "matched": 1})
+
+    def test_the_sql_count_does_not_grow_with_the_canvases(self):
+        counts = []
+        for canvases in (10, 300):
+            run = self.make_batch(state="review")
+            with CaptureQueriesContext(connection) as queries:
+                response = self.pages(run, manifest_of(canvases))
+            self.assertEqual(len(response.json()["pages"]), canvases)
+            counts.append(len(queries))
+        self.assertEqual(counts[0], counts[1])
+
+    def test_the_run_of_another_user_is_a_bodyless_404(self):
+        run = self.make_batch(state="review")
+        other = User.objects.create_user("pages_other", password="x")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        self.client.force_login(other)
+        response = self.pages(run, manifest_of(1))
+        self.assertEqual((response.status_code, response.content), (404, b""))
+
+
+class PlacementRouteTests(ApiCase):
+    SERVICE = "https://h/iiif/3/p2"
+    POINT = {
+        "image": "https://h/iiif/3/p2",
+        "width": 100,
+        "height": 200,
+        "shape": "point",
+        "x": 10,
+        "y": 20,
+    }
+
+    def setUp(self):
+        super().setUp()
+        canvases = mock.patch.object(
+            geometry,
+            "document_canvases",
+            return_value=(MANIFEST, geometry.canvases_of(manifest_of(3))),
+        )
+        canvases.start()
+        self.addCleanup(canvases.stop)
+        self.run = self.make_batch(state="review")
+        self.rows = [self.row(n) for n in range(3)]
+
+    def row(self, n, **cells):
+        return AnalysisRow.objects.create(
+            run=self.run,
+            position=n,
+            key=f"r{n}",
+            origin="sources",
+            cells={
+                f: {
+                    "value": v,
+                    "degree": "read",
+                    "source": "annotations" if f == "position" else "typed",
+                    "conflict": False,
+                    "claims": [],
+                }
+                for f, v in cells.items()
+            },
+            state="draft",
+        )
+
+    def post(self, items, run=None):
+        return self.send("post", self.name("placements", run or self.run), items)
+
+    def test_a_point_is_placed_and_the_row_comes_back_with_its_state(self):
+        response = self.post(
+            {"items": [{"row": str(self.rows[0].id), "position": self.POINT}]}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        (row,) = response.json()["rows"]
+        self.assertEqual(row["placement"], "placed")
+        self.assertEqual(row["cells"]["position"]["value"], self.POINT)
+        self.assertEqual(row["cells"]["position"]["source"], "typed")
+
+    def test_the_row_listing_carries_each_placement_state(self):
+        exported = self.row(5, position={**self.POINT, "x": 1})
+        decided = self.row(6, position={"shape": "none"})
+        self.post({"items": [{"row": str(self.rows[0].id), "position": self.POINT}]})
+        shown = {
+            r["id"]: r["placement"]
+            for r in self.client.get(self.name("rows", self.run)).json()["rows"]
+        }
+        self.assertEqual(shown[str(self.rows[0].id)], "placed")
+        self.assertEqual(shown[str(self.rows[1].id)], "to_place")
+        self.assertEqual(shown[str(exported.id)], "to_check")
+        self.assertEqual(shown[str(decided.id)], "none")
+
+    def test_the_stored_zones_are_read_once_for_the_listing(self):
+        with mock.patch.object(
+            placement, "stored_zones", wraps=placement.stored_zones
+        ) as read:
+            self.client.get(self.name("rows", self.run))
+        self.assertEqual(read.call_count, 1)
+
+    def test_confirming_the_page_is_one_call(self):
+        first = self.row(7, position=self.POINT)
+        second = self.row(8, position={**self.POINT, "x": 50})
+        response = self.post(
+            {"items": [{"row": str(r.id), "confirm": True} for r in (first, second)]}
+        )
+        self.assertEqual(
+            [r["placement"] for r in response.json()["rows"]], ["placed", "placed"]
+        )
+
+    def test_an_image_outside_the_document_is_a_400_with_its_sentence(self):
+        response = self.post(
+            {
+                "items": [
+                    {
+                        "row": str(self.rows[0].id),
+                        "position": {**self.POINT, "image": "https://h/iiif/3/other"},
+                    }
+                ]
+            }
+        )
+        self.assertEqual(response.status_code, 400)
+        body = response.json()
+        self.assertEqual(body["error"], "zone_not_in_document")
+        self.assertTrue(body["message"])
+
+    def test_a_written_row_and_a_run_not_editable_are_409_busy(self):
+        AnalysisRow.objects.filter(pk=self.rows[0].pk).update(state="written")
+        item = {"items": [{"row": str(self.rows[0].id), "position": self.POINT}]}
+        self.assertEqual(self.post(item).status_code, 409)
+        self.assertEqual(self.post(item).json()["error"], "busy")
+        written = self.make_batch(state="written")
+        self.assertEqual(self.post(item, written).status_code, 409)
+
+    def test_a_gone_row_is_a_bodyless_404(self):
+        response = self.post(
+            {"items": [{"row": str(uuid.uuid4()), "position": self.POINT}]}
+        )
+        self.assertEqual((response.status_code, response.content), (404, b""))
+
+    def test_a_malformed_call_is_a_400(self):
+        for body in (
+            {},
+            {"items": []},
+            {"items": "x"},
+            {"items": [{"row": str(self.rows[0].id)}]},
+            {"items": [{"row": str(self.rows[0].id), "position": {"shape": "circle"}}]},
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(self.post(body).status_code, 400)
+        self.assertEqual(
+            self.client.post(
+                self.name("placements", self.run), "[", content_type="application/json"
+            ).status_code,
+            400,
+        )
+
+    def test_the_sql_count_does_not_grow_with_the_items(self):
+        made = [self.row(20 + n) for n in range(50)]
+        self.post({"items": [{"row": str(made[0].id), "position": self.POINT}]})
+        counts = []
+        for count in (5, 50):
+            items = [{"row": str(r.id), "position": self.POINT} for r in made[:count]]
+            with CaptureQueriesContext(connection) as queries:
+                response = self.post({"items": items})
+            self.assertEqual(response.status_code, 200)
+            counts.append(len(queries))
+        self.assertEqual(counts[0], counts[1])

@@ -24,6 +24,7 @@ from django.utils.translation import gettext
 
 from arches.app.utils.permission_backend import user_is_resource_reviewer
 
+from manuspectrum.analysis_batches import geometry, placement
 from manuspectrum.analysis_batches import intake as batch_intake
 from manuspectrum.analysis_batches import names as batch_names
 from manuspectrum.analysis_batches import plan, rows, settings_store, targets
@@ -256,7 +257,8 @@ def _row_error(row, language):
         return {"code": row.error, "label": gettext(msgid)}
 
 
-def _row(row, items, claims=False, language=None):
+def _row(row, items, stored, claims=False, language=None):
+    """The row's payload; *stored* the ids of the analyses that hold a zone (``placement.stored_zones``)."""
     return {
         "id": str(row.id),
         "position": row.position,
@@ -268,6 +270,7 @@ def _row(row, items, claims=False, language=None):
         "analysis_id": str(row.analysis_id) if row.analysis_id else None,
         "group": targets.group_of(row.cells, row.analysis_id),
         "cells": {f: _cell(c, claims) for f, c in row.cells.items()},
+        "placement": placement.state_of(row.cells, row.analysis_id, stored),
         "files": [
             {
                 "id": str(i.id),
@@ -278,6 +281,13 @@ def _row(row, items, claims=False, language=None):
             for i in items
         ],
     }
+
+
+def _rows(run, found, claims=False):
+    """The payloads of *found* rows: their files and the zones their analyses hold read once for all."""
+    items = _items_by_row(run, [r.id for r in found])
+    stored = placement.stored_zones(r.analysis_id for r in found)
+    return [_row(r, items.get(r.id, ()), stored, claims, run.language) for r in found]
 
 
 def _items_by_row(run, row_ids=None):
@@ -918,14 +928,7 @@ class BatchRowsView(BatchBase):
                 return HttpResponseNotFound()
         else:
             found = list(query)
-        items = _items_by_row(run, [r.id for r in found])
-        return _json(
-            {
-                "rows": [
-                    _row(r, items.get(r.id, ()), claims, run.language) for r in found
-                ]
-            }
-        )
+        return _json({"rows": _rows(run, found, claims)})
 
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -942,7 +945,7 @@ class BatchRowsView(BatchBase):
             if str(refused) == "too_many":
                 return _error("too_many", 400, run.language)
             return _error("bad_request", 400, run.language)
-        return _json({"row": _row(row, (), language=run.language)}, 201)
+        return _json({"row": _row(row, (), frozenset(), language=run.language)}, 201)
 
     def patch(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -967,14 +970,44 @@ class BatchRowsView(BatchBase):
             if str(refused) == "busy":
                 return self.busy(run)
             return _error(str(refused), 400, run.language)
-        items = _items_by_row(run, [r.id for r in found])
-        return _json(
-            {
-                "rows": [
-                    _row(r, items.get(r.id, ()), language=run.language) for r in found
-                ]
-            }
-        )
+        return _json({"rows": _rows(run, found)})
+
+
+class BatchPlacementsView(BatchBase):
+    """``POST {items: [{row, position?, point?, folio?, confirm?}]}``: place several rows, one value per row, at most 500, all or nothing.
+
+    ``position`` is a position in pixels of the full-size image
+    (``{image, width, height, shape, x, y[, w, h]}``), ``{"shape": "none"}``
+    (decided: no position) or ``null`` (the typed value is taken away: an
+    export position comes back, to check). ``confirm: true`` makes the row's
+    own export position a typed one (it takes no ``position``). ``point`` and
+    ``folio`` type those cells in the same call. Answers ``{rows: [row]}``.
+    Only while the run is ``collecting`` or ``review``: 409 ``busy`` for a
+    run in another state or a row already written; a row gone or of another
+    run is a bodyless 404; 400 ``bad_request``, ``bad_value``,
+    ``zone_not_in_document`` (the image is no service or canvas of the
+    Document) or ``zone_without_service``.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = json_body(request)
+        if data is None:
+            return _error("bad_request", 400, run.language)
+        try:
+            with transaction.atomic():
+                found = rows.place(run, data.get("items"))
+                if any("folio" in i for i in data["items"]):
+                    _refresh_notices(run, "folio")
+        except AnalysisRow.DoesNotExist:
+            return HttpResponseNotFound()
+        except ValueError as refused:
+            if str(refused) == "busy":
+                return self.busy(run)
+            return _error(str(refused), 400, run.language)
+        return _json({"rows": _rows(run, found)})
 
 
 def _refresh_notices(run, field):
@@ -1014,8 +1047,8 @@ class BatchRowView(BatchBase):
             if str(refused) == "busy":
                 return self.busy(run)
             return _error(str(refused), 400, run.language)
-        items = _items_by_row(run, [row.id]).get(row.id, ())
-        return _json({"row": _row(row, items, language=run.language)})
+        (shown,) = _rows(run, [row])
+        return _json({"row": shown})
 
     def delete(self, request, run_id, row_id):
         run = self.own_run(request, run_id)
@@ -1061,6 +1094,36 @@ class BatchToDecideView(BatchBase):
         return _json({"items": _to_decide(run), "decided": _decided(run)})
 
 
+class BatchPagesView(BatchBase):
+    """``GET``: the pages of the Document, ``{manifest, viewer_manifest, pages, export}``, in any state of the run.
+
+    ``pages`` has one entry per canvas of the Document's registered manifest:
+    ``{canvas, label, folio, service, width, height, placeable, reason}``
+    (``folio`` the page key of the label or ``null``, ``reason``
+    ``"no_service"`` with ``placeable`` false for a canvas without image
+    service). ``viewer_manifest`` is the Presentation 2 manifest the Arches
+    viewer reads. A Document without a registered manifest has ``manifest`` and
+    ``viewer_manifest`` ``null`` and no page. ``export`` counts the positions
+    an annotation export gave the rows (``zones``) and those that name a page
+    (``matched``). Database only: nothing is fetched.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        found = geometry.document_pages(run.document_id)
+        positions = [
+            cell["value"]
+            for cells in AnalysisRow.objects.filter(run=run).values_list(
+                "cells", flat=True
+            )
+            if (cell := cells.get("position")) and cell.get("source") == "annotations"
+        ]
+        found["export"] = geometry.export_counts(positions, found["pages"])
+        return _json(found)
+
+
 def _unique(found):
     return list(dict.fromkeys(found))
 
@@ -1094,6 +1157,7 @@ def _planned_row(found, names):
         "blockers": found.blockers,
         "differences": _named(found.differences, names),
         "warnings": found.warnings,
+        "zone_state": found.zone_state,
         "creates": _unique(op.model for op in found.ops if op.kind == "resource"),
         "tiles": _unique(op.role for op in found.ops if op.kind != "resource"),
     }
@@ -1115,7 +1179,11 @@ class BatchPlanView(BatchBase):
     """``GET``: the dry run, what the campaign would create, complete, leave alone or refuse.
 
     ``{counts, warnings, rows: [{row, analysis_id, name, action, blockers,
-    differences, warnings, creates, tiles}], labels: {blockers, warnings}}``; a
+    differences, warnings, zone_state, creates, tiles}], labels: {blockers,
+    warnings}}``; ``zone_state`` is what became of the row's position
+    (``placed``, ``estimated``, ``unchecked``, ``unplaced``, ``to_check``,
+    ``none`` or empty) and ``counts.zones_to_check`` the rows blocked by an
+    export position nobody confirmed; a
     difference on ``operators``, ``place`` or ``target`` also holds ``stored_names`` and
     ``yours_names``, the names parallel to ``stored`` and ``yours`` (``""`` for
     a record the user may not read);
