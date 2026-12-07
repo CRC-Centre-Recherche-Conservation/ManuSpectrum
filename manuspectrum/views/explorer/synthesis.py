@@ -133,30 +133,39 @@ def _coverage(placements, canvases, bundle):
     A canvas is a row when an analysis with a technique is placed on it; it
     keeps the canvas, label and document of its entry of *canvases*
     (``_canvases``) with the counts. ``components`` splits those counts by
-    the component each analysis observes (its corpus row's ``component``,
-    None for an analysis of the folio itself); their counts sum to the
-    row's. Within a row, None comes first, then the components by the first
+    the components each analysis observes (its corpus row's ``components``,
+    None for an analysis of the folio itself): an analysis of several
+    components counts once in each of their cells and once in the row's
+    ``counts``. Within a row, None comes first, then the components by the first
     row of the payload they appear in, then name and id.
     """
-    counted, techniques = {}, {}
+    counted, totals, techniques = {}, {}, {}
     for placement in placements:
         for canvas in placement.kept:
             counts = defaultdict(lambda: defaultdict(int))
+            total = Counter()
             for analysis_id in placement.analyses.get(canvas, ()):
                 row = bundle.by_id[analysis_id]
                 technique = row["technique"]
                 if technique:
-                    counts[row["component"]][technique["id"]] += 1
+                    for component in row["components"] or (None,):
+                        counts[component][technique["id"]] += 1
+                    total[technique["id"]] += 1
                     techniques.setdefault(technique["id"], technique)
             if counts:
                 counted[str(placement.document), canvas] = counts
+                totals[str(placement.document), canvas] = total
     rows = [
-        (entry, counted[entry["document"], entry["canvas"]])
+        (
+            entry,
+            counted[entry["document"], entry["canvas"]],
+            totals[entry["document"], entry["canvas"]],
+        )
         for entry in canvases
         if (entry["document"], entry["canvas"]) in counted
     ]
     first = {}
-    for index, (_entry, by_component) in enumerate(rows):
+    for index, (_entry, by_component, _total) in enumerate(rows):
         for component in by_component:
             first.setdefault(component, index)
 
@@ -167,10 +176,7 @@ def _coverage(placements, canvases, bundle):
         return (1, first[component], fold(name), component)
 
     coverage = []
-    for entry, by_component in rows:
-        total = Counter()
-        for counts in by_component.values():
-            total.update(counts)
+    for entry, by_component, total in rows:
         coverage.append(
             {
                 "canvas": entry["canvas"],

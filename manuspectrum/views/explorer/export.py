@@ -306,7 +306,7 @@ def analyses_table(scope, content, zones):
     condition_columns, rows = [], []
     for row in content.rows:
         analysis_id = row["id"]
-        document, component = bundle.chains.get(analysis_id, (None, None))
+        document, components = bundle.chains.get(analysis_id, (None, ()))
         conditions = {}
         if content_node:
             for condition in conditions_of(
@@ -338,8 +338,10 @@ def analyses_table(scope, content, zones):
                 "technique_uri": (technique["uri"] or None) if technique else None,
                 "document": (label_of.get(document) or {}).get("value"),
                 "document_id": document,
-                "component": (label_of.get(component) or {}).get("value"),
-                "component_id": component,
+                "component": [
+                    label_of[c]["value"] for c in components if c in label_of
+                ],
+                "component_id": list(components),
                 "zone_canvas": zone["label"] if zone else None,
                 "zone_shape": zone["shape"] if zone else None,
                 "operators": [
@@ -701,9 +703,8 @@ def ro_crate(scope, members, exported_at, content=None, sources=None):
             action["startTime"] = row["date"]
         if isinstance(end, str):
             action["endTime"] = _date(end)
-        objects = [
-            r for r in bundle.chains.get(analysis_id, (None, None)) if r in label_of
-        ]
+        chain_document, chain_components = bundle.chains.get(analysis_id, (None, ()))
+        objects = [r for r in (chain_document, *chain_components) if r in label_of]
         if objects:
             action["object"] = [{"@id": permalink(r)} for r in objects]
             objects_of_actions.update(permalink(r) for r in objects)
@@ -774,7 +775,7 @@ def _data_members(scope, content, zones, stored):
     )
     for row in content.rows:
         analysis_id = row["id"]
-        document = bundle.chains.get(analysis_id, (None, None))[0]
+        document = bundle.chains.get(analysis_id, (None, ()))[0]
         zone = zones.get(analysis_id)
         folio = (
             _segment(

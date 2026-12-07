@@ -97,7 +97,7 @@ class RowsTests(ServiceCase):
         self.assertIs(rows[str(self.analyses["open"].pk)]["unpublished"], False)
         opened = rows[str(self.analyses["open"].pk)]
         self.assertEqual(opened["document"], str(self.documents["open"].pk))
-        self.assertEqual(opened["component"], str(self.components["open"].pk))
+        self.assertEqual(opened["components"], [str(self.components["open"].pk)])
         self.assertEqual(opened["year"], 2024)
         self.assertEqual([m["uri"] for m in opened["materials"]], [AZURITE])
 
@@ -216,7 +216,7 @@ class RowFilterTests(SimpleTestCase):
         return [
             {
                 "technique": {"uri": "t:xrf"},
-                "component": None,
+                "components": [],
                 "year": 2023,
                 "projects": [],
                 "operators": [],
@@ -239,7 +239,7 @@ class RowFilterTests(SimpleTestCase):
             },
             {
                 "technique": {"uri": "t:fors"},
-                "component": None,
+                "components": [],
                 "year": 2024,
                 "projects": [],
                 "operators": [],
@@ -1462,7 +1462,7 @@ ROW_KEYS = {
     "name",
     "technique",
     "document",
-    "component",
+    "components",
     "canvas",
     "date",
     "year",
