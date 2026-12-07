@@ -698,7 +698,8 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
     way, so ``meets`` and the plain-facet test stay exact membership.
 
     A row's ``components`` are the sorted ids of the components it observes
-    (empty at document level); one without a name is left out of the row.
+    (empty at document level); one without a name is left out of the row, and
+    a row whose components all lack a name is left out.
     Its ``places`` are the production places of every component and of its
     document with their visible ancestors (sorted ids); its ``periods`` hold
     the production spans in years, a sorted list of ``(start, end,
@@ -940,7 +941,10 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
         document, comps = chains[a]
         if document not in label_of:
             continue
-        comps = tuple(c for c in comps if c in label_of)
+        named = tuple(c for c in comps if c in label_of)
+        if comps and not named:
+            continue
+        comps = named
         technique_value = values.first(a, "technique")
         techniques = memo.refs(technique_value)
         technique = None
@@ -1173,6 +1177,7 @@ def build_bundle(user, language, visible):
         )
         for r in rows
         if r["document"] in label_of
+        and (not r["components"] or any(c in label_of for c in r["components"]))
     ]
     documents = [d for d in visible.documents if d in label_of]
     by_document = defaultdict(list)
