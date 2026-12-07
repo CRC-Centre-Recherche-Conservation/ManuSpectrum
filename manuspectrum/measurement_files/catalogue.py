@@ -60,9 +60,29 @@ class AnalysisCard:
     identifiers: tuple[str, ...] = ()
 
 
-def stored_sha256(file_id):
-    """SHA-256 hex of a stored ``File``'s bytes, or None when the row or the bytes are missing."""
-    row = File.objects.filter(pk=file_id).first()
+def stored_file(file_id, analysis_id):
+    """The ``File`` row of *file_id* when it belongs to the file list of *analysis_id*, else None.
+
+    The row is found through its tile (the Analysis's file-list nodegroup),
+    never by the id alone; ``thumbnail_data`` is not loaded.
+    """
+    node = role_node(*ROLES["files"])
+    if node is None or not file_id or not analysis_id:
+        return None
+    return (
+        File.objects.defer("thumbnail_data")
+        .filter(
+            pk=file_id,
+            tile__resourceinstance_id=analysis_id,
+            tile__nodegroup_id=node.nodegroup_id,
+        )
+        .first()
+    )
+
+
+def stored_sha256(file_id, analysis_id):
+    """SHA-256 hex of a stored file of *analysis_id* (``stored_file``), or None when the row or the bytes are missing."""
+    row = stored_file(file_id, analysis_id)
     if row is None or not row.path:
         return None
     digest = hashlib.sha256()
@@ -433,6 +453,14 @@ def _other_projects(document_id, user, project_id):
         held[project].add(analysis)
     on_document = {
         a for a, _ in _links("component_observed", [document_id, *components], readable)
+    }
+    counted = set().union(*held.values()) & on_document
+    rows = _permission_rows(counted)
+    permission_memo.prefetch(rows.values())
+    on_document = {
+        a
+        for a in counted
+        if a in rows and user_can_read_resource(user, resource=rows[a])
     }
     names = names_of(others, readable)
     return [

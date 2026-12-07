@@ -365,13 +365,25 @@ class ReadingTests(SimpleTestCase):
         self.assertEqual(matching.family_of("xrf_channel"), "xrf")
         self.assertIsNone(matching.family_of(None))
 
-    def test_every_seeded_preset_has_a_family(self):
+    def test_every_seeded_preset_has_one_of_the_ten_families(self):
         from manuspectrum.constants.xy_presets import XY_PRESETS
 
-        aliases = {"ftir_reflection": "ftir", "xrf_channel": "xrf"}
+        families = {
+            "fors",
+            "ftir",
+            "xrf",
+            "raman",
+            "mass_spec",
+            "xrd",
+            "uv_vis",
+            "libs",
+            "luminescence",
+            "colorimetry",
+        }
         for key in XY_PRESETS:
             with self.subTest(key=key):
-                self.assertEqual(matching.family_of(key), aliases.get(key, key))
+                self.assertIn(matching.family_of(key), families)
+        self.assertEqual(matching.family_of("fors_reflectance"), "fors")
 
     def test_axis_unit_fallback_without_a_preset(self):
         cases = {

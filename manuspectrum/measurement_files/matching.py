@@ -20,6 +20,7 @@ import re
 from dataclasses import dataclass, field
 
 from manuspectrum.constants.measurement_files import ALERT_WORDS, COMMON_CODES
+from manuspectrum.constants.xy_presets import ALREADY_COMPUTED_TWIN
 from manuspectrum.models import MeasurementNameCode
 
 IGNORE = "ignore"
@@ -49,7 +50,11 @@ COLOURS = (
     "purple",
     "pink",
 )
-_FAMILY_ALIASES = {"ftir_reflection": "ftir", "xrf_channel": "xrf"}
+_FAMILY_ALIASES = {
+    "ftir_reflection": "ftir",
+    "xrf_channel": "xrf",
+    **{twin: key for key, twin in ALREADY_COMPUTED_TWIN.items()},
+}
 _SEPARATORS = re.compile(r"[\s_.\-]+")
 _RUNS = re.compile(r"[^\W\d_]+|\d+")
 _HYPHEN_CODES = re.compile(

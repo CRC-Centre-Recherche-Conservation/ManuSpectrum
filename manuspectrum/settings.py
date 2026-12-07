@@ -89,8 +89,8 @@ FILE_TYPES = [
     "mzXML",
     "spa",
     "wdf",
-    # OPUS numbers its files .0, .1, ...; listed so a file the workflow wrote can
-    # be saved again from the Analysis card.
+    # OPUS numbers its files .0, .1, ...: the Analysis card accepts these on
+    # upload; the workflow takes "0" for every numbered file (intake.type_allowed).
     "1",
     "2",
     "3",

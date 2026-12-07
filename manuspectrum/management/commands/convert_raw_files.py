@@ -4,9 +4,10 @@ Reads files and directories (walked recursively, sorted, symlinks skipped) and
 prints one tab-separated line per file: relative path, format, outcome (`csv`,
 `raw-only`, `unreadable:<code>`, `unsupported`), rows, columns, content preset,
 warnings. With `--out`, a converted file `<rel>/<name>` is written as
-`<out>/<rel>/<csv name>` with its `.description.<lang>.txt` files. The command
-never touches the database and never writes inside an input tree; `--out` may
-not lie inside an input nor contain one. A file that fails is a report line,
+`<out>/<rel>/<csv name>` with its `.description.<lang>.txt` files. Paths are
+read without the database and nothing is written inside an input tree; `--out`
+may not lie inside an input nor contain one. `--document --user` converts the
+stored raw files of a Document instead, and writes them only with `--apply`. A file that fails is a report line,
 not a failure: the exit status stays 0.
 """
 
@@ -53,7 +54,10 @@ def _within(path: Path, parent: Path) -> bool:
 
 
 class Command(BaseCommand):
-    help = "Convert local raw instrument files to CSV (dry run, no database)."
+    help = (
+        "Convert local raw instrument files to CSV (no database), or with "
+        "--document the stored raw files of a Document (--apply writes)."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument("paths", nargs="*", metavar="PATH")

@@ -36,11 +36,11 @@ from django.db.models import F, Q
 from django.db.models.functions import Greatest
 from django.utils import timezone
 
-from arches.app.models.models import File
 
 from manuspectrum.constants.analysis_batches import RUN_KIND
 from manuspectrum.constants.measurement_files import DOCUMENT_EXTENSIONS
 from manuspectrum.constants.xy_presets import XY_PRESETS
+from manuspectrum.iiif.data import files_readable
 from manuspectrum.measurement_files import catalogue, matching, staging
 from manuspectrum.measurement_files.converters import (
     UnreadableFile,
@@ -273,9 +273,9 @@ def stored_guard(run):
                 state["groups"] = readable_nodegroups(run.user)
         if state["group"] is None:
             return False
-        if not state["visible"].holds_files(str(analysis_id)):
-            return False
-        return state["groups"] is None or state["group"] in state["groups"]
+        return files_readable(
+            state["visible"], state["groups"], analysis_id, state["group"]
+        )
 
     return may_read
 
@@ -297,7 +297,7 @@ def drop_hidden_target(item):
 def _load_bytes(item):
     if item.origin == "upload":
         return staging.read(item.run_id, item.staged_name)
-    row = File.objects.filter(pk=item.source_file_id).first()
+    row = catalogue.stored_file(item.source_file_id, item.source_analysis_id)
     if row is None or not row.path:
         raise FileNotFoundError(str(item.source_file_id))
     limit = intake.max_file_bytes()
@@ -391,7 +391,7 @@ def in_database(sha256, source_file_id, cards, target, hashes):
         if str(stored.file_id) == str(source_file_id):
             continue
         if stored.file_id not in hashes:
-            hashes[stored.file_id] = catalogue.stored_sha256(stored.file_id)
+            hashes[stored.file_id] = catalogue.stored_sha256(stored.file_id, target.id)
         if hashes[stored.file_id] == sha256:
             return True
     return False
