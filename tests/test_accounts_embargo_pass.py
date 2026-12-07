@@ -891,12 +891,14 @@ class ConcurrencyTests(Fixtures, TransactionTestCase):
 
         def run(_):
             try:
-                with mock.patch("arches.app.models.resource.Resource.index"):
-                    return run_pass(LIFT_TIME)
+                return run_pass(LIFT_TIME)
             finally:
                 connection.close()
 
-        with mock.patch.object(embargo, "reconcile", slow_reconcile):
+        with (
+            mock.patch.object(embargo, "reconcile", slow_reconcile),
+            mock.patch("arches.app.models.resource.Resource.index"),
+        ):
             with ThreadPoolExecutor(2) as pool:
                 reports = list(pool.map(run, range(2)))
         self.assertEqual(sorted(r.locked for r in reports), [False, True])
@@ -925,12 +927,14 @@ class ConcurrencyTests(Fixtures, TransactionTestCase):
 
         def lift(_):
             try:
-                with mock.patch("arches.app.models.resource.Resource.index"):
-                    return embargo.lift_one(self.row.pk, LIFT_TIME)
+                return embargo.lift_one(self.row.pk, LIFT_TIME)
             finally:
                 connection.close()
 
-        with mock.patch.object(embargo, "remove_visitor_grants", meeting):
+        with (
+            mock.patch.object(embargo, "remove_visitor_grants", meeting),
+            mock.patch("arches.app.models.resource.Resource.index"),
+        ):
             with ThreadPoolExecutor(2) as pool:
                 outcomes = list(pool.map(lift, range(2)))
         self.assertEqual(sorted(o or "" for o in outcomes), ["", "lifted"])
