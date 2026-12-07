@@ -299,7 +299,13 @@ $ac-typed: #7b4bb0;
 // image step
 // « On the image »: the list of the measurements beside the Arches viewer, a
 // toolbar above the page, and the marks the step draws on it.
-.ac-image {
+.mf-col.ac-image {
+    padding-top: 0;
+
+    > div.workbench-card-wrapper {
+        margin-top: 0;
+    }
+
     .workbench-card-wrapper {
         height: clamp(420px, 72vh, 900px);
         margin-left: 0;
@@ -314,6 +320,50 @@ $ac-typed: #7b4bb0;
         flex: 1 1 0;
         height: auto;
         min-height: 0;
+    }
+
+    // Arches lays its side panel over the right 400px of the wrapper and keeps
+    // the page clear of it with a margin; the toolbar keeps clear of it too.
+    .workbench-card-container-sidepanel-active > .ac-image-toolbar {
+        margin-right: 400px;
+    }
+}
+
+// Narrow: the list above the page, the tabs still on the right edge.
+@media (max-width: 960px) {
+    .mf-col.ac-image {
+        .workbench-card-wrapper {
+            display: flex;
+            flex-direction: column;
+            height: auto;
+            overflow-y: visible;
+        }
+
+        .workbench-card-sidepanel {
+            position: static;
+            width: auto;
+            height: auto;
+            max-height: 40vh;
+            margin-right: 75px;
+            overflow-y: auto;
+            border-bottom: 1px solid $mf-border;
+        }
+
+        .workbench-card-wrapper > .workbench-card-container-wrapper.workbench-card-container-wrapper {
+            position: relative;
+            width: auto;
+            height: clamp(420px, 70vh, 700px);
+            margin-right: 75px;
+        }
+
+        .workbench-card-container-sidepanel-active > .ac-image-toolbar,
+        .workbench-card-container-sidepanel-active .workbench-card-container {
+            margin-right: 0;
+        }
+
+        .workbench-card-container-sidepanel-active .iiif-viewer-gallery {
+            right: 0;
+        }
     }
 }
 

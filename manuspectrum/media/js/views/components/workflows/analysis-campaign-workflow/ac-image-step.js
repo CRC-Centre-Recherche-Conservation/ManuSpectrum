@@ -329,23 +329,59 @@ const viewModel = function (params) {
         }
     };
 
+    // The row the step should open on: the first one to place on a page, else
+    // the first position to check.
+    const firstOpen = () => {
+        const shown = groupViews().filter((group) => group.page);
+        const id = nextToPlace(shown, null);
+        if (id) return id;
+        const group = shown.find((g) => g.counts.to_check > 0);
+        const row = group
+            ? group.rows.find((r) => stateOf(r) === "to_check")
+            : null;
+        return row ? row.id : null;
+    };
+
+    /** The current row follows the page shown: kept when it sits there, else the first row to place on it, or none. */
+    const followPage = () => {
+        const group = pageGroup();
+        if (!group) return;
+        const row = currentRow();
+        if (row && group.rows.includes(row)) return;
+        self.currentId(nextToPlace([group], null));
+    };
+
+    let following = false;
     const subscriptions = [];
     subscriptions.push(
         self.canvas.subscribe((canvas) => {
             held.canvas = canvas || null;
             readFrame();
+            if (following) followPage();
         }),
     );
     // The core viewer shows the first page once the manifest is read and asks
-    // to fit it: a held page and view are put back after it.
+    // to fit it: a held page and view are put back after it; a first visit
+    // opens on the page of the first row that needs a position.
     const heldCanvas = held.canvas;
     subscriptions.push(
         self.manifestData.subscribe((manifestData) => {
             if (!manifestData) return;
             if (held.view) self.zoomToCanvas = false;
-            if (!heldCanvas) return;
-            const again = self.canvases().find((c) => c.id === heldCanvas);
-            if (again && again.id !== self.canvas()) self.selectCanvas(again);
+            if (heldCanvas) {
+                const again = self.canvases().find((c) => c.id === heldCanvas);
+                if (again && again.id !== self.canvas()) {
+                    self.selectCanvas(again);
+                }
+            } else {
+                const id = firstOpen();
+                const row = self.rows().find((r) => r.id === id);
+                const group = id
+                    ? groupViews().find((g) => g.rows.includes(row))
+                    : null;
+                if (group) showPage(group.page);
+            }
+            following = true;
         }),
     );
 
@@ -525,6 +561,12 @@ const viewModel = function (params) {
         if (group.page) showPage(group.page);
     };
     self.onListKey = (data, event) => {
+        if (event.key === "Enter" && event.target.closest?.(".ac-image-row")) {
+            event.preventDefault();
+            if (!self.currentId()) self.currentId(self.tabId());
+            self.placeAtCentre();
+            return false;
+        }
         const target = arrowTarget(order(), self.currentId(), event.key);
         if (target === null) return true;
         event.preventDefault();
@@ -562,11 +604,14 @@ const viewModel = function (params) {
 
     const redrawMarks = () => {
         if (markGroup) {
+            const group = pageGroup();
+            const here = new Set(group ? group.rows.map((r) => r.id) : []);
             drawMarks(
                 L,
                 markGroup,
                 marksOf(self.rows(), self.frame(), {
                     current: self.currentId(),
+                    onPage: (row) => here.has(row.id),
                 }),
             );
         }

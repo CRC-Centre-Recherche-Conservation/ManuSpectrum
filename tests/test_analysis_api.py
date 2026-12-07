@@ -3992,21 +3992,24 @@ class PagesRouteTests(ApiCase):
         with mock.patch.object(geometry, "_stored_manifest", return_value=stored):
             return self.client.get(self.name("pages", run))
 
-    def position_row(self, run, key, position, source="annotations"):
+    def position_row(self, run, key, position, source="annotations", folio=None):
+        cells = {
+            "position": {
+                "value": position,
+                "degree": "read",
+                "source": source,
+                "conflict": False,
+                "claims": [],
+            }
+        }
+        if folio is not None:
+            cells["folio"] = {"value": folio, "degree": "read", "source": "name"}
         return AnalysisRow.objects.create(
             run=run,
             position=AnalysisRow.objects.filter(run=run).count(),
             key=key,
             origin="sources",
-            cells={
-                "position": {
-                    "value": position,
-                    "degree": "read",
-                    "source": source,
-                    "conflict": False,
-                    "claims": [],
-                }
-            },
+            cells=cells,
             state="draft",
         )
 
@@ -4048,6 +4051,24 @@ class PagesRouteTests(ApiCase):
         self.position_row(run, "d", {"shape": "none"})
         body = self.pages(run, manifest_of(3)).json()
         self.assertEqual(body["export"], {"zones": 2, "matched": 1})
+
+    def test_a_position_counts_on_the_page_its_row_sits_on_like_the_step_groups_it(
+        self,
+    ):
+        run = self.make_batch(state="review")
+        elsewhere = {
+            "image": "https://h/iiif/3/other",
+            "width": 100,
+            "height": 200,
+            "shape": "point",
+            "x": 1,
+            "y": 2,
+        }
+        self.position_row(run, "a", elsewhere, folio="2r")
+        self.position_row(run, "b", elsewhere, folio="9z")
+        self.position_row(run, "c", elsewhere)
+        body = self.pages(run, manifest_of(3)).json()
+        self.assertEqual(body["export"], {"zones": 3, "matched": 1})
 
     def test_the_sql_count_does_not_grow_with_the_canvases(self):
         counts = []

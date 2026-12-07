@@ -62,10 +62,20 @@ const item = (row, page, fields) => {
 
 const refused = (refusal) => ({ refusal });
 
+/** The refusal common to every gesture on *row* in *frame*, or `null`. A placed row is moved only on the image it sits on. */
 const checked = (row, frame) => {
     if (!row) return refused("no_row");
     if (!placeable(row)) return refused("not_placeable");
     if (!frame) return refused("not_ready");
+    const held = cellOf(row, "position") && row.cells.position.value;
+    if (
+        stateOf(row) === "placed" &&
+        held &&
+        held.image &&
+        held.image !== frame.image
+    ) {
+        return refused("elsewhere");
+    }
     return null;
 };
 
@@ -259,6 +269,10 @@ const REFUSALS = {
     not_placeable: [
         "acImageNotPlaceable",
         "This measurement cannot be placed: its zone is already stored or it is written.",
+    ],
+    elsewhere: [
+        "acImageElsewhere",
+        "This measurement is already placed on another page: choose it in the list to go back to that page.",
     ],
     no_name: [
         "acImageNoName",

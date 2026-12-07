@@ -202,6 +202,7 @@ const server = ({
     state = "review",
     rows = rowsOf(),
     manifest = "https://iiif.test/manifest/d1",
+    viewerManifest = manifest,
 } = {}) => {
     const calls = [];
     const fail = new Map();
@@ -278,7 +279,7 @@ const server = ({
                 manifest
                     ? {
                           manifest,
-                          viewer_manifest: manifest,
+                          viewer_manifest: viewerManifest,
                           pages: PAGES,
                           export: { zones: 1, matched: 1 },
                       }
@@ -698,6 +699,143 @@ describe("the step « On the image »", () => {
         });
     });
 
+    describe("the page shown", () => {
+        const onPageTwo = () => [
+            makeRow(
+                "a",
+                {
+                    folio: cell("31v", "read", "name"),
+                    position: cell(spot(320, 640)),
+                },
+                { placement: "placed" },
+            ),
+            makeRow("e", { folio: cell("32r", "read", "name") }),
+            makeRow("f", { folio: cell("32r", "read", "name") }),
+        ];
+
+        it("opens on the page of the first row to place", async () => {
+            server({ rows: onPageTwo() });
+            const { model } = await mount();
+            expect(model.canvas()).toBe(IMAGE(2));
+        });
+
+        it("opens on the page of the first position to check when no row is left to place", async () => {
+            const rows = [
+                makeRow(
+                    "a",
+                    {
+                        folio: cell("31v", "read", "name"),
+                        position: cell(spot(1, 1)),
+                    },
+                    { placement: "placed" },
+                ),
+                makeRow(
+                    "e",
+                    {
+                        folio: cell("32r", "read", "name"),
+                        position: cell(spot(2, 2, 2), "read", "annotations"),
+                    },
+                    { placement: "to_check" },
+                ),
+            ];
+            server({ rows });
+            const { model } = await mount();
+            expect(model.canvas()).toBe(IMAGE(2));
+        });
+
+        it("keeps the held page and row when Arches builds the component again", async () => {
+            server({ rows: onPageTwo() });
+            const first = await mount();
+            first.model.selectRow("f");
+            first.model.canvas(IMAGE(1));
+            [...document.body.childNodes].forEach((node) =>
+                ko.removeNode(node),
+            );
+            const second = await mount({
+                form: first.form,
+                shared: first.runStore,
+            });
+            expect(second.model.canvas()).toBe(IMAGE(1));
+        });
+
+        it("makes the current row follow a page changed through the gallery: the first row to place there, or none", async () => {
+            server({ rows: onPageTwo() });
+            const { model } = await mount();
+            await giveMap(model);
+            model.canvas(IMAGE(1));
+            expect(model.currentId()).toBe(null);
+            model.canvas(IMAGE(2));
+            expect(model.currentId()).toBe("e");
+        });
+
+        it("keeps the current row when it sits on the page shown", async () => {
+            server({ rows: onPageTwo() });
+            const { model } = await mount();
+            model.selectRow("f");
+            expect(model.currentId()).toBe("f");
+            model.canvas(IMAGE(2));
+            expect(model.currentId()).toBe("f");
+        });
+
+        it("does not move a placed row to the page shown by a click", async () => {
+            const { calls } = server({ rows: onPageTwo() });
+            const { model } = await mount();
+            const map = await giveMap(model);
+            model.selectRow("a");
+            map.layer._infoUrl = `${IMAGE(2)}/info.json`;
+            model.canvas(IMAGE(2));
+            model.currentId("a");
+            await settle();
+            await clickAt(map, 4000, 5000);
+            expect(writes(calls)).toEqual([]);
+            expect(model.error()).toContain("already placed on another page");
+        });
+    });
+
+    describe("the marks of a position to check", () => {
+        it("are drawn on the page their row sits on even when the export named another image", async () => {
+            const foreign = { ...spot(900, 900), image: IMAGE(9) };
+            server({
+                rows: [
+                    makeRow(
+                        "c",
+                        {
+                            folio: cell("31v", "read", "name"),
+                            position: cell(foreign, "read", "annotations"),
+                        },
+                        { placement: "to_check" },
+                    ),
+                    makeRow(
+                        "x",
+                        {
+                            folio: cell("32r", "read", "name"),
+                            position: cell(foreign, "read", "annotations"),
+                        },
+                        { placement: "to_check" },
+                    ),
+                ],
+            });
+            const { model } = await mount();
+            await giveMap(model);
+            const drawn = fakes.groups[fakes.groups.length - 1].layers;
+            expect(drawn).toHaveLength(1);
+        });
+    });
+
+    describe("the viewer's manifest", () => {
+        it("is the one the server names for the viewer, not the stored one", async () => {
+            const { calls } = server({
+                manifest: "https://iiif.test/iiif/v3/manifest/d1",
+                viewerManifest: "https://iiif.test/iiif/v2/manifest/d1",
+            });
+            const { model } = await mount();
+            expect(model.manifest()).toBe(
+                "https://iiif.test/iiif/v2/manifest/d1",
+            );
+            expect(calls.length).toBeGreaterThan(0);
+        });
+    });
+
     describe("the keyboard", () => {
         const key = (name, extra = {}) => ({
             key: name,
@@ -759,6 +897,23 @@ describe("the step « On the image »", () => {
                 expect.objectContaining({ id: IMAGE(2) }),
             );
             expect(model.onListKey({}, key("x"))).toBe(true);
+        });
+
+        it("places the current row at the centre of the view with Enter on the list", async () => {
+            const { calls } = server();
+            const { model } = await mount();
+            await giveMap(model);
+            model.selectRow("a");
+            const event = key("Enter", {
+                target: { tagName: "BUTTON", closest: () => ({}) },
+            });
+            expect(model.onListKey({}, event)).toBe(false);
+            expect(event.preventDefault).toHaveBeenCalled();
+            await settle();
+            expect(placementsOf(calls)[0].body.items[0]).toMatchObject({
+                row: "a",
+                position: { shape: "point", x: 100, y: 200 },
+            });
         });
 
         it("places a point at the centre of the view", async () => {

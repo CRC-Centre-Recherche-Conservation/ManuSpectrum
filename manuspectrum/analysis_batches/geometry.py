@@ -131,19 +131,33 @@ def document_pages(document_id):
     return {"manifest": url, "viewer_manifest": viewer, "pages": pages}
 
 
-def export_counts(positions, pages):
-    """``{"zones", "matched"}``: how many of *positions* (cell values) are zones, and how many of those name an image of *pages* (``document_pages`` entries)."""
+def export_counts(entries, pages):
+    """``{"zones", "matched"}``: how many of *entries* are zones, and how many of those sit on a page of *pages* (``document_pages`` entries).
+
+    An entry is ``(position, folio)``, a row's position cell value and its
+    folio cell value. A position sits on a page when it names the page's image
+    service or canvas, else when its row's folio is the page's: the rule that
+    lays the rows under the pages of the step « On the image ».
+    """
     named = set()
+    folios = set()
     for page in pages:
         named.add(service_of(page["canvas"]))
         if page["service"]:
             named.add(service_of(page["service"]))
+        if page["folio"]:
+            folios.add(str(page["folio"]).strip().lower())
     zones = [
-        p
-        for p in positions
-        if isinstance(p, Mapping) and p.get("shape") in ("point", "rect")
+        (position, folio)
+        for position, folio in entries
+        if isinstance(position, Mapping) and position.get("shape") in ("point", "rect")
     ]
-    matched = [p for p in zones if service_of(p.get("image")) in named]
+    matched = [
+        1
+        for position, folio in zones
+        if service_of(position.get("image")) in named
+        or (isinstance(folio, (str, int)) and str(folio).strip().lower() in folios)
+    ]
     return {"zones": len(zones), "matched": len(matched)}
 
 

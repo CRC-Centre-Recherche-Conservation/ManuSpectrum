@@ -12953,3 +12953,12 @@ msgstr ""
 "On n'est que proposée : elle n'est écrite qu'une fois confirmée, page par "
 "page, et l'étape de création liste les lignes qui l'attendent encore."
 
+
+# analysis campaign: on the image, fixes
+#: templates/javascript.htm
+msgid ""
+"This measurement is already placed on another page: choose it in the list to "
+"go back to that page."
+msgstr ""
+"Cette mesure est déjà placée sur une autre page : choisissez-la dans la liste "
+"pour revenir à cette page."

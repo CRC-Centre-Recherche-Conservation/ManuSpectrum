@@ -13,22 +13,29 @@ const labelOf = (row) => {
  * position is a point or a rectangle on that image, `{id, shape, state,
  * current, label, latlng | bounds}` with the Leaflet geometry of
  * `place.latLngOf` / `boundsOf`. A row decided « no position », one without a
- * place and one placed on another image draw nothing. `current` is the id of
- * the row selected in the list.
+ * place and one placed on another image draw nothing, except a position to
+ * check (an export's) whose row `onPage` says sits on this page: it names the
+ * image the export was drawn on and is scaled to the served frame. `current`
+ * is the id of the row selected in the list.
  */
-export const marksOf = (rows, frame, { current } = {}) => {
+export const marksOf = (rows, frame, { current, onPage } = {}) => {
     if (!frame) return [];
     const marks = [];
     for (const row of rows || []) {
         const position = cellOf(row, "position") && row.cells.position.value;
         if (
             !position ||
-            (position.shape !== "point" && position.shape !== "rect") ||
-            position.image !== frame.image
+            (position.shape !== "point" && position.shape !== "rect")
         ) {
             continue;
         }
         const state = stateOf(row);
+        const here =
+            position.image === frame.image ||
+            (state === "to_check" &&
+                typeof onPage === "function" &&
+                onPage(row));
+        if (!here) continue;
         const base = {
             id: row.id,
             shape: position.shape,

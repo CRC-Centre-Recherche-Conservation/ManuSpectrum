@@ -1104,8 +1104,9 @@ class BatchPagesView(BatchBase):
     service). ``viewer_manifest`` is the Presentation 2 manifest the Arches
     viewer reads. A Document without a registered manifest has ``manifest`` and
     ``viewer_manifest`` ``null`` and no page. ``export`` counts the positions
-    an annotation export gave the rows (``zones``) and those that name a page
-    (``matched``). Database only: nothing is fetched.
+    an annotation export gave the rows (``zones``) and those that sit on a
+    page (``matched``: the position names its image, else its row's folio is
+    the page's). Database only: nothing is fetched.
     """
 
     def get(self, request, run_id):
@@ -1113,14 +1114,14 @@ class BatchPagesView(BatchBase):
         if run is None:
             return HttpResponseNotFound()
         found = geometry.document_pages(run.document_id)
-        positions = [
-            cell["value"]
+        entries = [
+            (cell["value"], (cells.get("folio") or {}).get("value"))
             for cells in AnalysisRow.objects.filter(run=run).values_list(
                 "cells", flat=True
             )
             if (cell := cells.get("position")) and cell.get("source") == "annotations"
         ]
-        found["export"] = geometry.export_counts(positions, found["pages"])
+        found["export"] = geometry.export_counts(entries, found["pages"])
         return _json(found)
 
 

@@ -82,6 +82,26 @@ describe("marksOf", () => {
         ]);
     });
 
+    it("draws a position to check that names another image when its row sits on the page, scaled to the served frame", () => {
+        const foreign = at("point", {
+            image: "https://iiif.test/image/other",
+            width: FRAME.width / 2,
+            height: FRAME.height / 2,
+        });
+        const rows = [
+            row("a", foreign, "to_check", "annotations"),
+            row("b", foreign, "to_check", "annotations"),
+            row("c", foreign, "placed"),
+        ];
+        const marks = marksOf(rows, FRAME, {
+            onPage: (r) => r.id !== "b",
+        });
+        expect(marks.map((mark) => [mark.id, mark.state])).toEqual([
+            ["a", "to_check"],
+        ]);
+        expect(marks[0].latlng).toEqual([-1280 / UNIT, 640 / UNIT]);
+    });
+
     it("answers nothing without a frame", () => {
         expect(marksOf([row("a", at("point"), "placed")], null, {})).toEqual(
             [],

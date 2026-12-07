@@ -277,6 +277,60 @@ describe("zoneGesture", () => {
     });
 });
 
+describe("a row placed on another page", () => {
+    const there = {
+        ...point(10, 10),
+        image: "https://iiif.test/image/2",
+    };
+    const away = row("a", { position: cell(there) }, { placement: "placed" });
+
+    it("is never moved by a click, a zone or typed pixels on this page", () => {
+        const base = { rows: [away], row: away, page: PAGE, frame: FRAME };
+        expect(
+            pointGesture({ ...base, latlng: latlng(50, 50), zoom: 5 }).refusal,
+        ).toBe("elsewhere");
+        expect(
+            zoneGesture({
+                ...base,
+                a: latlng(10, 10),
+                b: latlng(90, 90),
+            }).refusal,
+        ).toBe("elsewhere");
+        expect(coordinateGesture({ ...base, text: "10 10" }).refusal).toBe(
+            "elsewhere",
+        );
+    });
+
+    it("moves on its own page, and a position still to check or none is placed anywhere", () => {
+        const mine = placed("a", 10, 10);
+        expect(
+            pointGesture({
+                rows: [mine],
+                row: mine,
+                page: PAGE,
+                frame: FRAME,
+                latlng: latlng(50, 50),
+                zoom: 5,
+            }).kind,
+        ).toBe("point");
+        const toCheck = row(
+            "b",
+            { position: cell(there, "read", "annotations") },
+            { placement: "to_check" },
+        );
+        expect(
+            pointGesture({
+                rows: [toCheck],
+                row: toCheck,
+                page: PAGE,
+                frame: FRAME,
+                latlng: latlng(50, 50),
+                zoom: 5,
+            }).kind,
+        ).toBe("point");
+    });
+});
+
 describe("noneGesture", () => {
     it("decides « no position » for a placeable row only", () => {
         expect(noneGesture({ row: row("a") }).items).toEqual([
@@ -479,6 +533,7 @@ describe("texts", () => {
             "no_name",
             "nothing_to_validate",
             "bad_coordinates",
+            "elsewhere",
         ]) {
             expect(refusalText(code)).not.toBe("");
         }
