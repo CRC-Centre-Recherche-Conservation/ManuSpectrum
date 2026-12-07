@@ -69,6 +69,14 @@ describe("CAMPAIGN_KEYS", () => {
             expect(resets(CAMPAIGN_KEYS[name])).toBe(false);
         }
         expect(resets(CAMPAIGN_KEYS.manifest("d"))).toBe(false);
+        expect(resets(CAMPAIGN_KEYS.pages("d"))).toBe(false);
+    });
+
+    it("keys the pages of each Document apart from its manifest", () => {
+        expect(CAMPAIGN_KEYS.pages("d1")).not.toBe(CAMPAIGN_KEYS.pages("d2"));
+        expect(CAMPAIGN_KEYS.pages("d1")).not.toBe(
+            CAMPAIGN_KEYS.manifest("d1"),
+        );
     });
 });
 
@@ -93,6 +101,7 @@ const STALE = {
     setCell: RUN_READS,
     setCells: RUN_READS,
     deleteRow: RUN_READS,
+    place: RUN_READS,
     decide: [...RUN_READS, "settings"],
     write: [...RUN_READS, "targets"],
     retry: [...RUN_READS, "targets"],
@@ -111,6 +120,7 @@ const MEMOS = {
     techniques: CAMPAIGN_KEYS.techniques,
     settings: CAMPAIGN_KEYS.settings,
     manifest: CAMPAIGN_KEYS.manifest("d1"),
+    pages: CAMPAIGN_KEYS.pages("d1"),
     uploads: CAMPAIGN_KEYS.uploads,
     stored: CAMPAIGN_KEYS.stored,
     status: CAMPAIGN_KEYS.status("d1", "p1"),

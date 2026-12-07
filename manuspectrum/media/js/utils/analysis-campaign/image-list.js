@@ -1,0 +1,121 @@
+const STATES = ["to_place", "placed", "to_check", "none", "stored"];
+
+/** The key of the group of the rows that sit on no page. */
+export const WITHOUT_FOLIO = "without-folio";
+
+const cellOf = (row, field) => (row && row.cells && row.cells[field]) || null;
+const folioOf = (value) =>
+    typeof value === "string" || typeof value === "number"
+        ? String(value).trim().toLowerCase()
+        : "";
+
+/**
+ * The placement state of a row: the server's `placement` (`to_place`,
+ * `placed`, `to_check`, `none`, `stored`), else read off the `position` cell
+ * (empty: to place; `{shape: "none"}`: none; an export value: to check). A
+ * state the list does not know is `to_place`.
+ */
+export const stateOf = (row) => {
+    if (row && STATES.includes(row.placement)) return row.placement;
+    const cell = cellOf(row, "position");
+    const value = cell ? cell.value : null;
+    if (!value || typeof value !== "object") return "to_place";
+    if (value.shape === "none") return "none";
+    return cell.source === "annotations" ? "to_check" : "placed";
+};
+
+/** Per-state counts of a group's rows, `total`, and `open` (to place or to check). */
+export const counts = (group) => {
+    const out = { total: 0, open: 0 };
+    for (const state of STATES) out[state] = 0;
+    for (const row of (group && group.rows) || []) {
+        out.total += 1;
+        out[stateOf(row)] += 1;
+    }
+    out.open = out.to_place + out.to_check;
+    return out;
+};
+
+const pageOf = (row, pages, byFolio) => {
+    const cell = cellOf(row, "position");
+    const image = cell && cell.value && cell.value.image;
+    if (image) {
+        const there = pages.find(
+            (page) => page.service === image || page.canvas === image,
+        );
+        if (there) return there;
+    }
+    return byFolio.get(folioOf(cellOf(row, "folio") && row.cells.folio.value));
+};
+
+/**
+ * The rows laid under the pages of the Document (`GET pages`), as
+ * `[{key, page, label, rows, counts}]`: a page that holds a row, in the order
+ * of the manifest, then one group (`WITHOUT_FOLIO`) for the rows that sit on
+ * no page. A row sits where its position is when that position names an image
+ * of the list, else on the first page whose `folio` equals its folio cell.
+ * Rows keep their order inside a group.
+ */
+export const groupsOf = (rows, pages) => {
+    const list = Array.isArray(pages) ? pages : [];
+    const byFolio = new Map();
+    for (const page of list) {
+        const key = folioOf(page.folio);
+        if (key && !byFolio.has(key)) byFolio.set(key, page);
+    }
+    const members = new Map();
+    const loose = [];
+    for (const row of rows || []) {
+        const page = pageOf(row, list, byFolio);
+        if (!page) {
+            loose.push(row);
+        } else if (members.has(page)) {
+            members.get(page).push(row);
+        } else {
+            members.set(page, [row]);
+        }
+    }
+    const groups = list
+        .filter((page) => members.has(page))
+        .map((page) => ({
+            key: page.canvas,
+            page,
+            label: page.label,
+            rows: members.get(page),
+        }));
+    if (loose.length) {
+        groups.push({
+            key: WITHOUT_FOLIO,
+            page: null,
+            label: "",
+            rows: loose,
+        });
+    }
+    return groups.map((group) => ({ ...group, counts: counts(group) }));
+};
+
+/** The ids of the rows in the order of the screen: the keyboard's. */
+export const rovingOrder = (groups) =>
+    (groups || []).flatMap((group) => group.rows.map((row) => row.id));
+
+/**
+ * The id of the next row to place after *current*: on the same page first,
+ * then on the following ones, then from the start; `null` when none is left
+ * (the current row is never answered). A row to check is not to place.
+ */
+export const nextToPlace = (groups, current) => {
+    const open = (row) => stateOf(row) === "to_place" && row.id !== current;
+    const group = (groups || []).find((g) =>
+        g.rows.some((row) => row.id === current),
+    );
+    if (group) {
+        const at = group.rows.findIndex((row) => row.id === current);
+        const same = group.rows.slice(at + 1).find(open);
+        if (same) return same.id;
+    }
+    const ordered = (groups || []).flatMap((g) => g.rows);
+    const at = ordered.findIndex((row) => row.id === current);
+    const found =
+        ordered.slice(at + 1).find(open) || ordered.slice(0, at + 1).find(open);
+    return found ? found.id : null;
+};
