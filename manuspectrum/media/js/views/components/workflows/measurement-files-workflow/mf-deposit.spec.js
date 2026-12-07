@@ -133,6 +133,34 @@ describe("mf-deposit mounted alone on a model of the factory", () => {
         model.dispose();
     });
 
+    it("shows the byte bar, its line and the announcement while sending", async () => {
+        let release;
+        const { model, api } = build({ runId: "r7" });
+        api.uploadFiles.mockImplementationOnce(
+            (runId, entries, opts) =>
+                new Promise((resolve) => {
+                    opts.onProgress({ loaded: 25, total: 100 });
+                    release = () => resolve({ accepted: [] });
+                }),
+        );
+        const el = await mount(model);
+        const sending = model.send([entry("a.tif", 400 * KIB)]);
+        await settle();
+        const bar = el.querySelector('.mf-bytes [role="progressbar"]');
+        expect(bar.getAttribute("aria-valuenow")).toBe("25");
+        expect(el.querySelector(".mf-bytes-line").textContent).toBe(
+            "100 KB / 400 KB · 25 % · 0:00",
+        );
+        expect(el.querySelector('[aria-live="polite"]').textContent).toBe(
+            "Sending: 25 percent",
+        );
+        release();
+        await sending;
+        await settle();
+        expect(el.querySelector(".mf-bytes")).toBeNull();
+        model.dispose();
+    });
+
     it("lists a refusal under the drop zone", async () => {
         const { model } = build({
             answer: () => ({

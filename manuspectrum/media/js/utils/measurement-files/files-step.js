@@ -146,20 +146,6 @@ export const zipLine = (n) =>
         "ZIP · {n} files extracted",
     );
 
-/**
- * What a screen reader hears of a send: its progress at the start, each 25 %
- * and the end; the same text in between, so the live region stays silent.
- */
-export const sendAnnouncement = (progress) => {
-    if (!progress || !progress.totalFiles) return "";
-    const percent = Math.floor(
-        (progress.sentFiles * 100) / progress.totalFiles,
-    );
-    return tv("mfSendAnnounce", "Sending: {pct} percent", {
-        pct: percent >= 100 ? 100 : Math.floor(percent / 25) * 25,
-    });
-};
-
 /** Refused rows added to the ones already known, one per (name, reason). */
 export const mergeRefusals = (known, added) => {
     const seen = new Set(known.map((r) => `${r.reason}\u0000${r.name}`));

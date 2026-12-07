@@ -31,9 +31,6 @@
             <!-- ko if: sending -->
             <div aria-live="off">
                 <p class="mf-intake-count" data-bind="text: sendText"></p>
-                <div class="progress mf-intake-bar">
-                    <div class="progress-bar progress-bar-striped active" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-bind="style: { width: uploadPercent() }, attr: { 'aria-valuenow': uploadNow }"></div>
-                </div>
                 <p class="help-block">{% trans "Stay on this step until sending ends." %}</p>
             </div>
             <!-- /ko -->

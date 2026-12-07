@@ -33,6 +33,16 @@
                 <input type="file" class="hidden" multiple webkitdirectory data-bind="attr: { id: folderInputId }, event: { change: onPicked }" />
                 <input type="file" class="hidden" accept=".zip" data-bind="attr: { id: zipInputId }, event: { change: onPicked }" />
 
+                <!-- ko if: sending -->
+                <div class="mf-bytes">
+                    <span class="sr-only" role="status" aria-live="polite" data-bind="text: bytesAnnouncement"></span>
+                    <p class="mf-bytes-line mf-intake-count" aria-live="off" data-bind="text: bytesText"></p>
+                    <div class="progress mf-intake-bar mf-bar">
+                        <div class="progress-bar progress-bar-striped active" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-bind="style: { width: uploadPercent() }, attr: { 'aria-valuenow': uploadNow }"></div>
+                    </div>
+                </div>
+                <!-- /ko -->
+
                 <p class="mf-zip help-block" role="status" data-bind="visible: zipText, text: zipText"></p>
 
                 <!-- ko if: refusalView().total && state() !== 'sending' -->

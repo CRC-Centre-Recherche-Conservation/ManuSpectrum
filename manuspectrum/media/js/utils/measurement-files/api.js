@@ -63,18 +63,51 @@ const failure = (status, text) => {
 };
 
 /**
+ * One request over `XMLHttpRequest`, the only way to follow the bytes of an
+ * upload: resolves to `{ok, status, text}` as the `fetch` path does, calls
+ * `onProgress({loaded, total})` (`total` 0 when unknown) and rejects on a
+ * transport failure.
+ */
+const sendWithProgress = (xhr, url, { method, headers, body }, onProgress) =>
+    new Promise((resolve, reject) => {
+        xhr.open(method, url);
+        for (const [name, value] of Object.entries(headers)) {
+            xhr.setRequestHeader(name, value);
+        }
+        xhr.upload.onprogress = (event) =>
+            onProgress({
+                loaded: event.loaded,
+                total: event.lengthComputable ? event.total : 0,
+            });
+        xhr.onload = () =>
+            resolve({
+                ok: xhr.status >= 200 && xhr.status < 300,
+                status: xhr.status,
+                text: xhr.responseText,
+            });
+        xhr.onerror =
+            xhr.onabort =
+            xhr.ontimeout =
+                () => reject(new Error("network"));
+        xhr.send(body);
+    });
+
+/**
  * The request function every client of the lab-workflow API shares:
- * `call(url, {method = "GET", json, form})` resolves to the parsed body or
- * throws `ApiError` (see `createApi`). `allowEmpty` makes a 204, or a 2xx with
- * an empty body, resolve to `null`; without it such an answer is
- * `bad_response`.
+ * `call(url, {method = "GET", json, form, onProgress})` resolves to the parsed
+ * body or throws `ApiError` (see `createApi`). `allowEmpty` makes a 204, or a
+ * 2xx with an empty body, resolve to `null`; without it such an answer is
+ * `bad_response`. With `onProgress` the same request (headers, body,
+ * credentials) goes through `XMLHttpRequest` and reports
+ * `{loaded, total}` as its body is sent.
  */
 export const createCaller = ({
     fetchImpl = (...args) => window.fetch(...args),
+    xhrFactory = () => new XMLHttpRequest(),
     csrfToken = () => Cookies.get("csrftoken") || "",
     allowEmpty = false,
 } = {}) => {
-    return async (url, { method = "GET", json, form } = {}) => {
+    return async (url, { method = "GET", json, form, onProgress } = {}) => {
         const headers = { Accept: "application/json" };
         let body;
         if (method !== "GET") headers["X-CSRFToken"] = csrfToken();
@@ -87,13 +120,23 @@ export const createCaller = ({
         let response;
         let text;
         try {
-            response = await fetchImpl(url, {
-                method,
-                headers,
-                body,
-                credentials: "same-origin",
-            });
-            text = await response.text();
+            if (onProgress) {
+                response = await sendWithProgress(
+                    xhrFactory(),
+                    url,
+                    { method, headers, body },
+                    onProgress,
+                );
+                text = response.text;
+            } else {
+                response = await fetchImpl(url, {
+                    method,
+                    headers,
+                    body,
+                    credentials: "same-origin",
+                });
+                text = await response.text();
+            }
         } catch {
             throw new ApiError(0, "network");
         }
@@ -117,11 +160,12 @@ export const createCaller = ({
  */
 export const createApi = ({
     fetchImpl = (...args) => window.fetch(...args),
+    xhrFactory,
     csrfToken = () => Cookies.get("csrftoken") || "",
     urls = measurementUrls(),
     transactionReverseUrl,
 }) => {
-    const call = createCaller({ fetchImpl, csrfToken });
+    const call = createCaller({ fetchImpl, xhrFactory, csrfToken });
     const run = (runId, suffix = "") => `${urls.runs}/${runId}${suffix}`;
     const get = (url) => call(url);
     const post = (url, json = {}) => call(url, { method: "POST", json });
@@ -148,7 +192,11 @@ export const createApi = ({
         run: (runId, { with: extras = [] } = {}) =>
             get(run(runId, query({ with: extras.join(",") }))),
         listFiles: (runId) => get(run(runId, "/files")),
-        uploadFiles: (runId, entries, { zip = false, alone = false } = {}) => {
+        uploadFiles: (
+            runId,
+            entries,
+            { zip = false, alone = false, onProgress } = {},
+        ) => {
             const form = new FormData();
             for (const { file, path } of entries) {
                 form.append("files", file);
@@ -158,6 +206,7 @@ export const createApi = ({
             return call(run(runId, `/files${flag}`), {
                 method: "POST",
                 form,
+                onProgress,
             });
         },
         removeItems: (runId, { itemIds = [], fileIds = [] } = {}) =>

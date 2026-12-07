@@ -123,6 +123,39 @@ const settle = async () => {
     for (let i = 0; i < 40; i += 1) await vi.advanceTimersByTimeAsync(1);
 };
 
+// Packets travel through XMLHttpRequest; this stand-in hands each request to
+// the `window.fetch` fake of the test, whatever it is at send time.
+class FetchBackedXhr {
+    constructor() {
+        this.headers = {};
+        this.upload = {};
+    }
+    open(method, url) {
+        Object.assign(this, { method, url });
+    }
+    setRequestHeader(name, value) {
+        this.headers[name] = value;
+    }
+    send(body) {
+        window
+            .fetch(this.url, {
+                method: this.method,
+                headers: this.headers,
+                body,
+                credentials: "same-origin",
+            })
+            .then(
+                async (response) => {
+                    this.status = response.status;
+                    this.responseText = await response.text();
+                    this.onload();
+                },
+                () => this.onerror(),
+            );
+    }
+}
+const realXhr = window.XMLHttpRequest;
+
 class FakeAlert {
     constructor(type, title, text) {
         Object.assign(this, { type, title, text });
@@ -291,6 +324,7 @@ describe("files step", () => {
     let el;
     beforeEach(() => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        window.XMLHttpRequest = FetchBackedXhr;
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         run = { state: "collecting", counts: { total: 0 }, recent: [] };
         limitsFail = false;
@@ -307,6 +341,7 @@ describe("files step", () => {
     });
     afterEach(() => {
         if (el) ko.removeNode(el);
+        window.XMLHttpRequest = realXhr;
         vi.useRealTimers();
     });
 
@@ -1500,8 +1535,8 @@ describe("files step", () => {
                 await mountDrop();
                 dropOn(el, [fileEntry("a.asd")]);
                 await settle();
-                expect(sendSpy).not.toHaveBeenCalled();
-                expect(openSpy).not.toHaveBeenCalled();
+                expect(sendSpy).toHaveBeenCalledTimes(1);
+                expect(openSpy).toHaveBeenCalledTimes(1);
                 expect(calls.filter((c) => c.startsWith("POST ")).length).toBe(
                     1,
                 );

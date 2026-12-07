@@ -507,3 +507,83 @@ describe("uploadFiles alone", () => {
         );
     });
 });
+
+describe("uploadFiles with progress", () => {
+    const fakeXhr = (outcome = {}) => {
+        const xhr = {
+            headers: {},
+            upload: {},
+            open: vi.fn(),
+            setRequestHeader: vi.fn((k, v) => {
+                xhr.headers[k] = v;
+            }),
+            send: vi.fn(() => {
+                xhr.upload.onprogress({
+                    lengthComputable: true,
+                    loaded: 5,
+                    total: 10,
+                });
+                if (outcome.fail) xhr.onerror();
+                else {
+                    xhr.status = outcome.status || 200;
+                    xhr.responseText =
+                        outcome.text ?? JSON.stringify({ accepted: [] });
+                    xhr.onload();
+                }
+            }),
+        };
+        return xhr;
+    };
+    const build = (xhr) =>
+        createApi({
+            fetchImpl: vi.fn(),
+            xhrFactory: () => xhr,
+            csrfToken: () => "tok",
+            transactionReverseUrl: () => "",
+        });
+    const files = [{ file: new File(["1"], "a.csv"), path: "d" }];
+
+    it("sends the same request through XMLHttpRequest and reports the bytes", async () => {
+        const xhr = fakeXhr();
+        const api = build(xhr);
+        const seen = [];
+        const out = await api.uploadFiles("r1", files, {
+            alone: true,
+            onProgress: (p) => seen.push(p),
+        });
+        expect(out).toEqual({ accepted: [] });
+        expect(xhr.open).toHaveBeenCalledWith(
+            "POST",
+            "/api/measurement-files/runs/r1/files?alone=1",
+        );
+        expect(xhr.headers).toEqual({
+            Accept: "application/json",
+            "X-CSRFToken": "tok",
+        });
+        const body = xhr.send.mock.calls[0][0];
+        expect(body.getAll("paths")).toEqual(["d"]);
+        expect(seen).toEqual([{ loaded: 5, total: 10 }]);
+    });
+
+    it("keeps the server's refusal as an ApiError", async () => {
+        const xhr = fakeXhr({
+            status: 413,
+            text: JSON.stringify({ error: "request_too_large" }),
+        });
+        const error = await failure(
+            build(xhr).uploadFiles("r1", files, { onProgress: () => {} }),
+        );
+        expect(error).toMatchObject({
+            status: 413,
+            reason: "request_too_large",
+        });
+    });
+
+    it("maps a transport failure to network", async () => {
+        const xhr = fakeXhr({ fail: true });
+        const error = await failure(
+            build(xhr).uploadFiles("r1", files, { onProgress: () => {} }),
+        );
+        expect(error).toMatchObject({ status: 0, reason: "network" });
+    });
+});

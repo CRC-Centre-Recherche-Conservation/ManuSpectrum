@@ -393,6 +393,14 @@ mf-review-step,
     margin: 6px 0 4px;
 }
 
+.mf-bytes {
+    margin: 10px 0 4px;
+}
+
+.mf-bytes-line {
+    font-variant-numeric: tabular-nums;
+}
+
 .mf-drop {
     display: grid;
     justify-items: center;
