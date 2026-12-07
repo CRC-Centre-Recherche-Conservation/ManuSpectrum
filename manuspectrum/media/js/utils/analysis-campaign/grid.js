@@ -295,18 +295,30 @@ export const bulkState = (selected, editable) => {
     };
 };
 
-/** « N measurements: X to create, Y already in the database » (the origin of each row). */
+/**
+ * « N measurements: X to create, Y already in the database » (the origin of
+ * each row), then « written: W » once rows are written: a written row is no
+ * longer one to create.
+ */
 export const statusText = (views) => {
+    const written = views.filter((view) => view.row.state === "written").length;
     const existing = views.filter(
-        (view) => view.row.origin === "existing",
+        (view) =>
+            view.row.origin === "existing" && view.row.state !== "written",
     ).length;
-    return plural(
+    const status = plural(
         views.length,
         "acTableStatus",
         "{n} measurement: {create} to create, {existing} already in the database",
         "{n} measurements: {create} to create, {existing} already in the database",
-        { create: views.length - existing, existing },
+        { create: views.length - existing - written, existing },
     );
+    return written
+        ? tv("acTableStatusWritten", "{status} · written: {n}", {
+              status,
+              n: written,
+          })
+        : status;
 };
 
 /** How many groups still wait for a component, as a sentence. */

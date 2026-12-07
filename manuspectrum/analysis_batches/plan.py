@@ -111,7 +111,8 @@ def journal_counts(run):
     """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held", "whole_document"}``.
 
     A ``written`` row counts by the ``action`` of its journal, a ``written``
-    file by the files it holds, a ``failed`` row or file as failed. ``held``
+    file as one file whatever it stored (the unit of the plan's ``files``), a
+    ``failed`` row or file as failed. ``held``
     counts the files left out because the Analysis already holds one: a
     ``prepared`` file of a ``written`` row with the cause ``already_provided``
     that the person neither set aside nor answered « add » (``decision``
@@ -138,10 +139,9 @@ def journal_counts(run):
                 (written or {}).get("whole_document")
             )
             out["completed"] += action == "complete"
-    for state, written in run.items.values_list("state", "written"):
+    for state in run.items.values_list("state", flat=True):
         out["failed"] += state == "failed"
-        if state == "written":
-            out["files"] += len((written or {}).get("files", []))
+        out["files"] += state == "written"
     added = {str(i) for i in run.options.get("added_files") or ()}
     out["held"] = (
         run.items.filter(
@@ -156,13 +156,13 @@ def journal_counts(run):
     return out
 
 
-def journal_resources(run, user):
+def journal_resources(run, user, language=None):
     """The resources the rows of *run* wrote, from their journals: ``[{"model", "id", "name", "row", "action"}]``.
 
     Rows by position, each row's created resources in the order it wrote
     them, then the Analysis it completed (``action`` ``created`` or
-    ``completed``). ``name`` is read through ``names_of``, in the run's
-    language, for the resources *user* may read; it is ``""`` for the others.
+    ``completed``). ``name`` is read through ``names_of``, in *language*
+    (the run's by default), for the resources *user* may read; it is ``""`` for the others.
     """
     entries = []
     rows = run.rows.filter(state__in=JOURNALED_STATES).order_by("position", "id")
@@ -178,7 +178,7 @@ def journal_resources(run, user):
         {
             "model": model,
             "id": resource_id,
-            "name": lang.text_in(found.get(resource_id), run.language),
+            "name": lang.text_in(found.get(resource_id), language or run.language),
             "row": row_id,
             "action": action,
         }

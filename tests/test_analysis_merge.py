@@ -112,6 +112,43 @@ class MergeTests(SimpleTestCase):
         self.assertEqual(conflicts[0].key, "date")
         self.assertEqual(conflicts[0].rows, ("xrf:1@12v", "xrf:2@12v"))
 
+    def test_a_decided_source_order_settles_a_conflict_between_sources(self):
+        month = {"start": "2026-02-01", "end": "2026-02-28"}
+        partials = [
+            partial(
+                claims=[
+                    claim("date", "2026-03-05", "header"),
+                    claim("date", month, "table"),
+                    claim("note", "a", "table"),
+                    claim("note", "b", "name"),
+                ]
+            )
+        ]
+        order = ["existing", "typed", "table", "header", "name", "campaign"]
+        rows, decide = self.merged(partials, priority={"date": order, "note": order})
+        self.assertEqual(rows[0].cells["date"]["source"], "table")
+        self.assertIs(rows[0].cells["date"]["conflict"], False)
+        self.assertIs(rows[0].cells["note"]["conflict"], False)
+        self.assertEqual(decide, [])
+
+    def test_a_decided_source_order_leaves_two_values_of_the_winning_source_in_conflict(
+        self,
+    ):
+        rows, decide = self.merged(
+            [
+                partial(
+                    claims=[
+                        claim("note", "first", "table"),
+                        claim("note", "second", "table"),
+                        claim("note", "third", "name"),
+                    ]
+                )
+            ],
+            priority={"note": ["existing", "typed", "table", "name"]},
+        )
+        self.assertIs(rows[0].cells["note"]["conflict"], True)
+        self.assertEqual([d.kind for d in decide], ["conflict"])
+
     def test_two_different_values_of_one_source_are_a_conflict_that_names_both(self):
         rows, decide = self.merged(
             [

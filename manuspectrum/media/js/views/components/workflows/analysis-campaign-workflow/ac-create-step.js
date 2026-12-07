@@ -31,7 +31,7 @@ import {
     moreText,
     nothingText,
     planMetrics,
-    progressLine,
+    barOf,
     rowLines,
     stateNote,
     statusTitle,
@@ -156,10 +156,7 @@ const viewModel = function (params) {
         self.stopped() ? stoppedNote(self.progress(), STOPPED_SENTENCE) : "",
     );
     this.clock = ko.pureComputed(() => clockText(self.startedAt(), self.now()));
-    this.bar = ko.pureComputed(() => ({
-        line: progressLine(self.progress()),
-        percent: `${self.progress().percent}%`,
-    }));
+    this.bar = ko.pureComputed(() => barOf(self.progress()));
     this.failures = ko.pureComputed(() =>
         failureLine({ ...self.progress(), failed: self.failedCount() }),
     );

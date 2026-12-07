@@ -191,12 +191,12 @@ describe("summary step", () => {
         );
     });
 
-    it("shows a neutral count, not a warning, when files were only set aside", async () => {
+    it("shows a neutral pill, not a warning, and the count once, when files were only set aside", async () => {
         run.counts = { total: 3, failed: 0, kept: 0 };
         const mounted = await mount();
         el = mounted.el;
         const pill = el.querySelector(".bbma-summary-pill");
-        expect(pill.textContent).toContain("2 files not written");
+        expect(pill.textContent).not.toContain("not written");
         expect(pill.classList.contains("mf-pill-neutral")).toBe(true);
         expect(pill.classList.contains("mf-pill-warn")).toBe(false);
         expect(el.querySelector(".mf-metric--warn")).toBeNull();

@@ -1,7 +1,7 @@
 import { t, tv } from "../i18n";
 import { plural } from "./messages";
 import { elapsed } from "./run-state";
-import { FORMAT_INFO } from "./recognised";
+import { formatLabel } from "./recognised";
 
 /** The history value of the Run step: the run and the client's start time. */
 export const runValue = (runId, startedAt) => ({
@@ -226,6 +226,6 @@ export const allWritten = (phase, progress) =>
 /** `[format, count]` pairs as lines `{label, count}`; a format the table does not know keeps its name. */
 export const formatLines = (formats) =>
     formats.map(([format, count]) => ({
-        label: FORMAT_INFO[format] ? FORMAT_INFO[format].label[1] : format,
+        label: formatLabel(format),
         count,
     }));

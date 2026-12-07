@@ -95,6 +95,7 @@ import {
     visibleGroups,
 } from "utils/measurement-files/review-step";
 import {
+    formatLabel,
     labRows,
     labView,
     recognisedTable,
@@ -434,6 +435,7 @@ const viewModel = function (params) {
     });
     this.sameFormatText = sameFormatText;
     this.tokenTitle = tokenTitle;
+    this.formatLabel = formatLabel;
     this.tableTokens = tableTokens;
     this.tokensTitle = tokensTitle;
     this.analysisLabel = analysisLabel;

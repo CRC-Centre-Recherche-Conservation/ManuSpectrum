@@ -1481,6 +1481,24 @@ class WrittenRowTests(PlanCase):
         self.assertEqual(counts["whole_document"], 2)
         self.assertEqual(counts["created"], 4)
 
+    def test_the_journal_counts_a_written_file_once_whatever_it_stored(self):
+        run = self.run_of()
+        row = self.journal(self.new_row(run))
+        for name, stored in (("a.csv", ["f1", "f2"]), ("b.csv", ["f3"])):
+            MeasurementItem.objects.create(
+                run=run,
+                origin="upload",
+                source_name=name,
+                sha256=name[0] * 64,
+                size=1,
+                nature="measure",
+                row=row,
+                state="written",
+                written={"files": stored},
+                touched_at=timezone.now(),
+            )
+        self.assertEqual(plan.journal_counts(run)["files"], 2)
+
     def test_the_counts_say_how_many_rows_are_written(self):
         run = self.run_of()
         self.journal(self.new_row(run))

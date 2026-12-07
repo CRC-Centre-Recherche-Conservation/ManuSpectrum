@@ -8,6 +8,7 @@ vi.mock("arches", () => mocked);
 import {
     announced,
     announcedOf,
+    barOf,
     createValue,
     goToLabel,
     blockerGroups,
@@ -496,6 +497,20 @@ describe("the state of the write", () => {
         expect(title({ phase: "written", failed: true })).toBe(
             "Writing ended with failures",
         );
+    });
+
+    it("shows the files phase on the bar instead of a full count of analyses", () => {
+        const rows = { ...progress, done: 5, percent: 100, phase: "rows" };
+        expect(barOf(rows)).toEqual({
+            line: "5 of 5 analyses",
+            percent: "100%",
+            width: "100%",
+        });
+        expect(barOf({ ...rows, phase: "files" })).toEqual({
+            line: "Writing the files…",
+            percent: "",
+            width: "100%",
+        });
     });
 
     it("words the progress and the stop", () => {

@@ -130,6 +130,18 @@ def _ordered(claims, field, priority):
     return sorted(claims, key=lambda c: rank.get(c.source, last))
 
 
+def _rivals(others, winner, field, priority):
+    """The ``(claim, resolved)`` pairs of *others* that can still contradict *winner*.
+
+    A field whose source order the person decided (*priority* names it) is
+    settled between sources: only a claim of the winner's own source can still
+    contradict it.
+    """
+    if not (priority or {}).get(field):
+        return others
+    return [pair for pair in others if pair[0].source == winner.source]
+
+
 def _cell(winner_claim, value, degree, conflict, claims):
     return {
         "value": value,
@@ -148,8 +160,9 @@ def _date_cell(claims, campaign, priority):
         return _cell(None, None, None, False, ordered)
     winner, (span, deduced) = usable[0]
     value = span[0] if deduced else winner.value
+    rivals = _rivals(usable[1:], winner, field="date", priority=priority)
     conflict = any(
-        other[0] > span[1] or other[1] < span[0] for _, (other, _d) in usable[1:]
+        other[0] > span[1] or other[1] < span[0] for _, (other, _d) in rivals
     )
     degree = "deduced" if deduced else degree_of(winner)
     return _cell(winner, value, degree, conflict, ordered)
@@ -174,8 +187,9 @@ def _plain_cell(field, claims, priority):
     if not valued:
         return _cell(None, None, None, False, ordered)
     winner = valued[0]
+    rivals = _rivals([(c, None) for c in valued[1:]], winner, field, priority)
     conflict = field not in NEVER_CONFLICTING and any(
-        normal(c.value) != normal(winner.value) for c in valued[1:]
+        normal(c.value) != normal(winner.value) for c, _ in rivals
     )
     return _cell(winner, winner.value, degree_of(winner), conflict, ordered)
 

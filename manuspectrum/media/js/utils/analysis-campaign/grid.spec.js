@@ -463,6 +463,17 @@ describe("texts", () => {
         );
     });
 
+    it("counts the written rows apart from those still to create", () => {
+        const views = [
+            rowView(row(1, { state: "written" }), context()),
+            rowView(row(2, { state: "written" }), context()),
+            rowView(row(3), context()),
+        ];
+        expect(statusText(views)).toBe(
+            "3 measurements: 1 to create, 0 already in the database · written: 2",
+        );
+    });
+
     it("says how many components are left to choose", () => {
         expect(chooseText(0)).toBe("Every component is chosen");
         expect(chooseText(1)).toBe("1 component to choose");

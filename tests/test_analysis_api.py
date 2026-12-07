@@ -2221,6 +2221,15 @@ class DepositedFilesTests(ApiCase):
             (["c.mca"], 2, 2),
         )
 
+    def test_unplaced_leaves_out_the_tables_and_exports_that_make_no_row(self):
+        run, items = self.reviewed_run("a.mca", "lab.csv", "export.csv")
+        MeasurementItem.objects.filter(pk=items[1].pk).update(nature="table")
+        MeasurementItem.objects.filter(pk=items[2].pk).update(nature="annotations")
+        answer = self.listed(run, unplaced=1).json()
+        self.assertEqual(
+            ([f["name"] for f in answer["files"]], answer["total"]), (["a.mca"], 1)
+        )
+
     def test_aside_lists_set_aside_alert_and_document_files_but_not_a_kept_one(self):
         run, items = self.reviewed_run(
             "a.mca", "b_blank.mca", "c_blank.mca", "d.mca", "e_blank.mca"
@@ -2718,7 +2727,7 @@ class UndoRouteTests(ApiCase):
                 "report": {
                     "created": 2,
                     "completed": 1,
-                    "files": 2,
+                    "files": 1,
                     "failed": 1,
                     "held": 0,
                     "whole_document": 0,
@@ -3803,6 +3812,21 @@ class ReportResourcesTests(ApiCase):
             resources[2]["id"],
             str(self.made_analysis.pk),
         )
+
+    def test_the_names_are_read_in_the_language_of_the_reader_not_of_the_run(self):
+        sample = ResourceInstance.objects.create(
+            graph=self.graphs["sample"], resource_instance_lifecycle_state_id=ACTIVE
+        )
+        self.tile(
+            sample,
+            "label_of_name",
+            self.string_value("Sample X03 - f12v", "Prélèvement X03 - f12v"),
+        )
+        self.written(1, "create", [("sample", sample)], sample, code="X03")
+        self.assertEqual(self.run.language, "en")
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "fr"
+        (found,) = self.report().json()["report"]["resources"]
+        self.assertEqual(found["name"], "Prélèvement X03 - f12v")
 
     def test_a_resource_the_user_can_no_longer_read_is_listed_without_its_name(self):
         self.campaign()

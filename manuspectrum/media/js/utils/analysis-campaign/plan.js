@@ -429,6 +429,24 @@ export const progressLine = (progress) =>
         { done: progress.done },
     );
 
+/**
+ * `{line, percent, width}` of the write's bar: the analyses count while rows
+ * are written, then, with every row written and the files still going
+ * (`phase` `files`), the phase named instead of a full count and no percent.
+ */
+export const barOf = (progress) =>
+    progress.phase === "files"
+        ? {
+              line: t("acCreateWritingFiles", "Writing the files…"),
+              percent: "",
+              width: "100%",
+          }
+        : {
+              line: progressLine(progress),
+              percent: `${progress.percent}%`,
+              width: `${progress.percent}%`,
+          };
+
 /** The sentence of a stopped campaign for the shared `stoppedNote`: how many rows are written of those to write. */
 export const STOPPED_SENTENCE = [
     "acStoppedNote",

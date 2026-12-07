@@ -12711,3 +12711,8 @@ msgstr "Cette fiche n'a pas pu être ajoutée au projet : vous n'avez pas le dro
 #: templates/javascript.htm
 msgid "The record could not be added to the project."
 msgstr "La fiche n'a pas pu être ajoutée au projet."
+
+# analysis campaign: playwright fixes B
+#: templates/javascript.htm
+msgid "{status} · written: {n}"
+msgstr "{status} · écrites : {n}"

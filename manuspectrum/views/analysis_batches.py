@@ -535,7 +535,7 @@ class BatchFilesView(BatchBase):
 
         ``?row=<id>``: the files of that row, in one page, without the
         documents (a bodyless 404 for a row that is not this run's).
-        ``?unplaced=1``: the files of no row, without the documents.
+        ``?unplaced=1``: the measurements of no row (not the tables or the exports), without the documents.
         ``?aside=1``: the files set aside (``decision`` ``aside``), the
         measurements whose name carries an alert word and that were not put
         back (``options["kept_files"]``), then the documents.
@@ -552,7 +552,7 @@ class BatchFilesView(BatchBase):
         if row is not None:
             return self._row_files(run, row)
         if request.GET.get("unplaced") == "1":
-            found = found.filter(row__isnull=True)
+            found = found.filter(row__isnull=True, nature="measure")
         documents = list(run.options.get("set_aside", []))
         if request.GET.get("aside") == "1":
             kept_back = {str(i) for i in run.options.get("kept_files") or ()}
@@ -1343,6 +1343,14 @@ class BatchPublishView(BatchBase):
 CREATED_CSV_COLUMNS = ("code", "name", "technique", "folio", "action", "address")
 
 
+def _reader_language(run):
+    """The language the page is read in (``en`` or ``fr``), the run's when the request carries none."""
+    active = (translation.get_language() or "").split("-")[0]
+    return (
+        active if active in {code for code, _ in settings.LANGUAGES} else run.language
+    )
+
+
 def _created_csv(run, user):
     """The Analyses *run* created or completed, one line each, as a ``text/csv`` attachment (``campaign-<run id>.csv``).
 
@@ -1407,7 +1415,9 @@ class BatchReportView(BatchBase):
             return _error("bad_request", 400, run.language)
         report = {
             **plan.journal_counts(run),
-            "resources": plan.journal_resources(run, request.user),
+            "resources": plan.journal_resources(
+                run, request.user, _reader_language(run)
+            ),
         }
         return _json({"state": run.state, "report": report})
 
