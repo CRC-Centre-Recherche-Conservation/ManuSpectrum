@@ -57,6 +57,9 @@ import { stepNameOf } from "utils/measurement-files/steps";
 import { createWriteDriver } from "utils/measurement-files/write-driver";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm";
 
+/** Consecutive reads of a delete with the same row counts before the report is asked (the poller reads once at start). */
+const STEADY_READS = 2;
+
 const viewModel = function (params) {
     const self = this;
     const form = params.form;
@@ -295,8 +298,15 @@ const viewModel = function (params) {
         }
     };
 
-    /** A delete that ended on failures stays `undoing`: says so and stops following it. */
+    /**
+     * A delete whose row counts did not move for `STEADY_READS` reads asks the report once: failures
+     * left mean it stays `undoing` until a new delete, and the note says so.
+     * The run is still followed, a delete that resumes moves the counts again.
+     */
+    let asking = false;
     const checkUndo = async () => {
+        if (asking) return;
+        asking = true;
         try {
             const answer = await api.report(runId);
             const failed = answer && answer.report && answer.report.failed;
@@ -304,16 +314,26 @@ const viewModel = function (params) {
                 return;
             }
             self.undoFailed(true);
-            driver.poller.stop();
         } catch {
             /* the next read of the run asks again */
+        } finally {
+            asking = false;
         }
+    };
+
+    let undoKey = null;
+    let steady = 0;
+    const followUndo = (next, run) => {
+        const key = next === "undoing" ? JSON.stringify(run.rows || {}) : null;
+        steady = key !== null && key === undoKey ? steady + 1 : 0;
+        undoKey = key;
+        if (steady === 0) self.undoFailed(false);
+        else if (steady >= STEADY_READS && !self.undoFailed()) checkUndo();
     };
 
     const applyRun = (run) => {
         const next = phaseOf(run);
-        if (next === "undoing") checkUndo();
-        else self.undoFailed(false);
+        followUndo(next, run);
         if (next) self.phase(next);
         self.run(run);
         if (next !== "writing") self.stopRequested(false);

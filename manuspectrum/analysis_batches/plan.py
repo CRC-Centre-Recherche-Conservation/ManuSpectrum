@@ -1041,25 +1041,52 @@ def _plain(value):
     return next((texts[0] for texts in maps.values() if texts), "")
 
 
+def _word_components(ctx, row):
+    """The Components the row's word names: ``[]`` for no word or no match, ``None`` when its group is decided otherwise than on an existing Component.
+
+    The Component chosen for the row's group in the options, else the ones
+    ``targets.component_proposals`` offers for the word. The one reading of a
+    row's word for the target of a stored Analysis and for its ``target``
+    difference.
+    """
+    key = targets.component_key(_cell(row, "folio"), _cell(row, "word"))
+    if key is None:
+        return []
+    choice = ctx.options.get("components", {}).get(key) or {}
+    if choice.get("action") == "existing":
+        return [choice["component"]]
+    if choice.get("action"):
+        return None
+    return [
+        p["component"]
+        for p in targets.component_proposals(
+            targets.component_parts(ctx.component_names, ctx.run.language),
+            _cell(row, "folio"),
+            targets.word(_cell(row, "word")),
+            ctx.options.get("component_zones") or (),
+        )
+    ]
+
+
 def _stored_target(ctx, row, values):
     """The one target of a stored Analysis whose observed *values* may list several, or ``None`` when it observes nothing.
 
-    The Component the row's own word names (its choice in the run's options,
-    or the Component the run created for it) when the list holds it; else the
-    first Component of the run's Document in stored order; else the Document
-    when the list holds it; else the first reference. Never changes the list.
+    The Component the row's word names (``_word_components``, or the
+    Component the run created for it) when the list holds it, the first one
+    listed if several; else the first Component of the run's Document in
+    stored order; else the Document when the list holds it; else the first
+    reference. Never changes the list.
     """
     found = [r for value in values for r in refs(value)]
     if not found:
         return None
     key = targets.component_key(_cell(row, "folio"), _cell(row, "word"))
-    if key is not None:
-        choice = ctx.options.get("components", {}).get(key) or {}
-        named = ctx.resolved.get(f"new:component:{key}") or (
-            choice.get("component") if choice.get("action") == "existing" else None
-        )
-        if named in found and named in ctx.components:
-            return named
+    named = _word_components(ctx, row)
+    if named is None:
+        named = [ctx.resolved.get(f"new:component:{key}")]
+    for target in found:
+        if target in named and target in ctx.components:
+            return target
     for target in found:
         if target in ctx.components:
             return target
@@ -1080,27 +1107,11 @@ def _target_difference(ctx, plan, row, held):
     none is carried as typed (``yours`` empty, ``yours_names`` the word). A
     Component already among *held*, or no word, adds nothing. Never an op.
     """
-    key = targets.component_key(_cell(row, "folio"), _cell(row, "word"))
-    if key is None or not held:
+    found = _word_components(ctx, row)
+    word = targets.word(_cell(row, "word"))
+    if found is None or not word or not held or set(found) & set(held):
         return
-    choice = ctx.options.get("components", {}).get(key) or {}
-    if choice.get("action") == "existing":
-        found = [choice["component"]]
-    elif choice.get("action"):
-        return
-    else:
-        found = [
-            p["component"]
-            for p in targets.component_proposals(
-                targets.component_parts(ctx.component_names, ctx.run.language),
-                _cell(row, "folio"),
-                targets._word(_cell(row, "word")),
-                ctx.options.get("component_zones") or (),
-            )
-        ]
-    if set(found) & set(held):
-        return
-    typed = [targets._word(_cell(row, "word"))] if not found else []
+    typed = [word] if not found else []
     plan.differences.append(
         {
             "field": "target",

@@ -40,7 +40,7 @@ FIELD_ROLES = {
 VALIDATED = ("operators", "place", "instruments", "techniques", "components", "pairs")
 
 
-def _word(value):
+def word(value):
     """The first word of a ``word`` cell value (a text or a list of texts), stripped; ``""`` when none."""
     if isinstance(value, (list, tuple)):
         value = value[0] if value else ""
@@ -56,13 +56,13 @@ def folio_text_key(folio, text):
     return f"{folio or '-'}|{fold(text)}"
 
 
-def component_key(folio, word):
+def component_key(folio, cell):
     """``"<folio or ->|<folded word>"``: the group of rows that target one Component.
 
     ``None`` without a word (the row then targets the Document). A list of
     words uses the first.
     """
-    text = _word(word)
+    text = word(cell)
     return folio_text_key(folio, text) if text else None
 
 
@@ -257,7 +257,7 @@ def to_decide(cells_of_rows, options, user, keys=None, document_id=None, languag
                 key,
                 {
                     "folio": folio,
-                    "word": _word(_value(cells, "word")),
+                    "word": word(_value(cells, "word")),
                     "rows": [],
                 },
             )

@@ -619,7 +619,7 @@ describe("check and create step", () => {
         expect(reads("").length).toBe(after);
     });
 
-    it("says the delete stopped on failures, and stops following, when the undo report holds some", async () => {
+    it("says the delete stopped on failures once its counts stop moving, and goes on following it", async () => {
         vi.useFakeTimers();
         fakeTimers = true;
         S.state = "undoing";
@@ -630,9 +630,29 @@ describe("check and create step", () => {
         expect(el.textContent).toContain(
             "Some additions could not be removed. The workflow is kept: delete again to retry.",
         );
-        const after = reads("").length;
+        const reports = () => calls.filter((c) => c.endsWith("/report")).length;
+        const polled = reads("").length;
         await vi.advanceTimersByTimeAsync(6000);
-        expect(reads("").length).toBe(after);
+        expect(reads("").length).toBeGreaterThan(polled);
+        expect(reports()).toBe(1);
+    });
+
+    it("does not read the report while the counts of a delete still move", async () => {
+        vi.useFakeTimers();
+        fakeTimers = true;
+        S.state = "undoing";
+        S.counts = { undone: 1, written: 3 };
+        S.report = { removed: {}, kept: [], failed: 2 };
+        ({ el } = await mount());
+        S.counts = { undone: 2, written: 2 };
+        await vi.advanceTimersByTimeAsync(2000);
+        S.counts = { undone: 3, written: 1 };
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(calls).not.toContain("GET /runs/r1/report");
+        expect(el.textContent).not.toContain("could not be removed");
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(calls).toContain("GET /runs/r1/report");
+        expect(el.textContent).toContain("could not be removed");
     });
 
     it("lists the first hundred rows and the rest on request", async () => {

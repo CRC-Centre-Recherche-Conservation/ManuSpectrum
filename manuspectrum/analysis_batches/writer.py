@@ -57,6 +57,8 @@ from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction
 from django.db.models import F, Func, JSONField, Value
+from elasticsearch import ConnectionError as SearchConnectionError
+from elasticsearch import ConnectionTimeout
 
 from arches.app.datatypes.datatypes import DataTypeFactory
 from arches.app.models.models import (
@@ -94,6 +96,9 @@ from manuspectrum.utils.public_visibility import anonymous_user
 from manuspectrum.utils.values import present
 
 logger = logging.getLogger(__name__)
+
+UNREACHABLE = (SearchConnectionError, ConnectionTimeout)
+"""Errors that mean the search engine cannot be reached: no further attempt of the pass is worth making."""
 
 ROW_ERRORS = (
     "not_ready",
@@ -856,19 +861,20 @@ def _read_frames(run, rows):
     return geometry.frames_for(services, manifest_url) if services else {}
 
 
-def index_resources(touched):
-    """Index the resources of *touched* in one bulk pass (``files_writer.index_batch``); returns the ids that are done.
+def _index_pass(touched):
+    """``(done, reachable)``: the ids of *touched* indexed, and whether the search engine answered.
 
-    Done is every id (indexed, or gone from the database). When the pass
-    fails, which is logged, each id is indexed alone, so one resource that
-    cannot be indexed leaves out only itself; the rows whose records are not
-    all done stay unmarked for ``_index_pending``. ``SoftTimeLimitExceeded``
-    is raised.
+    ``reachable`` is false at the first connection-level error
+    (``elasticsearch.ConnectionError`` / ``ConnectionTimeout``): the pass
+    stops there, since every further attempt would fail the same way.
     """
     try:
-        return files_writer.index_batch(touched)
+        return files_writer.index_batch(touched), True
     except SoftTimeLimitExceeded:
         raise
+    except UNREACHABLE:
+        logger.exception("analysis write: the search engine is unreachable")
+        return set(), False
     except Exception:
         logger.exception("analysis write: indexing failed")
     done = set()
@@ -877,9 +883,26 @@ def index_resources(touched):
             done |= files_writer.index_batch({resource_id})
         except SoftTimeLimitExceeded:
             raise
+        except UNREACHABLE:
+            logger.exception("analysis write: the search engine is unreachable")
+            return done, False
         except Exception:
             logger.exception("analysis write: indexing one resource failed")
-    return done
+    return done, True
+
+
+def index_resources(touched):
+    """Index the resources of *touched* in one bulk pass (``files_writer.index_batch``); returns the ids that are done.
+
+    Done is every id (indexed, or gone from the database). When the pass
+    fails, which is logged, each id is indexed alone, so one resource that
+    cannot be indexed leaves out only itself; the rows whose records are not
+    all done stay unmarked for ``_index_pending``. A connection-level error
+    (search engine unreachable or timing out) ends the pass at once with what
+    is done, so an outage costs one attempt per call.
+    ``SoftTimeLimitExceeded`` is raised.
+    """
+    return _index_pass(touched)[0]
 
 
 def _mark_indexed(rows, done):
@@ -907,7 +930,8 @@ def _index_pending(run):
     Called at the start of every chunk and at the hand-over: a chunk killed
     between a row's commit and its index pass leaves its rows unmarked, and
     the next call indexes them first. A row that stays unmarked after its pass
-    is skipped, so the rows behind it are reached.
+    is skipped, so the rows behind it are reached; an unreachable search
+    engine ends the call.
     """
     skipped = []
     while True:
@@ -922,8 +946,10 @@ def _index_pending(run):
         touched = set()
         for row in rows:
             touched |= _touched(row.written or {})
-        done = index_resources(touched)
+        done, reachable = _index_pass(touched)
         _mark_indexed(rows, done)
+        if not reachable:
+            return
         skipped.extend(
             row.pk for row in rows if not _touched(row.written or {}) <= done
         )

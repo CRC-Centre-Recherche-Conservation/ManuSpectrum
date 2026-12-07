@@ -19,6 +19,7 @@ from unittest import mock
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.contrib.auth.models import Group
+from elasticsearch import ConnectionError, ConnectionTimeout
 
 from arches.app.models.models import TileModel
 from arches.app.models.resource import Resource
@@ -348,6 +349,45 @@ class ContractTests(IndexCase):
             [pk for pk, done in indexed.items() if done and pk != pending[0].pk]
         )
 
+    def test_an_outage_makes_a_bounded_number_of_attempts_per_chunk(self):
+        run = self.build()
+        self.run = run
+        attempts = []
+
+        def batch(resources, **kwargs):
+            attempts.append(sorted(str(r.pk) for r in resources))
+            raise ConnectionError("elasticsearch is unreachable")
+
+        calls = 6
+        with (
+            mock.patch.object(writer, "ROW_CHUNK", 1),
+            mock.patch.object(
+                files_writer, "index_resources_using_singleprocessing", batch
+            ),
+            self.commit_at_once(),
+            self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"),
+        ):
+            for _ in range(calls):
+                writer.write_run(run, chunk=1)
+        self.assertLessEqual(len(attempts), 2 * calls)
+        self.assertGreaterEqual(len(attempts), calls)
+
+    def test_a_timeout_stops_the_resource_by_resource_pass(self):
+        self.campaign()
+        ids = set(self.created())
+        attempts = []
+
+        def batch(resources, **kwargs):
+            attempts.append(1)
+            raise ConnectionTimeout("timed out")
+
+        with mock.patch.object(
+            files_writer, "index_resources_using_singleprocessing", batch
+        ):
+            with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
+                self.assertEqual(writer.index_resources(ids), set())
+        self.assertEqual(len(attempts), 1)
+
     def test_the_soft_time_limit_is_raised(self):
         self.campaign()
         with mock.patch.object(
@@ -518,3 +558,38 @@ class UndoIndexTests(IndexCase):
         self.assertEqual(self.run.options["index_pending"], [])
         self.assertIn(("resources", stored), self.sent_by_batch())
         self.assertEqual(undo.report(self.run)["failed"], 0)
+
+    def test_a_resource_that_never_indexes_ends_the_undo_after_the_bound(self):
+        self.cites_stored = True
+        self.campaign()
+        stored = str(self.stored_one.pk)
+
+        def batch(resource_ids):
+            raise RuntimeError("a document cannot be built")
+
+        with mock.patch.object(files_writer, "index_batch", batch):
+            for call in range(undo.INDEX_TRIES_MAX - 1):
+                with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
+                    self.undo()
+                self.assertEqual(self.run.state, "undoing", call)
+                self.assertEqual(undo.report(self.run)["failed"], 1)
+            with self.assertLogs("manuspectrum.analysis_batches", "ERROR") as logged:
+                self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertEqual(undo.report(self.run)["failed"], 0)
+        self.assertTrue(any(stored in line for line in logged.output))
+
+    def test_an_outage_costs_one_attempt_per_index_call_of_the_undo(self):
+        self.cites_stored = True
+        self.campaign()
+        attempts = []
+
+        def batch(resource_ids):
+            if resource_ids:
+                attempts.append(set(resource_ids))
+            raise ConnectionError("elasticsearch is unreachable")
+
+        with mock.patch.object(files_writer, "index_batch", batch):
+            with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
+                calls = self.undo()
+        self.assertLessEqual(len(attempts), 2 * (calls + 1))

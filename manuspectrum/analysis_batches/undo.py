@@ -142,9 +142,12 @@ def failed_rows(run):
 
 
 def reset_failed(run):
-    """Put the rows and the files whose undo failed back, so a new undo retries them; returns how many."""
+    """Put the rows and the files whose undo failed back, so a new undo retries them; returns how many.
+
+    Resources left in ``index_pending`` count as one: a new undo indexes them.
+    """
     rows = failed_rows(run).update(error="", updated_at=timezone.now())
-    return rows + files_undo.reset_failed(run)
+    return rows + files_undo.reset_failed(run) + bool(run.options.get(INDEX_PENDING))
 
 
 def _may(run, resource, permission, nodegroup_id):
@@ -260,6 +263,9 @@ def _delete_resource(run, instance, tx, restricted, attempted, related):
 INDEX_PENDING = "index_pending"
 INDEX_FAILED = "index_failed"
 """Set when an undo stopped with ``index_pending`` left; counted as one failure by ``report`` until the next call."""
+INDEX_TRIES = "index_tries"
+INDEX_TRIES_MAX = 3
+"""Undo calls that end with only ``index_pending`` left before the undo gives up on indexing it (``_give_up_indexing``)."""
 
 
 def _owe_index(run, ids):
@@ -287,6 +293,27 @@ def _index(run, ids):
                 ]
             },
         )
+
+
+def _give_up_indexing(run):
+    """End an undo that only waits for the search engine: log the ids left and finish.
+
+    After ``INDEX_TRIES_MAX`` calls that ended with nothing but
+    ``index_pending`` left, the ids are logged (``logger.error``) and dropped:
+    every record the campaign made is gone, and the documents of resources
+    that cited a deleted one are rebuilt by the next ``es reindex_database``.
+    """
+    left = sorted(run.options.get(INDEX_PENDING, ()))
+    logger.error(
+        "analysis undo %s: %d resources could not be indexed after %d calls, "
+        "reindex them: %s",
+        run.pk,
+        len(left),
+        INDEX_TRIES_MAX,
+        ", ".join(left),
+    )
+    set_options(run, **{INDEX_PENDING: [], INDEX_FAILED: False, INDEX_TRIES: 0})
+    _finish(run)
 
 
 def _kept(kind, reason, **ids):
@@ -610,7 +637,11 @@ def _step(run, chunk):
     if _undo_resources(run, chunk):
         return True
     if not _finish(run) and run.options.get(INDEX_PENDING):
-        set_options(run, **{INDEX_FAILED: True})
+        tries = run.options.get(INDEX_TRIES, 0) + 1
+        if tries < INDEX_TRIES_MAX:
+            set_options(run, **{INDEX_FAILED: True, INDEX_TRIES: tries})
+        else:
+            _give_up_indexing(run)
     return False
 
 

@@ -839,6 +839,15 @@ class ExistingAnalysisTests(PlanCase):
             self.name_fill(analysis, run, word="lettrine"), "X08 - lettrine - f12v"
         )
 
+    def test_a_word_naming_an_observed_component_with_no_choice_names_it(self):
+        pigment = self.named_component("Pigment - f12v", "Pigment - f12v")
+        border = self.named_component("Border - f12v", "Bordure - f12v")
+        analysis = self.listed(pigment, border)
+        self.assertEqual(
+            self.name_fill(analysis, word="border"), "X08 - bordure - f12v"
+        )
+        self.assertEqual(self.target_differences(analysis, word="border"), [])
+
     def test_a_word_naming_a_component_the_list_lacks_falls_back_to_the_first(self):
         pigment = self.named_component("Pigment - f12v", "Pigment - f12v")
         initial = self.named_component("Initial - f12v", "Lettrine - f12v")

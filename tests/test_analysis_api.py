@@ -2101,7 +2101,7 @@ class DepositedFilesTests(ApiCase):
 
     def test_an_unknown_action_is_refused(self):
         run, [item] = self.reviewed_run("X3_f12v.mca")
-        for action in ("nope", "assign", "set_aside", None):
+        for action in ("nope", "assign", "set_aside", None, ["aside"], {"a": 1}):
             answer = self.decide(run, [item], action)
             self.assertEqual(
                 (answer.status_code, answer.json()["error"]), (400, "bad_action")
@@ -2551,6 +2551,15 @@ class UndoRouteTests(ApiCase):
             (answer.status_code, answer.json()), (200, {"state": "undoing"})
         )
         send.assert_not_called()
+
+    def test_an_undoing_run_held_only_by_resources_to_index_sends_the_task_again(self):
+        run = self.written(state="undoing")
+        MeasurementRun.objects.filter(pk=run.pk).update(
+            options={**run.options, "index_pending": [str(uuid.uuid4())]}
+        )
+        answer, send = self.call("undo", run)
+        self.assertEqual((answer.status_code, answer.json()["state"]), (202, "undoing"))
+        send.assert_called_once_with(intake.ANALYSIS_UNDO_TASK, run.id)
 
     def test_an_undone_run_answers_undone(self):
         run = self.written(state="undone")

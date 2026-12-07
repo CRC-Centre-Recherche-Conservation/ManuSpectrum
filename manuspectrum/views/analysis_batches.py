@@ -745,7 +745,8 @@ class BatchFileDecisionsView(BatchBase):
         data = json_body(request)
         if data is None:
             return _error("bad_request", 400, run.language)
-        action = FILE_ACTIONS.get(data.get("action"))
+        action = data.get("action")
+        action = FILE_ACTIONS.get(action) if isinstance(action, str) else None
         if action is None:
             return _error("bad_action", 400, run.language)
         if run.state != "review":
@@ -1105,7 +1106,7 @@ class BatchPlanView(BatchBase):
 
     ``{counts, warnings, rows: [{row, analysis_id, name, action, blockers,
     differences, warnings, creates, tiles}], labels: {blockers, warnings}}``; a
-    difference on ``operators`` or ``place`` also holds ``stored_names`` and
+    difference on ``operators``, ``place`` or ``target`` also holds ``stored_names`` and
     ``yours_names``, the names parallel to ``stored`` and ``yours`` (``""`` for
     a record the user may not read);
     the labels are the sentences of the codes the answer holds, in the run's
