@@ -6,11 +6,11 @@ item, the value of every field an action may touch (``items``), the
 dictionary entries for ``validate_codes`` (``codes``, ``codes_written``), and
 what it takes to run the decision again: ``params`` (as validated) and
 ``selected`` (the item ids it was applied to, none for ``validate_codes``).
-No file changes outside a journaled decision. Nothing is written to the
-database of resources here.
+No file changes outside a journaled decision. Only ``technique`` writes to the
+database of resources (below).
 
 Undoing puts ``before`` back exactly: ``undo_decisions`` the newest one or all
-of them (each item goes back to its ``before`` in its earliest decision, the
+of those after the newest ``technique`` decision (each item goes back to its ``before`` in its earliest decision, the
 state right after the read); ``remove_decision`` one decision, by undoing from
 the newest down to it and running the later ones again, oldest first, on the
 restored state, through the same code as ``apply_action``. A later decision
