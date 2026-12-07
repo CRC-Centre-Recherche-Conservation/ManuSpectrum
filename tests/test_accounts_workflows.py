@@ -823,13 +823,15 @@ class ConcurrencyTests(WorkflowFixtures, TransactionTestCase):
 
         def run(_):
             try:
-                with mock.patch("arches.app.models.resource.Resource.delete_index"):
-                    with mock.patch("arches.app.models.resource.Resource.index"):
-                        return run_pass(NOW + timedelta(days=7))
+                return run_pass(NOW + timedelta(days=7))
             finally:
                 connection.close()
 
-        with mock.patch.object(workflows, "open_runs", slow):
+        with (
+            mock.patch.object(workflows, "open_runs", slow),
+            mock.patch("arches.app.models.resource.Resource.delete_index"),
+            mock.patch("arches.app.models.resource.Resource.index"),
+        ):
             with ThreadPoolExecutor(2) as pool:
                 reports = list(pool.map(run, range(2)))
         self.assertEqual(sorted(r.locked for r in reports), [False, True])
@@ -859,14 +861,16 @@ class ConcurrencyTests(WorkflowFixtures, TransactionTestCase):
 
         def clean(_):
             try:
-                with mock.patch("arches.app.models.resource.Resource.delete_index"):
-                    report = workflows.PassReport()
-                    result = workflows._clean(runs[0], report)
-                    return len(report.cleaned), result
+                report = workflows.PassReport()
+                result = workflows._clean(runs[0], report)
+                return len(report.cleaned), result
             finally:
                 connection.close()
 
-        with mock.patch.object(workflows, "plan_cleanup", meeting):
+        with (
+            mock.patch.object(workflows, "plan_cleanup", meeting),
+            mock.patch("arches.app.models.resource.Resource.delete_index"),
+        ):
             with ThreadPoolExecutor(2) as pool:
                 outcomes = list(pool.map(clean, range(2)))
         self.assertEqual(sorted(n for n, _ in outcomes), [0, 1])
