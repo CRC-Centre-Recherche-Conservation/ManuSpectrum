@@ -132,6 +132,9 @@ the Arches JSON importer) are the reference:
 | Exports: branch Excel, tile Excel | `Resource Exporter` |
 | Deletion | superusers only |
 
+- The Biblissima API routes that write into an existing record (link to a project, add an alternative name, create
+  inside a project) also apply Arches' per-record rules: edit on the project or record written, read on the record
+  linked; what the user may not edit or read is refused. The duplicate check searches only the models the import creates.
 - A person combines groups: a modeller or an administrator who also produces data is given
   `Resource Editor` too, as Arches reserves resource editing to that group; the export modules
   appear to a member of both `Resource Editor` (who opens the bulk data manager) and
@@ -319,6 +322,29 @@ accounts anonymised in the month.
   two hours late: after a stop over that hour, beat does not catch it up and the next night
   runs it. This holds for the three daily passes.
 - Alerts: `AccountRetentionFailures`, `AccountRetentionStale`.
+
+## Shared records
+
+Documents, components, places, persons and groups are shared records: everyone sees them, and who may
+edit them follows the group rights of the model. They carry no per-record permission, of any kind
+(`No Access`, view, change, delete), and no account is an exception, a superuser included.
+`SHARED_RECORD_GRAPH_SLUGS` in `settings.py` lists the models (graph slugs).
+
+- **Refused.** In the record's « Manage Permissions » tab, an « Apply » that asks for any permission on a
+  shared record is refused whole: a middleware answers 403 before Arches' view runs, the tab shows the reason
+  as a red alert, nothing is removed and nothing is stored. `assign_perm` refuses a grant on one shared
+  record and leaves shared records out of a list or QuerySet; a `pre_save` receiver refuses any other
+  single-row write. A new account is not given `No Access` on shared records.
+- **Never refused.** Removing a grant.
+- **Older grants.** A `No Access` grant, or a grant without view, written before the rule, or by
+  `bulk_create` or SQL (which no receiver sees), keeps hiding the record from the user, or the members of
+  the user group, it names until it is lifted. System check `manuspectrum.W006`, shown by `migrate` and `check --database default`, counts
+  such records and names the first five. Lift each grant in the record's « Manage Permissions » tab
+  (untick every box, then « Apply ») or with Arches' `remove_perm`; nothing is removed automatically.
+- **The tab's alert** comes from a project copy of Arches' tab script
+  (`media/js/views/resource/permissions-manager.js`); a test fails at an Arches upgrade when the core
+  file changed and says what to redo.
+- **Terms of use.** Rule 6 states that these records cannot be restricted.
 
 ## Restrictions (embargoes)
 
@@ -528,8 +554,12 @@ the Biblissima import writes, from the canvas size Biblissima gives when the hos
 be reached).
 
 - **Count.** `make -C deploy manage ARGS="annotation_frames check"` prints the zones per state
-  (also the gauge `manuspectrum_annotation_zones`) and the images of the unstamped ones. It reads
-  the database only.
+  (also the gauge `manuspectrum_annotation_zones`), the images of the unstamped ones and the
+  malformed annotation values (tile, node, reason: `features` is not a list, a feature `id` is not
+  a UUID, or the tile data is not an object; the first 50, then the total). Arches' IIIF viewer
+  annotations and manifest manager fail while one exists. Repair: the card may not open a value whose
+  `features` is not a list; correct the stored value (`make -C deploy manage ARGS="shell"`) or delete
+  the annotation from the resource, then run `check` again. It reads the database only.
 - **Dry run.** `make -C deploy manage ARGS="annotation_frames stamp"` reads a fresh info.json of
   each image service, at most once per service per run (throttled per host): a description this
   server read within the last hour (`IIIF_IMAGE_INFO_STAMP_MAX_AGE`) is reused, an older one is read
@@ -615,6 +645,66 @@ to `IIIF_OWN_IMAGE_TILE`, so a Cantaloupe change does not move it silently.
 Tell the editors: if the existing zones of an image look moved, stop drawing on that document and tell an
 administrator.
 
+## Auditing IIIF manifests and uploaded files
+
+Deleting a manifest in the Image Service Manager or the admin removes only its `iiif_manifests` row: the `files`
+rows and the files in `uploadedfiles/` stay, and Arches' own guard looks only at Arches annotations, comparing the
+image service `@id` exactly (the bulk action in the admin skips it). Before deleting anything, run the audit: it
+reads the database in one `REPEATABLE READ READ ONLY` transaction and writes nothing. Deletion stays manual, one
+manifest at a time in the admin, after reading the report.
+
+- **Run it with `--output-dir` under the media volume.** The web container's file system is not the host's, and
+  `/srv/media/...` in the container is `MEDIA_HOST_DIR` on the host: write there, read the files on the host, and
+  remove the directory when done:
+  `make -C deploy manage ARGS="audit_iiif --output-dir /srv/media/audit-iiif-YYYYMMDD"`. Add `--checksums` to
+  find files with the same content (sha256, computed only for files that share their size: slow on large TIFFs).
+  `--report manifests|canvases|files|dangling|other_mentions` prints one CSV on standard output, for a local or
+  development run only: in the image `make` prints « Entering directory » lines and the JSON logs go to the same
+  output, so a redirect is not a clean CSV.
+- **Columns** (UTF-8 with a byte order mark; `defusedcsv` neutralises a cell that opens a spreadsheet formula):
+  - `manifests.csv`, one row per manifest: `id`, `globalid`, `label`, `kind` (`local` created here, `external`
+    imported), `public_url`, `admin_url`, `canvases`, the tiles (provisional edits included) citing the manifest,
+    one of its canvases or one of its images, `canvases_cited`, the `resources` (id, name, model) and `nodes` citing
+    it, the `same_label_manifests`, `status`, `hint` and the latest `edit_log` mention (`last_edit_date`,
+    `last_edit_type`). Only mentions of the manifest's uuid or of a canvas uuid are matched there: an empty value
+    does not mean the manifest was never edited. `status` is `used` (a tile cites it, one of its canvases or one of
+    its images), `unused`, or `empty` (no canvas and not cited). `hint` says `same images as #n`, `shares images
+    with #n`, `only copy of these images` (deleting the row leaves those files with no manifest) or `no canvas`.
+  - `canvases.csv`, one row per canvas of a local manifest: the manifest, `position`, `label`, `canvas_uuid`,
+    `file_name`, the tiles citing the canvas and its image, `file_row_present` (found by canvas uuid or by file
+    name), `file_on_disk` (`unknown` without a `files` row) and the other canvases on the same image
+    (`manifest#position`). A canvas nothing cites is not unused: a manifest linked as a whole shows all its canvases
+    in the viewer, and removing a canvas shifts the public `page-<n>` annotation URLs of the canvases after it.
+  - `files.csv`, one row per `files` row: `fileid`, `path`, `size`, `tileid`, the `manifests` with a canvas on the
+    image, `tiles_citing`, `on_disk` (`yes`, `no`, `unknown`) and `status`: `used` when a tile cites the file (by
+    `file_id`, `/files/<id>` or its name), a canvas of a manifest uses it (by name or because its id is the canvas
+    uuid) or it is attached to a tile, else `orphan`. A file missing on disk keeps its status; read `on_disk`.
+    With `--checksums`: `sha256` and `same_content`.
+  - `dangling.csv`: a reference stored in a tile to a manifest, canvas or local image (a relative path or one of
+    our hosts) that does not exist (`kind`, `reference`, `host`, tiles, resources). A reference is local when it is
+    relative, on one of this site's hosts, or when its path is `/manifest/<uuid>` or `/iiif/manifest/<uuid>` on any
+    host (an old host of this site; the query is ignored); another host's `/<lang>/manifest/<uuid>` is an external
+    manifest. An unregistered URL on the host of a registered external manifest adds « cited under another URL of
+    its host? » to that manifest's `hint`. Any other absolute manifest URL
+    that no `iiif_manifests` row carries is listed under kind `external-unregistered`: it is information, not
+    counted in the self-check nor in the warning.
+  - `other_mentions.csv`: mentions outside `tiles` that never make a manifest used, with their `kind` (`manifest`,
+    `file id`, `image`, `url`): a `defaultManifest` in `cards.config` or `cards_x_nodes_x_widgets.config`,
+    `workflow_history.componentdata` (the Biblissima cart), `load_staging.value`. `edit_log` is history only (the
+    last-edit columns); the descriptors and Elasticsearch are derived and not read.
+- **Read `dangling.csv` first.** Any row means a stored form of reference that the audit may not recognise: the
+  command warns on the error output and the `unused` verdicts cannot be trusted until the rows are explained
+  (production had none in November 2026; the count excludes `external-unregistered`).
+- **Every approximation errs towards `used`.** The host of a local reference is ignored (legacy hosts, rewritten
+  origins), uuids are compared without regard to case, an image is recognised by its file name after `/iiif/2/`,
+  `/iiif/3/` or `uploadedfiles/` whatever the host, and an external manifest, canvas or image by its URL without
+  scheme or trailing slash. An image shared by two manifests marks both used.
+- **Use outside the database is not seen.** Requests from Biblissima or shared links appear only in the nginx
+  access log on the host: before deleting an `unused` manifest, search it, for example
+  `zgrep -h "/manifest/<globalid>" <NGINX_LOG_HOST_DIR>/*`; for a file, search its name too
+  (`/iiifserver/iiif/[23]/<name>`). The log records paths percent-encoded (a space is `%20`): search the encoded
+  name.
+
 ## Updating the application
 
 A host never updates itself. An hourly watch finds the newest signed release its
@@ -678,15 +768,20 @@ ssh <account>@<host> sudo manuspectrum-update --status
 
 prints the running release and its commit, the previous one, the armed release
 (with its security and Ansible flags and whether the mail went out), how long
-releases have been pending and their deadline, the schedule (if any, with its
+releases have been pending and their deadline, the held announcement (the
+`held notice:` line: `none`, requested for a tag, or held since a time with the
+time the announcement ends and whether the reminder went out), the schedule (if any, with its
 outcome), an update in flight, the number of rollbacks, and a `ROLLBACK FAILED`
 block when the last rollback did not work. It changes nothing.
 
 ### Install now
 
 ```bash
-ssh -t <account>@<host> sudo manuspectrum-update --now vX.Y.Z
+ssh -t <account>@<host> sudo manuspectrum-update --now [--hold-notice] vX.Y.Z
 ```
+
+`--hold-notice` is for a release whose notes list data steps to run after the
+install (« Keep the announcement up for the data steps »).
 
 `-t` is required: the command needs a terminal. The tag must be the armed
 release. It refuses at once when no release is armed, when the tag is not the
@@ -726,7 +821,10 @@ What the update does, in order:
    the playbook; a value set after the update started does not apply to it.
 5. **Success:** the release becomes the running one (the former one becomes the
    previous one), the armed and pending records are cleared, and a mail
-   `<tag> installed on <host>` is sent.
+   `<tag> installed on <host>` is sent. The data steps of the release notes are
+   never run by the update: it has no rollback once the migrations have run.
+   Run them yourself, with the announcement held if the site is not in its
+   final state until they end.
 6. **Failure:** the previous commit and image are put back, the stack is started
    and `/readyz` awaited again (automatic rollback, below).
 
@@ -751,7 +849,7 @@ rollback failed) arrive either way.
 ### Schedule an update
 
 ```bash
-ssh -t <account>@<host> sudo manuspectrum-update --at "YYYY-MM-DD HH:MM" [--window 30m] [--no-notice] vX.Y.Z
+ssh -t <account>@<host> sudo manuspectrum-update --at "YYYY-MM-DD HH:MM" [--window 30m] [--no-notice] [--hold-notice] vX.Y.Z
 ```
 
 The time is Paris time. After the same checks as `--now` and a `yes`, the
@@ -789,6 +887,48 @@ nothing is scheduled. During the switch the application is down: nginx then
 answers with the site's error page, which carries the announcement box. When the
 update ends (installed or rolled back) the announcement ends at once; a refused
 slot withdraws it; after a failed rollback it is extended by 24 hours.
+`--hold-notice` changes only the case of a successful install (below).
+
+**Keep the announcement up for the data steps.** A release can need commands
+after the install while the site is not yet in its final state (1.1.0: `es
+reindex_database --recalculate-descriptors`, which empties the database search
+while it runs). Install it with `--hold-notice`, on `--now` or `--at`
+(`--hold-notice` and `--no-notice` exclude each other):
+
+- on success the announcement is not ended: it is extended once, to 24 hours
+  after the install (`--status` shows when it ends). The watch only retries that
+  extension if it failed; it never renews it, so an announcement left alone ends
+  on its own and the record stays until `--end-notice`. The data steps are never
+  run by the update. If they need longer, extend it by hand from the checkout:
+  `make -C deploy site-notice ARGS="end <id> --at +24h"`;
+- with `--now`, the command plans an announcement from the moment you confirm
+  for 4 hours (the same text as a scheduled one; the install extends it); with
+  `--at`, it is the one planned for the slot;
+- a rollback, a failed rollback, a refusal, a missed slot, `--cancel` or an
+  update that is interrupted after the switch began keep what they do today:
+  the announcement ends, is extended 24 hours or is withdrawn, and nothing is
+  held. A `--now` whose unit never started, was killed before the switch, or
+  whose command was interrupted before the unit started also withdraws its
+  announcement and holds nothing;
+- `sudo manuspectrum-update --status` shows `held notice:` with the tag, the
+  announcement id and since when;
+- once the steps are done and checked, `sudo manuspectrum-update --end-notice`
+  (terminal, no confirmation) ends the announcement at once, removes the record
+  and mails `announcement of <tag> ended by <account>`. It runs under the update
+  lock, so it answers « retry » while the watch or an update holds it, and it is
+  refused while an update is running. An announcement deleted in the admin
+  counts as ended: the record is removed and the command says so. With nothing
+  held it says so. It does not look at the Ansible marker, and neither does the
+  watch step;
+- held for 4 hours (an internal default of the watch, like the publish grace),
+  the watch mails `announcement of <tag> still held on <host>` once, with when
+  the announcement ends, how to end it and how to extend it. It never ends the
+  announcement itself and sends nothing when it lapses;
+- one announcement is held at a time: `--hold-notice` is refused while one is
+  held. A plain update is not blocked by a held announcement.
+
+The state is `STATE_DIR/held-notice` (`TAG`, `NOTICE_ID`, `BY`; `SINCE`,
+`UNTIL_EPOCH` and `NOTIFIED` once installed).
 
 **Cancel.** `sudo manuspectrum-update --cancel` removes the timer slot and the
 announcement and mails `schedule of <tag> cancelled`. It does not stop a running
@@ -826,9 +966,12 @@ templates, the update command, the release programs) that differs between the ta
    `git submodule update --init --force` once: otherwise the CIDOC-CRM
    ontology of `pkg/` looks modified.
 2. Run the playbook for the host (`deploy/ansible/README.md`).
-3. Check that `sudo manuspectrum-update --status` shows `needs_ansible=0` on the
-   armed release. No new mail says the release is ready once Ansible has run:
-   the watch resets the flag silently.
+3. Optionally, refresh the flag at once with
+   `sudo systemctl start manuspectrum-watch.service`, then check that
+   `sudo manuspectrum-update --status` shows `needs_ansible=0` on the armed
+   release. Otherwise the flag stays at 1 until the next hourly watch run, which
+   resets it silently (no new mail says the release is ready). The flag only
+   informs: the update checks the host itself before installing.
 4. Install again with `--now` or `--at`.
 
 Ansible never changes the running version; it only brings the host's files up to
@@ -874,6 +1017,10 @@ in-flight record, so no other update starts until it is marked as resolved.
 3. Run `sudo manuspectrum-update --resolved` (terminal, asks for `yes`): it removes
    the record, sets `ROLLBACK_FAILED` to 0, rewrites the metrics and mails who did
    it. It is refused while an update unit is active or an Ansible run holds its marker.
+4. After a `--hold-notice` update that failed this way (or was killed after the
+   switch), the announcement was extended by 24 hours and nothing is held: the mail
+   names its id. Once the site is repaired, end it with
+   `make -C deploy site-notice ARGS="end <id>"`.
 
 Without it, `ROLLBACK_FAILED` returns to 0 only at the next successful update,
 which cannot start while the record exists.
@@ -896,7 +1043,7 @@ CNRS (legal notice, `/<lang>/about/legal`).
 | Person resources | Names and affiliations of people in the scientific records | Attribution of data | With the data |
 | Mails | Invitations and notices (embargo, workflow) to the people concerned; summaries to `ALERT_EMAILS` | Service notices, no unsubscribe link | Not stored by ManuSpectrum (the relay keeps its own logs) |
 | Backups | The whole database, media and secrets, encrypted (restic) | Recovery | 7 daily, 4 weekly, 6 monthly (`BACKUP.md`) |
-| Server logs | Access log without query string | Operation | 30 days |
+| Server logs | Access log without query string, error log, application log (sign-ins, failures, lockouts), container logs and system logs; the access, error and application logs and `auth.log` carry IP addresses | Operation | About one month on the host; one year in the hosting provider's TSM backup (`BACKUP.md` « Logs ») |
 
 Rights are exercised at `CONTACT_EMAIL`. Erasures since a backup are replayed before reopening a
 restored stack (`BACKUP.md`, "Personal data").

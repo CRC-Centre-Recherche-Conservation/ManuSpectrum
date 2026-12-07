@@ -1,10 +1,12 @@
 {% extends "two_factor_authentication_login.htm" %}
-{% load static %}
+{% load static i18n %}
 {% comment %}
 Extends Arches core two_factor_authentication_login.htm (8.1.5; Django skips
 this origin and resolves the core one). Adds the script that makes the code
-form submit once; the core markup is untouched.
+form submit once and fills the `title` block; the core markup is untouched.
 {% endcomment %}
+{% block title %}{% trans "Two-factor authentication" %} — ManuSpectrum{% endblock title %}
+
 {% block pre_require_js %}
 <script src="{% static 'js/utils/two-factor-login.js' %}" defer></script>
 {% endblock pre_require_js %}

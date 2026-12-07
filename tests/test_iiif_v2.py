@@ -141,7 +141,7 @@ class V2RouteTests(IIIFCase):
         self.assertEqual(response.json()["type"], "Annotation")
 
     def test_the_v2_file_body_is_a_dataset(self):
-        file_id = self.stored_file(self.analyses["open"], "X01.csv", b"x,y\n1,2\n")
+        file_id = self.stored_file(self.analyses["open"], "X01.csv", b"x,y\n1,2\n3,4\n")
         annotation = self.get(f"/iiif/v2/annotation/{self.analyses['open'].pk}")
 
         body = next(

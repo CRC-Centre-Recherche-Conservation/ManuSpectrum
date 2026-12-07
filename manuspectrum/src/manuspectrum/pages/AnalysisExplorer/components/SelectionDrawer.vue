@@ -42,8 +42,8 @@ const full = computed(() => held.value >= BASKET_LIMIT);
 const label = computed(() =>
     interpolate(
         full.value
-            ? $gettext("Selection full: %{limit} of %{limit}")
-            : $gettext("Selection: %{n} of %{limit}"),
+            ? $gettext("Selection %{limit}/%{limit}, full")
+            : $gettext("Selection %{n}/%{limit}"),
         { n: held.value, limit: BASKET_LIMIT },
         true,
     ),
@@ -104,6 +104,7 @@ function closeForScreen(): void {
                 />
             </svg>
             <span>{{ $gettext("Selection") }}</span>
+            {{ " " }}
             <span
                 class="badge"
                 aria-hidden="true"

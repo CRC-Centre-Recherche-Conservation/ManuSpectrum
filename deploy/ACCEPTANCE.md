@@ -130,6 +130,10 @@ Detailed build procedure: `deploy/rehearsal/README.md`. Here, the checks.
   `sudo systemctl reboot` with the stack up: the host is back within a few minutes and every container is healthy again.
   When containers already run and the file would change, the play stops and asks for
   `-e docker_restart_ok=true`: the Docker restart stops the stack (plan a window on a live host).
+- [ ] After the `host` role: `systemctl cat systemd-journald | grep -c manuspectrum.conf` → `1` and
+  `grep -E 'SystemMax|MaxRetentionSec|MaxFileSec' /etc/systemd/journald.conf.d/manuspectrum.conf` → `SystemMaxUse=2G`,
+  `MaxRetentionSec=30day`, `MaxFileSec=1day`, `SystemMaxFiles=2000`; `grep -H -E 'rotate|weekly' /etc/logrotate.d/{rsyslog,ufw,fail2ban,wtmp,btmp}` → `weekly` and `rotate 4` for each rule present.
+  On a host backed up by TSM the first run leaves these values unchanged and says so (`BACKUP.md` « Logs »): see the two-run switch in 7.10.
   A `daemon.json` with keys the role does not manage stops the play: merge them by hand first.
 - [ ] `ls -l /etc/manuspectrum/rehearsal-host` → `-rw-r--r-- 1 root root`: the marker without which
   `make load-snapshot` is refused (the rehearsal VM only; never create it on a production host).
@@ -402,14 +406,11 @@ Only the service account is in the `docker` group (root-equivalent): the admin a
 ### 2.6 Logs and rotation
 
 - [ ] *(service account)* `for c in $(dc ps -q); do docker inspect -f '{{.Name}} {{.HostConfig.LogConfig}}' $c; done`
-  → nine lines ending `{json-file map[max-file:5 max-size:10m]}`.
+  → nine lines ending `{journald map[tag:{{.Name}}]}`.
   - On failure: `logging` is missing for that service in `compose.yaml`.
-- [ ] *(admin)* `L=$(sudo docker inspect -f '{{.LogPath}}' manuspectrum-web-1); sudo sh -c "ls -lh $L*"` (the glob must be
-  expanded by root's shell: the admin cannot read `/var/lib/docker/containers`) → `*-json.log`,
-  no file above 10 MB. To see rotation itself, write about 12 MB:
-  `docker exec manuspectrum-web-1 sh -c 'yes ms-log-test | head -c 12000000 >/proc/1/fd/1'`,
-  then the same `sudo sh -c "ls -lh $L*"` → a second file `*-json.log.1`, none larger than 10 MB, at most five.
-- [ ] *(service account)* `docker logs --tail=5 manuspectrum-web-1` still answers (rotation does not break it).
+- [ ] *(admin)* `sudo journalctl CONTAINER_TAG=manuspectrum-web-1 -n 3 -o cat` → the last lines of the web container (the
+  journal keeps them 30 days, not the container).
+- [ ] *(service account)* `docker logs --tail=5 manuspectrum-web-1` still answers (the journald driver is readable by Docker).
 
 ### 2.7 Data survives (rehearsal VM only)
 
@@ -665,6 +666,10 @@ Rows marked **(CI too)** repeat a CI check on purpose.
   `docker run --rm -ti drwetter/testssl.sh --add-ca ca.crt manuspectrum.test` from a machine with
   Docker (no external checker reaches a private network): no protocol below TLS 1.2, no weak
   cipher, HSTS present.
+- [ ] (workstation with openssl >= 3.5) `openssl s_client -groups SecP384r1MLKEM1024 -connect <vm>:443 -servername manuspectrum.test </dev/null 2>/dev/null | grep -i 'TLS1.3 group'`
+  → `Negotiated TLS1.3 group: SecP384r1MLKEM1024` (hybrid post-quantum key exchange; OpenSSL's defaults do not offer this group), and
+  without `-groups` a group with `MLKEM` in its name. The access log's `tls_group` records it (4.8).
+  - On failure: `snippets/tls.conf` is not included by the default 443 server (nginx takes the groups from it).
 - [ ] *(service account)* *(CI too)* `deploy/compose/smoke.sh edge` → only `ok:` lines.
   - On failure: the failing line names the rule (publishers, redirect, headers, querysets, files,
     IIIF, rate, forged headers, access log, timeouts).
@@ -729,6 +734,15 @@ All from the workstation, name resolved to the VM. Codes are the whole expectati
     `9 / p95` per second, which keeps ~11 of the 20 threads free. When it differs from the current
     `20r/s` in `snippets/ratelimit.conf`, change it there and the « rate x service time » line of the
     `iiifannotations` comment in `snippets/edge-rules.conf`, then run `test_edge.sh` again.
+- [ ] *(service account)* Annotation batches: open five large manuscripts at once from one address, in the reports of
+  their Documents. From the nginx JSON access log, record the `upstream_time` p50 and p95 of
+  `/iiifannotations/batch`.
+  - Expected: only `200` on that path, an `upstream_time` p95 under 0.6 s (the development figure is 0.25 to 0.5 s
+    per batch), and at most about 130 GETs on `/iiifannotations` per manuscript opened, usually 6 to 12. Thousands
+    mean the viewer fell back to one request per page and per annotation field. Above 0.6 s, lower the
+    `annotations_batch_site` rate in `snippets/ratelimit.conf` to `3 / p95` per second, rounded down (nginx takes
+    whole numbers; below 1 r/s, write `180 / p95` per minute), and the figures of the location's comment in
+    `snippets/edge-rules.conf`, then run `test_edge.sh` again.
 - [ ] Mirador on one large manuscript (4.5): `grep -c '"status":429' $LOG/access.log` → `0` after the visit.
 
 ### 4.4 Error pages
@@ -874,7 +888,7 @@ change shows within a minute (reload after waiting). Browser in a private window
 - [ ] (host or VM, admin with read rights on `$LOG`, or the service account) The access log is JSON,
   one object per line: `tail -n 3 $LOG/access.log | python3 -c 'import json,sys; [print(sorted(json.loads(l))) for l in sys.stdin]'`
   → each list holds `bytes`, `host`, `method`, `protocol`, `referer`, `remote_addr`, `request_id`,
-  `request_time`, `status`, `time`, `tls`, `upstream_status`, `upstream_time`, `uri`, `user_agent`;
+  `request_time`, `status`, `time`, `tls`, `tls_group`, `upstream_status`, `upstream_time`, `uri`, `user_agent`;
   `remote_addr` is the workstation's address, not the bridge.
 - [ ] No query string, no personal data: `grep -cE '\?|password=|token=|@[A-Za-z0-9.-]+\.[a-z]{2,}' $LOG/access.log` → `0`
   (`password=` and not `password`: static files such as `password_reset.js` legitimately carry the word).
@@ -896,7 +910,7 @@ change shows within a minute (reload after waiting). Browser in a private window
   (for instance after `dc stop web`, 4.4) still carry the raw request line, query string and reset
   token included. The protection is the directory mode, not the
   file's (nginx creates its logs `0644`; only rotated files are `0640`): `stat -c %a <NGINX_LOG_HOST_DIR>`
-  → `750`. Rotated thirty days with the access log (4.9).
+  → `750`. Rotated 30 days with the access log (4.9).
 
 ### 4.9 Rotation
 
@@ -905,14 +919,14 @@ change shows within a minute (reload after waiting). Browser in a private window
   a rotation: `sudo logrotate -f -s /tmp/state /etc/logrotate.d/manuspectrum-nginx`.
   - Expected: dated, then compressed (next run) files appear in `$LOG`, a new `access.log` is
     created `0640` for the service account, and nginx keeps writing to it with no restart
-    (`dc ps nginx` uptime unchanged, a new request lands in the new file). `rotate 30`: thirty days.
+    (`dc ps nginx` uptime unchanged, a new request lands in the new file). `rotate 30`: 30 days on the host (the provider's TSM keeps them one year).
   - On failure: `su` line missing (logrotate refuses a directory not owned by root), or the
     `nginx -s reopen` did not reach the container (`docker ps --filter label=com.docker.compose.service=nginx`).
     The rule never uses `docker kill --signal`: Docker would record a manual stop and `unless-stopped` would no
     longer restart nginx at the next boot. After a rotation, `docker inspect -f '{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}' $(dc ps -q nginx)`
     stays `running unless-stopped` and nginx comes back after a reboot of the VM.
 - [ ] *(service account)* `docker inspect -f '{{.HostConfig.LogConfig}}' $(dc ps -q nginx)`
-  → `{json-file map[max-file:5 max-size:10m]}` (nginx's own stdout stays bounded).
+  → `{journald map[tag:{{.Name}}]}` (nginx's own stdout goes to the journal).
 
 ### 4.10 Data steps after loading a snapshot
 
@@ -1448,6 +1462,39 @@ sizes of the data directories.
 - [ ] `AllowTcpForwarding yes` is set for the administrators' accounts and the tunnel of 7.2 works there.
 - [ ] The timers are installed by PP-8 and listed by `systemctl list-timers 'manuspectrum-*'`; the disk-usage
   schedule decided in 7.4 is recorded.
+- [ ] `systemctl list-timers manuspectrum-tsm-check.timer` lists the daily 07:30 timer. The guard runs at 06:25, before the check: on a
+  host with the provider's job, run it by hand first (the manual run of the guard item below), or starting the check raises
+  `ResticRepoGuardStale` 15 minutes later. `sudo systemctl start manuspectrum-tsm-check`
+  then `journalctl -u manuspectrum-tsm-check -e`. On a host without the provider's TSM options file (`/var/spool/tsm/etc/dsm.sys`) the unit succeeds and writes
+  `manuspectrum_tsm_check_enabled 0` (in `manuspectrum_tsm_check.prom` of the node exporter's textfile directory); `TsmBackupStale` and `TsmLogIncludeMissing` stay silent. On the production host the unit
+  succeeds only after a good backup: `manuspectrum_tsm_backup_last_success_timestamp_seconds` is today's and
+  `manuspectrum_tsm_log_include_ok 1`. `systemctl status manuspectrum-log-archive.timer` → unit not found, and no
+  `manuspectrum_log_archive*.prom` file is left.
+- [ ] Where TSM is installed, the two-run switch of the log retention: before the first run,
+  `sudo grep -n dateext /etc/logrotate.conf` shows an uncommented line. First Ansible run: `sudo cat /var/spool/tsm/etc/inclexcl.def`
+  holds `include /var/log/.../* LOG_ROTATED_FILES_MG` and the same line for the nginx log directory, the play says the log
+  retention tasks were skipped, and `/etc/systemd/journald.conf.d/manuspectrum.conf` still holds the old values. The day after 06:25,
+  `sudo grep -a -E "objects rebound|objects failed" /var/spool/tsm/log/dsmc.incremental.local.log` shows a rebound count above 0 and
+  `objects failed: 0`, and `sudo dsmc query backup "/var/log/auth.log*"` shows `LOG_ROTATED_FILES_MG`. Second Ansible run: journald
+  holds `MaxRetentionSec=30day`, the rotation rules `rotate 4`, nginx `rotate 30`; Docker and the containers were not restarted.
+  Then remove one include line from `inclexcl.def` by hand and run once more: the play writes the line back and says the
+  log retention was left as it is, and journald still holds `MaxRetentionSec=30day`.
+- [ ] Where TSM is installed, after the playbook: `/var/log` in the `DOMAIN` of `/var/spool/tsm/etc/dsm.sys` with an active
+  `VirtualMountpoint /var/log`, and `/etc/cron.daily/tsm` sets `LANG=C.UTF-8` before `dsmc` and passes no `-se`; the next
+  morning `/var/spool/tsm/log/dsmc.incremental.local.log` holds no `ANS…E` and `sudo dsmc query filespace` lists `/var/log`.
+- [ ] Where the provider's job (`/etc/cron.daily/tsm`) exists, after the playbook: `sudo grep -n -E "restic-repo-guard|dsmc" /etc/cron.daily/tsm`
+  shows the `restic-repo-guard.sh` line (it passes `RESTIC_GUARD_STATE_DIR` and ends with `>/dev/null 2>&1 || [ "$?" -ne 1 ] || exit 0`) before the `dsmc` line; `ls -ld /usr/local/lib/manuspectrum/repo-guard` and
+  `/var/lib/manuspectrum/repo-guard` are owned by root (the state directory `0700`).
+- [ ] The guard catches an alteration: copy a repository to a scratch directory, append one byte to a file of its `data/`,
+  and run by hand `sudo METRICS_TEXTFILE_DIR=<scratch> RESTIC_REPOSITORY_DIR=<copy> RESTIC_GUARD_STATE_DIR=<scratch state> RESTIC_GUARD_FULL=1 /usr/local/lib/manuspectrum/repo-guard/restic-repo-guard.sh`:
+  it exits 1 and names the file; with `config` deleted from a copy that still holds its packs it exits 1 (use the same scratch state directory for the successive runs). On the untouched copy it exits 0. The next morning
+  `sudo journalctl -t restic-repo-guard --since today` shows the real run, and
+  `manuspectrum_restic_repo_guard_last_success_timestamp_seconds` is today's.
+- [ ] On a host without the provider's job: no `/usr/local/lib/manuspectrum/repo-guard` and no `/var/lib/manuspectrum/repo-guard`,
+  and `ResticRepoAltered` and `ResticRepoGuardStale` stay silent.
+- [ ] The freeze marker: with `/etc/manuspectrum/backups-frozen` present and `manuspectrum-backup.timer` and
+  `manuspectrum-restore-test.timer` disabled, a playbook run leaves them disabled and says so; after `sudo rm` of the marker, a run
+  enables them (disable them again afterwards on a rehearsal VM that should not back up).
 
 ## Step 8 — Accounts (`deploy/ADMIN.md`)
 
@@ -1526,6 +1573,9 @@ Create the test accounts in the admin and delete them afterwards.
 - [ ] `/en/about/legal`, `/en/about/privacy`, `/en/about/terms` and their `/fr/` twins answer `200` in their language,
   are linked from the footer ("Legal") and listed in `/sitemap.xml`; the printed durations are those of the settings
   (6 months, 12 months, 90 days).
+- [ ] `/en/accessibilite` and `/fr/accessibilite` (the bare `/accessibilite` redirects) answer `200` in their language,
+  the footer ("Legal") carries « Accessibility: not compliant » / « Accessibilité : non conforme » on every public
+  page, and `<html lang>` follows the language on the Arches pages (`/fr/auth`, `/fr/search`).
 
 ### 8.5 Embargo and workflow cleanup
 
@@ -1558,6 +1608,10 @@ Create the test accounts in the admin and delete them afterwards.
   `prune_workflow_history` cleans nothing, `anonymise_inactive_accounts` anonymises nobody, and
   `release_expired_embargoes` lists every restriction ending within 7 days (or already ended) as « would be re-dated for a final
   notice », none as due.
+- [ ] Shared records: as a superuser, on a Document's « Manage Permissions » tab tick **No Access** for a group and
+  « Apply » → red alert « Permissions not saved » and the Document carries no permission; the same on an Analysis is
+  stored (then lift it: untick every box, « Apply »).
+- [ ] `check --database default` raises no `manuspectrum.W006`, or each record it lists has had its permissions lifted.
 
 ### 8.6 Deactivation and anonymisation
 
@@ -1614,8 +1668,9 @@ Delivery of the account mail by the real relay (SPF, DMARC, quarantine); the rea
 - [ ] Deploy with `FORCE_TWO_FACTOR_AUTHENTICATION=false`; at least two superusers enrol an authenticator; then set it
   to `true` and recreate `web`, `worker` and `beat`.
 - [ ] `check --database default` raises no `manuspectrum.W004`; no OAuth application allows the password grant.
-- [ ] The legal notice, privacy policy and terms carry no `[À CONFIRMER]` (`manuspectrum.E003` refuses it in
-  production); the legal notice details are confirmed by the scientific lead and the CNRS communication service.
+- [ ] The legal notice, privacy policy, terms and accessibility statement carry no `[À CONFIRMER]`
+  (`manuspectrum.E003` refuses it in production); the legal notice details are confirmed by the scientific lead and
+  the CNRS communication service, and the CNRS agrees to the accessibility statement published in its name.
 - [ ] The CNRS data protection officer is informed (privacy policy and the register of processing in `ADMIN.md`).
 
 ## Step 9 — Release watch and update (`deploy/RELEASES.md`, `deploy/ADMIN.md`)

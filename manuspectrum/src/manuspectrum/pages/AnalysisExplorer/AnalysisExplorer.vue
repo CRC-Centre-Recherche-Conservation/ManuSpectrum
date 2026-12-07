@@ -23,6 +23,7 @@ import ViewTabs from "@/manuspectrum/pages/AnalysisExplorer/components/ViewTabs.
 import CorpusView from "@/manuspectrum/pages/AnalysisExplorer/views/Corpus/CorpusView.vue";
 
 import { useUrlState } from "@/manuspectrum/public/useUrlState.ts";
+import { useDocumentTitle } from "@/manuspectrum/pages/AnalysisExplorer/composables/useDocumentTitle.ts";
 import { useHome } from "@/manuspectrum/pages/AnalysisExplorer/composables/useHome.ts";
 import { useRailWidth } from "@/manuspectrum/pages/AnalysisExplorer/composables/useRailWidth.ts";
 import { useSelectionItems } from "@/manuspectrum/pages/AnalysisExplorer/composables/useSelectionItems.ts";
@@ -30,6 +31,7 @@ import {
     ANNOUNCE_KEY,
     CITE_OPEN_KEY,
     CORPUS_COUNT_KEY,
+    DOCUMENT_NAME_KEY,
     FACET_LABELS_KEY,
     FACET_NARROWER_KEY,
     MIRADOR_URL_KEY,
@@ -125,6 +127,12 @@ const screen = computed(() => {
     return store.corpusScreen === "results" ? "results" : "home";
 });
 
+const documentName = ref<string | null>(null);
+useDocumentTitle(
+    () => screen.value,
+    () => documentName.value,
+);
+
 /**
  * The size of the whole corpus, read from the home payload (the tab memo the
  * home screen shares); asked only once a screen other than the home is shown,
@@ -141,6 +149,7 @@ const corpusCount = computed(() => {
 });
 
 provide(CORPUS_COUNT_KEY, corpusCount);
+provide(DOCUMENT_NAME_KEY, documentName);
 provide(FACET_LABELS_KEY, facetLabels);
 provide(FACET_NARROWER_KEY, facetNarrower);
 provide(SCREEN_FOCUS_KEY, screenFocusPending);

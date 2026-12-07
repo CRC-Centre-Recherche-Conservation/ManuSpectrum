@@ -8,5 +8,5 @@ accept the terms again, then update `TERMS_DIGEST`; for a typo fix, update
 `TERMS_DIGEST` only.
 """
 
-TERMS_VERSION = "2026-10-12"
-TERMS_DIGEST = "fdb8ca07c440ac7ff09f5dab4e8c4e32e8e40325bc4bf6d62c7960669d61f048"
+TERMS_VERSION = "2026-12-03"
+TERMS_DIGEST = "9e6123c2da49cd06db49e0929086bd6eff98fad8c77a67551e50b75067af4375"

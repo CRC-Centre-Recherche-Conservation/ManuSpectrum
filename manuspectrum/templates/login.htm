@@ -1,0 +1,10 @@
+{% extends "login.htm" %}
+{% load i18n %}
+
+{% comment %}
+Extends Arches 8.2 core login.htm and replaces its `title` block, which the
+core base.htm fills with the application name followed by a dash and nothing.
+`tests/test_arches_pins.py` (CoreLoginTemplateTests) pins what this relies on.
+{% endcomment %}
+
+{% block title %}{% trans "Sign In" %} — ManuSpectrum{% endblock title %}

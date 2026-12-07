@@ -125,6 +125,8 @@ MEASUREMENT_HOOKS = frozenset(
         "mf-tab-decisions-",
         "mf-tab-settle",
         "mf-tab-settle-",
+        "mf-technique-title-",
+        "mf-tq-label",
     }
 )
 

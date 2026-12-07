@@ -27,7 +27,8 @@
 # release_state_get, release_state_write, release_state_set, release_env_get,
 # release_env_set_image, release_env_missing_keys, release_metrics_write,
 # release_mail, release_slot_parse, release_metrics_from_state,
-# release_metrics_refresh, release_compat_check, release_stale_services.
+# release_metrics_refresh, release_compat_check, release_stale_services,
+# release_hold_requested.
 # shellcheck disable=SC2034  # patterns read by the sourcing scripts
 
 RELEASE_TAG_FINAL_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -102,14 +103,14 @@ release_pick_candidate() { # release_pick_candidate CHANNEL CURRENT < tags
 # --- state files
 
 _release_state_key_known() {
-  [[ "${1-}" =~ ^(TAG|HELD_TAG|FROM_TAG|TO_TAG|IMAGE|COMMIT|ARMED_AT|CREATED_AT|SINCE|STARTED_AT|AT_EPOCH|WINDOW_END_EPOCH|NOTICE_ID|AT_PARIS|SECURITY|NOTIFIED|NEEDS_ANSIBLE|ROLLBACK_FAILED|COUNT|APPLIED_AT|REASON|OUTCOME|BY|INVOCATION_ID)$ ]]
+  [[ "${1-}" =~ ^(TAG|HELD_TAG|FROM_TAG|TO_TAG|IMAGE|COMMIT|ARMED_AT|CREATED_AT|SINCE|STARTED_AT|AT_EPOCH|WINDOW_END_EPOCH|NOTICE_ID|AT_PARIS|SECURITY|NOTIFIED|NEEDS_ANSIBLE|ROLLBACK_FAILED|COUNT|APPLIED_AT|REASON|OUTCOME|BY|INVOCATION_ID|UNTIL_EPOCH)$ ]]
 }
 
 # Status 0 when VALUE is acceptable for KEY. Keys and their patterns:
 #   TAG HELD_TAG FROM_TAG TO_TAG   release tag (HELD_TAG may be empty)
 #   IMAGE                          repository@sha256:<64 hex>
 #   COMMIT                         40 lowercase hex
-#   ARMED_AT CREATED_AT SINCE STARTED_AT AT_EPOCH WINDOW_END_EPOCH APPLIED_AT   epoch seconds
+#   ARMED_AT CREATED_AT SINCE STARTED_AT AT_EPOCH WINDOW_END_EPOCH APPLIED_AT UNTIL_EPOCH   epoch seconds
 #   COUNT                          integer of at most 9 digits (rollbacks done)
 #   NOTICE_ID                      integer (may be empty)
 #   AT_PARIS                       YYYY-MM-DD HH:MM
@@ -127,7 +128,7 @@ release_state_ok() { # release_state_ok KEY VALUE
     HELD_TAG) [ -z "$value" ] || release_tag_valid "$value" ;;
     IMAGE) [[ "$value" =~ ^[a-z0-9][a-z0-9._/-]*(:[0-9]+)?(/[a-z0-9._/-]+)?@sha256:[0-9a-f]{64}$ ]] ;;
     COMMIT) [[ "$value" =~ ^[0-9a-f]{40}$ ]] ;;
-    ARMED_AT | CREATED_AT | SINCE | STARTED_AT | AT_EPOCH | WINDOW_END_EPOCH | APPLIED_AT) [[ "$value" =~ ^[0-9]{1,12}$ ]] ;;
+    ARMED_AT | CREATED_AT | SINCE | STARTED_AT | AT_EPOCH | WINDOW_END_EPOCH | APPLIED_AT | UNTIL_EPOCH) [[ "$value" =~ ^[0-9]{1,12}$ ]] ;;
     COUNT) [[ "$value" =~ ^[0-9]{1,9}$ ]] ;;
     NOTICE_ID) [[ "$value" =~ ^([0-9]{1,12})?$ ]] ;;
     AT_PARIS) [[ "$value" =~ ^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\ ([01][0-9]|2[0-3]):[0-5][0-9]$ ]] ;;
@@ -215,6 +216,14 @@ release_state_set() { # release_state_set FILE KEY VALUE [KEY VALUE ...]
   done
   for i in "${!keys[@]}"; do pairs+=("${keys[i]}=${vals[i]}"); done
   release_state_write "$file" "${pairs[@]}"
+}
+
+# Status 0 when FILE (a `held-notice` record) is readable, names TAG and has no
+# SINCE yet: the hold was requested and the install has not succeeded.
+release_hold_requested() { # release_hold_requested FILE TAG
+  [ -f "${1-}" ] || return 1
+  [ "$(release_state_get "$1" TAG 2>/dev/null)" = "${2-}" ] || return 1
+  ! release_state_get "$1" SINCE >/dev/null 2>&1
 }
 
 # --- .env

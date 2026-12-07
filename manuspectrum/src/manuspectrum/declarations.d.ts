@@ -92,3 +92,8 @@ declare module "leaflet" {
 declare module "uuid-esm" {
     export * from "uuid";
 }
+
+declare module "*?raw" {
+    const source: string;
+    export default source;
+}

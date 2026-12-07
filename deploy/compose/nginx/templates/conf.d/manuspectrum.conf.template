@@ -18,6 +18,8 @@ server {
     listen 443 ssl default_server;
     server_name _;
     access_log off;
+    # The key-exchange groups and the session cache come from the default server.
+    include snippets/tls.conf;
     ssl_reject_handshake on;
 }
 

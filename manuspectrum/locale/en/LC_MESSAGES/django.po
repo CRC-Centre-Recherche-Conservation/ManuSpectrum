@@ -1852,14 +1852,6 @@ msgstr ""
 "<code>headerRowCount</code>, <code>encoding</code>. Given for the files "
 "ManuSpectrum writes."
 
-#: templates/iiif/xy_reading_1.htm:30
-msgid ""
-"The columns read, in order: <code>index</code> (from 0) and "
-"<code>role</code>."
-msgstr ""
-"The columns read, in order: <code>index</code> (from 0) and "
-"<code>role</code>."
-
 #: templates/iiif/xy_reading_1.htm:32
 msgid "Zero-based index of a column."
 msgstr "Zero-based index of a column."
@@ -1952,11 +1944,27 @@ msgstr ""
 " plot a Dataset larger than 5 MB; such a file still plots in the "
 "ManuSpectrum Data Lab."
 
+#: templates/iiif/xy_reading_1.htm:53
+msgid ""
+"A concept body of an interpretation annotation names its concept in "
+"<code>source</code>. When that is a URI of this site "
+"(<code>…/plugins/controlled-list-manager/item/&lt;uuid&gt;</code> or "
+"<code>…/&lt;uuid&gt;</code>), it answers a SKOS description as JSON-LD to "
+"any reader that does not ask for HTML; external URIs (INHA, Loterre, AAT…)"
+" are not served by this site."
+msgstr ""
+"A concept body of an interpretation annotation names its concept in "
+"<code>source</code>. When that is a URI of this site "
+"(<code>…/plugins/controlled-list-manager/item/&lt;uuid&gt;</code> or "
+"<code>…/&lt;uuid&gt;</code>), it answers a SKOS description as JSON-LD to "
+"any reader that does not ask for HTML; external URIs (INHA, Loterre, AAT…)"
+" are not served by this site."
+
 #: templates/iiif/xy_reading_1.htm:51
 msgid "Restricted data (IIIF Authorization)"
 msgstr "Restricted data (IIIF Authorization)"
 
-#: templates/iiif/xy_reading_1.htm:52
+#: templates/iiif/xy_reading_1.htm:53
 msgid ""
 "Open data needs no credential. A restricted spectrum, annotation or content "
 "state answers <code>401</code> with a description that names the IIIF "
@@ -2176,13 +2184,13 @@ msgstr "Legal"
 
 #: templates/includes/ms_footer.htm:39 templates/views/pages/legal.htm:3
 #: templates/views/pages/legal.htm:4 templates/views/pages/legal.htm:7
-#: templates/views/pages/privacy.htm:151 templates/views/pages/terms.htm:87
+#: templates/views/pages/privacy.htm:151 templates/views/pages/terms.htm:88
 msgid "Legal notice"
 msgstr "Legal notice"
 
 #: templates/includes/ms_footer.htm:40 templates/views/pages/privacy.htm:3
 #: templates/views/pages/privacy.htm:4 templates/views/pages/privacy.htm:7
-#: templates/views/pages/terms.htm:87
+#: templates/views/pages/terms.htm:88
 msgid "Privacy policy"
 msgstr "Privacy policy"
 
@@ -3810,10 +3818,6 @@ msgstr "White reference"
 msgid "Dark current"
 msgstr "Dark current"
 
-#: templates/javascript.htm:120 templates/javascript.htm:221
-msgid "Configuration deduced from the analysis technique"
-msgstr "Configuration deduced from the analysis technique"
-
 #: templates/javascript.htm:124 templates/javascript.htm:225
 msgid "The summary could not be loaded."
 msgstr "The summary could not be loaded."
@@ -3912,15 +3916,6 @@ msgstr ""
 #: templates/views/components/cards/file-renderers/xy-reader.htm:27
 msgid "XY file(s) selected"
 msgstr "XY file(s) selected"
-
-#: templates/views/components/cards/file-renderers/xy-reader.htm:154
-#: templates/views/components/cards/file-renderers/xy-reader.htm:46
-msgid ""
-"Deduced from the analysis technique. Change it here if the technique is "
-"wrong."
-msgstr ""
-"Deduced from the analysis technique. Change it here if the technique is "
-"wrong."
 
 #: templates/views/components/cards/file-renderers/xy-reader.htm:155
 #: templates/views/components/cards/file-renderers/xy-reader.htm:47
@@ -6148,13 +6143,52 @@ msgstr[1] "%(n)s months (%(days)s days), then deleted."
 msgid "Access log"
 msgstr "Access log"
 
-#: templates/views/pages/privacy.htm:56 templates/views/pages/privacy.htm:60
-msgid "30 days, then deleted."
-msgstr "30 days, then deleted."
+#: templates/views/pages/privacy.htm:57 templates/views/pages/privacy.htm:61
+#: templates/views/pages/privacy.htm:65
+msgid ""
+"About one month on the server, then one year in the backup of the host of "
+"the platform; at most about thirteen months in all."
+msgstr ""
+"About one month on the server, then one year in the backup of the host of "
+"the platform; at most about thirteen months in all."
 
 #: templates/views/pages/privacy.htm:59
 msgid "Error log"
 msgstr "Error log"
+
+#: templates/views/pages/privacy.htm:38
+msgid ""
+"Application log: sign-ins, failed sign-ins and lockouts, with the user "
+"name, IP address and browser identification, kept for the security of the "
+"service and not shared."
+msgstr ""
+"Application log: sign-ins, failed sign-ins and lockouts, with the user "
+"name, IP address and browser identification, kept for the security of the "
+"service and not shared."
+
+#: templates/views/pages/privacy.htm:64
+msgid "Application log"
+msgstr "Application log"
+
+#: templates/views/pages/privacy.htm:39
+msgid ""
+"Server system logs: the mails the platform sends (recipient address, date "
+"and delivery result) and the administrators' connections, kept for the "
+"security and operation of the service and not shared."
+msgstr ""
+"Server system logs: the mails the platform sends (recipient address, date "
+"and delivery result) and the administrators' connections, kept for the "
+"security and operation of the service and not shared."
+
+#: templates/views/pages/privacy.htm:88
+msgid ""
+"The server logs, system logs included, follow the same rule: about one "
+"month on the server, then one year in the backup of the host of the "
+"platform, which the server cannot delete."
+msgstr ""
+"The server logs, system logs included, follow the same rule: about one "
+"month on the server, then one year in the backup of the host of the "
+"platform, which the server cannot delete."
 
 #: templates/views/pages/privacy.htm:63
 msgid "Accounts"
@@ -6845,11 +6879,19 @@ msgstr[1] ""
 "A restriction with no end date is not lifted by itself, and the team keeps a"
 " list of them."
 
-#: templates/views/pages/terms.htm:74
+#: templates/views/pages/terms.htm:73
+msgid ""
+"Documents, components, places, persons and groups are shared records: "
+"everyone can see them and they cannot be restricted."
+msgstr ""
+"Documents, components, places, persons and groups are shared records: "
+"everyone can see them and they cannot be restricted."
+
+#: templates/views/pages/terms.htm:75
 msgid "7. Unfinished workflows are cleaned"
 msgstr "7. Unfinished workflows are cleaned"
 
-#: templates/views/pages/terms.htm:75
+#: templates/views/pages/terms.htm:76
 #, python-format
 msgid ""
 "A workflow left untouched for %(days)s days is cleaned. We write to you "
@@ -6862,11 +6904,11 @@ msgstr ""
 "and only while it is still a draft, unchanged elsewhere and not linked to "
 "anything. Finished workflows are never touched."
 
-#: templates/views/pages/terms.htm:81
+#: templates/views/pages/terms.htm:82
 msgid "8. Misuse"
 msgstr "8. Misuse"
 
-#: templates/views/pages/terms.htm:82
+#: templates/views/pages/terms.htm:83
 msgid ""
 "The team may suspend an account that misuses the platform (false "
 "descriptions on purpose, files you have no right to, attempts to get around "
@@ -6876,11 +6918,11 @@ msgstr ""
 "descriptions on purpose, files you have no right to, attempts to get around "
 "access limits). We tell you why."
 
-#: templates/views/pages/terms.htm:84
+#: templates/views/pages/terms.htm:85
 msgid "9. These terms can change"
 msgstr "9. These terms can change"
 
-#: templates/views/pages/terms.htm:85
+#: templates/views/pages/terms.htm:86
 msgid ""
 "When the terms change, the version above changes too, and you accept the new"
 " version the next time you sign in."
@@ -6888,11 +6930,11 @@ msgstr ""
 "When the terms change, the version above changes too, and you accept the new"
 " version the next time you sign in."
 
-#: templates/views/pages/terms.htm:87
+#: templates/views/pages/terms.htm:88
 msgid "Questions about these terms or about your data:"
 msgstr "Questions about these terms or about your data:"
 
-#: templates/views/pages/terms.htm:87
+#: templates/views/pages/terms.htm:88
 msgid "contact the team"
 msgstr "contact the team"
 
@@ -8226,3 +8268,340 @@ msgstr "The stored file is too large to be read."
 #: constants/measurement_files.py
 msgid "This file could not be removed."
 msgstr "This file could not be removed."
+
+#: templates/views/pages/legal.htm:62
+msgid "Use of generative AI"
+msgstr ""
+
+#: templates/views/pages/legal.htm:64
+msgid "Generative artificial intelligence tools helped write part of the platform's source code and translate its interface and vocabularies between French and English. The team reviewed this work. The records, images and analysis files are not generated by AI."
+msgstr ""
+
+#: templates/views/components/widgets/manifest-widget.htm
+msgid "Images to add"
+msgstr "Images to add"
+
+#: templates/views/components/widgets/manifest-widget.htm
+msgid "Remove this image"
+msgstr "Remove this image"
+
+#: templates/views/components/widgets/manifest-widget.htm
+msgid "Create the manifest"
+msgstr "Create the manifest"
+
+#: templates/views/components/widgets/manifest-widget.htm
+msgid "A title and at least one image are required."
+msgstr "A title and at least one image are required."
+
+#: templates/javascript.htm
+msgid "Search for a manifest or enter a URL..."
+msgstr "Search for a manifest or enter a URL..."
+
+#: templates/javascript.htm
+msgid "No manifests found. Enter a full URL starting with http:// or https://"
+msgstr "No manifests found. Enter a full URL starting with http:// or https://"
+
+#: templates/javascript.htm
+msgid "Loading more results..."
+msgstr "Loading more results..."
+
+#: templates/javascript.htm
+msgid "Only JPEG, PNG and TIFF images can be added."
+msgstr "Only JPEG, PNG and TIFF images can be added."
+
+#: templates/javascript.htm
+msgid "The manifests could not be loaded."
+msgstr "The manifests could not be loaded."
+
+#: templates/javascript.htm
+msgid "Use this URL:"
+msgstr "Use this URL:"
+
+#: templates/iiif/xy_reading_1.htm:32
+msgid ""
+"The columns read, in order: <code>index</code> (from 0) and "
+"<code>role</code>. Only columns the file holds are listed: a reference "
+"column that the configuration names and the file does not hold is not "
+"listed, no correction is applied and the y axis title is not published."
+msgstr ""
+"The columns read, in order: <code>index</code> (from 0) and "
+"<code>role</code>. Only columns the file holds are listed: a reference "
+"column that the configuration names and the file does not hold is not "
+"listed, no correction is applied and the y axis title is not published."
+
+#: templates/javascript.htm:120
+#: templates/views/components/cards/file-renderers/xy-reader.htm:46
+#: templates/views/components/cards/file-renderers/xy-reader.htm:154
+msgid ""
+"Deduced from the analysis technique and the file's columns. Change it here "
+"if it is wrong."
+msgstr ""
+"Deduced from the analysis technique and the file's columns. Change it here "
+"if it is wrong."
+
+#: permissions/shared_records.py:35
+msgid "Permissions not saved"
+msgstr "Permissions not saved"
+
+#: permissions/shared_records.py:36
+msgid ""
+"Records of this model are shared: everyone sees them, and permissions "
+"cannot be set on a single record."
+msgstr ""
+"Records of this model are shared: everyone sees them, and permissions "
+"cannot be set on a single record."
+
+#: templates/views/components/cards/file-renderers/afs-reader.htm:47
+#: templates/views/components/widgets/file-xy.htm:125
+#: utils/xy_transforms.py:43
+msgid ""
+"Values as supplied in the file. The configuration expects a white reference "
+"column this file does not hold."
+msgstr ""
+"Values as supplied in the file. The configuration expects a white reference "
+"column this file does not hold."
+
+#: templates/views/components/functions/xy-technique-config.htm:19
+msgid ""
+"A file under a configuration that expects a white\n"
+"            reference column, but that holds only a wavelength and values\n"
+"            between 0 and 1, is moved to the matching \"already computed\"\n"
+"            configuration when it is saved."
+msgstr ""
+"A file under a configuration that expects a white\n"
+"            reference column, but that holds only a wavelength and values\n"
+"            between 0 and 1, is moved to the matching \"already computed\"\n"
+"            configuration when it is saved."
+
+#: utils/xy_transforms.py:37
+msgid "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)"
+msgstr "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)"
+
+#: utils/xy_transforms.py:40
+msgid "Values as supplied in the file, no calculation by ManuSpectrum"
+msgstr "Values as supplied in the file, no calculation by ManuSpectrum"
+
+#: views/explorer/series.py:108
+#, python-format
+msgid "processing %(statement)s"
+msgstr "processing %(statement)s"
+
+#: templates/includes/ms_header.htm:2
+msgid "Skip to main content"
+msgstr "Skip to main content"
+
+#: templates/includes/ms_footer.htm:42 templates/views/pages/accessibility.htm:3
+msgid "Accessibility: not compliant"
+msgstr "Accessibility: not compliant"
+
+#: templates/views/pages/accessibility.htm:5
+msgid "Accessibility statement of the ManuSpectrum platform: compliance status, known defects, how to report one and how to appeal."
+msgstr "Accessibility statement of the ManuSpectrum platform: compliance status, known defects, how to report one and how to appeal."
+
+#: templates/views/pages/accessibility.htm
+msgid "The Centre national de la recherche scientifique (CNRS) is committed to making its websites, intranets, extranets and software packages accessible in accordance with article 47 of law no. 2005-102 of 11 February 2005."
+msgstr "The Centre national de la recherche scientifique (CNRS) is committed to making its websites, intranets, extranets and software packages accessible in accordance with article 47 of law no. 2005-102 of 11 February 2005."
+
+#: templates/views/pages/accessibility.htm
+msgid "To this end, it implements the following strategy and actions:"
+msgstr "To this end, it implements the following strategy and actions:"
+
+#: templates/views/pages/accessibility.htm
+msgid "CNRS multi-year digital accessibility scheme and action plans"
+msgstr "CNRS multi-year digital accessibility scheme and action plans"
+
+#: templates/views/pages/accessibility.htm
+msgid "This accessibility statement applies to ManuSpectrum (https://manuspectrum.huma-num.fr), published for the UAR 3224 Centre de recherche sur la conservation (CRC)."
+msgstr "This accessibility statement applies to ManuSpectrum (https://manuspectrum.huma-num.fr), published for the UAR 3224 Centre de recherche sur la conservation (CRC)."
+
+#: templates/views/pages/accessibility.htm
+msgid "Compliance status"
+msgstr "Compliance status"
+
+#: templates/views/pages/accessibility.htm
+msgid "ManuSpectrum (https://manuspectrum.huma-num.fr) is not compliant with the Référentiel général d'amélioration de l'accessibilité (RGAA), version 4.1.2, because there is no valid audit result against which to measure compliance with the criteria."
+msgstr "ManuSpectrum (https://manuspectrum.huma-num.fr) is not compliant with the Référentiel général d'amélioration de l'accessibilité (RGAA), version 4.1.2, because there is no valid audit result against which to measure compliance with the criteria."
+
+#: templates/views/pages/accessibility.htm
+msgid "Test results"
+msgstr "Test results"
+
+#: templates/views/pages/accessibility.htm
+msgid "The site has not yet been audited for compliance. A preliminary internal check, partial and without a compliance rate, was carried out on 2 December 2026 on the pages listed below. It covered neither the Data Lab comparison nor the administration pages, and no content was checked with a screen reader. It does not replace an audit."
+msgstr "The site has not yet been audited for compliance. A preliminary internal check, partial and without a compliance rate, was carried out on 2 December 2026 on the pages listed below. It covered neither the Data Lab comparison nor the administration pages, and no content was checked with a screen reader. It does not replace an audit."
+
+#: templates/views/pages/accessibility.htm
+msgid "Non-accessible content"
+msgstr "Non-accessible content"
+
+#: templates/views/pages/accessibility.htm
+msgid "The content listed below is not accessible, for the following reasons. The list is not exhaustive."
+msgstr "The content listed below is not accessible, for the following reasons. The list is not exhaustive."
+
+#: templates/views/pages/accessibility.htm
+msgid "Non-compliances"
+msgstr "Non-compliances"
+
+#: templates/views/pages/accessibility.htm
+msgid "Derogations for disproportionate burden"
+msgstr "Derogations for disproportionate burden"
+
+#: templates/views/pages/accessibility.htm
+msgid "Content not subject to the accessibility obligation"
+msgstr "Content not subject to the accessibility obligation"
+
+#: templates/views/pages/accessibility.htm
+msgid "Digital reproductions of manuscripts and other pieces of heritage collections, where they cannot be made fully accessible."
+msgstr "Digital reproductions of manuscripts and other pieces of heritage collections, where they cannot be made fully accessible."
+
+#: templates/views/pages/accessibility.htm
+msgid "Third-party content that is neither funded nor developed by the CNRS and is not under its control, such as images served by other institutions."
+msgstr "Third-party content that is neither funded nor developed by the CNRS and is not under its control, such as images served by other institutions."
+
+#: templates/views/pages/accessibility.htm
+msgid "Preparation of this accessibility statement"
+msgstr "Preparation of this accessibility statement"
+
+#: templates/views/pages/accessibility.htm
+msgid "This statement was prepared on 2 December 2026."
+msgstr "This statement was prepared on 2 December 2026."
+
+#: templates/views/pages/accessibility.htm
+msgid "Technologies used to build the site"
+msgstr "Technologies used to build the site"
+
+#: templates/views/pages/accessibility.htm
+msgid "Test environment"
+msgstr "Test environment"
+
+#: templates/views/pages/accessibility.htm
+msgid "The checks were made with Chromium, using the keyboard, without a screen reader."
+msgstr "The checks were made with Chromium, using the keyboard, without a screen reader."
+
+#: templates/views/pages/accessibility.htm
+msgid "Tools used to assess accessibility"
+msgstr "Tools used to assess accessibility"
+
+#: templates/views/pages/accessibility.htm
+msgid "Pages covered by the preliminary check"
+msgstr "Pages covered by the preliminary check"
+
+#: templates/views/pages/accessibility.htm
+msgid "Home, About and team, Contact, Legal notice, Reuse the data, Graph Explorer, Advanced search, Sign in, Forgotten password, a resource page, Data Lab (home, results, document, map and timeline), 404 error page."
+msgstr "Home, About and team, Contact, Legal notice, Reuse the data, Graph Explorer, Advanced search, Sign in, Forgotten password, a resource page, Data Lab (home, results, document, map and timeline), 404 error page."
+
+#: templates/views/pages/accessibility.htm
+msgid "Feedback and contact"
+msgstr "Feedback and contact"
+
+#: templates/views/pages/accessibility.htm
+msgid "If you cannot access a content or a service, you can contact the person in charge of ManuSpectrum to be directed to an accessible alternative or to obtain the content in another form."
+msgstr "If you cannot access a content or a service, you can contact the person in charge of ManuSpectrum to be directed to an accessible alternative or to obtain the content in another form."
+
+#: templates/views/pages/accessibility.htm
+msgid "Send a message:"
+msgstr "Send a message:"
+
+#: templates/views/pages/accessibility.htm
+msgid "contact page"
+msgstr "contact page"
+
+#: templates/views/pages/accessibility.htm
+msgid "Contact the CNRS:"
+msgstr "Contact the CNRS:"
+
+#: templates/views/pages/accessibility.htm
+msgid "Means of appeal"
+msgstr "Means of appeal"
+
+#: templates/views/pages/accessibility.htm
+msgid "Use this procedure in the following case: you have reported to the person in charge of the website an accessibility defect that prevents you from accessing a content or one of the services of the portal, and you have not received a satisfactory reply."
+msgstr "Use this procedure in the following case: you have reported to the person in charge of the website an accessibility defect that prevents you from accessing a content or one of the services of the portal, and you have not received a satisfactory reply."
+
+#: templates/views/pages/accessibility.htm
+msgid "You can:"
+msgstr "You can:"
+
+#: templates/views/pages/accessibility.htm
+msgid "Write a message to the Défenseur des droits"
+msgstr "Write a message to the Défenseur des droits"
+
+#: templates/views/pages/accessibility.htm
+msgid "Contact the delegate of the Défenseur des droits in your region"
+msgstr "Contact the delegate of the Défenseur des droits in your region"
+
+#: templates/views/pages/accessibility.htm
+msgid "Send a letter by post (free, no stamp needed):"
+msgstr "Send a letter by post (free, no stamp needed):"
+
+#: templates/views/pages/legal.htm:50
+msgid "Accessibility"
+msgstr "Accessibility"
+
+#: templates/views/pages/legal.htm:51
+msgid "The accessibility statement of the platform:"
+msgstr "The accessibility statement of the platform:"
+
+#: templates/index.htm:351
+msgid "Slides"
+msgstr "Slides"
+
+#: templates/views/pages/accessibility.htm
+msgid "The preliminary check found the following non-compliances, in the pages that come from the Arches software. The numbers refer to the RGAA criteria."
+msgstr "The preliminary check found the following non-compliances, in the pages that come from the Arches software. The numbers refer to the RGAA criteria."
+
+#: templates/views/pages/accessibility.htm
+msgid "Colours:"
+msgstr "Colours:"
+
+#: templates/views/pages/accessibility.htm
+msgid "insufficient contrast of some texts and buttons (criterion 3.2). Pages: advanced search, resource page, sign in, forgotten password."
+msgstr "insufficient contrast of some texts and buttons (criterion 3.2). Pages: advanced search, resource page, sign in, forgotten password."
+
+#: templates/views/pages/accessibility.htm
+msgid "Scripts:"
+msgstr "Scripts:"
+
+#: templates/views/pages/accessibility.htm
+msgid "incorrect rendering of some components by assistive technologies (criterion 7.1). Pages: advanced search, resource page."
+msgstr "incorrect rendering of some components by assistive technologies (criterion 7.1). Pages: advanced search, resource page."
+
+#: templates/views/pages/accessibility.htm
+msgid "Mandatory elements:"
+msgstr "Mandatory elements:"
+
+#: templates/views/pages/accessibility.htm
+msgid "duplicate identifiers in the source code (criterion 8.2). Page: advanced search. Language changes not indicated (criterion 8.7). Pages: advanced search, resource page, sign in, forgotten password."
+msgstr "duplicate identifiers in the source code (criterion 8.2). Page: advanced search. Language changes not indicated (criterion 8.7). Pages: advanced search, resource page, sign in, forgotten password."
+
+#: templates/views/pages/accessibility.htm
+msgid "Information structure:"
+msgstr "Information structure:"
+
+#: templates/views/pages/accessibility.htm
+msgid "incomplete heading hierarchy (criterion 9.1). Pages: resource page, forgotten password. Incomplete document structure (criterion 9.2). Page: forgotten password. Badly structured lists (criterion 9.3). Pages: advanced search, resource page."
+msgstr "incomplete heading hierarchy (criterion 9.1). Pages: resource page, forgotten password. Incomplete document structure (criterion 9.2). Page: forgotten password. Badly structured lists (criterion 9.3). Pages: advanced search, resource page."
+
+#: templates/views/pages/accessibility.htm
+msgid "Forms:"
+msgstr "Forms:"
+
+#: templates/views/pages/accessibility.htm
+msgid "purpose of the username field not declared (criterion 11.13). Page: sign in."
+msgstr "purpose of the username field not declared (criterion 11.13). Page: sign in."
+
+#: templates/views/pages/accessibility.htm
+msgid "At the date of this statement, no derogation for disproportionate burden is claimed."
+msgstr "At the date of this statement, no derogation for disproportionate burden is claimed."
+
+#: templates/views/pages/accessibility.htm
+msgid "The online maps of the Data Lab. The location information is also provided as a list and as files to download."
+msgstr "The online maps of the Data Lab. The location information is also provided as a list and as files to download."
+
+#: templates/javascript.htm
+msgid "This record could not be added to the project: you are not allowed to edit this project."
+msgstr "This record could not be added to the project: you are not allowed to edit this project."
+
+#: templates/javascript.htm
+msgid "The record could not be added to the project."
+msgstr "The record could not be added to the project."

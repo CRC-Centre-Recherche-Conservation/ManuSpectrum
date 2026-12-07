@@ -21,6 +21,8 @@ import {
     deriveXAxisLabel,
     describeChain,
     expandStoredConfig,
+    appliedConfig,
+    expectsMissingReference,
 } from './xy-transforms';
 
 const closeTo = (actual, expected, precision = 10) => {
@@ -606,5 +608,61 @@ describe('the caption names what the reader is looking at', () => {
         expect(
             deriveAxisLabel('Intensity (a.u.)', expandStoredConfig({ multiYHandling: 'mean' }))
         ).toBe('Intensity (a.u.)');
+    });
+});
+
+describe('the chain that ran for a parsed file', () => {
+    const fors = {
+        multiYHandling: 'reference-normalize',
+        display: {
+            columnAssignments: [
+                { columnIndex: 1, role: 'yLeft' },
+                { columnIndex: 2, role: 'reference' },
+            ],
+        },
+    };
+    const expanded = expandStoredConfig(fors);
+
+    it('keeps the reference normalisation when a parsed series holds the reference', () => {
+        expect(appliedConfig(expanded, 2).transforms).toEqual([
+            { type: 'reference-normalize' },
+        ]);
+        expect(expectsMissingReference(expanded, 2)).toBe(false);
+    });
+
+    it('drops it when the file has no reference column', () => {
+        expect(appliedConfig(expanded, 1).transforms).toEqual([]);
+        expect(expectsMissingReference(expanded, 1)).toBe(true);
+    });
+
+    it('expects no reference from a configuration that assigns none, yet still drops the step', () => {
+        const unassigned = expandStoredConfig({
+            multiYHandling: 'reference-normalize',
+        });
+        expect(expectsMissingReference(unassigned, 2)).toBe(false);
+        expect(appliedConfig(unassigned, 2).transforms).toEqual([]);
+    });
+
+    it('leaves a separate configuration alone', () => {
+        const separate = expandStoredConfig({ multiYHandling: 'separate' });
+        expect(appliedConfig(separate, 1)).toBe(separate);
+        expect(expectsMissingReference(separate, 1)).toBe(false);
+    });
+
+    it('reads none applied for the two-column file', () => {
+        expect(describeChain(appliedConfig(expanded, 1))).toBeNull();
+        expect(describeChain(appliedConfig(expanded, 2))).toBe(
+            'reference-normalize'
+        );
+    });
+
+    it('keeps the other steps of the chain', () => {
+        const chained = {
+            ...expanded,
+            transforms: [{ type: 'reference-normalize' }, { type: 'log-inverse-r' }],
+        };
+        expect(appliedConfig(chained, 1).transforms).toEqual([
+            { type: 'log-inverse-r' },
+        ]);
     });
 });

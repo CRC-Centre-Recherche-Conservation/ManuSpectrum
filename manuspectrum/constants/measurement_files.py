@@ -220,6 +220,9 @@ REFUSAL_LABELS = {
     "cannot_replay": gettext_noop(
         "A later decision can no longer be done again. You can remove all the decisions."
     ),
+    "technique_kept": gettext_noop(
+        "A technique was changed after this decision: the decisions up to that change stay."
+    ),
     "old_decision": gettext_noop(
         "This decision is too old to be removed alone. You can remove all the decisions."
     ),
@@ -228,6 +231,7 @@ REFUSAL_LABELS = {
     "bad_family": gettext_noop("This family is not valid."),
     "unknown_display": gettext_noop("Unknown display."),
     "unknown_analysis": gettext_noop("Unknown analysis."),
+    "bad_technique": gettext_noop("Unknown technique."),
     "too_many_codes": gettext_noop("Too many codes at once."),
     "request_too_large": gettext_noop("The request is too large."),
     "too_many_files": gettext_noop("Too many files in one request."),

@@ -28,6 +28,9 @@ while the delete was committing can put the entry back, for at most
 ``SUMMARY_CACHE_TTL``; during that time the guard still runs, but Arches
 permits reading a resource that no longer exists.
 
+Both payloads carry ``processing`` (``xy_transforms.processing``): what the
+configuration did to the file, judged on the file's first data row.
+
 ``?n=full`` is the workshop's series (spec D61, D63): every point
 ``read_series`` reads, read on every request and never memoised, guarded for
 the anonymous visitor whoever asks, as the whole Explorer is (D59). A file over
@@ -72,7 +75,13 @@ from manuspectrum.models import RendererConfig
 from manuspectrum.observability import metrics
 from manuspectrum.utils.cache import etag_already_held, get_or_build
 from manuspectrum.utils.public_visibility import anonymous_user
-from manuspectrum.utils.spectrum_preview import build_preview, is_readable, read_series
+from manuspectrum.utils.spectrum_preview import (
+    build_preview,
+    file_shape,
+    is_readable,
+    read_series,
+)
+from manuspectrum.utils.xy_transforms import processing
 from manuspectrum.views.explorer.guard import ui_only
 
 logger = logging.getLogger(__name__)
@@ -202,7 +211,8 @@ class FileMissing(Exception):
 def _series(path, n, config, name=None):
     """The series of a supported, small enough file; ``{}`` when there is none.
 
-    The extension of the entry *name* (else of *path*) names the format.
+    The extension of the entry *name* (else of *path*) names the format. A file
+    ``file_shape`` finds not drawable has none, as for IIIF and the Explorer CSV.
 
     An empty dict is memoised: a format outside ``XY_TEXT_FILE_FORMATS`` or a
     file over the ceiling is measured once and answers 204 from the memo
@@ -216,7 +226,11 @@ def _series(path, n, config, name=None):
     try:
         if os.path.getsize(path) > settings.SPECTRUM_PREVIEW_MAX_BYTES:
             return {}
-        return build_preview(path, n, config) or {}
+        width, drawable = file_shape(path, config)
+        if not drawable:
+            return {}
+        series = build_preview(path, n, config)
+        return {**series, "processing": processing(config, width)} if series else {}
     except FileNotFoundError:
         raise FileMissing() from None
     except OSError:
@@ -234,7 +248,9 @@ def _full_series(path, config, name=None):
     try:
         if os.path.getsize(path) > settings.SPECTRUM_PREVIEW_MAX_BYTES:
             return None
-        series = read_series(path, config)
+        width, drawable = file_shape(path, config)
+        series = read_series(path, config) if drawable else None
+        applied = processing(config, width) if series else None
     except FileNotFoundError:
         raise FileMissing() from None
     except OSError:
@@ -247,6 +263,7 @@ def _full_series(path, config, name=None):
         "n_source": len(series["x"]),
         "decimated": False,
         "x_reversed": series["x_reversed"],
+        "processing": applied,
     }
 
 

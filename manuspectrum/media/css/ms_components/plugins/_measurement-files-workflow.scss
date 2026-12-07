@@ -1505,6 +1505,25 @@ select.mf-code-select {
     padding: 16px;
 }
 
+.mf-tech-pencil {
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: $mf-muted;
+    font-size: 12px;
+    cursor: pointer;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+        color: $mf-accent;
+    }
+
+    &:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+}
+
 .mf-pk-note {
     margin: 0 16px 8px;
 }

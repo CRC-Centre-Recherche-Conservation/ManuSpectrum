@@ -336,6 +336,7 @@ export default function ParentResolver(params) {
         group.resolvedResourceId(suggestion.resourceId);
         group.resolvedDisplayname(suggestion.displayname || "");
         group.resolutionMode("matched");
+        group.errorMessage("");
         group.state("resolved");
         if (group.enrichExisting()) {
             await self._addAltName(group);
@@ -349,6 +350,7 @@ export default function ParentResolver(params) {
         group.resolvedResourceId(resourceId);
         group.resolvedDisplayname(displayname || "");
         group.resolutionMode("manual");
+        group.errorMessage("");
         group.state("resolved");
         if (projectId) {
             await self._linkToProject(group);
@@ -477,7 +479,7 @@ export default function ParentResolver(params) {
         if (!projectId || !group.resolvedResourceId()) return;
         if (group.resolutionMode() === "created") return;
         try {
-            await fetch("/api/biblissima/link-to-project", {
+            const response = await fetch("/api/biblissima/link-to-project", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -488,8 +490,17 @@ export default function ParentResolver(params) {
                     projectId,
                 }),
             });
+            if (!response.ok) {
+                // The parent stays resolved; the message shows under it.
+                group.errorMessage(
+                    response.status === 403
+                        ? arches.translations.biblissimaLinkRefused
+                        : arches.translations.biblissimaLinkFailed,
+                );
+            }
         } catch (e) {
             console.warn("link-to-project failed for parent group", e);
+            group.errorMessage(arches.translations.biblissimaLinkFailed);
         }
     };
 

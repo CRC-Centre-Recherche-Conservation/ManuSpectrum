@@ -57,7 +57,7 @@ from arches.app.utils.permission_backend import user_can_read_resource
 from manuspectrum.iiif.ids import report as report_url
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif import memo
-from manuspectrum.iiif.data import file_size, media_type
+from manuspectrum.iiif.data import file_size, media_type, stored_shape
 from manuspectrum.iiif.sources import (
     canvas_index,
     canvases_of,
@@ -151,7 +151,8 @@ class FileFact:
     ``entry`` keeps the licence and attribution the tile stores for it,
     ``path`` and ``size`` are those of the stored file (``size`` None when it
     cannot be read), ``config`` the renderer configuration it names (``{}``
-    without one).
+    without one). ``shape`` is ``(width, drawable)`` of a readable text file
+    (``data.stored_shape``), None for any other.
     """
 
     id: str
@@ -164,6 +165,7 @@ class FileFact:
     path: str = ""
     size: int | None = None
     config: dict = field(default_factory=dict)
+    shape: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -1020,6 +1022,8 @@ def _build(
             name = str(entry.get("name") or "")
             config_id = entry.get("rendererConfig") or None
             path = paths.get(file_id, "")
+            size = file_size(path) if path else None
+            config = configs.get(str(config_id), {}) if config_id else {}
             files.append(
                 FileFact(
                     id=file_id,
@@ -1032,8 +1036,13 @@ def _build(
                         k: entry[k] for k in ("license", "attribution") if k in entry
                     },
                     path=path,
-                    size=file_size(path) if path else None,
-                    config=configs.get(str(config_id), {}) if config_id else {},
+                    size=size,
+                    config=config,
+                    shape=(
+                        stored_shape(name, path, config)
+                        if kind == "measurement"
+                        else None
+                    ),
                 )
             )
 

@@ -61,7 +61,8 @@ export const afterBadge = (after) => {
  * One row of the « By analysis » table from an entry of `GET runs/<id>/analyses`:
  * the name and its sub-line, the files already stored (`base`), those the batch
  * brings (`incoming`, `kind` `ready` or `decide`), the badge, and whether the
- * analysis is `dimmed` (not editable: its row is read-only and says why).
+ * analysis is `dimmed` (not editable: its row is read-only and says why) and
+ * `techniqueEditable` (the technique pencil is offered).
  */
 export const analysisRowView = (analysis) => ({
     id: analysis.id,
@@ -80,6 +81,7 @@ export const analysisRowView = (analysis) => ({
     })),
     after: afterBadge(analysis.after),
     dimmed: analysis.editable === false,
+    techniqueEditable: analysis.technique_editable === true,
     note:
         analysis.editable === false
             ? t("mfAnalysisReadOnly", "You cannot edit this analysis.")

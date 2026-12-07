@@ -151,6 +151,7 @@ describe("status line texts", () => {
             title: "a.mca, b.mca, c.mca",
             analysis: "→ analysis X 7",
             remove: "Remove this decision: Analysis chosen · 5 files",
+            removable: true,
         });
         expect(
             decisionRowView({
@@ -176,6 +177,44 @@ describe("status line texts", () => {
                 analysis: null,
             }),
         ).toMatchObject({ text: "other · 1 file", names: "a.mca" });
+    });
+
+    it("words a technique decision after the analysis and the two techniques", () => {
+        expect(
+            decisionRowView({
+                id: 3,
+                action: "technique",
+                items: 2,
+                codes: 0,
+                names: ["a.mca"],
+                analysis: null,
+                technique: { analysis: "X 7", before: "XRF", after: "FORS" },
+            }),
+        ).toMatchObject({
+            text: "Technique changed · X 7: XRF → FORS",
+            remove: "Remove this decision: Technique changed · X 7: XRF → FORS",
+        });
+        expect(
+            decisionRowView({
+                id: 4,
+                action: "technique",
+                items: 0,
+                codes: 0,
+                names: [],
+                analysis: null,
+                technique: { analysis: "X 7", before: "", after: "FORS" },
+            }).text,
+        ).toBe("Technique changed · X 7: — → FORS");
+        expect(
+            decisionRowView({
+                id: 5,
+                action: "technique",
+                items: 1,
+                codes: 0,
+                names: [],
+                analysis: null,
+            }).text,
+        ).toBe("Technique changed");
     });
 
     it("says « and 1 other » in the singular", () => {

@@ -1,0 +1,38 @@
+{% extends "views/resource/report.htm" %}
+{% load static i18n manuspectrum_settings share_card %}
+
+{% comment %}
+Extends Arches 8.2 core views/resource/report.htm and fills two blocks it
+inherits: `title` (replaced) and `css`, which sits inside <head> (appended), for
+the link preview of a shared report. Crawlers read this HTML only: the name
+comes from `resource_share_card`, not from the Knockout page.
+`tests/test_arches_pins.py` (CoreReportTemplateTests) pins what this relies on.
+{% endcomment %}
+
+{% block title %}{% resource_share_card as card %}{% if card.name %}{{ card.name }} · {% endif %}{{ card.model }} · ManuSpectrum{% endblock title %}
+
+{% block css %}
+{{ block.super }}
+{% resource_share_card as card %}
+{% get_current_language as LANGUAGE_CODE %}
+{% site_origin as MS_ORIGIN %}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ManuSpectrum">
+<meta property="og:title" content="{{ card.title }}">
+<meta property="og:description" content="{{ card.description }}">
+{% if MS_ORIGIN %}<meta property="og:url" content="{{ MS_ORIGIN }}{{ request.path }}">{% endif %}
+{% if LANGUAGE_CODE|slice:":2" == "fr" %}
+<meta property="og:locale" content="fr_FR">
+{% else %}
+<meta property="og:locale" content="en_US">
+{% endif %}
+{% if MS_ORIGIN and card.thumbnail %}
+<meta property="og:image" content="{{ MS_ORIGIN }}{{ card.thumbnail }}">
+<meta name="twitter:card" content="summary">
+{% else %}
+{% if MS_ORIGIN %}<meta property="og:image" content="{{ MS_ORIGIN }}{% static 'img/landing/og-image.png' %}">{% endif %}
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+{% endif %}
+{% endblock css %}

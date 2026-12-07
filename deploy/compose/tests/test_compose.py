@@ -347,10 +347,8 @@ class ComposeStackTests(unittest.TestCase):
         for label, name, service in self.each_service():
             with self.subTest(stack=label, service=name):
                 self.assertEqual(service["restart"], "unless-stopped")
-                self.assertEqual(service["logging"]["driver"], "json-file")
-                self.assertEqual(
-                    service["logging"]["options"], {"max-size": "10m", "max-file": "5"}
-                )
+                self.assertEqual(service["logging"]["driver"], "journald")
+                self.assertEqual(service["logging"]["options"], {"tag": "{{.Name}}"})
                 self.assertIn("no-new-privileges:true", service["security_opt"])
                 self.assertEqual(service["cap_drop"], ["ALL"])
 
@@ -804,7 +802,7 @@ class ComposeStackTests(unittest.TestCase):
                 self.assertNotIn("pid", service)
                 self.assertNotIn("network_mode", service)
                 self.assertFalse(service.get("group_add"))
-                self.assertEqual(service["logging"]["driver"], "json-file")
+                self.assertEqual(service["logging"]["driver"], "journald")
                 for volume in service.get("volumes", []):
                     self.assertNotIn("docker.sock", str(volume.get("source", "")))
                 if name != "grafana":
@@ -1758,6 +1756,37 @@ class RepositoryRulesTests(unittest.TestCase):
                         )
                         self.assertEqual(result.returncode, 2)
                         self.assertIn(message, result.stderr)
+
+    def test_cert_init_and_cert_renew_pass_the_certificate_key_flags(self):
+        key = "--key-type ecdsa --elliptic-curve secp384r1"
+        self.assertIn(f"CERTBOT_KEY := {key}", (DEPLOY_DIR / "Makefile").read_text())
+        for target in ("cert-init", "cert-renew"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp)
+                env = (COMPOSE_DIR / ".env.example").read_text()
+                env = re.sub(r"(?m)^CERT_MODE=.*$", "CERT_MODE=acme", env)
+                env = re.sub(r"(?m)^CERTS_DIR=.*$", f"CERTS_DIR={tmp}", env)
+                env = re.sub(
+                    r"(?m)^ACME_EMAIL=.*$", "ACME_EMAIL=ops@manuspectrum.test", env
+                )
+                (tmp / "env").write_text(env)
+                result = subprocess.run(
+                    [
+                        "make",
+                        "-C",
+                        str(DEPLOY_DIR),
+                        target,
+                        f"ENV_FILE={tmp}/env",
+                        "COMPOSE=true",
+                        "CERTBOT=echo certbot",
+                        "CERTBOT_ARGS=--force-renewal",
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertIn(key, result.stdout, result.stderr)
+                if target == "cert-init":
+                    self.assertIn(f"{key} --force-renewal", result.stdout)
 
     def test_acme_server_defaults_to_the_staging_directory(self):
         env = (COMPOSE_DIR / ".env.example").read_text()

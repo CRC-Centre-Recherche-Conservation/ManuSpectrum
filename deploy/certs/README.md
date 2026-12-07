@@ -85,6 +85,10 @@ run `make cert-init` against staging first, and only then switch to the
 production directory and run `make cert-init CERTBOT_ARGS=--force-renewal` to
 replace the staging certificate.
 
+The certificate key is ECDSA P-384 (`CERTBOT_KEY` in the Makefile, passed to `certonly` and `renew`): a
+lineage issued earlier with a P-256 key moves to P-384 at its next renewal. A client that does not support
+P-384 can then no longer connect.
+
 `cert-init` first writes a short-lived self-signed placeholder (unless a
 `live/fullchain.pem` already exists) so nginx can start and serve
 `/.well-known/acme-challenge/` from `CERTS_DIR/acme-webroot`:

@@ -14,6 +14,14 @@
 #     metrics untouched
 #   1 scheduled update: a slot that passed 15 minutes ago with no run recorded
 #     in history.log becomes OUTCOME=missed (notice withdrawn, one mail)
+#   1c held announcement (STATE_DIR/held-notice with a SINCE, set by an update
+#     installed with --hold-notice): a failed extension (UNTIL_EPOCH=0) is
+#     retried until SINCE + 24 hours; one mail goes out once it has been held for
+#     RELEASE_HOLD_REMINDER_AFTER seconds (NOTIFIED), a failed send is retried.
+#     The watch never renews the notice and never mails when it lapses; only
+#     manuspectrum-update --end-notice removes the record. The step runs under
+#     the lock and writes the record only while it exists. A missed schedule
+#     drops a hold requested for it
 #   1b Ansible running (ANSIBLE_MARKER exists): log, metrics refreshed, exit 0,
 #     nothing probed or armed; a marker whose mtime is older than 2 h is an
 #     interrupted run: the `state` failure is raised (exit 1) until it is removed
@@ -44,7 +52,7 @@
 # ENV_FILE (APP_DIR/deploy/compose/.env), MANAGED_SOURCES, RELEASE_LIB_DIR,
 # RELEASE_IMAGE_REPO (ghcr.io/crc-centre-recherche-conservation/manuspectrum),
 # RELEASE_REPO_URL (the GitHub repository, for the release link),
-# RELEASE_PUBLISH_GRACE (21600), RELEASE_PROBE_GIT / _REGISTRY / _SIGSTORE
+# RELEASE_PUBLISH_GRACE (21600), RELEASE_HOLD_REMINDER_AFTER (14400), RELEASE_PROBE_GIT / _REGISTRY / _SIGSTORE
 # (the three probe URLs), ANSIBLE_MARKER (/run/manuspectrum/ansible-running),
 # RELEASE_NOW_EPOCH (tests). From .env:
 # RELEASE_CHANNEL (prod|rc, default prod), METRICS_TEXTFILE_DIR, PUBLIC_HOST and
@@ -59,6 +67,7 @@ MANAGED_SOURCES="${MANAGED_SOURCES:-/etc/manuspectrum/managed-sources}"
 IMAGE_REPO="${RELEASE_IMAGE_REPO:-ghcr.io/crc-centre-recherche-conservation/manuspectrum}"
 REPO_URL="${RELEASE_REPO_URL:-https://github.com/CRC-Centre-Recherche-Conservation/ManuSpectrum}"
 GRACE="${RELEASE_PUBLISH_GRACE:-21600}"
+HOLD_REMINDER_AFTER="${RELEASE_HOLD_REMINDER_AFTER:-14400}"
 PROBE_GIT="${RELEASE_PROBE_GIT:-https://github.com/}"
 PROBE_REGISTRY="${RELEASE_PROBE_REGISTRY:-https://ghcr.io/v2/}"
 PROBE_SIGSTORE="${RELEASE_PROBE_SIGSTORE:-https://tuf-repo-cdn.sigstore.dev/}"
@@ -137,6 +146,7 @@ if [ -f "$STATE_DIR/scheduled" ]; then
           if [ -n "$notice_id" ]; then
             make -C "$APP_DIR/deploy" site-notice ENV_FILE="$ENV_FILE" ARGS="withdraw $notice_id" || log "site notice: 'withdraw $notice_id' failed"
           fi
+          if release_hold_requested "$STATE_DIR/held-notice" "$SCHED_TAG"; then rm -f "$STATE_DIR/held-notice" || FAIL[state]=1; fi
         else
           FAIL[state]=1
         fi
@@ -154,6 +164,50 @@ An update is never run late. Schedule a new slot, or run it now:
   else
     log "scheduled: $STATE_DIR/scheduled is unreadable, ignored"
     SCHED_TAG=""
+  fi
+fi
+
+# --- 1c held announcement
+
+hold_set() { # hold_set KEY VALUE: only while the record exists
+  [ -f "$STATE_DIR/held-notice" ] || return 0
+  release_state_set "$STATE_DIR/held-notice" "$@" || FAIL[state]=1
+}
+if [ -f "$STATE_DIR/held-notice" ] && hold_since="$(sget held-notice SINCE)"; then
+  hold_tag="$(sget held-notice TAG)" || hold_tag=""
+  hold_id="$(sget held-notice NOTICE_ID)" || hold_id=""
+  hold_until="$(sget held-notice UNTIL_EPOCH)" || hold_until=0
+  if [ -n "$hold_id" ] && [ "$hold_until" = 0 ] && [ "$NOW" -ge "$((hold_since + 86400))" ]; then
+    log "the extension of announcement $hold_id failed and its 24 hours have passed: not retried"
+  elif [ -n "$hold_id" ] && [ "$hold_until" = 0 ]; then
+    if make -C "$APP_DIR/deploy" site-notice ENV_FILE="$ENV_FILE" ARGS="end $hold_id --at +24h"; then
+      hold_until=$((NOW + 86400))
+      hold_set UNTIL_EPOCH "$hold_until"
+    else
+      log "site notice: 'end $hold_id --at +24h' failed"
+    fi
+  fi
+  if [ "$((NOW - hold_since))" -ge "$HOLD_REMINDER_AFTER" ] && [ "$(sget held-notice NOTIFIED)" != 1 ]; then
+    hours=$(((NOW - hold_since) / 3600))
+    log "the announcement of $hold_tag has been held for ${hours} h"
+    if [ "$hold_until" != 0 ]; then
+      until_text="The announcement ends on its own at $(TZ=Europe/Paris date -d "@$hold_until" '+%Y-%m-%d %H:%M') Paris."
+    else
+      until_text="The announcement could not be extended and may already have ended."
+    fi
+    if send_mail "announcement of $hold_tag still held on $HOST_NAME" "The maintenance announcement kept up after the install of $hold_tag on $HOST_NAME has been held for ${hours} hours (since $(date -u -d "@$hold_since" '+%Y-%m-%d %H:%M UTC')). $until_text
+
+If the data steps of the release notes are finished, end it and remove the record:
+
+  ssh -t <your account>@$HOST_NAME sudo manuspectrum-update --end-notice
+
+If the steps really need longer, extend the announcement by hand from the application checkout:
+
+  make -C deploy site-notice ARGS=\"end ${hold_id:-<id>} --at +24h\"
+
+This is the only reminder; nothing is mailed when the announcement lapses, and the record stays until --end-notice."; then
+      hold_set NOTIFIED 1
+    fi
   fi
 fi
 

@@ -130,6 +130,13 @@ for r in drift unarmed tag_moved env_keys managed_sources verify backup lock bus
 done
 check "INVOCATION_ID: 32 hex" release_state_write "$S/inv" FROM_TAG=v1.0.0 TO_TAG=v1.1.0 STARTED_AT=1 "INVOCATION_ID=$(printf 'ab%.0s' {1..16})"
 check "INVOCATION_ID may be empty" release_state_write "$S/inv" FROM_TAG=v1.0.0 TO_TAG=v1.1.0 STARTED_AT=1 INVOCATION_ID=
+check "UNTIL_EPOCH: epoch seconds" release_state_write "$S/held" TAG=v1.1.0 NOTICE_ID=9 SINCE=1 UNTIL_EPOCH=0 NOTIFIED=0
+if release_state_write "$S/held2" TAG=v1.1.0 UNTIL_EPOCH=soon 2>/dev/null; then not_ok "UNTIL_EPOCH: a word is refused"; else ok "UNTIL_EPOCH: a word is refused"; fi
+release_state_write "$S/held3" TAG=v1.1.0 NOTICE_ID=9 BY=op
+check "release_hold_requested: a record with no SINCE" release_hold_requested "$S/held3" v1.1.0
+if release_hold_requested "$S/held3" v1.2.0; then not_ok "release_hold_requested: another tag"; else ok "release_hold_requested: another tag"; fi
+if release_hold_requested "$S/held" v1.1.0; then not_ok "release_hold_requested: a held record is not a request"; else ok "release_hold_requested: a held record is not a request"; fi
+if release_hold_requested "$S/absent" v1.1.0; then not_ok "release_hold_requested: no file"; else ok "release_hold_requested: no file"; fi
 check "COUNT and APPLIED_AT" release_state_write "$S/rb" COUNT=3 APPLIED_AT=1790000000 ROLLBACK_FAILED=1
 for bad in COUNT=-1 COUNT=x COUNT= COUNT=1234567890 'APPLIED_AT=1x'; do
   refused "write refuses: $bad" release_state_write "$S/rb" "$bad"

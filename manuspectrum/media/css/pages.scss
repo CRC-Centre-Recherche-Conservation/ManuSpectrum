@@ -5,6 +5,13 @@
 @import 'ms-chrome';
 @import 'ms-tokens';
 
+// A link inside running text is told apart by its underline, not by colour alone.
+@mixin ms-running-link {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+    &:hover, &:focus-visible { text-decoration-thickness: 2px; }
+}
+
 // Section blocks are appended by later tasks:
 //   Task 3 → shared shell + About dropdown
 //   Task 5 → contact page
@@ -408,6 +415,7 @@ abbr.ms-gloss { text-decoration: underline dotted; text-underline-offset: 3px; c
 // into an empty drawer.
 .ms-ge-reuse { @include ms-container; @include ms-section-rhythm; }
 .ms-ge-reuse-lead, .ms-ge-reuse-note { max-width: 720px; color: $ms-ink-soft; line-height: 1.6; }
+.ms-ge-reuse-list a { @include ms-running-link; }
 .ms-ge-reuse-list { margin: 18px 0; padding-left: 20px; display: grid; gap: 10px; max-width: 860px; color: $ms-ink-soft; line-height: 1.6;
     code { font-size: 0.88rem; overflow-wrap: anywhere; } }
 .ms-ge-volume { margin: 16px 0 0; font-size: 0.95rem; color: $ms-ink-soft;
@@ -849,6 +857,7 @@ abbr.ms-gloss { text-decoration: underline dotted; text-underline-offset: 3px; c
     p, li, dd { color: $ms-ink-soft; line-height: 1.7; }
     ul, ol { padding-left: 1.4rem; }
     a { color: $ms-blue-text; }
+    p a, li a, dd a { @include ms-running-link; }
     dl { margin: 0; }
     dt { font-weight: 600; color: $ms-ink; margin-top: 1rem; }
     dd { margin: 0.2rem 0 0; }
@@ -861,6 +870,8 @@ abbr.ms-gloss { text-decoration: underline dotted; text-underline-offset: 3px; c
     &:first-child { margin-top: 0; }
     p { margin: 0 0 0.75rem; color: $ms-ink; }
     p:last-child { margin-bottom: 0; } }
+.ms-legal-ai { display: flex; align-items: center; gap: 0.6rem; }
+.ms-legal-ai img { flex-shrink: 0; }
 .ms-legal-pending { background: #fef3c7; color: $ms-ink; padding: 0 6px; border-radius: 4px; }
 .ms-account-form { margin: 0 0 1.6rem;
     p { margin: 0 0 1.25rem; }

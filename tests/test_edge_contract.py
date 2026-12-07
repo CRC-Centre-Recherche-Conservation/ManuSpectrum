@@ -347,14 +347,18 @@ class EdgeContractTests(SimpleTestCase):
             self.assertIn("$request_method != POST", batch)
             self.assertRegex(batch, r"client_max_body_size \d+k;")
             self.assertRegex(
-                batch, r"limit_req zone=annotations_batch burst=\d+ nodelay;"
+                batch, r"limit_req zone=annotations_batch burst=\d+ delay=\d+;"
             )
             self.assertRegex(
-                batch, r"limit_req zone=annotations_batch_site burst=\d+ nodelay;"
+                batch, r"limit_req zone=annotations_batch_site burst=\d+ delay=\d+;"
             )
+            self.assertNotIn("nodelay", batch)
+            self.assertIn("limit_conn annotations_batch_conn", batch)
+            self.assertNotIn("perip", batch)
         zones = (NGINX_DIR / "snippets/ratelimit.conf").read_text()
         self.assertIn("zone=annotations_batch:", zones)
         self.assertIn("zone=annotations_batch_site:", zones)
+        self.assertIn("zone=annotations_batch_conn:", zones)
 
     def test_measurement_uploads_have_their_own_streaming_location(self):
         path = f"/api/measurement-files/runs/{UUID}/files"
@@ -590,6 +594,21 @@ class EdgeContractTests(SimpleTestCase):
         for code, _ in settings.LANGUAGES:
             with translation.override(code):
                 self.assertEqual(resolve(f"/{code}{path}").url_name, "manifest")
+
+    def test_public_concept_uris_resolve_bare_and_reach_the_catch_all(self):
+        item = f"/plugins/controlled-list-manager/item/{UUID}"
+        for path, view_name in (
+            (f"/{UUID}", "concept-uri"),
+            (item, "concept-uri-item"),
+        ):
+            with self.subTest(path=path):
+                self.assertView(path, view_name)
+                self.assertNotNamed("snippets/edge-rules.conf", path)
+        for code, _ in settings.LANGUAGES:
+            with translation.override(code), self.assertRaises(Resolver404):
+                resolve(f"/{code}/{UUID}")
+            with translation.override(code):
+                self.assertEqual(resolve(f"/{code}{item}").url_name, "plugins")
 
     def test_site_notice_falls_back_to_the_snapshot_django_writes(self):
         text = (NGINX_DIR / "snippets/edge-rules.conf").read_text()

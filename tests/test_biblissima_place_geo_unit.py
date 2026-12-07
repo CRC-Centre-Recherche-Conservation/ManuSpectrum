@@ -707,6 +707,7 @@ class AddAltNameEnrichesPlacesTests(TestCase):
             patch.object(View, "_defer_indexing"),
             patch.object(View, "_concept_list", return_value=[]),
             patch.object(View, "_attribute_tile_save"),
+            patch("manuspectrum.views.biblissima_proxy._can_edit", return_value=True),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

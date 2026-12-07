@@ -15,6 +15,12 @@
             configuration yet. If an analysis records several techniques that
             disagree, nothing is applied.{% endblocktrans %}
         </p>
+        <p>
+            {% blocktrans %}A file under a configuration that expects a white
+            reference column, but that holds only a wavelength and values
+            between 0 and 1, is moved to the matching "already computed"
+            configuration when it is saved.{% endblocktrans %}
+        </p>
         <p class="text-muted">
             {% blocktrans %}The technique-to-preset table is maintained in
             manuspectrum/constants/xy_presets.py.{% endblocktrans %}
