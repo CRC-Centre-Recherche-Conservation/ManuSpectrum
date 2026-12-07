@@ -69,6 +69,8 @@
                 <button type="button" class="btn btn-default btn-sm" data-bind="click: openAll">{% trans "Files…" %}</button>
             </div>
 
+            <p class="mf-count" role="status" data-bind="visible: exportText, text: exportText"></p>
+
             <p class="mf-note" role="status" data-bind="visible: noRows">{% trans "No measurement was found in these files: add files, or add a measurement by hand." %}</p>
 
             <table class="table table-condensed" aria-label="{% trans 'What the workflow understood' %}">

@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { t, tv } from "../i18n";
 import { plural, readProgressLine } from "../measurement-files/messages";
 import { prepareProgress } from "../measurement-files/run-state";
 import { newFiles } from "./files";
@@ -145,3 +145,32 @@ export const toDecideLine = (n) =>
     n
         ? plural(n, "acToDecide", "{n} point to decide", "{n} points to decide")
         : t("acNothingToDecide", "Nothing to decide");
+
+/**
+ * « N positions in the export », from `GET pages` (`export: {zones, matched}`):
+ * the positions an Annotate-On export gave and, when some name another
+ * document's image, how many land on a page of this one. Null without a
+ * position.
+ */
+export const exportLine = (pages) => {
+    const found = pages && pages.export;
+    const zones = (found && found.zones) || 0;
+    if (zones <= 0) return null;
+    const line = plural(
+        zones,
+        "acExportZones",
+        "{n} position in the export",
+        "{n} positions in the export",
+    );
+    const matched = found.matched || 0;
+    return matched === zones
+        ? line
+        : tv(
+              "acExportMatched",
+              "{line}, {matched} on a page of this document",
+              {
+                  line,
+                  matched,
+              },
+          );
+};

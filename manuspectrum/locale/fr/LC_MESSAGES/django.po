@@ -12754,3 +12754,202 @@ msgid ""
 msgstr ""
 "La position de cette mesure vient d'un export d'annotations et personne ne "
 "l'a encore vérifiée."
+
+# analysis campaign: image step
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "This document has no page image to place the measurements on."
+msgstr "Ce document n'a pas d'image de page sur laquelle placer les mesures."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "Reading the pages…"
+msgstr "Lecture des pages…"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "Where is the measurement on the page?"
+msgstr "Où est la mesure sur la page ?"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "Mark a point"
+msgstr "Marquer un point"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "Draw a zone"
+msgstr "Tracer une zone"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "No position"
+msgstr "Sans position"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "Validate the page"
+msgstr "Valider la page"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "Undo"
+msgstr "Défaire"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "Place at the centre of the view"
+msgstr "Placer au centre de la vue"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "Show the centre"
+msgstr "Afficher le centre"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "Place in pixels of the image: x y, or x y width height"
+msgstr "Placer en pixels de l'image : x y, ou x y largeur hauteur"
+
+#: templates/javascript.htm
+msgid "On the image"
+msgstr "Sur l'image"
+
+#: templates/javascript.htm
+msgid "Your files have not been read yet: this step opens when they are."
+msgstr "Vos fichiers ne sont pas encore lus : cette étape s'ouvre quand ils le sont."
+
+#: templates/javascript.htm
+msgid "The campaign has been written: the positions can no longer be changed."
+msgstr "La campagne a été écrite : les positions ne peuvent plus être modifiées."
+
+#: templates/javascript.htm
+msgid "x y   or   x y w h"
+msgstr "x y   ou   x y l h"
+
+#: templates/javascript.htm
+msgid "Point tool"
+msgstr "Outil point"
+
+#: templates/javascript.htm
+msgid "Zone tool"
+msgstr "Outil zone"
+
+#: templates/javascript.htm
+msgid "Choose a measurement in the list first."
+msgstr "Choisissez d'abord une mesure dans la liste."
+
+#: templates/javascript.htm
+msgid "The image is still loading: try again in a moment."
+msgstr "L'image est encore en cours de chargement : réessayez dans un instant."
+
+#: templates/javascript.htm
+msgid "That place is outside the image."
+msgstr "Cet endroit est hors de l'image."
+
+#: templates/javascript.htm
+msgid "Drag a rectangle that has an area."
+msgstr "Tracez un rectangle qui a une surface."
+
+#: templates/javascript.htm
+msgid "This measurement cannot be placed: its zone is already stored or it is written."
+msgstr "Cette mesure ne peut pas être placée : sa zone est déjà enregistrée ou elle est écrite."
+
+#: templates/javascript.htm
+msgid "The measurement at that place has neither a point name nor a code to share."
+msgstr "La mesure à cet endroit n'a ni nom de point ni code à partager."
+
+#: templates/javascript.htm
+msgid "No position on this page is waiting to be checked."
+msgstr "Aucune position de cette page n'attend de vérification."
+
+#: templates/javascript.htm
+msgid "Type x and y, or x y width height, in pixels of the image."
+msgstr "Saisissez x et y, ou x y largeur hauteur, en pixels de l'image."
+
+#: templates/javascript.htm
+msgid "{code} placed on {page}."
+msgstr "{code} : placée sur {page}."
+
+#: templates/javascript.htm
+msgid "{code}: zone placed on {page}."
+msgstr "{code} : zone placée sur {page}."
+
+#: templates/javascript.htm
+msgid "{code} placed on the same point as {name}."
+msgstr "{code} : placée au même point que {name}."
+
+#: templates/javascript.htm
+msgid "{code}: no position."
+msgstr "{code} : sans position."
+
+#: templates/javascript.htm
+msgid "{n} positions validated on {page}."
+msgstr "{n} positions validées sur {page}."
+
+#: templates/javascript.htm
+msgid "{n} position validated on {page}."
+msgstr "{n} position validée sur {page}."
+
+#: templates/javascript.htm
+msgid "To place"
+msgstr "À placer"
+
+#: templates/javascript.htm
+msgid "Placed"
+msgstr "Placée"
+
+#: templates/javascript.htm
+msgid "To check"
+msgstr "À vérifier"
+
+#: templates/javascript.htm
+msgid "Zone stored"
+msgstr "Zone enregistrée"
+
+#: templates/javascript.htm
+msgid "Without a page"
+msgstr "Sans page"
+
+#: templates/javascript.htm
+msgid "{n} to place"
+msgstr "{n} à placer"
+
+#: templates/javascript.htm
+msgid "{n} to check"
+msgstr "{n} à vérifier"
+
+# analysis campaign: other steps follow the image
+# analysis campaign: other steps follow the image
+msgid "to place"
+msgstr "à placer"
+
+msgid "to check"
+msgstr "à vérifier"
+
+msgid "positions to check"
+msgstr "positions à vérifier"
+
+msgid "{n} positions in the export"
+msgstr "{n} positions dans l'export"
+
+msgid "{n} position in the export"
+msgstr "{n} position dans l'export"
+
+msgid "{line}, {matched} on a page of this document"
+msgstr "{line}, dont {matched} sur une page de ce document"
+
+msgid "Place them on the image"
+msgstr "Les placer sur l'image"
+
+msgid ""
+"The six steps: choose the document (and a project); drop your data; check "
+"the table, one row per analysis; place each measurement on the image of the "
+"document; check what will be created, then create it; read the summary."
+msgstr ""
+"Les six étapes : choisir le document (et un projet) ; déposer vos données ; "
+"vérifier le tableau, une ligne par analyse ; placer chaque mesure sur "
+"l'image du document ; vérifier ce qui sera créé, puis le créer ; lire le "
+"résumé."
+
+msgid ""
+"On the image, a click places a point, a rectangle a zone, and « no position "
+"» is a decision of its own. A position that came from an Annotate-On export "
+"is only proposed: it is written once you have confirmed it, page by page, "
+"and the creation step lists the rows still waiting for that."
+msgstr ""
+"Sur l'image, un clic place un point, un rectangle une zone, et « sans "
+"position » est une décision à part. Une position venue d'un export Annotate-"
+"On n'est que proposée : elle n'est écrite qu'une fois confirmée, page par "
+"page, et l'étape de création liste les lignes qui l'attendent encore."
+

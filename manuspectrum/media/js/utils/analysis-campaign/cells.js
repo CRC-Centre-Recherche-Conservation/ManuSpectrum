@@ -1,6 +1,7 @@
 import { t, tv } from "../i18n";
 import { FAMILY_LABELS } from "../measurement-files/recognised";
 import { familyLabel } from "../measurement-files/review-step";
+import { stateOf } from "./image-list";
 import { booleanLabel, fieldLabel, has, sourceLabel } from "./labels";
 
 const EDITORS = {
@@ -75,8 +76,13 @@ const dateText = (value) => {
     return "";
 };
 
-const placed = (value) =>
-    isObject(value) && (value.shape === "point" || value.shape === "rect");
+const POSITION_TEXT = {
+    to_place: () => t("acPositionToPlace", "to place"),
+    placed: () => t("acPositionPlaced", "placed"),
+    to_check: () => t("acPositionToCheck", "to check"),
+    none: () => t("acPositionNone", "no position"),
+    stored: () => t("acPositionStored", "stored"),
+};
 
 const sampleText = (value, context) => {
     if (value === true || value === false) return booleanLabel(value);
@@ -91,16 +97,19 @@ const sampleText = (value, context) => {
 
 /**
  * What a cell shows: the family label, the folio as stored, a day or a span,
- * « yes » or the name of a stored sample, « placed » or « no position », the
- * words joined. A value is text, whatever it holds. `context.samples` maps a
- * stored sample's id to its name.
+ * « yes » or the name of a stored sample, the placement of the position (« to
+ * place », « placed », « to check », « no position » when decided, « stored »),
+ * the words joined. A value is text, whatever it holds. `context.samples` maps a
+ * stored sample's id to its name; `context.placement` is the row's `placement`
+ * (read off the cell when absent).
  */
 export const cellText = (field, cell, context) => {
     const value = cell ? cell.value : null;
     if (field === "position") {
-        return placed(value)
-            ? t("acPositionPlaced", "placed")
-            : t("acPositionNone", "no position");
+        const state =
+            (context && context.placement) ||
+            stateOf({ cells: { position: cell } });
+        return (POSITION_TEXT[state] || POSITION_TEXT.to_place)();
     }
     if (value === null || value === undefined) return "";
     if (field === "technique") return familyLabel(value);

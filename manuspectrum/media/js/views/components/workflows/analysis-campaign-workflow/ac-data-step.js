@@ -17,6 +17,7 @@ import {
     buildFailure,
     closedNote,
     dataValue,
+    exportLine,
     keptHint,
     newFilesLine,
     readButton,
@@ -115,6 +116,7 @@ const viewModel = function (params) {
     self.tables = ko.observableArray([]);
     self.unplaced = ko.observable(0);
     self.aside = ko.observable(0);
+    self.exportText = ko.observable(null);
     self.families = ko.observableArray([]);
     self.includeExisting = ko.observable(false);
     self.shown = ko.observable(NOTICES_SHOWN);
@@ -284,6 +286,23 @@ const viewModel = function (params) {
         );
     };
 
+    let exportLoads = 0;
+    const loadExport = async () => {
+        exportLoads += 1;
+        const mine = exportLoads;
+        let text = null;
+        const run = self.run();
+        const exports = (run && run.counts && run.counts.annotations) || 0;
+        if (exports > 0 && self.rows().length) {
+            try {
+                text = exportLine(await api.pages(runId));
+            } catch {
+                text = null;
+            }
+        }
+        if (mine === exportLoads && !disposed) self.exportText(text);
+    };
+
     /**
      * Reads what the reading made of the run: the notices (`answer` when a
      * decision just answered them), the tables unless `tables` is false and
@@ -338,6 +357,7 @@ const viewModel = function (params) {
             );
         }
         self.rows(rowList.rows || []);
+        loadExport();
         self.unplaced(unplaced.total || 0);
         self.aside(aside.total || 0);
         if (

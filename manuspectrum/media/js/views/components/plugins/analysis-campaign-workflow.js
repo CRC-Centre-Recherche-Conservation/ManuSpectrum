@@ -14,6 +14,7 @@ import "viewmodels/workflow-step";
 import "views/components/workflows/analysis-campaign-workflow/ac-document-step";
 import "views/components/workflows/analysis-campaign-workflow/ac-data-step";
 import "views/components/workflows/analysis-campaign-workflow/ac-table-step";
+import "views/components/workflows/analysis-campaign-workflow/ac-image-step";
 import "views/components/workflows/analysis-campaign-workflow/ac-create-step";
 import "views/components/workflows/analysis-campaign-workflow/ac-summary-step";
 
@@ -89,6 +90,14 @@ const viewModel = function (params) {
             goTo,
             runStore,
             TABLE_CLASS,
+        ),
+        step(
+            "image",
+            t("acStepImage", "On the image"),
+            false,
+            goTo,
+            runStore,
+            STEP_CLASS,
         ),
         step(
             "create",

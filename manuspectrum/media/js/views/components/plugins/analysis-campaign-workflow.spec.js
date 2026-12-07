@@ -58,6 +58,10 @@ vi.mock(
     () => ({}),
 );
 vi.mock(
+    "views/components/workflows/analysis-campaign-workflow/ac-image-step",
+    () => ({}),
+);
+vi.mock(
     "views/components/workflows/analysis-campaign-workflow/ac-create-step",
     () => ({}),
 );
@@ -86,7 +90,7 @@ describe("analysis-campaign-workflow plugin", () => {
         captured.outcome = { leave: false };
     });
 
-    it("registers the five steps in order, each on its component and instance", () => {
+    it("registers the six steps in order, each on its component and instance", () => {
         const { vm } = build();
         expect(
             vm.stepConfig.map((step) => [
@@ -99,6 +103,7 @@ describe("analysis-campaign-workflow plugin", () => {
             ["ac-document", "document", "ac-document-step", "Document"],
             ["ac-data", "data", "ac-data-step", "Your data"],
             ["ac-table", "table", "ac-table-step", "The table"],
+            ["ac-image", "image", "ac-image-step", "On the image"],
             ["ac-create", "create", "ac-create-step", "Check and create"],
             ["ac-summary", "summary", "ac-summary-step", "Summary"],
         ]);
@@ -109,6 +114,7 @@ describe("analysis-campaign-workflow plugin", () => {
         expect(vm.stepConfig.map((step) => step.required)).toEqual([
             true,
             true,
+            false,
             false,
             true,
             false,
@@ -124,6 +130,7 @@ describe("analysis-campaign-workflow plugin", () => {
             "workflow-component-based-step mf-step-wrapper",
             "workflow-component-based-step mf-step-wrapper",
             "workflow-component-based-step mf-review-step-wrapper",
+            "workflow-component-based-step mf-step-wrapper",
             "workflow-component-based-step mf-step-wrapper",
             "workflow-component-based-step mf-step-wrapper",
         ]);

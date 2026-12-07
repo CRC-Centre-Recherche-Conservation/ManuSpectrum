@@ -224,11 +224,11 @@ class LabWorkflowStyleTests(SimpleTestCase):
         super().setUpClass()
         cls.defined = defined_classes()
 
-    def test_the_campaign_is_scanned_through_its_five_steps_and_its_plugin(self):
+    def test_the_campaign_is_scanned_through_its_six_steps_and_its_plugin(self):
         names = {p.name for p in files(WORKFLOWS["campaign"]["templates"])} | {
             p.name for p in files(WORKFLOWS["campaign"]["scripts"])
         }
-        for step in ("document", "data", "table", "create", "summary"):
+        for step in ("document", "data", "table", "image", "create", "summary"):
             self.assertIn(f"ac-{step}-step.htm", names)
             self.assertIn(f"ac-{step}-step.js", names)
         self.assertIn("analysis-campaign-workflow.htm", names)

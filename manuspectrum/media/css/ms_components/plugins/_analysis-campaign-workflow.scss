@@ -295,3 +295,186 @@ $ac-typed: #7b4bb0;
         }
     }
 }
+
+// image step
+// « On the image »: the list of the measurements beside the Arches viewer, a
+// toolbar above the page, and the marks the step draws on it.
+.ac-image {
+    .workbench-card-wrapper {
+        height: clamp(420px, 72vh, 900px);
+        margin-left: 0;
+    }
+
+    .workbench-card-container-wrapper {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .workbench-card-container {
+        flex: 1 1 0;
+        height: auto;
+        min-height: 0;
+    }
+}
+
+.ac-image-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 6px 8px;
+    border-bottom: 1px solid $mf-border;
+    background: #fff;
+
+    kbd {
+        margin-left: 4px;
+    }
+}
+
+.ac-image-aim-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    font-weight: normal;
+}
+
+.ac-image-coordinates {
+    display: inline-flex;
+    gap: 4px;
+
+    .form-control {
+        width: 150px;
+    }
+}
+
+.ac-image-live {
+    flex: 1 1 100%;
+    min-height: 1.4em;
+    margin: 0;
+    color: $mf-ink;
+}
+
+.ac-image-list {
+    padding: 0 6px 12px;
+}
+
+.ac-image-group {
+    margin-top: 10px;
+}
+
+.ac-image-group-head {
+    margin: 0 0 4px;
+}
+
+.ac-image-rows {
+    margin: 0;
+}
+
+.ac-image-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 8px;
+    width: 100%;
+    padding: 5px 8px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: none;
+    text-align: left;
+
+    &:hover {
+        background: #f0f4f8;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $mf-ink;
+        outline-offset: 1px;
+    }
+}
+
+.ac-image-row--current {
+    border-color: $mf-ink;
+    background: #fff;
+}
+
+.ac-image-row--closed {
+    opacity: 0.7;
+}
+
+.ac-image-row-code {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+.ac-image-row-state {
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.ac-image-row-state--to_place {
+    color: #8a5a00;
+}
+
+.ac-image-row-state--placed {
+    color: #1d6b3a;
+}
+
+.ac-image-row-state--to_check {
+    color: #a33a00;
+}
+
+.ac-image-row-state--none,
+.ac-image-row-state--stored {
+    color: #5c6b7a;
+}
+
+.ac-image-row-hint {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+}
+
+.ac-mark {
+    stroke: #1d6b3a;
+    fill: #1d6b3a;
+    fill-opacity: 0.35;
+}
+
+.ac-mark--placed {
+    stroke: #1d6b3a;
+}
+
+.ac-mark--to_check {
+    stroke: #d9480f;
+    fill: #d9480f;
+    stroke-dasharray: 4 3;
+}
+
+.ac-mark--current {
+    stroke: #1b6ec2;
+    stroke-width: 3;
+    fill: #1b6ec2;
+    fill-opacity: 0.5;
+}
+
+.ac-aim {
+    &::before,
+    &::after {
+        content: "";
+        position: absolute;
+        background: #d9480f;
+    }
+
+    &::before {
+        top: 13px;
+        left: 0;
+        width: 28px;
+        height: 2px;
+    }
+
+    &::after {
+        top: 0;
+        left: 13px;
+        width: 2px;
+        height: 28px;
+    }
+}

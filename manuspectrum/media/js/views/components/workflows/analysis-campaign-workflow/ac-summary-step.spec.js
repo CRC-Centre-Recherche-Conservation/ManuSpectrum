@@ -246,6 +246,17 @@ describe("campaign summary step", () => {
         expect(csv).not.toBeNull();
     });
 
+    it("sends « without a position » to the image step", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        const button = [...el.querySelectorAll("button")].find((b) =>
+            b.textContent.includes("Place them on the image"),
+        );
+        expect(button).toBeDefined();
+        button.click();
+        expect(mounted.goToStep).toHaveBeenCalledWith("ac-image");
+    });
+
     it("lists the created components and samples as text, with the model's word for a hidden name", async () => {
         const mounted = await mount();
         el = mounted.el;

@@ -2,6 +2,7 @@ import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { phase } from "../measurement-files/run-state";
 import { rowCode } from "./cells";
+import { stateOf } from "./image-list";
 import { createdCounts, deleteWarning, undoReportLines } from "./messages";
 import { whereTo } from "./run";
 
@@ -128,8 +129,8 @@ export const metrics = (report) => {
     return out;
 };
 
-const hasPosition = (row) =>
-    Boolean(row && row.cells && row.cells.position && row.cells.position.value);
+/** A position, or the decision « no position »: only a row still to place lacks one. */
+const hasPosition = (row) => stateOf(row) !== "to_place";
 
 const failedName = (row) => {
     const label = row.error && row.error.label;
@@ -161,6 +162,7 @@ export const remains = ({ rows, resources, report }) => {
     if (unplaced > 0) {
         lines.push({
             key: "no_position",
+            step: "image",
             text: plural(
                 unplaced,
                 "acSumNoPosition",

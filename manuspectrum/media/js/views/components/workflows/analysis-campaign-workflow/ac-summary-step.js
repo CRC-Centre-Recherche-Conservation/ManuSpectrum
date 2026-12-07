@@ -103,6 +103,12 @@ const viewModel = function (params) {
         }
     };
 
+    this.goToRemaining = (line) => {
+        if (params.goToStep && line && line.step) {
+            params.goToStep(stepNameOf(line.step, "ac"));
+        }
+    };
+
     this.sendPublish = async () => {
         if (self.publishing()) return;
         self.publishing(true);

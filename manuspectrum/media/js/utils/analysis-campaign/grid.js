@@ -169,6 +169,7 @@ export const rowView = (row, context) => {
     const component = componentOf(row, context.options, context.targets);
     const badge = stateBadge(row);
     const files = row.files || [];
+    const textContext = { ...context, placement: row.placement };
     const entries = COLUMNS.map((column) => {
         const cell = column.field ? cells[column.field] : undefined;
         let text;
@@ -176,7 +177,7 @@ export const rowView = (row, context) => {
         else if (column.key === "files") text = String(files.length);
         else if (column.key === "component") text = component.label;
         else if (column.key === "state") text = badge.label;
-        else text = cellText(column.field, cell, context);
+        else text = cellText(column.field, cell, textContext);
         const editor = column.field ? editorOf(column.field) : "none";
         return {
             column: column.key,
@@ -353,6 +354,7 @@ const NOTES = {
 const STEPS = {
     document: ["mfStepDocument", "Document"],
     data: ["acStepData", "Your data"],
+    image: ["acStepImage", "On the image"],
     create: ["acStepCreate", "Check and create"],
 };
 

@@ -89,7 +89,12 @@
         </header>
         <ul class="bbma-summary-list">
             <!-- ko foreach: remains -->
-            <li class="bbma-summary-row p-10" data-bind="text: text"></li>
+            <li class="bbma-summary-row p-10">
+                <span data-bind="text: text"></span>
+                <!-- ko if: $data.step -->
+                <button type="button" class="btn btn-link btn-xs" data-bind="click: $component.goToRemaining">{% trans "Place them on the image" %}</button>
+                <!-- /ko -->
+            </li>
             <!-- /ko -->
         </ul>
     </section>
