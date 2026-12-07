@@ -124,16 +124,22 @@ def file_allowed(resource_id, nodegroup_id, reader, version=None):
     """
     return files_readable(
         visible_set(reader, version),
-        readable_nodegroups(reader),
+        lambda: readable_nodegroups(reader),
         resource_id,
         nodegroup_id,
     )
 
 
 def files_readable(visible, nodegroups, resource_id, nodegroup_id):
-    """The rule of ``file_allowed`` on a reader's ``VisibleSet`` and readable nodegroups, read once by the caller."""
+    """The rule of ``file_allowed`` on a reader's ``VisibleSet`` and readable nodegroups.
+
+    *nodegroups* is the reader's readable nodegroups (None: all), or a function
+    returning them, called only once the resource is known to hold files.
+    """
     if not visible.holds_files(str(resource_id)):
         return False
+    if callable(nodegroups):
+        nodegroups = nodegroups()
     return nodegroups is None or str(nodegroup_id) in nodegroups
 
 
