@@ -97,7 +97,7 @@ class RowsTests(ServiceCase):
         self.assertIs(rows[str(self.analyses["open"].pk)]["unpublished"], False)
         opened = rows[str(self.analyses["open"].pk)]
         self.assertEqual(opened["document"], str(self.documents["open"].pk))
-        self.assertEqual(opened["component"], str(self.components["open"].pk))
+        self.assertEqual(opened["components"], [str(self.components["open"].pk)])
         self.assertEqual(opened["year"], 2024)
         self.assertEqual([m["uri"] for m in opened["materials"]], [AZURITE])
 
@@ -216,7 +216,7 @@ class RowFilterTests(SimpleTestCase):
         return [
             {
                 "technique": {"uri": "t:xrf"},
-                "component": None,
+                "components": [],
                 "year": 2023,
                 "projects": [],
                 "operators": [],
@@ -239,7 +239,7 @@ class RowFilterTests(SimpleTestCase):
             },
             {
                 "technique": {"uri": "t:fors"},
-                "component": None,
+                "components": [],
                 "year": 2024,
                 "projects": [],
                 "operators": [],
@@ -1462,7 +1462,7 @@ ROW_KEYS = {
     "name",
     "technique",
     "document",
-    "component",
+    "components",
     "canvas",
     "date",
     "year",
@@ -1603,7 +1603,7 @@ class PeriodTests(ServiceCase):
         return rows[str(self.analyses[key].pk)]["periods"]["production"]
 
     def test_a_row_carries_the_document_production_in_years(self):
-        self.assertEqual(self.production("on_document"), (1401, 1500, True))
+        self.assertEqual(self.production("on_document"), [(1401, 1500, True)])
         for row in corpus_rows(self.anonymous, "en"):
             self.assertIsNone(row["periods"]["modification"])
 
@@ -1616,8 +1616,8 @@ class PeriodTests(ServiceCase):
             type_of_production_time=False,
         )
 
-        self.assertEqual(self.production("open"), (1250, 1275, False))
-        self.assertEqual(self.production("on_document"), (1401, 1500, True))
+        self.assertEqual(self.production("open"), [(1250, 1275, False)])
+        self.assertEqual(self.production("on_document"), [(1401, 1500, True)])
 
     def test_the_approximate_flag_is_read_from_the_same_tile(self):
         document = self.documents["embargoed"]
@@ -1629,7 +1629,7 @@ class PeriodTests(ServiceCase):
         )
         self.tile_values(document, "document", type_of_production_time=True)
 
-        self.assertEqual(self.production("embargoed"), (1301, 1301, False))
+        self.assertEqual(self.production("embargoed"), [(1301, 1301, False)])
 
     def test_a_row_without_a_bound_has_no_period(self):
         self.assertIsNone(self.production("embargoed"))
@@ -1641,7 +1641,7 @@ class PeriodTests(ServiceCase):
             date_end_of_production_time="1350-06-01",
         )
 
-        self.assertEqual(self.production("embargoed"), (1350, 1350, False))
+        self.assertEqual(self.production("embargoed"), [(1350, 1350, False)])
 
     def test_a_bound_that_is_not_a_year_is_ignored(self):
         self.tile_values(
@@ -1651,7 +1651,7 @@ class PeriodTests(ServiceCase):
             date_end_of_production_time="1350-06-01",
         )
 
-        self.assertEqual(self.production("embargoed"), (1350, 1350, False))
+        self.assertEqual(self.production("embargoed"), [(1350, 1350, False)])
 
     def test_the_bundle_keeps_the_bounds_of_its_dated_rows(self):
         bundle = build_bundle(self.anonymous, "en", visible_set(self.anonymous))

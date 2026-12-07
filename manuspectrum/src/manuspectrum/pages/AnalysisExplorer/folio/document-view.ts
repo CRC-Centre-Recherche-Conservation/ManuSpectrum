@@ -22,8 +22,8 @@ export interface Annotation {
     technique: Technique | null;
     dataKind: DataKind;
     unpublished: boolean;
-    /** Id of the Component the analysis observed; null on the document itself. */
-    component: string | null;
+    /** Ids of the Components the analysis observed; empty on the document itself. */
+    components: string[];
     /** Whether the Corpus filters keep the analysis. */
     match: boolean;
 }
@@ -35,7 +35,7 @@ export interface UnlocatedAnalysis {
     technique: Technique | null;
     dataKind: DataKind;
     unpublished: boolean;
-    component: string | null;
+    components: string[];
     match: boolean;
 }
 
@@ -76,7 +76,7 @@ export function documentView(
                     : techniques[analysis.technique] ?? null,
             dataKind: analysis.dataKind,
             unpublished: analysis.unpublished,
-            component: analysis.component,
+            components: analysis.components,
             match: kept?.has(analysis.id) ?? true,
         };
         if (analysis.zones.length === 0) {

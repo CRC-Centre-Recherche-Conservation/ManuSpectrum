@@ -73,7 +73,7 @@ export function analysisHit(
             model: "document",
             name: label("Manuscript 1"),
         },
-        component: null,
+        components: [],
         canvas: null,
         date: "2023-05",
         dataKinds: ["xy"],
@@ -327,7 +327,7 @@ export function documentResponses({
                 technique: entry.technique?.uri ?? null,
                 dataKind: entry.dataKind,
                 unpublished: entry.unpublished,
-                component: entry.component,
+                components: entry.components,
                 zones: [],
             });
         }
@@ -412,7 +412,7 @@ export function annotation(
         name: label(`MS1_f12_XRF_0${n}`),
         dataKind: "xy",
         unpublished: false,
-        component: null,
+        components: [],
         match: true,
         ...overrides,
     };
@@ -611,7 +611,7 @@ export function analysisPayload(
             model: "document",
             name: label("Manuscript 1"),
         },
-        component: null,
+        components: [],
         sample: null,
         files: [fileEntry()],
         conditions: [],
