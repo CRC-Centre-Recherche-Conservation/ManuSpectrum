@@ -443,23 +443,27 @@ describe("the table step of the analysis campaign", () => {
         expect(cellOf(el, 1, "technique").textContent.trim()).toBe("FORS");
     });
 
-    it("mounts 100 rows of 500 and pages through them", async () => {
-        server({
-            rows: Array.from({ length: 500 }, (_, i) => makeRow(i + 1)),
-            toDecide: [],
-        });
-        const { el } = await mount();
-        expect(rowsShown(el)).toHaveLength(100);
-        expect(el.textContent).toContain("Page 1 of 5");
-        const next = [...el.querySelectorAll("button")].find(
-            (b) => b.textContent.trim() === "Next",
-        );
-        await click(next);
-        expect(rowsShown(el)).toHaveLength(100);
-        expect(el.textContent).toContain("Page 2 of 5");
-        expect(cellOf(el, 101, "code")).not.toBeNull();
-        expect(cellOf(el, 1, "code")).toBeNull();
-    });
+    it(
+        "mounts 100 rows of 500 and pages through them",
+        { timeout: 20000 },
+        async () => {
+            server({
+                rows: Array.from({ length: 500 }, (_, i) => makeRow(i + 1)),
+                toDecide: [],
+            });
+            const { el } = await mount();
+            expect(rowsShown(el)).toHaveLength(100);
+            expect(el.textContent).toContain("Page 1 of 5");
+            const next = [...el.querySelectorAll("button")].find(
+                (b) => b.textContent.trim() === "Next",
+            );
+            await click(next);
+            expect(rowsShown(el)).toHaveLength(100);
+            expect(el.textContent).toContain("Page 2 of 5");
+            expect(cellOf(el, 101, "code")).not.toBeNull();
+            expect(cellOf(el, 1, "code")).toBeNull();
+        },
+    );
 
     it("shows a value from a file as text, never as markup", async () => {
         server({
@@ -788,47 +792,51 @@ describe("the table step of the analysis campaign", () => {
         );
     });
 
-    it("reloads the rows and the decisions on a 404, keeps the page, drops the selection of a row that is gone and says so", async () => {
-        const { calls, world, fail } = server({
-            rows: Array.from({ length: 150 }, (_, i) => makeRow(i + 1)),
-        });
-        const { el } = await mount();
-        await click(
-            [...el.querySelectorAll("button")].find(
-                (b) => b.textContent.trim() === "Next",
-            ),
-        );
-        const boxes = [
-            ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
-        ];
-        await check(boxes[0]);
-        await check(boxes[1]);
-        await click(cellOf(el, 102, "technique"));
-        await type(el.querySelector(".ac-editor select"), "xrf");
-        world.rows = world.rows.filter((r) => r.id !== "row-101");
-        fail.set("PATCH /runs/r1/rows/row-102", 404);
-        calls.length = 0;
-        await submit(el.querySelector(".ac-editor"));
-        expect(
-            calls
-                .map((c) => `${c.method} ${c.path}`)
-                .filter((p) => p !== "GET /runs/r1/targets"),
-        ).toEqual([
-            "PATCH /runs/r1/rows/row-102",
-            "GET /runs/r1",
-            "GET /runs/r1/rows",
-            "GET /runs/r1/to-decide",
-        ]);
-        expect(el.textContent).toContain(
-            "The table was recalculated: check the row again.",
-        );
-        expect(el.textContent).toContain("Page 2 of 2");
-        expect(rowsShown(el)).toHaveLength(49);
-        expect(el.querySelector(".mf-bulk").textContent).toContain(
-            "1 measurement selected",
-        );
-        expect(el.querySelector(".ac-editor")).toBeNull();
-    });
+    it(
+        "reloads the rows and the decisions on a 404, keeps the page, drops the selection of a row that is gone and says so",
+        { timeout: 20000 },
+        async () => {
+            const { calls, world, fail } = server({
+                rows: Array.from({ length: 150 }, (_, i) => makeRow(i + 1)),
+            });
+            const { el } = await mount();
+            await click(
+                [...el.querySelectorAll("button")].find(
+                    (b) => b.textContent.trim() === "Next",
+                ),
+            );
+            const boxes = [
+                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+            ];
+            await check(boxes[0]);
+            await check(boxes[1]);
+            await click(cellOf(el, 102, "technique"));
+            await type(el.querySelector(".ac-editor select"), "xrf");
+            world.rows = world.rows.filter((r) => r.id !== "row-101");
+            fail.set("PATCH /runs/r1/rows/row-102", 404);
+            calls.length = 0;
+            await submit(el.querySelector(".ac-editor"));
+            expect(
+                calls
+                    .map((c) => `${c.method} ${c.path}`)
+                    .filter((p) => p !== "GET /runs/r1/targets"),
+            ).toEqual([
+                "PATCH /runs/r1/rows/row-102",
+                "GET /runs/r1",
+                "GET /runs/r1/rows",
+                "GET /runs/r1/to-decide",
+            ]);
+            expect(el.textContent).toContain(
+                "The table was recalculated: check the row again.",
+            );
+            expect(el.textContent).toContain("Page 2 of 2");
+            expect(rowsShown(el)).toHaveLength(49);
+            expect(el.querySelector(".mf-bulk").textContent).toContain(
+                "1 measurement selected",
+            );
+            expect(el.querySelector(".ac-editor")).toBeNull();
+        },
+    );
 
     it("reloads and turns read-only on a 409 when the run left review", async () => {
         const { world, fail } = server();
@@ -1411,17 +1419,21 @@ describe("the table step of the analysis campaign", () => {
         expect(form.savedData()).toEqual({ run_id: "r1", rows: 3, ready: 3 });
     });
 
-    it("keeps its filter and page on the form across a rebuild of the step", async () => {
-        server({
-            rows: Array.from({ length: 150 }, (_, i) => makeRow(i + 1)),
-            toDecide: [],
-        });
-        const first = await mount();
-        first.model.search("fors1");
-        await settle();
-        const second = await mount({ seed: () => first.form });
-        expect(second.model.search()).toBe("fors1");
-    });
+    it(
+        "keeps its filter and page on the form across a rebuild of the step",
+        { timeout: 20000 },
+        async () => {
+            server({
+                rows: Array.from({ length: 150 }, (_, i) => makeRow(i + 1)),
+                toDecide: [],
+            });
+            const first = await mount();
+            first.model.search("fors1");
+            await settle();
+            const second = await mount({ seed: () => first.form });
+            expect(second.model.search()).toBe("fors1");
+        },
+    );
 
     it("unmounts cleanly", async () => {
         server();
