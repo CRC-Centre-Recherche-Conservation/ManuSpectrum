@@ -88,6 +88,8 @@ describe("AnalysisCard", () => {
         store.openDocument(uuid(1));
         const button = wrapper.get(".details dd button.component-link");
         expect(button.text()).toBe("f. 1v — initial");
+        const titles = wrapper.findAll(".details dt").map((dt) => dt.text());
+        expect(titles).toContain("Studied component");
         await button.trigger("click");
         expect(store.focus).toEqual({ kind: "component", id: uuid(701) });
         expect(store.folioView).toBe("analyses");
@@ -118,6 +120,9 @@ describe("AnalysisCard", () => {
         ]);
         await buttons[1].trigger("click");
         expect(store.focus).toEqual({ kind: "component", id: uuid(702) });
+        const titles = wrapper.findAll(".details dt").map((dt) => dt.text());
+        expect(titles).toContain("Studied components");
+        expect(titles).not.toContain("Studied component");
     });
 
     it("shows no component line without a component", () => {

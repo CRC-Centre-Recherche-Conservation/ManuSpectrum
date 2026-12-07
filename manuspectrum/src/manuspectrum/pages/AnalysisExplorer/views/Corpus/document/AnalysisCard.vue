@@ -505,7 +505,11 @@ function focusHeading(): void {
                 </template>
                 <template v-if="analysis.components.length > 0">
                     <dt>
-                        <span>{{ $gettext("Studied component") }}</span>
+                        <span>{{
+                            analysis.components.length > 1
+                                ? $gettext("Studied components")
+                                : $gettext("Studied component")
+                        }}</span>
                     </dt>
                     <dd>
                         <template
