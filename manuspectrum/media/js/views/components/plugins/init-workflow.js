@@ -6,13 +6,16 @@ import ko from 'knockout';
 import arches from 'arches';
 import JsonErrorAlertViewModel from 'viewmodels/alert-json';
 import initWorkflowTemplate from 'templates/views/components/plugins/init-workflow.htm';
+import { groupWorkflows } from 'utils/workflow-groups';
 
 const InitWorkflow = function(params) {
     this.workflows = ko.observableArray([]);
+    this.measurementWorkflows = ko.observableArray([]);
     this.helpTemplateData = ko.observableArray([]);
 
     // Collapsible groups - open by default
     this.showProjectsGroup = ko.observable(true);
+    this.showMeasurementGroup = ko.observable(true);
 
     fetch(arches.urls.api_plugins).then((resp) => {
         if (resp.ok) {
@@ -39,7 +42,9 @@ const InitWorkflow = function(params) {
             return acc;
         }, []);
 
-        this.workflows(workflows);
+        const groups = groupWorkflows(workflows);
+        this.workflows(groups.projects);
+        this.measurementWorkflows(groups.measurement);
         this.helpTemplateData(workflows.reduce((acc, workflow) => {
             if (workflow.helptemplate) {
                 acc.push({ text: workflow.name, id: workflow.helptemplate });

@@ -4,6 +4,10 @@
 {{ block.super }}
 <div class="arches-urls"
     renderer_config = "{% url 'renderer_config' %}"
-    renderer = '(rendererid)=>{return "{% url "renderer" "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" %}".replace("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", rendererid)}',
+    renderer = '(rendererid)=>{return "{% url "renderer" "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" %}".replace("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", rendererid)}'
+    analysis_explorer="{% url 'analysis-explorer' %}"
+    measurement_runs="{% url 'api-measurement-run-create' %}"
+    measurement_codes="{% url 'api-measurement-codes' %}"
+    measurement_documents="{% url 'api-measurement-documents' %}"
 ></div>
 {% endblock arches_urls %}

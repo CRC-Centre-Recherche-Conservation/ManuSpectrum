@@ -14,7 +14,9 @@ describe("t and tv", () => {
     });
 
     it("fills known placeholders and leaves unknown ones as written", () => {
-        expect(tv("greeting", "Hello {name}", { name: "Ada" })).toBe("Bonjour Ada");
+        expect(tv("greeting", "Hello {name}", { name: "Ada" })).toBe(
+            "Bonjour Ada",
+        );
         expect(tv("missing", "{n} of {total}", { n: 2 })).toBe("2 of {total}");
         expect(tv("missing", "{n} left")).toBe("{n} left");
     });
@@ -38,5 +40,20 @@ describe("isSingular", () => {
     ])("lang %j, n = %i → %s", (lang, n, expected) => {
         document.documentElement.lang = lang;
         expect(isSingular(n)).toBe(expected);
+    });
+});
+
+describe("isSingular with an explicit language", () => {
+    afterEach(() => {
+        document.documentElement.lang = "";
+    });
+
+    it("takes the language argument over the page language", () => {
+        document.documentElement.lang = "en";
+        expect(isSingular(0, "fr")).toBe(true);
+        expect(isSingular(0)).toBe(false);
+        expect(isSingular(1, "fr-FR")).toBe(true);
+        expect(isSingular(2, "fr")).toBe(false);
+        expect(isSingular(0, "not a tag!")).toBe(false);
     });
 });

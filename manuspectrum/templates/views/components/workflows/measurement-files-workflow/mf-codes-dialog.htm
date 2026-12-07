@@ -1,0 +1,47 @@
+{% load i18n %}
+
+<dialog class="mf-modal" aria-labelledby="mf-codes-title" data-bind="mfModal: close">
+    <div class="modal-header">
+        <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: close"><span aria-hidden="true">&times;</span></button>
+        <h4 class="modal-title" id="mf-codes-title">{% trans "Your dictionary" %}</h4>
+    </div>
+
+    <div class="modal-body mf-codes-body">
+        <p class="help-block">{% trans "A code in a file name tells which technique the file belongs to. A code of one letter counts only when followed by a number (F2, not a bare F)." %}</p>
+        <p class="mf-note" role="alert" data-bind="visible: error, text: error"></p>
+
+        <table class="table table-condensed mf-codes-table">
+            <thead>
+                <tr>
+                    <th scope="col">{% trans "Name code" %}</th>
+                    <th scope="col">{% trans "Family" %}</th>
+                    <th scope="col">{% trans "Added on" %}</th>
+                    <th scope="col"><span class="sr-only">{% trans "Delete" %}</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                <!-- ko foreach: view().user -->
+                <tr>
+                    <td class="mf-mono" data-bind="text: code"></td>
+                    <td data-bind="text: familyLabel"></td>
+                    <td data-bind="text: added"></td>
+                    <td><button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="enable: !$parent.locked(), click: $parent.remove, attr: { 'aria-label': $parent.deleteLabel($data) }">{% trans "Delete" %}</button></td>
+                </tr>
+                <!-- /ko -->
+                <!-- ko foreach: view().common -->
+                <tr class="text-muted">
+                    <td class="mf-mono" data-bind="text: code"></td>
+                    <td data-bind="text: familyLabel"></td>
+                    <td>{% trans "common to all" %}</td>
+                    <td></td>
+                </tr>
+                <!-- /ko -->
+            </tbody>
+        </table>
+        <p class="mf-pk-empty text-center text-muted" data-bind="visible: !loading() && !view().user.length">{% trans "You have not saved any code yet." %}</p>
+    </div>
+
+    <div class="modal-footer mf-modal-foot">
+        <button type="button" class="btn btn-default btn-sm" data-bind="click: close">{% trans "Close" %}</button>
+    </div>
+</dialog>

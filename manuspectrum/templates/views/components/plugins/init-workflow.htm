@@ -177,10 +177,11 @@
         </div>
 
         <!-- Workflow Icons -->
-        <!-- ko if: $data.workflows().length -->
+        <!-- ko if: $data.workflows().length || $data.measurementWorkflows().length -->
         <div style="height: calc(100vh - 100px); overflow-y: auto; background: #f5f6f7; padding: 25px;">
 
             <!-- Workflow Group: Manage Projects -->
+            <!-- ko if: $data.workflows().length -->
             <div class="workflow-accordion">
                 <div class="workflow-accordion-header"
                      data-bind="click: function() { $data.showProjectsGroup(!$data.showProjectsGroup()); }, css: { 'collapsed': !$data.showProjectsGroup() }">
@@ -210,6 +211,40 @@
                 </div>
                 <!-- /ko -->
             </div>
+            <!-- /ko -->
+
+            <!-- Workflow Group: Measurement data -->
+            <!-- ko if: $data.measurementWorkflows().length -->
+            <div class="workflow-accordion">
+                <div class="workflow-accordion-header"
+                     data-bind="click: function() { $data.showMeasurementGroup(!$data.showMeasurementGroup()); }, css: { 'collapsed': !$data.showMeasurementGroup() }">
+                    <div class="workflow-accordion-title">
+                        <i class="fa fa-flask"></i>
+                        <span>{% trans "Measurement data" %}</span>
+                        <span class="workflow-accordion-badge" data-bind="text: $data.measurementWorkflows().length"></span>
+                    </div>
+                    <i class="fa fa-chevron-down workflow-accordion-chevron" data-bind="css: { 'open': $data.showMeasurementGroup() }"></i>
+                </div>
+
+                <!-- ko if: $data.showMeasurementGroup() -->
+                <div class="workflow-accordion-content">
+                    <div class="workflow-cards-grid">
+                        <!-- ko foreach: $data.measurementWorkflows -->
+                        <a class="workflow-card" data-bind="attr: {href: $data.url, title: $data.name}">
+                            <div class="workflow-card-body" data-bind="style: {'background-color': $data.config.thumbnailBackgroundColor || '#9591ef'}">
+                                <div class="workflow-card-icon" data-bind="style: {'background-color': $data.config.thumbnailCircleColor || '#b0adf3'}">
+                                    <i data-bind="attr: {class: $data.icon}"></i>
+                                </div>
+                                <h4 class="workflow-card-title" data-bind="text: $data.name"></h4>
+                                <p class="workflow-card-desc" data-bind="text: $data.config.description"></p>
+                            </div>
+                        </a>
+                        <!-- /ko -->
+                    </div>
+                </div>
+                <!-- /ko -->
+            </div>
+            <!-- /ko -->
 
         </div>
         <!-- /ko -->

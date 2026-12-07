@@ -6,6 +6,7 @@ import arches from 'arches';
 import ko from 'knockout';
 import Cookies from 'js-cookie';
 import AlertViewModel from 'viewmodels/alert';
+import { alertHtml } from 'utils/alert-text';
 import {
     MULTI_Y_MEAN,
     MULTI_Y_REFERENCE,
@@ -17,6 +18,8 @@ import importerConfigurationTemplate from 'templates/views/components/plugins/im
 // answers the keyboard as well as the mouse.
 import 'bindings/key-events-click';
 import 'bindings/select2-query';
+
+export const XY_RENDERER_ID = 'e93b7b27-40d8-4141-996e-e59ff08742f3';
 
 const vm = function (params) {
     this.alert = params.alert;
@@ -33,7 +36,7 @@ const vm = function (params) {
     const confirmThen = (title, text, onConfirm) => {
         if (canAlert()) {
             this.alert(
-                new AlertViewModel('ep-alert-red', title, text, function () {}, onConfirm)
+                new AlertViewModel('ep-alert-red', title, alertHtml(text), function () {}, onConfirm)
             );
             return;
         }
@@ -42,7 +45,7 @@ const vm = function (params) {
 
     const notify = (title, text) => {
         if (canAlert()) {
-            this.alert(new AlertViewModel('ep-alert-red', title, text));
+            this.alert(new AlertViewModel('ep-alert-red', title, alertHtml(text)));
             return;
         }
         window.alert(`${title}\n\n${text}`);
@@ -201,7 +204,7 @@ const vm = function (params) {
         }
     });
 
-    this.renderer = 'e93b7b27-40d8-4141-996e-e59ff08742f3';
+    this.renderer = XY_RENDERER_ID;
 
     this.cancelConfigEdit = () => {
         this.showConfigurationPanel(false);
@@ -335,7 +338,7 @@ const vm = function (params) {
             invalidate(this.renderer);
             await rendererConfigRefresh();
             if (this.onConfigSaved) {
-                this.onConfigSaved();
+                this.onConfigSaved(responseJson);
             }
             this.showConfigurationPanel(false);
             this.showImporterList(true);
@@ -494,6 +497,13 @@ const vm = function (params) {
             responseJson.message || arches.translations.importerInUseWarning
         );
     };
+
+    if (params.startNew) {
+        this.startNewConfiguration();
+        if (params.initialName) this.configurationName(params.initialName);
+    } else if (params.initialName) {
+        this.configurationName(params.initialName);
+    }
 
     rendererConfigRefresh();
 };

@@ -1,0 +1,101 @@
+{% load i18n %}
+
+<div class="mf-step mf-document mf-col">
+    <div class="d-flex align-items-center gap-12">
+        <div class="mf-head-icon"><i class="fa fa-flask" aria-hidden="true"></i></div>
+        <div>
+            <h3 class="mf-head-title">{% trans "Measurement files" %}</h3>
+            <p class="mf-head-sub">{% trans "Add and convert the raw files of the analyses of a document." %}</p>
+        </div>
+    </div>
+
+    <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: runError, text: runError"></div>
+
+    <!-- ko if: ready -->
+    <div class="mf-pickers">
+        <div class="form-group">
+            <label class="control-label" data-bind="attr: { for: projectSelectId }">{% trans "Project" %}</label>
+            <select class="form-control"
+                data-bind="select2Query: { select2Config: projectPicker.select2Config }, attr: { id: projectSelectId }">
+                <!-- ko if: initial.projectId -->
+                <option selected data-bind="value: initial.projectId, text: initial.projectName"></option>
+                <!-- /ko -->
+            </select>
+            <p class="help-block">{% trans "Optional. Narrows the list of documents to those of this project, and the proposed analyses to those of this project on the chosen document." %}</p>
+        </div>
+
+        <div class="form-group">
+            <label class="control-label" data-bind="attr: { for: documentSelectId }">{% trans "Document" %} <span class="text-danger" aria-hidden="true">*</span></label>
+            <select class="form-control"
+                data-bind="select2Query: { select2Config: documentConfig }, attr: { id: documentSelectId }">
+                <!-- ko if: initial.documentId -->
+                <option selected data-bind="value: initial.documentId, text: initial.documentName || initial.documentId"></option>
+                <!-- /ko -->
+            </select>
+            <p class="help-block" role="status" data-bind="visible: moreHint, text: moreHint"></p>
+            <p class="mf-note" data-bind="visible: locked">{% trans "The document can no longer change: files have been dropped. « Delete » erases this batch." %}</p>
+        </div>
+    </div>
+    <!-- /ko -->
+
+    <p class="help-block text-danger" role="alert" data-bind="visible: statusError, text: statusError"></p>
+
+    <!-- ko if: status -->
+    <!-- ko with: status -->
+    <div class="mf-state-card">
+        <div class="mf-state-head d-flex align-items-center justify-content-between gap-12">
+            <h4>{% trans "Already stored" %}</h4>
+            <span data-bind="text: totalText"></span>
+        </div>
+
+        <!-- ko if: studiedBy -->
+        <div class="d-flex gap-8 mf-also">
+            <i class="fa fa-info-circle text-muted" aria-hidden="true"></i>
+            <div>
+                <strong data-bind="text: studiedBy.text"></strong>
+                <span class="mf-also-list" data-bind="foreach: others"><span data-bind="text: text"></span></span>
+                <span class="d-block text-muted text-sm" data-bind="visible: !scopeAll">{% trans "Only the analyses of the chosen project are proposed." %}</span>
+                <span class="d-block text-muted text-sm" data-bind="visible: scopeAll">{% trans "All the analyses of the document are proposed, whatever the project." %}</span>
+            </div>
+        </div>
+        <!-- /ko -->
+
+        <!-- ko if: summary -->
+        <p class="mf-state-summary" data-bind="text: summary"></p>
+        <!-- /ko -->
+        <!-- ko if: parts.length -->
+        <p class="mf-state-summary mf-state-parts d-flex flex-wrap" data-bind="foreach: parts"><span><i class="mf-key" aria-hidden="true" data-bind="css: 'mf-key-' + tone"></i><span data-bind="text: text"></span></span></p>
+        <!-- /ko -->
+        <!-- ko if: total -->
+        <div class="progress mf-bar" aria-hidden="true">
+            <div class="progress-bar mf-key-complete" data-bind="style: { width: widths.complete }"></div>
+            <div class="progress-bar mf-key-raw" data-bind="style: { width: widths.raw }"></div>
+            <div class="progress-bar mf-key-csv" data-bind="style: { width: widths.csv }"></div>
+        </div>
+        <!-- /ko -->
+        <p class="help-block" data-bind="visible: convertHint">{% trans "The next step can make the missing CSV files of the raw files it can read." %}</p>
+
+        <!-- ko if: techniques.length -->
+        <div class="mf-tech">
+            <table class="table table-condensed">
+                <thead>
+                    <tr>
+                        <th scope="col">{% trans "Technique" %}</th>
+                        <th scope="col" class="text-right">{% trans "Analyses" %}</th>
+                        <th scope="col" class="mf-tech-stored">{% trans "Files already stored" %}</th>
+                    </tr>
+                </thead>
+                <tbody data-bind="foreach: techniques">
+                    <tr>
+                        <td data-bind="text: label"></td>
+                        <td class="text-right" data-bind="text: analyses"></td>
+                        <td class="mf-tech-stored" data-bind="text: stored"></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <!-- /ko -->
+    </div>
+    <!-- /ko -->
+    <!-- /ko -->
+</div>

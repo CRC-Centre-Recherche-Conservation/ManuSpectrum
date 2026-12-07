@@ -29,8 +29,8 @@ class WorkflowPluginsTests(TestCase):
             ("models", "9558_add_plugin_help"), migration.Migration.dependencies
         )
 
-    def test_three_workflow_files(self):
-        self.assertEqual(len(WORKFLOWS), 3)
+    def test_four_workflow_files(self):
+        self.assertEqual(len(WORKFLOWS), 4)
 
     def test_plugins_registered_with_json_ids_slugs_names(self):
         for d in details():
@@ -47,7 +47,7 @@ class WorkflowPluginsTests(TestCase):
             Plugin.objects.filter(
                 pluginid__in=[d["pluginid"] for d in details()]
             ).count(),
-            3,
+            4,
         )
 
     def test_running_twice_changes_nothing(self):
@@ -63,3 +63,35 @@ class WorkflowPluginsTests(TestCase):
         self.assertEqual(
             Plugin.objects.get(pluginid=d["pluginid"]).icon, "fa fa-custom"
         )
+
+
+class MeasurementFilesWorkflowTests(TestCase):
+    PLUGIN_ID = "aaf54d75-ec9c-48da-84d8-de3b2d13745a"
+
+    def plugin(self):
+        return Plugin.objects.get(pluginid=self.PLUGIN_ID)
+
+    def test_it_is_registered_with_its_fixed_id_slug_and_component(self):
+        plugin = self.plugin()
+        self.assertEqual(plugin.slug, "measurement-files-workflow")
+        self.assertEqual(plugin.componentname, "measurement-files-workflow")
+        self.assertEqual(
+            plugin.component, "views/components/plugins/measurement-files-workflow"
+        )
+        self.assertEqual(plugin.icon, "fa fa-flask")
+        self.assertEqual(plugin.sortorder, 2)
+        self.assertEqual(plugin.helptemplate, "measurement-files-workflow-help")
+
+    def test_it_is_named_in_english_and_french(self):
+        self.assertEqual(
+            self.plugin().name.serialize(use_raw_i18n_json=True),
+            {"en": "Measurement files", "fr": "Fichiers de mesure"},
+        )
+
+    def test_it_is_a_workflow_card_that_is_not_a_page_of_its_own(self):
+        config = self.plugin().config
+        self.assertIs(config["is_workflow"], True)
+        self.assertIs(config["show"], False)
+        self.assertEqual(config["thumbnailBackgroundColor"], "#4a9d8c")
+        self.assertEqual(config["thumbnailCircleColor"], "#7ebdb0")
+        self.assertEqual(set(config["description"]), {"en", "fr"})

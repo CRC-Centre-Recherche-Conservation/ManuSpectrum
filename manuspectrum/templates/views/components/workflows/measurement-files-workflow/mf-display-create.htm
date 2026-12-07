@@ -1,0 +1,30 @@
+{% load i18n %}
+
+<dialog class="mf-modal mf-modal-side" data-bind="mfModal: close, attr: { 'aria-labelledby': titleId }">
+    <div class="modal-header">
+        <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: close"><span aria-hidden="true">&times;</span></button>
+        <h4 class="modal-title" data-bind="attr: { id: titleId }">{% trans "Create a display" %}</h4>
+        <small data-bind="text: subtitle"></small>
+    </div>
+    {# The alert markup is a copy of the page alert of arches/app/templates/base-manager.htm (Arches 8.2.0a27): a modal dialog makes the page's own alert inert. #}
+    <!-- ko with: alert -->
+    <div class="ep-form-alert mf-dialog-alert" role="alert" data-bind="css: type, visible: active">
+        <div class="d-flex">
+            <h4 class="ep-form-alert-title flex-1" data-bind="text: title"></h4>
+            <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: close"><span aria-hidden="true">&times;</span></button>
+        </div>
+        <p class="ep-form-alert-text" data-bind="html: text"></p>
+        <div class="ep-form-alert-buttons gap-6">
+            <!-- ko if: cancel -->
+            <button type="button" class="btn btn-sm btn-danger" data-bind="click: cancel">{% trans "Cancel" %}</button>
+            <!-- /ko -->
+            <!-- ko if: ok -->
+            <button type="button" class="btn btn-sm btn-primary" data-bind="click: ok">{% trans "Confirm" %}</button>
+            <!-- /ko -->
+        </div>
+    </div>
+    <!-- /ko -->
+    <div class="modal-body">
+        <!-- ko component: { name: 'importer-configuration', params: importerParams } --><!-- /ko -->
+    </div>
+</dialog>
