@@ -306,8 +306,10 @@ $ac-typed: #7b4bb0;
         margin-top: 0;
     }
 
+    // Below this height Arches' viewer cannot fit the page (its zoomToBounds
+    // fails on a map a few rows high): the step scrolls in the page instead.
     .workbench-card-wrapper {
-        height: clamp(420px, 72vh, 900px);
+        height: clamp(560px, 72vh, 900px);
         margin-left: 0;
     }
 
@@ -319,7 +321,7 @@ $ac-typed: #7b4bb0;
     .workbench-card-container {
         flex: 1 1 0;
         height: auto;
-        min-height: 0;
+        min-height: 300px;
     }
 
     // Arches lays its side panel over the right 400px of the wrapper and keeps
@@ -343,13 +345,14 @@ $ac-typed: #7b4bb0;
             position: static;
             width: auto;
             height: auto;
-            max-height: 40vh;
+            max-height: 25vh;
             margin-right: 75px;
             overflow-y: auto;
             border-bottom: 1px solid $mf-border;
         }
 
-        .workbench-card-wrapper > .workbench-card-container-wrapper.workbench-card-container-wrapper {
+        .workbench-card-wrapper
+            > .workbench-card-container-wrapper.workbench-card-container-wrapper {
             position: relative;
             width: auto;
             height: clamp(420px, 70vh, 700px);
