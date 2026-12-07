@@ -859,10 +859,11 @@ def _read_frames(run, rows):
 def index_resources(touched):
     """Index the resources of *touched* in one bulk pass (``files_writer.index_batch``); returns the ids that are done.
 
-    The pass is all-or-nothing: done is every id (indexed, or gone from the
-    database) or, after a failure, which is logged, none, and the rows whose
-    records are not all done stay unmarked for ``_index_pending``.
-    ``SoftTimeLimitExceeded`` is raised.
+    Done is every id (indexed, or gone from the database). When the pass
+    fails, which is logged, each id is indexed alone, so one resource that
+    cannot be indexed leaves out only itself; the rows whose records are not
+    all done stay unmarked for ``_index_pending``. ``SoftTimeLimitExceeded``
+    is raised.
     """
     try:
         return files_writer.index_batch(touched)
@@ -870,7 +871,15 @@ def index_resources(touched):
         raise
     except Exception:
         logger.exception("analysis write: indexing failed")
-        return set()
+    done = set()
+    for resource_id in sorted(touched):
+        try:
+            done |= files_writer.index_batch({resource_id})
+        except SoftTimeLimitExceeded:
+            raise
+        except Exception:
+            logger.exception("analysis write: indexing one resource failed")
+    return done
 
 
 def _mark_indexed(rows, done):
@@ -893,23 +902,31 @@ def _mark_indexed(rows, done):
 
 
 def _index_pending(run):
-    """Index the records of ``written`` rows whose journal lacks ``indexed`` (at most ``ROW_CHUNK`` rows).
+    """Index the records of ``written`` rows whose journal lacks ``indexed``, ``ROW_CHUNK`` rows per pass.
 
     Called at the start of every chunk and at the hand-over: a chunk killed
     between a row's commit and its index pass leaves its rows unmarked, and
-    the next call indexes them first.
+    the next call indexes them first. A row that stays unmarked after its pass
+    is skipped, so the rows behind it are reached.
     """
-    rows = list(
-        AnalysisRow.objects.filter(run=run, state="written")
-        .exclude(written__has_key="indexed")
-        .order_by("position", "id")[:ROW_CHUNK]
-    )
-    if not rows:
-        return
-    touched = set()
-    for row in rows:
-        touched |= _touched(row.written or {})
-    _mark_indexed(rows, index_resources(touched))
+    skipped = []
+    while True:
+        rows = list(
+            AnalysisRow.objects.filter(run=run, state="written")
+            .exclude(written__has_key="indexed")
+            .exclude(pk__in=skipped)
+            .order_by("position", "id")[:ROW_CHUNK]
+        )
+        if not rows:
+            return
+        touched = set()
+        for row in rows:
+            touched |= _touched(row.written or {})
+        done = index_resources(touched)
+        _mark_indexed(rows, done)
+        skipped.extend(
+            row.pk for row in rows if not _touched(row.written or {}) <= done
+        )
 
 
 def _write_rows(run, ctx, rows):

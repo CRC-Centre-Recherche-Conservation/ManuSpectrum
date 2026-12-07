@@ -41,6 +41,12 @@ The grants of the visitor on an embargoed resource are removed
 "fills": n}}``. A row whose undo raises is rolled back, logged, and left with
 ``error="undo_failed"``; the run stays ``undoing`` and a new ``POST undo``
 retries it.
+
+The resources to index again after a delete or a restore (the ones whose
+documents cite a deleted record, the ones a field or tile went back on) are
+noted in ``run.options["index_pending"]`` in the transaction of the row, and
+removed from it once their pass has succeeded. Each ``undo_run`` call retries
+what is left first, and the run does not end ``undone`` while any is.
 """
 
 import copy
@@ -69,6 +75,7 @@ from arches.app.utils.permission_backend import (
 
 from manuspectrum.accounts import creation, embargo
 from manuspectrum.analysis_batches import plan, writer
+from manuspectrum.analysis_batches.rows import set_options
 from manuspectrum.analysis_batches.intake import check_kind
 from manuspectrum.constants.analysis_batches import UNDO_REASONS
 from manuspectrum.measurement_files import intake, staging
@@ -250,6 +257,38 @@ def _delete_resource(run, instance, tx, restricted, attempted, related):
     return True
 
 
+INDEX_PENDING = "index_pending"
+INDEX_FAILED = "index_failed"
+"""Set when an undo stopped with ``index_pending`` left; counted as one failure by ``report`` until the next call."""
+
+
+def _owe_index(run, ids):
+    """Note *ids* in ``run.options["index_pending"]``, in the caller's transaction."""
+    if ids:
+        set_options(
+            run,
+            lambda options: {
+                INDEX_PENDING: sorted(
+                    set(options.get(INDEX_PENDING, ())) | {str(i) for i in ids}
+                )
+            },
+        )
+
+
+def _index(run, ids):
+    """Index *ids* (``writer.index_resources``) and drop the ones done from ``index_pending``."""
+    done = writer.index_resources(ids)
+    if done & set(run.options.get(INDEX_PENDING, ())):
+        set_options(
+            run,
+            lambda options: {
+                INDEX_PENDING: [
+                    i for i in options.get(INDEX_PENDING, ()) if i not in done
+                ]
+            },
+        )
+
+
 def _kept(kind, reason, **ids):
     return {"kind": kind, "reason": reason, **ids}
 
@@ -353,6 +392,7 @@ def _undo_row(run, row_id, facts, drafts, touched):
             if row is None:
                 return
             _row_undo(run, row, facts, drafts, tx, attempted, done)
+            _owe_index(run, done)
         touched.update(done)
     except SoftTimeLimitExceeded:
         writer.index_resources(attempted)
@@ -433,6 +473,7 @@ def _undo_resource(run, row_id, resource_id, facts, drafts, touched):
                 reason = NOT_EDITABLE
             _record(row, model, resource_id, reason)
             row.save(update_fields=["state", "written", "updated_at"])
+            _owe_index(run, related)
         touched.update(related)
     except SoftTimeLimitExceeded:
         writer.index_resources(attempted)
@@ -458,13 +499,14 @@ def _message(run):
 
 
 def _finish(run):
-    """End the undo: ``undone`` only when nothing is left or failed, decided under the run's row lock; returns whether it is."""
+    """End the undo: ``undone`` only when nothing is left, failed or waiting to be indexed, decided under the run's row lock; returns whether it is."""
     from arches.app.tasks import notify_completion
 
     with transaction.atomic():
-        MeasurementRun.objects.select_for_update().get(pk=run.pk)
+        locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
         if (
-            AnalysisRow.objects.filter(run=run, state="written").exists()
+            locked.options.get(INDEX_PENDING)
+            or AnalysisRow.objects.filter(run=run, state="written").exists()
             or failed_rows(run).exists()
             or files_undo.failed_items(run).exists()
             or files_undo.roots_left(run)
@@ -517,7 +559,7 @@ def _undo_rows(run, chunk):
         for row_id in ids:
             _undo_row(run, row_id, facts, drafts, touched)
     finally:
-        writer.index_resources(touched)
+        _index(run, touched)
     return bool(ids)
 
 
@@ -540,17 +582,20 @@ def _undo_resources(run, chunk):
                 for row_id, resource_id in pending[: chunk or UNDO_CHUNK]:
                     _undo_resource(run, row_id, resource_id, facts, drafts, touched)
             finally:
-                writer.index_resources(touched)
+                _index(run, touched)
             return True
     return False
 
 
 def _step(run, chunk):
+    if run.options.get(INDEX_FAILED):
+        set_options(run, **{INDEX_FAILED: False})
+    _index(run, set(run.options.get(INDEX_PENDING, ())))
     touched = set()
     try:
         more = _undo_files(run, chunk, touched)
     finally:
-        writer.index_resources(touched)
+        _index(run, touched)
     if more:
         return more
     files_undo.settle_partners(run)
@@ -564,7 +609,8 @@ def _step(run, chunk):
         return False
     if _undo_resources(run, chunk):
         return True
-    _finish(run)
+    if not _finish(run) and run.options.get(INDEX_PENDING):
+        set_options(run, **{INDEX_FAILED: True})
     return False
 
 
@@ -620,7 +666,8 @@ def report(run):
     belongs to, the sentence of the reason in the run's language). The name is
     blank when that resource, or the run's Document, is in
     ``hidden_resource_ids`` of the run's user (read once, only when something
-    was kept).
+    was kept). An undo that stopped with resources left to index counts one
+    failure (``INDEX_FAILED``): another call retries them.
     """
     removed = dict.fromkeys(
         ("analyses", "samples", "components", "tiles", "fills", "files"), 0
@@ -681,4 +728,5 @@ def report(run):
             }
             for e in entries
         ]
+    failed += bool(run.options.get(INDEX_FAILED))
     return {"removed": removed, "kept": kept, "failed": failed}

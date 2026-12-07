@@ -1390,7 +1390,7 @@ class FieldTrialDecisionTests(ApiCase):
 
     def mixed(self, **options):
         run = self.make_batch(state="review", **{**CAMPAIGN, **options})
-        for name in ("AB12_f12v_X03.mca", "Latin2088_f10r_X04.mca"):
+        for name in ("AB12_f12v_X03.mca", "Shelf4417_f10r_X04.mca"):
             self.measure(run, name)
         return run
 
@@ -1410,13 +1410,13 @@ class FieldTrialDecisionTests(ApiCase):
         (notice,) = [i for i in body["items"] if i["kind"] == "other_object"]
         self.assertEqual(notice["key"], "files")
         self.assertEqual(notice["detail"]["count"], 1)
-        self.assertEqual(notice["detail"]["examples"], ["Latin2088_f10r_X04.mca"])
+        self.assertEqual(notice["detail"]["examples"], ["Shelf4417_f10r_X04.mca"])
 
     def other_ids(self, run):
         return [
             str(i.id)
             for i in MeasurementItem.objects.filter(
-                run=run, source_name__startswith="Latin"
+                run=run, source_name__startswith="Shelf"
             )
         ]
 
@@ -1454,7 +1454,7 @@ class FieldTrialDecisionTests(ApiCase):
             batch_rows.build_rows(run)
             self.decide(run, "other_object", "files", "set_aside")
             first = self.other_ids(run)
-            self.measure(run, "Latin2088_f11r_X05.mca")
+            self.measure(run, "Shelf4417_f11r_X05.mca")
             batch_rows.build_rows(run)
             response = self.decide(run, "other_object", "files", "keep")
         self.assertEqual(response.status_code, 200)

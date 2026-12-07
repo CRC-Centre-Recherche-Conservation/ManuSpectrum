@@ -432,7 +432,7 @@ class FieldTrialTests(RowsCase):
         self.measure(run, "AB12_f12v_X03.mca")
         others = [
             self.measure(run, name)
-            for name in ("Latin2088_f10r_X04.mca", "Latin2088_f11r_X05.mca")
+            for name in ("Shelf4417_f10r_X04.mca", "Shelf4417_f11r_X05.mca")
         ]
         with self.shelfmark("AB 12"):
             rows.build_rows(run)
@@ -446,8 +446,8 @@ class FieldTrialTests(RowsCase):
                 {
                     "count": 2,
                     "examples": [
-                        "Latin2088_f10r_X04.mca",
-                        "Latin2088_f11r_X05.mca",
+                        "Shelf4417_f10r_X04.mca",
+                        "Shelf4417_f11r_X05.mca",
                     ],
                     "items": [str(i.id) for i in others],
                 },
@@ -460,7 +460,7 @@ class FieldTrialTests(RowsCase):
         run = self.make_run()
         self.measure(run, "AB12_f12v_X03.mca")
         for n in range(60):
-            self.measure(run, f"Latin2088_f{n + 1}r_X{n:02d}.mca")
+            self.measure(run, f"Shelf4417_f{n + 1}r_X{n:02d}.mca")
         with self.shelfmark("AB 12"):
             rows.build_rows(run)
         (notice,) = self.decide_of(run, "other_object")
@@ -480,7 +480,7 @@ class FieldTrialTests(RowsCase):
     def test_keeping_the_files_of_another_object_reads_them_as_rows(self):
         run = self.make_run()
         self.measure(run, "AB12_f12v_X03.mca")
-        other = self.measure(run, "Latin2088_f10r_X04.mca")
+        other = self.measure(run, "Shelf4417_f10r_X04.mca")
         self.decided(run, keep=[other])
         with self.shelfmark("AB 12"):
             rows.build_rows(run)
@@ -490,7 +490,7 @@ class FieldTrialTests(RowsCase):
     def test_setting_the_files_of_another_object_aside_keeps_them_out_quietly(self):
         run = self.make_run()
         self.measure(run, "AB12_f12v_X03.mca")
-        other = self.measure(run, "Latin2088_f10r_X04.mca")
+        other = self.measure(run, "Shelf4417_f10r_X04.mca")
         self.decided(run, set_aside=[other])
         with self.shelfmark("AB 12"):
             rows.build_rows(run)
@@ -500,22 +500,22 @@ class FieldTrialTests(RowsCase):
     def test_a_later_deposit_of_another_object_is_announced_alone(self):
         run = self.make_run()
         self.measure(run, "AB12_f12v_X03.mca")
-        first = self.measure(run, "Latin2088_f10r_X04.mca")
+        first = self.measure(run, "Shelf4417_f10r_X04.mca")
         self.decided(run, set_aside=[first])
-        later = self.measure(run, "Latin2088_f11r_X05.mca")
+        later = self.measure(run, "Shelf4417_f11r_X05.mca")
         with self.shelfmark("AB 12"):
             rows.build_rows(run)
         (notice,) = self.decide_of(run, "other_object")
         self.assertEqual(notice.detail["items"], [str(later.id)])
-        self.assertEqual(notice.detail["examples"], ["Latin2088_f11r_X05.mca"])
+        self.assertEqual(notice.detail["examples"], ["Shelf4417_f11r_X05.mca"])
         self.assertEqual(len(self.rows_of(run)), 1)
 
     def test_files_kept_earlier_stay_rows_when_later_ones_are_announced(self):
         run = self.make_run()
         self.measure(run, "AB12_f12v_X03.mca")
-        first = self.measure(run, "Latin2088_f10r_X04.mca")
+        first = self.measure(run, "Shelf4417_f10r_X04.mca")
         self.decided(run, keep=[first])
-        self.measure(run, "Latin2088_f11r_X05.mca")
+        self.measure(run, "Shelf4417_f11r_X05.mca")
         with self.shelfmark("AB 12"):
             rows.build_rows(run)
         self.assertEqual(len(self.rows_of(run)), 2)
@@ -533,7 +533,7 @@ class FieldTrialTests(RowsCase):
 
     def test_a_batch_without_a_shelfmark_never_names_another_object(self):
         run = self.make_run()
-        self.measure(run, "Latin2088_f10r_X04.mca")
+        self.measure(run, "Shelf4417_f10r_X04.mca")
         with self.shelfmark(""):
             rows.build_rows(run)
         self.assertEqual(len(self.rows_of(run)), 1)

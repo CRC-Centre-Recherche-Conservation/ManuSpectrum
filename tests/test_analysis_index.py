@@ -28,9 +28,9 @@ from arches.app.search.search_engine_factory import SearchEngineInstance
 from arches.app.utils import task_management
 from arches.app.utils.betterJSONSerializer import JSONSerializer
 
-from manuspectrum.analysis_batches import geometry, writer
+from manuspectrum.analysis_batches import geometry, undo, writer
 from manuspectrum.measurement_files import writer as files_writer
-from manuspectrum.models import AnalysisRow
+from manuspectrum.models import AnalysisRow, MeasurementRun
 from tests.test_analysis_bulk_write import BulkCase
 from tests.test_analysis_plan import FRAME
 from tests.test_analysis_write_run import WriteRunCase
@@ -40,6 +40,10 @@ class RecordingIndex(BaseIndex):
     """A custom index that does return a document: one per resource, holding the ids of its tiles."""
 
     sent = []
+    removed = []
+
+    def delete_resources(self, resources=None):
+        type(self).removed.extend(str(r.pk) for r in resources)
 
     def get_documents_to_index(self, resourceinstance, tiles):
         return {"tiles": sorted(str(t.pk) for t in tiles)}, str(resourceinstance.pk)
@@ -68,8 +72,10 @@ class IndexCase(BulkCase):
         self.bodies = []
         self.queue = []
         self.deletes = []
+        self.searches = []
         self.cites_stored = False
         RecordingIndex.sent = []
+        RecordingIndex.removed = []
 
         def ping():
             self.pings += 1
@@ -87,6 +93,7 @@ class IndexCase(BulkCase):
             self.deletes.append(kwargs)
 
         def search(**kwargs):
+            self.searches.append(kwargs)
             found = [str(self.stored_one.pk)] if self.cites_stored else []
             return {"hits": {"hits": [{"_id": pk} for pk in found]}}
 
@@ -264,6 +271,83 @@ class ContractTests(IndexCase):
             with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
                 self.assertEqual(writer.index_resources(set(self.created())), set())
 
+    def test_one_resource_that_cannot_be_indexed_does_not_block_the_others(self):
+        self.campaign()
+        ids = set(self.created())
+        poison = sorted(ids)[0]
+
+        def batch(resources, **kwargs):
+            if poison in {str(r.pk) for r in resources}:
+                raise RuntimeError("a document cannot be built")
+
+        with mock.patch.object(
+            files_writer, "index_resources_using_singleprocessing", batch
+        ):
+            with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
+                done = writer.index_resources(ids)
+        self.assertEqual(done, ids - {poison})
+
+    def test_the_isolating_pass_sends_no_celery_ping(self):
+        self.campaign()
+        ids = set(self.created())
+        real = files_writer.index_batch
+        calls = []
+
+        def batch(resource_ids):
+            calls.append(set(resource_ids))
+            if len(calls) == 1:
+                raise RuntimeError("elasticsearch hiccup")
+            return real(resource_ids)
+
+        with mock.patch.object(files_writer, "index_batch", batch):
+            with self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"):
+                self.assertEqual(writer.index_resources(ids), ids)
+        self.assertEqual(calls[0], ids)
+        self.assertEqual(sorted(map(len, calls[1:])), [1] * len(ids))
+        self.assertEqual(self.pings, 0)
+
+    def test_a_pending_row_behind_a_stuck_one_is_reached(self):
+        run = self.build()
+        self.run = run
+        with mock.patch.object(
+            files_writer,
+            "index_resources_using_singleprocessing",
+            side_effect=RuntimeError("elasticsearch is down"),
+        ):
+            with (
+                self.commit_at_once(),
+                self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"),
+            ):
+                writer.write_run(run)
+        pending = list(
+            AnalysisRow.objects.filter(run=run, state="written")
+            .exclude(written__has_key="indexed")
+            .order_by("position", "id")
+        )
+        self.assertGreater(len(pending), 1)
+        poison = sorted(writer._touched(pending[0].written))[0]
+
+        def batch(resources, **kwargs):
+            if poison in {str(r.pk) for r in resources}:
+                raise RuntimeError("a document cannot be built")
+
+        with (
+            mock.patch.object(writer, "ROW_CHUNK", 1),
+            mock.patch.object(
+                files_writer, "index_resources_using_singleprocessing", batch
+            ),
+            self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"),
+        ):
+            writer._index_pending(run)
+        indexed = {
+            r.pk: r.written.get("indexed") is True
+            for r in AnalysisRow.objects.filter(pk__in=[p.pk for p in pending])
+        }
+        self.assertFalse(indexed[pending[0].pk])
+        self.assertTrue(
+            [pk for pk, done in indexed.items() if done and pk != pending[0].pk]
+        )
+
     def test_the_soft_time_limit_is_raised(self):
         self.campaign()
         with mock.patch.object(
@@ -331,6 +415,13 @@ class UndoIndexTests(IndexCase):
             for made in (row.written or {}).get("resources", [])
         )
 
+    def test_the_search_for_citing_resources_reads_no_document_body(self):
+        self.cites_stored = True
+        self.undone()
+        citing = [k for k in self.searches if "ids" in json.dumps(k.get("query"))]
+        self.assertTrue(citing)
+        self.assertTrue(all(k.get("source") is False for k in citing))
+
     def test_undo_pings_celery_for_none_of_its_deletes(self):
         self.cites_stored = True
         self.undone()
@@ -366,9 +457,64 @@ class UndoIndexTests(IndexCase):
             "index_resources_using_singleprocessing",
             wraps=files_writer.index_resources_using_singleprocessing,
         ) as batch:
-            self.undo()
-        batched = [str(r.pk) for call in batch.call_args_list for r in call.args[0]]
-        self.assertIn(stored, batched)
+            self.undo(chunk=100)
+        batched = [[str(r.pk) for r in call.args[0]] for call in batch.call_args_list]
+        self.assertIn(stored, [pk for call in batched for pk in call])
         self.assertIn(("resources", stored), self.sent_by_batch())
         self.assertNotIn(("resources", stored), self.sent_by_index())
-        self.assertLessEqual(len(batch.call_args_list), len(self.deleted_ids()) + 1)
+        passes = [call for call in batched if stored in call]
+        self.assertLessEqual(len(passes), 3)
+        self.assertLess(len(passes), len(self.deleted_ids()))
+
+    @mock.patch.object(settings, "ELASTICSEARCH_CUSTOM_INDEXES", RECORDING)
+    def test_the_custom_index_entries_of_every_deleted_resource_are_removed(self):
+        self.undone()
+        self.assertEqual(sorted(RecordingIndex.removed), self.deleted_ids())
+
+    def test_a_row_that_rolls_back_after_its_index_entries_went_is_indexed_again(self):
+        self.campaign()
+        ids = set(self.created())
+        self.queue.clear()
+        MeasurementRun.objects.filter(pk=self.run.pk).update(state="undoing")
+        self.run.refresh_from_db()
+        with (
+            self.commit_at_once(),
+            mock.patch.object(
+                undo, "attribute_resource", side_effect=RuntimeError("edit log down")
+            ),
+            self.assertLogs("manuspectrum.analysis_batches.undo", "ERROR"),
+        ):
+            undo.undo_run(self.run)
+        survivors = {pk for pk in ids if Resource.objects.filter(pk=pk).exists()}
+        self.assertEqual(survivors, ids)
+        self.assertTrue(self.deletes)
+        sent = {pk for kind, pk in self.sent_by_batch() if kind == "resources"}
+        self.assertTrue(ids & sent)
+
+    def test_citing_resources_a_failed_pass_left_are_retried_and_the_undo_waits(self):
+        self.cites_stored = True
+        self.campaign()
+        stored = str(self.stored_one.pk)
+        real = files_writer.index_batch
+        down = {"on": True}
+
+        def batch(resource_ids):
+            if down["on"]:
+                raise RuntimeError("elasticsearch is down")
+            return real(resource_ids)
+
+        with (
+            mock.patch.object(files_writer, "index_batch", batch),
+            self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"),
+        ):
+            self.undo()
+        self.assertEqual(self.run.state, "undoing")
+        self.assertIn(stored, self.run.options["index_pending"])
+        self.assertEqual(undo.report(self.run)["failed"], 1)
+        down["on"] = False
+        self.queue.clear()
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertEqual(self.run.options["index_pending"], [])
+        self.assertIn(("resources", stored), self.sent_by_batch())
+        self.assertEqual(undo.report(self.run)["failed"], 0)

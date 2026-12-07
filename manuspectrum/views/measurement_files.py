@@ -277,6 +277,26 @@ def _summary(run, report=None):
     }
 
 
+def discard_run(locked, *managers):
+    """End a locked run that wrote nothing: its decisions, its items and the rows of each of *managers* go, its staging directory goes once the transaction commits, and the run is ``undone``.
+
+    Shared by both workflows' ``POST undo``; the caller holds the run's row
+    lock, and locks follow the order of the write: the run, its items, its rows.
+    """
+    locked.decisions.all().delete()
+    locked.items.all().delete()
+    for manager in managers:
+        manager.all().delete()
+    transaction.on_commit(lambda: staging.remove_run(locked.id))
+    intake.transition(
+        locked.pk,
+        locked.state,
+        "undone",
+        stop_requested=False,
+        finished_at=timezone.now(),
+    )
+
+
 @method_decorator(
     group_required("Resource Editor", raise_exception=True), name="dispatch"
 )
@@ -776,16 +796,7 @@ class RunBatchUndoView(RunBase):
             if locked.state in ("writing", "preparing"):
                 return _error(locked.state, 409, run.language)
             if not locked.items.filter(state="written").exists():
-                staging.remove_run(locked.id)
-                locked.decisions.all().delete()
-                locked.items.all().delete()
-                intake.transition(
-                    locked.pk,
-                    locked.state,
-                    "undone",
-                    stop_requested=False,
-                    finished_at=timezone.now(),
-                )
+                discard_run(locked)
                 return _json({"state": "undone", "report": undo.report(locked)})
             intake.transition(
                 locked.pk,

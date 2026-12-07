@@ -311,13 +311,13 @@ class StemPartialTests(FilesCase):
 
     def test_a_file_naming_another_shelfmark_gives_no_partial(self):
         mine = self.item("AB12_f12v_X03.mca")
-        other = self.item("Latin2088_f10r_X04.mca")
+        other = self.item("Shelf4417_f10r_X04.mca")
         found = self.partials_of("AB 12", mine, other)
         self.assertEqual([p.item_ids for p in found], [(str(mine.id),)])
 
     def test_the_files_of_another_object_are_listed_apart(self):
         mine = self.item("AB12_f12v_X03.mca")
-        other = self.item("Latin2088_f10r_X04.mca")
+        other = self.item("Shelf4417_f10r_X04.mca")
         read = files.read_files([mine, other], "AB 12", CODES)
         self.assertEqual([i.id for i in read.others], [other.id])
         kept = files.read_files([mine, other], "AB 12", CODES, kept={str(other.id)})
@@ -337,7 +337,7 @@ class StemPartialTests(FilesCase):
         self.assertEqual(len(read.partials), 2)
 
     def test_without_a_shelfmark_no_file_names_another_object(self):
-        found = self.partials(self.item("Latin2088_f10r_X04.mca"))
+        found = self.partials(self.item("Shelf4417_f10r_X04.mca"))
         self.assertEqual(len(found), 1)
 
 
@@ -356,7 +356,7 @@ class LeadingGroupTests(FilesCase):
 
     def test_a_kept_file_of_another_manuscript_is_no_repeat_of_the_documents_row(self):
         mine = self.item("MS59_f12v_XRF3.spx")
-        other = self.item("Lat2088_f12v_XRF3.spx")
+        other = self.item("Shelf4417_f12v_XRF3.spx")
         found = self.partials_of("MS 59", mine, other, kept={str(other.id)})
         self.assertEqual(len(found), 2)
 
@@ -370,7 +370,7 @@ class LeadingGroupTests(FilesCase):
         mine = self.item("MS59_f12v_XRF1.spx")
         spot = self.item("P1_f12v_XRF2.spx")
         side = self.item("S1_front_M1.spx")
-        other = self.item("Lat2088_f10r_XRF1.spx")
+        other = self.item("Shelf4417_f10r_XRF1.spx")
         read = files.read_files([mine, spot, side, other], "MS 59", CODES)
         self.assertEqual([i.id for i in read.others], [other.id])
         self.assertEqual(len(read.partials), 3)

@@ -270,7 +270,7 @@ def unindex_resources(resource_ids):
     terms = Query(se)
     terms.add_query(Bool().filter(Terms(field="resourceinstanceid", terms=ids)))
     terms.delete(index=TERMS_INDEX)
-    citing = Query(se, limit=RELATED_LIMIT)
+    citing = Query(se, limit=RELATED_LIMIT, source=False)
     citing.add_query(
         Bool().filter(Nested(path="ids", query=Terms(field="ids.id", terms=ids)))
     )

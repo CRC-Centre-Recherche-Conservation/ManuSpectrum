@@ -76,6 +76,7 @@ from manuspectrum.views.measurement_files import (
     RunBase,
     _json,
     _refusal_label,
+    discard_run,
     json_body,
     move_empty_run,
     upload_request,
@@ -1297,22 +1298,12 @@ class BatchUndoView(BatchBase):
 
     @staticmethod
     def _discard(locked):
-        """A run in ``collecting`` or ``review`` that wrote nothing: staging, decisions, items and rows go, the run is ``undone``, no task is sent.
+        """A run in ``collecting`` or ``review`` that wrote nothing: ``discard_run`` with its rows; no task is sent.
 
         Locks in the order of the write and the undo: the run, then its items,
         then its rows.
         """
-        staging.remove_run(locked.id)
-        locked.decisions.all().delete()
-        locked.items.all().delete()
-        locked.rows.all().delete()
-        intake.transition(
-            locked.pk,
-            locked.state,
-            "undone",
-            stop_requested=False,
-            finished_at=timezone.now(),
-        )
+        discard_run(locked, locked.rows)
         return _json({"state": "undone"})
 
     @staticmethod
