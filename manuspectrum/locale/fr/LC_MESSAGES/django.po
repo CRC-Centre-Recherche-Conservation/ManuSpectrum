@@ -13522,3 +13522,30 @@ msgstr ""
 #: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
 msgid "Precise placement"
 msgstr "Placement précis"
+
+# PR 5 docs
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid ""
+"Images are published when the campaign is created: those of the document and "
+"of the analyses go to the image server and are public from then on, whether "
+"or not the analyses are under embargo. The name of an image file becomes the "
+"label of its page in the manifest. « Delete » removes what the campaign "
+"published, except a manifest that someone annotated or that another record "
+"uses; the image server may keep a copy for a while."
+msgstr ""
+"Les images sont publiées à la création de la campagne : celles du document "
+"et des analyses vont sur le serveur d'images et sont publiques dès lors, que "
+"les analyses soient sous embargo ou non. Le nom d'un fichier image devient "
+"le libellé de sa page dans le manifeste. « Supprimer » retire ce que la "
+"campagne a publié, sauf un manifeste que quelqu'un a annoté ou qu'un autre "
+"enregistrement utilise ; le serveur d'images peut en garder une copie un "
+"moment."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid ""
+"An imaging map is placed on the page with « Place the map »: one frame per "
+"page. A photo that is not a map is matched to its analysis by its name."
+msgstr ""
+"Une carte d'imagerie se place sur la page avec « Placer la carte » : un cadre "
+"par page. Une photo qui n'est pas une carte est rattachée à son analyse par "
+"son nom."
