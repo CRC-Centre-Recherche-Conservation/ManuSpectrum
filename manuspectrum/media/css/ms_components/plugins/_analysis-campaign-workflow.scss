@@ -565,3 +565,12 @@ $ac-typed: #7b4bb0;
     margin-bottom: 4px;
     object-fit: contain;
 }
+
+// « Place the map »: the controls under the tool, and the laid preview, which never takes a click.
+.ac-map-controls {
+    align-items: center;
+}
+
+.ac-map-overlay {
+    pointer-events: none;
+}

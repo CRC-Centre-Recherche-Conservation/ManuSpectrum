@@ -37,7 +37,6 @@ import {
     pointGesture,
     pushUndo,
     readOnlyZone,
-    refusalText,
     rowLine,
     shortcutOf,
     snapshot,
@@ -51,6 +50,17 @@ import {
     stateOf,
 } from "utils/analysis-campaign/image-list";
 import { drawMarks, marksOf } from "utils/analysis-campaign/image-marks";
+import {
+    DEFAULT_OPACITY,
+    chosenImage,
+    clampOpacity,
+    frameCoordinateGesture,
+    frameGesture,
+    imagesOfRow,
+    mapOffered,
+    mapRefusalText,
+    overlayOf,
+} from "utils/analysis-campaign/map-overlay";
 import { imageNote, imageValue } from "utils/analysis-campaign/image-step";
 import { frameOf } from "utils/analysis-campaign/place";
 import { editable, stepComplete, whereTo } from "utils/analysis-campaign/run";
@@ -98,6 +108,8 @@ const viewModel = function (params) {
     let aimMarker = null;
     let markGroup = null;
     let marksEffect = null;
+    let overlay = null;
+    let overlayEffect = null;
     let frameToken = 0;
 
     // Held on the form: Arches rebuilds the step's component around a save.
@@ -142,6 +154,8 @@ const viewModel = function (params) {
     self.currentId = held.currentId;
     self.undoStack = ko.observable(held.undo);
     self.coordinatesId = `campaign-image-coordinates-${instances}`;
+    self.mapImageId = `campaign-image-map-${instances}`;
+    self.opacityId = `campaign-image-opacity-${instances}`;
     self.coordinatesHint = t("acImageCoordinatesHint", "x y   or   x y w h");
 
     const toaster = createToaster((value) => self.toast(value), TOAST_MS);
@@ -168,6 +182,8 @@ const viewModel = function (params) {
         () => self.ready() && self.shown() && self.pages().length > 0,
     );
     self.undoable = ko.pureComputed(() => self.undoStack().length > 0);
+    self.opacity = ko.observable(DEFAULT_OPACITY);
+    const imageChoice = ko.observable(null);
 
     const groupViews = ko.pureComputed(() =>
         groupsOf(self.rows(), self.pages()),
@@ -190,6 +206,12 @@ const viewModel = function (params) {
         self.rows().find((row) => row.id === self.currentId()) || null;
     const currentPage = () =>
         self.pages().find((page) => page.service === self.canvas()) || null;
+    self.mapOffered = ko.pureComputed(() => mapOffered(currentRow()));
+    self.mapImages = ko.pureComputed(() => imagesOfRow(currentRow()));
+    self.imageChoice = ko.pureComputed({
+        read: () => chosenImage(currentRow(), imageChoice()),
+        write: (id) => imageChoice(id),
+    });
     const pageGroup = () => {
         const page = currentPage();
         return page
@@ -437,7 +459,7 @@ const viewModel = function (params) {
     /** Sends a gesture's items in one call; a refusal is said, not sent. */
     const apply = async (result, row) => {
         if (result.refusal) {
-            const text = refusalText(result.refusal);
+            const text = mapRefusalText(result.refusal);
             say(text);
             errors.action(text);
             return;
@@ -481,7 +503,11 @@ const viewModel = function (params) {
 
     const armZone = () => {
         if (!rectangle) return;
-        if (self.tool() === "zone" && self.editable() && !disposed) {
+        if (
+            ["zone", "map"].includes(self.tool()) &&
+            self.editable() &&
+            !disposed
+        ) {
             rectangle.enable();
         } else {
             rectangle.disable();
@@ -490,8 +516,9 @@ const viewModel = function (params) {
 
     const zoneDrawn = (event) => {
         const bounds = event.layer.getBounds();
+        const draw = self.tool() === "map" ? frameGesture : zoneGesture;
         place(
-            zoneGesture({
+            draw({
                 ...context(),
                 a: bounds.getSouthWest(),
                 b: bounds.getNorthEast(),
@@ -505,6 +532,11 @@ const viewModel = function (params) {
         armZone();
     };
     subscriptions.push(self.editable.subscribe(armZone));
+    subscriptions.push(
+        self.mapOffered.subscribe((offered) => {
+            if (!offered && self.tool() === "map") self.chooseTool("point");
+        }),
+    );
 
     // The handlers return nothing: a truthy value would let the browser act.
     self.placeNone = () => {
@@ -527,7 +559,9 @@ const viewModel = function (params) {
     };
     self.placeTyped = () => {
         const text = self.coordinates();
-        place(coordinateGesture({ ...context(), text })).then(() => {
+        const type =
+            self.tool() === "map" ? frameCoordinateGesture : coordinateGesture;
+        place(type({ ...context(), text })).then(() => {
             if (!self.error()) self.coordinates("");
         });
     };
@@ -623,9 +657,42 @@ const viewModel = function (params) {
         }
     };
 
+    const removeOverlay = () => {
+        if (overlay) overlay.remove();
+        overlay = null;
+    };
+
+    /** The chosen image of the current row, laid in its frame on the page shown while the map tool is on. */
+    const redrawOverlay = () => {
+        removeOverlay();
+        const map = self.map();
+        const found =
+            map && self.tool() === "map"
+                ? overlayOf({
+                      row: currentRow(),
+                      frame: self.frame(),
+                      choice: self.imageChoice(),
+                      urlOf: (id, width) => api.imageUrl(runId, id, width),
+                  })
+                : null;
+        if (!found) return;
+        overlay = L.imageOverlay(found.url, found.bounds, {
+            opacity: clampOpacity(self.opacity.peek()),
+            interactive: false,
+            className: "ac-map-overlay",
+        }).addTo(map);
+    };
+    subscriptions.push(
+        self.opacity.subscribe((value) => {
+            if (overlay) overlay.setOpacity(clampOpacity(value));
+        }),
+    );
+
     const wireMap = (map) => {
         if (!map) return;
         if (marksEffect) marksEffect.dispose();
+        if (overlayEffect) overlayEffect.dispose();
+        overlayEffect = ko.computed(redrawOverlay);
         markGroup = L.featureGroup().addTo(map);
         marksEffect = ko.computed(redrawMarks);
         map.on("click", mapClick);
@@ -696,6 +763,8 @@ const viewModel = function (params) {
         toaster.stop();
         subscriptions.forEach((subscription) => subscription.dispose());
         if (marksEffect) marksEffect.dispose();
+        if (overlayEffect) overlayEffect.dispose();
+        removeOverlay();
         const map = self.map();
         if (map) {
             map.off("click", mapClick);

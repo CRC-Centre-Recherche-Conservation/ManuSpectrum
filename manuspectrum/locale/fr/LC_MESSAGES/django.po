@@ -13373,3 +13373,19 @@ msgstr ""
 "l'utilise ou quand quelqu'un l'a modifié : le rapport le nomme et dit "
 "pourquoi."
 
+
+# analysis campaign: place the map
+msgid "Place the map"
+msgstr "Placer la carte"
+
+msgid "Image to lay"
+msgstr "Image à poser"
+
+msgid "Opacity"
+msgstr "Opacité"
+
+msgid "Draw the frame of the map on the page, or type x y width height."
+msgstr "Tracez le cadre de la carte sur la page, ou saisissez x y largeur hauteur."
+
+msgid "This measurement has no image to lay on the page."
+msgstr "Cette mesure n'a pas d'image à poser sur la page."
