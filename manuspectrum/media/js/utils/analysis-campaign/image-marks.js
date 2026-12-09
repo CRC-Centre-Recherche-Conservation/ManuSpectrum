@@ -1,5 +1,5 @@
 import { stateOf } from "./image-list";
-import { boundsOf, latLngOf } from "./place";
+import { boundsOf, framesOf, latLngOf } from "./place";
 
 const cellOf = (row, field) => (row && row.cells && row.cells[field]) || null;
 
@@ -9,8 +9,8 @@ const labelOf = (row) => {
 };
 
 /**
- * What to draw on the page of *frame* for *rows*: one mark per row whose
- * position is a point or a rectangle on that image, `{id, shape, state,
+ * What to draw on the page of *frame* for *rows*: one mark per point or
+ * rectangle (per frame of an imaging row) of a row on that image, `{id, shape, state,
  * current, label, latlng | bounds}` with the Leaflet geometry of
  * `place.latLngOf` / `boundsOf`. A row decided « no position », one without a
  * place and one placed on another image draw nothing, except a position to
@@ -22,33 +22,30 @@ export const marksOf = (rows, frame, { current, onPage } = {}) => {
     if (!frame) return [];
     const marks = [];
     for (const row of rows || []) {
-        const position = cellOf(row, "position") && row.cells.position.value;
-        if (
-            !position ||
-            (position.shape !== "point" && position.shape !== "rect")
-        ) {
-            continue;
-        }
         const state = stateOf(row);
-        const here =
-            position.image === frame.image ||
-            (state === "to_check" &&
-                typeof onPage === "function" &&
-                onPage(row));
-        if (!here) continue;
-        const base = {
-            id: row.id,
-            shape: position.shape,
-            state,
-            current: row.id === current,
-            label: labelOf(row),
-        };
-        if (position.shape === "point") {
-            const at = latLngOf(position, frame);
-            if (at) marks.push({ ...base, latlng: [at.lat, at.lng] });
-        } else {
-            const bounds = boundsOf(position, frame);
-            if (bounds) marks.push({ ...base, bounds });
+        for (const position of framesOf(
+            cellOf(row, "position") && row.cells.position.value,
+        )) {
+            const here =
+                position.image === frame.image ||
+                (state === "to_check" &&
+                    typeof onPage === "function" &&
+                    onPage(row));
+            if (!here) continue;
+            const base = {
+                id: row.id,
+                shape: position.shape,
+                state,
+                current: row.id === current,
+                label: labelOf(row),
+            };
+            if (position.shape === "point") {
+                const at = latLngOf(position, frame);
+                if (at) marks.push({ ...base, latlng: [at.lat, at.lng] });
+            } else {
+                const bounds = boundsOf(position, frame);
+                if (bounds) marks.push({ ...base, bounds });
+            }
         }
     }
     return marks;

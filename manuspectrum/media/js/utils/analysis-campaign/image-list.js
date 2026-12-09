@@ -1,3 +1,5 @@
+import { framesOf, imagesOf } from "./place";
+
 const STATES = ["to_place", "placed", "to_check", "none", "stored"];
 
 /** The key of the group of the rows that sit on no page. */
@@ -19,8 +21,8 @@ export const stateOf = (row) => {
     if (row && STATES.includes(row.placement)) return row.placement;
     const cell = cellOf(row, "position");
     const value = cell ? cell.value : null;
-    if (!value || typeof value !== "object") return "to_place";
-    if (value.shape === "none") return "none";
+    if (value && value.shape === "none") return "none";
+    if (!framesOf(value).length) return "to_place";
     return cell.source === "annotations" ? "to_check" : "placed";
 };
 
@@ -36,16 +38,20 @@ export const counts = (group) => {
     return out;
 };
 
-const pageOf = (row, pages, byFolio) => {
+const pagesOf = (row, pages, byFolio) => {
     const cell = cellOf(row, "position");
-    const image = cell && cell.value && cell.value.image;
-    if (image) {
-        const there = pages.find(
-            (page) => page.service === image || page.canvas === image,
-        );
-        if (there) return there;
-    }
-    return byFolio.get(folioOf(cellOf(row, "folio") && row.cells.folio.value));
+    const there = imagesOf(cell && cell.value)
+        .map((image) =>
+            pages.find(
+                (page) => page.service === image || page.canvas === image,
+            ),
+        )
+        .filter(Boolean);
+    if (there.length) return [...new Set(there)];
+    const page = byFolio.get(
+        folioOf(cellOf(row, "folio") && row.cells.folio.value),
+    );
+    return page ? [page] : [];
 };
 
 /**
@@ -53,7 +59,8 @@ const pageOf = (row, pages, byFolio) => {
  * `[{key, page, label, rows, counts}]`: a page that holds a row, in the order
  * of the manifest, then one group (`WITHOUT_FOLIO`) for the rows that sit on
  * no page. A row sits where its position is when that position names an image
- * of the list, else on the first page whose `folio` equals its folio cell.
+ * of the list, else on the first page whose `folio` equals its folio cell. A
+ * row with frames on several pages (an imaging row) sits in the group of each.
  * Rows keep their order inside a group.
  */
 export const groupsOf = (rows, pages) => {
@@ -66,13 +73,14 @@ export const groupsOf = (rows, pages) => {
     const members = new Map();
     const loose = [];
     for (const row of rows || []) {
-        const page = pageOf(row, list, byFolio);
-        if (!page) {
-            loose.push(row);
-        } else if (members.has(page)) {
-            members.get(page).push(row);
-        } else {
-            members.set(page, [row]);
+        const there = pagesOf(row, list, byFolio);
+        if (!there.length) loose.push(row);
+        for (const page of there) {
+            if (members.has(page)) {
+                members.get(page).push(row);
+            } else {
+                members.set(page, [row]);
+            }
         }
     }
     const groups = list
@@ -94,9 +102,12 @@ export const groupsOf = (rows, pages) => {
     return groups.map((group) => ({ ...group, counts: counts(group) }));
 };
 
-/** The ids of the rows in the order of the screen: the keyboard's. */
-export const rovingOrder = (groups) =>
-    (groups || []).flatMap((group) => group.rows.map((row) => row.id));
+/** The ids of the rows in the order of the screen: the keyboard's, a row shown on several pages once, at its first. */
+export const rovingOrder = (groups) => [
+    ...new Set(
+        (groups || []).flatMap((group) => group.rows.map((row) => row.id)),
+    ),
+];
 
 /**
  * The id of the next row to place after *current*: on the same page first,

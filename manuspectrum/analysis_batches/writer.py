@@ -235,7 +235,8 @@ def _node_value(ctx, node, value, resolve):
         memo.factory = memo.factory or DataTypeFactory()
         return memo.factory.get_instance("date").transform_value_for_tile(value)
     if datatype in ("annotation", "geojson-feature-collection"):
-        return {"type": "FeatureCollection", "features": [value]}
+        features = value if isinstance(value, list) else [value]
+        return {"type": "FeatureCollection", "features": features}
     if datatype == "file-list":
         return list(value)
     raise ValueError(f"no writer for the datatype {datatype}")

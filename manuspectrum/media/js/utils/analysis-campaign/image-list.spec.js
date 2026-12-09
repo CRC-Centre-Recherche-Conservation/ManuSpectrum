@@ -273,3 +273,37 @@ describe("rovingOrder and nextToPlace", () => {
         expect(nextToPlace(list, null)).toBe("b");
     });
 });
+
+describe("a row with frames on several pages", () => {
+    const frame = (n) => ({ ...placedOn(n), shape: "rect", w: 5, h: 5 });
+    const imaging = row("img", "", "placed", {
+        kind: "imaging",
+        cells: {
+            code: { value: "code-img" },
+            position: { value: { frames: [frame(1), frame(3)] } },
+        },
+    });
+
+    it("is placed", () => {
+        expect(stateOf(imaging)).toBe("placed");
+        expect(
+            stateOf({ cells: { position: { value: { frames: [frame(1)] } } } }),
+        ).toBe("placed");
+        expect(
+            stateOf({ cells: { position: { value: { frames: [] } } } }),
+        ).toBe("to_place");
+    });
+
+    it("sits under each page it has a frame on", () => {
+        const groups = groupsOf([imaging, row("p", "2r", "to_place")], PAGES);
+        expect(groups.map((g) => [g.key, g.rows.map((r) => r.id)])).toEqual([
+            [PAGES[0].canvas, ["img"]],
+            [PAGES[1].canvas, ["p"]],
+            [PAGES[2].canvas, ["img"]],
+        ]);
+    });
+
+    it("is reached once by the keyboard", () => {
+        expect(rovingOrder(groupsOf([imaging], PAGES))).toEqual(["img"]);
+    });
+});

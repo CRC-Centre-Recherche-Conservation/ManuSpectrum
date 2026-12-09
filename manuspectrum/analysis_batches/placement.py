@@ -1,9 +1,11 @@
 """Where a campaign row stands on the page image.
 
 A row's ``position`` cell holds a position (``{"image", "width", "height",
-"shape": "point"|"rect", ...}``), ``{"shape": "none"}`` (a person decided the
-measurement has no position) or nothing. ``state_of`` names what the row
-shows; the dry run and the writer read the same cell through ``is_none``.
+"shape": "point"|"rect", ...}``), for an imaging row a list of rectangles, one
+per page (``{"frames": [position, ...]}``), ``{"shape": "none"}`` (a person
+decided the measurement has no position) or nothing. ``frames_of`` is the one
+reader of the two shapes; ``state_of`` names what the row shows; the dry run
+and the writer read the same cell through ``is_none``.
 """
 
 from collections.abc import Mapping
@@ -14,6 +16,7 @@ from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
 
 NONE_SHAPE = "none"
+FRAMES_KEY = "frames"
 PLACEMENTS = ("to_place", "placed", "to_check", "none", "stored")
 
 
@@ -22,9 +25,31 @@ def is_none(value):
     return isinstance(value, Mapping) and value.get("shape") == NONE_SHAPE
 
 
-def is_position(value):
-    """Whether *value* is a position (a point or a rectangle), not the decision « no position »."""
+def is_frames(value):
+    """Whether *value* is a list of frames (the position of an imaging row), whatever it holds."""
+    return isinstance(value, Mapping) and FRAMES_KEY in value
+
+
+def frames_of(value):
+    """The positions *value* holds, as a list: ``[value]`` for a point or a rectangle, its frames for a list of frames, ``[]`` for the decision « no position », nothing or what is no mapping."""
+    if not isinstance(value, Mapping):
+        return []
+    if FRAMES_KEY in value:
+        held = value[FRAMES_KEY]
+        if not isinstance(held, (list, tuple)):
+            return []
+        return [frame for frame in held if is_single(frame) and not is_frames(frame)]
+    return [value] if is_single(value) else []
+
+
+def is_single(value):
+    """Whether *value* is one position: a mapping that is not the decision « no position »."""
     return isinstance(value, Mapping) and not is_none(value)
+
+
+def is_position(value):
+    """Whether *value* holds at least one position (a point, a rectangle or frames), not the decision « no position »."""
+    return bool(frames_of(value))
 
 
 def state_of(cells, analysis_id, stored):

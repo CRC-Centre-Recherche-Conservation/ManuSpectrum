@@ -822,25 +822,56 @@ def _clean_date(value):
     raise ValueError("bad_value")
 
 
-def _clean_position(value):
+MAX_FRAMES = 500
+frames_of = placement.frames_of
+
+
+def _clean_shape(value, shapes):
     if not isinstance(value, dict):
         raise ValueError("bad_value")
     shape = value.get("shape")
-    if shape == placement.NONE_SHAPE:
-        if set(value) != {"shape"}:
-            raise ValueError("bad_value")
-        return value
     keys = {"image", "width", "height", "shape", "x", "y"}
     if shape == "rect":
         keys |= {"w", "h"}
     if (
-        shape not in ("point", "rect")
+        shape not in shapes
         or set(value) != keys
         or not _text(value["image"], 2000)
         or not all(_number(value[k]) for k in keys - {"image", "shape"})
     ):
         raise ValueError("bad_value")
     return value
+
+
+def _clean_position(value):
+    """A point, a rectangle, ``{"shape": "none"}`` or ``{"frames": [rect, ...]}``; a frame on a canvas an earlier one names replaces it (one per canvas)."""
+    if not isinstance(value, dict):
+        raise ValueError("bad_value")
+    if value.get("shape") == placement.NONE_SHAPE:
+        if set(value) != {"shape"}:
+            raise ValueError("bad_value")
+        return value
+    if placement.FRAMES_KEY in value:
+        held = value[placement.FRAMES_KEY]
+        if (
+            set(value) != {placement.FRAMES_KEY}
+            or not isinstance(held, list)
+            or not 0 < len(held) <= MAX_FRAMES
+        ):
+            raise ValueError("bad_value")
+        per_canvas = {}
+        for frame in held:
+            per_canvas[geometry.service_of(_clean_shape(frame, ("rect",))["image"])] = (
+                frame
+            )
+        return {placement.FRAMES_KEY: list(per_canvas.values())}
+    return _clean_shape(value, ("point", "rect"))
+
+
+def _frames_only_on_imaging(value, kinds):
+    """``ValueError("bad_value")`` when *value* is a list of frames and one of *kinds* is not an imaging row."""
+    if placement.is_frames(value) and any(kind != "imaging" for kind in kinds):
+        raise ValueError("bad_value")
 
 
 def _clean_instrument(value):
@@ -1016,6 +1047,7 @@ def _set_cells(run_id, row_ids, field, value):
             raise AnalysisRow.DoesNotExist
         if any(r.state in FIXED_STATES for r in found):
             raise ValueError("busy")
+        _frames_only_on_imaging(value, [r.kind for r in found])
         priority = settings_store.load(locked.user, "priority")
         now = timezone.now()
         for row in found:
@@ -1091,6 +1123,8 @@ def place(run, items):
         if any(r.state in FIXED_STATES for r in found):
             raise ValueError("busy")
         by_id = {r.pk: r for r in found}
+        for row_id, fields, _ in entries:
+            _frames_only_on_imaging(fields.get("position"), [by_id[row_id].kind])
         _on_document(locked, [f["position"] for _, f, _ in entries if "position" in f])
         priority = settings_store.load(locked.user, "priority")
         now = timezone.now()
@@ -1113,7 +1147,7 @@ def place(run, items):
 
 def _on_document(run, positions):
     """``ValueError`` with the code of ``geometry.Unplaced`` unless every real position of *positions* names an image of the Document's manifest."""
-    real = [p for p in positions if placement.is_position(p)]
+    real = [frame for p in positions for frame in frames_of(p)]
     if not real:
         return
     _, canvases = geometry.document_canvases(run.document_id)

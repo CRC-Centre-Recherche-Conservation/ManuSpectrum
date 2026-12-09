@@ -3,12 +3,15 @@ import { describe, expect, it } from "vitest";
 import {
     boundsOf,
     frameOf,
+    framesOf,
+    imagesOf,
     hitSpot,
     latLngOf,
     parseCoordinates,
     pixelOf,
     positionOf,
     rectOf,
+    withFrame,
 } from "./place";
 
 const SERVICE = "https://iiif.test/image/folio-1";
@@ -308,5 +311,66 @@ describe("parseCoordinates", () => {
         [42],
     ])("refuses %j", (text) => {
         expect(parseCoordinates(text)).toBeNull();
+    });
+});
+
+describe("framesOf, withFrame, imagesOf", () => {
+    const rect = (image, extra = {}) => ({
+        image,
+        width: 100,
+        height: 200,
+        shape: "rect",
+        x: 1,
+        y: 2,
+        w: 3,
+        h: 4,
+        ...extra,
+    });
+    const point = { ...rect("a"), shape: "point" };
+
+    it("reads a single shape and a list of frames the same way", () => {
+        expect(framesOf(point)).toEqual([point]);
+        expect(framesOf(rect("a"))).toEqual([rect("a")]);
+        expect(framesOf({ frames: [rect("a"), rect("b")] })).toEqual([
+            rect("a"),
+            rect("b"),
+        ]);
+    });
+
+    it.each([
+        [null],
+        [undefined],
+        [{ shape: "none" }],
+        [[]],
+        ["x"],
+        [{ frames: [] }],
+        [{ frames: "x" }],
+        [{ frames: [{ shape: "none" }, null] }],
+    ])("finds no frame in %j", (value) => {
+        expect(framesOf(value)).toEqual([]);
+    });
+
+    it("adds a frame on a new image and replaces the one on the same image", () => {
+        const first = withFrame(null, rect("a"));
+        expect(first).toEqual({ frames: [rect("a")] });
+        const second = withFrame(first, rect("b"));
+        expect(second.frames.map((f) => f.image)).toEqual(["a", "b"]);
+        const again = withFrame(second, rect("a", { x: 50 }));
+        expect(again.frames.map((f) => [f.image, f.x])).toEqual([
+            ["a", 50],
+            ["b", 1],
+        ]);
+    });
+
+    it("starts from a held rectangle and drops a held point", () => {
+        expect(withFrame(rect("a"), rect("b")).frames).toHaveLength(2);
+        expect(withFrame(point, rect("b"))).toEqual({ frames: [rect("b")] });
+    });
+
+    it("lists the images the frames sit on once", () => {
+        expect(imagesOf({ frames: [rect("a"), rect("b"), rect("a")] })).toEqual(
+            ["a", "b"],
+        );
+        expect(imagesOf(null)).toEqual([]);
     });
 });

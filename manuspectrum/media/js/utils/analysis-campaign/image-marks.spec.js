@@ -176,3 +176,32 @@ describe("drawMarks", () => {
         expect(point.tooltip.content.children).toHaveLength(0);
     });
 });
+
+describe("marksOf for an imaging row", () => {
+    const rect = (image, extra = {}) => ({
+        ...at("rect", { w: 100, h: 50 }),
+        image,
+        ...extra,
+    });
+    const imaging = row(
+        "img",
+        { frames: [rect(FRAME.image), rect("https://iiif.test/image/2")] },
+        "placed",
+    );
+
+    it("draws only the frame of the page shown", () => {
+        const marks = marksOf([imaging], FRAME);
+        expect(marks).toHaveLength(1);
+        expect(marks[0]).toMatchObject({ id: "img", shape: "rect" });
+        expect(marks[0].bounds).toBeDefined();
+    });
+
+    it("draws nothing where it has no frame", () => {
+        expect(
+            marksOf([imaging], {
+                ...FRAME,
+                image: "https://iiif.test/image/3",
+            }),
+        ).toEqual([]);
+    });
+});

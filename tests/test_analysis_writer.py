@@ -44,7 +44,18 @@ from manuspectrum.measurement_files.writer import digest
 from manuspectrum.models import AnalysisRow, Embargo, MeasurementRun
 from manuspectrum.utils.public_visibility import anonymous_user, visible_set
 from tests.explorer_fixtures import DRAFT
-from tests.test_analysis_plan import FRAME, SERVICE, PlanCase, position
+from tests.test_analysis_plan import (
+    CANVAS,
+    CANVAS_B,
+    FRAME,
+    FRAME_B,
+    MANIFEST,
+    SERVICE,
+    SERVICE_B,
+    PlanCase,
+    frame_of,
+    position,
+)
 from tests.test_analysis_targets import make_list
 from tests.test_measurement_writer import publish_graph
 
@@ -311,6 +322,29 @@ class NewRowTests(WriteCase):
         for key in ("msUnit", "msImageWidth", "msImageHeight", "msFrame"):
             self.assertIn(key, feature["properties"])
         self.assertEqual(feature["properties"]["msFrame"], "read")
+
+    def test_a_row_with_two_frames_stores_two_features_in_one_zone_tile(self):
+        run = self.writing()
+        frames = [frame_of(), frame_of(SERVICE_B, width=750, height=1000)]
+        row = self.new_row(run, position={"frames": frames})
+        both = mock.patch.object(
+            plan.geometry,
+            "document_canvases",
+            return_value=(MANIFEST, [CANVAS, CANVAS_B]),
+        )
+        with both:
+            ctx = plan.context(run, {SERVICE: FRAME, SERVICE_B: FRAME_B})
+        self.write(run, row, ctx)
+        analysis = self.row_now(row).written["analysis"]
+        (zone,) = self.values_of(analysis, "literal_location_of_analysis")
+        first, second = zone["features"]
+        self.assertEqual(
+            (first["properties"]["canvas"], second["properties"]["canvas"]),
+            (SERVICE, SERVICE_B),
+        )
+        self.assertEqual(
+            (first["properties"]["msUnit"], second["properties"]["msUnit"]), (32, 16)
+        )
 
     def test_the_sample_gets_its_own_zone(self):
         run = self.writing()

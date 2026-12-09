@@ -1773,7 +1773,23 @@ CANVAS = {
     "label": "f31v",
     "image": {"service": IMAGE, "url": None, "width": 4429, "height": 6074},
 }
+CANVAS_B = {
+    "id": "https://h/canvas/32r",
+    "label": "f32r",
+    "image": {"service": IMAGE + "-b", "url": None, "width": 3000, "height": 4000},
+}
 BARE = {"id": "https://h/canvas/bare", "label": "f9r", "image": {"service": None}}
+FRAME_A = {
+    "image": IMAGE,
+    "width": 729,
+    "height": 1000,
+    "shape": "rect",
+    "x": 10,
+    "y": 20,
+    "w": 30,
+    "h": 40,
+}
+FRAME_B = {**FRAME_A, "image": IMAGE + "-b", "x": 1}
 POINT = {
     "image": IMAGE,
     "width": 729,
@@ -1788,7 +1804,9 @@ class PlaceTests(RowsCase):
     def setUp(self):
         super().setUp()
         canvases = mock.patch.object(
-            geometry, "document_canvases", return_value=("https://h/m", [CANVAS, BARE])
+            geometry,
+            "document_canvases",
+            return_value=("https://h/m", [CANVAS, CANVAS_B, BARE]),
         )
         canvases.start()
         self.addCleanup(canvases.stop)
@@ -1910,6 +1928,63 @@ class PlaceTests(RowsCase):
             [{"row": str(self.second.id), "position": POINT, "folio": "F. 031 V"}],
         )
         self.assertEqual(self.cell(self.second, "folio")["value"], "31v")
+
+    def imaging(self):
+        return rows.add_row(self.run, kind="imaging")
+
+    def test_an_imaging_row_takes_one_frame_per_page(self):
+        row = self.imaging()
+        rows.place(
+            self.run, [{"row": str(row.id), "position": {"frames": [FRAME_A, FRAME_B]}}]
+        )
+        self.assertEqual(self.state(row), "placed")
+        self.assertEqual(self.cell(row)["value"], {"frames": [FRAME_A, FRAME_B]})
+
+    def test_a_second_frame_on_the_same_canvas_replaces_the_first(self):
+        row = self.imaging()
+        later = {**FRAME_A, "x": 99}
+        rows.place(
+            self.run,
+            [{"row": str(row.id), "position": {"frames": [FRAME_A, FRAME_B, later]}}],
+        )
+        self.assertEqual(self.cell(row)["value"], {"frames": [later, FRAME_B]})
+
+    def test_a_point_row_refuses_a_list_of_frames(self):
+        with self.assertRaisesMessage(ValueError, "bad_value"):
+            rows.place(
+                self.run,
+                [{"row": str(self.second.id), "position": {"frames": [FRAME_A]}}],
+            )
+        with self.assertRaisesMessage(ValueError, "bad_value"):
+            rows.set_cell(self.second, "position", {"frames": [FRAME_A]})
+        self.assertEqual(self.state(self.second), "to_place")
+
+    def test_a_list_of_frames_names_images_of_the_document(self):
+        row = self.imaging()
+        other = {**FRAME_B, "image": "https://h/iiif/3/other"}
+        with self.assertRaisesMessage(ValueError, "zone_not_in_document"):
+            rows.place(
+                self.run,
+                [{"row": str(row.id), "position": {"frames": [FRAME_A, other]}}],
+            )
+
+    def test_a_malformed_list_of_frames_is_refused(self):
+        for frames in ([], [POINT], [FRAME_A] * 0, "x", [{**FRAME_A, "z": 1}]):
+            with self.subTest(frames=frames):
+                with self.assertRaisesMessage(ValueError, "bad_value"):
+                    rows.set_cell(self.imaging(), "position", {"frames": frames})
+        with self.assertRaisesMessage(ValueError, "bad_value"):
+            rows.set_cell(
+                self.imaging(), "position", {"frames": [FRAME_A], "shape": "rect"}
+            )
+
+    def test_frames_of_gives_the_frames_of_either_shape(self):
+        self.assertEqual(rows.frames_of(POINT), [POINT])
+        self.assertEqual(
+            rows.frames_of({"frames": [FRAME_A, FRAME_B]}), [FRAME_A, FRAME_B]
+        )
+        for none in (None, {"shape": "none"}, {"frames": []}, "here", []):
+            self.assertEqual(rows.frames_of(none), [])
 
     def test_confirming_a_row_without_position_is_refused(self):
         with self.assertRaisesMessage(ValueError, "bad_value"):

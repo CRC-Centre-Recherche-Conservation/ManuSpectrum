@@ -5,9 +5,12 @@ import { stateOf } from "./image-list";
 import {
     hitSpot,
     parseCoordinates,
+    framesOf,
+    imagesOf,
     pixelOf,
     positionOf,
     rectOf,
+    withFrame,
 } from "./place";
 
 const FIXED_STATES = new Set(["written", "kept", "undone"]);
@@ -53,26 +56,45 @@ export const readOnlyZone = (feature, layer) => {
 const item = (row, page, fields) => {
     const folio = cellOf(row, "folio");
     const typedFolio = !folio || folio.value === null || folio.value === "";
+    const onePage = imagesOf(fields.position).length < 2;
     return {
         row: row.id,
         ...fields,
-        ...(typedFolio && page && page.folio ? { folio: page.folio } : {}),
+        ...(typedFolio && onePage && page && page.folio
+            ? { folio: page.folio }
+            : {}),
     };
 };
 
+const isImaging = (row) => Boolean(row) && row.kind === "imaging";
+
+/**
+ * The `position` a rectangle becomes on *row*: an imaging row keeps one
+ * rectangle per page (`withFrame` on what it holds), any other row the
+ * rectangle alone.
+ */
+const rectFor = (row, rect) =>
+    isImaging(row)
+        ? withFrame(cellOf(row, "position") && row.cells.position.value, rect)
+        : rect;
+
 const refused = (refusal) => ({ refusal });
 
-/** The refusal common to every gesture on *row* in *frame*, or `null`. A placed row is moved only on the image it sits on. */
-const checked = (row, frame) => {
+/**
+ * The refusal common to every gesture on *row* in *frame*, or `null`. A placed
+ * row is moved only on the image it sits on; a rectangle (*adds*) of an
+ * imaging row is added on any page.
+ */
+const checked = (row, frame, adds = false) => {
     if (!row) return refused("no_row");
     if (!placeable(row)) return refused("not_placeable");
     if (!frame) return refused("not_ready");
+    if (adds && isImaging(row)) return null;
     const held = cellOf(row, "position") && row.cells.position.value;
     if (
         stateOf(row) === "placed" &&
-        held &&
-        held.image &&
-        held.image !== frame.image
+        framesOf(held).length &&
+        !framesOf(held).some((one) => one.image === frame.image)
     ) {
         return refused("elsewhere");
     }
@@ -83,10 +105,12 @@ const checked = (row, frame) => {
 const spotsOf = (rows, current) =>
     (rows || [])
         .filter((other) => other.id !== current && stateOf(other) === "placed")
-        .map((other) => ({
-            id: other.id,
-            position: cellOf(other, "position").value,
-        }));
+        .flatMap((other) =>
+            framesOf(cellOf(other, "position").value).map((position) => ({
+                id: other.id,
+                position,
+            })),
+        );
 
 const nameOf = (target) =>
     textOf(cellOf(target, "point") && cellOf(target, "point").value) ||
@@ -140,11 +164,12 @@ export const pointGesture = ({ rows, row, page, frame, latlng, zoom }) => {
 
 /**
  * A rectangle dragged between the Leaflet positions *a* and *b*: the zone of
- * *row*, clamped to the image. `{kind: "zone", items}` or `{refusal}`
+ * *row*, clamped to the image. An imaging row adds it as the frame of the page
+ * shown, or replaces the one it has there. `{kind: "zone", items}` or `{refusal}`
  * (`no_area` for a click).
  */
 export const zoneGesture = ({ row, page, frame, a, b }) => {
-    const refusal = checked(row, frame);
+    const refusal = checked(row, frame, true);
     if (refusal) return refusal;
     const position = rectOf(
         frame,
@@ -152,7 +177,10 @@ export const zoneGesture = ({ row, page, frame, a, b }) => {
         pixelOf(b, frame, { clamp: true }),
     );
     if (!position) return refused("no_area");
-    return { kind: "zone", items: [item(row, page, { position })] };
+    return {
+        kind: "zone",
+        items: [item(row, page, { position: rectFor(row, position) })],
+    };
 };
 
 /** « No position »: decided for *row*, which then needs no zone. */
@@ -182,7 +210,7 @@ export const validateGesture = ({ rows }) => {
  * (`bad_coordinates`, `outside`).
  */
 export const coordinateGesture = ({ row, page, frame, text }) => {
-    const refusal = checked(row, frame);
+    const refusal = checked(row, frame, true);
     if (refusal) return refusal;
     const parsed = parseCoordinates(text);
     if (!parsed) return refused("bad_coordinates");
@@ -198,7 +226,11 @@ export const coordinateGesture = ({ row, page, frame, text }) => {
             : rectOf(frame, { x, y }, { x: right, y: bottom });
     return {
         kind: w === undefined ? "point" : "zone",
-        items: [item(row, page, { position })],
+        items: [
+            item(row, page, {
+                position: w === undefined ? position : rectFor(row, position),
+            }),
+        ],
     };
 };
 

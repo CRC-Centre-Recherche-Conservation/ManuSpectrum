@@ -10,10 +10,10 @@ placed. Nothing here writes a tile: a zone written in bulk carries no stamp.
 
 import re
 import uuid
-from typing import Mapping
 
 from arches.app.models.models import TileModel
 
+from manuspectrum.analysis_batches import placement
 from manuspectrum.analysis_batches.sources.base import folio_key
 from manuspectrum.iiif import ids
 from manuspectrum.iiif.frame_writes import frame_for_service
@@ -148,9 +148,9 @@ def export_counts(entries, pages):
         if page["folio"]:
             folios.add(str(page["folio"]).strip().lower())
     zones = [
-        (position, folio)
+        (frame, folio)
         for position, folio in entries
-        if isinstance(position, Mapping) and position.get("shape") in ("point", "rect")
+        for frame in placement.frames_of(position)
     ]
     matched = [
         1
@@ -184,13 +184,13 @@ def services_of(rows, canvases):
     """The distinct image services the *rows*' positions name, in row order; a position no canvas matches names none."""
     found = {}
     for row in rows:
-        position = (row.cells.get("position") or {}).get("value")
-        if not isinstance(position, Mapping):
-            continue
-        try:
-            found[canvas_for(position, canvases)["image"]["service"]] = 1
-        except (Unplaced, KeyError, TypeError):
-            continue
+        for position in placement.frames_of(
+            (row.cells.get("position") or {}).get("value")
+        ):
+            try:
+                found[canvas_for(position, canvases)["image"]["service"]] = 1
+            except (Unplaced, KeyError, TypeError):
+                continue
     return list(found)
 
 
