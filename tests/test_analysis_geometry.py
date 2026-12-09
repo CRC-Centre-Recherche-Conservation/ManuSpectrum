@@ -349,6 +349,61 @@ class PagesTests(SimpleTestCase):
         self.assertTrue(found["viewer_manifest"].endswith("/iiif/v2/manifest/d1"))
 
 
+class PageOfTests(SimpleTestCase):
+    PAGES = [
+        {"canvas": "c1", "service": "https://h/iiif/3/a", "folio": "1r"},
+        {"canvas": "c2", "service": "https://h/iiif/3/b", "folio": "2r"},
+        {"canvas": "c3", "service": None, "folio": "3r"},
+    ]
+
+    def found(self, position, folio=None):
+        return geometry.page_of(position, folio, geometry.page_index(self.PAGES))
+
+    def test_a_position_sits_on_the_page_whose_image_it_names(self):
+        spot = point(1, 2, 10, 20, "https://h/iiif/3/b")
+        self.assertEqual(self.found(spot, "1r"), ("c2", "image"))
+
+    def test_the_image_is_read_through_the_one_rule_of_service_of(self):
+        for image in (
+            "https://h/iiif/3/b/info.json",
+            "https://h/iiif/3/b/",
+            "https://h/iiif/3/b/full/max/0/default.jpg",
+        ):
+            with self.subTest(image=image):
+                self.assertEqual(
+                    self.found(point(1, 2, 10, 20, image)), ("c2", "image")
+                )
+
+    def test_a_canvas_without_service_is_named_by_its_canvas_id(self):
+        self.assertEqual(self.found(point(1, 2, 10, 20, "c3")), ("c3", "image"))
+
+    def test_an_image_the_document_lacks_falls_back_to_the_folio(self):
+        spot = point(1, 2, 10, 20, "https://h/elsewhere")
+        self.assertEqual(self.found(spot, " 2R "), ("c2", "folio"))
+        self.assertEqual(self.found(spot, "9z"), (None, None))
+        self.assertEqual(self.found(spot), (None, None))
+
+    def test_a_row_without_a_real_position_sits_where_its_folio_says(self):
+        self.assertEqual(self.found({"shape": "none"}, "1r"), ("c1", "folio"))
+        self.assertEqual(self.found(None, "3r"), ("c3", "folio"))
+
+    def test_the_export_counts_and_zones_follow_the_same_rule(self):
+        spot = point(1, 2, 10, 20, "https://h/iiif/3/a/info.json")
+        counts = geometry.export_counts([(spot, None), (spot, "9z")], self.PAGES)
+        self.assertEqual(counts, {"zones": 2, "matched": 2})
+        (zone,) = geometry.export_zones(
+            [
+                {
+                    "label": "L",
+                    "folio": "2r",
+                    "position": rect(1, 2, 3, 4, 10, 20, "https://h/iiif/3/a/"),
+                }
+            ],
+            self.PAGES,
+        )
+        self.assertEqual(zone["canvas"], "c1")
+
+
 class SavedZoneTests(reg.AnnotationFixtures):
     def test_a_saved_zone_keeps_the_stamp_the_batch_wrote(self):
         made = geometry.feature(
@@ -468,7 +523,8 @@ class ComponentZoneTests(SimpleTestCase):
             [("Initial", "c1"), ("Lost", "c2"), ("Bare", None)],
         )
         self.assertEqual(found[0]["position"], rect(1, 2, 3, 4, 729, 1000))
-        self.assertEqual(set(found[0]), {"label", "folio", "canvas", "position"})
+        self.assertEqual(set(found[0]), {"label", "folio", "canvas", "by", "position"})
+        self.assertEqual([z["by"] for z in found], ["image", "folio", None])
 
 
 class SourceTests(SimpleTestCase):

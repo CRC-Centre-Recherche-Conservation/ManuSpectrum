@@ -436,7 +436,7 @@ $ac-typed: #7b4bb0;
     text-align: left;
 
     &:hover {
-        background: #f0f4f8;
+        background: $mf-bg;
     }
 
     &:focus-visible {
@@ -465,11 +465,11 @@ $ac-typed: #7b4bb0;
 }
 
 .ac-image-row-state--to_place {
-    color: #8a5a00;
+    color: $mf-warn-ink;
 }
 
 .ac-image-row-state--placed {
-    color: #1d6b3a;
+    color: $mf-success;
 }
 
 .ac-image-row-state--to_check {
@@ -478,7 +478,7 @@ $ac-typed: #7b4bb0;
 
 .ac-image-row-state--none,
 .ac-image-row-state--stored {
-    color: #5c6b7a;
+    color: $mf-muted;
 }
 
 .ac-image-row-hint {
@@ -487,13 +487,13 @@ $ac-typed: #7b4bb0;
 }
 
 .ac-mark {
-    stroke: #1d6b3a;
-    fill: #1d6b3a;
+    stroke: $mf-success;
+    fill: $mf-success;
     fill-opacity: 0.35;
 }
 
 .ac-mark--placed {
-    stroke: #1d6b3a;
+    stroke: $mf-success;
 }
 
 .ac-mark--to_check {
@@ -509,10 +509,22 @@ $ac-typed: #7b4bb0;
     fill: none;
 }
 
+.ac-zone--checked {
+    stroke-dasharray: none;
+}
+
+// The rectangle being drawn with the zone tool (leaflet-draw's `shapeOptions.className`).
+.ac-draw {
+    stroke: $mf-accent;
+    stroke-width: 2;
+    fill: $mf-accent;
+    fill-opacity: 0.15;
+}
+
 .ac-mark--current {
-    stroke: #1b6ec2;
+    stroke: $mf-accent;
     stroke-width: 3;
-    fill: #1b6ec2;
+    fill: $mf-accent;
     fill-opacity: 0.5;
 }
 

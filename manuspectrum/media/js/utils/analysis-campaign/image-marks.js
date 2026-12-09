@@ -9,19 +9,20 @@ const labelOf = (row) => {
 };
 
 /**
- * What to draw on the page of *frame* for *rows*: one mark per row whose
- * position is a point or a rectangle on that image, `{id, shape, state,
- * current, label, latlng | bounds}` with the Leaflet geometry of
- * `place.latLngOf` / `boundsOf`. A row decided « no position », one without a
- * place and one placed on another image draw nothing, except a position to
- * check (an export's) whose row `onPage` says sits on this page: it names the
- * image the export was drawn on and is scaled to the served frame. `current`
- * is the id of the row selected in the list.
+ * What to draw on the page *page* (its canvas id) shown in *frame* for *rows*:
+ * one mark per row the server lays on that page (`row.page`) whose position is
+ * a point or a rectangle, `{id, shape, state, current, label, latlng |
+ * bounds}` with the Leaflet geometry of `place.latLngOf` / `boundsOf`. A
+ * position is read in the frame it carries (`width`, `height`) and scaled to
+ * the served one; a row decided « no position », one without a place and one
+ * on another page draw nothing. `current` is the id of the row selected in
+ * the list.
  */
-export const marksOf = (rows, frame, { current, onPage } = {}) => {
-    if (!frame) return [];
+export const marksOf = (rows, frame, { current, page } = {}) => {
+    if (!frame || !page) return [];
     const marks = [];
     for (const row of rows || []) {
+        if (row.page !== page) continue;
         const position = cellOf(row, "position") && row.cells.position.value;
         if (
             !position ||
@@ -29,17 +30,10 @@ export const marksOf = (rows, frame, { current, onPage } = {}) => {
         ) {
             continue;
         }
-        const state = stateOf(row);
-        const here =
-            position.image === frame.image ||
-            (state === "to_check" &&
-                typeof onPage === "function" &&
-                onPage(row));
-        if (!here) continue;
         const base = {
             id: row.id,
             shape: position.shape,
-            state,
+            state: stateOf(row),
             current: row.id === current,
             label: labelOf(row),
         };
@@ -103,6 +97,7 @@ export const zonesOf = (zones, frame, page) => {
             found.push({
                 label: typeof zone.label === "string" ? zone.label : "",
                 bounds,
+                checked: Boolean(zone.confirmed),
             });
         }
     }
@@ -110,16 +105,17 @@ export const zonesOf = (zones, frame, page) => {
 };
 
 /**
- * Replaces the layers of *group* by dashed outlines of the *zones* of
- * `zonesOf`: no fill, not interactive, so a click on one is a click on the
- * page. The label goes through an element's `textContent`.
+ * Replaces the layers of *group* by outlines of the *zones* of `zonesOf`,
+ * dashed while nobody checked them and plain once checked: no fill, not
+ * interactive, so a click on one is a click on the page. The label goes
+ * through an element's `textContent`.
  */
 export const drawZones = (L, group, zones) => {
     group.clearLayers();
     for (const zone of zones) {
         const layer = L.rectangle(zone.bounds, {
             interactive: false,
-            className: "ac-zone",
+            className: zone.checked ? "ac-zone ac-zone--checked" : "ac-zone",
         });
         if (zone.label) {
             const label = document.createElement("span");

@@ -181,7 +181,6 @@ describe("remains", () => {
             {
                 key: "no_position",
                 text: "2 analyses without a position",
-                step: "image",
             },
             {
                 key: "failed",
@@ -220,7 +219,6 @@ describe("remains", () => {
             {
                 key: "no_position",
                 text: "1 analysis without a position",
-                step: "image",
             },
         ]);
     });

@@ -908,6 +908,11 @@
     ac-image-without-folio='{% trans "Without a page" as acImageWithoutFolio %} "{{ acImageWithoutFolio|escapejs }}"'
     ac-image-to-place='{% trans "{n} to place" as acImageToPlace %} "{{ acImageToPlace|escapejs }}"'
     ac-image-to-check='{% trans "{n} to check" as acImageToCheck %} "{{ acImageToCheck|escapejs }}"'
+    ac-image-no-image='{% trans "This page has no image to place the measurement on." as acImageNoImage %} "{{ acImageNoImage|escapejs }}"'
+    ac-image-no-service='{% trans "This page has no image service: nothing can be placed on it." as acImageNoService %} "{{ acImageNoService|escapejs }}"'
+    ac-image-foreign-image='{% trans "A position of the export was drawn on another image than this page's: place it again on this page, then validate." as acImageForeignImage %} "{{ acImageForeignImage|escapejs }}"'
+    ac-image-other-analysis='{% trans "That point belongs to an analysis that is not in this campaign: take up the existing analyses of the document in the data step to repeat it." as acImageOtherAnalysis %} "{{ acImageOtherAnalysis|escapejs }}"'
+    ac-image-busy='{% trans "The previous change is still being saved: try again in a moment." as acImageBusy %} "{{ acImageBusy|escapejs }}"'
 
     {% comment %} File licences — catalogue of the licence picker and notice (utils/file-license.js). {% endcomment %}
     license-catalogue='{% license_catalogue_json %}'

@@ -221,6 +221,10 @@ PLAN_WARNINGS = {
         "The annotated image and the one the document serves differ in "
         "proportions: no position is written."
     ),
+    "component_zone_to_check": gettext_noop(
+        "The zone of the component comes from an annotation export and nobody "
+        "has checked it on the image: the component is created without a zone."
+    ),
     "zone_image_unreadable": gettext_noop(
         "The image description could not be read: no position is written."
     ),

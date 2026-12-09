@@ -44,7 +44,14 @@ from manuspectrum.measurement_files.writer import digest
 from manuspectrum.models import AnalysisRow, Embargo, MeasurementRun
 from manuspectrum.utils.public_visibility import anonymous_user, visible_set
 from tests.explorer_fixtures import DRAFT
-from tests.test_analysis_plan import FRAME, SERVICE, PlanCase, export_zone, position
+from tests.test_analysis_plan import (
+    FRAME,
+    SERVICE,
+    PlanCase,
+    checked_zones,
+    export_zone,
+    position,
+)
 from tests.test_analysis_targets import make_list
 from tests.test_measurement_writer import publish_graph
 
@@ -313,8 +320,11 @@ class NewRowTests(WriteCase):
         self.assertEqual(feature["properties"]["msFrame"], "read")
 
     def test_a_created_component_is_written_with_the_zone_of_its_export(self):
+        zone = export_zone()
         run = self.writing(
-            components=self.create_component(), component_zones=[export_zone()]
+            components=self.create_component(),
+            component_zones=[zone],
+            confirmed_zones=checked_zones(zone),
         )
         row = self.new_row(run, word="lettrine")
         self.write(run, row)
@@ -329,6 +339,20 @@ class NewRowTests(WriteCase):
         (tile,) = self.tiles_of(component, "location_in_document", "component")
         self.assertIn(
             str(tile.pk), [t["id"] for t in written["tiles"] if t["role"] == "location"]
+        )
+
+    def test_a_component_zone_nobody_checked_is_not_written(self):
+        run = self.writing(
+            components=self.create_component(), component_zones=[export_zone()]
+        )
+        row = self.new_row(run, word="lettrine")
+        self.write(run, row)
+        written = self.row_now(row).written
+        component = next(
+            r["id"] for r in written["resources"] if r["model"] == "component"
+        )
+        self.assertEqual(
+            list(self.tiles_of(component, "location_in_document", "component")), []
         )
 
     def test_the_sample_gets_its_own_zone(self):

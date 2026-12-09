@@ -57,6 +57,7 @@
         <h5 class="ac-image-group-head d-flex flex-wrap align-items-center gap-8">
             <button type="button" class="btn btn-link btn-xs" data-bind="enable: page, text: label, click: $component.goToGroup"></button>
             <span class="text-muted text-sm" data-bind="text: countsLine"></span>
+            <span class="text-muted text-sm" data-bind="visible: noImage">{% trans "No image service" %}</span>
         </h5>
         <ul class="list-unstyled ac-image-rows">
             <!-- ko foreach: lines -->

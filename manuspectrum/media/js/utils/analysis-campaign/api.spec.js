@@ -449,6 +449,22 @@ describe("the campaign's own routes", () => {
         });
     });
 
+    it("place sends the component zones to check beside the items, and only when there are some", async () => {
+        const { api, fetchImpl } = make(
+            json({ rows: [], confirmed_zones: ["2r|initial"] }),
+            json({ rows: [] }),
+        );
+        await api.place("r1", [], { "2r|initial": true });
+        await api.place("r1", [{ row: "a", confirm: true }], {});
+        expect(sent(fetchImpl, 0).body).toEqual({
+            items: [],
+            zones: { "2r|initial": true },
+        });
+        expect(sent(fetchImpl, 1).body).toEqual({
+            items: [{ row: "a", confirm: true }],
+        });
+    });
+
     it("report names the page language so the names are read in it", async () => {
         const { api, fetchImpl } = make(json({ state: "written", report: {} }));
         arches.activeLanguage = "fr";

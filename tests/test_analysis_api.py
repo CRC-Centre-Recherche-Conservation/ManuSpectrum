@@ -3993,13 +3993,20 @@ class PagesRouteTests(ApiCase):
             return self.client.get(self.name("pages", run))
 
     def position_row(self, run, key, position, source="annotations", folio=None):
+        claim = {
+            "value": position,
+            "source": source,
+            "raw": "",
+            "locator": "",
+            "rule": "",
+        }
         cells = {
             "position": {
                 "value": position,
                 "degree": "read",
                 "source": source,
                 "conflict": False,
-                "claims": [],
+                "claims": [claim],
             }
         }
         if folio is not None:
@@ -4055,6 +4062,27 @@ class PagesRouteTests(ApiCase):
             {"zones": 2, "matched": 1},
         )
 
+    def test_a_position_the_person_confirmed_still_counts_as_the_export_gave_it(self):
+        run = self.make_batch(state="review")
+        on_page = {
+            "image": "https://h/iiif/3/p2",
+            "width": 100,
+            "height": 200,
+            "shape": "point",
+            "x": 1,
+            "y": 2,
+        }
+        row = self.position_row(run, "a", on_page)
+        cell = row.cells["position"]
+        cell["source"] = "typed"
+        cell["claims"].append({**cell["claims"][0], "source": "typed"})
+        AnalysisRow.objects.filter(pk=row.pk).update(cells=row.cells)
+        body = self.pages(run, manifest_of(3)).json()
+        self.assertEqual(
+            {k: body["export"][k] for k in ("zones", "matched")},
+            {"zones": 1, "matched": 1},
+        )
+
     def test_the_export_lists_its_component_zones_with_the_page_they_sit_on(self):
         run = self.make_batch(state="review")
         zone = {
@@ -4083,6 +4111,9 @@ class PagesRouteTests(ApiCase):
                     "label": "Initial",
                     "folio": "2r",
                     "canvas": "https://h/canvas/2",
+                    "by": "image",
+                    "key": "2r|initial",
+                    "confirmed": False,
                     "position": zone,
                 }
             ],
@@ -4107,6 +4138,33 @@ class PagesRouteTests(ApiCase):
         self.assertEqual(
             {k: body["export"][k] for k in ("zones", "matched")},
             {"zones": 3, "matched": 1},
+        )
+
+    def test_the_component_zones_carry_their_key_and_whether_they_were_checked(self):
+        run = self.make_batch(state="review")
+        zone = {
+            "image": "https://h/iiif/3/p2",
+            "width": 100,
+            "height": 200,
+            "shape": "rect",
+            "x": 1,
+            "y": 2,
+            "w": 30,
+            "h": 40,
+        }
+        MeasurementRun.objects.filter(pk=run.pk).update(
+            options={
+                "component_zones": [
+                    {"label": "Initial", "folio": "2r", "position": zone},
+                    {"label": "Border", "folio": "2r", "position": zone},
+                ],
+                "confirmed_zones": {"2r|initial": zone},
+            }
+        )
+        body = self.pages(run, manifest_of(3)).json()
+        self.assertEqual(
+            [(z["key"], z["confirmed"]) for z in body["export"]["component_zones"]],
+            [("2r|initial", True), ("2r|border", False)],
         )
 
     def test_the_sql_count_does_not_grow_with_the_canvases(self):
@@ -4183,6 +4241,132 @@ class PlacementRouteTests(ApiCase):
         self.assertEqual(row["placement"], "placed")
         self.assertEqual(row["cells"]["position"]["value"], self.POINT)
         self.assertEqual(row["cells"]["position"]["source"], "typed")
+
+    def listed(self):
+        return {
+            r["id"]: r
+            for r in self.client.get(self.name("rows", self.run)).json()["rows"]
+        }
+
+    def test_each_row_carries_the_page_it_sits_on_and_what_says_so(self):
+        by_image = self.row(5, position={**self.POINT, "image": self.SERVICE + "/"})
+        by_folio = self.row(6, folio="3r")
+        foreign = self.row(
+            7, position={**self.POINT, "image": "https://h/iiif/3/other"}, folio="1r"
+        )
+        nowhere = self.row(8, position={"shape": "none"})
+        shown = self.listed()
+        found = {
+            n: (shown[str(r.id)]["page"], shown[str(r.id)]["page_by"])
+            for n, r in (
+                ("image", by_image),
+                ("folio", by_folio),
+                ("foreign", foreign),
+                ("none", nowhere),
+            )
+        }
+        self.assertEqual(
+            found,
+            {
+                "image": ("https://h/canvas/2", "image"),
+                "folio": ("https://h/canvas/3", "folio"),
+                "foreign": ("https://h/canvas/1", "folio"),
+                "none": (None, None),
+            },
+        )
+
+    def test_a_placed_row_keeps_the_page_of_its_image_in_every_spelling(self):
+        for n, image in enumerate(
+            (
+                self.SERVICE,
+                self.SERVICE + "/info.json",
+                self.SERVICE + "/full/max/0/default.jpg",
+            )
+        ):
+            with self.subTest(image=image):
+                row = self.row(30 + n)
+                (placed,) = self.post(
+                    {
+                        "items": [
+                            {
+                                "row": str(row.id),
+                                "position": {**self.POINT, "image": image},
+                            }
+                        ]
+                    }
+                ).json()["rows"]
+                self.assertEqual(
+                    (placed["page"], placed["page_by"]),
+                    ("https://h/canvas/2", "image"),
+                )
+
+    def test_a_row_listing_without_position_or_folio_reads_no_manifest(self):
+        with mock.patch.object(geometry, "document_canvases") as read:
+            self.client.get(self.name("rows", self.run))
+        read.assert_not_called()
+
+    def test_confirming_a_position_whose_image_is_not_the_documents_is_a_400(self):
+        far = self.row(7, position={**self.POINT, "image": "https://h/iiif/3/other"})
+        response = self.post({"items": [{"row": str(far.id), "confirm": True}]})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "zone_not_in_document")
+        self.assertEqual(self.listed()[str(far.id)]["placement"], "to_check")
+
+    def test_a_placed_position_refreshes_the_component_notices(self):
+        with mock.patch.object(
+            batch_rows, "refresh_notices", wraps=batch_rows.refresh_notices
+        ) as refresh:
+            self.post(
+                {"items": [{"row": str(self.rows[0].id), "position": self.POINT}]}
+            )
+            self.assertEqual(refresh.call_count, 1)
+            first = self.row(7, position=self.POINT)
+            self.post({"items": [{"row": str(first.id), "confirm": True}]})
+            self.assertEqual(refresh.call_count, 2)
+            self.post({"items": [{"row": str(first.id), "point": "P1"}]})
+            self.assertEqual(refresh.call_count, 2)
+
+    def zoned_run(self):
+        zone = {**self.POINT, "shape": "rect", "w": 30, "h": 40}
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            options={
+                "component_zones": [
+                    {"label": "Initial", "folio": "2r", "position": zone}
+                ]
+            }
+        )
+        return zone
+
+    def test_a_component_zone_is_checked_with_the_page_and_taken_back(self):
+        zone = self.zoned_run()
+        answer = self.post({"items": [], "zones": {"2r|initial": True}})
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual(answer.json()["confirmed_zones"], ["2r|initial"])
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.options["confirmed_zones"], {"2r|initial": zone})
+        back = self.post({"items": [], "zones": {"2r|initial": False}})
+        self.assertEqual(back.json()["confirmed_zones"], [])
+
+    def test_the_zones_and_the_rows_are_checked_in_one_call(self):
+        self.zoned_run()
+        first = self.row(7, position=self.POINT)
+        answer = self.post(
+            {
+                "items": [{"row": str(first.id), "confirm": True}],
+                "zones": {"2r|initial": True},
+            }
+        ).json()
+        self.assertEqual(answer["rows"][0]["placement"], "placed")
+        self.assertEqual(answer["confirmed_zones"], ["2r|initial"])
+
+    def test_a_zone_the_export_does_not_hold_or_a_malformed_choice_is_a_400(self):
+        self.zoned_run()
+        for zones in ({"9z|nothing": True}, {"2r|initial": "yes"}, ["2r|initial"]):
+            with self.subTest(zones=zones):
+                self.assertEqual(
+                    self.post({"items": [], "zones": zones}).status_code, 400
+                )
+        self.assertEqual(self.post({"items": []}).status_code, 400)
 
     def test_the_row_listing_carries_each_placement_state(self):
         exported = self.row(5, position={**self.POINT, "x": 1})

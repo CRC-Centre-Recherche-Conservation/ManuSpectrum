@@ -4,10 +4,6 @@ const STATES = ["to_place", "placed", "to_check", "none", "stored"];
 export const WITHOUT_FOLIO = "without-folio";
 
 const cellOf = (row, field) => (row && row.cells && row.cells[field]) || null;
-const folioOf = (value) =>
-    typeof value === "string" || typeof value === "number"
-        ? String(value).trim().toLowerCase()
-        : "";
 
 /**
  * The placement state of a row: the server's `placement` (`to_place`,
@@ -36,37 +32,21 @@ export const counts = (group) => {
     return out;
 };
 
-const pageOf = (row, pages, byFolio) => {
-    const cell = cellOf(row, "position");
-    const image = cell && cell.value && cell.value.image;
-    if (image) {
-        const there = pages.find(
-            (page) => page.service === image || page.canvas === image,
-        );
-        if (there) return there;
-    }
-    return byFolio.get(folioOf(cellOf(row, "folio") && row.cells.folio.value));
-};
-
 /**
  * The rows laid under the pages of the Document (`GET pages`), as
  * `[{key, page, label, rows, counts}]`: a page that holds a row, in the order
  * of the manifest, then one group (`WITHOUT_FOLIO`) for the rows that sit on
- * no page. A row sits where its position is when that position names an image
- * of the list, else on the first page whose `folio` equals its folio cell.
- * Rows keep their order inside a group.
+ * no page. A row sits on the page the server says (`row.page`, the canvas:
+ * `geometry.page_of`, the one rule of the step, the server's); the front never
+ * compares image addresses. Rows keep their order inside a group.
  */
 export const groupsOf = (rows, pages) => {
     const list = Array.isArray(pages) ? pages : [];
-    const byFolio = new Map();
-    for (const page of list) {
-        const key = folioOf(page.folio);
-        if (key && !byFolio.has(key)) byFolio.set(key, page);
-    }
+    const byCanvas = new Map(list.map((page) => [page.canvas, page]));
     const members = new Map();
     const loose = [];
     for (const row of rows || []) {
-        const page = pageOf(row, list, byFolio);
+        const page = (row && row.page && byCanvas.get(row.page)) || null;
         if (!page) {
             loose.push(row);
         } else if (members.has(page)) {
@@ -92,6 +72,48 @@ export const groupsOf = (rows, pages) => {
         });
     }
     return groups.map((group) => ({ ...group, counts: counts(group) }));
+};
+
+const bare = (service) =>
+    typeof service === "string"
+        ? service.replace(/\/info\.json$/, "").replace(/\/+$/, "")
+        : null;
+
+/**
+ * The canvas object of the viewer (`canvases`, each with the `id` Arches gives
+ * it: its image service) that shows *page*, `null` for a page without image
+ * service. The service is compared as `bare` addresses; when the viewer's
+ * manifest names the services another way than the stored one (a legacy host
+ * the server rewrote), the canvas at the page's position is taken when both
+ * lists have the same length.
+ */
+export const canvasOfPage = (pages, canvases, page) => {
+    if (!page || !page.placeable || !page.service) return null;
+    const list = canvases || [];
+    const same = list.find(
+        (canvas) => canvas.id && bare(canvas.id) === bare(page.service),
+    );
+    if (same) return same;
+    const at = (pages || []).indexOf(page);
+    const ordered = at >= 0 && list.length === pages.length ? list[at] : null;
+    return ordered && ordered.id ? ordered : null;
+};
+
+/** The page of *pages* the viewer shows when its canvas is *service*: the converse of `canvasOfPage`; `null` for none or a page that cannot be placed on. */
+export const pageOfCanvas = (pages, canvases, service) => {
+    if (!service) return null;
+    const list = pages || [];
+    const found = list.find(
+        (page) =>
+            page.placeable &&
+            page.service &&
+            bare(page.service) === bare(service),
+    );
+    if (found) return found;
+    const at = (canvases || []).findIndex((canvas) => canvas.id === service);
+    const ordered =
+        at >= 0 && canvases.length === list.length ? list[at] : null;
+    return ordered && ordered.placeable ? ordered : null;
 };
 
 /** The ids of the rows in the order of the screen: the keyboard's. */

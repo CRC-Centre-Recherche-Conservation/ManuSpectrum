@@ -67,6 +67,7 @@ WARN_TARGETS_DOCUMENT = "targets_document"
 WARN_ZONE_NOT_IN_DOCUMENT = "zone_not_in_document"
 WARN_ZONE_WITHOUT_SERVICE = "zone_without_service"
 WARN_ZONE_PROPORTIONS = "zone_proportions"
+WARN_COMPONENT_ZONE_TO_CHECK = "component_zone_to_check"
 WARN_ZONE_IMAGE_UNREADABLE = "zone_image_unreadable"
 WARN_ZONE_ESTIMATED = "zone_estimated"
 WARN_ZONE_DIFFERS = "zone_differs"
@@ -623,8 +624,7 @@ def _folio_text(row):
 def _has_zone(ctx, analysis):
     """Whether the stored Analysis *analysis* holds a zone feature."""
     return any(
-        isinstance(value, Mapping) and value.get("features")
-        for value in _stored_values(ctx, analysis, "zone")
+        placement.holds_zone(value) for value in _stored_values(ctx, analysis, "zone")
     )
 
 
@@ -791,7 +791,11 @@ def _component(ctx, draft, folio_text):
         )
         if export_zone is not None:
             feature, _ = _zone(ctx, draft, export_zone["position"], "comp_zone")
-            if feature is not None:
+            if feature is not None and not targets.confirmed_position(
+                ctx.options, export_zone
+            ):
+                draft.warn(WARN_COMPONENT_ZONE_TO_CHECK)
+            elif feature is not None:
                 draft.op(
                     "tile", "component", "location", placeholder, {"comp_zone": feature}
                 )

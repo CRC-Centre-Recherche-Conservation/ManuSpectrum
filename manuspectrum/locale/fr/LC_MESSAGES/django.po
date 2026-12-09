@@ -12962,3 +12962,47 @@ msgid ""
 msgstr ""
 "Cette mesure est déjà placée sur une autre page : choisissez-la dans la liste "
 "pour revenir à cette page."
+
+# analysis campaign: on the image, fix wave
+#: templates/javascript.htm
+msgid "This page has no image to place the measurement on."
+msgstr "Cette page n'a pas d'image sur laquelle placer la mesure."
+
+#: templates/javascript.htm
+msgid "This page has no image service: nothing can be placed on it."
+msgstr "Cette page n'a pas de service d'image : rien ne peut y être placé."
+
+#: templates/javascript.htm
+msgid ""
+"A position of the export was drawn on another image than this page's: place "
+"it again on this page, then validate."
+msgstr ""
+"Une position de l'export a été dessinée sur une autre image que celle de "
+"cette page : placez-la de nouveau sur cette page, puis validez."
+
+#: templates/javascript.htm
+msgid ""
+"That point belongs to an analysis that is not in this campaign: take up the "
+"existing analyses of the document in the data step to repeat it."
+msgstr ""
+"Ce point appartient à une analyse qui n'est pas dans cette campagne : "
+"reprenez les analyses existantes du document à l'étape des données pour la "
+"refaire."
+
+#: templates/javascript.htm
+msgid "The previous change is still being saved: try again in a moment."
+msgstr ""
+"Le changement précédent est encore en cours d'enregistrement : réessayez "
+"dans un instant."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "No image service"
+msgstr "Pas de service d'image"
+
+#: constants/analysis_batches.py
+msgid ""
+"The zone of the component comes from an annotation export and nobody has "
+"checked it on the image: the component is created without a zone."
+msgstr ""
+"La zone du composant vient d'un export d'annotations et personne ne l'a "
+"vérifiée sur l'image : le composant est créé sans zone."

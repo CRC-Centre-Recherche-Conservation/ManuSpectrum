@@ -18,7 +18,6 @@ export const CAMPAIGN_KEYS = {
     techniques: "techniques",
     settings: "settings",
     manifest: (documentId) => `document:manifest:${documentId}`,
-    pages: (documentId) => `document:pages:${documentId}`,
     uploads: "data:uploads",
     stored: "data:stored",
     status: (documentId, projectId) =>
@@ -59,7 +58,7 @@ const WITH_TARGETS = [...RUN_READS, CAMPAIGN_KEYS.targets];
  * or create or remove Samples; the personal settings after a decision (it
  * remembers its choice) or `forgetSetting`; the dictionary after `saveCode` /
  * `deleteCode`. Reference data (`limits`, `fields`, `techniques`) and the
- * manifest and the pages of a Document are never stale. Every write but
+ * manifest of a Document is never stale (the pages carry the run's export: read each time). Every write but
  * `forgetSetting` also makes the cached run stale (see `guarded`).
  */
 export const WRITE_DROPS = {

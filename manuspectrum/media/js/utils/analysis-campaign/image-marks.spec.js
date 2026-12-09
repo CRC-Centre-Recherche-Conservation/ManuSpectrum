@@ -23,9 +23,11 @@ const at = (shape, extra = {}) => ({
     y: 640,
     ...extra,
 });
-const row = (id, position, placement, source = "typed") => ({
+const CANVAS_1 = "https://iiif.test/canvas/1";
+const row = (id, position, placement, source = "typed", page = CANVAS_1) => ({
     id,
     placement,
+    page,
     cells: {
         code: cell(`code-${id}`),
         position: position ? { ...cell(position), source } : { value: null },
@@ -33,14 +35,14 @@ const row = (id, position, placement, source = "typed") => ({
 });
 
 describe("marksOf", () => {
-    it("draws the rows placed on this image, a point and a rectangle", () => {
+    it("draws the rows the server lays on this page, a point and a rectangle", () => {
         const marks = marksOf(
             [
                 row("a", at("point"), "placed"),
                 row("b", at("rect", { w: 64, h: 32 }), "placed"),
             ],
             FRAME,
-            { current: "b" },
+            { current: "b", page: CANVAS_1 },
         );
         expect(marks).toEqual([
             {
@@ -65,47 +67,73 @@ describe("marksOf", () => {
         ]);
     });
 
-    it("keeps a position to check and leaves out the rows without a place, on another image or decided none", () => {
-        const elsewhere = at("point", { image: "https://iiif.test/image/2" });
+    it("leaves out the rows without a place, decided none, or on another page", () => {
         const marks = marksOf(
             [
                 row("a", at("point"), "to_check", "annotations"),
                 row("b", null, "to_place"),
-                row("c", elsewhere, "placed"),
+                row(
+                    "c",
+                    at("point"),
+                    "placed",
+                    "typed",
+                    "https://iiif.test/canvas/2",
+                ),
                 row("d", { shape: "none" }, "none"),
+                row("e", at("point"), "placed", "typed", null),
             ],
             FRAME,
-            {},
+            { page: CANVAS_1 },
         );
         expect(marks.map((mark) => [mark.id, mark.state])).toEqual([
             ["a", "to_check"],
         ]);
     });
 
-    it("draws a position to check that names another image when its row sits on the page, scaled to the served frame", () => {
+    it("draws a validated position where the position to check was, whatever the spelling of its image", () => {
+        const spelled = at("point", { image: `${FRAME.image}/info.json` });
+        const rows = [row("a", spelled, "to_check", "annotations")];
+        const before = marksOf(rows, FRAME, { page: CANVAS_1 });
+        const after = marksOf(
+            [
+                {
+                    ...rows[0],
+                    placement: "placed",
+                    cells: {
+                        ...rows[0].cells,
+                        position: {
+                            ...rows[0].cells.position,
+                            source: "typed",
+                        },
+                    },
+                },
+            ],
+            FRAME,
+            { page: CANVAS_1 },
+        );
+        expect(before.map((m) => m.state)).toEqual(["to_check"]);
+        expect(after.map((m) => m.state)).toEqual(["placed"]);
+        expect(after[0].latlng).toEqual(before[0].latlng);
+    });
+
+    it("scales a position of another size to the served frame", () => {
         const foreign = at("point", {
             image: "https://iiif.test/image/other",
             width: FRAME.width / 2,
             height: FRAME.height / 2,
         });
-        const rows = [
-            row("a", foreign, "to_check", "annotations"),
-            row("b", foreign, "to_check", "annotations"),
-            row("c", foreign, "placed"),
-        ];
-        const marks = marksOf(rows, FRAME, {
-            onPage: (r) => r.id !== "b",
-        });
-        expect(marks.map((mark) => [mark.id, mark.state])).toEqual([
-            ["a", "to_check"],
-        ]);
+        const marks = marksOf(
+            [row("a", foreign, "to_check", "annotations")],
+            FRAME,
+            { page: CANVAS_1 },
+        );
         expect(marks[0].latlng).toEqual([-1280 / UNIT, 640 / UNIT]);
     });
 
-    it("answers nothing without a frame", () => {
-        expect(marksOf([row("a", at("point"), "placed")], null, {})).toEqual(
-            [],
-        );
+    it("answers nothing without a frame or a page", () => {
+        const rows = [row("a", at("point"), "placed")];
+        expect(marksOf(rows, null, { page: CANVAS_1 })).toEqual([]);
+        expect(marksOf(rows, FRAME, {})).toEqual([]);
     });
 });
 
@@ -197,7 +225,26 @@ describe("zonesOf", () => {
                     [-(640 + 32) / UNIT, 320 / UNIT],
                     [-640 / UNIT, (320 + 64) / UNIT],
                 ],
+                checked: false,
             },
+        ]);
+    });
+
+    it("says which zones the person checked on the image", () => {
+        const found = zonesOf(
+            [
+                {
+                    ...zone("Done", PAGE.canvas, at("rect", { w: 4, h: 4 })),
+                    confirmed: true,
+                },
+                zone("Open", PAGE.canvas, at("rect", { w: 4, h: 4 })),
+            ],
+            FRAME,
+            PAGE,
+        );
+        expect(found.map((z) => [z.label, z.checked])).toEqual([
+            ["Done", true],
+            ["Open", false],
         ]);
     });
 
@@ -228,6 +275,7 @@ describe("drawZones", () => {
             },
             {
                 label: "",
+                checked: true,
                 bounds: [
                     [2, 2],
                     [3, 3],
@@ -242,6 +290,7 @@ describe("drawZones", () => {
         });
         expect(made[0].tooltip.content.textContent).toBe("<i>x</i>");
         expect(made[0].tooltip.content.children).toHaveLength(0);
+        expect(made[1].options.className).toBe("ac-zone ac-zone--checked");
         expect(made[1].tooltip).toBeNull();
     });
 });

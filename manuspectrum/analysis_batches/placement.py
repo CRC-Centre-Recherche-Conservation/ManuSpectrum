@@ -45,20 +45,79 @@ def state_of(cells, analysis_id, stored):
     return "to_check" if cell.get("source") == "annotations" else "placed"
 
 
+def holds_zone(value):
+    """Whether *value*, the stored value of a zone node, holds a zone feature: the one rule of « this Analysis has a zone »."""
+    return isinstance(value, Mapping) and bool(value.get("features"))
+
+
+def _corners(geometry):
+    """The ``[lng, lat]`` corners of a GeoJSON point or polygon, ``[]`` for anything else."""
+    kind = (geometry or {}).get("type")
+    coordinates = (geometry or {}).get("coordinates")
+    try:
+        if kind == "Point":
+            return [list(coordinates)]
+        if kind == "Polygon":
+            return [list(corner) for corner in coordinates[0]]
+    except (TypeError, IndexError):
+        return []
+    return []
+
+
+def centre_of(value):
+    """The centre of the first stamped feature of the zone *value*, as the position ``{"image", "width", "height", "shape": "point", "x", "y"}`` in pixels of the frame the stamp names; ``None`` when no feature carries a usable stamp.
+
+    Stored units are ``msUnit`` pixels of an ``msImageWidth`` x
+    ``msImageHeight`` image, ``y`` growing downwards.
+    """
+    for feature in (value or {}).get("features") or ():
+        properties = (feature or {}).get("properties") or {}
+        unit = properties.get("msUnit")
+        width = properties.get("msImageWidth")
+        height = properties.get("msImageHeight")
+        image = properties.get("canvas")
+        corners = _corners((feature or {}).get("geometry"))
+        if (
+            not corners
+            or not isinstance(image, str)
+            or not all(
+                isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0
+                for n in (unit, width, height)
+            )
+            or not all(
+                isinstance(n, (int, float)) and not isinstance(n, bool)
+                for corner in corners
+                for n in corner[:2]
+            )
+        ):
+            continue
+        lngs = [corner[0] for corner in corners]
+        lats = [corner[1] for corner in corners]
+        return {
+            "image": image,
+            "width": width,
+            "height": height,
+            "shape": "point",
+            "x": (min(lngs) + max(lngs)) / 2 * unit,
+            "y": 0 - (min(lats) + max(lats)) / 2 * unit,
+        }
+    return None
+
+
 def stored_zones(analysis_ids):
-    """The ids (text) of those *analysis_ids* whose observed-component tile holds a zone feature: one query."""
+    """``{id (text): centre or None}`` of those *analysis_ids* whose observed-component tile holds a zone feature, one query; ``centre`` is ``centre_of`` the zone."""
     ids = {str(i) for i in analysis_ids if i}
     if not ids:
-        return frozenset()
+        return {}
     node = role_node(*ROLES["zone"])
     if node is None or not node.nodegroup_id:
-        return frozenset()
+        return {}
     tiles = TileModel.objects.filter(
         resourceinstance_id__in=ids, nodegroup_id=node.nodegroup_id
     ).values_list("resourceinstance_id", "data")
-    return frozenset(
-        str(resource)
-        for resource, data in tiles
-        if isinstance(value := (data or {}).get(str(node.nodeid)), Mapping)
-        and value.get("features")
-    )
+    found = {}
+    for resource, data in tiles:
+        value = (data or {}).get(str(node.nodeid))
+        if holds_zone(value):
+            found[str(resource)] = found.get(str(resource)) or centre_of(value)
+    return found

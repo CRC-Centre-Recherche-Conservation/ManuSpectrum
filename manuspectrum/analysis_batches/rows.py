@@ -15,6 +15,7 @@ import logging
 import math
 import uuid
 from collections import Counter
+from collections.abc import Mapping
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.db import transaction
@@ -716,8 +717,8 @@ def build_rows(run, cards=None):
         )
 
 
-NOTICE_FIELDS = ("technique", "folio", "word")
-"""The fields a typed edit may change the ``technique`` and ``component`` notices through: the family and the group key."""
+NOTICE_FIELDS = ("technique", "folio", "word", "position")
+"""The fields a typed edit may change the ``technique`` and ``component`` notices through: the family, the group key and the position a Component zone may hold."""
 
 
 def refresh_notices(run):
@@ -993,11 +994,11 @@ def _set_cells(run_id, row_ids, field, value):
 PLACE_KEYS = {"row", "position", "point", "folio", "confirm"}
 
 
-def _place_entries(items):
-    """``[(row id, {field: value or None}, confirm)]`` of the *items* of ``place``, each value checked; ``ValueError("bad_request")`` for a malformed call, ``ValueError("bad_value")`` for a value a field does not take."""
+def _place_entries(items, floor=1):
+    """``[(row id, {field: value or None}, confirm)]`` of the *items* of ``place`` (at least *floor*), each value checked; ``ValueError("bad_request")`` for a malformed call, ``ValueError("bad_value")`` for a value a field does not take."""
     if (
         not isinstance(items, (list, tuple))
-        or not 0 < len(items) <= MAX_BULK_ROWS
+        or not floor <= len(items) <= MAX_BULK_ROWS
         or not all(isinstance(i, dict) and set(i) <= PLACE_KEYS for i in items)
     ):
         raise ValueError("bad_request")
@@ -1021,7 +1022,49 @@ def _place_entries(items):
     return entries
 
 
-def place(run, items):
+def _zone_choices(run, zones):
+    """``{key: bool}`` of *zones* (``None`` for none), each key one of the Component zones of the run's export; ``ValueError("bad_request")`` otherwise."""
+    if zones is None:
+        return {}
+    known = {
+        targets.zone_key(z)
+        for z in run.options.get("component_zones") or ()
+        if isinstance(z.get("position"), Mapping)
+    }
+    if (
+        not isinstance(zones, dict)
+        or len(zones) > MAX_BULK_ROWS
+        or not all(
+            isinstance(k, str) and k in known and isinstance(v, bool)
+            for k, v in zones.items()
+        )
+    ):
+        raise ValueError("bad_request")
+    return zones
+
+
+def _confirm_zones(run, choices):
+    """Record that the Component zones of *choices* (``{key: bool}``) were checked on the image (``True``) or not (``False``): ``options["confirmed_zones"]``, ``{key: position}``, the position the export holds for the key."""
+    if not choices:
+        return
+    positions = {}
+    for zone in run.options.get("component_zones") or ():
+        if isinstance(zone.get("position"), Mapping):
+            positions.setdefault(targets.zone_key(zone), zone["position"])
+
+    def update(options):
+        held = {
+            k: v
+            for k, v in (options.get("confirmed_zones") or {}).items()
+            if choices.get(k) is not False
+        }
+        held.update({k: positions[k] for k, on in choices.items() if on})
+        return {"confirmed_zones": held}
+
+    set_options(run, update)
+
+
+def place(run, items, zones=None):
     """Write the position, point and folio of several rows, one value per row: a ``typed`` claim each.
 
     *items* (at most ``MAX_BULK_ROWS``) are ``{"row", "position"?, "point"?,
@@ -1030,9 +1073,12 @@ def place(run, items):
     away: an export position comes back to be checked). ``confirm: true``
     copies the row's own position (an export one) into a typed claim and
     takes no ``position``. A position's ``image`` must be an image service or
-    a canvas of the Document's manifest. All or nothing, in one transaction
-    under the run's lock: one read, one ``bulk_update``. Returns the rows, by
-    position.
+    a canvas of the Document's manifest, a confirmed one included. *zones*
+    (``{key: bool}``, the ``key`` of ``component_zones``) records that
+    Component zones of the export were checked on the image (``True``) or not
+    any more (``False``); *items* may then be empty. All or nothing, in one
+    transaction under the run's lock: one read, one ``bulk_update``. Returns
+    the rows, by position.
     ``ValueError("bad_request")`` for a malformed call, ``ValueError("bad_value")``
     for a value a field does not take or a ``confirm`` on a row without
     position, ``ValueError("zone_not_in_document")`` or
@@ -1041,10 +1087,11 @@ def place(run, items):
     or a row holds a journal (``FIXED_STATES``);
     ``AnalysisRow.DoesNotExist`` when a row is gone or of another run.
     """
-    entries = _place_entries(items)
+    entries = _place_entries(items, floor=0 if zones else 1)
     ids = [e[0] for e in entries]
     with transaction.atomic():
         locked = editable_run(run.pk)
+        choices = _zone_choices(locked, zones)
         found = list(
             AnalysisRow.objects.select_for_update()
             .filter(run_id=locked.pk, pk__in=ids)
@@ -1055,22 +1102,26 @@ def place(run, items):
         if any(r.state in FIXED_STATES for r in found):
             raise ValueError("busy")
         by_id = {r.pk: r for r in found}
-        _on_document(locked, [f["position"] for _, f, _ in entries if "position" in f])
-        priority = settings_store.load(locked.user, "priority")
-        now = timezone.now()
+        resolved = []
         for row_id, fields, confirm in entries:
-            row = by_id[row_id]
             if confirm:
-                held = (row.cells.get("position") or {}).get("value")
+                held = (by_id[row_id].cells.get("position") or {}).get("value")
                 if not placement.is_position(held):
                     raise ValueError("bad_value")
                 fields = {**fields, "position": held}
+            resolved.append((row_id, fields))
+        _on_document(locked, [f["position"] for _, f in resolved if "position" in f])
+        priority = settings_store.load(locked.user, "priority")
+        now = timezone.now()
+        for row_id, fields in resolved:
+            row = by_id[row_id]
             for field, value in fields.items():
                 row.cells, row.state = _typed(
                     row, field, value, locked.options, priority
                 )
             row.updated_at = now
         AnalysisRow.objects.bulk_update(found, ["cells", "state", "updated_at"])
+        _confirm_zones(locked, choices)
         touch(locked)
     return found
 

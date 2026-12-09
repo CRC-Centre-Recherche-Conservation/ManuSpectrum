@@ -247,6 +247,17 @@ def named_zone(zones, folio, cell):
     )
 
 
+def zone_key(zone):
+    """The key of an export's component zone: the group key of the rows it names (``component_key``), so a zone and its rows share one key."""
+    return folio_text_key(zone.get("folio") or None, word(zone.get("label")))
+
+
+def confirmed_position(options, zone):
+    """Whether the person checked *zone* on the image: ``options["confirmed_zones"]`` (``{key: position}``) holds its key with the position it has now."""
+    held = (options.get("confirmed_zones") or {}).get(zone_key(zone))
+    return held is not None and held == zone.get("position")
+
+
 def _inside_zone(positions, zones):
     """The smallest component zone of *zones* that holds one of *positions*, else ``None``."""
     held = [z for p in positions if (z := geometry.containing_zone(p, zones))]
