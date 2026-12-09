@@ -15,7 +15,7 @@ from django.test import SimpleTestCase
 from arches.app.models.models import IIIFManifest, TileModel
 from arches.app.models.tile import Tile
 
-from manuspectrum.analysis_batches import geometry
+from manuspectrum.analysis_batches import geometry, placement
 from manuspectrum.iiif import frames
 from manuspectrum.iiif.frames import STAMP_KEYS
 from manuspectrum.iiif.units import Frame
@@ -454,6 +454,13 @@ class ComponentZoneTests(SimpleTestCase):
         self.assertFalse(geometry.inside(box, point(111, 100, 729, 1000)))
         self.assertFalse(geometry.inside(box, point(50, 221, 729, 1000)))
 
+    def test_a_rectangle_without_its_size_holds_nothing(self):
+        box = rect(10, 20, 100, 200, 729, 1000)
+        del box["w"]
+        self.assertFalse(geometry.inside(box, point(50, 100, 729, 1000)))
+        no_size = rect(10, 20, 100, 200, 0, 1000)
+        self.assertFalse(geometry.inside(no_size, point(50, 100, 729, 1000)))
+
     def test_a_rectangle_is_inside_by_its_centre(self):
         box = rect(10, 20, 100, 200, 729, 1000)
         self.assertTrue(geometry.inside(box, rect(80, 180, 40, 40, 729, 1000)))
@@ -545,3 +552,31 @@ class SourceTests(SimpleTestCase):
                 else:
                     self.assertEqual(calls, [])
                     self.assertEqual(built, [])
+
+
+class StoredZoneTests(SimpleTestCase):
+    def feature(self, geometry):
+        return {
+            "geometry": geometry,
+            "properties": {
+                "msUnit": 8,
+                "msImageWidth": 729,
+                "msImageHeight": 1000,
+                "canvas": SERVICE,
+            },
+        }
+
+    def test_a_feature_of_unusable_geometry_has_no_centre(self):
+        for geometry in (
+            {"type": "Polygon", "coordinates": None},
+            {"type": "Polygon", "coordinates": []},
+            {"type": "LineString", "coordinates": [[0, 0], [1, 1]]},
+        ):
+            with self.subTest(geometry=geometry):
+                self.assertIsNone(
+                    placement.centre_of({"features": [self.feature(geometry)]})
+                )
+
+    def test_the_stored_zones_are_none_without_a_zone_node(self):
+        with mock.patch.object(placement, "role_node", return_value=None):
+            self.assertEqual(placement.stored_zones([uuid.uuid4()]), {})
