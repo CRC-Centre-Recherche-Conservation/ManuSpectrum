@@ -1177,6 +1177,7 @@ def _fail_images(run, row, code):
     _reset_manifest(run, row)
     row.error = code
     row.save(update_fields=["error", "updated_at"])
+    transaction.on_commit(lambda: metrics.analysis_image("failed"))
 
 
 def _layer_tiles(tile):
@@ -1298,6 +1299,7 @@ def _publish_next(run, row):
             todo=state["todo"][1:],
         )
         row.save(update_fields=["written", "updated_at"])
+        transaction.on_commit(lambda: metrics.analysis_image("published"))
     if not state["todo"]:
         _attach_manifest(run, row, manifest)
 

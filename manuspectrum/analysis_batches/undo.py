@@ -360,6 +360,7 @@ def _undo_manifest(journal, removed, kept):
     else:
         removed["manifests"] += 1
         return
+    transaction.on_commit(lambda: metrics.analysis_image("kept"))
     kept.append(
         _kept(
             "manifest",

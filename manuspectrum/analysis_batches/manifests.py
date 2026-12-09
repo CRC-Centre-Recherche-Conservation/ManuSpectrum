@@ -51,6 +51,7 @@ from manuspectrum.constants.analysis_batches import MANIFEST_SUFFIXES
 from manuspectrum.measurement_files import staging
 from manuspectrum.measurement_files.writer import Refused
 from manuspectrum.models import AnalysisRow
+from manuspectrum.observability import metrics
 from manuspectrum.views.manifest_manager import ManifestManagerView, forget_stored
 
 logger = logging.getLogger(__name__)
@@ -177,6 +178,7 @@ def remove(manifest) -> str:
         transaction.on_commit(
             lambda: [storage.delete(name) for storage, name in stored]
         )
+        transaction.on_commit(lambda: metrics.analysis_image("removed"))
     return "removed"
 
 
