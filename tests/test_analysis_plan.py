@@ -850,6 +850,23 @@ class UncheckedPositionTests(PlanCase):
                     }
                 ]
             },
+            *[
+                {
+                    "features": [
+                        {
+                            "geometry": bare,
+                            "properties": {
+                                "canvas": SERVICE,
+                                "msUnit": unit,
+                                "msImageWidth": 100,
+                                "msImageHeight": 100,
+                                "msFrame": frame,
+                            },
+                        }
+                    ]
+                }
+                for unit, frame in ((8.0, "read"), (12, "read"), (8, "guessed"))
+            ],
         ):
             with self.subTest(zone=zone):
                 self.assertIsNone(placement.centre_of(zone))

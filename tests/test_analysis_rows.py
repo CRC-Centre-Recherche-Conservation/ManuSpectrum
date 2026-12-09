@@ -1688,7 +1688,11 @@ CANVAS = {
     "label": "f31v",
     "image": {"service": IMAGE, "url": None, "width": 4429, "height": 6074},
 }
-BARE = {"id": "https://h/canvas/bare", "label": "f9r", "image": {"service": None}}
+BARE = {
+    "id": "https://h/canvas/bare",
+    "label": "f9r",
+    "image": {"service": None, "url": None, "width": 100, "height": 100},
+}
 POINT = {
     "image": IMAGE,
     "width": 729,

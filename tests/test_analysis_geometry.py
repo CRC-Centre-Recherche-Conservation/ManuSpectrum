@@ -18,6 +18,7 @@ from arches.app.models.tile import Tile
 from manuspectrum.analysis_batches import geometry, placement
 from manuspectrum.iiif import frames
 from manuspectrum.iiif.frames import STAMP_KEYS
+from manuspectrum.iiif.sources import canvas_index
 from manuspectrum.iiif.units import Frame
 
 from tests import test_manifest_registry as reg
@@ -217,6 +218,29 @@ class CanvasTests(SimpleTestCase):
         with self.assertRaises(geometry.Unplaced) as caught:
             geometry.canvas_for(point(1, 1, 729, 1000, CANVAS["id"]), [bare])
         self.assertEqual(caught.exception.code, "zone_without_service")
+
+
+class RepeatedServiceTests(SimpleTestCase):
+    """A manifest that lists one image service on two canvases: the writer places a zone where the IIIF readers do (``CanvasIndex``: the last canvas wins)."""
+
+    SECOND = {**CANVAS, "id": "https://h/canvas/2", "label": "f31v bis"}
+
+    def test_the_last_canvas_of_a_repeated_service_takes_the_zone(self):
+        found = geometry.canvas_for(
+            point(1, 1, 729, 1000, SERVICE), [CANVAS, self.SECOND]
+        )
+        self.assertIs(found, self.SECOND)
+
+    def test_the_last_page_of_a_repeated_service_takes_the_row(self):
+        pages = geometry.pages_of([CANVAS, self.SECOND])
+        index = geometry.page_index(pages)
+        found = geometry.page_of(point(1, 1, 729, 1000, SERVICE), None, index)
+        self.assertEqual(found, (self.SECOND["id"], "image"))
+
+    def test_the_writer_and_the_readers_agree(self):
+        canvases = [CANVAS, self.SECOND]
+        written = geometry.canvas_for(point(1, 1, 729, 1000, SERVICE), canvases)
+        self.assertEqual(canvas_index(canvases)[SERVICE][0], written["id"])
 
 
 class FramesTests(SimpleTestCase):
@@ -562,6 +586,7 @@ class StoredZoneTests(SimpleTestCase):
                 "msUnit": 8,
                 "msImageWidth": 729,
                 "msImageHeight": 1000,
+                "msFrame": "read",
                 "canvas": SERVICE,
             },
         }

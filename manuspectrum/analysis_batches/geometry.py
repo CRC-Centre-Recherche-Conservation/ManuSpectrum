@@ -18,7 +18,8 @@ from manuspectrum.analysis_batches.sources.base import folio_key
 from manuspectrum.iiif import ids
 from manuspectrum.iiif.frame_writes import frame_for_service
 from manuspectrum.iiif.frames import leaflet_round
-from manuspectrum.iiif.sources import canvases_of
+from manuspectrum.iiif.sources import canvas_index, canvases_of
+from manuspectrum.iiif.units import unit_of_frame
 from manuspectrum.utils.iiif_tools import CanvasIIIF
 from manuspectrum.utils.manifest_registry import find_registered
 from manuspectrum.utils.manifest_values import first_manifest_url
@@ -140,13 +141,19 @@ def document_pages(document_id):
 
 
 def page_index(pages):
-    """The lookup ``page_of`` reads: the canvas of each image (service or canvas id, ``service_of`` form) and of each folio of *pages*; the first page wins."""
-    by_image = {}
+    """The lookup ``page_of`` reads: the canvas of each image (service or canvas id, as ``sources.CanvasIndex`` names them: the last page of a repeated image wins) and of each folio of *pages* (the first page wins)."""
+    by_image = {
+        name: entry[0]
+        for name, entry in canvas_index(
+            {
+                "id": p["canvas"],
+                "image": {"service": p["service"], "width": 0, "height": 0},
+            }
+            for p in pages
+        ).items()
+    }
     by_folio = {}
     for page in pages:
-        by_image.setdefault(service_of(page["canvas"]), page["canvas"])
-        if page["service"]:
-            by_image.setdefault(service_of(page["service"]), page["canvas"])
         if page["folio"]:
             by_folio.setdefault(str(page["folio"]).strip().lower(), page["canvas"])
     return by_image, by_folio
@@ -254,22 +261,18 @@ def export_zones(zones, pages):
 
 
 def canvas_for(position, canvases):
-    """The canvas of *canvases* whose image service or id is the image of *position*; the first match wins.
+    """The canvas of *canvases* whose image service or id is the image of *position*; the last match wins, as in ``sources.CanvasIndex``.
 
     Raises ``Unplaced("zone_not_in_document")`` when none is, and
     ``Unplaced("zone_without_service")`` for a canvas without image service.
     """
-    wanted = service_of(position["image"])
-    for canvas in canvases:
-        service = (canvas.get("image") or {}).get("service")
-        if wanted in (
-            service_of(service) if service else None,
-            service_of(canvas["id"]),
-        ):
-            if not service:
-                raise Unplaced("zone_without_service")
-            return canvas
-    raise Unplaced("zone_not_in_document")
+    entry = canvas_index(canvases).get(service_of(position["image"]))
+    if entry is None:
+        raise Unplaced("zone_not_in_document")
+    canvas = next(c for c in reversed(canvases) if c["id"] == entry[0])
+    if not (canvas.get("image") or {}).get("service"):
+        raise Unplaced("zone_without_service")
+    return canvas
 
 
 def services_of(rows, canvases, extra=()):
@@ -321,10 +324,12 @@ def feature(position, canvas, frame, manifest_url, node_id):
     if abs(sw / sh - served) / served > PROPORTION_TOLERANCE:
         raise Unplaced("zone_proportions")
 
+    unit = unit_of_frame(frame, sw, sh)
+
     def at(x, y):
         return [
-            leaflet_round(_clamped(x, sw) * frame.width / sw / frame.unit),
-            leaflet_round(-_clamped(y, sh) * frame.height / sh / frame.unit),
+            leaflet_round(_clamped(x, sw) / unit.x),
+            leaflet_round(-_clamped(y, sh) / unit.y),
         ]
 
     x, y = position["x"], position["y"]
