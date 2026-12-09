@@ -1,4 +1,5 @@
 import uuid
+from unittest import mock
 
 from django.contrib.auth.models import User
 
@@ -8,6 +9,7 @@ from arches.extensions.controlled_lists.models import List, ListItem, ListItemVa
 
 from manuspectrum.analysis_batches import targets
 from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
+from manuspectrum.measurement_files import decisions
 from manuspectrum.models import AnalysisSetting, MeasurementRun
 from tests.explorer_fixtures import ACTIVE, LIFECYCLE
 from tests.test_measurement_catalogue import CatalogueCase
@@ -115,6 +117,29 @@ class ToDecideTests(TargetsCase):
     def test_the_notice_lists_the_candidates_of_the_family(self):
         (found,) = targets.to_decide([{"technique": cell("xrf")}], {}, self.user)
         self.assertEqual([c["id"] for c in found.detail["candidates"]], XRF_ITEMS[:2])
+
+    def test_the_macro_micro_family_proposes_the_photographic_and_microscopic_items(
+        self,
+    ):
+        items = {
+            "a": {"en": "X-ray fluorescence", "fr": "Fluorescence X"},
+            "b": {"en": "macrophotography", "fr": "Macrophotographie"},
+            "c": {"en": "microscopy", "fr": "Microscopie"},
+            "d": {"en": "spectromicroscopy", "fr": "Spectromicroscopie"},
+        }
+        with mock.patch.object(targets, "items_of", return_value=items):
+            (found,) = targets.to_decide(
+                [{"technique": cell(decisions.MACRO_MICRO)}], {}, self.user
+            )
+        self.assertEqual([c["id"] for c in found.detail["candidates"]], ["b", "c"])
+
+    def test_the_macro_micro_family_proposes_the_whole_list_when_it_names_none(self):
+        items = {"a": {"en": "X-ray fluorescence", "fr": "Fluorescence X"}}
+        with mock.patch.object(targets, "items_of", return_value=items):
+            (found,) = targets.to_decide(
+                [{"technique": cell(decisions.MACRO_MICRO)}], {}, self.user
+            )
+        self.assertEqual([c["id"] for c in found.detail["candidates"]], ["a"])
 
     def test_a_remembered_technique_is_proposed_not_applied(self):
         AnalysisSetting.objects.create(

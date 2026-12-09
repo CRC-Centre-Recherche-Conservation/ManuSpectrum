@@ -1,9 +1,13 @@
 import uuid
+from dataclasses import replace
 
 from django.contrib.auth.models import User
 from django.test import TestCase
 
+from manuspectrum.analysis_batches import closeups
 from manuspectrum.analysis_batches.sources import images
+from manuspectrum.analysis_batches.sources.base import Partial
+from manuspectrum.measurement_files import decisions
 from manuspectrum.models import MeasurementItem, MeasurementRun
 
 CODES = {"X": "xrf"}
@@ -25,7 +29,7 @@ ELEMENTS = (
 )
 
 
-class ImagesSourceTests(TestCase):
+class ImagesCase(TestCase):
     def setUp(self):
         user = User.objects.create_user("img", password="x")
         self.run = MeasurementRun.objects.create(
@@ -49,6 +53,8 @@ class ImagesSourceTests(TestCase):
             nature="image",
         )
 
+
+class ImagesSourceTests(ImagesCase):
     def test_fourteen_maps_of_one_scan_are_one_imaging_partial(self):
         items = [self.image(f"S1_f1v_map2-{e}.png") for e in ELEMENTS]
         partials, left = images.partials(items, "", CODES)
@@ -136,3 +142,95 @@ class ImagesSourceTests(TestCase):
         partials, left = images.partials(items, "", CODES)
         self.assertEqual(partials, [])
         self.assertEqual(len(left), 6)
+
+
+MEASURE = Partial(
+    code="S1_f12v_X01",
+    family="xrf",
+    number="1",
+    folio="12v",
+    stem="s1_f12v_x01",
+    item_ids=("measure-1",),
+    anchors=("item:measure-1",),
+)
+LIMITS = closeups.Limits(
+    suffixes=(".jpg", ".jpeg", ".png", ".bmp"), max_bytes=1000, max_files=2
+)
+
+
+class IsolatedImageTests(ImagesCase):
+    """The images that form no group: a view of the measurement their name codes, else an analysis of their own."""
+
+    def place(self, names, found=(MEASURE,), choices=None, limits=LIMITS, **fields):
+        items = [self.image(name) for name in names]
+        for item in items:
+            for key, value in fields.items():
+                setattr(item, key, value)
+        return items, images.place_isolated(
+            list(found), items, choices or {}, limits, "", CODES
+        )
+
+    def test_a_name_carrying_the_code_of_a_measurement_attaches_the_image(self):
+        (item,), (found, targets) = self.place(["S1_f12v_X01_loupe.jpg"])
+        (partial,) = found
+        self.assertEqual(partial.item_ids, ("measure-1", str(item.id)))
+        self.assertEqual(partial.anchors, ("item:measure-1", f"item:{item.id}"))
+        self.assertEqual(targets, {str(item.id): "S1_f12v_X01"})
+
+    def test_a_name_without_a_measurement_is_an_analysis_of_its_own(self):
+        (item,), (found, targets) = self.place(["S1_f12v_X09_loupe.jpg"])
+        self.assertEqual(found[0], MEASURE)
+        (own,) = found[1:]
+        self.assertEqual((own.kind, own.family, own.number), ("imaging", None, None))
+        self.assertEqual(own.item_ids, (str(item.id),))
+        self.assertEqual(own.anchors, (f"item:{item.id}",))
+        self.assertEqual(own.folio, "12v")
+        self.assertEqual(targets, {str(item.id): None})
+        by_field = {c.field: c for c in own.claims}
+        self.assertEqual(by_field["technique"].value, decisions.MACRO_MICRO)
+        self.assertEqual(by_field["code"].value, "S1_f12v_X09_loupe")
+
+    def test_the_person_may_make_an_attached_image_an_analysis_of_its_own(self):
+        item = self.image("S1_f12v_X01_loupe.jpg")
+        found, _ = images.place_isolated(
+            [MEASURE], [item], {str(item.id): "own"}, LIMITS, "", CODES
+        )
+        self.assertEqual(found[0], MEASURE)
+        self.assertEqual(found[1].item_ids, (str(item.id),))
+
+    def test_attach_without_a_measurement_of_that_name_is_an_analysis_of_its_own(self):
+        item = self.image("S1_f12v_X09_loupe.jpg")
+        found, _ = images.place_isolated(
+            [MEASURE], [item], {str(item.id): "attach"}, LIMITS, "", CODES
+        )
+        self.assertEqual(found[1].kind, "imaging")
+
+    def test_an_image_the_widget_refuses_defaults_to_an_analysis_of_its_own(self):
+        _, (found, _) = self.place(["S1_f12v_X01_loupe.tif"])
+        self.assertEqual(found[0], MEASURE)
+        self.assertEqual(len(found), 2)
+
+    def test_an_image_over_the_widget_size_defaults_to_an_analysis_of_its_own(self):
+        _, (found, _) = self.place(["S1_f12v_X01_loupe.jpg"], size=1001)
+        self.assertEqual(found[0], MEASURE)
+        self.assertEqual(len(found), 2)
+
+    def test_the_widget_count_keeps_the_first_images_by_name(self):
+        names = [f"S1_f12v_X01_{w}.jpg" for w in ("a", "b", "c")]
+        items, (found, targets) = self.place(names)
+        self.assertEqual(
+            found[0].item_ids, ("measure-1", *(str(i.id) for i in items[:2]))
+        )
+        self.assertEqual(found[1].item_ids, (str(items[2].id),))
+
+    def test_two_measurements_with_that_code_are_no_target(self):
+        twin = replace(MEASURE, stem="s1_f12v_x01_bis", item_ids=("measure-2",))
+        (item,), (found, _) = self.place(
+            ["S1_f12v_X01_loupe.jpg"], found=(MEASURE, twin)
+        )
+        self.assertEqual(found[:2], [MEASURE, twin])
+        self.assertEqual(found[2].item_ids, (str(item.id),))
+
+    def test_a_measurement_on_another_page_is_no_target(self):
+        _, (found, _) = self.place(["S1_f13r_X01_loupe.jpg"])
+        self.assertEqual(len(found), 2)

@@ -108,8 +108,12 @@ REREAD_CAUSES = frozenset(
 )
 KEPT_RAW = "kept_raw"
 RAW_QUESTIONS = frozenset({"unreadable_raw", "too_large"})
+MACRO_MICRO = "macro_micro"
+"""The family of a macro or micro photograph taken as an analysis of its own (the analyses campaign); no file name or preset reads as it."""
 FAMILIES = frozenset(
-    {matching.family_of(key) for key in XY_PRESETS} | set(COMMON_CODES.values())
+    {matching.family_of(key) for key in XY_PRESETS}
+    | set(COMMON_CODES.values())
+    | {MACRO_MICRO}
 )
 MAX_CODES = 500
 CODE_MAX_LENGTH = 32

@@ -30,7 +30,7 @@ from arches.app.utils.permission_backend import (
     get_nodegroups_by_perm,
 )
 
-from manuspectrum.analysis_batches import geometry, names, placement, targets
+from manuspectrum.analysis_batches import closeups, geometry, names, placement, targets
 from manuspectrum.constants.analysis_batches import (
     MANIFEST_SUFFIXES,
     IDENTIFIER_INTERNAL_ITEM,
@@ -65,6 +65,7 @@ BLOCK_OTHER_PROJECT = "other_project"
 BLOCK_SAMPLE_UNKNOWN = "sample_unknown"
 BLOCK_POSITION_UNCHECKED = "position_unchecked"
 BLOCK_IMAGE_FORMAT = "image_format"
+BLOCK_VIEW_LIMITS = "view_limits"
 
 WARN_TARGETS_DOCUMENT = "targets_document"
 WARN_ZONE_NOT_IN_DOCUMENT = "zone_not_in_document"
@@ -104,6 +105,7 @@ WRITTEN_ROLES = (
     "item_visual_is_part_of_document",
     "comp_colour",
     "imaging",
+    "micro",
 )
 MODELS = ("analysis", "sample", "component")
 SETTLED_STATES = ("written", "undone", "kept")
@@ -306,6 +308,7 @@ class Context:
     parents: dict
     readable: frozenset
     images: dict = field(default_factory=dict)
+    limits: object = None
     samples: set = field(default_factory=set)
     component_names: dict = field(default_factory=dict)
     planned_components: set = field(default_factory=set)
@@ -444,6 +447,7 @@ def context(run, frames=None):
         parents=parents,
         readable=readable,
         images=_row_images(run),
+        limits=closeups.limits(),
         samples=document_samples(user, document, component_ids, nodes["sample_from"]),
     )
     _seed_spots(ctx)
@@ -652,6 +656,24 @@ def _manifest_items(ctx, row):
     return ctx.images.get(str(row.id), [])
 
 
+def _view_items(ctx, row):
+    """The deposited images that become views of the analysis of *row* (macro/micro): those of a point row."""
+    return ctx.images.get(str(row.id), []) if row.kind == "point" else []
+
+
+def _view_op(ctx, draft, resource):
+    """The tile that holds the views of the row's images, one entry per image."""
+    items = _view_items(ctx, draft.row)
+    if items:
+        draft.op(
+            "tile",
+            "analysis",
+            "micro",
+            resource,
+            {"micro": [str(item.id) for item in items]},
+        )
+
+
 def _manifest_op(ctx, draft, resource):
     """The tile that names the manifest the row's images make, written once they are made; ``images`` counts them."""
     items = _manifest_items(ctx, draft.row)
@@ -683,6 +705,11 @@ def _blockers(ctx, row, existing):
         for item in _manifest_items(ctx, row)
     ):
         found.append(BLOCK_IMAGE_FORMAT)
+    if any(
+        closeups.refusal(ctx.limits, item, held)
+        for held, item in enumerate(_view_items(ctx, row))
+    ):
+        found.append(BLOCK_VIEW_LIMITS)
     ask = _cell(row, "sample")
     if isinstance(ask, Mapping) and ask.get("resource") not in ctx.samples:
         found.append(BLOCK_SAMPLE_UNKNOWN)
@@ -964,6 +991,7 @@ def _build_new(ctx, draft):
         )
     _campaign_tiles(ctx, draft, analysis, _cell(row, "technique"), lambda role: True)
     _manifest_op(ctx, draft, analysis)
+    _view_op(ctx, draft, analysis)
     if sample:
         draft.op("tile", "analysis", "sample_used", analysis, {"sample_used": sample})
     draft.plan.action = "create"
@@ -1093,6 +1121,7 @@ def _build_existing(ctx, draft):
 
     _campaign_tiles(ctx, draft, analysis, _cell(row, "technique"), missing)
     _manifest_op(ctx, draft, analysis)
+    _view_op(ctx, draft, analysis)
     _differences(ctx, plan, analysis)
     _target_difference(ctx, plan, row, [r for v in observed for r in refs(v[1])])
 

@@ -36,7 +36,8 @@ row stays ``ready``.
      "fills": [{"tile", "resource", "old": tile data before}],
      "digests": {tile id: digest of the data stored after the write},
      "embargo": [resource ids], "spot": {"key", "identifier"} or None,
-     "whole_document": the row creates an Analysis observing the Document itself}
+     "whole_document": the row creates an Analysis observing the Document itself,
+     "files": [File ids of the macro/micro views the row stored; present only then]}
 
 ``key`` is what the plan's placeholder ``new:<model>:<key>`` carries, so a
 later chunk, a retry or another context finds the resource again
@@ -48,9 +49,11 @@ later chunk, a retry or another context finds the resource again
 
 import copy
 import logging
+import mimetypes
+import time
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
@@ -83,7 +86,7 @@ from manuspectrum.analysis_batches import rows as batch_rows
 from manuspectrum.analysis_batches.intake import check_kind
 from manuspectrum.analysis_batches.sources.files import READABLE_OUTCOMES
 from manuspectrum.iiif import frame_writes
-from manuspectrum.measurement_files import intake
+from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.writer import (
     Refused,
@@ -95,6 +98,7 @@ from manuspectrum.measurement_files.writer import (
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
 from manuspectrum.utils import bulk_tiles
+from manuspectrum.utils.file_entries import build_file_entry
 from manuspectrum.utils.public_visibility import anonymous_user
 from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
@@ -122,6 +126,7 @@ are those of a written row whose images could not be published (``_write_images`
 
 ROW_CHUNK = 5
 IMAGING_ROLE = "imaging"
+VIEW_ROLE = "micro"
 ALREADY_PROVIDED = "already_provided"
 EMBARGOED_MODELS = ("analysis", "sample")
 NOTE_SORTORDER = 1
@@ -231,6 +236,8 @@ def _node_value(ctx, node, value, resolve):
         return memo.factory.get_instance("date").transform_value_for_tile(value)
     if datatype in ("annotation", "geojson-feature-collection"):
         return {"type": "FeatureCollection", "features": [value]}
+    if datatype == "file-list":
+        return list(value)
     raise ValueError(f"no writer for the datatype {datatype}")
 
 
@@ -653,6 +660,52 @@ def _fill_tile(run, ctx, op, journal, resolve):
     )
 
 
+def _view_entries(run, op, journal, created):
+    """The ``file-list`` entries of the views *op* names: each staged image stored as a ``File`` (listed in *created* and in ``journal["files"]``) and described the way the file widget does.
+
+    ``Refused("write_failed")`` when a staged image is gone.
+    """
+    wanted = op.values[VIEW_ROLE]
+    found = {
+        str(item.pk): item
+        for item in MeasurementItem.objects.filter(run=run, pk__in=wanted)
+    }
+    entries = []
+    for item_id in wanted:
+        item = found.get(item_id)
+        if item is None:
+            raise Refused("write_failed")
+        try:
+            data = staging.read(run.id, item.staged_name)
+        except FileNotFoundError:
+            raise Refused("write_failed")
+        stored = files_writer._stored(
+            created,
+            f"{item.id}-{staging.bounded_name(staging.safe_name(item.source_name))}",
+            data,
+        )
+        journal.setdefault("files", []).append(str(stored.fileid))
+        entries.append(
+            build_file_entry(
+                file_id=stored.fileid,
+                name=item.source_name,
+                path=stored.path.name,
+                size=len(data),
+                content_type=mimetypes.guess_type(item.source_name)[0]
+                or "application/octet-stream",
+                last_modified=int(time.time() * 1000),
+            )
+        )
+    return entries
+
+
+def _drop_bytes(stored):
+    """Remove the bytes of the ``File`` rows in *stored* (their rows go with the rolled-back transaction)."""
+    for row in stored:
+        if row.path and row.path.name:
+            row.path.storage.delete(row.path.name)
+
+
 def _spot_of(row, ops):
     for op in ops:
         if op.kind == "tile" and op.model == "analysis" and op.role == "point":
@@ -710,15 +763,26 @@ def _execute(run, ctx, row, fresh):
     def resolve(reference):
         return ctx.resolved[reference] if _placeholder(reference) else reference
 
-    placed, bulk = {}, _Bulk()
-    for op in sorted(ops, key=lambda op: _depth(ctx, op)):
-        if op.kind == "resource":
-            _create_resource(run, ctx, op, journal, op.resource.split(":", 2)[2], bulk)
-        elif op.kind == "tile":
-            _add_tile(run, ctx, op, journal, resolve, placed, bulk)
-        else:
-            _fill_tile(run, ctx, op, journal, resolve)
-    _finish_bulk(run, ctx, bulk, journal)
+    placed, bulk, kept_files = {}, _Bulk(), []
+    try:
+        for op in sorted(ops, key=lambda op: _depth(ctx, op)):
+            if op.kind == "resource":
+                _create_resource(
+                    run, ctx, op, journal, op.resource.split(":", 2)[2], bulk
+                )
+            elif op.kind == "tile":
+                if op.role == VIEW_ROLE:
+                    op = replace(
+                        op,
+                        values={VIEW_ROLE: _view_entries(run, op, journal, kept_files)},
+                    )
+                _add_tile(run, ctx, op, journal, resolve, placed, bulk)
+            else:
+                _fill_tile(run, ctx, op, journal, resolve)
+        _finish_bulk(run, ctx, bulk, journal)
+    except BaseException:
+        _drop_bytes(kept_files)
+        raise
     return journal
 
 

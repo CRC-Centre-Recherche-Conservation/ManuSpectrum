@@ -16,7 +16,7 @@ from manuspectrum.analysis_batches.merge import RowDraft, ToDecide
 from manuspectrum.analysis_batches.sources import existing
 from manuspectrum.analysis_batches.sources.base import Partial
 from manuspectrum.constants.analysis_batches import TABLE_SCAN_ROWS
-from manuspectrum.measurement_files import intake, prepare, staging
+from manuspectrum.measurement_files import decisions, intake, prepare, staging
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from tests.explorer_fixtures import ExplorerCase
 from tests import test_measurement_prepare as prepared
@@ -314,6 +314,91 @@ class BuildTests(RowsCase):
         rows.build_rows(run)
         run.refresh_from_db()
         self.assertEqual(len(run.options["ungrouped_images"]), 1)
+
+
+class IsolatedImageBuildTests(RowsCase):
+    def build(self, **options):
+        run = self.make_run(**options)
+        measure = self.measure(run, "X3_f12v.mca")
+        near = self.staged(run, "X3_f12v_loupe.jpg", b"jpg", "image")
+        far = self.staged(run, "X9_f12v_loupe.jpg", b"jpg", "image")
+        rows.build_rows(run)
+        return run, measure, near, far
+
+    def moved(self, *items):
+        for item in items:
+            item.refresh_from_db()
+
+    def test_an_image_named_after_a_measurement_is_its_view_by_default(self):
+        run, measure, near, _ = self.build()
+        self.moved(measure, near)
+        self.assertIsNotNone(near.row_id)
+        self.assertEqual(near.row_id, measure.row_id)
+        self.assertEqual(near.row.kind, "point")
+
+    def test_an_image_named_after_no_measurement_is_an_analysis_of_its_own(self):
+        run, measure, near, far = self.build()
+        self.moved(measure, far)
+        self.assertNotIn(far.row_id, (None, measure.row_id))
+        self.assertEqual(far.row.kind, "imaging")
+        self.assertEqual(far.row.cells["technique"]["value"], decisions.MACRO_MICRO)
+        self.assertEqual(far.row.cells["technique"]["degree"], "deduced")
+        self.assertEqual(far.row.cells["folio"]["value"], "12v")
+
+    def test_the_run_lists_the_isolated_images_and_what_their_name_codes(self):
+        run, _, near, far = self.build()
+        run.refresh_from_db()
+        self.assertEqual(
+            sorted(run.options["ungrouped_images"]), sorted([str(near.id), str(far.id)])
+        )
+        self.assertEqual(
+            run.options["image_targets"],
+            {str(near.id): "X3", str(far.id): None},
+        )
+
+    def test_the_choice_own_is_kept_at_every_rebuild(self):
+        run = self.make_run()
+        measure = self.measure(run, "X3_f12v.mca")
+        near = self.staged(run, "X3_f12v_loupe.jpg", b"jpg", "image")
+        rows.set_options(run, image_choices={str(near.id): "own"})
+        for _ in range(2):
+            rows.build_rows(run)
+            self.moved(measure, near)
+            self.assertNotEqual(near.row_id, measure.row_id)
+            self.assertEqual(near.row.kind, "imaging")
+
+    def test_the_choice_attach_is_kept_at_every_rebuild(self):
+        run = self.make_run()
+        measure = self.measure(run, "X3_f12v.mca")
+        near = self.staged(run, "X3_f12v_loupe.jpg", b"jpg", "image")
+        rows.set_options(run, image_choices={str(near.id): "own"})
+        rows.build_rows(run)
+        rows.set_options(run, image_choices={str(near.id): "attach"})
+        for _ in range(2):
+            rows.build_rows(run)
+            self.moved(measure, near)
+            self.assertEqual(near.row_id, measure.row_id)
+
+    def test_the_own_row_keeps_its_id_when_rebuilt(self):
+        run, _, _, far = self.build()
+        self.moved(far)
+        first = far.row_id
+        rows.build_rows(run)
+        self.moved(far)
+        self.assertEqual(far.row_id, first)
+
+    def test_an_image_in_a_group_is_not_isolated(self):
+        run = self.make_run()
+        items = [
+            self.staged(run, f"S1_f1v_map2-{e}.png", b"png", "image")
+            for e in ("As", "Ca", "Cu")
+        ]
+        rows.build_rows(run)
+        run.refresh_from_db()
+        self.assertEqual(run.options["ungrouped_images"], [])
+        for item in items:
+            item.refresh_from_db()
+        self.assertEqual(len({i.row_id for i in items}), 1)
 
 
 class TargetBuildTests(RowsCase):

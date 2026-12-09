@@ -24,6 +24,7 @@ from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
 from manuspectrum.analysis_batches import (
+    closeups,
     geometry,
     merge,
     placement,
@@ -662,6 +663,15 @@ def build_rows(run, cards=None):
             excluded,
         )
         partials.extend(existing.partials(cards, shelfmark, codes))
+        isolated = set(ungrouped)
+        partials, image_targets = images.place_isolated(
+            partials,
+            [i for i in items if str(i.id) in isolated],
+            run.options.get("image_choices") or {},
+            closeups.limits(),
+            shelfmark,
+            codes,
+        )
         unknown = {}
         partials = _translate_techniques(partials, words, excluded, unknown)
 
@@ -708,6 +718,7 @@ def build_rows(run, cards=None):
             ],
             component_zones=zones,
             ungrouped_images=ungrouped,
+            image_targets=image_targets,
             build_failed="",
             **{
                 k: cleaned[k]

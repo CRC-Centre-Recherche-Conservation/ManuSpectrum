@@ -9,7 +9,9 @@ Nothing here writes an Arches resource.
 """
 
 import logging
+import os
 import uuid
+from collections import Counter
 from functools import partial
 
 from django.conf import settings
@@ -30,7 +32,7 @@ from arches.app.utils.permission_backend import (
     user_is_resource_reviewer,
 )
 
-from manuspectrum.analysis_batches import geometry, placement
+from manuspectrum.analysis_batches import closeups, geometry, placement
 from manuspectrum.analysis_batches import intake as batch_intake
 from manuspectrum.analysis_batches import names as batch_names
 from manuspectrum.analysis_batches import plan, rows, settings_store, targets
@@ -49,6 +51,7 @@ from manuspectrum.constants.analysis_batches import (
     ERROR_LABELS,
     FIELD_PRIORITY,
     FIELDS,
+    MANIFEST_SUFFIXES,
     MAX_EXCLUDED_WORDS,
     MAX_PAIRS,
     PLAN_BLOCKERS,
@@ -105,6 +108,8 @@ FILE_ACTIONS = {
     "restore": "restore_proposal",
     "add": "add_anyway",
     "keep": "keep",
+    "attach": "attach",
+    "own": "own",
 }
 OPTION_KEYS = (
     "date_start",
@@ -124,6 +129,9 @@ SHOWN_OPTIONS = OPTION_KEYS + (
     "other_object",
     "same_name",
     "table_headers",
+    "ungrouped_images",
+    "image_choices",
+    "image_targets",
 )
 ALERT_TOKEN = {"meaning": "alert"}
 REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
@@ -635,6 +643,7 @@ class BatchFilesView(BatchBase):
 def _document(name):
     return {
         "id": None,
+        "closeup": None,
         "name": name,
         "folder": "",
         "nature": "document",
@@ -682,7 +691,22 @@ def _technique(item, techniques):
     }
 
 
-def _file(item, names, techniques, added, kept):
+def _closeup(item, isolated, targets):
+    """``{"mode": "attach" | "own", "target"}`` of an isolated image (one of the run's ``ungrouped_images``), else ``None``.
+
+    ``attach``: the image is a macro/micro view of the measurement its name
+    codes (it belongs to a row of kind ``point``); ``own``: it is the macro/micro
+    imaging analysis of a row of its own. ``target`` is the code of the
+    measurement its name codes, ``None`` when it codes none.
+    """
+    key = str(item.id)
+    if key not in isolated:
+        return None
+    attached = item.row_id is not None and item.row.kind == "point"
+    return {"mode": "attach" if attached else "own", "target": targets.get(key)}
+
+
+def _file(item, names, techniques, added, kept, closeup=None):
     """One file in the review-row shape the measurement front reads (``display``, ``technique``, ``outcome``…).
 
     *names* is ``measurement_views.display_names``, *techniques* the run's
@@ -690,10 +714,11 @@ def _file(item, names, techniques, added, kept):
     ``options["added_files"]`` and ``options["kept_files"]``; call under
     ``translation.override(run.language)``. ``alert`` is true for a
     measurement whose name carries an alert word (the build leaves it out
-    unless ``kept``).
+    unless ``kept``). *closeup* is ``_closeup``'s answer.
     """
     return {
         "id": str(item.id),
+        "closeup": closeup,
         "name": item.source_name,
         "folder": item.relative_dir,
         "nature": item.nature,
@@ -724,9 +749,14 @@ def _files(run, items):
     techniques = run.options.get("techniques") or {}
     added = {str(i) for i in run.options.get("added_files") or ()}
     kept = {str(i) for i in run.options.get("kept_files") or ()}
+    isolated = set(run.options.get("ungrouped_images") or ())
+    targets = run.options.get("image_targets") or {}
     with translation.override(run.language):
         names = measurement_views.display_names(found)
-        return [_file(i, names, techniques, added, kept) for i in found]
+        return [
+            _file(i, names, techniques, added, kept, _closeup(i, isolated, targets))
+            for i in found
+        ]
 
 
 class BatchFilePreviewView(BatchBase):
@@ -835,6 +865,9 @@ class BatchFileDecisionsView(BatchBase):
         if action == "keep":
             response = self._keep(run, data.get("items"))
             return response, response.status_code == 200
+        if action in CLOSEUP_ACTIONS:
+            response, changed = self._closeup(run, data.get("items"), action)
+            return response, changed
         params = {"config_id": data.get("config")} if action == "apply_display" else {}
         kept = {str(i) for i in run.options.get("kept_files") or ()}
         try:
@@ -857,6 +890,47 @@ class BatchFileDecisionsView(BatchBase):
                 }
             ),
             rebuild,
+        )
+
+    def _closeup(self, run, item_ids, action):
+        """``(response, changed)``: ``attach`` makes isolated images macro/micro views of the measurement their name codes, ``own`` makes each the macro/micro imaging analysis of its own row.
+
+        The answer is kept in ``options["image_choices"]`` (``{item id: action}``,
+        read again at every rebuild). Every image is judged alone: one that cannot
+        take the answer is in ``skipped`` with its reason (``closeups.refusal`` for
+        the card's limits, ``closeup_no_row`` when its name codes no measurement,
+        ``closeup_own_format`` for a format the image viewer does not take,
+        ``closeup_written`` once its row or the measurement's is written,
+        ``closeup_not_isolated`` for any other file) and nothing is changed for it.
+        """
+        if (
+            not isinstance(item_ids, list)
+            or not item_ids
+            or any(as_uuid(i) is None for i in item_ids)
+        ):
+            return _error("bad_request", 400, run.language), False
+        wanted = {as_uuid(i) for i in item_ids}
+        found = list(
+            MeasurementItem.objects.filter(run=run, pk__in=wanted).select_related("row")
+        )
+        if len(found) != len(wanted):
+            return HttpResponseNotFound(), False
+        refusals = _closeup_refusals(run, found, action)
+        accepted = [str(i.pk) for i in found if str(i.pk) not in refusals]
+        if accepted:
+            rows.set_options(
+                run,
+                lambda options: {
+                    "image_choices": {
+                        **(options.get("image_choices") or {}),
+                        **{i: action for i in accepted},
+                    }
+                },
+            )
+        skipped = [{"id": i, "reason": r} for i, r in refusals.items()]
+        return (
+            _json({"changed": len(accepted), "skipped": _skipped_files(run, skipped)}),
+            bool(accepted),
         )
 
     def _keep(self, run, item_ids):
@@ -891,6 +965,51 @@ class BatchFileDecisionsView(BatchBase):
         if not added:
             return _error("nothing_changed", 422, run.language)
         return _json({"changed": len(added), "skipped": _skipped_files(run, skipped)})
+
+
+CLOSEUP_ACTIONS = ("attach", "own")
+
+
+def _closeup_refusals(run, items, action):
+    """``{item id: reason}`` of the *items* that cannot take *action* (``attach`` or ``own``), in file-name order."""
+    isolated = set(run.options.get("ungrouped_images") or ())
+    targets = run.options.get("image_targets") or {}
+    settled = {
+        (row.cells.get("code") or {}).get("value")
+        for row in AnalysisRow.objects.filter(run=run, state__in=plan.SETTLED_STATES)
+    }
+    limits = closeups.limits()
+    held = Counter(
+        targets[str(i.pk)]
+        for i in MeasurementItem.objects.filter(
+            run=run, pk__in=isolated
+        ).select_related("row")
+        if i.row_id and i.row.kind == "point" and targets.get(str(i.pk))
+    )
+    refused = {}
+    for item in sorted(items, key=lambda i: (i.relative_dir, i.source_name, str(i.pk))):
+        key, target = str(item.pk), targets.get(str(item.pk))
+        if item.nature != "image" or key not in isolated:
+            reason = "closeup_not_isolated"
+        elif item.state != "prepared":
+            reason = "not_prepared"
+        elif (item.row_id and item.row.state in plan.SETTLED_STATES) or (
+            action == "attach" and target is not None and target in settled
+        ):
+            reason = "closeup_written"
+        elif action == "attach" and target is None:
+            reason = "closeup_no_row"
+        elif action == "attach":
+            reason = closeups.refusal(limits, item, held[target])
+        elif os.path.splitext(item.source_name)[1].lower() not in MANIFEST_SUFFIXES:
+            reason = "closeup_own_format"
+        else:
+            reason = None
+        if reason:
+            refused[key] = reason
+        elif action == "attach":
+            held[target] += 1
+    return refused
 
 
 def _remember_added(run, action, item_ids):

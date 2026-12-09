@@ -13243,3 +13243,46 @@ msgstr "Rattachement au document…"
 msgid "Adding the next photos…"
 msgstr "Ajout des photos suivantes…"
 
+
+# analysis campaign: isolated images and macro/micro views
+# analysis campaign: images set apart
+msgid "This file is not an image set apart."
+msgstr "Ce fichier n'est pas une image isolée."
+
+msgid "No measurement of this campaign has the code in this image's name."
+msgstr ""
+"Aucune mesure de cette campagne n'a le code que porte le nom de cette image."
+
+msgid ""
+"The macro/micro views of an analysis take JPEG, PNG or BMP images only, as "
+"the analysis card states."
+msgstr ""
+"Les vues macro/micro d'une analyse n'acceptent que des images JPEG, PNG ou "
+"BMP, comme l'indique la fiche de l'analyse."
+
+msgid "This image is larger than the macro/micro views of an analysis accept."
+msgstr ""
+"Cette image est plus grande que ce que les vues macro/micro d'une analyse "
+"acceptent."
+
+msgid "This analysis already holds as many macro/micro views as it can."
+msgstr "Cette analyse porte déjà autant de vues macro/micro qu'elle le peut."
+
+msgid ""
+"An image of its own is made into a manifest the image viewer reads: use "
+"JPEG, TIFF or PNG."
+msgstr ""
+"Une image à part est transformée en un manifeste que la visionneuse lit : "
+"utilisez du JPEG, du TIFF ou du PNG."
+
+msgid "The analysis is already written: its images can no longer change."
+msgstr "L'analyse est déjà écrite : ses images ne peuvent plus changer."
+
+msgid ""
+"An image attached to this measurement does not fit its macro/micro views: "
+"the card takes JPEG, PNG or BMP images up to a size and a number it states."
+msgstr ""
+"Une image rattachée à cette mesure ne convient pas à ses vues macro/micro : "
+"la fiche accepte des images JPEG, PNG ou BMP jusqu'à une taille et un nombre"
+" qu'elle indique."
+

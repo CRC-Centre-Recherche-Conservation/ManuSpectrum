@@ -13,7 +13,7 @@ from django.test import SimpleTestCase
 from django.utils import translation
 from django.utils.translation import gettext
 
-from manuspectrum.analysis_batches import plan, undo, writer
+from manuspectrum.analysis_batches import closeups, plan, undo, writer
 from manuspectrum.constants import analysis_batches as vocab
 from manuspectrum.constants import measurement_files as measurement
 
@@ -110,6 +110,7 @@ class AnalysisLabelTests(SimpleTestCase):
                 "sample_unknown",
                 "position_unchecked",
                 "image_format",
+                "view_limits",
             },
         )
         self.assertEqual(
@@ -126,6 +127,15 @@ class AnalysisLabelTests(SimpleTestCase):
                 "names_shared",
             },
         )
+
+    def test_every_refusal_of_an_image_set_apart_has_a_label(self):
+        reasons = {
+            closeups.REASON_FORMAT,
+            closeups.REASON_SIZE,
+            closeups.REASON_COUNT,
+            *re.findall(r'"(closeup_[a-z_]+)"', SERVER[0].read_text(encoding="utf-8")),
+        }
+        self.assertTrue(reasons <= set(vocab.ERROR_LABELS), reasons)
 
     def test_every_blocker_and_warning_the_planner_names_is_labelled(self):
         named = vars(plan)

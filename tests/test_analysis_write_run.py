@@ -23,23 +23,29 @@ from django.test.utils import CaptureQueriesContext
 from django.test import TransactionTestCase, override_settings
 
 from arches.app.models.models import (
+    CardModel,
     File,
     IIIFManifest,
+    Node,
+    NodeGroup,
     ResourceInstance,
     TileModel,
     Widget,
 )
 from arches.app.models.resource import Resource
+from arches.app.models.tile import Tile
 
 from manuspectrum import tasks
 from manuspectrum.analysis_batches import geometry, manifests, plan, writer
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import writer as files_writer
+from manuspectrum.measurement_files.writer import digest
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import manifest_manager
 from tests.test_analysis_manifests import HOST, INFO, PNG, PUBLIC, answer
 from tests.test_analysis_plan import FRAME, MANIFEST, SERVICE, position
 from tests.test_analysis_writer import WriteCase
+from tests.test_measurement_writer import publish_graph
 
 CSV = b"energy,counts\n1,2\n2,3\n"
 
@@ -1323,3 +1329,204 @@ class ImagesScaleTests(ImagesPhaseCase):
         self.assertEqual(small[:3], large[:3])
         self.assertEqual(large[3:6], small[3:6])
         self.assertEqual(large[-4:-1], small[-4:-1])
+
+
+class MicroViewWriteCase(WriteRunCase):
+    """The macro/micro views of a point row: its attached images stored in the micro-imaging card, two cards deep."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        group = NodeGroup.objects.create(nodegroupid=uuid.uuid4(), cardinality="1")
+        cls.wrapper = Node.objects.create(
+            nodeid=uuid.uuid4(),
+            graph=cls.graphs["analysis"],
+            nodegroup=group,
+            name="imagery",
+            alias="imagery",
+            datatype="string",
+            istopnode=False,
+        )
+        CardModel.objects.create(
+            cardid=uuid.uuid4(),
+            name="imagery",
+            graph=cls.graphs["analysis"],
+            nodegroup=group,
+            active=True,
+            visible=True,
+        )
+        NodeGroup.objects.filter(
+            pk=cls.nodes[("analysis", "micro_macro_imaging")].nodegroup_id
+        ).update(parentnodegroup_id=group.pk)
+        publish_graph(cls.graphs["analysis"])
+
+    def setUp(self):
+        super().setUp()
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=self.media)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.files_before = File.objects.count()
+
+    def view(self, row, name, data):
+        item_id = uuid.uuid4()
+        return MeasurementItem.objects.create(
+            id=item_id,
+            run=row.run,
+            origin="upload",
+            source_name=name,
+            sha256=item_id.hex * 2,
+            size=len(data),
+            staged_name=staging.store(row.run.id, item_id, data, name),
+            nature="image",
+            state="prepared",
+            outcome="not_measure",
+            decision="aside",
+            row=row,
+        )
+
+    def uploaded(self):
+        folder = os.path.join(self.media, "uploadedfiles")
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def micro_tiles(self, analysis):
+        return list(self.tiles_of(analysis, "micro_macro_imaging"))
+
+    def written(self, row):
+        return self.row_now(row).written
+
+
+class MicroViewTests(MicroViewWriteCase):
+    JPEG = b"\xff\xd8\xff\xe0jpeg-bytes"
+    PNGBYTES = PNG
+
+    def write_two_views(self, bulk):
+        run = self.writing()
+        self.run = run
+        row = self.new_row(run)
+        first = self.view(row, "S1_f12v_X03_loupe.jpg", self.JPEG)
+        second = self.view(row, "S1_f12v_X03_wide.png", self.PNGBYTES)
+        with override_settings(ANALYSIS_BATCH_BULK_WRITE=bulk):
+            self.drive(run)
+        self.assertEqual(self.states(run), ["written"])
+        return row, first, second
+
+    def check_views(self, row, first, second):
+        written = self.written(row)
+        (tile,) = self.micro_tiles(written["analysis"])
+        node = str(self.nodes[("analysis", "micro_macro_imaging")].nodeid)
+        entries = tile.data[node]
+        self.assertEqual(
+            [e["name"] for e in entries], [first.source_name, second.source_name]
+        )
+        stored = [File.objects.get(pk=e["file_id"]) for e in entries]
+        self.assertEqual([f.path.read() for f in stored], [self.JPEG, self.PNGBYTES])
+        self.assertEqual(
+            [e["url"] for e in entries], [f"/files/{e['file_id']}" for e in entries]
+        )
+        self.assertEqual(entries[0]["type"], "image/jpeg")
+        self.assertEqual(sorted(written["files"]), sorted(str(f.pk) for f in stored))
+        self.assertEqual(
+            [t for t in written["tiles"] if t["id"] == str(tile.pk)],
+            [
+                {
+                    "id": str(tile.pk),
+                    "resource": written["analysis"],
+                    "role": "micro",
+                }
+            ],
+        )
+        self.assertEqual(written["digests"][str(tile.pk)], digest(tile.data))
+        (wrapper,) = TileModel.objects.filter(
+            resourceinstance_id=written["analysis"],
+            nodegroup_id=self.wrapper.nodegroup_id,
+        )
+        self.assertEqual(str(tile.parenttile_id), str(wrapper.pk))
+
+    def test_the_views_of_a_new_analysis_are_one_micro_tile_with_tile_save(self):
+        self.check_views(*self.write_two_views(bulk=False))
+
+    def test_the_views_of_a_new_analysis_are_one_micro_tile_with_the_bulk_switch_on(
+        self,
+    ):
+        self.check_views(*self.write_two_views(bulk=True))
+
+    def test_a_file_tile_never_goes_in_bulk(self):
+        saved = []
+        real = Tile.save
+
+        def save(tile, **kwargs):
+            saved.append(str(tile.nodegroup_id))
+            return real(tile, **kwargs)
+
+        with mock.patch.object(Tile, "save", autospec=True, side_effect=save):
+            self.write_two_views(bulk=True)
+        self.assertIn(
+            str(self.nodes[("analysis", "micro_macro_imaging")].nodegroup_id), saved
+        )
+
+    def test_the_views_are_added_to_a_stored_analysis(self):
+        stored = self.new_resource("analysis", "X07 - f12v")
+        self.tile(stored, "component_observed", self.refs(self.document))
+        run = self.writing()
+        self.run = run
+        row = self.row(
+            run,
+            analysis_id=stored.pk,
+            technique="xrf",
+            code="X07",
+            folio="12v",
+            date="2026-02-12",
+        )
+        self.view(row, "S1_f12v_X07_loupe.jpg", self.JPEG)
+        self.drive(run)
+        self.assertEqual(self.states(run), ["written"])
+        (tile,) = self.micro_tiles(str(stored.pk))
+        self.assertEqual(len(self.written(row)["files"]), 1)
+        self.assertEqual(self.written(row)["action"], "complete")
+
+    def test_a_row_without_view_stores_no_file(self):
+        run = self.writing()
+        self.run = run
+        row = self.new_row(run)
+        self.drive(run)
+        self.assertNotIn("files", self.written(row))
+        self.assertEqual(File.objects.count(), self.files_before)
+
+    def test_a_failed_write_leaves_no_file_and_no_bytes(self):
+        run = self.writing()
+        self.run = run
+        row = self.new_row(run)
+        self.view(row, "S1_f12v_X03_loupe.jpg", self.JPEG)
+        self.view(row, "S1_f12v_X03_wide.png", self.PNGBYTES)
+        micro = str(self.nodes[("analysis", "micro_macro_imaging")].nodegroup_id)
+        real = writer._persist
+
+        def persist(run, tile, edit_type):
+            if str(tile.nodegroup_id) == micro:
+                raise RuntimeError("boom")
+            return real(run, tile, edit_type)
+
+        with (
+            mock.patch.object(writer, "_persist", persist),
+            self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"),
+        ):
+            self.drive(run)
+        found = AnalysisRow.objects.get(pk=row.pk)
+        self.assertEqual((found.state, found.error), ("failed", "write_failed"))
+        self.assertEqual(File.objects.count(), self.files_before)
+        self.assertEqual(self.uploaded(), [])
+
+    def test_a_staged_image_that_is_gone_fails_the_row_and_leaves_nothing(self):
+        run = self.writing()
+        self.run = run
+        row = self.new_row(run)
+        self.view(row, "S1_f12v_X03_loupe.jpg", self.JPEG)
+        gone = self.view(row, "S1_f12v_X03_wide.png", self.PNGBYTES)
+        staging.remove_item(run.id, gone.id)
+        self.drive(run)
+        found = AnalysisRow.objects.get(pk=row.pk)
+        self.assertEqual((found.state, found.error), ("failed", "write_failed"))
+        self.assertEqual(File.objects.count(), self.files_before)
+        self.assertEqual(self.uploaded(), [])

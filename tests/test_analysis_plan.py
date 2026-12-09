@@ -25,7 +25,7 @@ from arches.app.models.models import (
 )
 from arches.app.utils.permission_backend import assign_perm
 
-from manuspectrum.analysis_batches import placement, plan
+from manuspectrum.analysis_batches import closeups, placement, plan
 from manuspectrum.constants.analysis_batches import (
     IDENTIFIER_INTERNAL_ITEM,
     NAME_TYPE_PREFERRED_ITEM,
@@ -1791,6 +1791,112 @@ class ImagingPlanTests(PlanCase):
         with CaptureQueriesContext(connection) as seven:
             plan.plan_run(run)
         self.assertEqual(len(three), len(seven))
+
+
+class MicroViewPlanTests(PlanCase):
+    """An image attached to a point row is a view of its analysis: a tile of the micro-imaging card."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        node = cls.nodes[("analysis", "micro_macro_imaging")]
+        top = NodeGroup.objects.create(nodegroupid=uuid.uuid4(), cardinality="1")
+        middle = NodeGroup.objects.create(
+            nodegroupid=uuid.uuid4(), cardinality="1", parentnodegroup=top
+        )
+        NodeGroup.objects.filter(pk=node.nodegroup_id).update(parentnodegroup=middle)
+        cls.micro_chain = (str(top.pk), str(middle.pk))
+
+    image = ImagingPlanTests.image
+    imaging_row = ImagingPlanTests.imaging_row
+
+    def photo(self, run, name="close-up.jpg", **fields):
+        row = self.new_row(run)
+        item = self.image(run, row, name)
+        for key, value in fields.items():
+            setattr(item, key, value)
+        item.save()
+        return row, item
+
+    def test_a_point_row_plans_the_views_of_its_images_in_one_micro_tile(self):
+        run = self.run_of()
+        row, first = self.photo(run, "a.jpg")
+        second = self.image(run, row, "b.png")
+        found = self.plan_of(row)
+        (op,) = found.ops_for("micro")
+        self.assertEqual(op.kind, "tile")
+        self.assertEqual(op.values, {"micro": [str(first.id), str(second.id)]})
+        self.assertGreater(
+            found.ops.index(op), found.ops.index(found.ops_for("statement")[0])
+        )
+
+    def test_the_tile_hangs_under_two_blank_parents_written_first(self):
+        run = self.run_of()
+        row, _ = self.photo(run)
+        found = self.plan_of(row)
+        ops = found.ops
+        micro = ops.index(found.ops_for("micro")[0])
+        parents = [o for o in ops if o.role == "parent" and o.group in self.micro_chain]
+        self.assertEqual([o.group for o in parents], list(self.micro_chain))
+        self.assertTrue(all(ops.index(o) < micro for o in parents))
+
+    def test_a_row_without_image_plans_no_micro_tile(self):
+        run = self.run_of()
+        found = self.plan_of(self.new_row(run))
+        self.assertEqual(found.ops_for("micro"), [])
+
+    def test_the_images_of_an_imaging_row_are_its_manifest_not_its_views(self):
+        run = self.run_of()
+        found = self.plan_of(self.imaging_row(run))
+        self.assertEqual(found.ops_for("micro"), [])
+
+    def test_an_existing_analysis_is_given_the_views(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        AnalysisRow.objects.filter(pk=row.pk).update(analysis_id=self.stored.pk)
+        row.refresh_from_db()
+        self.image(run, row, "close-up.jpg")
+        found = self.plan_of(row)
+        self.assertEqual(found.action, "complete")
+        self.assertEqual(len(found.ops_for("micro")), 1)
+
+    def test_a_format_the_card_does_not_take_blocks_the_row(self):
+        run = self.run_of()
+        row, _ = self.photo(run, "close-up.tif")
+        found = self.plan_of(row)
+        self.assertEqual(found.action, "blocked")
+        self.assertIn("view_limits", found.blockers)
+
+    def test_a_size_over_the_card_limit_blocks_the_row(self):
+        run = self.run_of()
+        row, _ = self.photo(run, size=10 * 1024 * 1024 + 1)
+        self.assertIn("view_limits", self.plan_of(row).blockers)
+
+    def test_more_views_than_the_card_takes_block_the_row(self):
+        run = self.run_of()
+        row, _ = self.photo(run)
+        self.image(run, row, "b.jpg")
+        with mock.patch.object(
+            plan.closeups,
+            "limits",
+            return_value=closeups.Limits((".jpg",), None, 1),
+        ):
+            found = self.plan_of(row)
+        self.assertIn("view_limits", found.blockers)
+
+    def test_the_micro_tile_needs_the_nodegroup_to_be_writable(self):
+        run = self.run_of()
+        row, _ = self.photo(run)
+        ctx = plan.context(run)
+        ctx.writable.discard(str(ctx.nodes["micro"].nodegroup_id))
+        self.assertEqual(plan.plan_row(ctx, row).action, "blocked")
+
+    def test_a_row_already_written_plans_nothing(self):
+        run = self.run_of()
+        row, _ = self.photo(run)
+        AnalysisRow.objects.filter(pk=row.pk).update(state="written")
+        row.refresh_from_db()
+        self.assertEqual(self.plan_of(row).ops, [])
 
 
 class RolesTests(PlanCase):

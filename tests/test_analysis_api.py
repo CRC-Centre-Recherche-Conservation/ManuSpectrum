@@ -21,7 +21,7 @@ from arches.app.models.models import Node, NodeGroup, ResourceInstance, TileMode
 from arches.app.models.resource import Resource
 from arches.app.utils.permission_backend import assign_perm
 
-from manuspectrum.analysis_batches import geometry, placement
+from manuspectrum.analysis_batches import closeups, geometry, placement
 from manuspectrum.analysis_batches import rows as batch_rows
 from manuspectrum.analysis_batches import undo as batch_undo
 from manuspectrum.analysis_batches import settings_store, writer
@@ -1914,6 +1914,7 @@ class DepositedFilesTests(ApiCase):
                 set(entry),
                 {
                     "id",
+                    "closeup",
                     "name",
                     "folder",
                     "nature",
@@ -4289,3 +4290,175 @@ class PlacementRouteTests(ApiCase):
             self.assertEqual(response.status_code, 200)
             counts.append(len(queries))
         self.assertEqual(counts[0], counts[1])
+
+
+class IsolatedImageTests(ApiCase):
+    """An image that forms no group is a view of the measurement its name codes, or an analysis of its own."""
+
+    def image(self, run, name, size=1, **extra):
+        return MeasurementItem.objects.create(
+            **extra,
+            run=run,
+            origin="upload",
+            source_name=name,
+            sha256=uuid.uuid4().hex * 2,
+            size=size,
+            nature="image",
+            state="prepared",
+            touched_at=timezone.now(),
+        )
+
+    def campaign(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        self.measure(run, "X3_f12v.mca")
+        near = self.image(run, "X3_f12v_loupe.jpg")
+        far = self.image(run, "X9_f12v_loupe.jpg")
+        batch_rows.build_rows(run)
+        return run, near, far
+
+    def decide(self, run, items, action):
+        return self.send(
+            "post",
+            self.name("file-decisions", run),
+            {"items": [str(i.id) for i in items], "action": action},
+        )
+
+    def kind_of(self, item):
+        item.refresh_from_db()
+        return item.row.kind
+
+    def shown(self, run):
+        return {
+            f["id"]: f
+            for f in self.send("get", self.name("files", run)).json()["files"]
+        }
+
+    def test_the_run_exposes_the_isolated_images_their_targets_and_the_choices(self):
+        run, near, far = self.campaign()
+        options = self.send("get", self.name("run", run)).json()["run"]["options"]
+        self.assertEqual(
+            sorted(options["ungrouped_images"]), sorted([str(near.id), str(far.id)])
+        )
+        self.assertEqual(
+            options["image_targets"], {str(near.id): "X3", str(far.id): None}
+        )
+
+    def test_a_file_says_whether_it_is_a_view_or_an_analysis_of_its_own(self):
+        run, near, far = self.campaign()
+        shown = self.shown(run)
+        self.assertEqual(
+            shown[str(near.id)]["closeup"], {"mode": "attach", "target": "X3"}
+        )
+        self.assertEqual(shown[str(far.id)]["closeup"], {"mode": "own", "target": None})
+
+    def test_a_file_that_is_no_isolated_image_has_no_closeup(self):
+        run, _, _ = self.campaign()
+        measure = next(f for f in self.shown(run).values() if f["nature"] == "measure")
+        self.assertIsNone(measure["closeup"])
+
+    def test_own_makes_the_image_an_analysis_of_its_own_and_attach_takes_it_back(self):
+        run, near, _ = self.campaign()
+        answer = self.decide(run, [near], "own")
+        self.assertEqual((answer.status_code, answer.json()["changed"]), (200, 1))
+        self.assertEqual(self.kind_of(near), "imaging")
+        run.refresh_from_db()
+        self.assertEqual(run.options["image_choices"], {str(near.id): "own"})
+        answer = self.decide(run, [near], "attach")
+        self.assertEqual((answer.status_code, answer.json()["changed"]), (200, 1))
+        self.assertEqual(self.kind_of(near), "point")
+        self.assertEqual(self.shown(run)[str(near.id)]["closeup"]["mode"], "attach")
+
+    def test_the_choice_survives_a_rebuild(self):
+        run, near, _ = self.campaign()
+        self.decide(run, [near], "own")
+        batch_rows.build_rows(run)
+        self.assertEqual(self.kind_of(near), "imaging")
+
+    def test_attach_to_an_image_whose_name_codes_no_measurement_is_refused(self):
+        run, _, far = self.campaign()
+        answer = self.decide(run, [far], "attach")
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual(answer.json()["changed"], 0)
+        (skipped,) = answer.json()["skipped"]
+        self.assertEqual(
+            (skipped["id"], skipped["reason"]), (str(far.id), "closeup_no_row")
+        )
+        self.assertTrue(skipped["label"])
+        self.assertEqual(self.kind_of(far), "imaging")
+
+    def test_attach_to_an_image_the_card_does_not_take_is_refused_with_its_reason(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        self.measure(run, "X3_f12v.mca")
+        tif = self.image(run, "X3_f12v_loupe.tif")
+        big = self.image(run, "X3_f12v_wide.jpg", size=11 * 1024 * 1024)
+        batch_rows.build_rows(run)
+        answer = self.decide(run, [tif, big], "attach")
+        reasons = {s["id"]: s["reason"] for s in answer.json()["skipped"]}
+        self.assertEqual(
+            reasons,
+            {str(tif.id): "closeup_format", str(big.id): "closeup_too_large"},
+        )
+        self.assertEqual(answer.json()["changed"], 0)
+
+    def test_attach_beyond_the_count_the_card_takes_is_refused(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        self.measure(run, "X3_f12v.mca")
+        first = self.image(run, "X3_f12v_a.jpg")
+        second = self.image(run, "X3_f12v_b.jpg")
+        batch_rows.build_rows(run)
+        self.decide(run, [first, second], "own")
+        with mock.patch.object(
+            closeups, "limits", return_value=closeups.Limits((".jpg",), None, 1)
+        ):
+            answer = self.decide(run, [first, second], "attach")
+        self.assertEqual(answer.json()["changed"], 1)
+        (skipped,) = answer.json()["skipped"]
+        self.assertEqual(skipped["reason"], "closeup_too_many")
+
+    def test_own_for_a_format_the_image_viewer_does_not_take_is_refused(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        self.measure(run, "X3_f12v.mca")
+        bmp = self.image(run, "X3_f12v_loupe.bmp")
+        batch_rows.build_rows(run)
+        answer = self.decide(run, [bmp], "own")
+        (skipped,) = answer.json()["skipped"]
+        self.assertEqual(skipped["reason"], "closeup_own_format")
+        self.assertEqual(self.kind_of(bmp), "point")
+
+    def test_an_image_in_a_written_row_is_refused(self):
+        run, near, _ = self.campaign()
+        near.refresh_from_db()
+        AnalysisRow.objects.filter(pk=near.row_id).update(state="written")
+        answer = self.decide(run, [near], "own")
+        (skipped,) = answer.json()["skipped"]
+        self.assertEqual(skipped["reason"], "closeup_written")
+        self.assertEqual(answer.json()["changed"], 0)
+
+    def test_a_file_that_is_not_an_isolated_image_is_refused(self):
+        run, _, _ = self.campaign()
+        measure = MeasurementItem.objects.get(run=run, nature="measure")
+        answer = self.decide(run, [measure], "own")
+        (skipped,) = answer.json()["skipped"]
+        self.assertEqual(skipped["reason"], "closeup_not_isolated")
+
+    def test_a_decision_rebuilds_once_and_a_refusal_rebuilds_nothing(self):
+        run, near, far = self.campaign()
+        with mock.patch.object(
+            batch_rows, "build_rows", wraps=batch_rows.build_rows
+        ) as build:
+            self.decide(run, [near], "own")
+            self.assertEqual(build.call_count, 1)
+            self.decide(run, [far], "attach")
+            self.assertEqual(build.call_count, 1)
+
+    def test_a_file_of_another_run_is_a_bodyless_404(self):
+        run, near, _ = self.campaign()
+        other = self.make_batch(state="review", **CAMPAIGN)
+        answer = self.decide(other, [near], "own")
+        self.assertEqual(answer.status_code, 404)
+        self.assertEqual(answer.content, b"")
+
+    def test_a_run_outside_review_is_busy(self):
+        run, near, _ = self.campaign()
+        MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
+        self.assertEqual(self.decide(run, [near], "own").status_code, 409)

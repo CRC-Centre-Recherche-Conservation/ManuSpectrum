@@ -1,11 +1,18 @@
 """Deposited images grouped into imaging acquisitions, as partial records."""
 
+import dataclasses
 import re
 from collections import defaultdict
 from os.path import splitext
 
-from manuspectrum.analysis_batches.sources.base import Claim, Partial, folio_key
-from manuspectrum.measurement_files import matching
+from manuspectrum.analysis_batches import closeups
+from manuspectrum.analysis_batches.sources.base import (
+    Claim,
+    Partial,
+    folio_key,
+    plain_stem_of,
+)
+from manuspectrum.measurement_files import decisions, matching
 
 MIN_MAPS = 3
 _LAST_SEGMENT = re.compile(r"[-_][^-_]*$")
@@ -116,3 +123,100 @@ def partials(items, shelfmark, codes):
         )
     ungrouped.sort(key=lambda i: (i.relative_dir, i.source_name, str(i.id)))
     return grouped, [str(i.id) for i in ungrouped]
+
+
+ISOLATED_RULE = "image of its own"
+ATTACH = "attach"
+OWN = "own"
+
+
+def _target(found, reading):
+    """The index in *found* of the one measurement *reading* names (family, number and page), or ``None``.
+
+    A measurement is a point partial read from files (``stem`` set); without
+    one, the only point partial of that family, number and page. Two
+    measurements with the same family, number and page name none.
+    """
+    if not (reading.family and reading.number):
+        return None
+    folio = folio_key(reading.folio)
+    named = [
+        index
+        for index, partial in enumerate(found)
+        if partial.kind == "point"
+        and (partial.family, partial.number) == (reading.family, reading.number)
+        and folio_key(partial.folio) == folio
+    ]
+    stemmed = [index for index in named if found[index].stem]
+    named = stemmed or named
+    return named[0] if len(named) == 1 else None
+
+
+def _own(item, reading):
+    """The partial of an isolated image taken as an analysis of its own: a macro/micro imaging row keyed by the image."""
+    code = plain_stem_of(item.source_name)
+    folio = folio_key(reading.folio)
+    locator = item.source_name
+    claims = [
+        Claim("code", code, code, "images", locator),
+        Claim(
+            "technique",
+            decisions.MACRO_MICRO,
+            decisions.MACRO_MICRO,
+            "images",
+            locator,
+            ISOLATED_RULE,
+        ),
+    ]
+    if folio:
+        raw = next((t.piece for t in reading.tokens if t.meaning == "folio"), folio)
+        claims.append(Claim("folio", folio, raw, "images", locator))
+    return Partial(
+        code=code,
+        family=None,
+        number=None,
+        folio=folio,
+        kind="imaging",
+        claims=tuple(claims),
+        item_ids=(str(item.id),),
+        anchors=(f"item:{item.id}",),
+    )
+
+
+def place_isolated(found, items, choices, limits, shelfmark, codes):
+    """``(partials, targets)``: *found* with each isolated image of *items* placed, and ``{item id: code of the measurement its name codes or None}``.
+
+    An image whose name reads as the family, number and page of one measurement
+    of *found* (``_target``) joins that measurement's partial: it becomes a
+    view of its analysis (the item is one of its ``item_ids``). Any other
+    becomes a partial of its own, an ``imaging`` row of technique
+    ``decisions.MACRO_MICRO``. *choices* (``{item id: "attach" | "own"}``) is
+    the person's answer: ``own`` always gives an own row; ``attach`` and the
+    default join the measurement when the image fits the micro-imaging card
+    (``closeups.refusal``, counting the views the measurement already has) and
+    otherwise fall back to an own row. *items* are taken in file-name order.
+    """
+    result = list(found)
+    targets, held = {}, defaultdict(int)
+    ordered = sorted(items, key=lambda i: (i.relative_dir, i.source_name, str(i.id)))
+    for item in ordered:
+        reading = matching.read_name(
+            item.source_name, item.relative_dir, shelfmark, codes
+        )
+        index = _target(found, reading)
+        targets[str(item.id)] = found[index].code if index is not None else None
+        if (
+            index is not None
+            and choices.get(str(item.id)) != OWN
+            and closeups.refusal(limits, item, held[index]) is None
+        ):
+            held[index] += 1
+            partial = result[index]
+            result[index] = dataclasses.replace(
+                partial,
+                item_ids=(*partial.item_ids, str(item.id)),
+                anchors=(*partial.anchors, f"item:{item.id}"),
+            )
+        else:
+            result.append(_own(item, reading))
+    return result, targets

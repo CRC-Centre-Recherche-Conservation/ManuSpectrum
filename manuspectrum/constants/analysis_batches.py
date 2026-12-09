@@ -125,6 +125,27 @@ ERROR_LABELS = {
     "storage_unavailable": gettext_noop(
         "The deposited files cannot be read now: try again in a moment."
     ),
+    "closeup_not_isolated": gettext_noop("This file is not an image set apart."),
+    "closeup_no_row": gettext_noop(
+        "No measurement of this campaign has the code in this image's name."
+    ),
+    "closeup_format": gettext_noop(
+        "The macro/micro views of an analysis take JPEG, PNG or BMP images "
+        "only, as the analysis card states."
+    ),
+    "closeup_too_large": gettext_noop(
+        "This image is larger than the macro/micro views of an analysis accept."
+    ),
+    "closeup_too_many": gettext_noop(
+        "This analysis already holds as many macro/micro views as it can."
+    ),
+    "closeup_own_format": gettext_noop(
+        "An image of its own is made into a manifest the image viewer reads: "
+        "use JPEG, TIFF or PNG."
+    ),
+    "closeup_written": gettext_noop(
+        "The analysis is already written: its images can no longer change."
+    ),
     "build_time_limit": gettext_noop(
         "The table could not be rebuilt in time: remove the largest table or "
         "export, then prepare again."
@@ -210,6 +231,11 @@ PLAN_BLOCKERS = {
     "image_format": gettext_noop(
         "An image of this acquisition is in a format the image viewer does not "
         "take: use JPEG, TIFF or PNG."
+    ),
+    "view_limits": gettext_noop(
+        "An image attached to this measurement does not fit its macro/micro "
+        "views: the card takes JPEG, PNG or BMP images up to a size and a "
+        "number it states."
     ),
 }
 PLAN_WARNINGS = {

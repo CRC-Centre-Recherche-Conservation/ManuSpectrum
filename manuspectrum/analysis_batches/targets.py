@@ -7,6 +7,7 @@ that names something the person may not use. The lists are found through the
 reference nodes of the roles (``utils/roles.py``): no list id is written here.
 """
 
+import re
 from collections import defaultdict
 
 from django.db.models import Q
@@ -20,7 +21,7 @@ from manuspectrum.iiif import language as lang
 from manuspectrum.iiif.facts import names_of
 from manuspectrum.measurement_files import catalogue, matching
 from manuspectrum.measurement_files.catalogue import fold
-from manuspectrum.measurement_files.decisions import FAMILIES
+from manuspectrum.measurement_files.decisions import FAMILIES, MACRO_MICRO
 from manuspectrum.utils.public_visibility import readable_nodegroup_ids
 from manuspectrum.utils.role_links import graph_id_of
 from manuspectrum.utils.roles import ROLES
@@ -28,6 +29,8 @@ from manuspectrum.utils.uuids import as_uuid
 from manuspectrum.views.summary_service import GraphIndex
 
 CANDIDATES_SHOWN = 20
+MACRO_MICRO_LABEL = re.compile(r"\b(macro|micro)(photograph|scop|graph)")
+"""A technique label (folded) that names a macro or micro photography or a microscopy."""
 LANGUAGES = ("en", "fr")
 OPERATOR_MODELS = ("person", "group")
 FIELD_ROLES = {
@@ -137,7 +140,20 @@ def labelled(items):
 
 
 def _candidates(items, family):
-    """The items of *items* whose preset is *family*'s; every item when none is."""
+    """The items of *items* whose preset is *family*'s; every item when none is.
+
+    The family ``MACRO_MICRO`` has no preset: its items are those whose label,
+    in either language, names a photography or a microscopy of the
+    macroscopic or microscopic scale (``MACRO_MICRO_LABEL``).
+    """
+    if family == MACRO_MICRO:
+        return labelled(
+            {
+                item: labels
+                for item, labels in items.items()
+                if any(MACRO_MICRO_LABEL.search(fold(text)) for text in labels.values())
+            }
+        ) or labelled(items)
     wanted = matching.family_of(family)
     chosen = labelled(
         {
