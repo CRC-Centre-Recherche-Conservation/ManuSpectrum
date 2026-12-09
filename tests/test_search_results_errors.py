@@ -9,8 +9,10 @@ Usage:
 """
 
 import json
+from unittest import mock
 
 from django.contrib.auth.models import User
+from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import resolve
 from django.utils import translation
@@ -29,6 +31,25 @@ class SearchResultsRouteTests(SimpleTestCase):
                 match = resolve(f"/{language}/search/resources")
             self.assertIs(match.func, project_search.search_results)
             self.assertEqual(match.url_name, "search_results")
+
+
+class SearchResultsPassThroughTests(SimpleTestCase):
+    def run_with_core_answer(self, answer, **kwargs):
+        request = RequestFactory().get("/en/search/resources")
+        with mock.patch.object(
+            project_search.search, "search_results", return_value=answer
+        ) as core:
+            result = project_search.search_results(request, **kwargs)
+        core.assert_called_once_with(request, returnDsl=kwargs.get("returnDsl", False))
+        return result
+
+    def test_a_successful_answer_is_returned_unchanged(self):
+        answer = HttpResponse(json.dumps({"total_results": 1}), status=200)
+        self.assertIs(self.run_with_core_answer(answer), answer)
+
+    def test_the_query_returned_for_return_dsl_is_unchanged(self):
+        query = object()
+        self.assertIs(self.run_with_core_answer(query, returnDsl=True), query)
 
 
 class SearchResultsErrorTests(TestCase):
