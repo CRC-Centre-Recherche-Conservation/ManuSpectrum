@@ -63,6 +63,7 @@ from manuspectrum.views.iiif.annotations import (
 )
 from manuspectrum.views.analysis_explorer import AnalysisExplorerPageView
 from manuspectrum.views.search_redirect import SearchTermRedirectView
+from manuspectrum.views.search_results import search_results
 from manuspectrum.views.explorer.api import (
     ExplorerAnalysisView,
     ExplorerDocumentMatchView,
@@ -182,6 +183,9 @@ urlpatterns = [
         ManifestManagerView.as_view(),
         name="manifest_manager",
     ),
+    # Temporary: generic error messages (see the module docstring); re-check
+    # at every Arches upgrade.
+    re_path(r"^search/resources$", search_results, name="search_results"),
 ]
 
 # NOTE: media is NOT served from this URLconf, at this or any other point.
