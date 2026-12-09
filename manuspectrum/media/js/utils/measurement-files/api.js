@@ -48,9 +48,10 @@ const parse = (text) => {
 
 const failure = (status, text) => {
     const parsed = parse(text);
-    const code = parsed && parsed.body && parsed.body.error;
+    const body = parsed && parsed.body;
+    const code = body && (body.error || body.reason);
     if (typeof code === "string" && code) {
-        const message = parsed.body.message;
+        const message = body.message;
         return new ApiError(
             status,
             code,
@@ -153,7 +154,8 @@ export const createCaller = ({
 /**
  * Client of the measurement-files API (bases from `arches.urls`). Every method resolves to the parsed
  * body (200 and 202 alike: `state` tells them apart) or throws `ApiError`
- * whose `reason` is the server's `error` code and `message` its text in the
+ * whose `reason` is the server's `error` code (or the `reason` of a route that
+ * sends no `error`) and `message` its text in the
  * run's language (empty when absent), else `gone` (404), `forbidden`
  * (403), `network` (fetch rejected), `bad_response` (2xx that is not JSON) or
  * `http_<status>`. No rule lives here beyond the wire format.

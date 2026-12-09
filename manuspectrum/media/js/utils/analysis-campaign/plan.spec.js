@@ -368,6 +368,26 @@ describe("rowLines", () => {
         );
     });
 
+    it("a written row whose removal failed says so in its reason and is not badged as an image failure", () => {
+        const rows = [
+            {
+                id: "u",
+                state: "written",
+                error: {
+                    code: "undo_failed",
+                    label: "The removal failed; try again.",
+                },
+                cells: {},
+            },
+            { id: "v", state: "written", error: { code: "undo_failed" } },
+        ];
+        const lines = rowLines(null, rows, { language: "en" });
+        expect(lines[0].badge.label).not.toBe("Written, images failed");
+        expect(lines[0].detail).toBe("The removal failed; try again.");
+        expect(lines[1].badge.label).not.toBe("Written, images failed");
+        expect(lines[1].detail).toBe("The removal failed; try again.");
+    });
+
     it("falls back to English when the language has no name, and says unchanged", () => {
         const lines = rowLines(
             {

@@ -404,6 +404,30 @@ describe("errors", () => {
         expect(bare.message).toBe("");
     });
 
+    it("reads the reason and message of a route that sends no error key", async () => {
+        const { api } = make(
+            json(
+                {
+                    message: "The image server did not answer.",
+                    reason: "image_service",
+                },
+                502,
+            ),
+        );
+        const error = await failure(api.prepare("r"));
+        expect(error.status).toBe(502);
+        expect(error.reason).toBe("image_service");
+        expect(error.message).toBe("The image server did not answer.");
+        const both = await failure(
+            make(json({ error: "a", reason: "b" }, 409)).api.prepare("r"),
+        );
+        expect(both.reason).toBe("a");
+        const bare = await failure(
+            make(json({ message: "Nope." }, 500)).api.prepare("r"),
+        );
+        expect(bare.reason).toBe("http_500");
+    });
+
     it("keeps request_too_large apart from too_large", async () => {
         const { api } = make(json({ error: "request_too_large" }, 413));
         const error = await failure(api.uploadFiles("r", []));

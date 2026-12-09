@@ -105,7 +105,7 @@
         <select class="form-control input-sm" data-bind="attr: { id: mapImageId }, options: mapImages, optionsText: 'name', optionsValue: 'id', value: imageChoice"></select>
         <label class="text-sm" data-bind="attr: { for: opacityId }">{% trans "Opacity" %}</label>
         <input type="range" min="0" max="1" step="0.05" data-bind="attr: { id: opacityId }, value: opacity, valueUpdate: 'input'">
-        <span class="sr-only">{% trans "Draw the frame of the map on the page, or type x y width height." %}</span>
+        <span class="text-sm text-muted">{% trans "Draw the frame of the map on the page, or type it under « Precise placement »." %}</span>
     </div>
     <!-- /ko -->
     <p class="ac-image-live text-sm" role="status" aria-live="polite" data-bind="text: live"></p>

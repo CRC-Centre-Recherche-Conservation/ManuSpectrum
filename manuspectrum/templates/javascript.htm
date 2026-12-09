@@ -977,6 +977,9 @@
     ac-row-images-failed='{% trans "Written, images failed" as acRowImagesFailed %} "{{ acRowImagesFailed|escapejs }}"'
     ac-row-images-failed-reason='{% trans "The images of this row could not be published." as acRowImagesFailedReason %} "{{ acRowImagesFailedReason|escapejs }}"'
     ac-image-frames-held='{% trans "This measurement already holds frames on the pages: a point would replace them all. Draw a zone to add or move a frame, or choose « No position » first." as acImageFramesHeld %} "{{ acImageFramesHeld|escapejs }}"'
+    ac-photo-image-service='{% trans "The image server could not be reached. Nothing was added." as acPhotoImageService %} "{{ acPhotoImageService|escapejs }}"'
+    ac-photo-bad-request='{% trans "The server refused these photos. Nothing was added." as acPhotoBadRequest %} "{{ acPhotoBadRequest|escapejs }}"'
+    ac-row-undo-failed='{% trans "The removal failed; try again." as acRowUndoFailed %} "{{ acRowUndoFailed|escapejs }}"'
 
     {% comment %} File licences — catalogue of the licence picker and notice (utils/file-license.js). {% endcomment %}
     license-catalogue='{% license_catalogue_json %}'

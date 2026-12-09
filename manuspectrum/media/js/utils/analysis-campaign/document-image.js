@@ -220,14 +220,34 @@ export const attributionForm = ({ manifest, credit }) => {
     return form;
 };
 
-/** The text of a failed request: the server's wording, a bare 500 as an image the server could not read. */
-export const sendErrorText = (error) =>
-    error && error.reason === "http_500"
-        ? t(
-              "acPhotoServerFailed",
-              "The server could not read one of these images. Check the image service, then try again.",
-          )
-        : errorText(error);
+const SEND_REASONS = {
+    http_500: [
+        "acPhotoServerFailed",
+        "The server could not read one of these images. Check the image service, then try again.",
+    ],
+    image_service: [
+        "acPhotoImageService",
+        "The image server could not be reached. Nothing was added.",
+    ],
+    bad_request: [
+        "acPhotoBadRequest",
+        "The server refused these photos. Nothing was added.",
+    ],
+};
+
+/**
+ * The text of a failed request: the server's wording, else the page's own
+ * for a bare 500 and for the reasons the photo route sends.
+ */
+export const sendErrorText = (error) => {
+    const entry =
+        error &&
+        !error.message &&
+        Object.prototype.hasOwnProperty.call(SEND_REASONS, error.reason)
+            ? SEND_REASONS[error.reason]
+            : null;
+    return entry ? t(entry[0], entry[1]) : errorText(error);
+};
 
 /**
  * Sends the photos one request at a time and attaches the manifest: create

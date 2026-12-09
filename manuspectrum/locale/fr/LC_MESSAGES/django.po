@@ -13268,13 +13268,6 @@ msgstr ""
 msgid "This analysis already holds as many macro/micro views as it can."
 msgstr "Cette analyse porte déjà autant de vues macro/micro qu'elle le peut."
 
-msgid ""
-"An image of its own is made into a manifest the image viewer reads: use "
-"JPEG, TIFF or PNG."
-msgstr ""
-"Une image à part est transformée en un manifeste que la visionneuse lit : "
-"utilisez du JPEG, du TIFF ou du PNG."
-
 msgid "The analysis is already written: its images can no longer change."
 msgstr "L'analyse est déjà écrite : ses images ne peuvent plus changer."
 
@@ -13549,3 +13542,47 @@ msgstr ""
 "Une carte d'imagerie se place sur la page avec « Placer la carte » : un cadre "
 "par page. Une photo qui n'est pas une carte est rattachée à son analyse par "
 "son nom."
+
+# PR 5 fix wave 2 — S
+msgid "Image"
+msgstr "Image"
+
+msgid "The image could not be read. Nothing was added."
+msgstr "L'image n'a pas pu être lue. Rien n'a été ajouté."
+
+msgid "Manifest"
+msgstr "Manifeste"
+
+msgid "This manifest does not exist. Nothing was added."
+msgstr "Ce manifeste n'existe pas. Rien n'a été ajouté."
+
+msgid "Request"
+msgstr "Requête"
+
+msgid "The request cannot be read. Nothing was added."
+msgstr "La requête ne peut pas être lue. Rien n'a été ajouté."
+
+msgid ""
+"This image stores 32-bit floating-point values outside 0 to 1, which the "
+"image server cannot show: export it as 8 or 16 bits."
+msgstr ""
+"Cette image stocke des valeurs à virgule flottante 32 bits hors de 0 à 1, "
+"que le serveur d'images ne peut pas afficher : exportez-la en 8 ou 16 bits."
+
+msgid ""
+"An image of this acquisition stores 32-bit floating-point values outside 0 "
+"to 1, which the image server cannot show: export it as 8 or 16 bits."
+msgstr ""
+"Une image de cette acquisition stocke des valeurs à virgule flottante 32 "
+"bits hors de 0 à 1, que le serveur d'images ne peut pas afficher : "
+"exportez-la en 8 ou 16 bits."
+
+# PR 5 fix wave 2 — F
+msgid "The image server could not be reached. Nothing was added."
+msgstr "Le serveur d'images n'a pas pu être joint. Rien n'a été ajouté."
+
+msgid "The server refused these photos. Nothing was added."
+msgstr "Le serveur a refusé ces photos. Rien n'a été ajouté."
+
+msgid "Draw the frame of the map on the page, or type it under « Precise placement »."
+msgstr "Tracez le cadre de la carte sur la page, ou saisissez-le sous « Placement précis »."

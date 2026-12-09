@@ -71,6 +71,24 @@ describe("fileView", () => {
         ]);
     });
 
+    it("shows the reason a photo the macro/micro card refuses is set aside, whatever its cause code", () => {
+        const view = fileView(
+            file({
+                nature: "image",
+                outcome: "",
+                decision: "aside",
+                cause: {
+                    code: "closeup_refused",
+                    label: "This image is larger than the card accepts.",
+                },
+            }),
+        );
+        expect(view.state.key).toBe("aside");
+        expect(view.notes).toEqual([
+            "This image is larger than the card accepts.",
+        ]);
+    });
+
     it("names a document set aside at deposit, which has no id", () => {
         const view = fileView(
             file({

@@ -266,6 +266,12 @@ const nameOf = (name, language) =>
     name ? name[language] || name.en || "" : "";
 
 const errorDetail = (row, imagesFailed) => {
+    if (row.error && row.error.code === "undo_failed") {
+        return (
+            row.error.label ||
+            t("acRowUndoFailed", "The removal failed; try again.")
+        );
+    }
     if (imagesFailed) {
         return (
             row.error.label ||
@@ -296,7 +302,10 @@ export const rowLines = (plan, rows, run) => {
     return (rows || []).map((row) => {
         const found = planned.get(row.id);
         const own = row.state === "written" || row.state === "failed";
-        const imagesFailed = row.state === "written" && Boolean(row.error);
+        const imagesFailed =
+            row.state === "written" &&
+            Boolean(row.error) &&
+            row.error.code !== "undo_failed";
         let badge;
         if (imagesFailed) {
             badge = {

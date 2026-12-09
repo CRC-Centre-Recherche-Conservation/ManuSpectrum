@@ -384,6 +384,18 @@ describe("sendErrorText", () => {
         );
         expect(sendErrorText(new ApiError(500, "http_500"))).toMatch(/image/i);
     });
+
+    it("words the reasons the photo route sends when its message is absent", () => {
+        expect(sendErrorText(new ApiError(502, "image_service"))).toMatch(
+            /image server/i,
+        );
+        expect(sendErrorText(new ApiError(400, "bad_request"))).toMatch(
+            /photos/i,
+        );
+        expect(sendErrorText(new ApiError(502, "image_service", "Down."))).toBe(
+            "Down.",
+        );
+    });
 });
 
 describe("sendPhotos on a manifest the Document already holds", () => {
