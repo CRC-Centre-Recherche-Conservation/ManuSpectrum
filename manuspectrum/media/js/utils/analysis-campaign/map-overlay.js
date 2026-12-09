@@ -5,13 +5,12 @@ import {
     refusalText,
     zoneGesture,
 } from "./gestures";
-import { boundsOf, framesOf, parseCoordinates } from "./place";
+import { framesOnPage } from "./image-list";
+import { boundsOf, parseCoordinates } from "./place";
 
 /** The width of the private preview laid on the page: the preview route's larger size. */
 export const OVERLAY_WIDTH = 1024;
 export const DEFAULT_OPACITY = 0.6;
-
-const cellOf = (row, field) => (row && row.cells && row.cells[field]) || null;
 
 /** The images of *row* the preview route can show: `[{id, name}]`, in the row's order. */
 export const imagesOfRow = (row) =>
@@ -45,28 +44,27 @@ export const clampOpacity = (value) => {
 /**
  * What to lay on the page of *frame* for *row*: `{url, bounds}`, the chosen
  * image's private preview (*urlOf* is `api.imageUrl` of the run, the only
- * source) in the rectangle the row holds on this page (`place.boundsOf`).
- * `null` without a frame on this page, an image or a measured page.
+ * source) in the rectangle the row holds on the page whose canvas is *page*
+ * (`framesOnPage`, `place.boundsOf`). `null` without a frame on this page, an
+ * image or a measured page.
  */
-export const overlayOf = ({ row, frame, choice, urlOf }) => {
+export const overlayOf = ({ row, frame, page, choice, urlOf }) => {
     const id = chosenImage(row, choice);
-    if (!id || !frame) return null;
-    const position = framesOf(
-        cellOf(row, "position") && row.cells.position.value,
-    )
-        .filter((one) => one.shape === "rect")
-        .find((one) => one.image === frame.image);
+    if (!id || !frame || !page) return null;
+    const position = framesOnPage(row, page).find(
+        (one) => one.shape === "rect",
+    );
     const bounds = position && boundsOf(position, frame);
     return bounds ? { url: urlOf(id, OVERLAY_WIDTH), bounds } : null;
 };
 
-const NO_IMAGE = { refusal: "no_image" };
+const NO_IMAGE = { refusal: "map_no_image" };
 
 /**
  * A rectangle dragged between the Leaflet positions *a* and *b* as the frame
  * of *row* on the page shown: `zoneGesture` of a row that offers the map
  * (`{kind: "zone", items}` with one rectangle per page), `{refusal}` otherwise
- * (`no_image`, and those of the zone).
+ * (`map_no_image`, and those of the zone).
  */
 export const frameGesture = (context) => {
     if (!context.row) return zoneGesture(context);
@@ -89,7 +87,7 @@ export const frameCoordinateGesture = (context) => {
 };
 
 /** The sentence for a refusal of the map tool, falling back to the gestures'. */
-export const mapRefusalText = (code) =>
-    code === "no_image"
+export const mapRefusalText = (code, reason, names) =>
+    code === "map_no_image"
         ? t("acMapNoImage", "This measurement has no image to lay on the page.")
-        : refusalText(code);
+        : refusalText(code, reason, names);

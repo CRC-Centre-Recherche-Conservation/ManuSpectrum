@@ -42,14 +42,22 @@ import {
     snapshot,
     validateGesture,
     zoneGesture,
+    zonesToCheck,
 } from "utils/analysis-campaign/gestures";
 import {
+    canvasOfPage,
     groupsOf,
     nextToPlace,
+    pageOfCanvas,
     rovingOrder,
     stateOf,
 } from "utils/analysis-campaign/image-list";
-import { drawMarks, marksOf } from "utils/analysis-campaign/image-marks";
+import {
+    drawMarks,
+    drawZones,
+    marksOf,
+    zonesOf,
+} from "utils/analysis-campaign/image-marks";
 import {
     DEFAULT_OPACITY,
     chosenImage,
@@ -80,8 +88,16 @@ import { createStepErrors } from "views/components/workflows/measurement-files-w
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm";
 
 const TOAST_MS = 7000;
+/**
+ * The viewer reads the annotations of every page in one batch when it gets its
+ * manifest after its annotation nodes exist; the nodes it builds before the
+ * manifest ask, 100 ms later, for every page one by one unless a batch has
+ * answered. The manifest is therefore given `settle` ms after the nodes were
+ * built (`wait` ms at most when they never are).
+ */
+export const annotationTiming = { settle: 150, wait: 3000 };
 const SHOWN_PHASES = ["review", "writing", "written"];
-const ZONE_STYLE = { color: "#1b6ec2", weight: 2, fillOpacity: 0.15 };
+const ZONE_STYLE = { className: "ac-draw" };
 
 /** A refusal that says the row, or the run's state, is no longer what the list showed. */
 const staleRow = (error) =>
@@ -105,8 +121,12 @@ const viewModel = function (params) {
     instances += 1;
     let disposed = false;
     let rectangle = null;
+    let wiredMap = null;
+    let mapHandlers = null;
     let aimMarker = null;
     let markGroup = null;
+    let zoneGroup = null;
+    let zonesEffect = null;
     let marksEffect = null;
     let overlay = null;
     let overlayEffect = null;
@@ -121,16 +141,50 @@ const viewModel = function (params) {
         undo: [],
     }));
 
+    // The points the viewer draws on the page shown: what a click can hit.
+    const drawn = new Set();
+    const noteFeature = (feature, layer) => {
+        readOnlyZone(feature, layer);
+        if (typeof layer.getLatLng === "function") {
+            const properties = feature.properties || {};
+            drawn.add({
+                layer,
+                resourceId: properties.resourceId,
+                nodeId: properties.nodeId,
+            });
+        }
+    };
+    const drawnPoints = () => {
+        const map = self.map();
+        const found = [];
+        for (const entry of [...drawn]) {
+            if (!map || !map.hasLayer(entry.layer)) {
+                drawn.delete(entry);
+            } else {
+                found.push({
+                    resourceId: entry.resourceId,
+                    nodeId: entry.nodeId,
+                    latlng: entry.layer.getLatLng(),
+                });
+            }
+        }
+        return found;
+    };
+
     IIIFViewerViewmodel.apply(self, [
         {
             activeTab: "measurements",
             showGallery: true,
-            onEachFeature: readOnlyZone,
+            onEachFeature: noteFeature,
             ...(held.view
                 ? { center: held.view.center, zoom: held.view.zoom }
                 : {}),
         },
     ]);
+    // Knockout 3.5 hands a subscriber of `manifestData` the old value of a
+    // pure computed that started following it later: kept awake from here, the
+    // pages are current when the annotation nodes ask for their batch.
+    const keepPages = self.canvases.subscribe(() => {});
     self.showModeSelector(false);
     self.editManifest(false);
     self.expandGallery(false);
@@ -145,6 +199,8 @@ const viewModel = function (params) {
     self.source = ko.observable(null);
     self.rows = ko.observable([]);
     self.pages = ko.observable([]);
+    self.componentZones = ko.observable([]);
+    self.zoneNode = ko.observable(null);
     self.toast = ko.observable(null);
     self.live = ko.observable("");
     self.aim = ko.observable(false);
@@ -194,6 +250,7 @@ const viewModel = function (params) {
             page: group.page,
             label: groupLabel(group),
             countsLine: countsText(group.counts),
+            noImage: Boolean(group.page && !group.page.placeable),
             lines: group.rows.map(rowLine),
         })),
     );
@@ -205,7 +262,7 @@ const viewModel = function (params) {
     const currentRow = () =>
         self.rows().find((row) => row.id === self.currentId()) || null;
     const currentPage = () =>
-        self.pages().find((page) => page.service === self.canvas()) || null;
+        pageOfCanvas(self.pages(), self.canvases(), self.canvas());
     self.mapOffered = ko.pureComputed(() => mapOffered(currentRow()));
     self.mapImages = ko.pureComputed(() => imagesOfRow(currentRow()));
     self.imageChoice = ko.pureComputed({
@@ -220,22 +277,18 @@ const viewModel = function (params) {
     };
     self.toValidate = ko.pureComputed(() => {
         const group = pageGroup();
-        return group
+        const rows = group
             ? group.rows.filter(
                   (row) => placeable(row) && stateOf(row) === "to_check",
               ).length
             : 0;
+        return rows + zonesToCheck(self.componentZones(), currentPage()).length;
     });
 
     // Reading -------------------------------------------------------------
 
     const updateComplete = () => {
         if (form) self.complete(stepComplete("image", self.source()));
-    };
-
-    const documentId = () => {
-        const value = ko.unwrap(params.documentStep);
-        return value && typeof value === "object" ? value.document_id : null;
     };
 
     const setRows = (rows) => {
@@ -266,13 +319,21 @@ const viewModel = function (params) {
         }
     };
 
-    const loadPages = async () => {
-        const key = keys.pages(documentId());
-        const answer = await store.memo(key, () => api.pages(runId));
-        if (!answer.manifest) store.drop(key);
+    // The viewer opens on the page of the first row that needs a position:
+    // the pages are shown once the rows are read.
+    const loadPages = async (rowsRead) => {
+        const answer = await api.pages(runId);
+        await rowsRead;
         if (disposed) return;
         self.pages(answer.manifest ? answer.pages || [] : []);
+        self.componentZones(
+            (answer.export && answer.export.component_zones) || [],
+        );
+        self.zoneNode(answer.zone_node || null);
         if (answer.viewer_manifest && self.pages().length) {
+            await nodesSettled;
+            if (disposed) return;
+            watchManifest();
             self.manifest(answer.viewer_manifest);
             self.getManifestData();
         }
@@ -338,14 +399,18 @@ const viewModel = function (params) {
         if (token === frameToken && !disposed) self.frame(frameOf(layer));
     };
 
-    const pageCanvas = (page) =>
-        page
-            ? self.canvases().find((canvas) => canvas.id === page.service) ||
-              null
-            : null;
+    // The page a row chosen before the viewer was ready asked for.
+    let pendingPage = null;
+    // The page and row the step opened on, until the person chooses another.
+    let opening = null;
 
     const showPage = (page) => {
-        const canvas = pageCanvas(page);
+        if (!self.canvases().length) {
+            pendingPage = page;
+            return;
+        }
+        pendingPage = null;
+        const canvas = canvasOfPage(self.pages(), self.canvases(), page);
         if (canvas && canvas.id !== self.canvas()) {
             self.zoomToCanvas = true;
             self.selectCanvas(canvas);
@@ -374,11 +439,33 @@ const viewModel = function (params) {
         self.currentId(nextToPlace([group], null));
     };
 
+    /** Shows the page of the first row to place and makes that row current. */
+    const openOnFirst = () => {
+        const id = firstOpen();
+        const row = self.rows().find((r) => r.id === id);
+        const group = id
+            ? groupViews().find((g) => g.rows.includes(row))
+            : null;
+        if (!group) return;
+        opening = { page: group.page, id };
+        showPage(group.page);
+        if (!self.currentId()) self.currentId(id);
+    };
+
+    /** Puts the opening page and row back when the viewer moved off them before the person chose anything. */
+    const reopen = () => {
+        if (!opening) return;
+        const { page, id } = opening;
+        opening = null;
+        showPage(page);
+        if (!self.currentId()) self.currentId(id);
+    };
+
     let following = false;
     const subscriptions = [];
     subscriptions.push(
         self.canvas.subscribe((canvas) => {
-            held.canvas = canvas || null;
+            if (following) held.canvas = canvas || null;
             readFrame();
             if (following) followPage();
         }),
@@ -387,33 +474,50 @@ const viewModel = function (params) {
     // to fit it: a held page and view are put back after it; a first visit
     // opens on the page of the first row that needs a position.
     const heldCanvas = held.canvas;
-    subscriptions.push(
-        self.manifestData.subscribe((manifestData) => {
-            if (!manifestData) return;
-            if (held.view) self.zoomToCanvas = false;
-            if (heldCanvas) {
-                const again = self.canvases().find((c) => c.id === heldCanvas);
-                if (again && again.id !== self.canvas()) {
-                    self.selectCanvas(again);
+    const watchManifest = () => {
+        subscriptions.push(
+            self.manifestData.subscribe((manifestData) => {
+                if (!manifestData) return;
+                if (held.view) self.zoomToCanvas = false;
+                const wanted = pendingPage;
+                pendingPage = null;
+                if (wanted) {
+                    showPage(wanted);
+                } else if (heldCanvas) {
+                    const again = self
+                        .canvases()
+                        .find((c) => c.id === heldCanvas);
+                    if (again && again.id !== self.canvas()) {
+                        self.selectCanvas(again);
+                    }
+                } else {
+                    openOnFirst();
                 }
-            } else {
-                const id = firstOpen();
-                const row = self.rows().find((r) => r.id === id);
-                const group = id
-                    ? groupViews().find((g) => g.rows.includes(row))
-                    : null;
-                if (group) showPage(group.page);
-            }
-            following = true;
-        }),
-    );
+                held.canvas = self.canvas() || null;
+                following = true;
+            }),
+        );
+    };
 
-    // The viewer draws every annotation node its user may read, on by default.
-    subscriptions.push(
-        self.annotationNodes.subscribe((nodes) => {
-            for (const node of nodes) node.active(true);
-        }),
-    );
+    // The viewer draws every annotation node its user may read, on by default;
+    // the manifest is given once they are built (`annotationTiming`).
+    let settleTimer = null;
+    let waitTimer = null;
+    const nodesSettled = new Promise((resolve) => {
+        const settled = () => {
+            clearTimeout(settleTimer);
+            clearTimeout(waitTimer);
+            resolve();
+        };
+        waitTimer = setTimeout(settled, annotationTiming.wait);
+        subscriptions.push(
+            self.annotationNodes.subscribe((nodes) => {
+                for (const node of nodes) node.active(true);
+                clearTimeout(settleTimer);
+                settleTimer = setTimeout(settled, annotationTiming.settle);
+            }),
+        );
+    });
 
     // Gestures ------------------------------------------------------------
 
@@ -444,52 +548,88 @@ const viewModel = function (params) {
 
     const afterGesture = (result, row, before) => {
         const text = liveText(result, row, currentPage());
-        const entry = snapshot(before, result.items, text);
+        const entry = snapshot(before, result.items, text, result.zones);
         held.undo = pushUndo(held.undo, entry);
         self.undoStack(held.undo);
         toaster.show({ text, undo: true });
         say(text);
         if (["point", "zone", "same"].includes(result.kind)) {
             advance(row ? row.id : null);
-        } else if (row) {
-            focusRow(row.id);
+        } else {
+            focusRow(row ? row.id : self.tabId());
         }
     };
 
-    /** Sends a gesture's items in one call; a refusal is said, not sent. */
+    /** The component zones the server holds as checked, as the list of its answer says. */
+    const checkZones = (answer) => {
+        if (!Array.isArray(answer.confirmed_zones)) return;
+        const checked = new Set(answer.confirmed_zones);
+        self.componentZones(
+            self.componentZones().map((zone) => ({
+                ...zone,
+                confirmed: checked.has(zone.key),
+            })),
+        );
+    };
+
+    /** Sends a gesture's items in one call; a refusal is said, not sent. `true` when the server took it. */
     const apply = async (result, row) => {
         if (result.refusal) {
-            const text = mapRefusalText(result.refusal);
+            const text = mapRefusalText(
+                result.refusal,
+                result.reason,
+                result.names,
+            );
             say(text);
             errors.action(text);
-            return;
+            return false;
         }
-        if (self.busy() || !self.editable()) return;
+        if (!self.editable()) return false;
+        if (self.busy()) {
+            const text = mapRefusalText("busy");
+            say(text);
+            errors.action(text);
+            return false;
+        }
         errors.action(null);
         self.notice(null);
         self.busy(true);
+        let done = false;
         try {
             const before = self.rows();
-            const answer = await api.place(runId, result.items);
-            if (disposed) return;
+            const answer = await api.place(runId, result.items, result.zones);
+            if (disposed) return false;
             replaceRows(answer.rows || []);
+            checkZones(answer);
             afterGesture(result, row, before);
+            done = true;
         } catch (error) {
             if (!disposed) await failure(error);
         }
         self.busy(false);
+        return done;
     };
 
     const context = () => ({
         rows: self.rows(),
         row: currentRow(),
         page: currentPage(),
+        pages: self.pages(),
         frame: self.frame(),
     });
 
     const place = (result) => apply(result, currentRow());
 
+    // Esc during a drag cancels the drawing; the release that follows is part
+    // of that gesture and its click places nothing.
+    let pressed = false;
+    let cancelledPress = false;
+
     const mapClick = (event) => {
+        if (cancelledPress) {
+            cancelledPress = false;
+            return;
+        }
         if (self.tool() !== "point") return;
         const map = self.map();
         place(
@@ -497,6 +637,8 @@ const viewModel = function (params) {
                 ...context(),
                 latlng: event.latlng,
                 zoom: map.getZoom(),
+                features: drawnPoints(),
+                zoneNode: self.zoneNode(),
             }),
         );
     };
@@ -544,7 +686,14 @@ const viewModel = function (params) {
     };
     self.validatePage = () => {
         const group = pageGroup();
-        apply(validateGesture({ rows: group ? group.rows : [] }), null);
+        apply(
+            validateGesture({
+                rows: group ? group.rows : [],
+                zones: self.componentZones(),
+                page: currentPage(),
+            }),
+            null,
+        );
     };
     self.placeAtCentre = () => {
         const map = self.map();
@@ -554,6 +703,8 @@ const viewModel = function (params) {
                 ...context(),
                 latlng: map.getCenter(),
                 zoom: map.getZoom(),
+                features: drawnPoints(),
+                zoneNode: self.zoneNode(),
             }),
         );
     };
@@ -561,8 +712,8 @@ const viewModel = function (params) {
         const text = self.coordinates();
         const type =
             self.tool() === "map" ? frameCoordinateGesture : coordinateGesture;
-        place(type({ ...context(), text })).then(() => {
-            if (!self.error()) self.coordinates("");
+        place(type({ ...context(), text })).then((done) => {
+            if (done) self.coordinates("");
         });
     };
 
@@ -572,14 +723,16 @@ const viewModel = function (params) {
         toaster.dismiss();
         self.busy(true);
         try {
-            const answer = await api.place(runId, entry.items);
+            const answer = await api.place(runId, entry.items, entry.zones);
             if (disposed) return;
             held.undo = held.undo.slice(0, -1);
             replaceRows(answer.rows || []);
+            checkZones(answer);
             self.undoStack(held.undo);
             const text = t("mfToastUndone", "Last action cancelled");
             toaster.show({ text, undo: false });
             say(text);
+            focusRow(entry.rows[0] || self.tabId());
         } catch (error) {
             if (!disposed) await failure(error);
         }
@@ -592,12 +745,14 @@ const viewModel = function (params) {
     // The list ------------------------------------------------------------
 
     self.selectRow = (id) => {
+        opening = null;
         self.currentId(id);
         const group = groupViews().find((g) => g.rows.some((r) => r.id === id));
         if (group && group.page) showPage(group.page);
         focusRow(id);
     };
     self.goToGroup = (group) => {
+        opening = null;
         if (group.page) showPage(group.page);
     };
     self.onListKey = (data, event) => {
@@ -644,14 +799,13 @@ const viewModel = function (params) {
 
     const redrawMarks = () => {
         if (markGroup) {
-            const group = pageGroup();
-            const here = new Set(group ? group.rows.map((r) => r.id) : []);
+            const page = currentPage();
             drawMarks(
                 L,
                 markGroup,
                 marksOf(self.rows(), self.frame(), {
                     current: self.currentId(),
-                    onPage: (row) => here.has(row.id),
+                    page: page ? page.canvas : null,
                 }),
             );
         }
@@ -666,11 +820,13 @@ const viewModel = function (params) {
     const redrawOverlay = () => {
         removeOverlay();
         const map = self.map();
+        const page = currentPage();
         const found =
             map && self.tool() === "map"
                 ? overlayOf({
                       row: currentRow(),
                       frame: self.frame(),
+                      page: page ? page.canvas : null,
                       choice: self.imageChoice(),
                       urlOf: (id, width) => api.imageUrl(runId, id, width),
                   })
@@ -688,26 +844,81 @@ const viewModel = function (params) {
         }),
     );
 
+    const redrawZones = () => {
+        if (zoneGroup) {
+            drawZones(
+                L,
+                zoneGroup,
+                zonesOf(self.componentZones(), self.frame(), currentPage()),
+            );
+        }
+    };
+
+    /** Takes every listener and layer the step put on the map it wired. */
+    const unwireMap = () => {
+        if (marksEffect) marksEffect.dispose();
+        if (zonesEffect) zonesEffect.dispose();
+        if (overlayEffect) overlayEffect.dispose();
+        removeOverlay();
+        marksEffect = null;
+        zonesEffect = null;
+        overlayEffect = null;
+        if (wiredMap && mapHandlers) {
+            for (const [name, handler] of Object.entries(mapHandlers)) {
+                wiredMap.off(name, handler);
+            }
+        }
+        if (rectangle) rectangle.disable();
+        if (aimMarker) aimMarker.remove();
+        for (const group of [zoneGroup, markGroup]) {
+            if (group && wiredMap) wiredMap.removeLayer(group);
+        }
+        rectangle = null;
+        aimMarker = null;
+        zoneGroup = null;
+        markGroup = null;
+        wiredMap = null;
+        mapHandlers = null;
+    };
+
     const wireMap = (map) => {
         if (!map) return;
-        if (marksEffect) marksEffect.dispose();
-        if (overlayEffect) overlayEffect.dispose();
-        overlayEffect = ko.computed(redrawOverlay);
+        unwireMap();
+        wiredMap = map;
+        zoneGroup = L.featureGroup().addTo(map);
+        zonesEffect = ko.computed(redrawZones);
         markGroup = L.featureGroup().addTo(map);
         marksEffect = ko.computed(redrawMarks);
-        map.on("click", mapClick);
-        map.on("moveend", () => {
-            const center = map.getCenter();
-            held.view = {
-                center: [center.lat, center.lng],
-                zoom: map.getZoom(),
-            };
-        });
-        map.on("move", () => {
-            if (aimMarker) aimMarker.setLatLng(map.getCenter());
-        });
+        overlayEffect = ko.computed(redrawOverlay);
+        mapHandlers = {
+            click: mapClick,
+            "draw:created": zoneDrawn,
+            mousedown: () => {
+                pressed = true;
+                cancelledPress = false;
+            },
+            mouseup: () => {
+                pressed = false;
+            },
+            "draw:canceled": () => {
+                cancelledPress = pressed;
+                if (self.tool() === "zone") self.chooseTool("point");
+            },
+            moveend: () => {
+                const center = map.getCenter();
+                held.view = {
+                    center: [center.lat, center.lng],
+                    zoom: map.getZoom(),
+                };
+            },
+            move: () => {
+                if (aimMarker) aimMarker.setLatLng(map.getCenter());
+            },
+        };
+        for (const [name, handler] of Object.entries(mapHandlers)) {
+            map.on(name, handler);
+        }
         rectangle = new L.Draw.Rectangle(map, { shapeOptions: ZONE_STYLE });
-        map.on("draw:created", zoneDrawn);
         aimMarker = L.marker(map.getCenter(), {
             interactive: false,
             keyboard: false,
@@ -715,6 +926,7 @@ const viewModel = function (params) {
         });
         armZone();
         readFrame();
+        reopen();
     };
     subscriptions.push(self.map.subscribe(wireMap));
     if (self.map()) wireMap(self.map());
@@ -760,17 +972,12 @@ const viewModel = function (params) {
     const coreDispose = self.dispose;
     self.dispose = () => {
         disposed = true;
+        clearTimeout(settleTimer);
+        clearTimeout(waitTimer);
         toaster.stop();
         subscriptions.forEach((subscription) => subscription.dispose());
-        if (marksEffect) marksEffect.dispose();
-        if (overlayEffect) overlayEffect.dispose();
-        removeOverlay();
-        const map = self.map();
-        if (map) {
-            map.off("click", mapClick);
-            map.off("draw:created", zoneDrawn);
-        }
-        if (rectangle) rectangle.disable();
+        keepPages.dispose();
+        unwireMap();
         if (typeof coreDispose === "function") coreDispose.call(self);
     };
 
@@ -785,7 +992,8 @@ const viewModel = function (params) {
             self.source(run);
             updateComplete();
             if (SHOWN_PHASES.includes(phaseOf(run)) && !self.where()) {
-                await Promise.all([loadRows(), loadPages()]);
+                const rowsRead = loadRows();
+                await Promise.all([rowsRead, loadPages(rowsRead)]);
             }
         } catch (error) {
             if (error && ["gone", "forbidden"].includes(error.reason)) {

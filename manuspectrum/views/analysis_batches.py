@@ -280,8 +280,34 @@ def _row_error(row, language):
         return {"code": row.error, "label": gettext(msgid)}
 
 
-def _row(row, items, stored, claims=False, language=None):
-    """The row's payload; *stored* the ids of the analyses that hold a zone (``placement.stored_zones``)."""
+def _row(row, items, stored, claims=False, language=None, index=None):
+    """The row's payload; *stored* the analyses that hold a zone (``placement.stored_zones``), *index* the pages of the Document (``geometry.page_index``).
+
+    ``page`` is the canvas of the page the row sits on and ``page_by`` what
+    says so, ``"image"`` (its position, or the zone a stored Analysis holds,
+    names that page's image) or ``"folio"``, both ``null`` when it sits on
+    none (``geometry.page_of``); ``frame_pages`` is, for a row holding
+    frames (an imaging row), the canvas of the page of each frame in order
+    (``null`` for one that sits on none), else empty; ``stored_position`` is the centre of the
+    zone a stored Analysis holds, a position in the pixels of its frame,
+    else ``null``.
+    """
+    centre = stored.get(str(row.analysis_id)) if isinstance(stored, dict) else None
+    held = (row.cells.get("position") or {}).get("value")
+    page, page_by = (
+        geometry.page_of(
+            centre or held,
+            (row.cells.get("folio") or {}).get("value"),
+            index,
+        )
+        if index
+        else (None, None)
+    )
+    frame_pages = (
+        [geometry.page_of(frame, None, index)[0] for frame in placement.frames_of(held)]
+        if index and placement.is_frames(held)
+        else []
+    )
     return {
         "id": str(row.id),
         "position": row.position,
@@ -294,6 +320,10 @@ def _row(row, items, stored, claims=False, language=None):
         "group": targets.group_of(row.cells, row.analysis_id),
         "cells": {f: _cell(c, claims) for f, c in row.cells.items()},
         "placement": placement.state_of(row.cells, row.analysis_id, stored),
+        "page": page,
+        "page_by": page_by,
+        "frame_pages": frame_pages,
+        "stored_position": centre,
         "files": [
             {
                 "id": str(i.id),
@@ -310,7 +340,25 @@ def _rows(run, found, claims=False):
     """The payloads of *found* rows: their files and the zones their analyses hold read once for all."""
     items = _items_by_row(run, [r.id for r in found])
     stored = placement.stored_zones(r.analysis_id for r in found)
-    return [_row(r, items.get(r.id, ()), stored, claims, run.language) for r in found]
+    index = _page_index(run, found, stored)
+    return [
+        _row(r, items.get(r.id, ()), stored, claims, run.language, index) for r in found
+    ]
+
+
+def _page_index(run, found, stored=None):
+    """``geometry.page_index`` of the Document's pages when a row of *found* holds a position, a folio or a stored zone (*stored*) to lay on them, else ``None``: one manifest read per listing."""
+    if not run.document_id or not (
+        any(stored.values() if isinstance(stored, dict) else ())
+        or any(
+            (r.cells.get("position") or {}).get("value")
+            or (r.cells.get("folio") or {}).get("value")
+            for r in found
+        )
+    ):
+        return None
+    _, canvases = geometry.document_canvases(run.document_id)
+    return geometry.page_index(geometry.pages_of(canvases))
 
 
 def _items_by_row(run, row_ids=None):
@@ -1144,8 +1192,12 @@ class BatchPlacementsView(BatchBase):
     (``{image, width, height, shape, x, y[, w, h]}``), ``{"shape": "none"}``
     (decided: no position) or ``null`` (the typed value is taken away: an
     export position comes back, to check). ``confirm: true`` makes the row's
-    own export position a typed one (it takes no ``position``). ``point`` and
-    ``folio`` type those cells in the same call. Answers ``{rows: [row]}``.
+    own export position a typed one (it takes no ``position``); its image must
+    be one of the Document's. ``point`` and ``folio`` type those cells in the
+    same call. ``zones`` (``{key: bool}``, the ``key`` of the ``pages``
+    ``component_zones``) records that Component zones of the export were checked
+    on the image (or not any more); ``items`` may then be empty. Answers
+    ``{rows: [row], confirmed_zones: [key]}``.
     Only while the run is ``collecting`` or ``review``: 409 ``busy`` for a
     run in another state or a row already written; a row gone or of another
     run is a bodyless 404; 400 ``bad_request``, ``bad_value``,
@@ -1162,16 +1214,30 @@ class BatchPlacementsView(BatchBase):
             return _error("bad_request", 400, run.language)
         try:
             with transaction.atomic():
-                found = rows.place(run, data.get("items"))
-                if any("folio" in i for i in data["items"]):
-                    _refresh_notices(run, "folio")
+                found = rows.place(run, data.get("items"), data.get("zones"))
+                if any(
+                    {"folio", "position", "confirm"} & set(i) for i in data["items"]
+                ):
+                    _refresh_notices(run, "position")
         except AnalysisRow.DoesNotExist:
             return HttpResponseNotFound()
         except ValueError as refused:
             if str(refused) == "busy":
                 return self.busy(run)
             return _error(str(refused), 400, run.language)
-        return _json({"rows": _rows(run, found)})
+        run.refresh_from_db(fields=["options"])
+        return _json(
+            {
+                "rows": _rows(run, found),
+                "confirmed_zones": sorted(
+                    {
+                        targets.zone_key(z)
+                        for z in run.options.get("component_zones") or ()
+                        if targets.confirmed_position(run.options, z)
+                    }
+                ),
+            }
+        )
 
 
 def _refresh_notices(run, field):
@@ -1268,9 +1334,17 @@ class BatchPagesView(BatchBase):
     service). ``viewer_manifest`` is the Presentation 2 manifest the Arches
     viewer reads. A Document without a registered manifest has ``manifest`` and
     ``viewer_manifest`` ``null`` and no page. ``export`` counts the positions
-    an annotation export gave the rows (``zones``) and those that sit on a
+    an annotation export gave the rows (``zones``, confirmed ones included) and those that sit on a
     page (``matched``: the position names its image, else its row's folio is
-    the page's). Database only: nothing is fetched.
+    the page's), and lists its Component zones (``component_zones``:
+    ``{key, label, folio, canvas, by, position, confirmed}``, the position in the
+    pixels of its image, ``canvas`` the page it sits on or ``null`` and ``by`` why
+    (``image`` or ``folio``, as a row's ``page_by``),
+    ``confirmed`` whether it was checked on the image; zones of one key are
+    checked together, as the first of them says). ``zone_node`` is the node id
+    of an Analysis's zone (what the viewer's features carry as ``nodeId``).
+    Database only:
+    nothing is fetched.
     """
 
     def get(self, request, run_id):
@@ -1279,13 +1353,31 @@ class BatchPagesView(BatchBase):
             return HttpResponseNotFound()
         found = geometry.document_pages(run.document_id)
         entries = [
-            (cell["value"], (cells.get("folio") or {}).get("value"))
+            (claim["value"], (cells.get("folio") or {}).get("value"))
             for cells in AnalysisRow.objects.filter(run=run).values_list(
                 "cells", flat=True
             )
-            if (cell := cells.get("position")) and cell.get("source") == "annotations"
+            for claim in (cells.get("position") or {}).get("claims") or ()
+            if claim.get("source") == "annotations"
         ]
-        found["export"] = geometry.export_counts(entries, found["pages"])
+        node = role_node(*ROLES["zone"])
+        found["zone_node"] = str(node.nodeid) if node else None
+        first = {}
+        found["export"] = {
+            **geometry.export_counts(entries, found["pages"]),
+            "component_zones": [
+                {
+                    **zone,
+                    "key": targets.zone_key(zone),
+                    "confirmed": targets.confirmed_position(
+                        run.options, first.setdefault(targets.zone_key(zone), zone)
+                    ),
+                }
+                for zone in geometry.export_zones(
+                    run.options.get("component_zones") or (), found["pages"]
+                )
+            ],
+        }
         return _json(found)
 
 

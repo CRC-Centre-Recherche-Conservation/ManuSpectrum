@@ -306,8 +306,10 @@ $ac-typed: #7b4bb0;
         margin-top: 0;
     }
 
+    // Below this height Arches' viewer cannot fit the page (its zoomToBounds
+    // fails on a map a few rows high): the step scrolls in the page instead.
     .workbench-card-wrapper {
-        height: clamp(420px, 72vh, 900px);
+        height: clamp(560px, 72vh, 900px);
         margin-left: 0;
     }
 
@@ -319,7 +321,7 @@ $ac-typed: #7b4bb0;
     .workbench-card-container {
         flex: 1 1 0;
         height: auto;
-        min-height: 0;
+        min-height: 300px;
     }
 
     // Arches lays its side panel over the right 400px of the wrapper and keeps
@@ -343,13 +345,14 @@ $ac-typed: #7b4bb0;
             position: static;
             width: auto;
             height: auto;
-            max-height: 40vh;
+            max-height: 25vh;
             margin-right: 75px;
             overflow-y: auto;
             border-bottom: 1px solid $mf-border;
         }
 
-        .workbench-card-wrapper > .workbench-card-container-wrapper.workbench-card-container-wrapper {
+        .workbench-card-wrapper
+            > .workbench-card-container-wrapper.workbench-card-container-wrapper {
             position: relative;
             width: auto;
             height: clamp(420px, 70vh, 700px);
@@ -433,7 +436,7 @@ $ac-typed: #7b4bb0;
     text-align: left;
 
     &:hover {
-        background: #f0f4f8;
+        background: $mf-bg;
     }
 
     &:focus-visible {
@@ -462,11 +465,11 @@ $ac-typed: #7b4bb0;
 }
 
 .ac-image-row-state--to_place {
-    color: #8a5a00;
+    color: $mf-warn-ink;
 }
 
 .ac-image-row-state--placed {
-    color: #1d6b3a;
+    color: $mf-success;
 }
 
 .ac-image-row-state--to_check {
@@ -475,7 +478,7 @@ $ac-typed: #7b4bb0;
 
 .ac-image-row-state--none,
 .ac-image-row-state--stored {
-    color: #5c6b7a;
+    color: $mf-muted;
 }
 
 .ac-image-row-hint {
@@ -484,13 +487,13 @@ $ac-typed: #7b4bb0;
 }
 
 .ac-mark {
-    stroke: #1d6b3a;
-    fill: #1d6b3a;
+    stroke: $mf-success;
+    fill: $mf-success;
     fill-opacity: 0.35;
 }
 
 .ac-mark--placed {
-    stroke: #1d6b3a;
+    stroke: $mf-success;
 }
 
 .ac-mark--to_check {
@@ -499,10 +502,34 @@ $ac-typed: #7b4bb0;
     stroke-dasharray: 4 3;
 }
 
+.ac-zone {
+    stroke: #5b4a8a;
+    stroke-width: 2;
+    stroke-dasharray: 8 4;
+    fill: none;
+}
+
+.ac-zone--checked {
+    stroke-dasharray: none;
+}
+
+.ac-zone--foreign {
+    stroke-dasharray: 2 4;
+    opacity: 0.6;
+}
+
+// The rectangle being drawn with the zone tool (leaflet-draw's `shapeOptions.className`).
+.ac-draw {
+    stroke: $mf-accent;
+    stroke-width: 2;
+    fill: $mf-accent;
+    fill-opacity: 0.15;
+}
+
 .ac-mark--current {
-    stroke: #1b6ec2;
+    stroke: $mf-accent;
     stroke-width: 3;
-    fill: #1b6ec2;
+    fill: $mf-accent;
     fill-opacity: 0.5;
 }
 

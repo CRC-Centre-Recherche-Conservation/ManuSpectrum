@@ -1,11 +1,10 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { cellText, rowCode, typedOf } from "./cells";
-import { stateOf } from "./image-list";
+import { framesOnPage, pagesOfRow, stateOf } from "./image-list";
 import {
     hitSpot,
     parseCoordinates,
-    framesOf,
     imagesOf,
     pixelOf,
     positionOf,
@@ -60,7 +59,7 @@ const item = (row, page, fields) => {
     return {
         row: row.id,
         ...fields,
-        ...(typedFolio && onePage && page && page.folio
+        ...(typedFolio && onePage && page && page.folio && !("folio" in fields)
             ? { folio: page.folio }
             : {}),
     };
@@ -80,37 +79,62 @@ const rectFor = (row, rect) =>
 
 const refused = (refusal) => ({ refusal });
 
+/** The pages of *pages* a row sits on (`pagesOfRow`), in the order of the row's own frames. */
+const homesOf = (row, pages) =>
+    pagesOfRow(row)
+        .map((canvas) => (pages || []).find((page) => page.canvas === canvas))
+        .filter(Boolean);
+
 /**
- * The refusal common to every gesture on *row* in *frame*, or `null`. A placed
- * row is moved only on the image it sits on; a rectangle (*adds*) of an
- * imaging row is added on any page.
+ * The refusal common to every gesture on *row* in *frame* with *page* shown,
+ * or `null`. A row whose page has no image service is never placed; a row
+ * that sits on a page is placed or moved only on that page; a rectangle
+ * (*adds*) of an imaging row is added on any page.
  */
-const checked = (row, frame, adds = false) => {
+const checked = (row, frame, page, pages, adds = false) => {
     if (!row) return refused("no_row");
     if (!placeable(row)) return refused("not_placeable");
     if (!frame) return refused("not_ready");
     if (adds && isImaging(row)) return null;
-    const held = cellOf(row, "position") && row.cells.position.value;
-    if (
-        stateOf(row) === "placed" &&
-        framesOf(held).length &&
-        !framesOf(held).some((one) => one.image === frame.image)
-    ) {
-        return refused("elsewhere");
+    const homes = homesOf(row, pages);
+    const here = homes.find((home) => page && home.canvas === page.canvas);
+    const home = here || homes[0];
+    if (home && !home.placeable) {
+        return { refusal: "no_image", reason: home.reason || null };
+    }
+    if (home && page && !here) {
+        return refused(stateOf(row) === "placed" ? "elsewhere" : "other_page");
     }
     return null;
 };
 
-/** The placed points of the other rows, as `hitSpot` reads them. */
-const spotsOf = (rows, current) =>
+/**
+ * The points of the other rows of *page*, as `hitSpot` reads them: the placed
+ * rows' positions and the zone centre of a stored Analysis of the run
+ * (`stored_position`, a target only when its zone is drawn on that page's own
+ * image), each on the image the page shows.
+ */
+const spotsOf = (rows, current, page, frame) =>
     (rows || [])
-        .filter((other) => other.id !== current && stateOf(other) === "placed")
+        .filter(
+            (other) =>
+                other.id !== current &&
+                page &&
+                pagesOfRow(other).includes(page.canvas) &&
+                (stateOf(other) === "placed" ||
+                    (stateOf(other) === "stored" && other.page_by === "image")),
+        )
         .flatMap((other) =>
-            framesOf(cellOf(other, "position").value).map((position) => ({
-                id: other.id,
-                position,
-            })),
-        );
+            (stateOf(other) === "stored"
+                ? [other.stored_position]
+                : framesOnPage(other, page.canvas)
+            ).map((position) => ({ id: other.id, position })),
+        )
+        .filter(({ position }) => position && typeof position === "object")
+        .map(({ id, position }) => ({
+            id,
+            position: { ...position, image: frame.image },
+        }));
 
 const nameOf = (target) =>
     textOf(cellOf(target, "point") && cellOf(target, "point").value) ||
@@ -122,42 +146,103 @@ const sameSpot = ({ row, target, page }) => {
     const own = textOf(
         cellOf(target, "point") && cellOf(target, "point").value,
     );
+    const stored = stateOf(target) === "stored";
+    const folio = cellOf(target, "folio") && cellOf(target, "folio").value;
     return {
         kind: "same",
         target: target.id,
         name,
         items: [
             item(row, page, {
-                position: cellOf(target, "position").value,
+                position: stored
+                    ? target.stored_position
+                    : framesOnPage(target, page.canvas)[0],
                 point: name,
+                ...(typeof folio === "string" && folio ? { folio } : {}),
             }),
-            ...(own ? [] : [{ row: target.id, point: name }]),
+            ...(own || stored ? [] : [{ row: target.id, point: name }]),
         ],
     };
+};
+
+/**
+ * Whether a point drawn on the page, `{resourceId, nodeId, latlng}`, is the
+ * zone of an Analysis (*zoneNode*, the node `GET pages` names) that is not an
+ * Analysis of the run (*rows*' `analysis_id`) and lies within *tolerance*
+ * pixels of *latlng*. A point of another node (a Sample, a Component, an
+ * Interpretation) is not one; without *zoneNode* nothing can be told.
+ */
+export const foreignPoint = ({
+    features,
+    rows,
+    latlng,
+    frame,
+    tolerance,
+    zoneNode,
+}) => {
+    if (!zoneNode || !Array.isArray(features) || !features.length || !latlng) {
+        return false;
+    }
+    const own = new Set(
+        (rows || []).map((other) => other.analysis_id).filter(Boolean),
+    );
+    const unit = 2 ** frame.zoom;
+    return features.some(
+        (feature) =>
+            feature.nodeId === zoneNode &&
+            feature.resourceId &&
+            !own.has(feature.resourceId) &&
+            feature.latlng &&
+            Math.hypot(
+                feature.latlng.lat - latlng.lat,
+                feature.latlng.lng - latlng.lng,
+            ) *
+                unit <=
+                tolerance,
+    );
 };
 
 /**
  * What a click on the page does for *row*: places a point at the clicked
  * pixel, or, when the click lands within the tolerance of a point another row
  * of the run already holds, declares the same measurement point (both rows get
- * the target's point name, else its code; the row takes its position). The
- * result is `{kind: "point"|"same", items, …}` for `POST placements`, or
- * `{refusal}` (`no_row`, `not_placeable`, `not_ready`, `outside`, `no_name`).
- * `latlng` is the clicked Leaflet position, `zoom` the map's.
+ * the target's point name, else its code; the row takes its position and its
+ * folio; a stored Analysis of the run is a target too, and is left as it is).
+ * A click within the tolerance of the zone point of an Analysis that is not a
+ * row of the run is refused (`other_analysis`). The result is `{kind:
+ * "point"|"same", items, …}` for `POST placements`, or `{refusal}` (`no_row`,
+ * `not_placeable`, `not_ready`, `no_image`, `elsewhere`, `other_page`,
+ * `outside`, `no_name`, `other_analysis`). `latlng` is the clicked Leaflet
+ * position, `zoom` the map's, `pages` the Document's pages, `features` the
+ * points the viewer draws and `zoneNode` the node of an Analysis's zone.
  */
-export const pointGesture = ({ rows, row, page, frame, latlng, zoom }) => {
-    const refusal = checked(row, frame);
+export const pointGesture = ({
+    rows,
+    row,
+    page,
+    pages,
+    frame,
+    latlng,
+    zoom,
+    features,
+    zoneNode,
+}) => {
+    const refusal = checked(row, frame, page, pages);
     if (refusal) return refusal;
     const pixel = pixelOf(latlng, frame);
     if (!pixel) return refused("outside");
     const where = positionOf(frame, pixel);
-    const hit = hitSpot(spotsOf(rows, row.id), where, toleranceOf(frame, zoom));
+    const tolerance = toleranceOf(frame, zoom);
+    const hit = hitSpot(spotsOf(rows, row.id, page, frame), where, tolerance);
     if (hit !== null) {
         return sameSpot({
             row,
             target: rows.find((other) => other.id === hit),
             page,
         });
+    }
+    if (foreignPoint({ features, rows, latlng, frame, tolerance, zoneNode })) {
+        return refused("other_analysis");
     }
     return { kind: "point", items: [item(row, page, { position: where })] };
 };
@@ -168,8 +253,8 @@ export const pointGesture = ({ rows, row, page, frame, latlng, zoom }) => {
  * shown, or replaces the one it has there. `{kind: "zone", items}` or `{refusal}`
  * (`no_area` for a click).
  */
-export const zoneGesture = ({ row, page, frame, a, b }) => {
-    const refusal = checked(row, frame, true);
+export const zoneGesture = ({ row, page, pages, frame, a, b }) => {
+    const refusal = checked(row, frame, page, pages, true);
     if (refusal) return refusal;
     const position = rectOf(
         frame,
@@ -193,14 +278,51 @@ export const noneGesture = ({ row }) => {
     };
 };
 
-/** « Validate the page »: every row of *rows* whose position is still to check, confirmed in one call. */
-export const validateGesture = ({ rows }) => {
-    const items = (rows || [])
-        .filter((row) => placeable(row) && stateOf(row) === "to_check")
-        .map((row) => ({ row: row.id, confirm: true }));
-    return items.length
-        ? { kind: "validate", items }
-        : refused("nothing_to_validate");
+/** Whether a row waits for its page to be validated. */
+const toCheck = (row) => placeable(row) && stateOf(row) === "to_check";
+
+/** The component zones of *page* nobody checked yet, drawn on the page's own image: a zone of another image is never written, so it is never to check. */
+export const zonesToCheck = (zones, page) =>
+    page
+        ? (zones || []).filter(
+              (zone) =>
+                  zone.canvas === page.canvas &&
+                  zone.by === "image" &&
+                  !zone.confirmed,
+          )
+        : [];
+
+/**
+ * « Validate the page »: every row of *rows* whose position is still to check
+ * and every component zone of *zones* on *page* not checked yet, confirmed in
+ * one call. A position of the export whose image is not the page's own (the
+ * server says so: `page_by` is not `image`) is refused, nothing is moved: it
+ * has to be placed again on this page (`foreign_image`, naming the rows in
+ * `names`). A zone on another image is left out.
+ */
+export const validateGesture = ({ rows, zones, page }) => {
+    const waiting = (rows || []).filter(toCheck);
+    const marked = zonesToCheck(zones, page);
+    const foreign = waiting.filter((row) => row.page_by !== "image");
+    if (foreign.length) {
+        return {
+            refusal: "foreign_image",
+            names: foreign.map((row) => rowCode(row) || "—").join(", "),
+        };
+    }
+    const items = waiting.map((row) => ({ row: row.id, confirm: true }));
+    if (!items.length && !marked.length) return refused("nothing_to_validate");
+    return {
+        kind: "validate",
+        items,
+        ...(marked.length
+            ? {
+                  zones: Object.fromEntries(
+                      marked.map((zone) => [zone.key, true]),
+                  ),
+              }
+            : {}),
+    };
 };
 
 /**
@@ -209,8 +331,8 @@ export const validateGesture = ({ rows }) => {
  * refused, not clamped. `{kind: "point"|"zone", items}` or `{refusal}`
  * (`bad_coordinates`, `outside`).
  */
-export const coordinateGesture = ({ row, page, frame, text }) => {
-    const refusal = checked(row, frame, true);
+export const coordinateGesture = ({ row, page, pages, frame, text }) => {
+    const refusal = checked(row, frame, page, pages, true);
     if (refusal) return refusal;
     const parsed = parseCoordinates(text);
     if (!parsed) return refused("bad_coordinates");
@@ -238,9 +360,10 @@ export const coordinateGesture = ({ row, page, frame, text }) => {
  * The undo entry of a gesture: the items that put *items*' rows back as they
  * were in *rows* (`typedOf`: the typed value, `null` for none, which brings
  * an export position back to be checked), and the ids of those rows. A
- * `confirm` item is undone by taking the typed position away.
+ * `confirm` item is undone by taking the typed position away, a checked
+ * component zone (*zones*) by unchecking it.
  */
-export const snapshot = (rows, items, label) => {
+export const snapshot = (rows, items, label, zones) => {
     const byId = new Map((rows || []).map((row) => [row.id, row]));
     const back = items.map((entry) => {
         const row = byId.get(entry.row);
@@ -254,7 +377,18 @@ export const snapshot = (rows, items, label) => {
         }
         return out;
     });
-    return { label, rows: items.map((entry) => entry.row), items: back };
+    return {
+        label,
+        rows: items.map((entry) => entry.row),
+        items: back,
+        ...(zones && Object.keys(zones).length
+            ? {
+                  zones: Object.fromEntries(
+                      Object.keys(zones).map((key) => [key, !zones[key]]),
+                  ),
+              }
+            : {}),
+    };
 };
 
 /** *stack* with *entry* on top, the oldest entries dropped beyond *limit*. */
@@ -314,17 +448,50 @@ const REFUSALS = {
         "acImageNothingToValidate",
         "No position on this page is waiting to be checked.",
     ],
+    no_image: [
+        "acImageNoImage",
+        "This page has no image to place the measurement on.",
+    ],
+    foreign_image: [
+        "acImageForeignImage",
+        "{names}: drawn on another image than this page's. Place again on this page, then validate.",
+    ],
+    other_page: [
+        "acImageOtherPage",
+        "This measurement belongs to another page than the one shown: choose it in the list to go to its page.",
+    ],
+    other_analysis: [
+        "acImageOtherAnalysis",
+        "That point belongs to an analysis that is not in this campaign: take up the existing analyses of the document in the data step to repeat it.",
+    ],
+    busy: [
+        "acImageBusy",
+        "The previous change is still being saved: try again in a moment.",
+    ],
     bad_coordinates: [
         "acImageBadCoordinates",
         "Type x and y, or x y width height, in pixels of the image.",
     ],
 };
 
-/** The sentence for a refusal code of a gesture, `""` for an unknown code. */
-export const refusalText = (code) =>
-    Object.prototype.hasOwnProperty.call(REFUSALS, code)
-        ? t(REFUSALS[code][0], REFUSALS[code][1])
-        : "";
+const REASONS = {
+    no_service: [
+        "acImageNoService",
+        "This page has no image service: nothing can be placed on it.",
+    ],
+};
+
+/** The sentence for a refusal code of a gesture (*reason*: the `pages[].reason` of a page; *names*: the rows a `foreign_image` refusal names), `""` for an unknown code. */
+export const refusalText = (code, reason, names) => {
+    if (
+        code === "no_image" &&
+        Object.prototype.hasOwnProperty.call(REASONS, reason)
+    ) {
+        return t(REASONS[reason][0], REASONS[reason][1]);
+    }
+    if (!Object.prototype.hasOwnProperty.call(REFUSALS, code)) return "";
+    return tv(REFUSALS[code][0], REFUSALS[code][1], { names: names || "" });
+};
 
 /** The line the live region says after a gesture: what was placed where. */
 export const liveText = (result, row, page) => {
@@ -352,13 +519,22 @@ export const liveText = (result, row, page) => {
     if (result.kind === "none") {
         return tv("acImageNoPosition", "{code}: no position.", { code });
     }
-    return plural(
+    const zones = Object.keys(result.zones || {}).length;
+    const positions = plural(
         result.items.length,
         "acImageValidated",
         "{n} position validated on {page}.",
         "{n} positions validated on {page}.",
         { page: where },
     );
+    return zones
+        ? `${positions} ${plural(
+              zones,
+              "acImageZonesValidated",
+              "{n} zone checked.",
+              "{n} zones checked.",
+          )}`
+        : positions;
 };
 
 const STATES = {
@@ -390,6 +566,9 @@ export const rowLine = (row) => {
         hint: [
             cellText("word", cellOf(row, "word")),
             cellText("note", cellOf(row, "note")),
+            state === "to_check" && row.page_by === "folio"
+                ? t("acImageDrawnElsewhere", "drawn on another image")
+                : "",
         ]
             .filter(Boolean)
             .join(" · "),

@@ -49,7 +49,15 @@ const imaging = (extra = {}, cells = {}) => ({
     files: [file("f1"), file("f2"), file("t1", "table")],
     ...extra,
 });
-const framed = (...frames) => imaging({}, { position: { value: { frames } } });
+const CANVAS_OF = {
+    "https://iiif.test/image/1": "https://iiif.test/canvas/1",
+    "https://iiif.test/image/2": "https://iiif.test/canvas/2",
+};
+const framed = (...frames) =>
+    imaging(
+        { frame_pages: frames.map((frame) => CANVAS_OF[frame.image] || null) },
+        { position: { value: { frames } } },
+    );
 const urlOf = vi.fn((id, width) => `/preview/${id}?w=${width}`);
 
 describe("imagesOfRow", () => {
@@ -111,7 +119,14 @@ describe("clampOpacity", () => {
 
 describe("overlayOf", () => {
     const ask = (row, extra = {}) =>
-        overlayOf({ row, frame: FRAME, choice: null, urlOf, ...extra });
+        overlayOf({
+            row,
+            frame: FRAME,
+            page: CANVAS_OF[FRAME.image],
+            choice: null,
+            urlOf,
+            ...extra,
+        });
 
     it("lays the chosen image from the preview route at 1024 in the frame of the page", () => {
         const found = ask(framed(rect(FRAME.image)), { choice: "f2" });
@@ -136,6 +151,7 @@ describe("overlayOf", () => {
         expect(ask(imaging())).toBeNull();
         expect(ask(framed(rect("https://iiif.test/image/2")))).toBeNull();
         expect(ask(framed(rect(FRAME.image)), { frame: null })).toBeNull();
+        expect(ask(framed(rect(FRAME.image)), { page: null })).toBeNull();
         expect(ask({ ...framed(rect(FRAME.image)), files: [] })).toBeNull();
     });
 
@@ -180,8 +196,8 @@ describe("frameGesture", () => {
     });
 
     it("refuses a row that offers no map, a click, a page not ready", () => {
-        expect(draw(imaging({ kind: "point" })).refusal).toBe("no_image");
-        expect(draw(imaging({ files: [] })).refusal).toBe("no_image");
+        expect(draw(imaging({ kind: "point" })).refusal).toBe("map_no_image");
+        expect(draw(imaging({ files: [] })).refusal).toBe("map_no_image");
         expect(draw(null).refusal).toBe("no_row");
         expect(draw(imaging(), { b: latlng(300, 900) }).refusal).toBe(
             "no_area",
@@ -210,14 +226,14 @@ describe("frameCoordinateGesture", () => {
         expect(type("nonsense").refusal).toBe("bad_coordinates");
         expect(type("4000 400 600 500").refusal).toBe("outside");
         expect(type("1 1 5 5", imaging({ files: [] })).refusal).toBe(
-            "no_image",
+            "map_no_image",
         );
     });
 });
 
 describe("mapRefusalText", () => {
     it("words its own refusals and falls back to the gestures'", () => {
-        expect(mapRefusalText("no_image")).toBe(
+        expect(mapRefusalText("map_no_image")).toBe(
             "This measurement has no image to lay on the page.",
         );
         expect(mapRefusalText("outside")).toBe(

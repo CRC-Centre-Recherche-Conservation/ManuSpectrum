@@ -953,14 +953,14 @@ def _ready_rows(run, count, skipped=()):
 
 
 def _read_frames(run, rows):
-    """``{service: Frame | None}`` of the images the *rows*' positions name, one read per distinct service.
+    """``{service: Frame | None}`` of the images the *rows*' positions and the export's component zones name, one read per distinct service.
 
     Reads the image descriptions over the network: called before any
     transaction of the chunk. A position the Document's manifest does not
     match names no service and is not read.
     """
     manifest_url, canvases = geometry.document_canvases(run.document_id)
-    services = geometry.services_of(rows, canvases)
+    services = geometry.services_of(rows, canvases, plan.zone_positions(run.options))
     return geometry.frames_for(services, manifest_url) if services else {}
 
 

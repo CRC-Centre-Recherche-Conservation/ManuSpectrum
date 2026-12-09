@@ -73,7 +73,8 @@ export const flat = (answer) => {
  * campaign's and go through a caller that accepts an empty 2xx (`deleteRow`,
  * `forgetSetting`, 204). `pages` reads the Document's canvases of the run and
  * `place` writes one position per row (`{row, position, point?, folio?,
- * confirm?}`), the server's answer unchanged. `documentManifest` reads and
+ * confirm?}`) and checks Component zones (`zones`, `{key: bool}`), the
+ * server's answer unchanged. `documentManifest` reads and
  * `attachManifest` writes the Document's manifest (`{url}` or `{manifest}`);
  * `sendManifestForm` posts a form to Arches' Image Service Manager route
  * (`arches.urls.manifest_manager`) and follows its bytes through `onProgress`.
@@ -200,8 +201,11 @@ export const createCampaignApi = ({
                 throw new Error("arches.urls.manifest_manager is missing");
             return call(url, { method: "POST", form, onProgress });
         },
-        place: (runId, items) =>
-            send("POST", run(runId, "/placements"), { items }),
+        place: (runId, items, zones) =>
+            send("POST", run(runId, "/placements"), {
+                items,
+                ...(zones && Object.keys(zones).length ? { zones } : {}),
+            }),
 
         toDecide: (runId) => get(run(runId, "/to-decide")),
         decide: (runId, { kind, key, action, value }) =>

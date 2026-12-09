@@ -4,7 +4,6 @@ import { createRunStore } from "../measurement-files/run-store";
 export const FILES_PREFIX = "files:";
 const ROWS_PREFIX = "table:rows:";
 const MANIFEST_PREFIX = "document:manifest:";
-const PAGES_PREFIX = "document:pages:";
 
 /**
  * The memo keys the campaign's steps read through `store.keys`. A key is a
@@ -20,7 +19,6 @@ export const CAMPAIGN_KEYS = {
     techniques: "techniques",
     settings: "settings",
     manifest: (documentId) => `${MANIFEST_PREFIX}${documentId}`,
-    pages: (documentId) => `${PAGES_PREFIX}${documentId}`,
     uploads: "data:uploads",
     stored: "data:stored",
     status: (documentId, projectId) =>
@@ -61,7 +59,7 @@ const WITH_TARGETS = [...RUN_READS, CAMPAIGN_KEYS.targets];
  * or create or remove Samples; the personal settings after a decision (it
  * remembers its choice) or `forgetSetting`; the dictionary after `saveCode` /
  * `deleteCode`. Reference data (`limits`, `fields`, `techniques`) and the
- * manifest and the pages of a Document are stale only after `attachManifest`. Every write but
+ * manifest of a Document is stale only after `attachManifest` (the pages carry the run's export: read each time). Every write but
  * `forgetSetting` also makes the cached run stale (see `guarded`).
  */
 export const WRITE_DROPS = {
@@ -75,7 +73,7 @@ export const WRITE_DROPS = {
     setCells: RUN_READS,
     deleteRow: RUN_READS,
     place: RUN_READS,
-    attachManifest: [MANIFEST_PREFIX, PAGES_PREFIX],
+    attachManifest: [MANIFEST_PREFIX],
     decide: [...RUN_READS, CAMPAIGN_KEYS.settings],
     write: WITH_TARGETS,
     retry: WITH_TARGETS,

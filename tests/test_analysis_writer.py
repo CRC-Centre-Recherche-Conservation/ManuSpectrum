@@ -53,6 +53,8 @@ from tests.test_analysis_plan import (
     SERVICE,
     SERVICE_B,
     PlanCase,
+    checked_zones,
+    export_zone,
     frame_of,
     position,
 )
@@ -344,6 +346,42 @@ class NewRowTests(WriteCase):
         )
         self.assertEqual(
             (first["properties"]["msUnit"], second["properties"]["msUnit"]), (32, 16)
+        )
+
+    def test_a_created_component_is_written_with_the_zone_of_its_export(self):
+        zone = export_zone()
+        run = self.writing(
+            components=self.create_component(),
+            component_zones=[zone],
+            confirmed_zones=checked_zones(zone),
+        )
+        row = self.new_row(run, word="lettrine")
+        self.write(run, row)
+        written = self.row_now(row).written
+        component = next(
+            r["id"] for r in written["resources"] if r["model"] == "component"
+        )
+        (zone,) = self.values_of(component, "location_in_document", "component")
+        (feature,) = zone["features"]
+        self.assertEqual(feature["properties"]["msFrame"], "read")
+        self.assertEqual(feature["geometry"]["type"], "Polygon")
+        (tile,) = self.tiles_of(component, "location_in_document", "component")
+        self.assertIn(
+            str(tile.pk), [t["id"] for t in written["tiles"] if t["role"] == "location"]
+        )
+
+    def test_a_component_zone_nobody_checked_is_not_written(self):
+        run = self.writing(
+            components=self.create_component(), component_zones=[export_zone()]
+        )
+        row = self.new_row(run, word="lettrine")
+        self.write(run, row)
+        written = self.row_now(row).written
+        component = next(
+            r["id"] for r in written["resources"] if r["model"] == "component"
+        )
+        self.assertEqual(
+            list(self.tiles_of(component, "location_in_document", "component")), []
         )
 
     def test_the_sample_gets_its_own_zone(self):

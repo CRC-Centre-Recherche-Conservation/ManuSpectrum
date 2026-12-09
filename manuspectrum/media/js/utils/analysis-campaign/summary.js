@@ -191,7 +191,6 @@ export const remains = ({ rows, resources, report }) => {
     if (unplaced > 0) {
         lines.push({
             key: "no_position",
-            step: "image",
             text: plural(
                 unplaced,
                 "acSumNoPosition",

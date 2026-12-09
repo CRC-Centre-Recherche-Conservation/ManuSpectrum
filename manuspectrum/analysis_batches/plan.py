@@ -71,6 +71,7 @@ WARN_TARGETS_DOCUMENT = "targets_document"
 WARN_ZONE_NOT_IN_DOCUMENT = "zone_not_in_document"
 WARN_ZONE_WITHOUT_SERVICE = "zone_without_service"
 WARN_ZONE_PROPORTIONS = "zone_proportions"
+WARN_COMPONENT_ZONE_TO_CHECK = "component_zone_to_check"
 WARN_ZONE_IMAGE_UNREADABLE = "zone_image_unreadable"
 WARN_ZONE_ESTIMATED = "zone_estimated"
 WARN_ZONE_DIFFERS = "zone_differs"
@@ -106,6 +107,7 @@ WRITTEN_ROLES = (
     "comp_colour",
     "imaging",
     "micro",
+    "comp_zone",
 )
 MODELS = ("analysis", "sample", "component")
 SETTLED_STATES = ("written", "undone", "kept")
@@ -376,10 +378,15 @@ def _stored_values(ctx, analysis, role):
     return [value for _, value in _stored(ctx, analysis, role) if present(value)]
 
 
-def _frames_known(rows, canvases):
-    """``{service: Frame | None}`` from the kept image descriptions of the services the rows' positions name; nothing is requested."""
+def zone_positions(options):
+    """The positions of the export's component zones held in *options*."""
+    return [z.get("position") for z in options.get("component_zones") or ()]
+
+
+def _frames_known(rows, canvases, extra=()):
+    """``{service: Frame | None}`` from the kept image descriptions of the services the rows' positions and *extra* positions name; nothing is requested."""
     found = {}
-    for service in geometry.services_of(rows, canvases):
+    for service in geometry.services_of(rows, canvases, extra):
         info = units.known_info(service)
         frame = None
         if info is not None:
@@ -449,7 +456,11 @@ def context(run, frames=None):
         creatable={str(g.pk) for g in get_createable_resource_models(user)},
         graphs={slug: graph_id_of(slug) for slug in MODELS},
         tiles=tiles,
-        frames=_frames_known(rows, canvases) if frames is None else frames,
+        frames=(
+            _frames_known(rows, canvases, zone_positions(options))
+            if frames is None
+            else frames
+        ),
         dry=frames is None,
         undecided=_undecided(options),
         parents=parents,
@@ -672,8 +683,7 @@ def _folio_text(row):
 def _has_zone(ctx, analysis):
     """Whether the stored Analysis *analysis* holds a zone feature."""
     return any(
-        isinstance(value, Mapping) and value.get("features")
-        for value in _stored_values(ctx, analysis, "zone")
+        placement.holds_zone(value) for value in _stored_values(ctx, analysis, "zone")
     )
 
 
@@ -886,6 +896,24 @@ def _component(ctx, draft, folio_text):
                 placeholder,
                 {"comp_colour": choice["colour"]},
             )
+        export_zone = targets.named_zone(
+            ctx.options.get("component_zones") or (),
+            _cell(row, "folio"),
+            _cell(row, "word"),
+        )
+        if export_zone is not None:
+            if not targets.confirmed_position(ctx.options, export_zone):
+                draft.warn(WARN_COMPONENT_ZONE_TO_CHECK)
+            else:
+                feature, _ = _zone(ctx, draft, export_zone["position"], "comp_zone")
+                if feature is not None:
+                    draft.op(
+                        "tile",
+                        "component",
+                        "location",
+                        placeholder,
+                        {"comp_zone": feature},
+                    )
     return placeholder, zone
 
 

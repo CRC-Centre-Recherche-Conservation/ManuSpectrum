@@ -1,7 +1,7 @@
 import io
 from unittest import mock
 
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 
 from manuspectrum.analysis_batches import intake as analysis_intake
 from manuspectrum.measurement_files import intake, staging
@@ -107,3 +107,15 @@ class AnalysisIntakeTests(IntakeCase):
         run = self.make_run()
         result = intake.accept_upload(run, "doc.xyz", "", io.BytesIO(b"x"))
         self.assertEqual(result.reason, "type_not_allowed")
+
+
+class AdmitRuleTests(SimpleTestCase):
+    def test_a_measurement_of_a_type_the_site_refuses_is_rejected(self):
+        self.assertEqual(
+            analysis_intake.admit("spectrum.qqq", "", b"1,2\n3,4\n", 10),
+            intake.Rejection("spectrum.qqq", "type_not_allowed"),
+        )
+
+    def test_a_stream_that_cannot_seek_has_no_size(self):
+        self.assertIsNone(analysis_intake._size_of(object()))
+        self.assertEqual(analysis_intake._size_of(io.BytesIO(b"abcd")), 4)

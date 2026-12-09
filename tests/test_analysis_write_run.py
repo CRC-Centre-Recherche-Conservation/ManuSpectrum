@@ -43,7 +43,13 @@ from manuspectrum.measurement_files.writer import digest
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import manifest_manager
 from tests.test_analysis_manifests import HOST, INFO, PNG, PUBLIC, answer
-from tests.test_analysis_plan import FRAME, MANIFEST, SERVICE, position
+from tests.test_analysis_plan import (
+    FRAME,
+    MANIFEST,
+    SERVICE,
+    export_zone,
+    position,
+)
 from tests.test_analysis_writer import WriteCase
 from tests.test_measurement_writer import publish_graph
 
@@ -234,6 +240,15 @@ class ChunkTests(WriteRunCase):
             ].nodegroup_id,
         )
         self.assertEqual(tiles.count(), 1)
+
+    def test_the_image_of_a_component_zone_is_read_with_those_of_the_rows(self):
+        run = self.writing(
+            components=self.create_component(), component_zones=[export_zone()]
+        )
+        self.run = run
+        self.new_row(run, code="X01", word="lettrine")
+        self.drive()
+        self.assertEqual(self.reads, [([SERVICE], MANIFEST, 0)])
 
     def test_no_frame_is_read_for_a_chunk_without_position(self):
         self.started(2)

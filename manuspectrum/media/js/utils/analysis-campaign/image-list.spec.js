@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+    canvasOfPage,
     counts,
+    framesOnPage,
     groupsOf,
+    pageOfCanvas,
     nextToPlace,
+    pagesOfRow,
     rovingOrder,
     stateOf,
 } from "./image-list";
@@ -21,9 +25,12 @@ const page = (n, extra = {}) => ({
 });
 const PAGES = [page(1), page(2), page(3)];
 
+const canvasOf = (folio) =>
+    PAGES.find((p) => p.folio === folio)?.canvas ?? null;
 const row = (id, folio, placement, extra = {}) => ({
     id,
     placement,
+    page: canvasOf(folio),
     cells: {
         folio: { value: folio },
         code: { value: `code-${id}` },
@@ -118,13 +125,14 @@ describe("groupsOf", () => {
         expect(groupsOf([row("a", "1r", "placed")], PAGES)).toHaveLength(1);
     });
 
-    it("puts a row where its position is, before where its folio says", () => {
+    it("lays a row under the page the server names, whatever its cells say", () => {
         const groups = groupsOf(
             [
                 row("a", "1r", "placed", {
+                    page: PAGES[2].canvas,
                     cells: {
                         folio: { value: "1r" },
-                        position: { value: placedOn(3) },
+                        position: { value: placedOn(1) },
                     },
                 }),
             ],
@@ -133,34 +141,12 @@ describe("groupsOf", () => {
         expect(groups[0].page).toBe(PAGES[2]);
     });
 
-    it("falls back to the folio when the position is on no page of the list", () => {
+    it("lays a row whose page is not in the list with the rows of no page", () => {
         const groups = groupsOf(
-            [
-                row("a", "2r", "placed", {
-                    cells: {
-                        folio: { value: "2r" },
-                        position: {
-                            value: {
-                                ...placedOn(1),
-                                image: "https://x.test/y",
-                            },
-                        },
-                    },
-                }),
-            ],
+            [row("a", "1r", "placed", { page: "https://iiif.test/gone" })],
             PAGES,
         );
-        expect(groups[0].page).toBe(PAGES[1]);
-    });
-
-    it("takes the first page of a folio that several pages carry", () => {
-        const pages = [
-            page(1, { canvas: "c-a" }),
-            page(1, { canvas: "c-b", service: "s-b" }),
-        ];
-        expect(groupsOf([row("a", "1r", "to_place")], pages)[0].key).toBe(
-            "c-a",
-        );
+        expect(groups.map((g) => g.key)).toEqual(["without-folio"]);
     });
 
     it("lays every row under the single group when there is no page", () => {
@@ -175,6 +161,47 @@ describe("groupsOf", () => {
             PAGES,
         );
         expect(group.counts).toEqual(counts(group));
+    });
+});
+
+describe("the viewer's canvases and the pages", () => {
+    const viewer = PAGES.map((p) => ({ id: p.service, label: p.label }));
+
+    it("finds the canvas of every page of the server (D5), and the page of every canvas", () => {
+        for (const entry of PAGES) {
+            expect(canvasOfPage(PAGES, viewer, entry).id).toBe(entry.service);
+            expect(pageOfCanvas(PAGES, viewer, entry.service)).toBe(entry);
+        }
+    });
+
+    it("compares the services without /info.json or a trailing slash", () => {
+        const spelled = viewer.map((c) => ({ ...c, id: `${c.id}/info.json` }));
+        expect(canvasOfPage(PAGES, spelled, PAGES[1]).id).toBe(spelled[1].id);
+        expect(pageOfCanvas(PAGES, viewer, `${PAGES[1].service}/`)).toBe(
+            PAGES[1],
+        );
+    });
+
+    it("falls back to the position in the manifest when the services are named another way", () => {
+        const moved = viewer.map((c, at) => ({
+            ...c,
+            id: `https://old/${at}`,
+        }));
+        expect(canvasOfPage(PAGES, moved, PAGES[2])).toBe(moved[2]);
+        expect(pageOfCanvas(PAGES, moved, "https://old/1")).toBe(PAGES[1]);
+        expect(canvasOfPage(PAGES, moved.slice(1), PAGES[2])).toBeNull();
+    });
+
+    it("never matches a page without an image service to a canvas without one", () => {
+        const bare = page(4, {
+            service: null,
+            placeable: false,
+            reason: "no_service",
+        });
+        const pages = [...PAGES, bare];
+        const canvases = [...viewer, { id: null, label: "f. 4r" }];
+        expect(canvasOfPage(pages, canvases, bare)).toBeNull();
+        expect(pageOfCanvas(pages, canvases, null)).toBeNull();
     });
 });
 
@@ -278,6 +305,8 @@ describe("a row with frames on several pages", () => {
     const frame = (n) => ({ ...placedOn(n), shape: "rect", w: 5, h: 5 });
     const imaging = row("img", "", "placed", {
         kind: "imaging",
+        page: PAGES[0].canvas,
+        frame_pages: [PAGES[0].canvas, PAGES[2].canvas],
         cells: {
             code: { value: "code-img" },
             position: { value: { frames: [frame(1), frame(3)] } },
@@ -303,7 +332,49 @@ describe("a row with frames on several pages", () => {
         ]);
     });
 
+    it("sits under the page the server says when it sends no page per frame", () => {
+        const groups = groupsOf([{ ...imaging, frame_pages: [] }], PAGES);
+        expect(groups.map((g) => g.key)).toEqual([PAGES[0].canvas]);
+    });
+
     it("is reached once by the keyboard", () => {
         expect(rovingOrder(groupsOf([imaging], PAGES))).toEqual(["img"]);
+    });
+});
+
+describe("pagesOfRow and framesOnPage", () => {
+    const rect = (n) => ({ ...placedOn(n), shape: "rect", w: 5, h: 5 });
+    const imaging = {
+        id: "img",
+        page: PAGES[0].canvas,
+        frame_pages: [PAGES[0].canvas, null, PAGES[2].canvas],
+        cells: {
+            position: { value: { frames: [rect(1), rect(9), rect(3)] } },
+        },
+    };
+
+    it("names the distinct pages of the frames, else the page of the row", () => {
+        expect(pagesOfRow(imaging)).toEqual([PAGES[0].canvas, PAGES[2].canvas]);
+        expect(pagesOfRow({ page: "c", frame_pages: [] })).toEqual(["c"]);
+        expect(pagesOfRow({ frame_pages: [null] })).toEqual([]);
+        expect(pagesOfRow(null)).toEqual([]);
+    });
+
+    it("gives the frames the server lays on a page, one that sits on none going to the row's page", () => {
+        expect(framesOnPage(imaging, PAGES[0].canvas)).toEqual([
+            rect(1),
+            rect(9),
+        ]);
+        expect(framesOnPage(imaging, PAGES[2].canvas)).toEqual([rect(3)]);
+        expect(framesOnPage(imaging, PAGES[1].canvas)).toEqual([]);
+    });
+
+    it("gives a single position on the page of its row", () => {
+        const single = {
+            page: PAGES[1].canvas,
+            cells: { position: { value: placedOn(2) } },
+        };
+        expect(framesOnPage(single, PAGES[1].canvas)).toEqual([placedOn(2)]);
+        expect(framesOnPage(single, PAGES[0].canvas)).toEqual([]);
     });
 });

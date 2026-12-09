@@ -58,7 +58,7 @@ ROUTE_BOUNDS = {
     "PATCH rows (note, 100 rows)": 17,
     "PATCH rows (word, 100 rows)": 28,
     "GET pages (150 to 300 canvases)": 6,
-    "POST placements (50 to 100 items)": 18,
+    "POST placements (50 to 100 items)": 30,
     "POST rows": 13,
     "DELETE rows/<id>": 14,
     "POST decisions (component, pending)": 41,
