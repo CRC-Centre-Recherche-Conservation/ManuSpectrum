@@ -12,6 +12,7 @@ from collections.abc import Mapping
 
 from arches.app.models.models import TileModel
 
+from manuspectrum.iiif.frames import frame_of
 from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
 
@@ -90,25 +91,19 @@ def _corners(geometry):
 
 
 def centre_of(value):
-    """The centre of the first stamped feature of the zone *value*, as the position ``{"image", "width", "height", "shape": "point", "x", "y"}`` in pixels of the frame the stamp names; ``None`` when no feature carries a usable stamp.
+    """The centre of the first stamped feature of the zone *value*, as the position ``{"image", "width", "height", "shape": "point", "x", "y"}`` in pixels of the frame the stamp names; ``None`` when no feature carries a valid stamp (``frames.frame_of``).
 
-    Stored units are ``msUnit`` pixels of an ``msImageWidth`` x
-    ``msImageHeight`` image, ``y`` growing downwards.
+    Stored units are ``frame.unit`` pixels of a ``frame.width`` x
+    ``frame.height`` image, ``y`` growing downwards.
     """
     for feature in (value or {}).get("features") or ():
-        properties = (feature or {}).get("properties") or {}
-        unit = properties.get("msUnit")
-        width = properties.get("msImageWidth")
-        height = properties.get("msImageHeight")
-        image = properties.get("canvas")
+        frame = frame_of(feature)
+        image = ((feature or {}).get("properties") or {}).get("canvas")
         corners = _corners((feature or {}).get("geometry"))
         if (
-            not corners
+            frame is None
+            or not corners
             or not isinstance(image, str)
-            or not all(
-                isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0
-                for n in (unit, width, height)
-            )
             or not all(
                 isinstance(n, (int, float)) and not isinstance(n, bool)
                 for corner in corners
@@ -120,11 +115,11 @@ def centre_of(value):
         lats = [corner[1] for corner in corners]
         return {
             "image": image,
-            "width": width,
-            "height": height,
+            "width": frame.width,
+            "height": frame.height,
             "shape": "point",
-            "x": (min(lngs) + max(lngs)) / 2 * unit,
-            "y": 0 - (min(lats) + max(lats)) / 2 * unit,
+            "x": (min(lngs) + max(lngs)) / 2 * frame.unit,
+            "y": 0 - (min(lats) + max(lats)) / 2 * frame.unit,
         }
     return None
 

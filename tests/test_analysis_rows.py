@@ -1778,7 +1778,11 @@ CANVAS_B = {
     "label": "f32r",
     "image": {"service": IMAGE + "-b", "url": None, "width": 3000, "height": 4000},
 }
-BARE = {"id": "https://h/canvas/bare", "label": "f9r", "image": {"service": None}}
+BARE = {
+    "id": "https://h/canvas/bare",
+    "label": "f9r",
+    "image": {"service": None, "url": None, "width": 100, "height": 100},
+}
 FRAME_A = {
     "image": IMAGE,
     "width": 729,

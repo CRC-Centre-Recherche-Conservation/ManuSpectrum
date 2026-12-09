@@ -534,13 +534,15 @@ def leaflet_iiif_problems(raw):
         "_this.maxNativeZoom=",
         "_this._infoPromise=",
         "_this._imageSizes=",
+        "this._infoUrl=url",
         "_getZoomForUrl",
         "_isValidTile",
     ):
         if needle not in source:
             problems.append(
                 REVISIT + f"leaflet-iiif no longer has `{needle}`; the Data Lab "
-                "reads these layer members (folio/page-layer.ts)."
+                "reads these layer members (folio/page-layer.ts, "
+                "utils/analysis-campaign/place.js and gestures.js)."
             )
     return problems
 
@@ -726,6 +728,7 @@ class ZoneFrameContractTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("_getInfo", problems[0])
         for old, needle in (
+            (b"this._infoUrl = ", "this._infoUrl=url"),
             (b"_this.x = ", "_this.x=data.width"),
             (b"_this._imageSizes = ", "_this._imageSizes="),
         ):
