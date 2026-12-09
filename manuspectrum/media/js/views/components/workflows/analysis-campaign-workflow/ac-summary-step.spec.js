@@ -395,7 +395,9 @@ describe("campaign summary step", () => {
         );
         expect(metrics).toContain("14 images published");
         expect(metrics).toContain("2 image manifests created");
-        expect(el.textContent).toContain("go offline with their analyses");
+        expect(el.textContent).toContain(
+            "The image server may keep a cached copy",
+        );
     });
 
     it("shows the manifests a deleted campaign removed and the ones it kept, with why", async () => {

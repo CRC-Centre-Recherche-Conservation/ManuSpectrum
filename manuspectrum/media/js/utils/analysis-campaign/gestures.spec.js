@@ -108,6 +108,62 @@ describe("toleranceOf", () => {
     });
 });
 
+describe("a point on an imaging row that holds frames", () => {
+    const frame = (x) => ({
+        image: FRAME.image,
+        width: FRAME.width,
+        height: FRAME.height,
+        shape: "rect",
+        x,
+        y: 10,
+        w: 100,
+        h: 100,
+    });
+    const imaging = row(
+        "i",
+        { position: cell({ frames: [frame(5), frame(500)] }) },
+        { kind: "imaging", placement: "placed" },
+    );
+
+    it("is refused with a sentence, by click and by typed coordinates, and keeps the frames", () => {
+        const click = pointGesture({
+            rows: [imaging],
+            row: imaging,
+            page: PAGE,
+            pages: PAGES,
+            frame: FRAME,
+            latlng: latlng(320, 640),
+            zoom: 5,
+        });
+        expect(click).toEqual({ refusal: "frames_held" });
+        expect(
+            coordinateGesture({
+                row: imaging,
+                page: PAGE,
+                pages: PAGES,
+                frame: FRAME,
+                text: "320 640",
+            }),
+        ).toEqual({ refusal: "frames_held" });
+        expect(refusalText("frames_held")).toMatch(/frames/);
+    });
+
+    it("still takes a zone, and a point on an imaging row without frame", () => {
+        const bare = row("b", {}, { kind: "imaging" });
+        expect(
+            pointGesture({
+                rows: [bare],
+                row: bare,
+                page: PAGE,
+                pages: PAGES,
+                frame: FRAME,
+                latlng: latlng(320, 640),
+                zoom: 5,
+            }).kind,
+        ).toBe("point");
+    });
+});
+
 describe("pointGesture", () => {
     const ask = (rows, at, extra = {}) =>
         pointGesture({
@@ -1028,9 +1084,9 @@ describe("an imaging row", () => {
         expect(click(held).refusal).toBe("elsewhere");
     });
 
-    it("takes a point on any page that holds one of its frames", () => {
+    it("refuses a point on a page that holds one of its frames: it would replace them all", () => {
         const held = imaging({ frames: [rect(OTHER), rect(FRAME.image)] });
-        expect(click(held).kind).toBe("point");
+        expect(click(held).refusal).toBe("frames_held");
     });
 
     it("undoes by putting the typed value back", () => {

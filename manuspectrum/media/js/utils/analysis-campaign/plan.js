@@ -265,11 +265,26 @@ const STATE_CLASS = {
 const nameOf = (name, language) =>
     name ? name[language] || name.en || "" : "";
 
+const errorDetail = (row, imagesFailed) => {
+    if (imagesFailed) {
+        return (
+            row.error.label ||
+            t(
+                "acRowImagesFailedReason",
+                "The images of this row could not be published.",
+            )
+        );
+    }
+    return row.state === "failed" && row.error ? row.error.label : "";
+};
+
 /**
  * One line per row, by position: `{id, code, name, state, badge: {css, icon,
  * label}, detail}`. Before the write a ready row carries the plan's
  * `action` (will be created, completed, unchanged, blocked); a written or
- * failed row carries its own state, a failed one its reason in `detail`;
+ * failed row carries its own state, a failed one its reason in `detail`; a
+ * written row that holds an error (its images failed) says so in its badge and
+ * `detail`;
  * without a plan (writing, written) a waiting row says so. `name` is the
  * Analysis a row creates, in the run's language.
  */
@@ -281,8 +296,15 @@ export const rowLines = (plan, rows, run) => {
     return (rows || []).map((row) => {
         const found = planned.get(row.id);
         const own = row.state === "written" || row.state === "failed";
+        const imagesFailed = row.state === "written" && Boolean(row.error);
         let badge;
-        if (found && !own) {
+        if (imagesFailed) {
+            badge = {
+                css: STATE_CLASS.failed,
+                icon: "fa-exclamation-triangle",
+                label: t("acRowImagesFailed", "Written, images failed"),
+            };
+        } else if (found && !own) {
             const [key, fallback, css, icon] =
                 INTENTS[found.action] || INTENTS.nothing;
             badge = { css, icon, label: t(key, fallback) };
@@ -300,7 +322,7 @@ export const rowLines = (plan, rows, run) => {
             name: nameOf(found && found.name, language),
             state: row.state,
             badge,
-            detail: row.state === "failed" && row.error ? row.error.label : "",
+            detail: errorDetail(row, imagesFailed),
         };
     });
 };

@@ -960,7 +960,7 @@
     ac-sum-metric-manifests='{% trans "image manifests created" as acSumMetricManifests %} "{{ acSumMetricManifests|escapejs }}"'
     ac-sum-metric-images-one='{% trans "image published" as acSumMetricImagesOne %} "{{ acSumMetricImagesOne|escapejs }}"'
     ac-sum-metric-images='{% trans "images published" as acSumMetricImages %} "{{ acSumMetricImages|escapejs }}"'
-    ac-sum-keeps-images='{% trans "The images this campaign published go offline with their analyses. A manifest stays when a view carries an annotation, when another record uses it or when someone changed it: the report names it and says why." as acSumKeepsImages %} "{{ acSumKeepsImages|escapejs }}"'
+    ac-sum-keeps-images='{% trans "Delete removes the records, files and images this campaign published with their analyses. The image server may keep a cached copy for a while. A manifest stays when a view carries an annotation, when another record uses it or when someone changed it: the report names it and says why." as acSumKeepsImages %} "{{ acSumKeepsImages|escapejs }}"'
     ac-map-no-image='{% trans "This measurement has no image to lay on the page." as acMapNoImage %} "{{ acMapNoImage|escapejs }}"'
     ac-image-no-image='{% trans "This page has no image to place the measurement on." as acImageNoImage %} "{{ acImageNoImage|escapejs }}"'
     ac-image-no-service='{% trans "This page has no image service: nothing can be placed on it." as acImageNoService %} "{{ acImageNoService|escapejs }}"'
@@ -972,6 +972,11 @@
     ac-image-zones-validated-one='{% trans "{n} zone checked." as acImageZonesValidatedOne %} "{{ acImageZonesValidatedOne|escapejs }}"'
     ac-image-other-analysis='{% trans "That point belongs to an analysis that is not in this campaign: take up the existing analyses of the document in the data step to repeat it." as acImageOtherAnalysis %} "{{ acImageOtherAnalysis|escapejs }}"'
     ac-image-busy='{% trans "The previous change is still being saved: try again in a moment." as acImageBusy %} "{{ acImageBusy|escapejs }}"'
+    ac-limits-images='{% trans "Images: {size} MB each." as acLimitsImages %} "{{ acLimitsImages|escapejs }}"'
+    ac-image-held='{% trans "This document has an image." as acImageHeld %} "{{ acImageHeld|escapejs }}"'
+    ac-row-images-failed='{% trans "Written, images failed" as acRowImagesFailed %} "{{ acRowImagesFailed|escapejs }}"'
+    ac-row-images-failed-reason='{% trans "The images of this row could not be published." as acRowImagesFailedReason %} "{{ acRowImagesFailedReason|escapejs }}"'
+    ac-image-frames-held='{% trans "This measurement already holds frames on the pages: a point would replace them all. Draw a zone to add or move a frame, or choose « No position » first." as acImageFramesHeld %} "{{ acImageFramesHeld|escapejs }}"'
 
     {% comment %} File licences — catalogue of the licence picker and notice (utils/file-license.js). {% endcomment %}
     license-catalogue='{% license_catalogue_json %}'

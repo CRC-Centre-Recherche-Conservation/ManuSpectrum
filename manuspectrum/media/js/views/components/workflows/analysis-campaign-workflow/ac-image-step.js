@@ -205,6 +205,8 @@ const viewModel = function (params) {
     self.live = ko.observable("");
     self.aim = ko.observable(false);
     self.coordinates = ko.observable("");
+    self.preciseOpen = ko.observable(false);
+    self.togglePrecise = () => self.preciseOpen(!self.preciseOpen());
     self.frame = ko.observable(null);
     self.tool = held.tool;
     self.currentId = held.currentId;

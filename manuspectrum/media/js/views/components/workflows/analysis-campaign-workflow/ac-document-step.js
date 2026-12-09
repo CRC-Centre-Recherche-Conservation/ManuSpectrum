@@ -230,6 +230,8 @@ const viewModel = function (params) {
             store: host.store,
             documentId,
             language: arches.activeLanguage,
+            runId: self.savedRunId(),
+            api: host.store.api,
         });
         if (isLatest() && !disposed) self.imageText(text);
     };
@@ -239,6 +241,7 @@ const viewModel = function (params) {
         if (disposed) return;
         watchOptions();
         subscriptions.push(self.documentId.subscribe(loadImage));
+        subscriptions.push(self.savedRunId.subscribe(loadImage));
         await loadImage();
     };
 

@@ -13471,3 +13471,54 @@ msgstr "{n} zone vérifiée."
 #: templates/views/components/workflows/analysis-campaign-workflow/ac-table-step.htm
 msgid "Reading the measurements…"
 msgstr "Lecture des mesures…"
+
+
+# PR 5 fix wave — S
+msgid "Image server"
+msgstr "Serveur d'images"
+
+msgid "The image server did not answer. Nothing was added."
+msgstr "Le serveur d'images n'a pas répondu. Rien n'a été ajouté."
+
+msgid ""
+"Delete removes the records, files and images this campaign published with "
+"their analyses. The image server may keep a cached copy for a while. A "
+"manifest stays when a view carries an annotation, when another record uses "
+"it or when someone changed it: the report names it and says why."
+msgstr ""
+"La suppression retire les fiches, les fichiers et les images publiés par "
+"cette campagne avec leurs analyses. Le serveur d'images peut en garder une "
+"copie en cache pendant un certain temps. Un manifeste reste quand une vue "
+"porte une annotation, quand une autre fiche l'utilise ou quand quelqu'un l'a"
+" modifié : le rapport le nomme et dit pourquoi."
+
+# PR 5 fix wave — F
+#: templates/javascript.htm
+msgid "Images: {size} MB each."
+msgstr "Images : {size} Mo chacune."
+
+#: templates/javascript.htm
+msgid "This document has an image."
+msgstr "Ce document a une image."
+
+#: templates/javascript.htm
+msgid "Written, images failed"
+msgstr "Écrite, images en échec"
+
+#: templates/javascript.htm
+msgid "The images of this row could not be published."
+msgstr "Les images de cette ligne n'ont pas pu être publiées."
+
+#: templates/javascript.htm
+msgid ""
+"This measurement already holds frames on the pages: a point would replace "
+"them all. Draw a zone to add or move a frame, or choose « No position » "
+"first."
+msgstr ""
+"Cette mesure porte déjà des cadres sur les pages : un point les remplacerait "
+"tous. Dessinez une zone pour ajouter ou déplacer un cadre, ou choisissez "
+"« Sans position » d'abord."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
+msgid "Precise placement"
+msgstr "Placement précis"

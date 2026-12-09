@@ -471,7 +471,7 @@ export const deleteNotes = (report) => [
         ? [
               t(
                   "acSumKeepsImages",
-                  "The images this campaign published go offline with their analyses. A manifest stays when a view carries an annotation, when another record uses it or when someone changed it: the report names it and says why.",
+                  "Delete removes the records, files and images this campaign published with their analyses. The image server may keep a cached copy for a while. A manifest stays when a view carries an annotation, when another record uses it or when someone changed it: the report names it and says why.",
               ),
           ]
         : []),

@@ -18,8 +18,6 @@
         <button type="button" class="btn btn-sm" data-bind="css: door() === 'address' ? 'btn-primary' : 'btn-default', attr: { 'aria-pressed': door() === 'address' ? 'true' : 'false' }, click: showAddress, disable: busy">{% trans "Use a manifest address" %}</button>
     </div>
 
-    <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: errorText, text: errorText"></div>
-
     <!-- ko if: door() === 'photos' -->
     <div class="alert alert-warning mf-alert" role="note">
         <p><strong>{% trans "These photos become public as soon as they are sent." %}</strong>
@@ -76,6 +74,9 @@
     <p class="help-block text-danger" role="alert" data-bind="visible: hint, text: hint"></p>
 
     <button type="button" class="btn btn-primary btn-sm" data-bind="click: send, disable: busy">{% trans "Send the photos" %}</button>
+    <!-- ko if: errorText -->
+    <div class="alert alert-danger mf-alert" role="alert" data-bind="text: errorText"></div>
+    <!-- /ko -->
 
     <!-- ko if: sending -->
     <div class="mf-bytes">
@@ -96,6 +97,9 @@
         <input type="url" class="form-control" autocomplete="off" data-bind="textInput: address, disable: busy, attr: { id: addressId }" />
     </div>
     <button type="button" class="btn btn-primary btn-sm" data-bind="click: useAddress, disable: busy() || !address().trim()">{% trans "Check and use this manifest" %}</button>
+    <!-- ko if: errorText -->
+    <div class="alert alert-danger mf-alert" role="alert" data-bind="text: errorText"></div>
+    <!-- /ko -->
     <p class="help-block" role="status" data-bind="visible: registering">{% trans "Reading the manifest…" %}</p>
     <!-- /ko -->
     <!-- /ko -->

@@ -259,6 +259,20 @@ describe("limitsLine", () => {
         );
     });
 
+    it("adds the cap of an image when the run's limits carry a different one", () => {
+        const limits = {
+            run_files: 500,
+            file_bytes: 26214400,
+            image_bytes: 524288000,
+        };
+        expect(limitsLine(limits)).toBe(
+            "Up to 500 files, 25 MB per file; subfolders are kept. Images: 500 MB each.",
+        );
+        expect(limitsLine({ ...limits, image_bytes: 26214400 })).toBe(
+            "Up to 500 files, 25 MB per file; subfolders are kept.",
+        );
+    });
+
     it("is empty without limits", () => {
         expect(limitsLine(null)).toBe("");
         expect(limitsLine({ file_bytes: 1 })).toBe("");

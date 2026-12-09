@@ -98,8 +98,14 @@ const viewModel = function (params) {
     self.removeLabel = (n) => tv("acPhotoRemove", "Remove photo {n}", { n });
     self.sizeOf = (row) => sizeText(row.item.file.size);
 
-    self.showPhotos = () => self.door("photos");
-    self.showAddress = () => self.door("address");
+    self.showPhotos = () => {
+        self.errorText(null);
+        self.door("photos");
+    };
+    self.showAddress = () => {
+        self.errorText(null);
+        self.door("address");
+    };
 
     const read = async () => {
         loads += 1;

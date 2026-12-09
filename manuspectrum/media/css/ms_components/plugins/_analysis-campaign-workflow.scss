@@ -401,6 +401,24 @@ $ac-typed: #7b4bb0;
     }
 }
 
+.ac-image-precise {
+    flex: 1 1 100%;
+}
+
+.ac-map-controls {
+    flex: 1 1 100%;
+    align-items: center;
+
+    select {
+        width: auto;
+        max-width: 220px;
+    }
+
+    input[type="range"] {
+        width: 140px;
+    }
+}
+
 .ac-image-live {
     flex: 1 1 100%;
     min-height: 1.4em;
@@ -593,11 +611,7 @@ $ac-typed: #7b4bb0;
     object-fit: contain;
 }
 
-// « Place the map »: the controls under the tool, and the laid preview, which never takes a click.
-.ac-map-controls {
-    align-items: center;
-}
-
+// « Place the map »: the laid preview never takes a click.
 .ac-map-overlay {
     pointer-events: none;
 }

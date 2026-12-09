@@ -126,7 +126,13 @@ export const saveDocument = async ({ api, workflowId, draft, options }) => {
     }
 };
 
-/** The image line for the views of a manifest: their number, or that there is none. */
+const imageNone = () =>
+    t(
+        "acImageNone",
+        "This document has no image: the measurements will be created without a position.",
+    );
+
+/** The image line for *views* (a list, one entry per canvas): their number, or that there is none. */
 export const imageText = (views) => {
     const line = imageLine(views);
     return line.key === "views"
@@ -136,28 +142,43 @@ export const imageText = (views) => {
               "Document image: {n} view",
               "Document image: {n} views",
           )
-        : t(
-              "acImageNone",
-              "This document has no image: the measurements will be created without a position.",
-          );
+        : imageNone();
 };
 
 /**
- * The image line of a Document, read once per Document through *store*. A
- * Document without canvas (404) has a line of its own; any other failure gives
- * null: the step says nothing and stays usable.
+ * The image line of a Document, read once per Document through *store*. With
+ * the saved run (*runId*, *api*) the run's own answer is the source: its canvas
+ * count, with no read of the public manifest. Before the first save, the
+ * public manifest only tells whether one exists (it holds the pages that carry
+ * analyses, not every canvas): a Document without canvas (404) has a line of
+ * its own. Any other failure gives null: the step says nothing and stays
+ * usable.
  */
 export const loadImageText = async ({
     store,
     documentId,
     language,
     fetchImpl,
+    runId,
+    api,
 }) => {
     try {
+        if (runId && api) {
+            const held = await store.memo(
+                `${store.keys.manifest(documentId)}:${runId}`,
+                async () => {
+                    const answer = await api.documentManifest(runId);
+                    return answer.state === "attached" ? answer.views || 0 : 0;
+                },
+            );
+            return imageText(Array.from({ length: held }));
+        }
         const views = await store.memo(store.keys.manifest(documentId), () =>
             loadViews({ fetchImpl, url: manifestUrl(documentId), language }),
         );
-        return imageText(views);
+        return views.length > 0
+            ? t("acImageHeld", "This document has an image.")
+            : imageNone();
     } catch {
         return null;
     }

@@ -141,7 +141,12 @@ const server = ({
                     placeable: 1,
                 });
             }
-            return reply(200, documentManifest);
+            return reply(
+                200,
+                attached
+                    ? { state: "attached", views: 1, manifest: "/manifest/m" }
+                    : documentManifest,
+            );
         }
         if (/\/iiif\/v3\/manifest\//.test(url)) {
             return manifest === 200 || attached
@@ -379,7 +384,7 @@ describe("the Document step of the analysis campaign", () => {
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         server({ manifest: 200 });
         ({ el } = await mount({ seed: (f) => (f.value(SAVED), f) }));
-        expect(el.textContent).toContain("Document image: 1 view");
+        expect(el.textContent).toContain("This document has an image.");
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         server({ manifest: 500 });
         ({ el } = await mount({ seed: (f) => (f.value(SAVED), f) }));
@@ -415,6 +420,23 @@ describe("the Document step of the analysis campaign", () => {
         ).toBe(true);
         expect(el.textContent).toContain("Document image: 1 view");
         expect(el.textContent).toContain("The document now holds a manifest");
+    });
+
+    it("reads the canvases of the run's document-manifest answer, and never the public manifest, once the run exists", async () => {
+        const calls = server({
+            documentManifest: {
+                state: "attached",
+                views: 527,
+                manifest: "/manifest/m",
+            },
+        });
+        const { el } = await mount({
+            seed: (f) => (f.value(SAVED), f.savedData(SAVED), f),
+        });
+        expect(el.textContent).toContain("Document image: 527 views");
+        expect(calls.some((c) => /\/iiif\/v3\/manifest\//.test(c.url))).toBe(
+            false,
+        );
     });
 
     it("offers no image panel before the run exists", async () => {

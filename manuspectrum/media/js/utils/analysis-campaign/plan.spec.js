@@ -341,6 +341,33 @@ describe("rowLines", () => {
         expect(lines[0].badge.css).toBe("mf-b-ready");
     });
 
+    it("never shows a written row whose images failed as Written alone: its badge says so and its reason shows", () => {
+        const rows = [
+            {
+                id: "w",
+                state: "written",
+                error: {
+                    code: "image_service",
+                    label: "The image server refused the images.",
+                },
+                cells: { code: { value: "XRF_9" } },
+            },
+            {
+                id: "x",
+                state: "written",
+                error: { code: "image_format", label: "" },
+                cells: {},
+            },
+        ];
+        const lines = rowLines(null, rows, { language: "en" });
+        expect(lines[0].badge.label).toBe("Written, images failed");
+        expect(lines[0].badge.css).toBe("mf-badge-failed");
+        expect(lines[0].detail).toBe("The image server refused the images.");
+        expect(lines[1].detail).toBe(
+            "The images of this row could not be published.",
+        );
+    });
+
     it("falls back to English when the language has no name, and says unchanged", () => {
         const lines = rowLines(
             {

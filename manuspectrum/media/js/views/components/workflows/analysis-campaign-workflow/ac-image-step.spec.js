@@ -1816,6 +1816,24 @@ describe("the step « On the image »", () => {
         });
     });
 
+    describe("the toolbar", () => {
+        it("keeps the placement by centre and by typed pixels behind one toggle, closed at first, bound by the template", async () => {
+            server();
+            const { model } = await mount();
+            const text = await source();
+            expect(model.preciseOpen()).toBe(false);
+            model.togglePrecise();
+            expect(model.preciseOpen()).toBe(true);
+            model.togglePrecise();
+            expect(model.preciseOpen()).toBe(false);
+            expect(text).toMatch(
+                /class="ac-image-precise[^"]*" data-bind="[^"]*visible: preciseOpen"/,
+            );
+            expect(text).toMatch(/click: togglePrecise/);
+            expect(text).toMatch(/aria-expanded/);
+        });
+    });
+
     describe("the template", () => {
         it("extends the viewer's template through its blocks and binds what the step holds", async () => {
             const text = await source();
@@ -1860,6 +1878,8 @@ describe("the step « On the image »", () => {
                 "busy",
                 "aim",
                 "coordinates",
+                "preciseOpen",
+                "togglePrecise",
                 "coordinatesId",
                 "coordinatesHint",
                 "live",

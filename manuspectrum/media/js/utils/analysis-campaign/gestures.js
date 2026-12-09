@@ -3,6 +3,7 @@ import { plural } from "../measurement-files/messages";
 import { cellText, rowCode, typedOf } from "./cells";
 import { framesOnPage, pagesOfRow, stateOf } from "./image-list";
 import {
+    framesOf,
     hitSpot,
     parseCoordinates,
     imagesOf,
@@ -78,6 +79,10 @@ const rectFor = (row, rect) =>
         : rect;
 
 const refused = (refusal) => ({ refusal });
+
+/** Whether *row* is an imaging row that already holds rectangles: a point would replace them all. */
+const holdsFrames = (row) =>
+    isImaging(row) && framesOf(cellOf(row, "position")?.value).length > 0;
 
 /** The pages of *pages* a row sits on (`pagesOfRow`), in the order of the row's own frames. */
 const homesOf = (row, pages) =>
@@ -212,7 +217,8 @@ export const foreignPoint = ({
  * row of the run is refused (`other_analysis`). The result is `{kind:
  * "point"|"same", items, …}` for `POST placements`, or `{refusal}` (`no_row`,
  * `not_placeable`, `not_ready`, `no_image`, `elsewhere`, `other_page`,
- * `outside`, `no_name`, `other_analysis`). `latlng` is the clicked Leaflet
+ * `outside`, `no_name`, `other_analysis`, `frames_held`: an imaging row
+ * that holds frames takes a zone, never a point). `latlng` is the clicked Leaflet
  * position, `zoom` the map's, `pages` the Document's pages, `features` the
  * points the viewer draws and `zoneNode` the node of an Analysis's zone.
  */
@@ -229,6 +235,7 @@ export const pointGesture = ({
 }) => {
     const refusal = checked(row, frame, page, pages);
     if (refusal) return refusal;
+    if (holdsFrames(row)) return refused("frames_held");
     const pixel = pixelOf(latlng, frame);
     if (!pixel) return refused("outside");
     const where = positionOf(frame, pixel);
@@ -337,6 +344,7 @@ export const coordinateGesture = ({ row, page, pages, frame, text }) => {
     const parsed = parseCoordinates(text);
     if (!parsed) return refused("bad_coordinates");
     const { x, y, w, h } = parsed;
+    if (w === undefined && holdsFrames(row)) return refused("frames_held");
     const right = w === undefined ? x : x + w;
     const bottom = h === undefined ? y : y + h;
     if (right > frame.width || bottom > frame.height) {
@@ -467,6 +475,10 @@ const REFUSALS = {
     busy: [
         "acImageBusy",
         "The previous change is still being saved: try again in a moment.",
+    ],
+    frames_held: [
+        "acImageFramesHeld",
+        "This measurement already holds frames on the pages: a point would replace them all. Draw a zone to add or move a frame, or choose « No position » first.",
     ],
     bad_coordinates: [
         "acImageBadCoordinates",

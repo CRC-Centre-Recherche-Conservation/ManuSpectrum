@@ -272,6 +272,47 @@ describe("the Document image panel", () => {
         expect(buttons(el, "Send the photos")).toBeTruthy();
     });
 
+    it("shows a failed send right after the Send button, and a refused address right after its button", async () => {
+        const api = fakeApi({
+            sendManifestForm: vi.fn(async () => {
+                throw new ApiError(500, "http_500");
+            }),
+            attachManifest: vi.fn(async () => {
+                throw new ApiError(400, "invalid_url");
+            }),
+        });
+        const { el } = await mount({ api });
+        pick(el, [photo("a.jpg")]);
+        await settle();
+        setValue(el, el.querySelector('input[maxlength="500"]'), "Photo: A.");
+        el.querySelector('input[type="checkbox"]').click();
+        const send = buttons(el, "Send the photos");
+        send.click();
+        await settle();
+        const after = (button) => {
+            let next = button.nextElementSibling;
+            while (next && !next.matches(".alert-danger")) {
+                next = next.nextElementSibling;
+            }
+            return next;
+        };
+        const alert = after(send);
+        expect(alert).not.toBeNull();
+        expect(alert.textContent).toContain("could not read one of these");
+        expect(alert.getAttribute("role")).toBe("alert");
+        expect(el.querySelectorAll(".alert-danger").length).toBe(1);
+
+        buttons(el, "Use a manifest address").click();
+        await settle();
+        expect(el.querySelectorAll(".alert-danger").length).toBe(0);
+        setValue(el, el.querySelector('input[type="url"]'), "nope");
+        const check = buttons(el, "Check and use this manifest");
+        check.click();
+        await settle();
+        expect(after(check)).not.toBeNull();
+        expect(el.querySelectorAll(".alert-danger").length).toBe(1);
+    });
+
     it("registers a pasted address and shows the server's wording of a refusal", async () => {
         const api = fakeApi();
         api.attachManifest
