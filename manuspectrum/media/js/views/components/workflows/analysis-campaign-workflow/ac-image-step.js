@@ -183,7 +183,8 @@ const viewModel = function (params) {
     );
     const order = ko.pureComputed(() => rovingOrder(groupViews()));
     self.tabId = ko.pureComputed(() => self.currentId() || order()[0] || null);
-    self.rowId = (id) => `ac-image-row-${instances}-${id}`;
+    // A row with frames on several pages is listed under each: the id names the page group too.
+    self.rowId = (id, group = 0) => `ac-image-row-${instances}-${group}-${id}`;
 
     const currentRow = () =>
         self.rows().find((row) => row.id === self.currentId()) || null;
@@ -396,7 +397,12 @@ const viewModel = function (params) {
 
     const focusRow = (id) =>
         setTimeout(() => {
-            const button = document.getElementById(self.rowId(id));
+            const group = Math.max(self.groups().indexOf(pageGroup()), 0);
+            const button =
+                document.getElementById(self.rowId(id, group)) ||
+                document.querySelector(
+                    `[id^="ac-image-row-${instances}-"][id$="-${id}"]`,
+                );
             if (button) button.focus();
         }, 0);
 

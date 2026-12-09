@@ -6,7 +6,9 @@
  * (`utils/analysis-campaign/files`), its display and its preview. The display
  * menu, the create panel and the preview are the measurement workflow's
  * (`display-controls`, `mf-display-menu`, `mf-display-create`,
- * `mf-file-preview`).
+ * `mf-file-preview`). An image shows a lazy thumbnail from the run's preview
+ * route (never the original); an isolated one says whether it is a view of a
+ * measurement or an analysis of its own and offers the switch.
  *
  * Params: `store` (its `api` is the client the panel reads and writes
  * through), `runId`, `run()` (the flat run, read for what may
@@ -26,6 +28,7 @@ import {
     filterLabel,
     pageQuery,
 } from "utils/analysis-campaign/files";
+import { thumbnailOf } from "utils/analysis-campaign/images";
 import { canPreview, displayCell } from "utils/measurement-files/display-step";
 import {
     actionToast,
@@ -205,6 +208,11 @@ const viewModel = function (params) {
         action === "display"
             ? display.chooseDisplay([file], event)
             : decide(action, [file.id]);
+    self.thumbnail = (file) =>
+        thumbnailOf(file, (id, width) => api.imageUrl(runId, id, width));
+    self.thumbnailFailed = (data, event) => {
+        event.target.hidden = true;
+    };
     self.rowLabel = (name) => tv("acFilePreview", "Preview {name}", { name });
 
     self.setFilter = (key) => {

@@ -77,6 +77,8 @@ export const flat = (answer) => {
  * `attachManifest` writes the Document's manifest (`{url}` or `{manifest}`);
  * `sendManifestForm` posts a form to Arches' Image Service Manager route
  * (`arches.urls.manifest_manager`) and follows its bytes through `onProgress`.
+ * `imageUrl` is the address of the private JPEG preview of a deposited image
+ * (`?w=256|1024`), for an `<img>`: nothing is fetched.
  * Errors are `ApiError` as in the measurement client.
  * Rows and decisions answer the server's body unchanged; no rule lives here.
  */
@@ -173,6 +175,8 @@ export const createCampaignApi = ({
                 ...(config === undefined ? {} : { config }),
             }),
         preview: (runId, itemId) => get(run(runId, `/files/${itemId}/preview`)),
+        imageUrl: (runId, itemId, width = 256) =>
+            run(runId, `/files/${itemId}/image${query({ w: width })}`),
 
         rows: (runId) => get(run(runId, "/rows")),
         row: (runId, rowId) =>

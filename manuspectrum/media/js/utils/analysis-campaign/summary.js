@@ -53,7 +53,8 @@ export const heroOf = (run, report, documentName) => {
 /**
  * The metrics of a written campaign, `{key, value, label, tone}`: the
  * resources it created (`report.resources`), the files it added, the rows and
- * files that failed, and, only when some, the files left out because their
+ * files that failed, and, only when some, the image manifests and images the
+ * report counts (`manifests`, `images`) and the files left out because their
  * analysis already holds one.
  */
 export const metrics = (report) => {
@@ -112,6 +113,34 @@ export const metrics = (report) => {
             tone: "alert",
         },
     ];
+    const manifests = (report && report.manifests) || 0;
+    const images = (report && report.images) || 0;
+    if (manifests > 0) {
+        out.push({
+            key: "manifests",
+            value: manifests,
+            label: plural(
+                manifests,
+                "acSumMetricManifests",
+                "image manifest created",
+                "image manifests created",
+            ),
+            tone: "plain",
+        });
+    }
+    if (images > 0) {
+        out.push({
+            key: "images",
+            value: images,
+            label: plural(
+                images,
+                "acSumMetricImages",
+                "image published",
+                "images published",
+            ),
+            tone: "plain",
+        });
+    }
     const held = (report && report.held) || 0;
     if (held > 0) {
         out.push({
@@ -428,9 +457,10 @@ export const undoneView = (report) => ({
 });
 
 /**
- * What « Delete » will do to a written campaign, as two sentences: what it
- * removes (`messages.deleteWarning` on the resources created) and what stays,
- * the records made through Arches' full record panel.
+ * What « Delete » will do to a written campaign, as sentences: what it
+ * removes (`messages.deleteWarning` on the resources created), what stays (the
+ * records made through Arches' full record panel) and, when the campaign
+ * published images (`report.manifests`), what happens to them.
  */
 export const deleteNotes = (report) => [
     deleteWarning({ created: createdCounts(report && report.resources) }),
@@ -438,4 +468,12 @@ export const deleteNotes = (report) => [
         "acSumKeepsNote",
         "Records created through « Open the full record » were not created by this campaign: they stay.",
     ),
+    ...(report && report.manifests > 0
+        ? [
+              t(
+                  "acSumKeepsImages",
+                  "The images this campaign published go offline with their analyses. A manifest stays when a view carries an annotation, when another record uses it or when someone changed it: the report names it and says why.",
+              ),
+          ]
+        : []),
 ];

@@ -2834,6 +2834,8 @@ class UndoRouteTests(ApiCase):
                     "failed": 1,
                     "held": 0,
                     "whole_document": 0,
+                    "manifests": 0,
+                    "images": 0,
                     "resources": [],
                 },
             },

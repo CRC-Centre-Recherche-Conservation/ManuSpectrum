@@ -60,17 +60,23 @@ export const deleteWarning = (run) => {
     );
 };
 
-const keptList = (kept) =>
-    kept
-        .map((item) =>
-            item.name ? `${item.name} (${item.label})` : item.label,
-        )
-        .join(", ");
+const keptText = (item) => {
+    if (item.kind === "manifest") {
+        const of = item.name
+            ? tv("acUndoKeptManifest", "Images of {name}", { name: item.name })
+            : t("acUndoKeptManifestAny", "Images");
+        return `${of} (${item.label})`;
+    }
+    return item.name ? `${item.name} (${item.label})` : item.label;
+};
+
+const keptList = (kept) => kept.map(keptText).join(", ");
 
 /**
  * The lines of the undo report (`report` of `GET runs/<id>/report`,
  * `{removed, kept, failed}`): one per non-zero count of what was removed
- * (analyses, samples, components, the additions to existing records, files),
+ * (analyses, samples, components, the additions to existing records, image
+ * manifests, files),
  * one for what was kept, naming each item and why, one for the failures.
  */
 export const undoReportLines = (report) => {
@@ -116,6 +122,16 @@ export const undoReportLines = (report) => {
                 "acUndoAdditions",
                 "{n} addition to an existing record removed",
                 "{n} additions to existing records removed",
+            ),
+        );
+    }
+    if (removed.manifests > 0) {
+        lines.push(
+            plural(
+                removed.manifests,
+                "acUndoManifests",
+                "{n} image manifest removed",
+                "{n} image manifests removed",
             ),
         );
     }

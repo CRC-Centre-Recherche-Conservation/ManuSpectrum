@@ -180,6 +180,85 @@ describe("the files panel of the analysis campaign", () => {
         expect(labels).not.toContain("Put back");
     });
 
+    describe("images", () => {
+        const photo = (extra = {}) =>
+            file({
+                id: "i1",
+                name: "<b>mac</b>.jpg",
+                nature: "image",
+                outcome: "",
+                closeup: { mode: "own", target: "MA-12" },
+                ...extra,
+            });
+        const button = (el, text) =>
+            [...el.querySelectorAll("button")].find(
+                (b) => b.textContent.trim() === text,
+            );
+
+        it("shows a lazy thumbnail from the preview route, never the file", async () => {
+            const { el } = await mount({ files: [photo(), file()] });
+            const pictures = el.querySelectorAll("img");
+            expect(pictures).toHaveLength(1);
+            expect(pictures[0].getAttribute("src")).toBe(
+                "/api/analysis-batches/runs/r1/files/i1/image?w=256",
+            );
+            expect(pictures[0].getAttribute("loading")).toBe("lazy");
+            expect(el.querySelector("b")).toBeNull();
+            expect(el.textContent).toContain("<b>mac</b>.jpg");
+            expect(el.textContent).toContain("Its own macro/micro analysis");
+        });
+
+        it("hides a thumbnail the server could not make", async () => {
+            const { el } = await mount({ files: [photo()] });
+            const picture = el.querySelector("img");
+            picture.dispatchEvent(new Event("error"));
+            expect(picture.hidden).toBe(true);
+        });
+
+        it("switches an isolated image to a view of its measurement", async () => {
+            const { el, onChanged } = await mount({ files: [photo()] });
+            calls.length = 0;
+            button(el, "Attach to a measurement").click();
+            await settle();
+            expect(calls[0]).toMatchObject({
+                method: "POST",
+                body: { items: ["i1"], action: "attach" },
+            });
+            expect(onChanged).toHaveBeenCalledTimes(1);
+        });
+
+        it("says why an image was left as it was", async () => {
+            const { el } = await mount({
+                files: [photo()],
+                post: reply(200, {
+                    changed: 0,
+                    skipped: [
+                        {
+                            id: "i1",
+                            reason: "closeup_written",
+                            label: "The measurement is already written.",
+                        },
+                    ],
+                }),
+            });
+            button(el, "Attach to a measurement").click();
+            await settle();
+            expect(el.querySelector(".mf-toast").textContent).toContain(
+                "The measurement is already written.",
+            );
+        });
+
+        it("offers « Own analysis » to an attached image and nothing once written", async () => {
+            const attached = photo({
+                closeup: { mode: "attach", target: "MA-12" },
+            });
+            const { el } = await mount({ files: [attached] });
+            expect(button(el, "Own analysis")).toBeTruthy();
+            const done = await mount({ files: [attached], state: "written" });
+            expect(button(done.el, "Own analysis")).toBeUndefined();
+        });
+    });
+
     describe("what a person can close", () => {
         const putBack = (el) =>
             [...el.querySelectorAll("button")]

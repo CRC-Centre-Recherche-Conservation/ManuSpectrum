@@ -21,6 +21,7 @@ import {
     isStopped,
     moreText,
     planMetrics,
+    publicNotice,
     progressLine,
     rowLines,
     statusTitle,
@@ -670,5 +671,58 @@ describe("the short lines", () => {
         const [group] = blockerGroups(many, rows);
         expect(group.count).toBe(7);
         expect(group.codes).toEqual(["C1", "C2", "C3", "C4", "C5"]);
+    });
+});
+
+describe("images in the plan", () => {
+    it("adds the manifests, images and photos lines only when there are some", () => {
+        const keys = (counts) => planMetrics(counts).map((l) => l.key);
+        expect(keys({ create: 1 })).not.toContain("images");
+        expect(
+            planMetrics({ manifests: 2, images: 14, photos: 3 })
+                .filter((l) =>
+                    ["manifests", "images", "photos"].includes(l.key),
+                )
+                .map((l) => [l.key, l.value, l.label]),
+        ).toEqual([
+            ["manifests", 2, "image manifests to create"],
+            ["images", 14, "images to publish"],
+            ["photos", 3, "close-up photos to attach"],
+        ]);
+    });
+
+    it("words the public-at-creation line from the rows that publish images", () => {
+        const rows = [
+            { row: "a", images: 14, public_at_creation: true },
+            { row: "b", images: 0, public_at_creation: false },
+            { row: "c", images: 3, public_at_creation: true },
+        ];
+        const notice = publicNotice({ rows });
+        expect(notice).toMatchObject({ rows: 2, images: 17 });
+        expect(notice.text).toContain("17 images");
+        expect(notice.text).toContain("2 analyses");
+        expect(notice.text).toContain("embargo");
+        expect(
+            publicNotice({ rows: [{ images: 1, public_at_creation: true }] })
+                .text,
+        ).toContain("1 analysis");
+    });
+
+    it("says nothing when no row publishes an image", () => {
+        expect(publicNotice({ rows: [{ images: 0 }] })).toBeNull();
+        expect(publicNotice(null)).toBeNull();
+    });
+
+    it("names the images phase in the title and on the bar", () => {
+        expect(statusTitle({ phase: "writing", writing: "images" })).toBe(
+            "Publishing the images…",
+        );
+        expect(
+            barOf({ done: 5, total: 5, percent: 100, phase: "images" }),
+        ).toEqual({
+            line: "Publishing the images…",
+            percent: "",
+            width: "100%",
+        });
     });
 });

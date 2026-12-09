@@ -45,6 +45,13 @@ CANVAS = {
     "image": {"service": SERVICE, "url": None, "width": 4429, "height": 6074},
 }
 FRAME = Frame(32, 4429, 6074, "read")
+SERVICE_B = "https://h.example/iiif/3/f13r.tif"
+CANVAS_B = {
+    "id": "https://h.example/canvas/13r",
+    "label": "f13r",
+    "image": {"service": SERVICE_B, "url": None, "width": 3000, "height": 4000},
+}
+FRAME_B = Frame(16, 3000, 4000, "read")
 NEW_ROLES = (
     "an_name_type",
     "an_identifier_type",
@@ -92,6 +99,19 @@ def position(x=100, y=200, image=SERVICE, width=729, height=1000):
         "shape": "point",
         "x": x,
         "y": y,
+    }
+
+
+def frame_of(image=SERVICE, x=10, y=20, w=50, h=60, width=729, height=1000):
+    return {
+        "image": image,
+        "width": width,
+        "height": height,
+        "shape": "rect",
+        "x": x,
+        "y": y,
+        "w": w,
+        "h": h,
     }
 
 
@@ -1636,6 +1656,19 @@ class WrittenRowTests(PlanCase):
         self.assertEqual(counts["whole_document"], 2)
         self.assertEqual(counts["created"], 4)
 
+    def test_the_journal_counts_the_manifests_published_and_their_images(self):
+        run = self.run_of()
+        done = {"globalid": "g1", "items": ["a", "b", "c"], "done": True}
+        self.journal(self.new_row(run), manifest=done)
+        self.journal(
+            self.new_row(run),
+            manifest={"globalid": "g2", "items": ["d"], "done": False},
+        )
+        self.journal(self.new_row(run), state="undone", manifest=done)
+        self.journal(self.new_row(run))
+        counts = plan.journal_counts(run)
+        self.assertEqual((counts["manifests"], counts["images"]), (1, 3))
+
     def test_the_journal_counts_a_written_file_once_whatever_it_stored(self):
         run = self.run_of()
         row = self.journal(self.new_row(run))
@@ -1897,6 +1930,79 @@ class MicroViewPlanTests(PlanCase):
         AnalysisRow.objects.filter(pk=row.pk).update(state="written")
         row.refresh_from_db()
         self.assertEqual(self.plan_of(row).ops, [])
+
+
+class FramesPlanTests(PlanCase):
+    def setUp(self):
+        super().setUp()
+        both = mock.patch.object(
+            plan.geometry,
+            "document_canvases",
+            return_value=(MANIFEST, [CANVAS, CANVAS_B]),
+        )
+        both.start()
+        self.addCleanup(both.stop)
+
+    def plan_frames(self, frames, **cells):
+        run = self.run_of()
+        row = self.new_row(run, position={"frames": frames}, **cells)
+        known = {SERVICE: FRAME, SERVICE_B: FRAME_B}
+        return plan.plan_row(plan.context(run, frames=known), row)
+
+    def test_two_frames_on_two_pages_make_two_features_in_one_zone_stamped_per_canvas(
+        self,
+    ):
+        found = self.plan_frames(
+            [frame_of(), frame_of(SERVICE_B, width=750, height=1000)]
+        )
+        (observed,) = found.ops_for("observed")
+        first, second = observed.values["zone"]
+        self.assertEqual(
+            (first["properties"]["canvas"], second["properties"]["canvas"]),
+            (SERVICE, SERVICE_B),
+        )
+        self.assertEqual(
+            (first["properties"]["msUnit"], second["properties"]["msUnit"]), (32, 16)
+        )
+        self.assertEqual(found.zone_state, "placed")
+        self.assertNotEqual(first["id"], second["id"])
+
+    def test_the_names_of_a_row_on_several_pages_carry_no_folio(self):
+        found = self.plan_frames(
+            [frame_of(), frame_of(SERVICE_B, width=750, height=1000)]
+        )
+        name = found.ops_for("name")[0].values["an_name"]["en"]
+        self.assertNotIn("12v", name)
+
+    def test_a_row_with_one_frame_keeps_the_folio_in_its_name(self):
+        found = self.plan_frames([frame_of()])
+        self.assertIn("12v", found.ops_for("name")[0].values["an_name"]["en"])
+
+    def test_a_frame_that_cannot_be_placed_leaves_the_whole_zone_unwritten(self):
+        found = self.plan_frames(
+            [frame_of(), frame_of("https://h.example/iiif/3/other.tif")]
+        )
+        self.assertIsNone(found.ops_for("observed")[0].values["zone"])
+        self.assertEqual(found.zone_state, "unplaced")
+        self.assertIn("zone_not_in_document", found.warnings)
+
+    def test_a_single_shape_is_still_read_as_before(self):
+        run = self.run_of()
+        row = self.new_row(run, position=position())
+        found = plan.plan_row(plan.context(run, frames={SERVICE: FRAME}), row)
+        zone = found.ops_for("observed")[0].values["zone"]
+        self.assertEqual(zone["properties"]["canvas"], SERVICE)
+        self.assertEqual(found.zone_state, "placed")
+
+    def test_close_spots_read_every_frame(self):
+        run = self.run_of()
+        self.new_row(run, position={"frames": [frame_of()]}, point="a")
+        self.new_row(run, position=position(x=40, y=50), point="b")
+        with mock.patch.object(units, "known_info", return_value=None):
+            warnings = plan.plan_run(run).warnings
+        self.assertEqual(
+            [w["code"] for w in warnings if w["code"] == "spots_close"], ["spots_close"]
+        )
 
 
 class RolesTests(PlanCase):

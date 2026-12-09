@@ -1,4 +1,5 @@
 import { t } from "../i18n";
+import { closeupActions, closeupLine } from "./images";
 import { has, labelOf } from "./labels";
 
 /** The lists of the files panel: every file, the files of no row, the files set aside. */
@@ -17,6 +18,8 @@ const ACTION_LABELS = {
     restore: ["acActionRestore", "Restore the proposal"],
     add: ["mfActionAddAnyway", "Add anyway"],
     keep: ["acActionKeep", "Put back"],
+    attach: ["acActionAttach", "Attach to a measurement"],
+    own: ["acActionOwn", "Own analysis"],
 };
 
 const NATURE_LABELS = {
@@ -34,7 +37,7 @@ const XLSX_SUFFIX = /\.xlsx$/i;
 /** The label of a files-panel filter. */
 export const filterLabel = (filter) => labelOf(FILTER_LABELS, filter);
 
-/** The label of a file action (`display`, `raw_only`, `aside`, `restore`, `add`, `keep`). */
+/** The label of a file action (`display`, `raw_only`, `aside`, `restore`, `add`, `keep`, `attach`, `own`). */
 export const actionLabel = (action) => labelOf(ACTION_LABELS, action);
 
 /** `{page, unplaced?, aside?}`, the query of `api.listFiles` for a *filter* and a 1-based *page*. */
@@ -152,6 +155,8 @@ export const fileView = (file) => {
     ]) {
         if (text && !notes.includes(text) && text !== wording) notes.push(text);
     }
+    const closeup = closeupLine(file);
+    if (closeup) notes.push(closeup);
     return {
         name: file.name,
         folder: file.folder || "",
@@ -165,7 +170,8 @@ export const fileView = (file) => {
 /**
  * The actions a file of `GET files` allows, in the order the panel shows
  * them, for the flat *run*: none unless the run is in `review`, none for a
- * document set aside (no id) or a file that is not a measurement. `keep`:
+ * document set aside (no id) or a file that is neither a measurement nor an
+ * isolated image (`attach` or `own`, see `closeupActions`). `keep`:
  * a measurement set aside for an alert word and not put back; `add`: a file
  * the analysis already holds, not yet added; `display`: a CSV; `raw_only`:
  * a converted file or one whose reading failed; `aside` or `restore`. A file
@@ -173,6 +179,7 @@ export const fileView = (file) => {
  */
 export const fileActions = (file, run) => {
     if (!run || run.state !== "review" || !file.id) return [];
+    if (file.nature === "image") return closeupActions(file, run);
     if (file.nature !== "measure") return [];
     if (file.alert && !file.kept) return ["keep"];
     const actions = [];

@@ -31,6 +31,9 @@
             <!-- ko let: { line: $component.view($data) } -->
             <div class="list-group-item mf-pk-item">
                 <div class="min-w-0">
+                    <!-- ko if: $component.thumbnail($data) -->
+                    <img class="ac-thumb" alt="" loading="lazy" decoding="async" data-bind="attr: { src: $component.thumbnail($data) }, event: { error: $component.thumbnailFailed }">
+                    <!-- /ko -->
                     <div class="d-flex flex-wrap align-items-center gap-6">
                         <span class="mf-mono ac-wrap" data-bind="text: line.name"></span>
                         <span class="mf-tag" data-bind="text: line.natureText"></span>

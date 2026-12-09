@@ -341,6 +341,17 @@ describe("the campaign's own routes", () => {
         });
     });
 
+    it("imageUrl is the preview route of an image at a width, never a fetch", () => {
+        const { api, fetchImpl } = make();
+        expect(api.imageUrl("r1", "i1", 256)).toBe(
+            `${RUNS}/r1/files/i1/image?w=256`,
+        );
+        expect(api.imageUrl("r1", "i1")).toBe(
+            `${RUNS}/r1/files/i1/image?w=256`,
+        );
+        expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
     it("preview reads the file route of the campaign", async () => {
         const { api, fetchImpl } = make(json({ csv: "" }));
         await api.preview("r1", "i1");

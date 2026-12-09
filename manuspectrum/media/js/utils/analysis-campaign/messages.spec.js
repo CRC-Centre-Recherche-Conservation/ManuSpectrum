@@ -368,3 +368,35 @@ describe("leaving a campaign with nothing written", () => {
         },
     );
 });
+
+describe("undoReportLines and manifests", () => {
+    it("counts the manifests removed", () => {
+        expect(
+            undoReportLines({
+                removed: { analyses: 1, manifests: 2 },
+                kept: [],
+                failed: 0,
+            }),
+        ).toEqual(["1 analysis removed", "2 image manifests removed"]);
+        expect(
+            undoReportLines({ removed: { manifests: 1 }, kept: [] }),
+        ).toEqual(["1 image manifest removed"]);
+    });
+
+    it("names the analysis whose images were kept, and why", () => {
+        const lines = undoReportLines({
+            removed: {},
+            kept: [
+                {
+                    kind: "manifest",
+                    name: "XRF map",
+                    label: "A view carries an annotation.",
+                },
+                { kind: "manifest", name: "", label: "Someone changed it." },
+            ],
+        });
+        expect(lines).toEqual([
+            "2 items kept: Images of XRF map (A view carries an annotation.), Images (Someone changed it.)",
+        ]);
+    });
+});

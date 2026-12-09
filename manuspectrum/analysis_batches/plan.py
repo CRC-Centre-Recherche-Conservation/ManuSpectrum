@@ -115,7 +115,7 @@ JOURNALED_STATES = ("written", "kept")
 
 
 def journal_counts(run):
-    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held", "whole_document"}``.
+    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held", "whole_document", "manifests", "images"}``.
 
     A ``written`` row counts by the ``action`` of its journal (one whose
     images failed to publish counts failed too), a ``written``
@@ -128,7 +128,9 @@ def journal_counts(run):
     the campaign report; the notice sent to its owner names the first four.
     ``whole_document`` counts the created Analyses whose row targeted the
     Document itself (the journal's ``whole_document``; an older journal
-    without the key counts 0).
+    without the key counts 0). ``manifests`` and ``images`` count the imaging
+    manifests a ``written`` row published (journal ``manifest`` with ``done``)
+    and the images they hold.
     """
     out = {
         "created": 0,
@@ -137,6 +139,8 @@ def journal_counts(run):
         "failed": 0,
         "held": 0,
         "whole_document": 0,
+        "manifests": 0,
+        "images": 0,
     }
     for state, written, error in run.rows.values_list("state", "written", "error"):
         out["failed"] += state == "failed" or (state == "written" and bool(error))
@@ -147,6 +151,10 @@ def journal_counts(run):
                 (written or {}).get("whole_document")
             )
             out["completed"] += action == "complete"
+            manifest = (written or {}).get("manifest") or {}
+            if manifest.get("done") and manifest.get("globalid"):
+                out["manifests"] += 1
+                out["images"] += len(manifest.get("items") or ())
     for state in run.items.values_list("state", flat=True):
         out["failed"] += state == "failed"
         out["files"] += state == "written"
@@ -625,6 +633,22 @@ def _zone(ctx, draft, position, role):
     return feature, "placed"
 
 
+def _zones(ctx, draft, frames, role):
+    """``(zone, state)`` of the *frames* of a row: the feature of one frame, the list of features of several (one per canvas, each stamped for its own), ``None`` unless every frame is placed.
+
+    The state is the worst of the frames: ``unplaced``, else ``unchecked``,
+    else ``estimated``, else ``placed``.
+    """
+    found = [_zone(ctx, draft, frame, role) for frame in frames]
+    states = [state for _, state in found]
+    for state in ("unplaced", "unchecked"):
+        if state in states:
+            return None, state
+    state = "estimated" if "estimated" in states else "placed"
+    features = [feature for feature, _ in found]
+    return (features[0] if len(features) == 1 else features), state
+
+
 _ZONE_WARNINGS = {
     "zone_not_in_document": WARN_ZONE_NOT_IN_DOCUMENT,
     "zone_without_service": WARN_ZONE_WITHOUT_SERVICE,
@@ -632,8 +656,16 @@ _ZONE_WARNINGS = {
 }
 
 
+def _frames(row):
+    return placement.frames_of(_cell(row, "position"))
+
+
 def _folio_text(row):
+    """The folio of *row* as it names things; none for a row with frames on several pages."""
     folio = _cell(row, "folio")
+    pages = {geometry.service_of(frame.get("image")) for frame in _frames(row)}
+    if len(pages) > 1:
+        return ""
     return names.folio_text(folio) if _text(folio) else ""
 
 
@@ -912,12 +944,6 @@ def _sample(ctx, draft, spot, code, zone, folio_text, target, feature_of, date):
     return placeholder
 
 
-def _position_cell(row):
-    """The position of *row*, ``None`` for a row without one or decided to have none."""
-    position = _cell(row, "position")
-    return position if placement.is_position(position) else None
-
-
 def _no_position(row):
     return placement.is_none(_cell(row, "position"))
 
@@ -930,18 +956,18 @@ def _build_new(ctx, draft):
     item = ctx.options["techniques"][_cell(row, "technique")]
     target, zone = _component(ctx, draft, folio_text)
     spot, identifier = _spot(ctx, draft, folio_text)
-    position = _position_cell(row)
+    frames = _frames(row)
     feature, state = (None, "")
-    if position is not None:
-        feature, state = _zone(ctx, draft, position, "zone")
+    if frames:
+        feature, state = _zones(ctx, draft, frames, "zone")
     elif _no_position(row):
         state = "none"
     draft.plan.zone_state = state
 
     def feature_of(role):
-        if position is None:
+        if not frames:
             return None
-        return _zone(ctx, _Draft(ctx, row), position, role)[0]
+        return _zone(ctx, _Draft(ctx, row), frames[0], role)[0]
 
     analysis = f"new:analysis:{row.key}"
     sample = _sample(ctx, draft, spot, code, zone, folio_text, target, feature_of, span)
@@ -1056,12 +1082,12 @@ def _build_existing(ctx, draft):
                 tile=str(tile.pk),
             )
 
-    position = _position_cell(row)
+    frames = _frames(row)
     observed = _stored(ctx, analysis, "component_observed")
     if _no_position(row):
         plan.zone_state = "none"
-    if position is not None:
-        feature, state = _zone(ctx, draft, position, "zone")
+    if frames:
+        feature, state = _zones(ctx, draft, frames, "zone")
         features = [
             f
             for value in stored("zone")
@@ -1069,8 +1095,13 @@ def _build_existing(ctx, draft):
             for f in value.get("features") or ()
         ]
         if features:
-            if feature is not None and not any(
-                same_geometry(f.get("geometry"), feature["geometry"]) for f in features
+            drawn = feature if isinstance(feature, list) else [feature]
+            if any(
+                new is not None
+                and not any(
+                    same_geometry(f.get("geometry"), new["geometry"]) for f in features
+                )
+                for new in drawn
             ):
                 draft.warn(WARN_ZONE_DIFFERS)
         elif observed:
@@ -1143,9 +1174,7 @@ def _build_existing(ctx, draft):
             folio_text,
             target,
             lambda role: (
-                _zone(ctx, _Draft(ctx, row), position, role)[0]
-                if position is not None
-                else None
+                _zone(ctx, _Draft(ctx, row), frames[0], role)[0] if frames else None
             ),
             span,
         )
@@ -1347,22 +1376,22 @@ def _close_spots(ctx):
     """The pairs of rows on one image whose points are closer than ``CLOSE_SPOTS`` of its width and share no spot."""
     cells = defaultdict(list)
     for row in ctx.rows:
-        position = _position_cell(row)
-        try:
-            width = float(position["width"])
-            x, y = float(position["x"]), float(position["y"])
-            if position["shape"] == "rect":
-                x, y = x + float(position["w"]) / 2, y + float(position["h"]) / 2
-            image = geometry.service_of(position["image"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if width <= 0:
-            continue
-        point = (x / width, y / width)
-        spot = spot_key(row)
-        cells[
-            (image, int(point[0] // CLOSE_SPOTS), int(point[1] // CLOSE_SPOTS))
-        ].append((row, point, spot))
+        for position in _frames(row):
+            try:
+                width = float(position["width"])
+                x, y = float(position["x"]), float(position["y"])
+                if position["shape"] == "rect":
+                    x, y = x + float(position["w"]) / 2, y + float(position["h"]) / 2
+                image = geometry.service_of(position["image"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if width <= 0:
+                continue
+            point = (x / width, y / width)
+            spot = spot_key(row)
+            cells[
+                (image, int(point[0] // CLOSE_SPOTS), int(point[1] // CLOSE_SPOTS))
+            ].append((row, point, spot))
     order = {id(row): n for n, row in enumerate(ctx.rows)}
     found = []
     for (image, cx, cy), members in cells.items():
@@ -1379,7 +1408,7 @@ def _close_spots(ctx):
                         ) ** 0.5 < CLOSE_SPOTS
                         if near and not (spot and spot == other_spot):
                             found.append((order[id(row)], order[id(other)], row, other))
-    found.sort(key=lambda pair: pair[:2])
+    found = sorted({pair[:2]: pair for pair in found}.values(), key=lambda p: p[:2])
     return [
         {"code": WARN_SPOTS_CLOSE, "rows": [str(a.id), str(b.id)]}
         for _, _, a, b in found[:MAX_CLOSE_PAIRS]

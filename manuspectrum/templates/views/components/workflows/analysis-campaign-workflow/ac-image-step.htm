@@ -61,7 +61,7 @@
         <ul class="list-unstyled ac-image-rows">
             <!-- ko foreach: lines -->
             <li>
-                <button type="button" class="ac-image-row" data-bind="attr: { id: $component.rowId(id), tabindex: $component.tabId() === id ? 0 : -1, 'aria-current': $component.currentId() === id ? 'true' : null }, css: { 'ac-image-row--current': $component.currentId() === id, 'ac-image-row--closed': !placeable }, click: function() { $component.selectRow(id); }">
+                <button type="button" class="ac-image-row" data-bind="attr: { id: $component.rowId(id, $parentContext.$index()), tabindex: $component.tabId() === id ? 0 : -1, 'aria-current': $component.currentId() === id ? 'true' : null }, css: { 'ac-image-row--current': $component.currentId() === id, 'ac-image-row--closed': !placeable }, click: function() { $component.selectRow(id); }">
                     <span class="ac-image-row-code" data-bind="text: code"></span>
                     <span class="ac-image-row-state" data-bind="text: stateText, css: 'ac-image-row-state--' + state"></span>
                     <!-- ko if: hint -->

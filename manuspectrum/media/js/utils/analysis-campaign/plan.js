@@ -67,7 +67,57 @@ export const planMetrics = (counts) => {
             c.zones_to_check > 0 ? "alert" : "plain",
         ),
         line("files", t("acMetricFiles", "files to attach")),
+        ...(c.manifests > 0
+            ? [
+                  line(
+                      "manifests",
+                      t("acMetricManifests", "image manifests to create"),
+                  ),
+              ]
+            : []),
+        ...(c.images > 0
+            ? [line("images", t("acMetricImages", "images to publish"))]
+            : []),
+        ...(c.photos > 0
+            ? [line("photos", t("acMetricPhotos", "close-up photos to attach"))]
+            : []),
     ];
+};
+
+/**
+ * The line that says what goes online when the campaign is written, from the
+ * dry run (`rows[].images`, `public_at_creation`): `{rows, images, text}`, null
+ * when no row publishes an image. The images are served by the image server as
+ * soon as their manifest is made, embargo or not.
+ */
+export const publicNotice = (plan) => {
+    const publishing = ((plan && plan.rows) || []).filter(
+        (row) => row.public_at_creation,
+    );
+    if (publishing.length === 0) return null;
+    const images = publishing.reduce((sum, row) => sum + (row.images || 0), 0);
+    return {
+        rows: publishing.length,
+        images,
+        text: tv(
+            "acPublicNotice",
+            "Online as soon as the campaign is written, with or without an embargo: {images} of {analyses}. The image server has no access control, the original files and their metadata are served, and the file names become the labels of the views.",
+            {
+                images: plural(
+                    images,
+                    "acImagesCount",
+                    "{n} image",
+                    "{n} images",
+                ),
+                analyses: plural(
+                    publishing.length,
+                    "mfAnalyses",
+                    "{n} analysis",
+                    "{n} analyses",
+                ),
+            },
+        ),
+    };
 };
 
 /**
@@ -399,7 +449,7 @@ export const isStopped = (phase, progress) =>
 export const createLabel = (stopped) =>
     stopped ? t("acResume", "Resume") : t("acCreate", "Create");
 
-/** The line of the status bar for the phase, the write phase (`rows` or `files`) and a pending stop. */
+/** The line of the status bar for the phase, the write phase (`rows`, `images` or `files`) and a pending stop. */
 export const statusTitle = ({
     phase,
     stopped,
@@ -410,6 +460,9 @@ export const statusTitle = ({
     if (phase === "writing") {
         if (stopRequested) {
             return t("acCreateStopping", "Stopping after the current row…");
+        }
+        if (writing === "images") {
+            return t("acCreateWritingImages", "Publishing the images…");
         }
         return writing === "files"
             ? t("acCreateWritingFiles", "Writing the files…")
@@ -437,21 +490,27 @@ export const progressLine = (progress) =>
 
 /**
  * `{line, percent, width}` of the write's bar: the analyses count while rows
- * are written, then, with every row written and the files still going
- * (`phase` `files`), the phase named instead of a full count and no percent.
+ * are written, then, with every row written and the images or the files still
+ * going (`phase` `images` or `files`), the phase named instead of a full count
+ * and no percent.
  */
-export const barOf = (progress) =>
-    progress.phase === "files"
-        ? {
-              line: t("acCreateWritingFiles", "Writing the files…"),
-              percent: "",
-              width: "100%",
-          }
-        : {
-              line: progressLine(progress),
-              percent: `${progress.percent}%`,
-              width: `${progress.percent}%`,
-          };
+export const barOf = (progress) => {
+    if (progress.phase === "images" || progress.phase === "files") {
+        return {
+            line:
+                progress.phase === "images"
+                    ? t("acCreateWritingImages", "Publishing the images…")
+                    : t("acCreateWritingFiles", "Writing the files…"),
+            percent: "",
+            width: "100%",
+        };
+    }
+    return {
+        line: progressLine(progress),
+        percent: `${progress.percent}%`,
+        width: `${progress.percent}%`,
+    };
+};
 
 /** The sentence of a stopped campaign for the shared `stoppedNote`: how many rows are written of those to write. */
 export const STOPPED_SENTENCE = [

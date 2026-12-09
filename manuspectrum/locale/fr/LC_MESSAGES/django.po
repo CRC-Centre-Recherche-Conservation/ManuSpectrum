@@ -13286,3 +13286,90 @@ msgstr ""
 "la fiche accepte des images JPEG, PNG ou BMP jusqu'à une taille et un nombre"
 " qu'elle indique."
 
+
+# analysis campaign: images in the data, table, create and summary steps
+# analysis campaign: images in the data, table, create and summary steps
+msgid "Attach to a measurement"
+msgstr "Rattacher à une mesure"
+
+msgid "Own analysis"
+msgstr "Analyse propre"
+
+msgid "Macro/micro view of the measurement {target}"
+msgstr "Vue macro/micro de la mesure {target}"
+
+msgid "Macro/micro view of a measurement"
+msgstr "Vue macro/micro d'une mesure"
+
+msgid "Its own macro/micro analysis"
+msgstr "Sa propre analyse macro/micro"
+
+msgid "{n} image"
+msgstr "{n} image"
+
+msgid "{n} images"
+msgstr "{n} images"
+
+msgid "{n} frame"
+msgstr "{n} cadre"
+
+msgid "{n} frames"
+msgstr "{n} cadres"
+
+msgid "image manifests to create"
+msgstr "manifestes d'images à créer"
+
+msgid "images to publish"
+msgstr "images à publier"
+
+msgid "close-up photos to attach"
+msgstr "photos de détail à rattacher"
+
+msgid ""
+"Online as soon as the campaign is written, with or without an embargo: "
+"{images} of {analyses}. The image server has no access control, the original"
+" files and their metadata are served, and the file names become the labels "
+"of the views."
+msgstr ""
+"En ligne dès l'écriture de la campagne, sous embargo ou non : {images} pour "
+"{analyses}. Le serveur d'images n'a aucun contrôle d'accès, les fichiers "
+"d'origine et leurs métadonnées sont servis, et les noms de fichiers "
+"deviennent les étiquettes des vues."
+
+msgid "Publishing the images…"
+msgstr "Publication des images…"
+
+msgid "{n} image manifest removed"
+msgstr "{n} manifeste d'images supprimé"
+
+msgid "{n} image manifests removed"
+msgstr "{n} manifestes d'images supprimés"
+
+msgid "Images of {name}"
+msgstr "Images de {name}"
+
+msgid "Images"
+msgstr "Images"
+
+msgid "image manifest created"
+msgstr "manifeste d'images créé"
+
+msgid "image manifests created"
+msgstr "manifestes d'images créés"
+
+msgid "image published"
+msgstr "image publiée"
+
+msgid "images published"
+msgstr "images publiées"
+
+msgid ""
+"The images this campaign published go offline with their analyses. A "
+"manifest stays when a view carries an annotation, when another record uses "
+"it or when someone changed it: the report names it and says why."
+msgstr ""
+"Les images publiées par cette campagne sont retirées avec leurs analyses. Un"
+" manifeste reste quand une vue porte une annotation, quand une autre fiche "
+"l'utilise ou quand quelqu'un l'a modifié : le rapport le nomme et dit "
+"pourquoi."
+

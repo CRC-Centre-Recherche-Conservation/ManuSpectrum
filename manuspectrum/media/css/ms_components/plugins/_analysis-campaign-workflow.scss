@@ -557,3 +557,11 @@ $ac-typed: #7b4bb0;
     text-align: right;
     white-space: nowrap;
 }
+
+.ac-thumb {
+    display: block;
+    max-width: 96px;
+    max-height: 72px;
+    margin-bottom: 4px;
+    object-fit: contain;
+}

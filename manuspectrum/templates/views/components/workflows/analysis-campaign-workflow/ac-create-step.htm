@@ -53,6 +53,9 @@
         <p class="help-block"><i class="fa fa-info-circle" aria-hidden="true"></i> <span data-bind="text: uncheckedText"></span></p>
         <!-- /ko -->
         <p class="help-block"><i class="fa fa-eye" aria-hidden="true"></i> <span data-bind="text: visibility"></span></p>
+        <!-- ko if: publicLine -->
+        <p class="help-block"><i class="fa fa-globe" aria-hidden="true"></i> <strong data-bind="text: publicLine"></strong></p>
+        <!-- /ko -->
     </div>
 
     <!-- ko if: blockers().length -->

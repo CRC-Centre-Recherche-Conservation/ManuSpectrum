@@ -229,3 +229,45 @@ describe("newFiles", () => {
         expect(newFiles(null, 10)).toBe(0);
     });
 });
+
+describe("images in the files panel", () => {
+    const isolated = (mode, target = "MA-12", extra = {}) =>
+        file({
+            id: "i1",
+            name: "mac.jpg",
+            nature: "image",
+            outcome: "",
+            closeup: { mode, target },
+            ...extra,
+        });
+
+    it("offers the other closeup mode to an isolated image in review", () => {
+        expect(fileActions(isolated("own"), REVIEW)).toEqual(["attach"]);
+        expect(fileActions(isolated("attach"), REVIEW)).toEqual(["own"]);
+        expect(fileActions(isolated("own", null), REVIEW)).toEqual([]);
+        expect(fileActions(isolated("own"), { state: "written" })).toEqual([]);
+    });
+
+    it("offers nothing to a grouped image", () => {
+        expect(
+            fileActions(isolated("own", null, { closeup: null }), REVIEW),
+        ).toEqual([]);
+    });
+
+    it("words the two actions", () => {
+        expect(actionLabel("attach")).toBe("Attach to a measurement");
+        expect(actionLabel("own")).toBe("Own analysis");
+    });
+
+    it("tells in the notes what an isolated image is", () => {
+        expect(fileView(isolated("attach")).notes).toEqual([
+            "Macro/micro view of the measurement MA-12",
+        ]);
+        expect(fileView(isolated("own")).notes).toEqual([
+            "Its own macro/micro analysis",
+        ]);
+        expect(
+            fileView(isolated("own", null, { closeup: null })).notes,
+        ).toEqual([]);
+    });
+});

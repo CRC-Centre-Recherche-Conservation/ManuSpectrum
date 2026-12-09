@@ -4,6 +4,7 @@ import { cellText, degreeOf, editorOf } from "./cells";
 import { has } from "./labels";
 import { foldText } from "../measurement-files/displays";
 import { choiceLabel } from "./components";
+import { rowFilesText } from "./images";
 
 export const PAGE_SIZE = 100;
 /** The most rows one `PATCH rows` takes (`MAX_BULK_ROWS` of the server). */
@@ -174,7 +175,7 @@ export const rowView = (row, context) => {
         const cell = column.field ? cells[column.field] : undefined;
         let text;
         if (column.key === "kind") text = kindText(row);
-        else if (column.key === "files") text = String(files.length);
+        else if (column.key === "files") text = rowFilesText(row);
         else if (column.key === "component") text = component.label;
         else if (column.key === "state") text = badge.label;
         else text = cellText(column.field, cell, textContext);
