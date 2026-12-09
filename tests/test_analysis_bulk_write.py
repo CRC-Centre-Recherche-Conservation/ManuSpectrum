@@ -160,7 +160,11 @@ SETS = (
 
 
 def canonical(value):
-    """*value* with every list sorted by its JSON text (``ALLOWED["document_order"]``)."""
+    """*value* with every list sorted by its JSON text (``ALLOWED["document_order"]``).
+
+    Lists inside a value are sorted too: Arches reads the labels of a list item
+    without an order, so two passes may store them in either order.
+    """
     if isinstance(value, dict):
         return {k: canonical(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -402,12 +406,12 @@ class BulkCase(UndoCase):
             for r in ResourceXResource.objects.filter(from_resource_id__in=every)
             | ResourceXResource.objects.filter(to_resource_id__in=every)
         )
-        out["edit_log"] = sorted(
-            json.dumps(dump(e, "edit_log"), sort_keys=True)
+        out["edit_log"] = [
+            dump(e, "edit_log")
             for e in EditLog.objects.filter(
                 resourceinstanceid__in=[str(pk) for pk in every]
             )
-        )
+        ]
         out["geometries"] = sorted(
             json.dumps(dump(g, "geometries"), sort_keys=True)
             for g in GeoJSONGeometry.objects.filter(resourceinstance_id__in=every)
