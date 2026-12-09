@@ -37,6 +37,7 @@ const fakes = vi.hoisted(() => ({
     rectangles: [],
     groups: [],
     cached: {},
+    lateWake: false,
 }));
 
 vi.mock("views/components/iiif-viewer", async () => {
@@ -111,7 +112,11 @@ vi.mock("views/components/iiif-viewer", async () => {
                             return { active: ko.observable(false) };
                         }),
                     ),
-                );
+                )
+                .then(() => {
+                    // A binding rendered after the nodes reads the pages.
+                    if (fakes.lateWake) this.canvases.subscribe(() => {});
+                });
             this.getManifestData = vi.fn(() => this.manifestData({ read: 1 }));
             this.selectCanvas = vi.fn((canvas) => this.canvas(canvas.id));
         },
@@ -479,6 +484,7 @@ describe("the step « On the image »", () => {
         annotationTiming.settle = 0;
         annotationTiming.wait = 0;
         fakes.cached = {};
+        fakes.lateWake = false;
         fakes.viewers.length = 0;
         fakes.rectangles.length = 0;
         fakes.groups.length = 0;
@@ -512,6 +518,27 @@ describe("the step « On the image »", () => {
             "POST /iiifannotations/batch",
         ]);
         expect(seen.filter((call) => call.startsWith("GET"))).toEqual([]);
+    });
+
+    it("keeps the viewer's pages current for its annotation nodes when a binding reads them after the nodes exist", async () => {
+        Object.assign(annotationTiming, timing);
+        fakes.lateWake = true;
+        server();
+        const seen = [];
+        const wrapped = window.fetch;
+        window.fetch = vi.fn(async (url, init = {}) => {
+            if (url === "/iiifannotationnodes") {
+                return reply(200, [{ nodeid: "n1" }, { nodeid: "n2" }]);
+            }
+            if (url.startsWith("/iiifannotations")) {
+                seen.push(`${init.method || "GET"} ${url}`);
+                return reply(200, {});
+            }
+            return wrapped(url, init);
+        });
+        await mount();
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        expect(seen).toEqual(["POST /iiifannotations/batch"]);
     });
 
     it("reads the run, the rows and the pages once each and lists the rows by page", async () => {

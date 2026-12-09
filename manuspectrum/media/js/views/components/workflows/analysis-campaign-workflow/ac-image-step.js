@@ -169,6 +169,10 @@ const viewModel = function (params) {
                 : {}),
         },
     ]);
+    // Knockout 3.5 hands a subscriber of `manifestData` the old value of a
+    // pure computed that started following it later: kept awake from here, the
+    // pages are current when the annotation nodes ask for their batch.
+    const keepPages = self.canvases.subscribe(() => {});
     self.showModeSelector(false);
     self.editManifest(false);
     self.expandGallery(false);
@@ -895,6 +899,7 @@ const viewModel = function (params) {
         clearTimeout(waitTimer);
         toaster.stop();
         subscriptions.forEach((subscription) => subscription.dispose());
+        keepPages.dispose();
         unwireMap();
         if (typeof coreDispose === "function") coreDispose.call(self);
     };
