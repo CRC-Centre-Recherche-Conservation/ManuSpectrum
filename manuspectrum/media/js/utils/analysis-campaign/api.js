@@ -71,7 +71,10 @@ export const flat = (answer) => {
  * `saveCode`, `deleteCode`, `documents`, `documentStatus`, and `run`, `write`,
  * `retry`, `undo` whose answer goes through `flat`. The other methods are the
  * campaign's and go through a caller that accepts an empty 2xx (`deleteRow`,
- * `forgetSetting`, 204). Errors are `ApiError` as in the measurement client.
+ * `forgetSetting`, 204). `pages` reads the Document's canvases of the run and
+ * `place` writes one position per row (`{row, position, point?, folio?,
+ * confirm?}`) and checks Component zones (`zones`, `{key: bool}`), the
+ * server's answer unchanged. Errors are `ApiError` as in the measurement client.
  * Rows and decisions answer the server's body unchanged; no rule lives here.
  */
 export const createCampaignApi = ({
@@ -179,6 +182,13 @@ export const createCampaignApi = ({
             send("PATCH", run(runId, "/rows"), { rows: rowIds, field, value }),
         deleteRow: (runId, rowId) =>
             call(run(runId, `/rows/${rowId}`), { method: "DELETE" }),
+
+        pages: (runId) => get(run(runId, "/pages")),
+        place: (runId, items, zones) =>
+            send("POST", run(runId, "/placements"), {
+                items,
+                ...(zones && Object.keys(zones).length ? { zones } : {}),
+            }),
 
         toDecide: (runId) => get(run(runId, "/to-decide")),
         decide: (runId, { kind, key, action, value }) =>

@@ -98,7 +98,7 @@ describe("cellText", () => {
         expect(cellText("sample", undefined)).toBe("");
     });
 
-    it("says placed or without position", () => {
+    it("says the placement state of the position cell", () => {
         const placed = {
             image: "i",
             width: 1,
@@ -107,9 +107,31 @@ describe("cellText", () => {
             y: 0,
             shape: "point",
         };
-        expect(cellText("position", cell(placed))).toBe("placed");
-        expect(cellText("position", undefined)).toBe("no position");
-        expect(cellText("position", cell(null, null))).toBe("no position");
+        expect(cellText("position", cell(placed, "typed"))).toBe("placed");
+        expect(
+            cellText(
+                "position",
+                cell(placed, "read", { source: "annotations" }),
+            ),
+        ).toBe("to check");
+        expect(cellText("position", cell({ shape: "none" }, "typed"))).toBe(
+            "no position",
+        );
+        expect(cellText("position", undefined)).toBe("to place");
+        expect(cellText("position", cell(null, null))).toBe("to place");
+    });
+
+    it("follows the placement the server gave the row", () => {
+        const none = cell(null, null);
+        for (const [placement, text] of [
+            ["to_place", "to place"],
+            ["placed", "placed"],
+            ["to_check", "to check"],
+            ["none", "no position"],
+            ["stored", "stored"],
+        ]) {
+            expect(cellText("position", none, { placement })).toBe(text);
+        }
     });
 
     it("joins the words and keeps a text as it is, markup included", () => {

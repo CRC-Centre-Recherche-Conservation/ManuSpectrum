@@ -18,6 +18,7 @@ const BLOCKER_STEP = {
     not_editable: "data",
     not_creatable: "data",
     other_project: "data",
+    position_unchecked: "image",
 };
 
 const stepOf = (code) => stepNameOf(BLOCKER_STEP[code] || "table", PREFIX);
@@ -60,6 +61,11 @@ export const planMetrics = (counts) => {
         line("components", t("acMetricComponents", "components to create")),
         line("samples", t("acMetricSamples", "samples to create")),
         line("zones", t("acMetricZones", "positions to write")),
+        line(
+            "zones_to_check",
+            t("acMetricZonesToCheck", "positions to check"),
+            c.zones_to_check > 0 ? "alert" : "plain",
+        ),
         line("files", t("acMetricFiles", "files to attach")),
     ];
 };
@@ -501,6 +507,7 @@ const STEP_TITLES = {
     document: ["mfStepDocument", "Document"],
     data: ["acStepData", "Your data"],
     table: ["acStepTable", "The table"],
+    image: ["acStepImage", "On the image"],
     create: ["acStepCreate", "Check and create"],
     summary: ["mfStepSummary", "Summary"],
 };

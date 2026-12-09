@@ -295,3 +295,263 @@ $ac-typed: #7b4bb0;
         }
     }
 }
+
+// image step
+// « On the image »: the list of the measurements beside the Arches viewer, a
+// toolbar above the page, and the marks the step draws on it.
+.mf-col.ac-image {
+    padding-top: 0;
+
+    > div.workbench-card-wrapper {
+        margin-top: 0;
+    }
+
+    // Below this height Arches' viewer cannot fit the page (its zoomToBounds
+    // fails on a map a few rows high): the step scrolls in the page instead.
+    .workbench-card-wrapper {
+        height: clamp(560px, 72vh, 900px);
+        margin-left: 0;
+    }
+
+    .workbench-card-container-wrapper {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .workbench-card-container {
+        flex: 1 1 0;
+        height: auto;
+        min-height: 300px;
+    }
+
+    // Arches lays its side panel over the right 400px of the wrapper and keeps
+    // the page clear of it with a margin; the toolbar keeps clear of it too.
+    .workbench-card-container-sidepanel-active > .ac-image-toolbar {
+        margin-right: 400px;
+    }
+}
+
+// Narrow: the list above the page, the tabs still on the right edge.
+@media (max-width: 960px) {
+    .mf-col.ac-image {
+        .workbench-card-wrapper {
+            display: flex;
+            flex-direction: column;
+            height: auto;
+            overflow-y: visible;
+        }
+
+        .workbench-card-sidepanel {
+            position: static;
+            width: auto;
+            height: auto;
+            max-height: 25vh;
+            margin-right: 75px;
+            overflow-y: auto;
+            border-bottom: 1px solid $mf-border;
+        }
+
+        .workbench-card-wrapper
+            > .workbench-card-container-wrapper.workbench-card-container-wrapper {
+            position: relative;
+            width: auto;
+            height: clamp(420px, 70vh, 700px);
+            margin-right: 75px;
+        }
+
+        .workbench-card-container-sidepanel-active > .ac-image-toolbar,
+        .workbench-card-container-sidepanel-active .workbench-card-container {
+            margin-right: 0;
+        }
+
+        .workbench-card-container-sidepanel-active .iiif-viewer-gallery {
+            right: 0;
+        }
+    }
+}
+
+.ac-image-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 6px 8px;
+    border-bottom: 1px solid $mf-border;
+    background: #fff;
+
+    kbd {
+        margin-left: 4px;
+    }
+}
+
+.ac-image-aim-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    font-weight: normal;
+}
+
+.ac-image-coordinates {
+    display: inline-flex;
+    gap: 4px;
+
+    .form-control {
+        width: 150px;
+    }
+}
+
+.ac-image-live {
+    flex: 1 1 100%;
+    min-height: 1.4em;
+    margin: 0;
+    color: $mf-ink;
+}
+
+.ac-image-list {
+    padding: 0 6px 12px;
+}
+
+.ac-image-group {
+    margin-top: 10px;
+}
+
+.ac-image-group-head {
+    margin: 0 0 4px;
+}
+
+.ac-image-rows {
+    margin: 0;
+}
+
+.ac-image-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 8px;
+    width: 100%;
+    padding: 5px 8px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: none;
+    text-align: left;
+
+    &:hover {
+        background: $mf-bg;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $mf-ink;
+        outline-offset: 1px;
+    }
+}
+
+.ac-image-row--current {
+    border-color: $mf-ink;
+    background: #fff;
+}
+
+.ac-image-row--closed {
+    opacity: 0.7;
+}
+
+.ac-image-row-code {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+.ac-image-row-state {
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.ac-image-row-state--to_place {
+    color: $mf-warn-ink;
+}
+
+.ac-image-row-state--placed {
+    color: $mf-success;
+}
+
+.ac-image-row-state--to_check {
+    color: #a33a00;
+}
+
+.ac-image-row-state--none,
+.ac-image-row-state--stored {
+    color: $mf-muted;
+}
+
+.ac-image-row-hint {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+}
+
+.ac-mark {
+    stroke: $mf-success;
+    fill: $mf-success;
+    fill-opacity: 0.35;
+}
+
+.ac-mark--placed {
+    stroke: $mf-success;
+}
+
+.ac-mark--to_check {
+    stroke: #d9480f;
+    fill: #d9480f;
+    stroke-dasharray: 4 3;
+}
+
+.ac-zone {
+    stroke: #5b4a8a;
+    stroke-width: 2;
+    stroke-dasharray: 8 4;
+    fill: none;
+}
+
+.ac-zone--checked {
+    stroke-dasharray: none;
+}
+
+.ac-zone--foreign {
+    stroke-dasharray: 2 4;
+    opacity: 0.6;
+}
+
+// The rectangle being drawn with the zone tool (leaflet-draw's `shapeOptions.className`).
+.ac-draw {
+    stroke: $mf-accent;
+    stroke-width: 2;
+    fill: $mf-accent;
+    fill-opacity: 0.15;
+}
+
+.ac-mark--current {
+    stroke: $mf-accent;
+    stroke-width: 3;
+    fill: $mf-accent;
+    fill-opacity: 0.5;
+}
+
+.ac-aim {
+    &::before,
+    &::after {
+        content: "";
+        position: absolute;
+        background: #d9480f;
+    }
+
+    &::before {
+        top: 13px;
+        left: 0;
+        width: 28px;
+        height: 2px;
+    }
+
+    &::after {
+        top: 0;
+        left: 13px;
+        width: 2px;
+        height: 28px;
+    }
+}

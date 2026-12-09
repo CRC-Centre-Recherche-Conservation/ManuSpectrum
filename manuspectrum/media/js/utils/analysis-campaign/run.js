@@ -12,15 +12,15 @@ const filesIn = (run) => (run && run.counts && run.counts.total) || 0;
 
 /**
  * Whether a step shows as done, from the flat run (`flat` of `api.js`) or the
- * error of reading it. `document`: the run exists; `data` and `table`: the run
- * is in `review` or later and holds a row; `create`: it is `written`. A
+ * error of reading it. `document`: the run exists; `data`, `table` and
+ * `image`: the run is in `review` or later and holds a row; `create`: it is `written`. A
  * missing run (`gone`), an `undone` one, and any other step complete nothing.
  */
 export const stepComplete = (step, run) => {
     const state = stateOf(run);
     if (!live(state)) return false;
     if (step === "document") return true;
-    if (step === "data" || step === "table") {
+    if (step === "data" || step === "table" || step === "image") {
         return READABLE.has(state) && rowsIn(run) > 0;
     }
     if (step === "create") return state === "written";
@@ -47,9 +47,9 @@ export const lockOf = (run) => {
  * The step a state sends a step to, `{step, key}` (`key` names the sentence
  * that says why), or null when *step* can be shown in that state.
  *
- * `collecting`/`preparing`: the table, the creation and the summary go to
- * `data`; `review` without a row sends the table and the creation to `data`
- * (`no_rows`) and the summary to `create`; `writing` the summary to `create`;
+ * `collecting`/`preparing`: the table, the image, the creation and the summary
+ * go to `data`; `review` without a row sends the table, the image and the
+ * creation to `data` (`no_rows`) and the summary to `create`; `writing` the summary to `create`;
  * `undoing` everything but `create` to `create`; `undone` and a missing run
  * (`gone`) everything to `document`. A run not read yet, or a failure that
  * is not a 404, sends nowhere.
@@ -72,7 +72,7 @@ export const whereTo = (run, step) => {
         return { step: "create", key: state };
     }
     if (state === "review" && rowsIn(run) === 0) {
-        if (step === "table" || step === "create") {
+        if (step === "table" || step === "image" || step === "create") {
             return { step: "data", key: "no_rows" };
         }
     }

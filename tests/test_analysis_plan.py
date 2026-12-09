@@ -25,7 +25,7 @@ from arches.app.models.models import (
 )
 from arches.app.utils.permission_backend import assign_perm
 
-from manuspectrum.analysis_batches import plan
+from manuspectrum.analysis_batches import placement, plan, targets
 from manuspectrum.constants.analysis_batches import (
     IDENTIFIER_INTERNAL_ITEM,
     NAME_TYPE_PREFERRED_ITEM,
@@ -93,6 +93,21 @@ def position(x=100, y=200, image=SERVICE, width=729, height=1000):
         "x": x,
         "y": y,
     }
+
+
+def export_zone(label="Lettrine", folio="12v", image=SERVICE):
+    """A component zone as an Annotate-On export leaves it in ``options["component_zones"]``."""
+    return {
+        "label": label,
+        "folio": folio,
+        "position": {**position(100, 200, image), "shape": "rect", "w": 50, "h": 80},
+        "export": "export.csv",
+    }
+
+
+def checked_zones(*zones):
+    """The ``confirmed_zones`` option of a run whose person checked *zones* on the image."""
+    return {targets.zone_key(z): z["position"] for z in zones}
 
 
 def of_model(row_plan, model, role):
@@ -671,6 +686,210 @@ class ZoneTests(PlanCase):
         with mock.patch.object(units, "known_info", return_value=None):
             warnings = plan.plan_run(run).warnings
         self.assertEqual([w for w in warnings if w["code"] == "spots_close"], [])
+
+
+class UncheckedPositionTests(PlanCase):
+    def exported(self, row):
+        """*row* with its position cell as an annotation export gave it."""
+        row.cells["position"]["source"] = "annotations"
+        row.cells["position"]["degree"] = "read"
+        row.save()
+        return row
+
+    def frames(self):
+        return {SERVICE: FRAME}
+
+    def test_an_export_position_nobody_checked_blocks_its_row_and_writes_no_zone(self):
+        run = self.run_of()
+        row = self.exported(self.new_row(run, position=position()))
+        found = plan.plan_row(plan.context(run, frames=self.frames()), row)
+        self.assertEqual(found.action, "blocked")
+        self.assertEqual(found.blockers, ["position_unchecked"])
+        self.assertEqual(found.ops, [])
+        self.assertEqual(found.zone_state, "to_check")
+
+    def test_only_that_row_is_blocked(self):
+        run = self.run_of()
+        self.exported(self.new_row(run, position=position()))
+        other = self.new_row(run, code="X04", position=position(300, 400))
+        plans = {p.row_id: p for p in plan.plan_run(run, frames=self.frames()).rows}
+        self.assertEqual(plans[str(other.pk)].action, "create")
+        self.assertEqual(plans[str(other.pk)].zone_state, "placed")
+
+    def test_a_confirmed_position_is_written_as_a_zone(self):
+        run = self.run_of()
+        row = self.new_row(run, position=position())
+        found = plan.plan_row(plan.context(run, frames=self.frames()), row)
+        self.assertEqual(found.action, "create")
+        self.assertIsNotNone(found.ops_for("observed")[0].values["zone"])
+
+    def test_an_export_position_on_an_analysis_that_holds_a_zone_does_not_block(self):
+        run = self.run_of()
+        row = self.exported(
+            self.row(
+                run,
+                analysis_id=self.zoned().pk,
+                technique="xrf",
+                position=position(),
+            )
+        )
+        found = plan.plan_row(plan.context(run, frames=self.frames()), row)
+        self.assertNotIn("position_unchecked", found.blockers)
+
+    def test_an_export_position_on_an_analysis_without_zone_blocks(self):
+        run = self.run_of()
+        row = self.exported(
+            self.row(
+                run, analysis_id=self.stored.pk, technique="xrf", position=position()
+            )
+        )
+        found = plan.plan_row(plan.context(run, frames=self.frames()), row)
+        self.assertEqual(found.blockers, ["position_unchecked"])
+
+    def test_the_run_counts_the_zones_to_check(self):
+        run = self.run_of()
+        self.exported(self.new_row(run, position=position()))
+        self.exported(self.new_row(run, code="X04", position=position(5, 6)))
+        self.new_row(run, code="X05", position=position(7, 8))
+        result = plan.plan_run(run, frames=self.frames())
+        self.assertEqual(result.counts["zones_to_check"], 2)
+        self.assertEqual(result.counts["zones"], 1)
+        self.assertEqual(result.counts["blocked"], 2)
+
+    def test_no_position_is_created_without_zone_and_without_warning(self):
+        run = self.run_of()
+        row = self.new_row(run, position={"shape": "none"})
+        found = plan.plan_row(plan.context(run, frames=self.frames()), row)
+        self.assertEqual(found.action, "create")
+        self.assertIsNone(found.ops_for("observed")[0].values["zone"])
+        self.assertEqual(found.zone_state, "none")
+        self.assertEqual(found.warnings, ["targets_document"])
+
+    def test_no_position_on_an_existing_analysis_adds_no_zone(self):
+        run = self.run_of()
+        row = self.existing_row(run, position={"shape": "none"})
+        found = plan.plan_row(plan.context(run, frames=self.frames()), row)
+        self.assertEqual(found.blockers, [])
+        self.assertFalse(found.ops_for("observed"))
+        self.assertEqual(found.zone_state, "none")
+
+    def existing_row(self, run, analysis=None, **cells):
+        cells.setdefault("technique", "xrf")
+        return self.row(run, analysis_id=(analysis or self.stored).pk, **cells)
+
+    def test_close_spots_ignore_a_row_without_position(self):
+        run = self.run_of()
+        self.new_row(run, position={"shape": "none"})
+        self.new_row(run, code="X04", position={"shape": "none"})
+        with mock.patch.object(units, "known_info", return_value=None):
+            self.assertEqual(plan.plan_run(run).warnings, [])
+
+    def test_the_stored_zones_of_a_set_of_analyses_are_read_in_one_query(self):
+        zoned = self.zoned()
+        ids = [zoned.pk, self.stored.pk, self.part.pk]
+        with CaptureQueriesContext(connection) as queries:
+            found = placement.stored_zones(ids)
+        self.assertEqual(found, {str(zoned.pk): None})
+        reads = [q for q in queries if 'FROM "tiles"' in q["sql"]]
+        self.assertEqual(len(reads), 1)
+
+    def test_a_stamped_zone_gives_its_centre_in_the_pixels_of_its_frame(self):
+        zone = {
+            "features": [
+                {
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [
+                            [
+                                [1.0, -2.0],
+                                [3.0, -2.0],
+                                [3.0, -6.0],
+                                [1.0, -6.0],
+                                [1.0, -2.0],
+                            ]
+                        ],
+                    },
+                    "properties": {
+                        "canvas": SERVICE,
+                        "msUnit": 32,
+                        "msImageWidth": 4429,
+                        "msImageHeight": 6074,
+                        "msFrame": "read",
+                    },
+                }
+            ]
+        }
+        self.assertEqual(
+            placement.centre_of(zone),
+            {
+                "image": SERVICE,
+                "width": 4429,
+                "height": 6074,
+                "shape": "point",
+                "x": 64.0,
+                "y": 128.0,
+            },
+        )
+
+    def test_a_zone_without_a_usable_stamp_has_no_centre(self):
+        bare = {"type": "Point", "coordinates": [1.0, -1.0]}
+        for zone in (
+            None,
+            {"features": []},
+            {"features": [{"geometry": bare, "properties": {"canvas": SERVICE}}]},
+            {
+                "features": [
+                    {
+                        "geometry": bare,
+                        "properties": {
+                            "canvas": SERVICE,
+                            "msUnit": 0,
+                            "msImageWidth": 1,
+                            "msImageHeight": 1,
+                        },
+                    }
+                ]
+            },
+            *[
+                {
+                    "features": [
+                        {
+                            "geometry": bare,
+                            "properties": {
+                                "canvas": SERVICE,
+                                "msUnit": unit,
+                                "msImageWidth": 100,
+                                "msImageHeight": 100,
+                                "msFrame": frame,
+                            },
+                        }
+                    ]
+                }
+                for unit, frame in ((8.0, "read"), (12, "read"), (8, "guessed"))
+            ],
+        ):
+            with self.subTest(zone=zone):
+                self.assertIsNone(placement.centre_of(zone))
+
+    def zoned(self):
+        analysis = self.new_resource("analysis", "X08 - f12v")
+        self.tile(analysis, "component_observed", self.refs(self.document))
+        self.tile(
+            analysis,
+            "literal_location_of_analysis",
+            {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "id": str(uuid.uuid4()),
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [1.0, -1.0]},
+                        "properties": {"canvas": SERVICE},
+                    }
+                ],
+            },
+        )
+        return analysis
 
 
 class ExistingAnalysisTests(PlanCase):
@@ -1537,6 +1756,124 @@ class WrittenRowTests(PlanCase):
         self.assertEqual(
             (counts["written"], counts["nothing"], counts["create"]), (1, 2, 1)
         )
+
+
+class ComponentZoneTests(PlanCase):
+    def planned(self, zones, choice=None, rows=1, frames=True):
+        run = self.run_of(
+            components=choice or self.create_component(),
+            component_zones=zones,
+            confirmed_zones=checked_zones(*zones),
+        )
+        made = [self.new_row(run, word="lettrine") for _ in range(rows)]
+        ctx = plan.context(run, frames=self.frames() if frames else None)
+        return [plan.plan_row(ctx, r) for r in made]
+
+    def frames(self):
+        return {SERVICE: FRAME}
+
+    def zone_ops(self, found):
+        return [op for p in found for op in p.ops if op.role == "location"]
+
+    def test_comp_zone_is_a_role_the_plan_writes(self):
+        self.assertIn("comp_zone", plan.WRITTEN_ROLES)
+
+    def test_a_created_component_takes_the_zone_of_its_word_and_page(self):
+        found = self.planned([export_zone()])
+        (op,) = self.zone_ops(found)
+        self.assertEqual(
+            (op.kind, op.model, op.resource),
+            ("tile", "component", "new:component:12v|lettrine"),
+        )
+        feature = op.values["comp_zone"]
+        self.assertEqual(feature["geometry"]["type"], "Polygon")
+        self.assertEqual(feature["properties"]["msFrame"], "read")
+        self.assertEqual(
+            feature["properties"]["nodeId"],
+            str(self.nodes[("component", "location_in_document")].nodeid),
+        )
+
+    def test_the_zone_comes_after_the_component_it_belongs_to(self):
+        (first,) = self.planned([export_zone()])
+        roles = [op.role for op in first.ops if op.model == "component"]
+        self.assertEqual(roles[0], "")
+        self.assertLess(roles.index("part_of"), roles.index("location"))
+
+    def test_twelve_rows_of_the_group_write_one_zone(self):
+        found = self.planned([export_zone()], rows=12)
+        self.assertEqual(len(self.zone_ops(found)), 1)
+
+    def test_a_zone_of_another_word_or_page_is_not_taken(self):
+        for zone in (
+            export_zone(label="Initial"),
+            export_zone(folio="13r"),
+        ):
+            self.assertEqual(self.zone_ops(self.planned([zone])), [], zone)
+
+    def test_an_existing_component_keeps_its_own_zone(self):
+        choice = {
+            "12v|lettrine": {"action": "existing", "component": str(self.part.pk)}
+        }
+        self.assertEqual(self.zone_ops(self.planned([export_zone()], choice)), [])
+
+    def test_the_dry_run_without_a_kept_read_plans_no_zone(self):
+        with mock.patch.object(units, "known_info", return_value=None):
+            found = self.planned([export_zone()], frames=False)
+        self.assertEqual(self.zone_ops(found), [])
+
+    def checked(self, zone):
+        return {"confirmed_zones": checked_zones(zone)}
+
+    def planned_after(self, zones, confirmed):
+        run = self.run_of(
+            components=self.create_component(),
+            component_zones=zones,
+            **confirmed,
+        )
+        made = self.new_row(run, word="lettrine")
+        return plan.plan_row(plan.context(run, frames=self.frames()), made)
+
+    def test_a_zone_nobody_checked_on_the_image_is_not_written(self):
+        found = self.planned_after([export_zone()], {})
+        self.assertEqual(self.zone_ops([found]), [])
+        self.assertIn("component_zone_to_check", found.warnings)
+        self.assertEqual(found.action, "create")
+
+    def test_a_checked_zone_is_written_and_says_nothing(self):
+        zone = export_zone()
+        found = self.planned_after([zone], self.checked(zone))
+        self.assertEqual(len(self.zone_ops([found])), 1)
+        self.assertNotIn("component_zone_to_check", found.warnings)
+
+    def test_a_zone_checked_before_the_export_moved_is_to_check_again(self):
+        zone = export_zone()
+        moved = {**zone, "position": {**zone["position"], "x": 999}}
+        found = self.planned_after([moved], self.checked(zone))
+        self.assertEqual(self.zone_ops([found]), [])
+        self.assertIn("component_zone_to_check", found.warnings)
+
+    def test_a_zone_the_document_does_not_hold_is_a_warning_not_a_tile(self):
+        other = export_zone(image="https://h.example/iiif/3/other.tif")
+        (found,) = self.planned([other])
+        self.assertEqual(self.zone_ops([found]), [])
+        self.assertIn("zone_not_in_document", found.warnings)
+
+    def test_an_unchecked_zone_off_the_document_warns_to_check_not_the_geometry(
+        self,
+    ):
+        other = export_zone(image="https://h.example/iiif/3/other.tif")
+        found = self.planned_after([other], {})
+        self.assertIn("component_zone_to_check", found.warnings)
+        self.assertNotIn("zone_not_in_document", found.warnings)
+
+    def test_the_services_of_the_zones_are_read_with_those_of_the_rows(self):
+        run = self.run_of(
+            components=self.create_component(), component_zones=[export_zone()]
+        )
+        self.new_row(run, word="lettrine")
+        with mock.patch.object(units, "known_info", return_value=None) as known:
+            plan.context(run)
+        known.assert_called_once_with(SERVICE)
 
 
 class RolesTests(PlanCase):

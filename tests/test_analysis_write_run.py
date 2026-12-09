@@ -25,7 +25,7 @@ from manuspectrum.analysis_batches import geometry, plan, writer
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
-from tests.test_analysis_plan import FRAME, MANIFEST, SERVICE, position
+from tests.test_analysis_plan import FRAME, MANIFEST, SERVICE, export_zone, position
 from tests.test_analysis_writer import WriteCase
 
 CSV = b"energy,counts\n1,2\n2,3\n"
@@ -215,6 +215,15 @@ class ChunkTests(WriteRunCase):
             ].nodegroup_id,
         )
         self.assertEqual(tiles.count(), 1)
+
+    def test_the_image_of_a_component_zone_is_read_with_those_of_the_rows(self):
+        run = self.writing(
+            components=self.create_component(), component_zones=[export_zone()]
+        )
+        self.run = run
+        self.new_row(run, code="X01", word="lettrine")
+        self.drive()
+        self.assertEqual(self.reads, [([SERVICE], MANIFEST, 0)])
 
     def test_no_frame_is_read_for_a_chunk_without_position(self):
         self.started(2)

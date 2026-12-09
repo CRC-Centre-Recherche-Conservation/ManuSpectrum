@@ -1,0 +1,114 @@
+{% extends "views/components/iiif-viewer.htm" %}
+{% load i18n %}
+
+{% block workbench %}
+<div class="mf-col ac-image" data-bind="event: { keydown: onKey }">
+    <div class="alert alert-danger mf-alert d-flex gap-8" role="alert" data-bind="visible: error">
+        <span class="flex-1" data-bind="text: error"></span>
+        <!-- ko if: canDismiss -->
+        <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: dismissError"><span aria-hidden="true">&times;</span></button>
+        <!-- /ko -->
+    </div>
+
+    <!-- ko if: ready -->
+    <!-- ko with: note -->
+    <div class="mf-note d-flex flex-wrap align-items-center gap-8" role="status">
+        <span data-bind="text: text"></span>
+        <button type="button" class="btn btn-link btn-xs" data-bind="visible: go, text: go, click: $component.goTo"></button>
+    </div>
+    <!-- /ko -->
+    <div class="mf-note" role="status" data-bind="visible: notice, text: notice"></div>
+    <div class="mf-note" role="status" data-bind="visible: closedNote, text: closedNote"></div>
+    <p class="mf-empty" role="status" data-bind="visible: noImage">{% trans "This document has no page image to place the measurements on." %}</p>
+    <!-- /ko -->
+    <p class="mf-empty" role="status" data-bind="visible: !ready()">{% trans "Reading the pages…" %}</p>
+
+    <!-- ko if: showViewer -->
+    {{ block.super }}
+    <!-- /ko -->
+
+    <!-- ko if: toast -->
+    <div class="mf-toast" role="status">
+        <span data-bind="text: toast().text"></span>
+        <button type="button" data-bind="visible: toast().undo, enable: !busy(), click: undoLast">{% trans "Cancel" %}</button>
+        <button type="button" class="mf-toast-x" aria-label="{% trans 'Close' %}" data-bind="click: dismissToast"><i class="fa fa-times" aria-hidden="true"></i></button>
+    </div>
+    <!-- /ko -->
+</div>
+{% endblock workbench %}
+
+{% block tabs %}
+<div class="workbench-card-sidebar-tab" data-bind="click: function() { toggleTab('measurements'); }, css: { 'active': activeTab() === 'measurements' }">
+    <i class="fa fa-list-ol" aria-hidden="true"></i>
+    <span class="map-sidebar-text">{% trans "Measurements" %}</span>
+</div>
+{{ block.super }}
+{% endblock tabs %}
+
+{% block sidepanel %}
+<!-- ko if: activeTab() === 'measurements' -->
+<div class="workbench-card-sidepanel-header-container">
+    <h4 class="workbench-card-sidepanel-header" data-bind="click: hideSidePanel">{% trans "Measurements" %}</h4>
+</div>
+<div class="workbench-card-sidepanel-border"></div>
+<div class="workbench-card-sidepanel-body ac-image-list" data-bind="event: { keydown: onListKey }">
+    <!-- ko foreach: groups -->
+    <section class="ac-image-group">
+        <h5 class="ac-image-group-head d-flex flex-wrap align-items-center gap-8">
+            <button type="button" class="btn btn-link btn-xs" data-bind="enable: page, text: label, click: $component.goToGroup"></button>
+            <span class="text-muted text-sm" data-bind="text: countsLine"></span>
+            <span class="text-muted text-sm" data-bind="visible: noImage">{% trans "No image service" %}</span>
+        </h5>
+        <ul class="list-unstyled ac-image-rows">
+            <!-- ko foreach: lines -->
+            <li>
+                <button type="button" class="ac-image-row" data-bind="attr: { id: $component.rowId(id), tabindex: $component.tabId() === id ? 0 : -1, 'aria-current': $component.currentId() === id ? 'true' : null }, css: { 'ac-image-row--current': $component.currentId() === id, 'ac-image-row--closed': !placeable }, click: function() { $component.selectRow(id); }">
+                    <span class="ac-image-row-code" data-bind="text: code"></span>
+                    <span class="ac-image-row-state" data-bind="text: stateText, css: 'ac-image-row-state--' + state"></span>
+                    <!-- ko if: hint -->
+                    <span class="ac-image-row-hint text-muted text-sm" data-bind="text: hint"></span>
+                    <!-- /ko -->
+                </button>
+            </li>
+            <!-- /ko -->
+        </ul>
+    </section>
+    <!-- /ko -->
+</div>
+<!-- /ko -->
+{{ block.super }}
+{% endblock sidepanel %}
+
+{% block content_management %}
+<div class="ac-image-toolbar" role="toolbar" aria-label="{% trans 'Where is the measurement on the page?' %}">
+    <div class="btn-group" role="group">
+        <button type="button" class="btn btn-default btn-sm" data-bind="attr: { 'aria-pressed': tool() === 'point' ? 'true' : 'false' }, css: { active: tool() === 'point' }, enable: editable, click: function() { chooseTool('point'); }"><i class="fa fa-map-marker" aria-hidden="true"></i> {% trans "Mark a point" %} <kbd>P</kbd></button>
+        <button type="button" class="btn btn-default btn-sm" data-bind="attr: { 'aria-pressed': tool() === 'zone' ? 'true' : 'false' }, css: { active: tool() === 'zone' }, enable: editable, click: function() { chooseTool('zone'); }"><i class="fa fa-square-o" aria-hidden="true"></i> {% trans "Draw a zone" %} <kbd>Z</kbd></button>
+    </div>
+    <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy(), click: placeNone">{% trans "No position" %} <kbd>N</kbd></button>
+    <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy() && toValidate() > 0, click: validatePage">{% trans "Validate the page" %} <kbd>V</kbd></button>
+    <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy() && undoable(), click: undoLast">{% trans "Undo" %}</button>
+    <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy(), click: placeAtCentre">{% trans "Place at the centre of the view" %}</button>
+    <label class="ac-image-aim-toggle text-sm"><input type="checkbox" data-bind="checked: aim"> {% trans "Show the centre" %}</label>
+    <form class="ac-image-coordinates form-inline" data-bind="submit: placeTyped">
+        <label class="sr-only" data-bind="attr: { for: coordinatesId }">{% trans "Place in pixels of the image: x y, or x y width height" %}</label>
+        <input type="text" class="form-control input-sm" autocomplete="off" data-bind="attr: { id: coordinatesId, placeholder: coordinatesHint }, textInput: coordinates, enable: editable">
+        <button type="submit" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy()">{% trans "Place" %}</button>
+    </form>
+    <p class="ac-image-live text-sm" role="status" aria-live="polite" data-bind="text: live"></p>
+</div>
+{{ block.super }}
+{% endblock content_management %}
+
+{% block gallery_header %}
+<div>
+    <span class="iiif-gallery-manifest-label" data-bind="text: manifestData() ? manifestName() : ''"></span>
+</div>
+<div class="iiif-list-filter">
+    <span>{% trans "Filter" %}</span>
+    <div class="list-filter">
+        <input type="text" class="form-control" data-bind="textInput: filter">
+        <span class="clear-node-search" data-bind="visible: filter().length > 0, click: function() { filter(''); }"><i class="fa fa-times-circle" aria-hidden="true"></i></span>
+    </div>
+</div>
+{% endblock gallery_header %}

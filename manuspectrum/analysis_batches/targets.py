@@ -13,7 +13,7 @@ from django.db.models import Q
 
 from arches.extensions.controlled_lists.models import ListItem
 
-from manuspectrum.analysis_batches import settings_store
+from manuspectrum.analysis_batches import geometry, placement, settings_store
 from manuspectrum.analysis_batches.merge import ToDecide
 from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
 from manuspectrum.iiif import language as lang
@@ -231,6 +231,47 @@ def component_proposals(parts, folio, word, zones):
     return sorted(found, key=lambda p: p["component"])
 
 
+def named_zone(zones, folio, cell):
+    """The first export zone of *zones* with a position that names the word of *cell* on the page *folio*, else ``None``."""
+    wanted = fold(word(cell))
+    return next(
+        (
+            z
+            for z in zones
+            if wanted
+            and z.get("position")
+            and fold(z.get("label") or "") == wanted
+            and (z.get("folio") or None) == folio
+        ),
+        None,
+    )
+
+
+def zone_key(zone):
+    """The key of an export's component zone: the group key of the rows it names (``component_key``), so a zone and its rows share one key."""
+    return folio_text_key(zone.get("folio") or None, word(zone.get("label")))
+
+
+def confirmed_position(options, zone):
+    """Whether the person checked *zone* on the image: ``options["confirmed_zones"]`` (``{key: position}``) holds its key with the position it has now."""
+    held = (options.get("confirmed_zones") or {}).get(zone_key(zone))
+    return held is not None and held == zone.get("position")
+
+
+def _inside_zone(positions, zones):
+    """The smallest component zone of *zones* that holds one of *positions*, else ``None``."""
+    held = [z for p in positions if (z := geometry.containing_zone(p, zones))]
+    return min(held, key=geometry.zone_area, default=None)
+
+
+def _inside_proposals(parts, positions, zones):
+    """The Components that the zone holding one of *positions* names, as ``component_proposals`` lists them."""
+    zone = _inside_zone(positions, zones)
+    if zone is None or not zone.get("label"):
+        return []
+    return component_proposals(parts, zone.get("folio"), zone["label"], [zone])
+
+
 def to_decide(cells_of_rows, options, user, keys=None, document_id=None, language="en"):
     """The ``technique`` and ``component`` notices the rows still need.
 
@@ -259,8 +300,12 @@ def to_decide(cells_of_rows, options, user, keys=None, document_id=None, languag
                     "folio": folio,
                     "word": word(_value(cells, "word")),
                     "rows": [],
+                    "positions": [],
                 },
             )
+            where = _value(cells, "position")
+            if placement.is_position(where):
+                group["positions"].append(where)
             if keys is not None:
                 group["rows"].append(keys[position])
     decide = []
@@ -289,6 +334,9 @@ def to_decide(cells_of_rows, options, user, keys=None, document_id=None, languag
         if _component_choice(components.get(key), types):
             continue
         proposals = component_proposals(parts, group["folio"], group["word"], zones)
+        inside = _inside_proposals(parts, group["positions"], zones)
+        named = {p["component"] for p in inside}
+        proposals = inside + [p for p in proposals if p["component"] not in named]
         decide.append(
             ToDecide(
                 "component",

@@ -108,6 +108,7 @@ class AnalysisLabelTests(SimpleTestCase):
                 "not_creatable",
                 "other_project",
                 "sample_unknown",
+                "position_unchecked",
             },
         )
         self.assertEqual(
@@ -117,6 +118,7 @@ class AnalysisLabelTests(SimpleTestCase):
                 "zone_not_in_document",
                 "zone_without_service",
                 "zone_proportions",
+                "component_zone_to_check",
                 "zone_image_unreadable",
                 "zone_estimated",
                 "zone_differs",

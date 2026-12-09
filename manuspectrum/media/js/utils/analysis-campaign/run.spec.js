@@ -12,7 +12,7 @@ const STATES = [
     "undoing",
     "undone",
 ];
-const STEPS = ["document", "data", "table", "create", "summary"];
+const STEPS = ["document", "data", "table", "image", "create", "summary"];
 
 const run = (state, extra = {}) => ({
     id: "r1",
@@ -31,22 +31,73 @@ describe("stepComplete", () => {
     it.each([
         [
             "collecting",
-            { document: true, data: false, table: false, create: false },
+            {
+                document: true,
+                data: false,
+                table: false,
+                image: false,
+                create: false,
+            },
         ],
         [
             "preparing",
-            { document: true, data: false, table: false, create: false },
+            {
+                document: true,
+                data: false,
+                table: false,
+                image: false,
+                create: false,
+            },
         ],
-        ["review", { document: true, data: true, table: true, create: false }],
-        ["writing", { document: true, data: true, table: true, create: false }],
-        ["written", { document: true, data: true, table: true, create: true }],
+        [
+            "review",
+            {
+                document: true,
+                data: true,
+                table: true,
+                image: true,
+                create: false,
+            },
+        ],
+        [
+            "writing",
+            {
+                document: true,
+                data: true,
+                table: true,
+                image: true,
+                create: false,
+            },
+        ],
+        [
+            "written",
+            {
+                document: true,
+                data: true,
+                table: true,
+                image: true,
+                create: true,
+            },
+        ],
         [
             "undoing",
-            { document: true, data: false, table: false, create: false },
+            {
+                document: true,
+                data: false,
+                table: false,
+                image: false,
+                create: false,
+            },
         ],
         [
             "undone",
-            { document: false, data: false, table: false, create: false },
+            {
+                document: false,
+                data: false,
+                table: false,
+                image: false,
+                create: false,
+            },
         ],
     ])("%s", (state, expected) => {
         for (const step of Object.keys(expected)) {
@@ -150,6 +201,10 @@ describe("whereTo", () => {
             step: "data",
             key: "collecting",
         });
+        expect(at("collecting", "image")).toEqual({
+            step: "data",
+            key: "collecting",
+        });
         expect(at("collecting", "create")).toEqual({
             step: "data",
             key: "collecting",
@@ -167,6 +222,10 @@ describe("whereTo", () => {
             step: "data",
             key: "preparing",
         });
+        expect(at("preparing", "image")).toEqual({
+            step: "data",
+            key: "preparing",
+        });
         expect(at("preparing", "create")).toEqual({
             step: "data",
             key: "preparing",
@@ -174,7 +233,7 @@ describe("whereTo", () => {
     });
 
     it("review opens every step but the summary", () => {
-        for (const step of ["document", "data", "table", "create"]) {
+        for (const step of ["document", "data", "table", "image", "create"]) {
             expect(at("review", step)).toBeNull();
         }
         expect(at("review", "summary")).toEqual({
@@ -189,6 +248,10 @@ describe("whereTo", () => {
             step: "data",
             key: "no_rows",
         });
+        expect(whereTo(empty, "image")).toEqual({
+            step: "data",
+            key: "no_rows",
+        });
         expect(whereTo(empty, "create")).toEqual({
             step: "data",
             key: "no_rows",
@@ -197,7 +260,7 @@ describe("whereTo", () => {
     });
 
     it("writing keeps every step readable and sends the summary to the creation", () => {
-        for (const step of ["document", "data", "table", "create"]) {
+        for (const step of ["document", "data", "table", "image", "create"]) {
             expect(at("writing", step)).toBeNull();
         }
         expect(at("writing", "summary")).toEqual({
@@ -212,7 +275,7 @@ describe("whereTo", () => {
 
     it("undoing sends every step but the creation to the creation", () => {
         expect(at("undoing", "create")).toBeNull();
-        for (const step of ["document", "data", "table", "summary"]) {
+        for (const step of ["document", "data", "table", "image", "summary"]) {
             expect(at("undoing", step)).toEqual({
                 step: "create",
                 key: "undoing",

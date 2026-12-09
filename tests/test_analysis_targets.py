@@ -216,6 +216,77 @@ class ToDecideTests(TargetsCase):
         )
         self.assertEqual(found.detail["proposals"][0]["reason"], "zone")
 
+    IMAGE = "https://h.example/iiif/3/f1r.tif"
+
+    def at(self, x, y, image=None):
+        return {
+            "image": image or self.IMAGE,
+            "width": 1000,
+            "height": 1500,
+            "shape": "point",
+            "x": x,
+            "y": y,
+        }
+
+    def zone(self, label, x, y, w, h, folio="1r", image=None):
+        return {
+            "label": label,
+            "folio": folio,
+            "position": {**self.at(x, y, image), "shape": "rect", "w": w, "h": h},
+        }
+
+    def proposed(self, zones, position, folio="1r", word="ring"):
+        cells = {"folio": cell(folio), "word": cell(word)}
+        if position is not None:
+            cells["position"] = cell(position)
+        (found,) = targets.to_decide(
+            [cells],
+            {"component_zones": zones},
+            self.user,
+            document_id=self.document.pk,
+        )
+        return found.detail["proposals"]
+
+    def test_a_point_inside_a_component_zone_is_proposed_that_component(self):
+        zones = [self.zone("f. 1r", 100, 100, 400, 400)]
+        self.assertEqual(
+            self.proposed(zones, self.at(200, 200)),
+            [{"component": str(self.comp1.pk), "reason": "zone", "name": "f. 1r"}],
+        )
+
+    def test_a_point_outside_every_zone_is_proposed_nothing(self):
+        zones = [self.zone("f. 1r", 100, 100, 400, 400)]
+        self.assertEqual(self.proposed(zones, self.at(900, 900)), [])
+
+    def test_a_row_without_position_is_proposed_nothing(self):
+        zones = [self.zone("f. 1r", 100, 100, 400, 400)]
+        self.assertEqual(self.proposed(zones, None), [])
+        self.assertEqual(self.proposed(zones, {"shape": "none"}), [])
+
+    def test_of_two_overlapping_zones_the_smallest_proposes(self):
+        zones = [
+            self.zone("f. 1r", 0, 0, 900, 900),
+            self.zone("f. 2v", 100, 100, 300, 300, folio="2v"),
+        ]
+        (found,) = self.proposed(zones, self.at(200, 200))[:1]
+        self.assertEqual(found["component"], str(self.comp2.pk))
+
+    def test_a_zone_of_another_page_proposes_nothing(self):
+        zones = [self.zone("f. 1r", 100, 100, 400, 400, image="https://h.example/x")]
+        self.assertEqual(self.proposed(zones, self.at(200, 200)), [])
+
+    def test_the_zone_comes_before_the_name_and_is_not_listed_twice(self):
+        zones = [self.zone("f. 2v", 100, 100, 400, 400, folio="2v")]
+        found = self.proposed(zones, self.at(200, 200), word="f. 1r")
+        self.assertEqual(
+            [(p["component"], p["reason"]) for p in found],
+            [(str(self.comp2.pk), "zone"), (str(self.comp1.pk), "name")],
+        )
+
+    def test_a_zone_naming_no_component_proposes_nothing(self):
+        zones = [self.zone("Marginal note", 100, 100, 400, 400)]
+        self.assertEqual(self.proposed(zones, self.at(200, 200)), [])
+
 
 class ComponentKeyTests(TargetsCase):
     def test_the_key_folds_the_word_and_names_the_page(self):

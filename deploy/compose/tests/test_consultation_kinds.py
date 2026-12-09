@@ -160,6 +160,8 @@ for _name in (
     "fields",
     "tables",
     "targets",
+    "pages",
+    "placements",
 ):
     IGNORED[f"api-analysis-{_name}"] = "back-office workflow API, not a consultation"
 

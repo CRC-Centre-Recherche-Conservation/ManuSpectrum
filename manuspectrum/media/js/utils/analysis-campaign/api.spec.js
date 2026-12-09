@@ -424,6 +424,47 @@ describe("the campaign's own routes", () => {
         ]);
     });
 
+    it("pages reads the Document's pages of the run, place posts one value per row", async () => {
+        const { api, fetchImpl } = make(
+            json({ manifest: null, viewer_manifest: null, pages: [] }),
+            json({ rows: [{ id: "w" }] }),
+        );
+        const answer = await api.pages("r1");
+        const items = [
+            { row: "a", position: { shape: "none" } },
+            { row: "b", position: null },
+            { row: "c", position: null, confirm: true },
+        ];
+        expect(await api.place("r1", items)).toEqual({ rows: [{ id: "w" }] });
+        expect(answer.pages).toEqual([]);
+        expect(sent(fetchImpl, 0)).toMatchObject({
+            method: "GET",
+            url: `${RUNS}/r1/pages`,
+        });
+        expect(sent(fetchImpl, 1)).toMatchObject({
+            method: "POST",
+            url: `${RUNS}/r1/placements`,
+            body: { items },
+            csrf: "tok",
+        });
+    });
+
+    it("place sends the component zones to check beside the items, and only when there are some", async () => {
+        const { api, fetchImpl } = make(
+            json({ rows: [], confirmed_zones: ["2r|initial"] }),
+            json({ rows: [] }),
+        );
+        await api.place("r1", [], { "2r|initial": true });
+        await api.place("r1", [{ row: "a", confirm: true }], {});
+        expect(sent(fetchImpl, 0).body).toEqual({
+            items: [],
+            zones: { "2r|initial": true },
+        });
+        expect(sent(fetchImpl, 1).body).toEqual({
+            items: [{ row: "a", confirm: true }],
+        });
+    });
+
     it("report names the page language so the names are read in it", async () => {
         const { api, fetchImpl } = make(json({ state: "written", report: {} }));
         arches.activeLanguage = "fr";

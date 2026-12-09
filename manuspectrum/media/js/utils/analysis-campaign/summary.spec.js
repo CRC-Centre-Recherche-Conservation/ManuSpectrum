@@ -178,7 +178,10 @@ describe("remains", () => {
                 report: { failed: 1, held: 3 },
             }),
         ).toEqual([
-            { key: "no_position", text: "2 analyses without a position" },
+            {
+                key: "no_position",
+                text: "2 analyses without a position",
+            },
             {
                 key: "failed",
                 text: "1 row not written: D (Could not be written)",
@@ -186,6 +189,36 @@ describe("remains", () => {
             {
                 key: "held",
                 text: "3 files left out: their analysis already holds one",
+            },
+        ]);
+    });
+
+    it("reads a decided « no position » as a position, a placement as the server gave it", () => {
+        const decided = [
+            {
+                id: "d1",
+                placement: "none",
+                cells: { position: { value: { shape: "none" } } },
+            },
+            {
+                id: "d2",
+                placement: "to_place",
+                cells: { position: { value: null } },
+            },
+        ];
+        expect(
+            remains({
+                rows: decided,
+                resources: [
+                    made("analysis", "a1", "created", "d1"),
+                    made("analysis", "a2", "created", "d2"),
+                ],
+                report: {},
+            }),
+        ).toEqual([
+            {
+                key: "no_position",
+                text: "1 analysis without a position",
             },
         ]);
     });

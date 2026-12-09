@@ -48,6 +48,7 @@ const COUNTS = {
     zones: 6,
     zones_estimated: 1,
     zones_unchecked: 0,
+    zones_to_check: 2,
     written: 0,
     files: 9,
 };
@@ -133,6 +134,7 @@ describe("planMetrics", () => {
             ["components", 4],
             ["samples", 5],
             ["zones", 6],
+            ["zones_to_check", 2],
             ["files", 9],
         ]);
         expect(lines.map((l) => l.tone)).toEqual([
@@ -143,6 +145,7 @@ describe("planMetrics", () => {
             "plain",
             "plain",
             "plain",
+            "alert",
             "plain",
         ]);
         expect(lines[0].label).toBe("analyses to create");
@@ -152,11 +155,33 @@ describe("planMetrics", () => {
         const lines = planMetrics({ create: 1 });
         expect(lines.find((l) => l.key === "blocked").tone).toBe("plain");
         expect(lines.find((l) => l.key === "files").value).toBe(0);
-        expect(planMetrics(undefined)).toHaveLength(8);
+        expect(planMetrics(undefined)).toHaveLength(9);
+        expect(lines.find((l) => l.key === "zones_to_check")).toMatchObject({
+            value: 0,
+            tone: "plain",
+            label: "positions to check",
+        });
     });
 });
 
 describe("blockerGroups", () => {
+    it("sends a position nobody checked to the image step", () => {
+        const groups = blockerGroups({
+            rows: [planned("a", { blockers: ["position_unchecked"] })],
+            labels: { blockers: { position_unchecked: "Check the position." } },
+        });
+        expect(groups).toEqual([
+            {
+                code: "position_unchecked",
+                label: "Check the position.",
+                rows: ["a"],
+                count: 1,
+                codes: [],
+                step: "ac-image",
+            },
+        ]);
+    });
+
     it("groups the rows by code with the server's sentence and the step that settles it", () => {
         expect(blockerGroups(PLAN, ROWS)).toEqual([
             {
@@ -613,6 +638,7 @@ describe("the history value and the step buttons", () => {
     it("names the step a button goes to", () => {
         expect(goToLabel("ac-table")).toBe("Go to the « The table » step");
         expect(goToLabel("ac-data")).toBe("Go to the « Your data » step");
+        expect(goToLabel("ac-image")).toBe("Go to the « On the image » step");
         expect(goToLabel("ac-summary")).toBe("Go to the « Summary » step");
         expect(goToLabel("ac-document")).toBe("Go to the « Document » step");
         expect(goToLabel("ac-elsewhere")).toBe(

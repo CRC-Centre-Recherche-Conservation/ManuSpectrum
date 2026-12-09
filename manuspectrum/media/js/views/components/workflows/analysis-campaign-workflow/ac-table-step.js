@@ -159,7 +159,10 @@ const viewModel = function (params) {
     self.where = ko.pureComputed(() => whereTo(self.source(), "table"));
     self.note = ko.pureComputed(() => stepNote(self.where()));
     self.shown = ko.pureComputed(
-        () => !self.where() && SHOWN_PHASES.includes(phase()),
+        () => self.ready() && !self.where() && SHOWN_PHASES.includes(phase()),
+    );
+    self.reading = ko.pureComputed(
+        () => !self.ready() && !self.where() && SHOWN_PHASES.includes(phase()),
     );
     self.editable = ko.pureComputed(() => editable(self.source()));
     self.closedNote = ko.pureComputed(() =>

@@ -534,13 +534,15 @@ def leaflet_iiif_problems(raw):
         "_this.maxNativeZoom=",
         "_this._infoPromise=",
         "_this._imageSizes=",
+        "this._infoUrl=url",
         "_getZoomForUrl",
         "_isValidTile",
     ):
         if needle not in source:
             problems.append(
                 REVISIT + f"leaflet-iiif no longer has `{needle}`; the Data Lab "
-                "reads these layer members (folio/page-layer.ts)."
+                "reads these layer members (folio/page-layer.ts, "
+                "utils/analysis-campaign/place.js and gestures.js)."
             )
     return problems
 
@@ -726,6 +728,7 @@ class ZoneFrameContractTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("_getInfo", problems[0])
         for old, needle in (
+            (b"this._infoUrl = ", "this._infoUrl=url"),
             (b"_this.x = ", "_this.x=data.width"),
             (b"_this._imageSizes = ", "_this._imageSizes="),
         ):
@@ -1335,4 +1338,196 @@ class PermissionTabPayloadTests(unittest.TestCase):
             r'r"\^resource/permissions\$",\s+ResourcePermissionDataView\.as_view\(\),\s+'
             r'name="resource_permission_data"',
             self.RECHECK,
+        )
+
+
+IIIF_VIEWER_TEMPLATE = (
+    Path(arches.__file__).parent
+    / "app"
+    / "templates"
+    / "views"
+    / "components"
+    / "iiif-viewer.htm"
+)
+WORKBENCH_TEMPLATE = IIIF_VIEWER_TEMPLATE.with_name("workbench.htm")
+IMAGE_STEP_VIEWER_SNIPPETS = (
+    "this.map = ko.observable();",
+    "this.manifest = ko.observable(params.manifest);",
+    "this.editManifest = ko.observable(!params.manifest);",
+    "this.canvas = ko.observable(params.canvas);",
+    "this.manifestData = ko.observable();",
+    "this.annotationNodes = ko.observableArray();",
+    "this.canvases = ko.pureComputed(",
+    "this.showModeSelector = ko.observable(true);",
+    "this.zoomToCanvas = !(params.zoom && params.center);",
+    "this.buildAnnotationNodes = params.buildAnnotationNodes ||",
+    "params.onEachFeature(feature, layer);",
+    "active: ko.observable(false),",
+    "this.getManifestData = function() {",
+    "this.expandGallery = ko.observable(params.expandGallery);",
+    "afterRender: this.map",
+    'className: "iiif-layer-primary"',
+    "this.selectCanvas = function(canvas) {",
+    "this.getCanvasService = function(canvas) {",
+    "canvas.id = self.getCanvasService(canvas);",
+    "self.zoomToCanvas = true;",
+    "self.canvas(service);",
+)
+IMAGE_STEP_VIEWER_BLOCKS = ("tabs", "sidepanel", "content_management", "gallery_header")
+
+
+def image_step_viewer_problems(viewer, template, workbench):
+    """What the step « On the image » relies on in Arches' IIIF viewer, its template and `workbench.htm`.
+
+    The viewmodel: the observables the step reads or sets (`map`, `manifest`,
+    `editManifest`, `canvas`, `manifestData`, `annotationNodes` with an
+    observable `active` per node, `canvases` whose entries carry the image
+    service as `id`, `showModeSelector`, `expandGallery`, `zoomToCanvas`),
+    `selectCanvas`, `getCanvasService`, `getManifestData`, the host hooks
+    `params.buildAnnotationNodes` and `params.onEachFeature`, the map handed
+    back by `afterRender` and the primary layer's class. The templates: the
+    blocks the step overrides (`tabs`, `sidepanel`, `content_management` and
+    `gallery_header` inside it, `workbench` of the base template).
+    """
+    problems = []
+    source = bare(strip_comments(viewer))
+    for snippet in IMAGE_STEP_VIEWER_SNIPPETS:
+        if bare(snippet) not in source:
+            problems.append(
+                f"iiif-viewer.js no longer contains `{snippet}`: check the step "
+                "« On the image » (`ac-image-step.js`) still finds what it reads or sets."
+            )
+    for block in IMAGE_STEP_VIEWER_BLOCKS:
+        if "{% block " + block + " %}" not in template or (
+            "{% endblock " + block + " %}" not in template
+        ):
+            problems.append(
+                f"iiif-viewer.htm no longer has the block `{block}`: the step's "
+                "template (`ac-image-step.htm`) overrides it."
+            )
+    start = template.find("{% block content_management %}")
+    inner = template.find("{% block gallery_header %}")
+    end = template.find("{% endblock content_management %}")
+    if not 0 <= start < inner < end:
+        problems.append(
+            "iiif-viewer.htm no longer nests `gallery_header` in "
+            "`content_management`: check what `ac-image-step.htm` overrides."
+        )
+    if '{% extends "views/components/workbench.htm" %}' not in template:
+        problems.append(
+            "iiif-viewer.htm no longer extends workbench.htm: the step overrides "
+            "its `workbench` block."
+        )
+    if "{% block workbench %}" not in workbench or (
+        "{% endblock workbench %}" not in workbench
+    ):
+        problems.append(
+            "workbench.htm no longer has the block `workbench`: "
+            "`ac-image-step.htm` overrides it."
+        )
+    return problems
+
+
+class ImageStepViewerContractTests(unittest.TestCase):
+    """What the campaign's step « On the image » relies on in Arches' IIIF viewer.
+
+    The step applies `IIIFViewerViewmodel` and extends its template through
+    blocks (`manuspectrum/templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm`,
+    `ac-image-step.js`); the pins fail when an Arches upgrade moves one of them.
+    """
+
+    def test_arches_viewer_keeps_what_the_image_step_relies_on(self):
+        problems = image_step_viewer_problems(
+            IIIF_VIEWER.read_text(),
+            IIIF_VIEWER_TEMPLATE.read_text(),
+            WORKBENCH_TEMPLATE.read_text(),
+        )
+        self.assertEqual(problems, [], "\n" + "\n".join(problems))
+
+    def test_a_viewer_that_loses_what_the_step_relies_on_fails(self):
+        viewer = IIIF_VIEWER.read_text()
+        for old, new in (
+            ("this.map = ko.observable();", "this.map = null;"),
+            ("this.canvas = ko.observable(params.canvas);", "this.canvas = null;"),
+            ("this.canvases = ko.pureComputed(", "this.canvases = ko.computed("),
+            (
+                "this.selectCanvas = function(canvas) {",
+                "this.pick = function(canvas) {",
+            ),
+            (
+                "this.getCanvasService = function(canvas) {",
+                "this.service = function(canvas) {",
+            ),
+            (
+                "this.buildAnnotationNodes = params.buildAnnotationNodes ||",
+                "this.buildAnnotationNodes = ",
+            ),
+            ("params.onEachFeature(feature, layer);", "noop(feature, layer);"),
+            ('className: "iiif-layer-primary"', 'className: "other"'),
+            ("afterRender: this.map", "afterRender: noop"),
+            (
+                "this.annotationNodes = ko.observableArray();",
+                "this.annotationNodes = [];",
+            ),
+            ("active: ko.observable(false),", "active: false,"),
+            (
+                "this.zoomToCanvas = !(params.zoom && params.center);",
+                "this.zoomToCanvas = true;",
+            ),
+            (
+                "this.showModeSelector = ko.observable(true);",
+                "this.showModeSelector = true;",
+            ),
+            (
+                "this.editManifest = ko.observable(!params.manifest);",
+                "this.editManifest = false;",
+            ),
+            (
+                "this.expandGallery = ko.observable(params.expandGallery);",
+                "this.expandGallery = false;",
+            ),
+            ("this.getManifestData = function() {", "this.load = function() {"),
+            (
+                "this.manifest = ko.observable(params.manifest);",
+                "this.manifest = null;",
+            ),
+        ):
+            self.assertIn(old, viewer, old)
+            self.assertTrue(
+                image_step_viewer_problems(
+                    viewer.replace(old, new),
+                    IIIF_VIEWER_TEMPLATE.read_text(),
+                    WORKBENCH_TEMPLATE.read_text(),
+                ),
+                old,
+            )
+
+    def test_a_template_that_loses_a_block_the_step_overrides_fails(self):
+        template = IIIF_VIEWER_TEMPLATE.read_text()
+        workbench = WORKBENCH_TEMPLATE.read_text()
+        for block in ("tabs", "sidepanel", "content_management", "gallery_header"):
+            self.assertIn("{% block " + block + " %}", template, block)
+            self.assertTrue(
+                image_step_viewer_problems(
+                    IIIF_VIEWER.read_text(),
+                    template.replace("{% block " + block + " %}", "", 1),
+                    workbench,
+                ),
+                block,
+            )
+        self.assertTrue(
+            image_step_viewer_problems(
+                IIIF_VIEWER.read_text(),
+                template,
+                workbench.replace("{% block workbench %}", "", 1),
+            )
+        )
+        self.assertTrue(
+            image_step_viewer_problems(
+                IIIF_VIEWER.read_text(),
+                template.replace(
+                    '{% extends "views/components/workbench.htm" %}', "", 1
+                ),
+                workbench,
+            )
         )

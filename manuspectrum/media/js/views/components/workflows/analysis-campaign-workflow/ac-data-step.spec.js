@@ -178,6 +178,11 @@ const respond = (url, init = {}) => {
         });
     }
     if (path === "runs/r1/to-decide") return reply(200, { items: world.items });
+    if (path === "runs/r1/pages") {
+        return reply(200, {
+            export: world.exported || { zones: 0, matched: 0 },
+        });
+    }
     if (path === "runs/r1/tables") return reply(200, { tables: TABLES });
     if (path === "runs/r1/rows" && method === "GET") {
         return reply(200, { rows: world.rows });
@@ -288,6 +293,16 @@ describe("the Your data step of the analysis campaign", () => {
         expect(el.textContent).toContain("How your files are named");
         expect(form.complete()).toBe(true);
         expect(form.savedData()).toEqual({ run_id: "r1", files: 4, rows: 2 });
+    });
+
+    it("says how many positions an Annotate-On export gave, and reads the pages only then", async () => {
+        world.counts = { ...world.counts, annotations: 1 };
+        world.exported = { zones: 4, matched: 3 };
+        const { el } = await mount();
+        expect(requests()).toContain("GET runs/r1/pages");
+        expect(el.textContent).toContain(
+            "4 positions in the export, 3 on a page of this document",
+        );
     });
 
     it("reads the decisions, the rows and the files again after another step wrote to the run", async () => {

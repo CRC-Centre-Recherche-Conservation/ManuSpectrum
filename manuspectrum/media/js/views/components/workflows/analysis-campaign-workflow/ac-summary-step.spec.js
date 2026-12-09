@@ -246,6 +246,17 @@ describe("campaign summary step", () => {
         expect(csv).not.toBeNull();
     });
 
+    it("names the analyses without a position but links nothing: the image step of a written campaign is closed", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        expect(el.textContent).toContain("without a position");
+        const button = [...el.querySelectorAll("button")].find((b) =>
+            b.textContent.includes("Place them on the image"),
+        );
+        expect(button).toBeUndefined();
+        expect(mounted.goToStep).not.toHaveBeenCalled();
+    });
+
     it("lists the created components and samples as text, with the model's word for a hidden name", async () => {
         const mounted = await mount();
         el = mounted.el;

@@ -1,0 +1,118 @@
+"""Where a campaign row stands on the page image.
+
+A row's ``position`` cell holds a position (``{"image", "width", "height",
+"shape": "point"|"rect", ...}``), ``{"shape": "none"}`` (a person decided the
+measurement has no position) or nothing. ``state_of`` names what the row
+shows; the dry run and the writer read the same cell through ``is_none``.
+"""
+
+from collections.abc import Mapping
+
+from arches.app.models.models import TileModel
+
+from manuspectrum.iiif.frames import frame_of
+from manuspectrum.utils.role_links import role_node
+from manuspectrum.utils.roles import ROLES
+
+NONE_SHAPE = "none"
+PLACEMENTS = ("to_place", "placed", "to_check", "none", "stored")
+
+
+def is_none(value):
+    """Whether *value* is the decision « no position »."""
+    return isinstance(value, Mapping) and value.get("shape") == NONE_SHAPE
+
+
+def is_position(value):
+    """Whether *value* is a position (a point or a rectangle), not the decision « no position »."""
+    return isinstance(value, Mapping) and not is_none(value)
+
+
+def state_of(cells, analysis_id, stored):
+    """The placement of a row: ``stored``, ``none``, ``to_check``, ``placed`` or ``to_place``.
+
+    ``stored`` is the set of analysis ids (text) that already hold a zone: a
+    row completing one is never placed again. ``to_check`` is a position whose
+    winning claim is an annotation export nobody confirmed.
+    """
+    if analysis_id and str(analysis_id) in stored:
+        return "stored"
+    cell = cells.get("position") or {}
+    value = cell.get("value")
+    if is_none(value):
+        return "none"
+    if not is_position(value):
+        return "to_place"
+    return "to_check" if cell.get("source") == "annotations" else "placed"
+
+
+def holds_zone(value):
+    """Whether *value*, the stored value of a zone node, holds a zone feature: the one rule of « this Analysis has a zone »."""
+    return isinstance(value, Mapping) and bool(value.get("features"))
+
+
+def _corners(geometry):
+    """The ``[lng, lat]`` corners of a GeoJSON point or polygon, ``[]`` for anything else."""
+    kind = (geometry or {}).get("type")
+    coordinates = (geometry or {}).get("coordinates")
+    try:
+        if kind == "Point":
+            return [list(coordinates)]
+        if kind == "Polygon":
+            return [list(corner) for corner in coordinates[0]]
+    except (TypeError, IndexError):
+        return []
+    return []
+
+
+def centre_of(value):
+    """The centre of the first stamped feature of the zone *value*, as the position ``{"image", "width", "height", "shape": "point", "x", "y"}`` in pixels of the frame the stamp names; ``None`` when no feature carries a valid stamp (``frames.frame_of``).
+
+    Stored units are ``frame.unit`` pixels of a ``frame.width`` x
+    ``frame.height`` image, ``y`` growing downwards.
+    """
+    for feature in (value or {}).get("features") or ():
+        frame = frame_of(feature)
+        image = ((feature or {}).get("properties") or {}).get("canvas")
+        corners = _corners((feature or {}).get("geometry"))
+        if (
+            frame is None
+            or not corners
+            or not isinstance(image, str)
+            or not all(
+                isinstance(n, (int, float)) and not isinstance(n, bool)
+                for corner in corners
+                for n in corner[:2]
+            )
+        ):
+            continue
+        lngs = [corner[0] for corner in corners]
+        lats = [corner[1] for corner in corners]
+        return {
+            "image": image,
+            "width": frame.width,
+            "height": frame.height,
+            "shape": "point",
+            "x": (min(lngs) + max(lngs)) / 2 * frame.unit,
+            "y": 0 - (min(lats) + max(lats)) / 2 * frame.unit,
+        }
+    return None
+
+
+def stored_zones(analysis_ids):
+    """``{id (text): centre or None}`` of those *analysis_ids* whose observed-component tile holds a zone feature, one query; ``centre`` is ``centre_of`` the zone."""
+    ids = {str(i) for i in analysis_ids if i}
+    if not ids:
+        return {}
+    node = role_node(*ROLES["zone"])
+    if node is None or not node.nodegroup_id:
+        return {}
+    tiles = TileModel.objects.filter(
+        resourceinstance_id__in=ids, nodegroup_id=node.nodegroup_id
+    ).values_list("resourceinstance_id", "data")
+    found = {}
+    for resource, data in tiles:
+        value = (data or {}).get(str(node.nodeid))
+        if holds_zone(value):
+            found[str(resource)] = found.get(str(resource)) or centre_of(value)
+    return found

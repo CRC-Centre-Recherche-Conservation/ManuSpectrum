@@ -11,7 +11,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from openpyxl import Workbook
 
-from manuspectrum.analysis_batches import rows, settings_store
+from manuspectrum.analysis_batches import geometry, placement, rows, settings_store
 from manuspectrum.analysis_batches.merge import RowDraft, ToDecide
 from manuspectrum.analysis_batches.sources import existing
 from manuspectrum.analysis_batches.sources.base import Partial
@@ -20,7 +20,7 @@ from manuspectrum.measurement_files import intake, prepare, staging
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from tests.explorer_fixtures import ExplorerCase
 from tests import test_measurement_prepare as prepared
-from tests.test_analysis_source_annotate_on import export_bytes, line
+from tests.test_analysis_source_annotate_on import IMAGE, export_bytes, line
 from tests.test_analysis_targets import XRF_ITEMS, make_lists
 
 CAMPAIGN = {"date_start": "2026-02-10", "date_end": "2026-02-12"}
@@ -1681,3 +1681,200 @@ class ExistingAnalysesTests(prepared.PrepareCase):
         found = self.keys()
         self.assertEqual(len(found), 2)
         self.assertEqual(found[other.key].cells["note"]["value"], "kept")
+
+
+CANVAS = {
+    "id": "https://h/canvas/31v",
+    "label": "f31v",
+    "image": {"service": IMAGE, "url": None, "width": 4429, "height": 6074},
+}
+BARE = {
+    "id": "https://h/canvas/bare",
+    "label": "f9r",
+    "image": {"service": None, "url": None, "width": 100, "height": 100},
+}
+POINT = {
+    "image": IMAGE,
+    "width": 729,
+    "height": 1000,
+    "shape": "point",
+    "x": 10,
+    "y": 20,
+}
+
+
+class PlaceTests(RowsCase):
+    def setUp(self):
+        super().setUp()
+        canvases = mock.patch.object(
+            geometry, "document_canvases", return_value=("https://h/m", [CANVAS, BARE])
+        )
+        canvases.start()
+        self.addCleanup(canvases.stop)
+        self.run = self.make_run()
+        self.measure(self.run, "X3_f12v.mca")
+        self.measure(self.run, "X4_f12v.mca")
+        self.export(self.run, [line(Name="X3", Identifier="12v")])
+        rows.build_rows(self.run)
+        self.run.state = "review"
+        self.run.save()
+        self.first, self.second = self.rows_of(self.run)
+
+    def cell(self, row, field="position"):
+        return AnalysisRow.objects.get(pk=row.pk).cells.get(field)
+
+    def state(self, row):
+        row = AnalysisRow.objects.get(pk=row.pk)
+        return placement.state_of(row.cells, row.analysis_id, frozenset())
+
+    def test_a_row_that_got_its_position_from_the_export_is_to_check(self):
+        self.assertEqual(self.cell(self.first)["source"], "annotations")
+        self.assertEqual(self.state(self.first), "to_check")
+        self.assertEqual(self.state(self.second), "to_place")
+
+    def test_a_typed_point_is_placed_and_survives_a_rebuild(self):
+        rows.place(self.run, [{"row": str(self.second.id), "position": POINT}])
+        self.assertEqual(self.state(self.second), "placed")
+        rows.build_rows(self.run)
+        self.assertEqual(self.cell(self.second)["value"], POINT)
+        self.assertEqual(self.cell(self.second)["source"], "typed")
+
+    def test_confirming_copies_the_export_value_into_a_typed_claim(self):
+        exported = self.cell(self.first)["value"]
+        rows.place(self.run, [{"row": str(self.first.id), "confirm": True}])
+        self.assertEqual(self.state(self.first), "placed")
+        self.assertEqual(self.cell(self.first)["source"], "typed")
+        self.assertEqual(self.cell(self.first)["value"], exported)
+        rows.build_rows(self.run)
+        self.assertEqual(self.cell(self.first)["source"], "typed")
+        self.assertEqual(self.cell(self.first)["value"], exported)
+
+    def test_no_position_is_a_decision_that_survives_a_rebuild(self):
+        rows.place(
+            self.run, [{"row": str(self.first.id), "position": {"shape": "none"}}]
+        )
+        self.assertEqual(self.state(self.first), "none")
+        rows.build_rows(self.run)
+        self.assertEqual(self.state(self.first), "none")
+        self.assertEqual(self.cell(self.first)["value"], {"shape": "none"})
+
+    def test_null_takes_the_typed_value_away_and_the_export_comes_back_to_check(self):
+        rows.place(
+            self.run, [{"row": str(self.first.id), "position": {"shape": "none"}}]
+        )
+        rows.place(self.run, [{"row": str(self.first.id), "position": None}])
+        self.assertEqual(self.state(self.first), "to_check")
+        rows.place(self.run, [{"row": str(self.second.id), "position": POINT}])
+        rows.place(self.run, [{"row": str(self.second.id), "position": None}])
+        self.assertEqual(self.state(self.second), "to_place")
+
+    def test_an_image_that_is_not_in_the_document_is_refused_and_nothing_is_written(
+        self,
+    ):
+        items = [
+            {"row": str(self.second.id), "position": POINT},
+            {
+                "row": str(self.first.id),
+                "position": {**POINT, "image": "https://h/iiif/3/other"},
+            },
+        ]
+        with self.assertRaisesMessage(ValueError, "zone_not_in_document"):
+            rows.place(self.run, items)
+        self.assertEqual(self.state(self.second), "to_place")
+
+    def test_a_canvas_without_image_service_is_refused(self):
+        with self.assertRaisesMessage(ValueError, "zone_without_service"):
+            rows.place(
+                self.run,
+                [
+                    {
+                        "row": str(self.second.id),
+                        "position": {**POINT, "image": BARE["id"]},
+                    }
+                ],
+            )
+
+    def test_a_written_row_or_a_run_not_in_review_is_busy(self):
+        AnalysisRow.objects.filter(pk=self.second.pk).update(state="written")
+        with self.assertRaisesMessage(ValueError, "busy"):
+            rows.place(self.run, [{"row": str(self.second.id), "position": POINT}])
+        AnalysisRow.objects.filter(pk=self.second.pk).update(state="ready")
+        self.run.state = "written"
+        self.run.save()
+        with self.assertRaisesMessage(ValueError, "busy"):
+            rows.place(self.run, [{"row": str(self.second.id), "position": POINT}])
+
+    def test_a_gone_row_is_not_found_and_nothing_is_written(self):
+        items = [
+            {"row": str(self.second.id), "position": POINT},
+            {"row": str(uuid.uuid4()), "position": POINT},
+        ]
+        with self.assertRaises(AnalysisRow.DoesNotExist):
+            rows.place(self.run, items)
+        self.assertEqual(self.state(self.second), "to_place")
+
+    def test_the_same_place_is_one_call_that_writes_the_point_on_both_rows(self):
+        items = [
+            {"row": str(r.id), "position": POINT, "point": "P1"}
+            for r in (self.first, self.second)
+        ]
+        rows.place(self.run, items)
+        for row in (self.first, self.second):
+            self.assertEqual(self.cell(row, "point")["value"], "P1")
+            self.assertEqual(self.cell(row)["value"], POINT)
+
+    def test_a_folio_is_typed_with_the_placement(self):
+        rows.place(
+            self.run,
+            [{"row": str(self.second.id), "position": POINT, "folio": "F. 031 V"}],
+        )
+        self.assertEqual(self.cell(self.second, "folio")["value"], "31v")
+
+    def test_confirming_a_row_without_position_is_refused(self):
+        with self.assertRaisesMessage(ValueError, "bad_value"):
+            rows.place(self.run, [{"row": str(self.second.id), "confirm": True}])
+
+    def test_a_malformed_call_is_refused(self):
+        row = str(self.second.id)
+        for items in (
+            [],
+            "x",
+            [{"row": "nope", "position": POINT}],
+            [{"row": row, "position": POINT, "other": 1}],
+            [{"row": row, "position": POINT, "confirm": True}],
+            [{"row": row, "confirm": 1}],
+            [{"row": row, "position": POINT}, {"row": row, "position": POINT}],
+            [{"row": row}],
+        ):
+            with self.subTest(items=items):
+                with self.assertRaisesMessage(ValueError, "bad_request"):
+                    rows.place(self.run, items)
+
+    def test_a_position_the_field_does_not_take_is_refused(self):
+        for value in ({"shape": "none", "x": 1}, {"shape": "circle"}, "none"):
+            with self.subTest(value=value):
+                with self.assertRaisesMessage(ValueError, "bad_value"):
+                    rows.place(
+                        self.run, [{"row": str(self.second.id), "position": value}]
+                    )
+
+    def test_the_sql_count_does_not_grow_with_the_items(self):
+        base = self.first.position + 10
+        made = [
+            AnalysisRow.objects.create(
+                run=self.run,
+                position=base + n,
+                key=f"extra-{n}",
+                origin="sources",
+                cells={},
+                state="draft",
+            )
+            for n in range(50)
+        ]
+        counts = []
+        for count in (5, 50):
+            items = [{"row": str(r.id), "position": POINT} for r in made[:count]]
+            with CaptureQueriesContext(connection) as queries:
+                rows.place(self.run, items)
+            counts.append(len(queries))
+        self.assertEqual(counts[0], counts[1])

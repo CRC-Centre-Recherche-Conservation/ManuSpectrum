@@ -17,12 +17,14 @@ from django.urls import reverse
 from django.utils import timezone
 from openpyxl import Workbook
 
+from manuspectrum.analysis_batches import geometry
 from manuspectrum.analysis_batches import intake as batch_intake
 from manuspectrum.analysis_batches import rows
 from manuspectrum.measurement_files import intake, prepare
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from tests import test_measurement_prepare as prepared
 from tests.measurement_fixtures import elio_mca
+from tests.test_analysis_geometry import manifest_of
 from tests.test_analysis_source_annotate_on import export_bytes, line
 
 BOUNDS = {
@@ -39,6 +41,7 @@ BOUNDS = {
 }
 BUILD_BOUND = 40
 BULK_ROWS = 100
+PAGE_CANVASES = 300
 WRITTEN_ROWS = 80
 """Rows of the written run the report is measured on (the Analyses of the fixture, one each)."""
 # Measured on the manuscript-sized campaign, process memos warm, + 15 %.
@@ -53,6 +56,8 @@ ROUTE_BOUNDS = {
     "GET rows?row=&claims=1": 7,
     "PATCH rows (note, 100 rows)": 17,
     "PATCH rows (word, 100 rows)": 28,
+    "GET pages (150 to 300 canvases)": 6,
+    "POST placements (50 to 100 items)": 30,
     "POST rows": 13,
     "DELETE rows/<id>": 14,
     "POST decisions (component, pending)": 41,
@@ -507,6 +512,7 @@ class ScaleMeasure(prepared.PrepareCase):
                 {"rows": ids, "field": "word", "value": "Lettrine"},
             ),
         )
+        self.pages_and_placements(found, run, ids, divisor)
         added = self.counted(
             found, "POST rows", lambda: self.send("post", self.url("rows", run), {})
         )
@@ -574,6 +580,51 @@ class ScaleMeasure(prepared.PrepareCase):
             lambda: get(self.url("report", written) + "?format=csv"),
         )
         return found
+
+    def pages_and_placements(self, found, run, ids, divisor):
+        """The counts of ``GET pages`` on a manifest of 300 (or 150) canvases and of ``POST placements`` for *ids*, then the positions taken away again."""
+        canvases = PAGE_CANVASES // divisor
+        manifest = manifest_of(canvases)
+        place = [
+            {
+                "row": row_id,
+                "position": {
+                    "image": "https://h/iiif/3/p1",
+                    "width": 100,
+                    "height": 200,
+                    "shape": "point",
+                    "x": 5,
+                    "y": 6,
+                },
+            }
+            for row_id in ids
+        ]
+        with (
+            mock.patch.object(
+                geometry, "_stored_manifest", return_value=("https://h/m", manifest)
+            ),
+            mock.patch.object(
+                geometry,
+                "document_canvases",
+                return_value=("https://h/m", geometry.canvases_of(manifest)),
+            ),
+        ):
+            self.counted(
+                found,
+                "GET pages (150 to 300 canvases)",
+                lambda: self.client.get(self.url("pages", run)),
+            )
+            answer = self.counted(
+                found,
+                "POST placements (50 to 100 items)",
+                lambda: self.send(
+                    "post", self.url("placements", run), {"items": place}
+                ),
+            )
+        self.assertEqual(answer.status_code, 200, answer.content)
+        for item in place:
+            item["position"] = None
+        self.send("post", self.url("placements", run), {"items": place})
 
     def written_run(self, count):
         """A run in ``written`` whose *count* rows each created one stored Analysis, as their journals say."""

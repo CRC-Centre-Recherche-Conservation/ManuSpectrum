@@ -15,6 +15,7 @@ import logging
 import math
 import uuid
 from collections import Counter
+from collections.abc import Mapping
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.db import transaction
@@ -22,7 +23,13 @@ from django.db.models import CharField, Max, Value
 from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
-from manuspectrum.analysis_batches import merge, settings_store, targets
+from manuspectrum.analysis_batches import (
+    geometry,
+    merge,
+    placement,
+    settings_store,
+    targets,
+)
 from manuspectrum.analysis_batches.merge import ToDecide
 from manuspectrum.analysis_batches.sources import (
     annotate_on,
@@ -710,8 +717,8 @@ def build_rows(run, cards=None):
         )
 
 
-NOTICE_FIELDS = ("technique", "folio", "word")
-"""The fields a typed edit may change the ``technique`` and ``component`` notices through: the family and the group key."""
+NOTICE_FIELDS = ("technique", "folio", "word", "position")
+"""The fields a typed edit may change the ``technique`` and ``component`` notices through: the family, the group key and the position a Component zone may hold."""
 
 
 def refresh_notices(run):
@@ -808,6 +815,10 @@ def _clean_position(value):
     if not isinstance(value, dict):
         raise ValueError("bad_value")
     shape = value.get("shape")
+    if shape == placement.NONE_SHAPE:
+        if set(value) != {"shape"}:
+            raise ValueError("bad_value")
+        return value
     keys = {"image", "width", "height", "shape", "x", "y"}
     if shape == "rect":
         keys |= {"w", "h"}
@@ -978,6 +989,166 @@ def _set_cells(run_id, row_ids, field, value):
         AnalysisRow.objects.bulk_update(found, ["cells", "state", "updated_at"])
         touch(locked)
     return found
+
+
+PLACE_KEYS = {"row", "position", "point", "folio", "confirm"}
+
+
+def _place_entries(items, floor=1):
+    """``[(row id, {field: value or None}, confirm)]`` of the *items* of ``place`` (at least *floor*), each value checked; ``ValueError("bad_request")`` for a malformed call, ``ValueError("bad_value")`` for a value a field does not take."""
+    if (
+        not isinstance(items, (list, tuple))
+        or not floor <= len(items) <= MAX_BULK_ROWS
+        or not all(isinstance(i, dict) and set(i) <= PLACE_KEYS for i in items)
+    ):
+        raise ValueError("bad_request")
+    entries = []
+    for item in items:
+        row_id = as_uuid(item.get("row"))
+        confirm = item.get("confirm", False)
+        fields = {f: item[f] for f in ("position", "point", "folio") if f in item}
+        if (
+            row_id is None
+            or not isinstance(confirm, bool)
+            or (confirm and "position" in fields)
+            or not (fields or confirm)
+        ):
+            raise ValueError("bad_request")
+        entries.append(
+            (row_id, {f: _checked(f, v) for f, v in fields.items()}, confirm)
+        )
+    if len({e[0] for e in entries}) != len(entries):
+        raise ValueError("bad_request")
+    return entries
+
+
+def _zone_choices(run, zones):
+    """``{key: bool}`` of *zones* (``None`` for none), each key one of the Component zones of the run's export; ``ValueError("bad_request")`` otherwise."""
+    if zones is None:
+        return {}
+    known = {
+        targets.zone_key(z)
+        for z in run.options.get("component_zones") or ()
+        if isinstance(z.get("position"), Mapping)
+    }
+    if (
+        not isinstance(zones, dict)
+        or len(zones) > MAX_BULK_ROWS
+        or not all(
+            isinstance(k, str) and k in known and isinstance(v, bool)
+            for k, v in zones.items()
+        )
+    ):
+        raise ValueError("bad_request")
+    return zones
+
+
+def _zone_positions(run):
+    """``{key: position}`` of the Component zones of the run's export that have a position, the first zone of a key winning (the one ``targets.named_zone`` picks)."""
+    positions = {}
+    for zone in run.options.get("component_zones") or ():
+        if isinstance(zone.get("position"), Mapping):
+            positions.setdefault(targets.zone_key(zone), zone["position"])
+    return positions
+
+
+def _confirm_zones(run, choices):
+    """Record that the Component zones of *choices* (``{key: bool}``) were checked on the image (``True``) or not (``False``): ``options["confirmed_zones"]``, ``{key: position}``, the position the export holds for the key."""
+    if not choices:
+        return
+    positions = _zone_positions(run)
+
+    def update(options):
+        held = {
+            k: v
+            for k, v in (options.get("confirmed_zones") or {}).items()
+            if choices.get(k) is not False
+        }
+        held.update({k: positions[k] for k, on in choices.items() if on})
+        return {"confirmed_zones": held}
+
+    set_options(run, update)
+
+
+def place(run, items, zones=None):
+    """Write the position, point and folio of several rows, one value per row: a ``typed`` claim each.
+
+    *items* (at most ``MAX_BULK_ROWS``) are ``{"row", "position"?, "point"?,
+    "folio"?, "confirm"?}``. A ``position`` is a position, ``{"shape":
+    "none"}`` (decided: no position) or ``None`` (the typed value is taken
+    away: an export position comes back to be checked). ``confirm: true``
+    copies the row's own position (an export one) into a typed claim and
+    takes no ``position``. A position's ``image`` must be an image service or
+    a canvas of the Document's manifest, a confirmed one included, and so
+    must the image of a Component zone checked. *zones*
+    (``{key: bool}``, the ``key`` of ``component_zones``) records that
+    Component zones of the export were checked on the image (``True``) or not
+    any more (``False``); *items* may then be empty. All or nothing, in one
+    transaction under the run's lock: one read, one ``bulk_update``. Returns
+    the rows, by position.
+    ``ValueError("bad_request")`` for a malformed call, ``ValueError("bad_value")``
+    for a value a field does not take or a ``confirm`` on a row without
+    position, ``ValueError("zone_not_in_document")`` or
+    ``ValueError("zone_without_service")`` for a position off the manifest,
+    ``ValueError("busy")`` while the run is not ``collecting`` or ``review``
+    or a row holds a journal (``FIXED_STATES``);
+    ``AnalysisRow.DoesNotExist`` when a row is gone or of another run.
+    """
+    entries = _place_entries(items, floor=0 if zones else 1)
+    ids = [e[0] for e in entries]
+    with transaction.atomic():
+        locked = editable_run(run.pk)
+        choices = _zone_choices(locked, zones)
+        found = list(
+            AnalysisRow.objects.select_for_update()
+            .filter(run_id=locked.pk, pk__in=ids)
+            .order_by("position", "id")
+        )
+        if len(found) != len(ids):
+            raise AnalysisRow.DoesNotExist
+        if any(r.state in FIXED_STATES for r in found):
+            raise ValueError("busy")
+        by_id = {r.pk: r for r in found}
+        resolved = []
+        for row_id, fields, confirm in entries:
+            if confirm:
+                held = (by_id[row_id].cells.get("position") or {}).get("value")
+                if not placement.is_position(held):
+                    raise ValueError("bad_value")
+                fields = {**fields, "position": held}
+            resolved.append((row_id, fields))
+        positions = _zone_positions(locked)
+        _on_document(
+            locked,
+            [f["position"] for _, f in resolved if "position" in f]
+            + [positions[key] for key, on in choices.items() if on],
+        )
+        priority = settings_store.load(locked.user, "priority")
+        now = timezone.now()
+        for row_id, fields in resolved:
+            row = by_id[row_id]
+            for field, value in fields.items():
+                row.cells, row.state = _typed(
+                    row, field, value, locked.options, priority
+                )
+            row.updated_at = now
+        AnalysisRow.objects.bulk_update(found, ["cells", "state", "updated_at"])
+        _confirm_zones(locked, choices)
+        touch(locked)
+    return found
+
+
+def _on_document(run, positions):
+    """``ValueError`` with the code of ``geometry.Unplaced`` unless every real position of *positions* names an image of the Document's manifest."""
+    real = [p for p in positions if placement.is_position(p)]
+    if not real:
+        return
+    _, canvases = geometry.document_canvases(run.document_id)
+    for position in real:
+        try:
+            geometry.canvas_for(position, canvases)
+        except geometry.Unplaced as refused:
+            raise ValueError(refused.code) from None
 
 
 def add_row(run, kind="point"):

@@ -258,7 +258,11 @@ describe("rowView", () => {
         );
         expect(component).toMatchObject({ field: "word", editor: "text" });
         const position = view.cells.find((cell) => cell.column === "position");
-        expect(position).toMatchObject({ text: "no position", editor: "none" });
+        expect(position).toMatchObject({ text: "to place", editor: "none" });
+        const stored = rowView(row(1, { placement: "stored" }), context());
+        expect(
+            stored.cells.find((cell) => cell.column === "position").text,
+        ).toBe("stored");
     });
 
     it("keeps a value from a file as text and marks a written row fixed", () => {

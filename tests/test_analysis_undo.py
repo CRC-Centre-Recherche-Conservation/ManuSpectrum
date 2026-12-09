@@ -42,7 +42,7 @@ from manuspectrum.measurement_files.writer import digest
 from manuspectrum.models import AnalysisRow, Embargo, MeasurementItem, MeasurementRun
 from manuspectrum.utils.public_visibility import anonymous_user, draft_state_id_set
 from tests.explorer_fixtures import ACTIVE
-from tests.test_analysis_plan import position
+from tests.test_analysis_plan import checked_zones, export_zone, position
 from tests.test_measurement_writer import publish_graph
 from tests.test_analysis_writer import two_targets
 from tests.test_analysis_write_run import WriteRunCase
@@ -629,6 +629,25 @@ class KeptTests(UndoCase):
         (component,) = set(self.made("component"))
         self.undo()
         self.assertFalse(self.exists(component))
+
+    def test_the_zone_written_on_a_component_goes_with_it(self):
+        zone = export_zone()
+        self.campaign(component_zones=[zone], confirmed_zones=checked_zones(zone))
+        (component,) = set(self.made("component"))
+        (tile,) = self.tiles_of(component, "location_in_document", "component")
+        self.undo()
+        self.assertFalse(self.exists(component))
+        self.assertFalse(TileModel.objects.filter(pk=tile.pk).exists())
+
+    def test_a_component_whose_zone_was_moved_is_kept(self):
+        zone = export_zone()
+        self.campaign(component_zones=[zone], confirmed_zones=checked_zones(zone))
+        (component,) = set(self.made("component"))
+        tile = self.tile_of(component, "location_in_document", "component")
+        self.edit(tile, "location_in_document", None, "component")
+        self.undo()
+        self.assertTrue(self.exists(component))
+        self.assertIn(("component", component, "kept_modified"), self.kept())
 
     def test_a_component_cited_by_another_record_is_kept(self):
         self.campaign()

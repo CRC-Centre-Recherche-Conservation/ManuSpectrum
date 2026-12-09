@@ -4,6 +4,7 @@ import {
     buildFailure,
     closedNote,
     dataValue,
+    exportLine,
     readButton,
     readingLine,
     readingProgress,
@@ -151,5 +152,25 @@ describe("dataValue", () => {
             files: 14,
             rows: 3,
         });
+    });
+});
+
+describe("exportLine", () => {
+    it("counts the positions the export gave and those that name a page", () => {
+        expect(exportLine({ export: { zones: 3, matched: 3 } })).toBe(
+            "3 positions in the export",
+        );
+        expect(exportLine({ export: { zones: 1, matched: 1 } })).toBe(
+            "1 position in the export",
+        );
+        expect(exportLine({ export: { zones: 4, matched: 2 } })).toBe(
+            "4 positions in the export, 2 on a page of this document",
+        );
+    });
+
+    it("says nothing without a position or without the answer", () => {
+        expect(exportLine({ export: { zones: 0, matched: 0 } })).toBeNull();
+        expect(exportLine({})).toBeNull();
+        expect(exportLine(null)).toBeNull();
     });
 });
