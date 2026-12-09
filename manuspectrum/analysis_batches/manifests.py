@@ -34,7 +34,7 @@ from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.files import File as StagedFile
 from django.db import transaction
-from django.db.models import TextField
+from django.db.models import Q, TextField
 from django.db.models.functions import Cast
 from django.http import HttpRequest, QueryDict
 from django.utils.datastructures import MultiValueDict
@@ -162,22 +162,18 @@ def files_of(manifest) -> list[File]:
 
 
 def remove(manifest) -> str:
-    """Delete *manifest*, its ``File`` rows, then their bytes once committed.
+    """Delete *manifest* and its ``File`` rows (Arches' ``post_delete`` receiver removes their bytes).
 
     ``"in_use"`` and nothing removed when a canvas carries an annotation (the
     manifest's own rule, ``IIIFManifest.delete``).
     """
     files = files_of(manifest)
-    stored = [(row.path.storage, row.path.name) for row in files]
     with transaction.atomic():
         try:
             manifest.delete()
         except IIIFManifestValidationError:
             return "in_use"
         File.objects.filter(pk__in=[row.pk for row in files]).delete()
-        transaction.on_commit(
-            lambda: [storage.delete(name) for storage, name in stored]
-        )
         transaction.on_commit(lambda: metrics.analysis_image("removed"))
     return "removed"
 
@@ -204,33 +200,38 @@ def leftovers(run, known=()) -> list[IIIFManifest]:
 
 
 def named_elsewhere(globalid) -> bool:
-    """Whether a tile of a manifest node names the manifest *globalid*."""
+    """Whether a tile of a manifest node names the manifest *globalid*, in its data or in a pending provisional edit."""
     nodegroups = Node.objects.filter(datatype="manifest").values("nodegroup_id")
+    needle = str(globalid)
     return (
         TileModel.objects.filter(nodegroup_id__in=nodegroups)
-        .annotate(text=Cast("data", TextField()))
-        .filter(text__contains=str(globalid))
+        .annotate(
+            text=Cast("data", TextField()),
+            pending=Cast("provisionaledits", TextField()),
+        )
+        .filter(Q(text__contains=needle) | Q(pending__contains=needle))
         .exists()
     )
 
 
 def forget_inflight(run, rows=None) -> None:
-    """Remove the file a call the rows' journals show interrupted had stored.
+    """Remove the file a call the rows' journals show interrupted had stored, and clear the journals' ``manifest.inflight``.
 
     A journal's ``manifest.inflight`` is the stored name of the image the view
-    was reading when the call stopped. It stays when a canvas of a manifest of
-    the run names it (the call had finished).
+    was reading when the call stopped. The file stays when a canvas of a
+    manifest of the run names it (the call had finished). A name is acted on
+    once: the key is removed from every journal handled, so a later upload under
+    the same name is never taken for the interrupted one.
     """
-    rows = AnalysisRow.objects.filter(run=run) if rows is None else rows
-    names = [
-        found
-        for found in (
-            ((row.written or {}).get("manifest") or {}).get("inflight") for row in rows
-        )
-        if found
+    rows = list(AnalysisRow.objects.filter(run=run) if rows is None else rows)
+    handled = [
+        row
+        for row in rows
+        if ((row.written or {}).get("manifest") or {}).get("inflight")
     ]
-    if not names:
+    if not handled:
         return
+    names = [row.written["manifest"]["inflight"] for row in handled]
     live = {
         row.path.name
         for manifest in IIIFManifest.objects.filter(transactionid=run.transaction_id)
@@ -239,6 +240,9 @@ def forget_inflight(run, rows=None) -> None:
     forget_stored(
         [n for n in names if f"{settings.UPLOADED_FILES_DIR}/{n}" not in live]
     )
+    for row in handled:
+        row.written["manifest"].pop("inflight")
+        row.save(update_fields=["written", "updated_at"])
 
 
 def document_transaction(run) -> uuid.UUID:

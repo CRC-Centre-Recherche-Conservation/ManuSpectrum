@@ -9,7 +9,6 @@ Nothing here writes an Arches resource.
 """
 
 import logging
-import os
 import uuid
 from collections import Counter
 from functools import partial
@@ -52,7 +51,6 @@ from manuspectrum.constants.analysis_batches import (
     FIELD_PRIORITY,
     FIELDS,
     IMAGES_WAITING,
-    MANIFEST_SUFFIXES,
     MAX_EXCLUDED_WORDS,
     MAX_PAIRS,
     PLAN_BLOCKERS,
@@ -719,7 +717,7 @@ def _cause(code):
     """``{"code", "label"}`` of the cause that holds a file back (the label in the active language), or ``None``."""
     if not code:
         return None
-    table = measurement_constants.CAUSES
+    table = {**ERROR_LABELS, **measurement_constants.CAUSES}
     return {"code": code, "label": gettext(table[code]) if code in table else ""}
 
 
@@ -955,7 +953,6 @@ class BatchFileDecisionsView(BatchBase):
         read again at every rebuild). Every image is judged alone: one that cannot
         take the answer is in ``skipped`` with its reason (``closeups.refusal`` for
         the card's limits, ``closeup_no_row`` when its name codes no measurement,
-        ``closeup_own_format`` for a format the image viewer does not take,
         ``closeup_written`` once its row or the measurement's is written,
         ``closeup_not_isolated`` for any other file) and nothing is changed for it.
         """
@@ -1057,10 +1054,8 @@ def _closeup_refusals(run, items, action):
             reason = "closeup_no_row"
         elif action == "attach":
             reason = closeups.refusal(limits, item, held[target])
-        elif os.path.splitext(item.source_name)[1].lower() not in MANIFEST_SUFFIXES:
-            reason = "closeup_own_format"
         else:
-            reason = None
+            reason = closeups.refusal(limits, item)
         if reason:
             refused[key] = reason
         elif action == "attach":

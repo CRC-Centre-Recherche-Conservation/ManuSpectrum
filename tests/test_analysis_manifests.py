@@ -344,3 +344,108 @@ class LeftoverTests(ManifestCase):
         document = manifests.create(run, "document", self.item(run))
 
         self.assertEqual(manifests.leftovers(run, known=[str(document.globalid)]), [])
+
+
+class ForgetInflightTests(ManifestCase):
+    NAME = "X05-2_Ca_K.tif"
+
+    def journaled(self, run, name=None):
+        return AnalysisRow.objects.create(
+            run=run,
+            position=1,
+            key="r",
+            origin="sources",
+            state="written",
+            written={"manifest": {"globalid": None, "inflight": name or self.NAME}},
+        )
+
+    def stored(self, name=None):
+        return models.File.objects.create(
+            path=ContentFile(b"bytes", name=name or self.NAME)
+        )
+
+    def test_the_file_of_an_interrupted_call_is_removed_and_the_key_cleared(self):
+        run = self.run_of()
+        row = self.journaled(run)
+        orphan = self.stored()
+
+        manifests.forget_inflight(run)
+
+        self.assertFalse(models.File.objects.filter(pk=orphan.pk).exists())
+        row.refresh_from_db()
+        self.assertNotIn("inflight", row.written["manifest"])
+
+    def test_a_later_upload_under_the_same_name_survives_a_second_pass(self):
+        run = self.run_of()
+        self.journaled(run)
+        self.stored()
+        manifests.forget_inflight(run)
+        newcomer = self.stored()
+
+        manifests.forget_inflight(run)
+
+        self.assertTrue(models.File.objects.filter(pk=newcomer.pk).exists())
+
+    def test_the_rows_handed_in_are_cleared_too(self):
+        run = self.run_of()
+        row = self.journaled(run)
+        self.stored()
+
+        manifests.forget_inflight(run, [row])
+
+        self.assertNotIn("inflight", row.written["manifest"])
+        row.refresh_from_db()
+        self.assertNotIn("inflight", row.written["manifest"])
+
+
+class NamedElsewhereTests(ManifestCase):
+    def setUp(self):
+        super().setUp()
+        graph = models.GraphModel.objects.create(
+            name="named elsewhere", isresource=True
+        )
+        group = models.NodeGroup.objects.create()
+        models.DDataType.objects.get_or_create(
+            datatype="manifest",
+            defaults={
+                "iconclass": "fa fa-file",
+                "modulename": "manifest.py",
+                "classname": "ManifestDataType",
+                "defaultconfig": {},
+                "isgeometric": False,
+            },
+        )
+        self.node = models.Node.objects.create(
+            graph=graph,
+            nodegroup=group,
+            name="manifest",
+            datatype="manifest",
+            istopnode=False,
+        )
+
+    def tile(self, **fields):
+        graph = self.node.graph
+        resource = models.ResourceInstance.objects.create(graph=graph)
+        return models.TileModel.objects.create(
+            resourceinstance=resource,
+            nodegroup_id=self.node.nodegroup_id,
+            **{"data": {}, **fields},
+        )
+
+    def test_a_manifest_a_tile_names_is_named(self):
+        globalid = uuid.uuid4()
+        self.tile(data={str(self.node.nodeid): f"/manifest/{globalid}"})
+        self.assertTrue(manifests.named_elsewhere(globalid))
+
+    def test_a_manifest_a_pending_provisional_edit_names_is_named(self):
+        globalid = uuid.uuid4()
+        self.tile(
+            provisionaledits={
+                "7": {"value": {"n": f"/manifest/{globalid}"}, "status": "review"}
+            }
+        )
+        self.assertTrue(manifests.named_elsewhere(globalid))
+
+    def test_a_manifest_no_tile_names_is_not(self):
+        self.tile()
+        self.assertFalse(manifests.named_elsewhere(uuid.uuid4()))

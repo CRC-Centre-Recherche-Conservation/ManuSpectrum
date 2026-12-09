@@ -4770,6 +4770,52 @@ class IsolatedImageTests(ApiCase):
         )
         self.assertEqual(answer.json()["changed"], 0)
 
+    def refused_run(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        self.measure(run, "X3_f12v.mca")
+        tif = self.image(run, "X3_f12v_loupe.tif")
+        wide = self.image(run, "Lone_view.jpg", size=11 * 1024 * 1024)
+        fine = self.image(run, "Lone_other.jpg")
+        batch_rows.build_rows(run)
+        return run, tif, wide, fine
+
+    def test_an_isolated_photo_the_card_refuses_is_set_aside_with_the_reason_and_has_no_row(
+        self,
+    ):
+        run, tif, wide, fine = self.refused_run()
+        shown = self.shown(run)
+        for item, code in ((tif, "closeup_format"), (wide, "closeup_too_large")):
+            found = shown[str(item.id)]
+            self.assertEqual(
+                (found["decision"], found["cause"]["code"], found["row"]),
+                ("aside", code, None),
+            )
+            self.assertTrue(found["cause"]["label"])
+        self.assertNotEqual(shown[str(fine.id)]["decision"], "aside")
+        self.assertEqual(
+            sorted(
+                r.cells["code"]["value"] for r in AnalysisRow.objects.filter(run=run)
+            ),
+            ["Lone_other", "X3"],
+        )
+        listed = self.send("get", self.name("files", run) + "?aside=1").json()
+        self.assertEqual(
+            {f["name"] for f in listed["files"]},
+            {"X3_f12v_loupe.tif", "Lone_view.jpg"},
+        )
+
+    def test_the_reason_goes_when_the_card_takes_the_photo_again(self):
+        run, tif, _, _ = self.refused_run()
+        with mock.patch.object(
+            closeups,
+            "limits",
+            return_value=closeups.Limits((".tif", ".jpg"), None, None),
+        ):
+            batch_rows.build_rows(run)
+        tif.refresh_from_db()
+        self.assertEqual(tif.cause, "")
+        self.assertIsNotNone(tif.row_id)
+
     def test_attach_beyond_the_count_the_card_takes_is_refused(self):
         run = self.make_batch(state="review", **CAMPAIGN)
         self.measure(run, "X3_f12v.mca")
@@ -4785,15 +4831,19 @@ class IsolatedImageTests(ApiCase):
         (skipped,) = answer.json()["skipped"]
         self.assertEqual(skipped["reason"], "closeup_too_many")
 
-    def test_own_for_a_format_the_image_viewer_does_not_take_is_refused(self):
+    def test_own_for_a_photo_the_card_refuses_is_refused_with_the_cards_reason(self):
         run = self.make_batch(state="review", **CAMPAIGN)
         self.measure(run, "X3_f12v.mca")
-        bmp = self.image(run, "X3_f12v_loupe.bmp")
+        tif = self.image(run, "X3_f12v_loupe.tif")
+        bmp = self.image(run, "X3_f12v_other.bmp")
         batch_rows.build_rows(run)
-        answer = self.decide(run, [bmp], "own")
+        answer = self.decide(run, [tif, bmp], "own")
         (skipped,) = answer.json()["skipped"]
-        self.assertEqual(skipped["reason"], "closeup_own_format")
-        self.assertEqual(self.kind_of(bmp), "point")
+        self.assertEqual(
+            (skipped["id"], skipped["reason"]), (str(tif.id), "closeup_format")
+        )
+        self.assertEqual(answer.json()["changed"], 1)
+        self.assertEqual(self.kind_of(bmp), "imaging")
 
     def test_an_image_in_a_written_row_is_refused(self):
         run, near, _ = self.campaign()

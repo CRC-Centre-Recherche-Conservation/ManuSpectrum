@@ -30,7 +30,14 @@ from arches.app.utils.permission_backend import (
     get_nodegroups_by_perm,
 )
 
-from manuspectrum.analysis_batches import closeups, geometry, names, placement, targets
+from manuspectrum.analysis_batches import (
+    closeups,
+    geometry,
+    names,
+    placement,
+    previews,
+    targets,
+)
 from manuspectrum.constants.analysis_batches import (
     MANIFEST_SUFFIXES,
     IDENTIFIER_INTERNAL_ITEM,
@@ -67,6 +74,7 @@ BLOCK_OTHER_PROJECT = "other_project"
 BLOCK_SAMPLE_UNKNOWN = "sample_unknown"
 BLOCK_POSITION_UNCHECKED = "position_unchecked"
 BLOCK_IMAGE_FORMAT = "image_format"
+BLOCK_IMAGE_RANGE = "image_range"
 BLOCK_VIEW_LIMITS = "view_limits"
 
 WARN_TARGETS_DOCUMENT = "targets_document"
@@ -759,6 +767,8 @@ def _blockers(ctx, row, existing):
         for item in _manifest_items(ctx, row)
     ):
         found.append(BLOCK_IMAGE_FORMAT)
+    if any(item.cause == previews.FLOAT_CAUSE for item in _manifest_items(ctx, row)):
+        found.append(BLOCK_IMAGE_RANGE)
     if any(
         closeups.refusal(ctx.limits, item, held)
         for held, item in enumerate(_view_items(ctx, row))

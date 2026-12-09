@@ -1513,7 +1513,9 @@ class ImagesUndoTests(ImagesPhaseCase, UndoCase):
         self.assertEqual(self.uploaded(), [])
         self.assertEqual(self.run.state, "undone")
 
-    def test_a_manifest_no_journal_names_is_removed_and_the_documents_stays(self):
+    def test_the_document_manifest_the_run_started_goes_with_the_undo_unless_a_tile_names_it(
+        self,
+    ):
         self.run = self.writing()
         self.imaging(self.run, "X05-2 Ca K.tif", point="a")
         self.drive()
@@ -1522,15 +1524,29 @@ class ImagesUndoTests(ImagesPhaseCase, UndoCase):
             "loose",
             MeasurementItem.objects.get(row=self.imaging(self.run, "loose.tif")),
         )
-        own = IIIFManifest.objects.create(
-            label="doc",
-            url=f"/manifest/{uuid.uuid4()}",
-            manifest={},
-            transactionid=uuid.uuid5(self.run.transaction_id, "document-manifest"),
+        tx = uuid.uuid5(self.run.transaction_id, "document-manifest")
+
+        def started(label):
+            globalid = uuid.uuid4()
+            return IIIFManifest.objects.create(
+                label=label,
+                globalid=globalid,
+                url=f"/manifest/{globalid}",
+                manifest={"sequences": [{"canvases": []}]},
+                transactionid=tx,
+            )
+
+        unattached, attached = started("started"), started("attached")
+        node = Node.objects.filter(datatype="manifest").first()
+        TileModel.objects.create(
+            resourceinstance=self.stored,
+            nodegroup_id=node.nodegroup_id,
+            data={str(node.nodeid): attached.url},
         )
         self.undo()
         self.assertFalse(IIIFManifest.objects.filter(pk=loose.pk).exists())
-        self.assertTrue(IIIFManifest.objects.filter(pk=own.pk).exists())
+        self.assertFalse(IIIFManifest.objects.filter(pk=unattached.pk).exists())
+        self.assertTrue(IIIFManifest.objects.filter(pk=attached.pk).exists())
         self.assertEqual(IIIFManifest.objects.count(), 1)
 
     def test_a_row_whose_manifest_removal_fails_is_rolled_back_and_retried(self):

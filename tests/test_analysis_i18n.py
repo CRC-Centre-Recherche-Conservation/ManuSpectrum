@@ -110,6 +110,7 @@ class AnalysisLabelTests(SimpleTestCase):
                 "sample_unknown",
                 "position_unchecked",
                 "image_format",
+                "image_range",
                 "view_limits",
             },
         )

@@ -628,6 +628,24 @@ def _link_items(items, drafts, row_ids):
         MeasurementItem.objects.bulk_update(changed, ["row"])
 
 
+def _set_aside_refused(items, refused):
+    """Set aside, with their reason as the cause, the isolated photos the micro-imaging card refuses (*refused*, ``{item id: reason}``); drop that cause from a photo the card takes now. Another cause stays."""
+    reasons = {closeups.REASON_FORMAT, closeups.REASON_SIZE}
+    changed = []
+    for item in items:
+        reason = refused.get(str(item.id), "")
+        if item.cause not in ("", *reasons) or (
+            item.cause == reason and (item.decision == "aside" or not reason)
+        ):
+            continue
+        item.cause = reason
+        if reason:
+            item.decision = "aside"
+        changed.append(item)
+    if changed:
+        MeasurementItem.objects.bulk_update(changed, ["decision", "cause"])
+
+
 def build_rows(run, cards=None):
     """Read the run's sources, merge them and write the run's rows.
 
@@ -665,7 +683,7 @@ def build_rows(run, cards=None):
         )
         partials.extend(existing.partials(cards, shelfmark, codes))
         isolated = set(ungrouped)
-        partials, image_targets = images.place_isolated(
+        partials, image_targets, refused = images.place_isolated(
             partials,
             [i for i in items if str(i.id) in isolated],
             run.options.get("image_choices") or {},
@@ -710,6 +728,7 @@ def build_rows(run, cards=None):
 
         ids = _write_rows(run, drafts, old_rows, successors)
         _link_items(items, drafts, ids)
+        _set_aside_refused(items, refused)
 
         set_options(
             run,

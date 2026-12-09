@@ -1242,6 +1242,7 @@ class ImagesInterruptedTests(ImagesPhaseCase):
         found = self.row_now(row)
         self.assertEqual((found.state, found.error), ("written", ""))
         self.assertEqual(len(found.written["manifest"]["todo"]), 2)
+        self.assertNotIn("inflight", found.written["manifest"])
         self.assertEqual(File.objects.count(), self.files_before)
         self.assertEqual(self.uploaded(), [])
         self.get.side_effect = None
@@ -1270,6 +1271,26 @@ class ImagesInterruptedTests(ImagesPhaseCase):
         self.assertFalse(File.objects.filter(pk=orphan.pk).exists())
         self.assertEqual(File.objects.count(), self.files_before + 1)
         self.assertEqual(self.uploaded(), ["X05-2_Ca_K.tif"])
+        self.assertNotIn("inflight", self.row_now(row).written["manifest"])
+
+    def test_a_reset_removes_the_file_a_killed_call_left_and_forgets_its_name(self):
+        class Killed(BaseException):
+            pass
+
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", point="a")
+        self.get.side_effect = Killed()
+        with self.commit_at_once(), self.assertRaises(Killed):
+            while writer.write_run(run):
+                pass
+        orphan = File.objects.get(tile__isnull=True, path__endswith="X05-2_Ca_K.tif")
+        self.assertEqual(self.uploaded(), ["X05-2_Ca_K.tif"])
+
+        with self.commit_at_once():
+            writer._reset_manifest(run, self.row_now(row))
+
+        self.assertFalse(File.objects.filter(pk=orphan.pk).exists())
+        self.assertEqual(self.uploaded(), [])
         self.assertNotIn("inflight", self.row_now(row).written["manifest"])
 
     def test_a_stop_between_two_images_resumes_with_the_same_manifest(self):

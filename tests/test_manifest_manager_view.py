@@ -360,6 +360,50 @@ class FailedCallTests(TestCase):
         )
         self.assertEqual(self.media_files(), ["folio_other.png"])
 
+    def test_an_unknown_manifest_answers_400_with_its_reason(self):
+        upload = SimpleUploadedFile("folio.png", PNG, content_type="image/png")
+        with mock.patch("manuspectrum.views.manifest_manager.requests.get") as fetched:
+            response = self.client.post(
+                URL,
+                data={"manifest": f"/manifest/{uuid.uuid4()}", "files": [upload]},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["reason"], "unknown_manifest")
+        fetched.assert_not_called()
+
+    def test_a_create_without_an_accepted_file_answers_400_and_leaves_nothing(self):
+        upload = SimpleUploadedFile("notes.txt", b"x", content_type="text/plain")
+        response = self.client.post(
+            URL,
+            data={"operation": "create", "manifest_title": "Folio", "files": [upload]},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["reason"], "bad_request")
+        self.assertFalse(models.IIIFManifest.objects.exists())
+
+    def test_a_bad_canvas_selection_answers_400(self):
+        manifest = make_manifest()
+        response = self.client.post(
+            URL, data={"manifest": manifest.url, "selected_canvases": "{not json"}
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["reason"], "bad_request")
+
+    def test_a_failure_the_image_server_did_not_cause_is_not_called_one(self):
+        with mock.patch.object(
+            models.IIIFManifest.objects, "create", side_effect=RuntimeError("db")
+        ):
+            with mock.patch(
+                "manuspectrum.views.manifest_manager.requests.get"
+            ) as fetched:
+                fetched.return_value.json.return_value = {"width": 1, "height": 1}
+                fetched.return_value.raise_for_status.return_value = None
+                with self.assertRaises(RuntimeError):
+                    self.create()
+
     def test_the_stored_name_is_the_one_of_the_info_json_url(self):
         recorded = []
         with mock.patch(

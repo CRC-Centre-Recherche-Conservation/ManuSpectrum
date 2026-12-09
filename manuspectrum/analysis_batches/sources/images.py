@@ -184,20 +184,24 @@ def _own(item, reading):
 
 
 def place_isolated(found, items, choices, limits, shelfmark, codes):
-    """``(partials, targets)``: *found* with each isolated image of *items* placed, and ``{item id: code of the measurement its name codes or None}``.
+    """``(partials, targets, refused)``: *found* with each isolated image of *items* placed, ``{item id: code of the measurement its name codes or None}`` and ``{item id: reason}`` of the images no row takes.
 
     An image whose name reads as the family, number and page of one measurement
     of *found* (``_target``) joins that measurement's partial: it becomes a
     view of its analysis (the item is one of its ``item_ids``). Any other
     becomes a partial of its own, an ``imaging`` row of technique
-    ``decisions.MACRO_MICRO``. *choices* (``{item id: "attach" | "own"}``) is
-    the person's answer: ``own`` always gives an own row; ``attach`` and the
-    default join the measurement when the image fits the micro-imaging card
-    (``closeups.refusal``, counting the views the measurement already has) and
-    otherwise fall back to an own row. *items* are taken in file-name order.
+    ``decisions.MACRO_MICRO``, whose image is a view of that analysis too.
+    *choices* (``{item id: "attach" | "own"}``) is the person's answer: ``own``
+    always gives an own row; ``attach`` and the default join the measurement
+    when the image fits the micro-imaging card (``closeups.refusal``, counting
+    the views the measurement already has) and otherwise fall back to an own
+    row. An image the card refuses by format or size cannot be a view of an
+    analysis of its own either: it gets no row and its reason
+    (``closeups.REASON_FORMAT``, ``REASON_SIZE``) is in the third answer.
+    *items* are taken in file-name order.
     """
     result = list(found)
-    targets, held = {}, defaultdict(int)
+    targets, refused, held = {}, {}, defaultdict(int)
     ordered = sorted(items, key=lambda i: (i.relative_dir, i.source_name, str(i.id)))
     for item in ordered:
         reading = matching.read_name(
@@ -217,6 +221,8 @@ def place_isolated(found, items, choices, limits, shelfmark, codes):
                 item_ids=(*partial.item_ids, str(item.id)),
                 anchors=(*partial.anchors, f"item:{item.id}"),
             )
+        elif reason := closeups.refusal(limits, item):
+            refused[str(item.id)] = reason
         else:
             result.append(_own(item, reading))
-    return result, targets
+    return result, targets, refused

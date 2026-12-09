@@ -8,10 +8,14 @@ order) or floating-point image is stretched between its extrema. An image Pillow
 over its pixel limit (``Image.MAX_IMAGE_PIXELS``), makes no preview and gets
 the cause ``image_unreadable``.
 
-The decoded image is the only full-size copy: it is reduced in place of any
-other copy (``draft`` for a JPEG, ``reduce`` otherwise, ``exif_transpose`` in
-place) to at most ``WORKING`` pixels a side before it is flattened, and both
-sizes are made from that reduction.
+The decoded image is the only full-size copy: it is reduced (``draft`` for a
+JPEG, ``reduce`` or, for the modes ``reduce`` cannot take, a box ``resize``)
+to at most ``WORKING`` pixels a side before it is turned upright and
+flattened, and both sizes are made from that reduction.
+
+A 32-bit floating-point image whose values leave 0 to 1 gets the cause
+``image_float_range``: the image server answers its ``info.json`` and fails on
+every tile.
 """
 
 import io
@@ -28,6 +32,7 @@ SIZES = (256, 1024)
 WORKING = 2048
 """Longest side, in pixels, the full-size decode is reduced to before it is flattened."""
 CAUSE = "image_unreadable"
+FLOAT_CAUSE = "image_float_range"
 JPEG_QUALITY = 82
 DEEP_MODES = ("I;16", "I;16L", "I;16B", "I;16N", "I", "F")
 
@@ -36,14 +41,31 @@ def name_of(item_id, size):
     return f"{item_id}-preview-{size}.jpg"
 
 
+class FloatRange(ValueError):
+    """A floating-point image whose values are not all in 0 to 1."""
+
+
 def _reduced(image):
-    """*image* at no more than ``WORKING`` pixels a side, without a second full-size copy of a mode ``reduce`` cannot take."""
+    """*image* at no more than ``WORKING`` pixels a side, without a full-size copy in another mode."""
     factor = max(image.size) // WORKING
     if factor < 2:
         return image
-    if image.mode.startswith("I;16"):
-        return image.convert("I").reduce(factor)
+    if image.mode.startswith("I;16") or image.mode in ("P", "PA", "1"):
+        width, height = image.size
+        return image.resize(
+            (max(width // factor, 1), max(height // factor, 1)), Image.BOX
+        )
     return image.reduce(factor)
+
+
+def _upright(reduced, original):
+    """*reduced* turned the way the EXIF orientation of *original* says (a reduction keeps no tag of a TIFF)."""
+    exif = original.getexif()
+    if exif.get(0x0112, 1) in range(2, 9):
+        if reduced is not original:
+            reduced.info["exif"] = exif.tobytes()
+        ImageOps.exif_transpose(reduced, in_place=True)
+    return reduced
 
 
 def _flat(image):
@@ -71,8 +93,11 @@ def _decode(handle):
             raise Image.DecompressionBombError(f"{width}x{height}")
         image.draft("RGB", (WORKING, WORKING))
         image.load()
-    ImageOps.exif_transpose(image, in_place=True)
-    return _flat(_reduced(image))
+    if image.mode == "F":
+        low, high = image.getextrema()
+        if not (0 <= low and high <= 1):
+            raise FloatRange(f"{low}..{high}")
+    return _flat(_upright(_reduced(image), image))
 
 
 def _jpeg(image, size):
@@ -93,7 +118,8 @@ def build(run, item):
     """Store the previews of *item*; returns whether it has them.
 
     An item that already has every size is left alone. A failure marks the
-    item with ``image_unreadable`` and stores nothing.
+    item with ``image_unreadable`` (``image_float_range`` for a float image out
+    of range) and stores nothing.
     """
     if _present(run.id, item.id):
         return True
@@ -108,9 +134,9 @@ def build(run, item):
         UnidentifiedImageError,
         Image.DecompressionBombError,
         MemoryError,
-    ):
+    ) as failure:
         logger.info("analyses batch %s: image preview refused", run.id, exc_info=True)
-        item.cause = CAUSE
+        item.cause = FLOAT_CAUSE if isinstance(failure, FloatRange) else CAUSE
         item.save(update_fields=["cause"])
         return False
     for size, data in stored.items():

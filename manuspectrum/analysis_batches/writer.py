@@ -1164,10 +1164,10 @@ def _reset_manifest(run, row):
     )
     for manifest in [*named, *manifests.leftovers(run)]:
         manifests.remove(manifest)
+    manifests.forget_inflight(run, [row])
     state.update(
         globalid=None, files=[], items=[], todo=[*state["items"], *state["todo"]]
     )
-    state.pop("inflight", None)
     row.save(update_fields=["written", "updated_at"])
 
 
@@ -1275,8 +1275,6 @@ def _publish_next(run, row):
             state, manifest = row.written["manifest"], None
     if state.get("inflight"):
         manifests.forget_inflight(run, [row])
-        state.pop("inflight")
-        row.save(update_fields=["written", "updated_at"])
     if state["todo"]:
         item = MeasurementItem.objects.filter(run=run, pk=state["todo"][0]).first()
         if item is None:
@@ -1304,6 +1302,13 @@ def _publish_next(run, row):
         _attach_manifest(run, row, manifest)
 
 
+def _forget_cut_call(row):
+    """Drop ``manifest.inflight`` from *row*'s journal: the view removed the file of a call the time limit cut."""
+    state = (row.written or {}).get("manifest") or {}
+    if state.pop("inflight", None):
+        row.save(update_fields=["written", "updated_at"])
+
+
 def _write_images(run):
     """Publish one image of the first written row that waits for its images; returns whether there was one.
 
@@ -1323,6 +1328,7 @@ def _write_images(run):
             raise Refused("not_permitted")
         _publish_next(run, row)
     except SoftTimeLimitExceeded:
+        _forget_cut_call(row)
         raise
     except Refused as refused:
         _fail_images(run, row, refused.code)

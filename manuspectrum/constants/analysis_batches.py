@@ -140,10 +140,6 @@ ERROR_LABELS = {
     "closeup_too_many": gettext_noop(
         "This analysis already holds as many macro/micro views as it can."
     ),
-    "closeup_own_format": gettext_noop(
-        "An image of its own is made into a manifest the image viewer reads: "
-        "use JPEG, TIFF or PNG."
-    ),
     "closeup_written": gettext_noop(
         "The analysis is already written: its images can no longer change."
     ),
@@ -232,6 +228,11 @@ PLAN_BLOCKERS = {
     "image_format": gettext_noop(
         "An image of this acquisition is in a format the image viewer does not "
         "take: use JPEG, TIFF or PNG."
+    ),
+    "image_range": gettext_noop(
+        "An image of this acquisition stores 32-bit floating-point values "
+        "outside 0 to 1, which the image server cannot show: export it as 8 or "
+        "16 bits."
     ),
     "view_limits": gettext_noop(
         "An image attached to this measurement does not fit its macro/micro "

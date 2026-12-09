@@ -1859,6 +1859,21 @@ class ImagingPlanTests(PlanCase):
         self.assertEqual(found.action, "blocked")
         self.assertIn("image_format", found.blockers)
 
+    def test_a_float_image_out_of_range_blocks_the_row_that_would_publish_it(self):
+        run = self.run_of()
+        row = self.imaging_row(run, images=("Ca K.tif", "Fe K.tif"))
+        MeasurementItem.objects.filter(row=row, source_name="Fe K.tif").update(
+            cause="image_float_range"
+        )
+        found = self.plan_of(row)
+        self.assertEqual(found.action, "blocked")
+        self.assertIn("image_range", found.blockers)
+
+    def test_a_readable_image_adds_no_range_blocker(self):
+        run = self.run_of()
+        found = self.plan_of(self.imaging_row(run, images=("Ca K.tif",)))
+        self.assertNotIn("image_range", found.blockers)
+
     def test_a_blocked_row_counts_no_manifest_and_no_image(self):
         run = self.run_of()
         self.imaging_row(run, images=("map.bmp",))

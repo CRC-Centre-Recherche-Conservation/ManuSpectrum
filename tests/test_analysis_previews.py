@@ -8,7 +8,7 @@ from unittest import mock
 
 from django.contrib.auth.models import Group, User
 from django.utils import timezone
-from PIL import Image
+from PIL import Image, ImageOps
 
 from manuspectrum.analysis_batches import previews
 from manuspectrum.measurement_files import prepare, staging
@@ -16,6 +16,7 @@ from manuspectrum.models import MeasurementItem
 from tests.test_analysis_api import ApiCase
 
 CAUSE = "image_unreadable"
+FLOAT_CAUSE = "image_float_range"
 
 
 def encoded(image, fmt, **options):
@@ -38,6 +39,12 @@ def bomb_png(width=40000, height=40000):
 def sixteen_bit_tiff(mode="I;16"):
     image = Image.new(mode, (60, 40))
     image.putdata([20000 + x * 4 for x in range(60 * 40)])
+    return encoded(image, "TIFF")
+
+
+def float_tiff(low, high):
+    image = Image.new("F", (60, 40))
+    image.putdata([low + (high - low) * x / 2399 for x in range(60 * 40)])
     return encoded(image, "TIFF")
 
 
@@ -121,6 +128,78 @@ class BuildTests(PreviewCase):
         image = self.preview(run, item, 256)
         self.assertEqual(image.size, (20, 40))
         self.assertEqual(len(image.getexif()), 0)
+
+    def test_a_big_endian_sixteen_bit_image_over_the_working_size_is_stretched(self):
+        image = Image.new("I;16B", (4200, 20))
+        image.putdata([20000 + x % 4200 for x in range(4200 * 20)])
+        run = self.make_batch(state="review")
+        item = self.image_item(run, encoded(image, "TIFF"), "deep.tif")
+        self.assertTrue(previews.build(run, item))
+        low, high = self.preview(run, item, 1024).convert("L").getextrema()
+        self.assertGreater(high - low, 100)
+
+    def test_a_palette_image_over_the_working_size_gets_its_previews(self):
+        run = self.make_batch(state="review")
+        wide = Image.new("P", (4200, 300), 3)
+        wide.putpalette([0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255] + [9] * 756)
+        item = self.image_item(run, encoded(wide, "PNG"), "indexed.png")
+        self.assertTrue(previews.build(run, item))
+        self.assertEqual(self.preview(run, item, 1024).size, (1024, 73))
+        red, green, blue = self.preview(run, item, 1024).getpixel((5, 5))
+        self.assertLess(red + green, 12)
+        self.assertGreater(blue, 240)
+
+    def test_a_one_bit_image_over_the_working_size_gets_its_previews(self):
+        run = self.make_batch(state="review")
+        item = self.image_item(
+            run, encoded(Image.new("1", (4200, 300), 1), "TIFF"), "bilevel.tif"
+        )
+        self.assertTrue(previews.build(run, item))
+        self.assertEqual(self.preview(run, item, 256).getpixel((5, 5)), (255, 255, 255))
+
+    def test_the_orientation_is_applied_to_the_reduced_image_not_the_full_one(self):
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        run = self.make_batch(state="review")
+        item = self.image_item(
+            run, encoded(Image.new("RGB", (6000, 400)), "PNG", exif=exif), "turned.png"
+        )
+        real = ImageOps.exif_transpose
+        sizes = []
+
+        def spy(image, *args, **kwargs):
+            sizes.append(image.size)
+            return real(image, *args, **kwargs)
+
+        with mock.patch.object(ImageOps, "exif_transpose", spy):
+            self.assertTrue(previews.build(run, item))
+        self.assertEqual(len(sizes), 1)
+        self.assertLessEqual(max(sizes[0]), previews.WORKING * 2)
+        self.assertEqual(self.preview(run, item, 1024).size, (68, 1024))
+
+    def test_a_float_image_whose_values_leave_zero_to_one_is_refused_with_its_cause(
+        self,
+    ):
+        run = self.make_batch(state="review")
+        item = self.image_item(run, float_tiff(0.0, 1.5), "flux.tif")
+        self.assertFalse(previews.build(run, item))
+        item.refresh_from_db()
+        self.assertEqual(item.cause, FLOAT_CAUSE)
+        self.assertFalse(list(staging.run_dir(run.id).glob(f"{item.id}-preview-*")))
+
+    def test_a_negative_float_image_is_refused_too(self):
+        run = self.make_batch(state="review")
+        item = self.image_item(run, float_tiff(-0.5, 0.5), "flux.tif")
+        self.assertFalse(previews.build(run, item))
+        item.refresh_from_db()
+        self.assertEqual(item.cause, FLOAT_CAUSE)
+
+    def test_a_float_image_within_zero_to_one_is_accepted(self):
+        run = self.make_batch(state="review")
+        item = self.image_item(run, float_tiff(0.0, 1.0), "flux.tif")
+        self.assertTrue(previews.build(run, item))
+        item.refresh_from_db()
+        self.assertEqual(item.cause, "")
 
     def test_a_transparent_image_is_flattened_on_white(self):
         run = self.make_batch(state="review")

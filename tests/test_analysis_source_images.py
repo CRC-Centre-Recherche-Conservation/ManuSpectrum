@@ -171,14 +171,14 @@ class IsolatedImageTests(ImagesCase):
         )
 
     def test_a_name_carrying_the_code_of_a_measurement_attaches_the_image(self):
-        (item,), (found, targets) = self.place(["S1_f12v_X01_loupe.jpg"])
+        (item,), (found, targets, _) = self.place(["S1_f12v_X01_loupe.jpg"])
         (partial,) = found
         self.assertEqual(partial.item_ids, ("measure-1", str(item.id)))
         self.assertEqual(partial.anchors, ("item:measure-1", f"item:{item.id}"))
         self.assertEqual(targets, {str(item.id): "S1_f12v_X01"})
 
     def test_a_name_without_a_measurement_is_an_analysis_of_its_own(self):
-        (item,), (found, targets) = self.place(["S1_f12v_X09_loupe.jpg"])
+        (item,), (found, targets, _) = self.place(["S1_f12v_X09_loupe.jpg"])
         self.assertEqual(found[0], MEASURE)
         (own,) = found[1:]
         self.assertEqual((own.kind, own.family, own.number), ("imaging", None, None))
@@ -192,7 +192,7 @@ class IsolatedImageTests(ImagesCase):
 
     def test_the_person_may_make_an_attached_image_an_analysis_of_its_own(self):
         item = self.image("S1_f12v_X01_loupe.jpg")
-        found, _ = images.place_isolated(
+        found, _, _ = images.place_isolated(
             [MEASURE], [item], {str(item.id): "own"}, LIMITS, "", CODES
         )
         self.assertEqual(found[0], MEASURE)
@@ -200,24 +200,33 @@ class IsolatedImageTests(ImagesCase):
 
     def test_attach_without_a_measurement_of_that_name_is_an_analysis_of_its_own(self):
         item = self.image("S1_f12v_X09_loupe.jpg")
-        found, _ = images.place_isolated(
+        found, _, _ = images.place_isolated(
             [MEASURE], [item], {str(item.id): "attach"}, LIMITS, "", CODES
         )
         self.assertEqual(found[1].kind, "imaging")
 
-    def test_an_image_the_widget_refuses_defaults_to_an_analysis_of_its_own(self):
-        _, (found, _) = self.place(["S1_f12v_X01_loupe.tif"])
-        self.assertEqual(found[0], MEASURE)
-        self.assertEqual(len(found), 2)
+    def test_an_image_the_card_refuses_by_format_is_set_aside_with_the_reason(self):
+        (item,), (found, targets, refused) = self.place(["S1_f12v_X01_loupe.tif"])
+        self.assertEqual(found, [MEASURE])
+        self.assertEqual(refused, {str(item.id): "closeup_format"})
 
-    def test_an_image_over_the_widget_size_defaults_to_an_analysis_of_its_own(self):
-        _, (found, _) = self.place(["S1_f12v_X01_loupe.jpg"], size=1001)
-        self.assertEqual(found[0], MEASURE)
-        self.assertEqual(len(found), 2)
+    def test_an_image_over_the_card_size_is_set_aside_with_the_reason(self):
+        (item,), (found, _, refused) = self.place(["S1_f12v_X01_loupe.jpg"], size=1001)
+        self.assertEqual(found, [MEASURE])
+        self.assertEqual(refused, {str(item.id): "closeup_too_large"})
+
+    def test_an_image_of_no_measurement_the_card_refuses_is_set_aside_too(self):
+        (item,), (found, _, refused) = self.place(["S1_f12v_X09_loupe.tif"])
+        self.assertEqual(found, [MEASURE])
+        self.assertEqual(refused, {str(item.id): "closeup_format"})
+
+    def test_an_image_the_card_takes_is_not_refused(self):
+        _, (_, _, refused) = self.place(["S1_f12v_X09_loupe.jpg"])
+        self.assertEqual(refused, {})
 
     def test_the_widget_count_keeps_the_first_images_by_name(self):
         names = [f"S1_f12v_X01_{w}.jpg" for w in ("a", "b", "c")]
-        items, (found, targets) = self.place(names)
+        items, (found, targets, _) = self.place(names)
         self.assertEqual(
             found[0].item_ids, ("measure-1", *(str(i.id) for i in items[:2]))
         )
@@ -225,12 +234,12 @@ class IsolatedImageTests(ImagesCase):
 
     def test_two_measurements_with_that_code_are_no_target(self):
         twin = replace(MEASURE, stem="s1_f12v_x01_bis", item_ids=("measure-2",))
-        (item,), (found, _) = self.place(
+        (item,), (found, _, _) = self.place(
             ["S1_f12v_X01_loupe.jpg"], found=(MEASURE, twin)
         )
         self.assertEqual(found[:2], [MEASURE, twin])
         self.assertEqual(found[2].item_ids, (str(item.id),))
 
     def test_a_measurement_on_another_page_is_no_target(self):
-        _, (found, _) = self.place(["S1_f13r_X01_loupe.jpg"])
+        _, (found, _, _) = self.place(["S1_f13r_X01_loupe.jpg"])
         self.assertEqual(len(found), 2)

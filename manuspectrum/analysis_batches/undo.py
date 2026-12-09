@@ -670,10 +670,11 @@ def _undo_resources(run, chunk):
 
 
 def _undo_leftovers(run):
-    """Remove the manifests the run made that no journal names (a write killed between the view's answer and the journal), and the file of a call killed in the view."""
+    """Remove the manifests the run made that no journal names (a write killed between the view's answer and the journal), the file of a call killed in the view and the Document manifest the run started that no tile names."""
     for manifest in manifests.leftovers(run):
         manifests.remove(manifest)
     manifests.forget_inflight(run)
+    manifests.remove_unattached(run)
 
 
 def _step(run, chunk):
