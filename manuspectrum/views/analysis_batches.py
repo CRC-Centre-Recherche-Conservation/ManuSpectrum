@@ -1,0 +1,1852 @@
+"""Analyses-batch API: runs, campaign options, deposits, rows and decisions.
+
+Back-office endpoints for Resource Editors, below the language boundary. A run
+of kind ``analyses`` is visible only to its creator (a bodyless 404 otherwise,
+also for a run of kind ``files``). Errors are ``{"error": code}`` as in the
+measurement API (``views/measurement_files``, whose helpers are shared); a
+write while the run is not ``collecting`` or ``review`` is 409 ``busy``.
+Nothing here writes an Arches resource.
+"""
+
+import logging
+import uuid
+from functools import partial
+
+from django.conf import settings
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Count, Q
+from django.http import HttpResponse, HttpResponseNotFound
+from django.urls import reverse
+from django.utils import timezone, translation
+from django.utils.http import content_disposition_header
+from django.utils.translation import gettext
+
+from arches.app.utils.permission_backend import user_is_resource_reviewer
+
+from manuspectrum.analysis_batches import intake as batch_intake
+from manuspectrum.analysis_batches import names as batch_names
+from manuspectrum.analysis_batches import plan, rows, settings_store, targets
+from manuspectrum.analysis_batches import publish as batch_publish
+from manuspectrum.analysis_batches import undo as batch_undo
+from manuspectrum.analysis_batches import writer as batch_writer
+from manuspectrum.analysis_batches.nature import nature_of
+from manuspectrum.analysis_batches.sources import table
+from manuspectrum.analysis_batches.sources.table import IGNORED
+from manuspectrum.constants import measurement_files as measurement_constants
+from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
+from manuspectrum.constants.analysis_batches import (
+    DECISION_KEY_MAX,
+    DEFAULT_PRIORITY,
+    ERROR_LABELS,
+    FIELD_PRIORITY,
+    FIELDS,
+    MAX_EXCLUDED_WORDS,
+    MAX_PAIRS,
+    PLAN_BLOCKERS,
+    PLAN_WARNINGS,
+    REFUSAL_LABELS,
+    ROW_ERROR_LABELS,
+    RUN_KIND,
+    SETTING_KINDS,
+    SOURCES,
+    TABLE_HEADER_MAX_LINE,
+    TABLE_MAX_BYTES,
+    TO_DECIDE_LABELS,
+)
+from manuspectrum.iiif import language as lang
+from manuspectrum.iiif.facts import names_of
+from manuspectrum.measurement_files import (
+    catalogue,
+    decisions,
+    intake,
+    matching,
+    staging,
+)
+from manuspectrum.measurement_files import writer as files_writer
+from manuspectrum.measurement_files.catalogue import fold
+from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
+from manuspectrum.views import measurement_files as measurement_views
+from manuspectrum.views.explorer import export
+from manuspectrum.permissions.memo import resource_permission_memo
+from manuspectrum.utils.dates import valid_day
+from manuspectrum.utils.public_visibility import readable_nodegroup_ids
+from manuspectrum.utils.uuids import as_uuid
+from manuspectrum.views.measurement_files import (
+    RunBase,
+    _json,
+    _refusal_label,
+    discard_run,
+    json_body,
+    move_empty_run,
+    upload_request,
+)
+
+logger = logging.getLogger(__name__)
+
+EDITABLE_STATES = rows.EDITABLE_STATES
+FILES_PER_PAGE = measurement_views.ITEMS_PER_PAGE
+FILE_ACTIONS = {
+    "raw_only": "raw_only",
+    "display": "apply_display",
+    "aside": "set_aside",
+    "restore": "restore_proposal",
+    "add": "add_anyway",
+    "keep": "keep",
+}
+OPTION_KEYS = (
+    "date_start",
+    "date_end",
+    "operators",
+    "place",
+    "embargo",
+    "include_existing",
+    "instruments",
+)
+SHOWN_OPTIONS = OPTION_KEYS + (
+    "naming_rule_confirmed",
+    "excluded_words",
+    "pairs",
+    "techniques",
+    "components",
+    "other_object",
+    "same_name",
+    "table_headers",
+)
+ALERT_TOKEN = {"meaning": "alert"}
+REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
+SETTING_KEY_MAX = 200
+
+
+def _label(reason):
+    """The sentence of *reason* in the active language: the analyses tables, then the measurement ones."""
+    for table in (ERROR_LABELS, REFUSAL_LABELS):
+        if reason in table:
+            return gettext(table[reason])
+    return _refusal_label(reason)
+
+
+_error = partial(measurement_views._error, label=_label)
+_rejections = partial(measurement_views._rejections, label=_label)
+
+
+def clean_options(data):
+    """The campaign options of *data* checked and normalised, or ``None`` when one is invalid.
+
+    Keys outside ``OPTION_KEYS`` and values of another type are refused.
+    """
+    if not isinstance(data, dict) or not set(data) <= set(OPTION_KEYS):
+        return None
+    cleaned = {}
+    for key, value in data.items():
+        if key in ("date_start", "date_end"):
+            day = None if value is None else valid_day(value)
+            if value is not None and day is None:
+                return None
+            cleaned[key] = day
+        elif key == "operators":
+            ids = (
+                [as_uuid(v) if isinstance(v, str) else None for v in value]
+                if isinstance(value, list)
+                else [None]
+            )
+            if None in ids:
+                return None
+            cleaned[key] = [str(i) for i in ids]
+        elif key == "place":
+            if value is not None and not (isinstance(value, str) and as_uuid(value)):
+                return None
+            cleaned[key] = str(as_uuid(value)) if value else None
+        elif key == "instruments":
+            if not isinstance(value, dict) or not all(
+                family in decisions.FAMILIES
+                and isinstance(found, str)
+                and as_uuid(found)
+                for family, found in value.items()
+            ):
+                return None
+            cleaned[key] = {f: str(as_uuid(i)) for f, i in value.items()}
+        else:
+            if not isinstance(value, bool):
+                return None
+            cleaned[key] = value
+    return cleaned
+
+
+def _span_valid(options):
+    start, end = options.get("date_start"), options.get("date_end")
+    return not (start and end and end < start)
+
+
+def _build_failure(run):
+    """``(reason, label)`` of the last failed build, ``("", None)`` after a good one."""
+    reason = run.options.get("build_failed") or ""
+    if not reason:
+        return "", None
+    with translation.override(run.language):
+        return reason, _label(f"build_{reason}")
+
+
+def _write_progress(run):
+    """``(rows: {state: count}, phase)`` of the write: ``"rows"`` while a row is ready, ``"files"`` once none is, ``None`` unless the run is ``writing``.
+
+    The rows the plan blocks (``options["write_skipped"]``) are not counted
+    ``ready`` in any state: the write does not attempt them.
+    """
+    counts = dict(
+        AnalysisRow.objects.filter(run=run)
+        .values_list("state")
+        .annotate(total=Count("pk"))
+        .order_by()
+    )
+    skipped = run.options.get("write_skipped") or ()
+    if skipped and run.state in ("writing", "written", "review"):
+        counts["ready"] = (
+            counts.get("ready", 0)
+            - AnalysisRow.objects.filter(run=run, state="ready", pk__in=skipped).count()
+        )
+    if run.state != "writing":
+        return counts, None
+    return counts, "rows" if counts.get("ready") else "files"
+
+
+def _publishable(run):
+    """``{"drafts": n, "can_publish": bool}`` of a written run: its resources still in Draft, and whether its creator is a reviewer."""
+    return {
+        "drafts": len(batch_publish.drafts(run)),
+        "can_publish": user_is_resource_reviewer(run.user),
+    }
+
+
+def _run(run):
+    reason, label = _build_failure(run)
+    counts, phase = _write_progress(run)
+    shown = _publishable(run) if run.state == "written" else {}
+    return {
+        **shown,
+        "id": str(run.id),
+        "state": run.state,
+        "kind": run.kind,
+        "document_id": str(run.document_id),
+        "project_id": str(run.project_id) if run.project_id else None,
+        "language": run.language,
+        "options": {k: v for k, v in run.options.items() if k in SHOWN_OPTIONS},
+        "build_failed": reason,
+        "build_failed_label": label,
+        "rows": counts,
+        "phase": phase,
+    }
+
+
+def _cell(cell, claims):
+    shown = {k: cell.get(k) for k in ("value", "degree", "source", "conflict")}
+    if claims:
+        shown["claims"] = cell.get("claims", [])
+    return shown
+
+
+def _row_error(row, language):
+    """``{"code", "label"}`` of the row's error, the sentence in *language* (blank for a code this server does not know), else ``None``."""
+    if not row.error:
+        return None
+    msgid = ROW_ERROR_LABELS.get(row.error)
+    if msgid is None:
+        return {"code": row.error, "label": ""}
+    with translation.override(language):
+        return {"code": row.error, "label": gettext(msgid)}
+
+
+def _row(row, items, claims=False, language=None):
+    return {
+        "id": str(row.id),
+        "position": row.position,
+        "key": row.key,
+        "kind": row.kind,
+        "origin": row.origin,
+        "state": row.state,
+        "error": _row_error(row, language),
+        "analysis_id": str(row.analysis_id) if row.analysis_id else None,
+        "group": targets.group_of(row.cells, row.analysis_id),
+        "cells": {f: _cell(c, claims) for f, c in row.cells.items()},
+        "files": [
+            {
+                "id": str(i.id),
+                "name": i.source_name,
+                "nature": i.nature,
+                "outcome": i.outcome,
+            }
+            for i in items
+        ],
+    }
+
+
+def _items_by_row(run, row_ids=None):
+    found = {}
+    query = MeasurementItem.objects.filter(run=run, row__isnull=False)
+    if row_ids is not None:
+        query = query.filter(row_id__in=row_ids)
+    for item in query.order_by("source_name", "id"):
+        found.setdefault(item.row_id, []).append(item)
+    return found
+
+
+def _to_decide(run):
+    """The items the last build left to decide, each with ``label``, the sentence of its kind in the run's language."""
+    with translation.override(run.language):
+        return [
+            {
+                "kind": d.kind,
+                "key": d.key,
+                "rows": list(d.rows),
+                "detail": d.detail,
+                "label": gettext(TO_DECIDE_LABELS[d.kind]),
+            }
+            for d in rows.to_decide(run)
+        ]
+
+
+class BatchBase(RunBase):
+    kind = RUN_KIND
+
+    @staticmethod
+    def busy(run):
+        return _error("busy", 409, run.language)
+
+    @staticmethod
+    def storage_unavailable(run):
+        logger.exception("analyses batch %s: deposited files unreadable", run.id)
+        return _error("storage_unavailable", 503, run.language)
+
+
+class BatchCreateView(BatchBase):
+    """201 for a new run, 200 when the same user repeats a ``workflow_id``.
+
+    The document must be readable by the user (404 ``document_unavailable``);
+    a ``workflow_id`` of another user or of a ``files`` run is a bodyless 404.
+    A repeated ``workflow_id`` answers the stored run; one naming another
+    document or project moves a ``collecting`` run that holds no item and is
+    a 409 ``run_document_mismatch`` otherwise.
+    """
+
+    def post(self, request):
+        data = json_body(request)
+        if data is None:
+            return _error("bad_request", 400)
+        workflow_id = as_uuid(data.get("workflow_id"))
+        document_id = as_uuid(data.get("document_id"))
+        project_raw = data.get("project_id")
+        project_id = as_uuid(project_raw) if project_raw else None
+        language = data.get("language")
+        options = clean_options(data.get("options", {}))
+        if options is not None and "instruments" in options:
+            options["instruments"] = targets.usable_instruments(
+                request.user, options["instruments"]
+            )
+        if (
+            workflow_id is None
+            or document_id is None
+            or (project_raw and project_id is None)
+            or language not in {code for code, _ in settings.LANGUAGES}
+            or options is None
+            or not _span_valid(options)
+        ):
+            return _error("bad_request", 400)
+        existing = MeasurementRun.objects.filter(pk=workflow_id).first()
+        if existing is not None:
+            if existing.user_id != request.user.pk or existing.kind != RUN_KIND:
+                return HttpResponseNotFound()
+            return self._existing(request, existing, document_id, project_id)
+        try:
+            catalogue.document_name(document_id, request.user)
+        except PermissionDenied:
+            return _error("document_unavailable", 404, language)
+        run, created = MeasurementRun.objects.get_or_create(
+            pk=workflow_id,
+            defaults={
+                "user": request.user,
+                "document_id": document_id,
+                "project_id": project_id,
+                "language": language,
+                "kind": RUN_KIND,
+                "options": options,
+            },
+        )
+        if run.user_id != request.user.pk or run.kind != RUN_KIND:
+            return HttpResponseNotFound()
+        return _json({"run": _run(run)}, 201 if created else 200)
+
+    def _existing(self, request, run, document_id, project_id):
+        """The run a repeated ``workflow_id`` names (``move_empty_run``).
+
+        The new document must be readable by the user (404
+        ``document_unavailable``).
+        """
+
+        def check(run):
+            try:
+                catalogue.document_name(document_id, request.user)
+            except PermissionDenied:
+                return _error("document_unavailable", 404, run.language)
+
+        moved, refusal = move_empty_run(run, document_id, project_id, _error, check)
+        return refusal or _json({"run": _run(moved)})
+
+
+class BatchView(BatchBase):
+    """State, options, counts per nature, rows ``{total, ready}`` and the number of decisions pending.
+
+    ``progress`` is the measurement run answer's ``counts`` (files per state
+    and ``total``) while the run is ``preparing``, ``null`` otherwise.
+
+    ``?with=limits`` adds ``limits``: the measurement bounds
+    (``measurement_views.limits()``) plus ``image_bytes`` (a lone image) and
+    ``table_bytes``. Other ``with`` values are ignored.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        intake.resume_if_stalled(run)
+        run.refresh_from_db()
+        states = list(
+            AnalysisRow.objects.filter(run=run).values_list("state", flat=True)
+        )
+        payload = {
+            "run": _run(run),
+            "counts": batch_intake.counts(run),
+            "rows": {"total": len(states), "ready": states.count("ready")},
+            "to_decide": len(run.options.get("to_decide", ())),
+            "progress": (
+                measurement_views._counts(run) if run.state == "preparing" else None
+            ),
+        }
+        if "limits" in request.GET.get("with", "").split(","):
+            payload["limits"] = {
+                **measurement_views.limits(),
+                "image_bytes": settings.ANALYSIS_IMAGE_MAX_BYTES,
+                "table_bytes": TABLE_MAX_BYTES,
+            }
+        return _json(payload)
+
+
+class BatchOptionsView(BatchBase):
+    """``PATCH``: the campaign options, merged into the run's.
+
+    Allowed keys ``OPTION_KEYS``. A change of ``date_start``, ``date_end`` or
+    ``include_existing`` on a run in ``review`` rebuilds its rows.
+    """
+
+    def patch(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        cleaned = clean_options(json_body(request))
+        if cleaned is None:
+            return _error("bad_request", 400, run.language)
+        if "instruments" in cleaned:
+            cleaned["instruments"] = targets.usable_instruments(
+                request.user, cleaned["instruments"]
+            )
+        try:
+            with transaction.atomic():
+                try:
+                    locked = rows.editable_run(run.pk)
+                except ValueError:
+                    return self.busy(run)
+                if not _span_valid({**locked.options, **cleaned}):
+                    return _error("bad_request", 400, run.language)
+                changed = any(locked.options.get(k) != cleaned[k] for k in cleaned)
+                rebuild = locked.state == "review" and any(
+                    locked.options.get(k) != cleaned[k]
+                    for k in cleaned
+                    if k in REBUILDING_KEYS
+                )
+                if changed:
+                    rows.set_options(run, **cleaned)
+                if rebuild:
+                    rows.build_rows(run)
+        except OSError:
+            return self.storage_unavailable(run)
+        return _json({"run": _run(run)})
+
+
+class BatchFilesView(BatchBase):
+    """``POST``: deposit files (multipart ``files``, ``paths``) or one ZIP into a ``collecting`` or ``review`` run.
+
+    Same bounds as the measurement upload: ``Content-Length`` against
+    ``MEASUREMENT_MAX_REQUEST_BYTES`` (``MEASUREMENT_MAX_ZIP_BYTES`` for a
+    ``?zip=1`` request) before the body is read, one ZIP part alone. A
+    ``?alone=1`` request carries one image part and may reach
+    ``ANALYSIS_IMAGE_MAX_BYTES``; once the part is read, anything else is held
+    to the request cap again. A file added in ``review`` is taken by the next
+    ``prepare``.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        files, paths, refusal = upload_request(
+            request,
+            run,
+            _error,
+            lambda run: None if intake.accepts_files(run) else self.busy(run),
+            alone_bytes=settings.ANALYSIS_IMAGE_MAX_BYTES,
+            alone_admits=lambda name, folder: nature_of(name, folder, b"") == "image",
+        )
+        if refusal is not None:
+            return refusal
+        accepted, rejected = [], []
+        for number, upload in enumerate(files):
+            if upload.name.lower().endswith(".zip"):
+                if len(files) > 1:
+                    rejected.append(intake.Rejection(upload.name, "zip_alone"))
+                    continue
+                try:
+                    items, refused = batch_intake.expand(run, upload)
+                except intake.ZipRefused as refusal:
+                    return _error(f"zip_{refusal.reason}", 400, run.language)
+                accepted.extend(items)
+                rejected.extend(refused)
+                continue
+            result = batch_intake.accept(
+                run,
+                upload.name,
+                paths[number] if paths else "",
+                upload,
+                declared_size=upload.size,
+            )
+            (rejected if isinstance(result, intake.Rejection) else accepted).append(
+                result
+            )
+        if not accepted and any(r.reason == "run_not_collecting" for r in rejected):
+            return self.busy(run)
+        return _json(
+            {
+                "accepted": [
+                    {"id": str(i.id), "name": i.source_name, "nature": i.nature}
+                    for i in accepted
+                ],
+                "rejected": _rejections(rejected, run.language),
+                "counts": batch_intake.counts(run),
+            }
+        )
+
+    def get(self, request, run_id):
+        """The files of the run in the review-row shape of ``_file``, ordered and paged like the measurement review.
+
+        The files are the run's items by folder, name and id, then the
+        documents set aside at deposit (``options["set_aside"]``: named, never
+        staged, so without an id). ``converted`` is true for a file read from
+        a raw instrument format into a CSV, false for a CSV the lab deposited;
+        ``cause`` is what holds the file back (``{"code", "label"}``, the label
+        in the run's language) or ``null``. Allowed in any state.
+
+        ``?row=<id>``: the files of that row, in one page, without the
+        documents (a bodyless 404 for a row that is not this run's).
+        ``?unplaced=1``: the measurements of no row (not the tables or the exports), without the documents.
+        ``?aside=1``: the files set aside (``decision`` ``aside``), the
+        measurements whose name carries an alert word and that were not put
+        back (``options["kept_files"]``), then the documents.
+        """
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        try:
+            page = max(int(request.GET.get("page", 1)), 1)
+        except ValueError:
+            return _error("bad_request", 400, run.language)
+        found = run.items.order_by("relative_dir", "source_name", "id")
+        row = request.GET.get("row")
+        if row is not None:
+            return self._row_files(run, row)
+        if request.GET.get("unplaced") == "1":
+            found = found.filter(row__isnull=True, nature="measure")
+        documents = list(run.options.get("set_aside", []))
+        if request.GET.get("aside") == "1":
+            kept_back = {str(i) for i in run.options.get("kept_files") or ()}
+            found = found.filter(
+                Q(decision="aside")
+                | Q(nature="measure", tokens__contains=[ALERT_TOKEN])
+                & ~Q(pk__in=kept_back)
+            )
+        elif request.GET.get("unplaced") == "1":
+            documents = []
+        kept = found.count()
+        total = kept + len(documents)
+        start = (page - 1) * FILES_PER_PAGE
+        shown = []
+        if start < kept:
+            shown = _files(run, found[start : start + FILES_PER_PAGE])
+        room = FILES_PER_PAGE - len(shown)
+        first = max(start - kept, 0)
+        shown += [_document(name) for name in documents[first : first + room]]
+        return _json(
+            {
+                "files": shown,
+                "total": total,
+                "page": page,
+                "pages": max(-(-total // FILES_PER_PAGE), 1),
+            }
+        )
+
+    @staticmethod
+    def _row_files(run, row):
+        """The files of the row *row*, in one unpaged page; a bodyless 404 for a row that is not this run's."""
+        row_id = as_uuid(row)
+        if (
+            row_id is None
+            or not AnalysisRow.objects.filter(run=run, pk=row_id).exists()
+        ):
+            return HttpResponseNotFound()
+        found = run.items.filter(row_id=row_id).order_by(
+            "relative_dir", "source_name", "id"
+        )
+        shown = _files(run, found)
+        return _json({"files": shown, "total": len(shown), "page": 1, "pages": 1})
+
+
+def _document(name):
+    return {
+        "id": None,
+        "name": name,
+        "folder": "",
+        "nature": "document",
+        "outcome": "not_measure",
+        "reason": "document_set_aside",
+        "reason_label": "",
+        "row": None,
+        "state": "refused",
+        "decision": "aside",
+        "cause": None,
+        "display": {"config_id": None, "name": None, "source": "none", "auto": False},
+        "technique": None,
+        "content_family": None,
+        "added": False,
+        "alert": False,
+        "kept": False,
+        "error": "",
+        "error_label": "",
+        "converted": False,
+    }
+
+
+def _cause(code):
+    """``{"code", "label"}`` of the cause that holds a file back (the label in the active language), or ``None``."""
+    if not code:
+        return None
+    table = measurement_constants.CAUSES
+    return {"code": code, "label": gettext(table[code]) if code in table else ""}
+
+
+def _technique(item, techniques):
+    """``{"family", "preset"}`` of the technique cell of the row holding *item*, or ``None`` without one.
+
+    ``preset`` is the preset of the technique item chosen for that family
+    (``options["techniques"]``), ``None`` while none is chosen: it is what the
+    display menu matches against a configuration.
+    """
+    family = ((item.row.cells if item.row_id else None) or {}).get("technique") or {}
+    family = family.get("value")
+    if not family:
+        return None
+    return {
+        "family": family,
+        "preset": TECHNIQUE_PRESETS.get(techniques.get(family)),
+    }
+
+
+def _file(item, names, techniques, added, kept):
+    """One file in the review-row shape the measurement front reads (``display``, ``technique``, ``outcome``…).
+
+    *names* is ``measurement_views.display_names``, *techniques* the run's
+    ``options["techniques"]``, *added* and *kept* the ids of
+    ``options["added_files"]`` and ``options["kept_files"]``; call under
+    ``translation.override(run.language)``. ``alert`` is true for a
+    measurement whose name carries an alert word (the build leaves it out
+    unless ``kept``).
+    """
+    return {
+        "id": str(item.id),
+        "name": item.source_name,
+        "folder": item.relative_dir,
+        "nature": item.nature,
+        "outcome": item.outcome,
+        "reason": item.reason,
+        "reason_label": measurement_views.reason_label(item),
+        "row": str(item.row_id) if item.row_id else None,
+        "state": item.state,
+        "decision": item.decision,
+        "cause": _cause(item.cause),
+        "display": measurement_views.review_display(item, names),
+        "technique": _technique(item, techniques),
+        "content_family": matching.family_of(item.content_preset),
+        "added": str(item.id) in added,
+        "alert": item.nature == "measure"
+        and any(t.get("meaning") == ALERT_TOKEN["meaning"] for t in item.tokens),
+        "kept": str(item.id) in kept,
+        "error": item.error,
+        "error_label": measurement_views.error_label(item),
+        "converted": item.outcome == "csv"
+        and not item.source_name.lower().endswith(".csv"),
+    }
+
+
+def _files(run, items):
+    """The files of *items* (a query of this run's items) in the shape of ``_file``."""
+    found = list(items.select_related("row"))
+    techniques = run.options.get("techniques") or {}
+    added = {str(i) for i in run.options.get("added_files") or ()}
+    kept = {str(i) for i in run.options.get("kept_files") or ()}
+    with translation.override(run.language):
+        names = measurement_views.display_names(found)
+        return [_file(i, names, techniques, added, kept) for i in found]
+
+
+class BatchFilePreviewView(BatchBase):
+    """``GET``: the preview of one deposited file, the measurement answer (``measurement_views.preview_payload``).
+
+    ``{csv, description, display, facts, warnings}``. A bodyless 404 for an
+    unknown file or one of another run. Allowed in any state.
+    """
+
+    def get(self, request, run_id, item_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        payload = measurement_views.preview_payload(run, item_id)
+        if payload is None:
+            return HttpResponseNotFound()
+        return _json(payload)
+
+
+class BatchFileDecisionsView(BatchBase):
+    """``POST {items, action, config?}``: one decision on deposited files of a run in ``review``.
+
+    ``raw_only``, ``display`` (with ``config``), ``aside``, ``restore`` and
+    ``add`` are the review's ``raw_only``, ``apply_display``, ``set_aside``,
+    ``restore_proposal`` and ``add_anyway`` (a file the Analysis already holds
+    is written only once the person has said ``add``) (``measurement_files.decisions.apply_action``, which
+    holds their rules). A file of another run is a bodyless 404. The answer is
+    ``{"changed", "skipped"}``.
+
+    ``keep`` puts back a file the name reader set aside for an alert word: its
+    id goes to ``options["kept_files"]`` and the rows are rebuilt in the same
+    request; ``aside`` and ``restore`` forget it. The rows are also rebuilt
+    after a ``restore`` that changed a file (it reads the name again and may
+    change the Analysis proposed) and after an ``aside`` of a kept file; the
+    other actions change nothing the rows read. A file that is no
+    measurement is skipped as ``not_measure``, one not ``prepared`` as
+    ``not_prepared``; nothing kept is 422 ``nothing_changed``.
+
+    The answer « add » is also kept on the run, in ``options["added_files"]``
+    (a list of item ids, all items of this run): ``add`` records the items
+    left ``ready`` with the cause ``already_provided``, ``aside`` and
+    ``restore`` forget the items they name. The writer's hand-over reads that
+    list, so the answer outlives a row that fails and is retried
+    (``writer._hand_files``).
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = json_body(request)
+        if data is None:
+            return _error("bad_request", 400, run.language)
+        action = data.get("action")
+        action = FILE_ACTIONS.get(action) if isinstance(action, str) else None
+        if action is None:
+            return _error("bad_action", 400, run.language)
+        if run.state != "review":
+            return self.busy(run)
+        try:
+            with transaction.atomic():
+                try:
+                    rows.editable_run(run.pk)
+                except ValueError:
+                    return self.busy(run)
+                run.refresh_from_db(fields=["options"])
+                response, rebuild = self._decide(run, data, action)
+                if rebuild:
+                    rows.build_rows(run)
+        except OSError:
+            return self.storage_unavailable(run)
+        return response
+
+    def _decide(self, run, data, action):
+        """``(response, rebuild)``: the answer, and whether it changed what the rows are made of."""
+        if action == "keep":
+            response = self._keep(run, data.get("items"))
+            return response, response.status_code == 200
+        params = {"config_id": data.get("config")} if action == "apply_display" else {}
+        kept = {str(i) for i in run.options.get("kept_files") or ()}
+        try:
+            result = decisions.apply_action(run.pk, action, data.get("items"), params)
+        except decisions.ActionError as refused:
+            if refused.reason == "unknown_item":
+                return HttpResponseNotFound(), False
+            return _error(refused.reason, refused.status, run.language), False
+        _remember_added(run, action, data["items"])
+        named = {str(uuid.UUID(str(i))) for i in data["items"]}
+        rebuild = bool(result["changed"]) and (
+            action == "restore_proposal"
+            or (action == "set_aside" and bool(kept & named))
+        )
+        return (
+            _json(
+                {
+                    "changed": result["changed"],
+                    "skipped": _skipped_files(run, result["skipped"]),
+                }
+            ),
+            rebuild,
+        )
+
+    def _keep(self, run, item_ids):
+        if (
+            not isinstance(item_ids, list)
+            or not item_ids
+            or any(as_uuid(i) is None for i in item_ids)
+        ):
+            return _error("bad_request", 400, run.language)
+        wanted = {as_uuid(i) for i in item_ids}
+        found = list(MeasurementItem.objects.filter(run=run, pk__in=wanted))
+        if len(found) != len(wanted):
+            return HttpResponseNotFound()
+        skipped, named = [], []
+        for item in sorted(found, key=lambda i: str(i.pk)):
+            if item.nature != "measure":
+                skipped.append({"id": str(item.pk), "reason": "not_measure"})
+            elif item.state != "prepared":
+                skipped.append({"id": str(item.pk), "reason": "not_prepared"})
+            else:
+                named.append(str(item.pk))
+        added = []
+
+        def update(options):
+            held = {str(i) for i in options.get("kept_files") or ()}
+            added.extend(i for i in named if i not in held)
+            return {"kept_files": sorted(held | set(named))}
+
+        if not named:
+            return _error("nothing_changed", 422, run.language)
+        rows.set_options(run, update)
+        if not added:
+            return _error("nothing_changed", 422, run.language)
+        return _json({"changed": len(added), "skipped": _skipped_files(run, skipped)})
+
+
+def _remember_added(run, action, item_ids):
+    """Keep ``options["added_files"]`` and ``options["kept_files"]`` in step with the answer just applied to *item_ids* (items of *run*, already checked by ``apply_action``).
+
+    ``aside`` and ``restore`` forget a file put back with ``keep``.
+    """
+    if action not in ("add_anyway", "set_aside", "restore_proposal"):
+        return
+    named = {str(uuid.UUID(str(i))) for i in item_ids}
+    if action == "add_anyway":
+        named = {
+            str(pk)
+            for pk in MeasurementItem.objects.filter(
+                run=run,
+                pk__in=named,
+                state="prepared",
+                decision="ready",
+                cause=batch_writer.ALREADY_PROVIDED,
+            ).values_list("pk", flat=True)
+        }
+
+    def update(options):
+        kept = {str(i) for i in options.get("added_files") or ()}
+        found = {
+            "added_files": sorted(
+                kept | named if action == "add_anyway" else kept - named
+            )
+        }
+        if action != "add_anyway":
+            put_back = {str(i) for i in options.get("kept_files") or ()}
+            found["kept_files"] = sorted(put_back - named)
+        return found
+
+    rows.set_options(run, update)
+
+
+def _skipped_files(run, skipped):
+    with translation.override(run.language):
+        return [{**row, "label": _label(row["reason"])} for row in skipped]
+
+
+class BatchPrepareView(BatchBase):
+    """``POST``: prepare the run's files; 202 when started or already running, 409 ``busy`` otherwise."""
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        if intake.start_preparation(run) == "refused":
+            return self.busy(run)
+        return _json({"state": "preparing"}, 202)
+
+
+class BatchRowsView(BatchBase):
+    """``GET``: the rows by position, cells without their claims.
+
+    Every row carries ``group``: the key of its Component group
+    (``targets.group_of``, the key of the ``component`` notice and of the
+    decision), ``null`` for a row on a stored Analysis or without a word.
+    ``?row=<id>&claims=1`` returns that row alone with every claim of its
+    cells (404 for a row of another run). ``POST {kind?}`` adds a typed row.
+    ``PATCH {rows: [ids, at most 500], field, value}`` types one value into
+    many rows at once: all or nothing, ``{rows: [row]}``; a row gone or of
+    another run is a bodyless 404, a row already written or a run not
+    editable a 409 ``busy``.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        claims = request.GET.get("claims") == "1"
+        query = AnalysisRow.objects.filter(run=run).order_by("position")
+        if request.GET.get("row"):
+            row_id = as_uuid(request.GET["row"])
+            query = query.filter(pk=row_id) if row_id else query.none()
+            found = list(query)
+            if not found:
+                return HttpResponseNotFound()
+        else:
+            found = list(query)
+        items = _items_by_row(run, [r.id for r in found])
+        return _json(
+            {
+                "rows": [
+                    _row(r, items.get(r.id, ()), claims, run.language) for r in found
+                ]
+            }
+        )
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = json_body(request)
+        if data is None:
+            return _error("bad_request", 400, run.language)
+        try:
+            row = rows.add_row(run, data.get("kind", "point"))
+        except ValueError as refused:
+            if str(refused) == "busy":
+                return self.busy(run)
+            if str(refused) == "too_many":
+                return _error("too_many", 400, run.language)
+            return _error("bad_request", 400, run.language)
+        return _json({"row": _row(row, (), language=run.language)}, 201)
+
+    def patch(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = json_body(request)
+        if (
+            data is None
+            or not isinstance(data.get("field"), str)
+            or "value" not in data
+        ):
+            return _error("bad_request", 400, run.language)
+        try:
+            with transaction.atomic():
+                found = rows.set_cells(
+                    run, data.get("rows"), data["field"], data["value"]
+                )
+                _refresh_notices(run, data["field"])
+        except AnalysisRow.DoesNotExist:
+            return HttpResponseNotFound()
+        except ValueError as refused:
+            if str(refused) == "busy":
+                return self.busy(run)
+            return _error(str(refused), 400, run.language)
+        items = _items_by_row(run, [r.id for r in found])
+        return _json(
+            {
+                "rows": [
+                    _row(r, items.get(r.id, ()), language=run.language) for r in found
+                ]
+            }
+        )
+
+
+def _refresh_notices(run, field):
+    """After a typed edit of *field* on a run in ``review``: rebuild the notices it can change (``rows.NOTICE_FIELDS``)."""
+    if field in rows.NOTICE_FIELDS and run.state == "review":
+        run.refresh_from_db(fields=["options"])
+        rows.refresh_notices(run)
+
+
+class BatchRowView(BatchBase):
+    """``PATCH {field, value}`` types one cell; ``DELETE`` removes a typed row (409 ``not_typed`` otherwise)."""
+
+    def row_of(self, run, row_id):
+        return AnalysisRow.objects.filter(run=run, pk=row_id).first()
+
+    def patch(self, request, run_id, row_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        row = self.row_of(run, row_id)
+        if row is None:
+            return HttpResponseNotFound()
+        data = json_body(request)
+        if (
+            data is None
+            or not isinstance(data.get("field"), str)
+            or "value" not in data
+        ):
+            return _error("bad_request", 400, run.language)
+        try:
+            with transaction.atomic():
+                rows.set_cell(row, data["field"], data["value"])
+                _refresh_notices(run, data["field"])
+        except AnalysisRow.DoesNotExist:
+            return HttpResponseNotFound()
+        except ValueError as refused:
+            if str(refused) == "busy":
+                return self.busy(run)
+            return _error(str(refused), 400, run.language)
+        items = _items_by_row(run, [row.id]).get(row.id, ())
+        return _json({"row": _row(row, items, language=run.language)})
+
+    def delete(self, request, run_id, row_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        row = self.row_of(run, row_id)
+        if row is None:
+            return HttpResponseNotFound()
+        try:
+            rows.delete_row(row)
+        except AnalysisRow.DoesNotExist:
+            return HttpResponseNotFound()
+        except ValueError as refused:
+            if str(refused) == "busy":
+                return self.busy(run)
+            return _error(str(refused), 409, run.language)
+        response = HttpResponse(status=204)
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+
+def _decided(run):
+    """``[{"key", "rows", "decision"}]``: the Component groups already decided that a person may still change (no row of the group written), in the shape of a ``component`` notice with the stored choice in place of ``detail``."""
+    choices = run.options.get("components") or {}
+    return [
+        {"key": key, "rows": group["rows"], "decision": choices[key]}
+        for key, group in rows.component_groups(run).items()
+        if key in choices and not group["fixed"]
+    ]
+
+
+class BatchToDecideView(BatchBase):
+    """``GET``: what the last build left to decide, ``{items: [{kind, key, rows, detail}], decided: [{key, rows, decision}]}``.
+
+    ``decided`` lists the Component groups that hold a stored choice and no
+    written row: they have no notice, and ``POST decisions`` changes them.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        return _json({"items": _to_decide(run), "decided": _decided(run)})
+
+
+def _unique(found):
+    return list(dict.fromkeys(found))
+
+
+NAMED_DIFFERENCES = ("operators", "place", "target")
+
+
+def _named(differences, names):
+    """*differences* with ``stored_names`` and ``yours_names`` beside the ids of the ones on a list of records (parallel to ``stored`` and ``yours``)."""
+    return [
+        (
+            {
+                **d,
+                "stored_names": [names.get(i, "") for i in d["stored"]],
+                "yours_names": d.get("yours_names")
+                or [names.get(i, "") for i in d["yours"]],
+            }
+            if d["field"] in NAMED_DIFFERENCES
+            else d
+        )
+        for d in differences
+    ]
+
+
+def _planned_row(found, names):
+    return {
+        "row": found.row_id,
+        "analysis_id": found.analysis_id,
+        "name": found.name,
+        "action": found.action,
+        "blockers": found.blockers,
+        "differences": _named(found.differences, names),
+        "warnings": found.warnings,
+        "creates": _unique(op.model for op in found.ops if op.kind == "resource"),
+        "tiles": _unique(op.role for op in found.ops if op.kind != "resource"),
+    }
+
+
+def _difference_names(run, plans):
+    """``{id: name}`` of the records the plan's list differences hold: one query for the whole plan, ``""`` (absent) for a record the run's user may not read."""
+    ids = {
+        i
+        for found in plans
+        for d in found.differences
+        if d["field"] in NAMED_DIFFERENCES
+        for i in (*d["stored"], *d["yours"])
+    }
+    return batch_undo.readable_names(ids, run) if ids else {}
+
+
+class BatchPlanView(BatchBase):
+    """``GET``: the dry run, what the campaign would create, complete, leave alone or refuse.
+
+    ``{counts, warnings, rows: [{row, analysis_id, name, action, blockers,
+    differences, warnings, creates, tiles}], labels: {blockers, warnings}}``; a
+    difference on ``operators``, ``place`` or ``target`` also holds ``stored_names`` and
+    ``yours_names``, the names parallel to ``stored`` and ``yours`` (``""`` for
+    a record the user may not read);
+    the labels are the sentences of the codes the answer holds, in the run's
+    language. ``name`` is the ``{en, fr}`` name an Analysis to create will get
+    (``null`` for a row that does not create). Only while the run is in review (409 ``busy`` otherwise).
+    Nothing is written and no image description is requested: a position whose
+    image has no kept read is counted in ``zones_unchecked``.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        if run.state != "review":
+            return self.busy(run)
+        try:
+            result = plan.plan_run(run)
+        except PermissionDenied:
+            return _error("document_unavailable", 404, run.language)
+        names = _difference_names(run, result.rows)
+        rows = [_planned_row(found, names) for found in result.rows]
+        blockers = _unique(code for r in rows for code in r["blockers"])
+        warnings = _unique(
+            [code for r in rows for code in r["warnings"]]
+            + [w["code"] for w in result.warnings]
+        )
+        with translation.override(run.language):
+            labels = {
+                "blockers": {c: gettext(PLAN_BLOCKERS[c]) for c in blockers},
+                "warnings": {c: gettext(PLAN_WARNINGS[c]) for c in warnings},
+            }
+        return _json(
+            {
+                "counts": result.counts,
+                "warnings": result.warnings,
+                "rows": rows,
+                "labels": labels,
+            }
+        )
+
+
+def _holds_written(run):
+    """Whether a row or a file of *run* is ``written``."""
+    return _written_rows(run) or run.items.filter(state="written").exists()
+
+
+def _written_rows(run):
+    """Whether a row of *run* is ``written``: the campaign then has its files and its end step to reach."""
+    return AnalysisRow.objects.filter(run=run, state="written").exists()
+
+
+def _ready_to_write(run, result):
+    """Whether a row that is ``ready`` would create or complete an Analysis."""
+    ready = {
+        str(pk)
+        for pk in AnalysisRow.objects.filter(run=run, state="ready").values_list(
+            "pk", flat=True
+        )
+    }
+    return any(
+        found.row_id in ready and found.action in ("create", "complete")
+        for found in result.rows
+    )
+
+
+class BatchWriteView(BatchBase):
+    """``POST``: write the campaign, rows then files; the answer is the run (202).
+
+    409 ``busy`` unless the run is in ``review`` (a second call finds it
+    ``writing``), 409 ``nothing_to_write`` unless a ready row would create or
+    complete an Analysis or a row is ``written`` (a stopped campaign is always
+    finished by writing again: its files and its end step remain). The dry run
+    is the plan's, with no network; the rows it blocks are left out of the write
+    (``options["write_skipped"]``) and stay in the table.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        if run.state != "review":
+            return self.busy(run)
+        try:
+            result = plan.plan_run(run)
+        except PermissionDenied:
+            return _error("document_unavailable", 404, run.language)
+        if not (_ready_to_write(run, result) or _written_rows(run)):
+            return _error("nothing_to_write", 409, run.language)
+        with transaction.atomic():
+            moved = intake.transition(
+                run.pk,
+                "review",
+                "writing",
+                stop_requested=False,
+                heartbeat_at=timezone.now(),
+            )
+            if not moved:
+                return self.busy(run)
+            rows.set_options(run, write_skipped=sorted(plan.blocked_ids(result)))
+            transaction.on_commit(
+                lambda: intake.send(intake.ANALYSIS_WRITE_TASK, run.id)
+            )
+        run.refresh_from_db()
+        return _json(_run(run), 202)
+
+
+class BatchStopView(BatchBase, measurement_views.RunStopView):
+    """``POST``: ask a writing run to stop after the row it is on (409 ``run_not_writing`` otherwise)."""
+
+
+class BatchRetryView(BatchBase):
+    """``POST``: put the rows and files the writer failed back and write again.
+
+    Rows ``failed`` with a writer error go back to ``ready``, files as the
+    measurement retry puts them back; allowed from ``review`` and ``written``
+    (409 ``run_not_retryable``), 409 ``nothing_to_retry`` when nothing failed.
+    The answer is the run and the numbers put back.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        with transaction.atomic():
+            locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+            if locked.state not in ("review", "written"):
+                return _error("run_not_retryable", 409, run.language)
+            now = timezone.now()
+            rows_back = AnalysisRow.objects.filter(
+                run=locked, state="failed", error__in=batch_writer.ROW_ERRORS
+            ).update(state="ready", error="", updated_at=now)
+            files_back = files_writer.reset_write_failures(locked, now)
+            if not (rows_back or files_back):
+                return _error("nothing_to_retry", 409, run.language)
+            intake.transition(
+                run.pk,
+                ("review", "written"),
+                "writing",
+                stop_requested=False,
+                finished_at=None,
+                heartbeat_at=now,
+            )
+            rows.set_options(locked, write_skipped=None)
+            transaction.on_commit(
+                lambda: intake.send(intake.ANALYSIS_WRITE_TASK, run.id)
+            )
+        run.refresh_from_db()
+        return _json(
+            {**_run(run), "retried": {"rows": rows_back, "files": files_back}}, 202
+        )
+
+
+class BatchUndoView(BatchBase):
+    """``POST``: remove what the campaign added and nobody changed (« Supprimer ce lot »).
+
+    A ``written`` run, or a stopped one in ``review`` with at least one
+    ``written`` row or file, goes to ``undoing`` and the task does the rest
+    (202, the run; the rows not written stay as they are). A run in
+    ``collecting`` or ``review`` with nothing written loses its staging,
+    decisions, items and rows and is ``undone`` at once (200, no task);
+    ``preparing`` and ``writing`` are 409 ``busy``. A run
+    already ``undoing`` puts its failed rows and files back and sends the task
+    again (202 with ``retried``), or is left alone when none failed; a run
+    already ``undone`` is a no-op (200). The report is ``GET report``.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        with transaction.atomic():
+            locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+            if locked.state == "undone":
+                return _json({"state": "undone"})
+            if locked.state == "undoing":
+                return self._retry(locked)
+            if locked.state in rows.EDITABLE_STATES and not _holds_written(locked):
+                return self._discard(locked)
+            if locked.state != "written" and locked.state != "review":
+                return self.busy(run)
+            intake.transition(
+                locked.pk,
+                ("written", "review"),
+                "undoing",
+                stop_requested=False,
+                finished_at=None,
+                heartbeat_at=timezone.now(),
+            )
+            transaction.on_commit(
+                lambda: intake.send(intake.ANALYSIS_UNDO_TASK, run.id)
+            )
+        run.refresh_from_db()
+        return _json(_run(run), 202)
+
+    @staticmethod
+    def _discard(locked):
+        """A run in ``collecting`` or ``review`` that wrote nothing: ``discard_run`` with its rows; no task is sent.
+
+        Locks in the order of the write and the undo: the run, then its items,
+        then its rows.
+        """
+        discard_run(locked, locked.rows)
+        return _json({"state": "undone"})
+
+    @staticmethod
+    def _retry(locked):
+        """A run already ``undoing``: put its failed rows and files back and send the task."""
+        retried = batch_undo.reset_failed(locked)
+        if not retried:
+            return _json({"state": "undoing"})
+        transaction.on_commit(lambda: intake.send(intake.ANALYSIS_UNDO_TASK, locked.id))
+        intake.beat(locked.pk)
+        return _json({"state": "undoing", "retried": retried}, 202)
+
+
+class BatchPublishView(BatchBase):
+    """``POST``: publish what the campaign created (« Publier »), for a reviewer.
+
+    409 ``busy`` unless the run is ``written``; 403 ``not_reviewer`` for a
+    creator who is not a reviewer, before any change. The answer is
+    ``{"published", "left"}``: ``left`` counts the created resources not moved
+    (already published, no single next state, a failure).
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        if run.state != "written":
+            return self.busy(run)
+        try:
+            counts = batch_publish.publish(run, request.user)
+        except PermissionDenied:
+            return _error("not_reviewer", 403, run.language)
+        return _json(counts)
+
+
+CREATED_CSV_COLUMNS = ("code", "name", "technique", "folio", "action", "address")
+
+
+def _reader_language(request, run):
+    """The language the page is read in (``en`` or ``fr``): ``?lang=`` of the request, else the negotiated one, else the run's; ``None`` for a ``?lang=`` that is no site language.
+
+    The route sits below the language boundary, so the page's language
+    reaches it only through ``?lang=``.
+    """
+    known = {code for code, _ in settings.LANGUAGES}
+    asked = request.GET.get("lang")
+    if asked is not None:
+        return asked if asked in known else None
+    active = (translation.get_language() or "").split("-")[0]
+    return active if active in known else run.language
+
+
+def _created_csv(run, user):
+    """The Analyses *run* created or completed, one line each, as a ``text/csv`` attachment (``campaign-<run id>.csv``).
+
+    Columns ``CREATED_CSV_COLUMNS``; the address is the Arches report of the
+    Analysis on ``PUBLIC_SERVER_ADDRESS``, in the run's language. The writer
+    is the Explorer export's (``export.csv_bytes``: UTF-8 with a byte order
+    mark, cells opening a formula neutralised). Never gzipped.
+    """
+    resources = [
+        r for r in plan.journal_resources(run, user) if r["model"] == "analysis"
+    ]
+    cells = {
+        str(row.pk): row.cells
+        for row in run.rows.filter(pk__in=[r["row"] for r in resources])
+    }
+    base = settings.PUBLIC_SERVER_ADDRESS.rstrip("/")
+    lines = []
+    with translation.override(run.language):
+        for found in resources:
+            cell = cells[found["row"]]
+            folio = (cell.get("folio") or {}).get("value")
+            lines.append(
+                {
+                    "code": (cell.get("code") or {}).get("value"),
+                    "name": found["name"],
+                    "technique": (cell.get("technique") or {}).get("value"),
+                    "folio": batch_names.folio_text(folio) if folio else "",
+                    "action": found["action"],
+                    "address": base + reverse("resource_report", args=[found["id"]]),
+                }
+            )
+    response = HttpResponse(
+        export.csv_bytes(CREATED_CSV_COLUMNS, lines),
+        content_type="text/csv; charset=utf-8",
+    )
+    response["Content-Disposition"] = content_disposition_header(
+        True, f"campaign-{run.id}.csv"
+    )
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+class BatchReportView(BatchBase):
+    """``GET``: the report of the campaign.
+
+    ``undoing`` and ``undone``: what the undo removed and what it kept, each
+    with its reason (``undo.report``); ``written``: what the write did, the
+    resource names in the language of ``?lang=`` (400 ``bad_request`` for an
+    unknown one); 409 ``busy`` in any other state.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        if run.state in ("undoing", "undone"):
+            return _json({"state": run.state, "report": batch_undo.report(run)})
+        if run.state != "written":
+            return self.busy(run)
+        if request.GET.get("format") == "csv":
+            return _created_csv(run, request.user)
+        if request.GET.get("format"):
+            return _error("bad_request", 400, run.language)
+        language = _reader_language(request, run)
+        if language is None:
+            return _error("bad_request", 400, run.language)
+        report = {
+            **plan.journal_counts(run),
+            "resources": plan.journal_resources(run, request.user, language),
+        }
+        return _json({"state": run.state, "report": report})
+
+
+def _priority_after(field, source):
+    """The remembered order for *field* with *source* right after ``existing`` and ``typed``."""
+    order = list(FIELD_PRIORITY.get(field, DEFAULT_PRIORITY))
+    fixed = [s for s in ("existing", "typed") if s in order]
+    if source in fixed:
+        return order
+    return [*fixed, source, *(s for s in order if s not in fixed and s != source)]
+
+
+def _add_word(options, word):
+    words = list(options.get("excluded_words", []))
+    if word not in words:
+        if len(words) >= MAX_EXCLUDED_WORDS:
+            raise ValueError("too_many")
+        words.append(word)
+    return {"excluded_words": words}
+
+
+def _add_pair(options, key, entry):
+    pairs = dict(options.get("pairs", {}))
+    if key not in pairs and len(pairs) >= MAX_PAIRS:
+        raise ValueError("too_many")
+    return {"pairs": {**pairs, key: entry}}
+
+
+def _component_entry(run, action, value):
+    """The ``options["components"]`` entry of a component decision, or ``ValueError("bad_value")``.
+
+    ``existing`` takes the id of a Component of the run's Document, ``create`` a
+    ``{"name": {"en", "fr"}, "type", "colour"}`` with both languages, a type of
+    the component type list and a colour of the colour list or ``None``.
+    """
+    if action == "document":
+        return {"action": "document"}
+    if action == "existing":
+        if value not in {
+            str(c) for c in catalogue.document_components(run.document_id)
+        }:
+            raise ValueError("bad_value")
+        return {"action": "existing", "component": value}
+    if not isinstance(value, dict) or not set(value) <= {"name", "type", "colour"}:
+        raise ValueError("bad_value")
+    name = value.get("name")
+    colour = value.get("colour")
+    if (
+        not isinstance(name, dict)
+        or set(name) != {"en", "fr"}
+        or not all(
+            isinstance(t, str) and t.strip() and len(t) <= rows.TEXT_MAX
+            for t in name.values()
+        )
+        or value.get("type") not in targets.items_of("comp_type")
+        or (colour is not None and colour not in targets.items_of("comp_colour"))
+    ):
+        raise ValueError("bad_value")
+    return {
+        "action": "create",
+        "name": {lang: name[lang].strip() for lang in ("en", "fr")},
+        "type": value["type"],
+        "colour": colour,
+    }
+
+
+def _header_line(run, key, value):
+    """The ``options["table_headers"]`` after choosing sheet line *value* as the header of the table file *key*.
+
+    ``ValueError("bad_value")`` unless *key* names a table of the run and
+    *value* is a whole line number from 1 to ``TABLE_HEADER_MAX_LINE``.
+    """
+    if (
+        not isinstance(value, str)
+        or not value.isascii()
+        or not value.isdigit()
+        or not 1 <= int(value) <= TABLE_HEADER_MAX_LINE
+        or not run.items.filter(nature="table", source_name=key).exists()
+    ):
+        raise ValueError("bad_value")
+    return {
+        "table_headers": {**(run.options.get("table_headers") or {}), key: int(value)}
+    }
+
+
+def _genre_value(value):
+    """``{"kind", "family"}`` of a genre decision, or ``None`` when it is not one the export reader understands."""
+    if (
+        isinstance(value, dict)
+        and set(value) == {"kind", "family"}
+        and value["kind"] in ("point", "imaging")
+        and (value["family"] is None or value["family"] in decisions.FAMILIES)
+    ):
+        return value
+    return None
+
+
+def _remember(user, kind, key, value):
+    """Store a setting; ``False`` when its folded key would not fit the column."""
+    if len(fold(str(key).strip())) > SETTING_KEY_MAX:
+        return False
+    settings_store.remember(user, kind, key, value)
+    return True
+
+
+def _is_genre(run, key):
+    """Whether the build asks about *key* as a genre (``detail.field == "genre"``)."""
+    return any(
+        d["kind"] == "unknown_word"
+        and d["key"] == key
+        and d["detail"].get("field") == "genre"
+        for d in run.options.get("to_decide", ())
+    )
+
+
+def _pending(run, kind, key):
+    """The notice of *kind* and *key* the last build left to decide, or ``None``."""
+    return next(
+        (
+            d
+            for d in run.options.get("to_decide", ())
+            if d["kind"] == kind and d["key"] == key
+        ),
+        None,
+    )
+
+
+def _other_object_after(current, action, ids):
+    """``{"keep": [...], "set_aside": [...]}`` with *ids* moved to the *action* list."""
+    current = current if isinstance(current, dict) else {}
+    other = "set_aside" if action == "keep" else "keep"
+    chosen = list(dict.fromkeys([*current.get(action, ()), *ids]))
+    rest = [i for i in current.get(other, ()) if i not in ids]
+    return {action: chosen, other: rest}
+
+
+def _decide(run, user, kind, key, action, value):
+    """Apply one decision; returns ``False`` when the kind or action is unknown.
+
+    A genre is mapped to ``{"kind", "family"}``, any other word to a family.
+    ``ValueError("bad_value")`` for a technique, component or table header value
+    that does not fit, ``ValueError("too_many")`` past a bound of the campaign.
+    """
+    text = value if isinstance(value, str) else None
+    if kind == "naming_rule" and action == "confirm":
+        rows.set_options(run, lambda o: {"naming_rule_confirmed": True})
+    elif (
+        kind == "other_object"
+        and key == "files"
+        and action in rows.OTHER_OBJECT_CHOICES
+    ):
+        notice = _pending(run, kind, key)
+        if notice is None:
+            return False
+        ids = [str(i) for i in notice["detail"].get("items", ())]
+        rows.set_options(
+            run,
+            lambda o: {
+                "other_object": _other_object_after(o.get("other_object"), action, ids)
+            },
+        )
+    elif kind == "same_name" and key == "files" and action in rows.SAME_NAME_CHOICES:
+        if _pending(run, kind, key) is None:
+            return False
+        rows.set_options(run, lambda o: {"same_name": action})
+    elif kind == "table_header" and action == "set":
+        update = _header_line(run, key, value)
+        rows.set_options(run, lambda o: update)
+    elif kind == "unknown_column" and action == "map" and text in FIELDS:
+        return _remember(user, "column", key, text)
+    elif kind == "unknown_column" and action == "ignore":
+        return _remember(user, "column", key, IGNORED)
+    elif kind == "unknown_word" and action == "map" and _is_genre(run, key):
+        if _genre_value(value) is None:
+            return False
+        return _remember(user, "word", f"{rows.GENRE_PREFIX}{key}", value)
+    elif kind == "unknown_word" and action == "map" and text in decisions.FAMILIES:
+        return _remember(user, "word", key, text)
+    elif kind == "unknown_word" and action == "exclude":
+        rows.set_options(run, lambda o: _add_word(o, key))
+    elif kind == "conflict" and action == "keep" and key in FIELDS and text in SOURCES:
+        return _remember(user, "priority", key, _priority_after(key, text))
+    elif kind == "ambiguous_pair" and action in ("join", "separate"):
+        entry = {"action": action, "value": text if action == "join" else None}
+        rows.set_options(run, lambda o: _add_pair(o, key, entry))
+    elif kind == "technique" and action == "choose" and key in decisions.FAMILIES:
+        if text not in targets.items_of("technique"):
+            raise ValueError("bad_value")
+        rows.set_options(
+            run, lambda o: {"techniques": {**o.get("techniques", {}), key: text}}
+        )
+        return _remember(user, "technique", key, text)
+    elif kind == "component" and action in ("existing", "create", "document"):
+        group = rows.component_groups(run).get(key)
+        if _pending(run, kind, key) is None and group is None:
+            return False
+        if group and group["fixed"]:
+            raise ValueError("busy")
+        entry = _component_entry(run, action, value)
+        rows.set_options(
+            run, lambda o: {"components": {**o.get("components", {}), key: entry}}
+        )
+    else:
+        return False
+    return True
+
+
+class BatchDecisionsView(BatchBase):
+    """``POST {kind, key, action, value?}``: one decision, then the new to-decide list.
+
+    ``naming_rule``/``confirm``; ``other_object``/``keep`` (the files the
+    pending notice lists are read as rows) or ``set_aside`` (they stay out):
+    each needs the pending notice and records its files in
+    ``options["other_object"]`` (``{"keep": [item ids], "set_aside": [...]}``),
+    so files deposited later are announced again; ``same_name``/``join`` (the
+    files of one name in several folders are one measurement) or ``separate``
+    (one per folder), recorded in ``options["same_name"]`` and also needing its
+    pending notice;
+    ``table_header``/``set`` (key: a table file name, value: the sheet line,
+    1 to ``TABLE_HEADER_MAX_LINE``, that is its header, in
+    ``options["table_headers"]``);
+    ``unknown_column``/``map`` (a field) or ``ignore``; ``unknown_word``/``map``
+    (a family) or ``exclude``;
+    ``conflict``/``keep`` (a source, put right after ``existing`` and ``typed``
+    for that field);
+    ``ambiguous_pair``/``join`` or ``separate`` (recorded in
+    ``options["pairs"]``, not applied to the merge);
+    ``technique``/``choose`` (value: an item of the technique list,
+    ``options["techniques"]``);
+    ``component``/``existing`` (value: a Component of the Document),
+    ``create`` (value: ``{name: {en, fr}, type, colour}``) or ``document``,
+    each needing its pending notice or, to change it, a decided group (a row to
+    create names it) none of whose rows is written (409 ``busy`` otherwise);
+    in ``options["components"]``. ``map``,
+    ``ignore``, ``keep`` and ``choose`` are remembered in the person's settings. A run in ``review``
+    rebuilds its rows after the decision.
+    """
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = json_body(request)
+        kind, key, action = (
+            (data or {}).get("kind"),
+            (data or {}).get("key"),
+            (data or {}).get("action"),
+        )
+        value = (data or {}).get("value")
+        if (
+            not all(isinstance(v, str) and v for v in (kind, key, action))
+            or len(key) > DECISION_KEY_MAX
+            or (value is not None and not isinstance(value, (str, dict)))
+        ):
+            return _error("bad_request", 400, run.language)
+        try:
+            with transaction.atomic():
+                try:
+                    locked = rows.editable_run(run.pk)
+                except ValueError:
+                    return self.busy(run)
+                run.options = locked.options
+                try:
+                    decided = _decide(run, request.user, kind, key, action, value)
+                except ValueError as refused:
+                    if str(refused) == "busy":
+                        return self.busy(run)
+                    if str(refused) not in ("bad_value", "too_many"):
+                        raise
+                    return _error(str(refused), 400, run.language)
+                if not decided:
+                    return _error("bad_request", 400, run.language)
+                rows.touch(run)
+                run.refresh_from_db(fields=["options", "state"])
+                if run.state == "review":
+                    rows.build_rows(run)
+        except OSError:
+            return self.storage_unavailable(run)
+        return _json({"items": _to_decide(run), "decided": _decided(run)})
+
+
+class TechniquesView(BatchBase):
+    """``GET ?family=``: ``{items: [{id, labels: {en, fr}}]}``, the technique items that family may stand for (400 for an unknown family)."""
+
+    def get(self, request):
+        family = request.GET.get("family")
+        if family not in decisions.FAMILIES:
+            return _error("bad_request", 400)
+        return _json({"items": targets.technique_candidates(family)})
+
+
+class BatchTablesView(BatchBase):
+    """``GET``: ``{tables: [{item, name, error?, header_line, lines, line_numbers, columns, recognised, total}]}``, the deposited tables as the build reads them.
+
+    Each table is read from its staged file by ``sources.table.read`` with the
+    run's chosen header lines and the person's column settings, the same call
+    the build makes, and shown by ``table.summary``. A table that cannot be
+    read has an ``error`` code and no lines. Any run state; 503
+    ``storage_unavailable`` when the staging cannot be read.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        known = settings_store.load(request.user, "column")
+        headers = run.options.get("table_headers") or {}
+        listed = []
+        items = run.items.filter(nature="table", state__in=("prepared", "failed"))
+        for item in items.order_by("relative_dir", "source_name", "id"):
+            entry = {"item": str(item.pk), "name": item.source_name}
+            try:
+                if item.state == "failed":
+                    raise ValueError(item.error)
+                data = staging.read(run.id, item.staged_name)
+                found, mapping = table.read(
+                    data, item.source_name, known, headers.get(item.source_name)
+                )
+                entry.update(table.summary(found, mapping))
+            except FileNotFoundError:
+                entry.update(_unread("staged_missing"))
+            except OSError:
+                return self.storage_unavailable(run)
+            except Exception as error:
+                entry.update(_unread(rows.failure_of(error)))
+            listed.append(entry)
+        return _json({"tables": listed})
+
+
+def _unread(reason):
+    return {
+        "error": reason,
+        "header_line": None,
+        "line_numbers": [],
+        "lines": [],
+        "columns": [],
+        "recognised": 0,
+        "total": 0,
+    }
+
+
+class BatchTargetsView(BatchBase):
+    """``GET``: what the campaign may point its rows at, in the run's language.
+
+    ``{components: [{id, name}], samples: [{id, name}], component_types:
+    [{id, labels}], colours: [{id, labels}]}``: the Components of the run's
+    Document and the Samples taken from it or from them that the user reads
+    (``catalogue.readable_rows``, ``plan.document_samples``), named by one
+    descriptor read, then the two lists a new Component is chosen from
+    (``targets.items_of``). Any run state.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        user, document = request.user, str(run.document_id)
+        stored = catalogue.document_components(document)
+        with resource_permission_memo(user):
+            parts = catalogue.readable_rows(user, stored) if stored else {}
+            samples = plan.document_samples(user, document, stored)
+        names = names_of([*parts, *samples], readable_nodegroup_ids(user))
+
+        def listed(ids):
+            return sorted(
+                (
+                    {
+                        "id": str(i),
+                        "name": lang.text_in(names.get(str(i), {}), run.language),
+                    }
+                    for i in ids
+                ),
+                key=lambda entry: (entry["name"].casefold(), entry["id"]),
+            )
+
+        return _json(
+            {
+                "components": listed(parts),
+                "samples": listed(samples),
+                "component_types": targets.labelled(targets.items_of("comp_type")),
+                "colours": targets.labelled(targets.items_of("comp_colour")),
+            }
+        )
+
+
+class BatchFieldsView(BatchBase):
+    """``GET``: ``{field: {graphids}}`` for ``project``, ``operators``, ``place``, ``instrument``, ``component`` and ``sample``, the models each picker of the campaign offers (``targets.field_graphs``)."""
+
+    def get(self, request):
+        return _json(targets.field_graphs())
+
+
+class BatchSettingsView(BatchBase):
+    """``GET``: the caller's remembered choices, ``{column, word, priority}``."""
+
+    def get(self, request):
+        return _json({k: settings_store.load(request.user, k) for k in SETTING_KINDS})
+
+
+class BatchSettingView(BatchBase):
+    """``DELETE``: forget one remembered choice (204; 400 for an unknown kind)."""
+
+    def delete(self, request, kind, key):
+        if kind not in SETTING_KINDS:
+            return _error("bad_request", 400)
+        settings_store.forget(request.user, kind, key)
+        response = HttpResponse(status=204)
+        response["Cache-Control"] = "private, no-store"
+        return response

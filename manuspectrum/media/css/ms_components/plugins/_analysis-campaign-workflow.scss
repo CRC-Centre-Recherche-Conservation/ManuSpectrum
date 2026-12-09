@@ -1,0 +1,297 @@
+@import "lab-workflow-tokens";
+
+// ============================================
+// Analysis campaign workflow
+// ============================================
+//
+// The campaign templates use the `mf-*`, `bbma-summary-*` and `wf-summary`
+// rules of the measurement workflow under their own names. A rule goes here
+// only for what none of them covers, every class prefixed `ac-` and used by a
+// campaign template or script.
+
+// A name, a header or a cell that comes from a file is one long word at times.
+.ac-wrap {
+    overflow-wrap: anywhere;
+}
+
+.ac-cell {
+    max-width: 220px;
+}
+
+.ac-bar-full {
+    width: 100%;
+}
+
+// « To decide » lists every notice of the campaign: the list grows with them.
+.mf-causes.ac-notices {
+    max-height: none;
+
+    &.is-done {
+        border-color: $mf-border;
+        background: #fff;
+    }
+}
+
+.ac-notices-done {
+    flex: none;
+    padding: 7px 12px;
+    color: $mf-success;
+    font-size: 13px;
+}
+
+.ac-header-line {
+    background: $mf-accent-light;
+}
+
+// Summary step: the publishing block.
+.ac-sum-publish {
+    margin: 12px 0;
+}
+
+// ---- Step 3: the table ----
+// Provenance dot, « why » line, cell editor, the component groups.
+
+$ac-typed: #7b4bb0;
+
+.ac-pv {
+    display: inline-block;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: $mf-aside;
+}
+
+.ac-pv-read {
+    background: $mf-success;
+}
+
+.ac-pv-deduced {
+    background: $mf-accent;
+}
+
+.ac-pv-assumed {
+    background: $mf-aside;
+}
+
+.ac-pv-typed {
+    background: $ac-typed;
+}
+
+.ac-legend {
+    margin-left: auto;
+}
+
+.ac-grid.table {
+    min-width: 980px;
+
+    .ac-sort {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        letter-spacing: inherit;
+        text-transform: inherit;
+        cursor: pointer;
+    }
+
+    .ac-cell {
+        display: block;
+        width: 100%;
+        max-width: 100%;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        overflow: hidden;
+        cursor: pointer;
+
+        &:hover,
+        &:focus {
+            color: $mf-accent-ink;
+            text-decoration: underline;
+        }
+    }
+
+    // A conflict is shown, never settled: the cell carries the warning tint.
+    td.ac-cell-conflict {
+        background: $mf-warn;
+        box-shadow: inset 2px 0 0 $mf-warn-line;
+    }
+
+    tr.mf-row td:has(.ac-editor) {
+        overflow: visible;
+    }
+}
+
+.ac-editor,
+.ac-copy {
+    min-width: 0;
+
+    .form-control {
+        min-width: 90px;
+    }
+}
+
+.ac-field {
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.ac-copy {
+    padding: 6px 0;
+}
+
+.ac-why {
+    position: relative;
+    padding: 8px 32px 8px 12px;
+    border: 1px solid $mf-accent-line;
+    border-radius: 3px;
+    background: $mf-accent-light;
+    color: $mf-ink;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+
+    .help-block,
+    .ac-why-line {
+        margin: 2px 0 0;
+    }
+}
+
+.ac-why-close {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+}
+
+.ac-why-winner {
+    font-weight: 600;
+}
+
+.ac-groups {
+    max-height: 240px;
+    overflow: auto;
+    border: 1px solid $mf-border;
+    border-radius: 4px;
+    background: $mf-faint-2;
+}
+
+.ac-groups-title {
+    margin: 0;
+    padding: 8px 10px 0;
+    color: $mf-muted;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.ac-groups-table.table {
+    margin: 0;
+    font-size: 12.5px;
+
+    th {
+        color: $mf-muted;
+        font-size: 10.5px;
+        text-transform: uppercase;
+    }
+
+    td {
+        vertical-align: middle;
+        overflow-wrap: anywhere;
+    }
+}
+
+.ac-draft {
+    padding: 4px 0;
+}
+
+.ac-settled {
+    padding: 6px 12px 8px;
+}
+
+// playwright fixes A
+// Step 3 under 800 px of height scrolls as one page, as the measurement
+// review does when it is too small for three regions.
+@container mf-review (max-height: 799px) {
+    .mf-review.ac-review {
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+
+        @include mf-single-scroll-parts;
+
+        .mf-tools {
+            background: #fff;
+        }
+    }
+}
+
+.ac-groups-table.table {
+    th,
+    td:last-child {
+        white-space: nowrap;
+    }
+}
+
+.ac-grid.table .c-tech {
+    width: 130px;
+}
+
+// The editor of a cell opens over the rows below it, wide enough for its inputs.
+.ac-grid.table tr.mf-row td:has(.ac-editor) {
+    position: relative;
+}
+
+.ac-grid.table .ac-editor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 5;
+    flex-wrap: wrap;
+    width: max-content;
+    min-width: 260px;
+    max-width: 380px;
+    padding: 6px;
+    border: 1px solid $mf-border;
+    border-radius: 4px;
+    background: #fff;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+    white-space: normal;
+}
+
+// playwright fixes C
+// The group table keeps a usable Component select and wraps « Why » by words.
+.ac-groups-table.table {
+    td select.form-control {
+        min-width: 150px;
+    }
+
+    td.text-muted {
+        min-width: 140px;
+        overflow-wrap: break-word;
+    }
+}
+
+// playwright fixes D
+// Under 1000 px the group table fits its box: the measurements are cut with an
+// ellipsis (their full list is the cell's title) and « Why » wraps within a
+// narrower column, the Component select keeping its minimum width.
+@media (max-width: 1000px) {
+    .ac-groups-table.table {
+        td.text-ellipsis {
+            max-width: 150px;
+        }
+
+        td.text-muted {
+            min-width: 90px;
+            max-width: 160px;
+        }
+    }
+}

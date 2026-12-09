@@ -329,7 +329,7 @@
                                 <td>
                                     <div class="mf-one d-flex align-items-center gap-6 min-w-0">
                                         <span class="text-ellipsis min-w-0" data-bind="text: name, attr: { title: $component.rowName($data) }"></span>
-                                        <span class="mf-tag" data-bind="text: format"></span>
+                                        <span class="mf-tag" data-bind="text: $component.formatLabel(format)"></span>
                                         <span class="mf-tag" data-bind="visible: origin === 'stored'">{% trans "stored" %}</span>
                                     </div>
                                 </td>

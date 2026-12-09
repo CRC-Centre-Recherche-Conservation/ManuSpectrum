@@ -1060,6 +1060,13 @@ MEASUREMENT_MAX_ZIP_BYTES = 100 * 1024 * 1024
 MEASUREMENT_MAX_RUN_FILES = 500
 MEASUREMENT_MAX_RUN_BYTES = 500 * 1024 * 1024
 MEASUREMENT_STAGING_DAYS = 30
+# Per-image limit of a file deposited into an analyses batch.
+ANALYSIS_IMAGE_MAX_BYTES = 100 * 1024 * 1024
+# The campaign writer inserts the tiles of the resources it creates in bulk
+# (one INSERT per row, the steps of Tile.save replayed through Arches); False
+# saves every tile with Tile.save, as before. The reference of the identity
+# test and the fallback while an Arches upgrade is checked.
+ANALYSIS_BATCH_BULK_WRITE = True
 # Point budgets a spectrum preview may be asked for (?n=); the first is the
 # default. 4096 keeps a FORS spectrum (~2151 points) undecimated. ?n=full
 # serves every point of a file up to SPECTRUM_PREVIEW_MAX_BYTES (the workshop).

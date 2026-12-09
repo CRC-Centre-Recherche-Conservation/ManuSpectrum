@@ -1,0 +1,237 @@
+{% load i18n %}
+
+<div class="d-block">
+    <div class="mf-col">
+        <div class="d-flex align-items-center gap-12">
+            <div class="mf-head-icon"><i class="fa fa-upload" aria-hidden="true"></i></div>
+            <div>
+                <h3 class="mf-head-title">{% trans "Your data" %}</h3>
+                <p class="mf-head-sub">{% trans "Drop what you have, as it is. The workflow sorts it and shows you what it understood." %}</p>
+            </div>
+        </div>
+
+        <div class="alert alert-danger mf-alert d-flex gap-8" role="alert" data-bind="visible: error">
+            <span class="flex-1" data-bind="text: error"></span>
+            <!-- ko if: canDismiss -->
+            <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: dismissError"><span aria-hidden="true">&times;</span></button>
+            <!-- /ko -->
+        </div>
+
+        <!-- ko if: view() === 'gone' || view() === 'closed' -->
+        <div class="mf-note" role="status">
+            <span data-bind="visible: closedText, text: closedText"></span>
+            <button type="button" class="btn btn-link btn-xs" data-bind="visible: link, text: link() && link().text, click: goLink"></button>
+        </div>
+        <!-- /ko -->
+
+        <p class="alert alert-danger mf-alert" role="alert" data-bind="visible: failure, text: failure"></p>
+
+        <!-- ko if: depositOpen -->
+        <div class="mf-block">
+            <!-- ko component: { name: 'mf-deposit', params: { model: $data } } --><!-- /ko -->
+
+            <!-- ko if: unsent -->
+            <div class="mf-note" role="alert" data-bind="foreach: unsentLines">
+                <p class="mf-unsent-line">
+                    <!-- ko if: stopped --><strong>{% trans "Sending stopped." %}</strong><!-- /ko -->
+                    <span data-bind="text: text"></span>
+                    {% trans "These files were not sent:" %}
+                    <span class="mf-mono" data-bind="text: names"></span>
+                </p>
+            </div>
+            <!-- /ko -->
+
+            <p class="help-block">{% trans "Measurement files, the lab's table, an Annotate-On export, imaging maps: everything goes in the same place." %}</p>
+
+            <div class="d-flex flex-wrap align-items-center gap-10" data-bind="visible: readButton">
+                <span class="mf-count" role="status" data-bind="visible: view() === 'received', text: receivedText"></span>
+                <span class="mf-count" role="status" data-bind="visible: view() !== 'received', text: newFilesText"></span>
+                <button type="button" class="btn btn-primary btn-sm" data-bind="enable: canRead, text: readButton() && readButton().text, click: startRead"></button>
+            </div>
+        </div>
+        <!-- /ko -->
+
+        <!-- ko if: view() === 'reading' -->
+        <div class="mf-reading" role="status">
+            <strong data-bind="text: serverReadingText"></strong>
+            <div class="progress">
+                <div class="progress-bar progress-bar-striped active" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-bind="css: { 'ac-bar-full': readingIndeterminate }, attr: { 'aria-valuenow': readingPercent }, style: { width: readingWidth }"></div>
+            </div>
+            <p class="help-block">{% trans "Reading goes on on the server if you leave the page." %}</p>
+        </div>
+        <!-- /ko -->
+
+        <!-- ko if: hasResults -->
+        <div class="mf-block">
+            <div class="d-flex flex-wrap align-items-center gap-10" role="status">
+                <strong data-bind="text: statusText"></strong>
+                <span class="mf-count" data-bind="text: toDecideText"></span>
+                <button type="button" class="btn btn-default btn-sm" data-bind="click: openAll">{% trans "Files…" %}</button>
+            </div>
+
+            <p class="mf-note" role="status" data-bind="visible: noRows">{% trans "No measurement was found in these files: add files, or add a measurement by hand." %}</p>
+
+            <table class="table table-condensed" aria-label="{% trans 'What the workflow understood' %}">
+                <tbody data-bind="foreach: lines">
+                    <tr>
+                        <td class="ac-wrap" data-bind="text: label"></td>
+                        <td class="ac-wrap">
+                            <span data-bind="visible: result, text: result"></span>
+                            <button type="button" class="btn btn-link btn-xs" data-bind="visible: action, click: function(d, e) { $component.seeLine($data, e); }">{% trans "see the list" %}</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- ko if: tables().length -->
+        <section class="mf-recognised">
+            <button type="button" class="mf-fold" data-bind="click: toggleTables, attr: { 'aria-expanded': tablesOpen() ? 'true' : 'false', 'aria-controls': tablesId }">
+                <i class="fa" data-bind="css: tablesOpen() ? 'fa-chevron-down' : 'fa-chevron-right'" aria-hidden="true"></i>
+                {% trans "Your tables" %}
+            </button>
+            <div data-bind="attr: { id: tablesId }">
+                <!-- ko if: tablesOpen -->
+                <!-- ko foreach: tables -->
+                <div class="mf-block">
+                    <div class="d-flex flex-wrap align-items-center gap-8">
+                        <strong class="mf-mono ac-wrap" data-bind="text: name"></strong>
+                        <span class="mf-count" data-bind="visible: summary, text: summary"></span>
+                    </div>
+                    <p class="mf-note" role="alert" data-bind="visible: error, text: errorText"></p>
+                    <!-- ko if: lines.length -->
+                    <div class="table-responsive">
+                        <table class="table table-condensed">
+                            <caption class="sr-only">{% trans "Header line" %}</caption>
+                            <tbody data-bind="foreach: lines">
+                                <tr data-bind="css: { 'ac-header-line': header }">
+                                    <td>
+                                        <input type="radio" data-bind="attr: { name: 'ac-header-' + $parent.item, checked: header ? 'checked' : null, 'aria-label': $component.headerLabel(number) }, enable: selectable && $component.editable() && !$component.busy(), click: function() { $component.setHeader($parent, $data); return true; }" />
+                                    </td>
+                                    <td class="text-muted" data-bind="text: number"></td>
+                                    <!-- ko foreach: cells -->
+                                    <td class="ac-wrap ac-cell" data-bind="text: $data"></td>
+                                    <!-- /ko -->
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="help-block">{% trans "Choose the line that holds the column titles." %}</p>
+                    <div class="d-flex flex-wrap align-items-center gap-8" data-bind="foreach: columns">
+                        <span class="d-inline-flex align-items-center gap-4 text-nowrap">
+                            <span class="mf-tag mf-mono ac-wrap" data-bind="text: header"></span>
+                            <!-- ko if: choosable -->
+                            <select class="form-control input-sm mf-code-select" data-bind="options: $component.columnOptions, optionsText: 'text', optionsValue: 'value', optionsCaption: $component.columnCaption, value: choice, enable: $component.editable() && !$component.busy(), event: { change: $component.changeColumn }, attr: { 'aria-label': header }"></select>
+                            <!-- /ko -->
+                            <!-- ko ifnot: choosable -->
+                            <span class="mf-count" data-bind="text: fieldLabel"></span>
+                            <!-- /ko -->
+                        </span>
+                    </div>
+                    <!-- /ko -->
+                </div>
+                <!-- /ko -->
+                <!-- /ko -->
+            </div>
+        </section>
+        <!-- /ko -->
+
+        <div class="mf-causes ac-notices" data-bind="css: { 'is-done': !pending() }">
+            <!-- ko if: pending -->
+            <div class="mf-causes-head d-flex flex-wrap align-items-center gap-8">
+                <strong>{% trans "To decide" %}</strong>
+                <span class="mf-count" data-bind="text: pending"></span>
+            </div>
+            <!-- /ko -->
+            <!-- ko ifnot: pending -->
+            <div class="ac-notices-done d-flex flex-wrap align-items-center gap-8" role="status">
+                <i class="fa fa-check" aria-hidden="true"></i> {% trans "Every cause is settled." %}
+            </div>
+            <!-- /ko -->
+
+            <div class="mf-causes-list" data-bind="attr: { id: noticesId }">
+                <!-- ko foreach: shownNotices -->
+                <div class="mf-crow">
+                    <div class="mf-crow-head d-flex flex-wrap align-items-center gap-8">
+                        <div class="mf-crow-title ac-wrap" data-bind="text: title"></div>
+                    </div>
+                    <div class="mf-crow-detail">
+                        <!-- ko foreach: lines -->
+                        <div class="ac-wrap" data-bind="text: $data"></div>
+                        <!-- /ko -->
+                        <!-- ko foreach: $data.examples || [] -->
+                        <div class="d-flex flex-wrap align-items-center gap-8">
+                            <span class="mf-tag mf-mono ac-wrap" data-bind="text: name"></span>
+                            <span class="mf-how" data-bind="foreach: tokens">
+                                <span class="mf-p" data-bind="text: piece, css: { 'mf-p-unknown': meaning === 'unknown_code', 'mf-p-ignored': meaning === 'sequence' }, attr: { title: $component.tokenTitle($data) }"></span>
+                            </span>
+                        </div>
+                        <!-- /ko -->
+                        <!-- ko if: control -->
+                        <select class="form-control input-sm mf-code-select" data-bind="options: control.options, optionsText: 'text', optionsValue: 'value', optionsCaption: control.caption, value: $component.choiceFor($data), enable: $component.editable() && !$component.busy(), attr: { 'aria-label': control.label }"></select>
+                        <!-- /ko -->
+                        <div class="d-flex flex-wrap align-items-center gap-6" data-bind="foreach: buttons">
+                            <button type="button" class="btn btn-sm" data-bind="css: primary ? 'btn-primary' : 'btn-default', text: label, enable: $component.canPress($parent, $data), click: function() { $component.press($parent, $data); }"></button>
+                        </div>
+                        <!-- ko if: $data.request && $component.requestOpen() === id -->
+                        <div>
+                            <p class="help-block">{% trans "Copy this text for the contact of the site. The platform sends nothing: these rows stay to decide until the word is associated or set aside." %}</p>
+                            <textarea class="form-control input-sm" readonly rows="3" data-bind="text: request, attr: { 'aria-label': title }"></textarea>
+                            <button type="button" class="btn btn-default btn-xs" data-bind="click: function() { $component.copyRequest($data); }">{% trans "Copy" %}</button>
+                        </div>
+                        <!-- /ko -->
+                    </div>
+                </div>
+                <!-- /ko -->
+
+                <!-- ko if: moreNotices -->
+                <button type="button" class="btn btn-default btn-sm mf-more-causes" data-bind="click: showMore, text: moreText"></button>
+                <!-- /ko -->
+
+                <!-- ko if: settledViews().length -->
+                <div class="ac-settled d-flex flex-wrap align-items-center gap-8 text-success text-sm">
+                    <i class="fa fa-check" aria-hidden="true"></i>
+                    <span data-bind="text: settledText"></span>
+                    <button type="button" class="btn btn-link btn-xs" data-bind="click: toggleSettled, attr: { 'aria-expanded': showSettled() ? 'true' : 'false' }">{% trans "Look again" %}</button>
+                </div>
+                <!-- ko if: showSettled -->
+                <ul class="list-unstyled">
+                    <!-- ko foreach: settledViews -->
+                    <li class="mf-crow-detail ac-wrap" data-bind="text: text"></li>
+                    <!-- /ko -->
+                </ul>
+                <!-- /ko -->
+                <!-- /ko -->
+            </div>
+
+            <div class="mf-causes-foot d-flex flex-wrap align-items-center gap-8">
+                <button type="button" class="btn btn-link btn-xs" data-bind="click: openSettings"><i class="fa fa-sliders" aria-hidden="true"></i> {% trans "Your settings" %}</button>
+                <button type="button" class="btn btn-link btn-xs" data-bind="click: openDictionary"><i class="fa fa-book" aria-hidden="true"></i> {% trans "Your dictionary" %}</button>
+                <span class="text-muted text-sm" data-bind="text: keptHint"></span>
+            </div>
+        </div>
+        <!-- /ko -->
+
+        <!-- ko if: editable -->
+        <div class="mf-block">
+            <div class="form-group" data-bind="component: { name: 'views/components/simple-switch', params: { value: includeExisting, config: switchConfig } }"></div>
+            <div class="d-flex flex-wrap align-items-center gap-10">
+                <button type="button" class="btn btn-default btn-sm" data-bind="enable: !busy(), click: addMeasurement">{% trans "Add a measurement" %}</button>
+                <span class="help-block">{% trans "Type a measurement by hand: it joins the table." %}</span>
+            </div>
+        </div>
+        <!-- /ko -->
+    </div>
+
+    <div class="d-block">
+        <!-- ko if: filesPanel -->
+        <!-- ko component: { name: 'ac-files-panel', params: filesPanel() } --><!-- /ko -->
+        <!-- /ko -->
+        <!-- ko if: settings -->
+        <!-- ko component: { name: 'ac-settings-dialog', params: settings() } --><!-- /ko -->
+        <!-- /ko -->
+        <!-- ko if: dictionary -->
+        <!-- ko component: { name: 'mf-codes-dialog', params: dictionary() } --><!-- /ko -->
+        <!-- /ko -->
+    </div>
+</div>

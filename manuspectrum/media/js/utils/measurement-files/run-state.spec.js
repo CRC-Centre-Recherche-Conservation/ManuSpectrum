@@ -15,6 +15,7 @@ import {
     stepComplete,
     writeProgress,
     toDecideCount,
+    undoProgress,
 } from "./run-state";
 
 const STEPS = ["document", "files", "review", "run"];
@@ -299,5 +300,32 @@ describe("pct", () => {
         expect(pct(1, 3)).toBe("33.33%");
         expect(pct(5, 5)).toBe("100.00%");
         expect(pct(0, 0)).toBe("0.00%");
+    });
+});
+
+describe("undoProgress", () => {
+    it("counts what the undo has dealt with against what it started with", () => {
+        expect(
+            undoProgress({ written: 6, removed: 3, kept: 1, failed: 2 }),
+        ).toEqual({ done: 4, total: 10, percent: 40 });
+    });
+
+    it("takes the states to read as arguments", () => {
+        expect(
+            undoProgress({ written: 1, undone: 1, kept: 2 }, [
+                "undone",
+                "kept",
+            ]),
+        ).toEqual({ done: 3, total: 4, percent: 75 });
+    });
+
+    it("rounds the percentage down and never passes 100", () => {
+        expect(undoProgress({ written: 2, removed: 1 }).percent).toBe(33);
+    });
+
+    it("is null without a count or with nothing to undo", () => {
+        expect(undoProgress(undefined)).toBeNull();
+        expect(undoProgress({})).toBeNull();
+        expect(undoProgress({ failed: 3 })).toBeNull();
     });
 });

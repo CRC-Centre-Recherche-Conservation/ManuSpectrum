@@ -30,6 +30,10 @@ export const FORMAT_INFO = {
     csv: info("CSV", CLUE_COLUMNS),
 };
 
+/** The product name of a format the server names; a format the table does not know keeps its name. */
+export const formatLabel = (format) =>
+    FORMAT_INFO[format] ? FORMAT_INFO[format].label[1] : format;
+
 export const FAMILY_LABELS = {
     fors: ["mfFamilyFors", "FORS"],
     ftir: ["mfFamilyFtir", "FTIR"],
@@ -155,7 +159,7 @@ export const recognisedTable = (items) => {
             const label = FAMILY_LABELS[family];
             return {
                 format,
-                label: known ? known.label[1] : format,
+                label: formatLabel(format),
                 clue: known ? t(known.clue[0], known.clue[1]) : "",
                 reader: known ? known.reader : true,
                 technique: label ? t(label[0], label[1]) : null,

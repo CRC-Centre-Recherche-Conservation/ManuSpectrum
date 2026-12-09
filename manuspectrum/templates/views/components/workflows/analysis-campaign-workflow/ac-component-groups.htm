@@ -1,0 +1,67 @@
+{% load i18n %}
+
+<!-- ko if: lines().length -->
+<section class="ac-groups">
+    <h4 class="ac-groups-title">{% trans "Which component for each group?" %}</h4>
+    <table class="table table-condensed ac-groups-table">
+        <thead>
+            <tr>
+                <th scope="col">{% trans "Folio or view" %}</th>
+                <th scope="col">{% trans "Lab word" %}</th>
+                <th scope="col">{% trans "Measurements" %}</th>
+                <th scope="col">{% trans "Component" %}</th>
+                <th scope="col">{% trans "Why" %}</th>
+                <th scope="col"><span class="sr-only">{% trans "Full card…" %}</span></th>
+            </tr>
+        </thead>
+        <tbody>
+            <!-- ko foreach: lines -->
+            <tr>
+                <td data-bind="text: $component.folioText($data)"></td>
+                <td data-bind="text: word"></td>
+                <td class="text-ellipsis" data-bind="text: $component.codesText($data), attr: { title: $component.codesText($data) }"></td>
+                <td>
+                    <!-- ko if: decided && !changeable -->
+                    <span data-bind="text: label"></span>
+                    <!-- /ko -->
+                    <!-- ko ifnot: decided && !changeable -->
+                    <select class="form-control input-sm" data-bind="options: $component.optionsOf($data), optionsText: 'label', optionsValue: 'value', value: $component.valueOf($data), event: { change: $component.chosen }, enable: $component.editable() && !$component.busy(), attr: { 'aria-label': $component.selectLabel($data) }"></select>
+                    <!-- /ko -->
+                </td>
+                <td class="text-muted" data-bind="text: why"></td>
+                <td>
+                    <button type="button" class="btn btn-link btn-xs" data-bind="visible: !decided || changeable, enable: $component.editable() && !$component.busy(), click: $component.fiche">{% trans "Full card…" %}</button>
+                </td>
+            </tr>
+            <!-- ko if: $component.isDrafting($data) -->
+            <tr>
+                <td colspan="6">
+                    <form class="ac-draft d-flex flex-wrap align-items-center gap-8" data-bind="submit: function() { $component.createGroup($data); }">
+                        <label class="d-inline-flex align-items-center gap-6 text-sm">
+                            <span>{% trans "Name (English)" %}</span>
+                            <input type="text" class="form-control input-sm" data-bind="textInput: $component.drafting().en" />
+                        </label>
+                        <label class="d-inline-flex align-items-center gap-6 text-sm">
+                            <span>{% trans "Name (French)" %}</span>
+                            <input type="text" class="form-control input-sm" data-bind="textInput: $component.drafting().fr" />
+                        </label>
+                        <label class="d-inline-flex align-items-center gap-6 text-sm">
+                            <span>{% trans "Component type" %}</span>
+                            <select class="form-control input-sm" data-bind="options: $component.typeOptions, optionsText: 'label', optionsValue: 'value', value: $component.drafting().type"></select>
+                        </label>
+                        <label class="d-inline-flex align-items-center gap-6 text-sm">
+                            <span>{% trans "Colour (optional)" %}</span>
+                            <select class="form-control input-sm" data-bind="options: $component.colourOptions, optionsText: 'label', optionsValue: 'value', value: $component.drafting().colour"></select>
+                        </label>
+                        <button type="submit" class="btn btn-primary btn-sm" data-bind="enable: !$component.busy()">{% trans "Create" %}</button>
+                        <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.cancelDraft">{% trans "Cancel" %}</button>
+                        <span class="text-danger text-sm" role="alert" data-bind="visible: $component.drafting().error, text: $component.drafting().error"></span>
+                    </form>
+                </td>
+            </tr>
+            <!-- /ko -->
+            <!-- /ko -->
+        </tbody>
+    </table>
+</section>
+<!-- /ko -->

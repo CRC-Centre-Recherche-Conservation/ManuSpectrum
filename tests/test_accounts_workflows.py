@@ -296,6 +296,23 @@ class MeasurementWorkflowTests(PassCase):
         self.assertEqual([m for m in mail.outbox if m.to != SUMMARY], [])
 
 
+class CampaignWorkflowTests(PassCase):
+    NAME = "analysis-campaign-workflow"
+
+    def test_it_is_a_cleaned_kind_with_a_label(self):
+        self.assertIn(self.NAME, workflows.KINDS)
+        self.assertIn(self.NAME, workflows.KIND_LABELS)
+
+    def test_an_abandoned_run_loses_its_history_and_nothing_else(self):
+        workflow = self.begin(idle=100, name=self.NAME)
+        existing = self.made(uuid.uuid4(), self.creator, state=ACTIVE, idle=400)
+        self.go(NOW)
+        report = self.go(NOW + timedelta(days=7))
+        self.assertEqual(report.cleaned, [str(workflow)])
+        self.assertFalse(WorkflowHistory.objects.filter(pk=workflow).exists())
+        self.assertTrue(self.exists(existing))
+
+
 class CleanupTests(PassCase):
     def clean(self, idle=100, **made):
         workflow = self.begin(idle=idle)
@@ -806,13 +823,15 @@ class ConcurrencyTests(WorkflowFixtures, TransactionTestCase):
 
         def run(_):
             try:
-                with mock.patch("arches.app.models.resource.Resource.delete_index"):
-                    with mock.patch("arches.app.models.resource.Resource.index"):
-                        return run_pass(NOW + timedelta(days=7))
+                return run_pass(NOW + timedelta(days=7))
             finally:
                 connection.close()
 
-        with mock.patch.object(workflows, "open_runs", slow):
+        with (
+            mock.patch.object(workflows, "open_runs", slow),
+            mock.patch("arches.app.models.resource.Resource.delete_index"),
+            mock.patch("arches.app.models.resource.Resource.index"),
+        ):
             with ThreadPoolExecutor(2) as pool:
                 reports = list(pool.map(run, range(2)))
         self.assertEqual(sorted(r.locked for r in reports), [False, True])
@@ -842,14 +861,16 @@ class ConcurrencyTests(WorkflowFixtures, TransactionTestCase):
 
         def clean(_):
             try:
-                with mock.patch("arches.app.models.resource.Resource.delete_index"):
-                    report = workflows.PassReport()
-                    result = workflows._clean(runs[0], report)
-                    return len(report.cleaned), result
+                report = workflows.PassReport()
+                result = workflows._clean(runs[0], report)
+                return len(report.cleaned), result
             finally:
                 connection.close()
 
-        with mock.patch.object(workflows, "plan_cleanup", meeting):
+        with (
+            mock.patch.object(workflows, "plan_cleanup", meeting),
+            mock.patch("arches.app.models.resource.Resource.delete_index"),
+        ):
             with ThreadPoolExecutor(2) as pool:
                 outcomes = list(pool.map(clean, range(2)))
         self.assertEqual(sorted(n for n, _ in outcomes), [0, 1])

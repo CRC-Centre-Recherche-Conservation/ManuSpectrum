@@ -47,16 +47,19 @@ describe("pillOf", () => {
     });
 
     it.each([
-        [{ review: { aside: 1, no_analysis: 0 } }, "1 file not written"],
-        [{ review: { aside: 0, no_analysis: 2 } }, "2 files not written"],
-        [{ review: { aside: 3, no_analysis: 2 } }, "5 files not written"],
-    ])("is neutral when files were only set aside: %j", (summary, label) => {
-        expect(pillOf(summary, { failed: 0, kept: 0 })).toEqual({
-            warning: false,
-            neutral: true,
-            label,
-        });
-    });
+        [{ review: { aside: 1, no_analysis: 0 } }],
+        [{ review: { aside: 0, no_analysis: 2 } }],
+        [{ review: { aside: 3, no_analysis: 2 } }],
+    ])(
+        "is neutral and leaves the count of files left out to its tile: %j",
+        (summary) => {
+            expect(pillOf(summary, { failed: 0, kept: 0 })).toEqual({
+                warning: false,
+                neutral: true,
+                label: "Done",
+            });
+        },
+    );
 });
 
 describe("summaryMetrics", () => {

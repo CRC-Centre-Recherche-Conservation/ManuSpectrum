@@ -1,0 +1,253 @@
+"""Closed vocabularies of the analysis-campaign batch workflow."""
+
+from django.utils.translation import gettext_noop
+
+RUN_KIND = "analyses"
+NATURES = ("measure", "table", "annotations", "image", "document", "ignored")
+ROW_KINDS = ("point", "imaging")
+ROW_ORIGINS = ("sources", "existing", "typed")
+ROW_STATES = ("draft", "ready", "written", "failed", "undone", "kept")
+DEGREES = ("typed", "read", "deduced", "assumed")
+FIELDS = (
+    "code",
+    "technique",
+    "folio",
+    "date",
+    "word",
+    "sample",
+    "point",
+    "note",
+    "position",
+    "instrument",
+    "file",
+)
+REQUIRED_FIELDS = ("code", "technique", "date")
+SOURCES = (
+    "existing",
+    "typed",
+    "table",
+    "header",
+    "name",
+    "annotations",
+    "images",
+    "campaign",
+)
+DEFAULT_PRIORITY = SOURCES
+FIELD_PRIORITY = {
+    "date": ("existing", "typed", "header", "table", "name", "campaign"),
+}
+SETTING_KINDS = ("column", "word", "priority", "technique")
+MAX_EXCLUDED_WORDS = 500
+MAX_PAIRS = 500
+MAX_TYPED_ROWS = 1000
+MAX_BULK_ROWS = 500
+IDENTIFIER_INTERNAL_ITEM = "55801709-9719-473f-9608-949f08b32eb7"
+NAME_TYPE_PREFERRED_ITEM = "5f400d39-3b6b-4b8a-939b-4e49787c7444"
+"""List items the writer names by id (``pkg/reference_data/controlled_lists/``):
+« Internal Identifier » of the identifier types (the lab code of an analysis and
+the spot several analyses share) and « preferred terms » of the generic name types."""
+BUILD_FAILURES = ("time_limit", "unexpected")
+"""Values of ``options["build_failed"]`` after a failed build (``""`` after a good
+one); each has an ``ERROR_LABELS`` entry named ``build_<value>``."""
+TO_DECIDE = (
+    "naming_rule",
+    "unknown_column",
+    "unknown_word",
+    "conflict",
+    "ambiguous_pair",
+    "other_object",
+    "same_name",
+    "table_truncated",
+    "table_unplaced",
+    "technique",
+    "component",
+)
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
+DOCUMENT_SUFFIXES = (".pdf", ".ppt", ".pptx", ".doc", ".docx", ".odt", ".odp")
+TABLE_MAX_BYTES = 20 * 1024 * 1024
+TABLE_MAX_ROWS = 5000
+TABLE_MAX_COLUMNS = 200
+TABLE_SCAN_ROWS = 20000
+TABLE_HEADER_MAX_LINE = 20
+DECISION_KEY_MAX = 200
+TABLE_PART_MAX_BYTES = 50 * 1024 * 1024
+DELIMITERS = (";", "\t", ",")
+
+TO_DECIDE_LABELS = {
+    "naming_rule": gettext_noop("How your files are named"),
+    "unknown_column": gettext_noop("A column the workflow does not know"),
+    "unknown_word": gettext_noop("A word that is in none of our lists"),
+    "conflict": gettext_noop("Two sources disagree"),
+    "ambiguous_pair": gettext_noop("Several measurements could be the same"),
+    "other_object": gettext_noop("Files that name another object"),
+    "same_name": gettext_noop("Files with the same name in different folders"),
+    "table_truncated": gettext_noop("A table was read only in part"),
+    "table_unplaced": gettext_noop(
+        "A table lists no measurement yet: place its code, file, page or point column"
+    ),
+    "technique": gettext_noop("Which technique of our list your word stands for"),
+    "component": gettext_noop("Which component a zone of your table is"),
+}
+"""English wording of each ``TO_DECIDE`` kind (msgids, French in the catalogue)."""
+
+REFUSAL_LABELS = {
+    "document_set_aside": gettext_noop(
+        "This document was set aside: the workflow reads measurement files, "
+        "tables and images, not reports."
+    ),
+    "image_too_large": gettext_noop("This image is too large to be deposited."),
+    "table_too_large": gettext_noop("This table is too large to be read."),
+}
+"""Wording of the refusals the analyses intake adds to the measurement ones."""
+
+ERROR_LABELS = {
+    "busy": gettext_noop("The campaign is being processed: try again in a moment."),
+    "not_typed": gettext_noop("Only a row you typed can be deleted."),
+    "unknown_field": gettext_noop("This field does not exist."),
+    "unknown_kind": gettext_noop("This kind of row does not exist."),
+    "wrong_kind": gettext_noop("This batch is not an analysis campaign."),
+    "nothing_to_write": gettext_noop("Nothing to write: no row is ready."),
+    "not_reviewer": gettext_noop("Only a reviewer can publish."),
+    "unreadable_table": gettext_noop("This table could not be read."),
+    "table_too_long": gettext_noop("This table has too many lines to be read."),
+    "table_too_wide": gettext_noop("This table has too many columns to be read."),
+    "bad_value": gettext_noop("This value does not fit this field."),
+    "too_many": gettext_noop("Too many entries for one campaign."),
+    "staged_missing": gettext_noop("This file is no longer held: deposit it again."),
+    "storage_unavailable": gettext_noop(
+        "The deposited files cannot be read now: try again in a moment."
+    ),
+    "build_time_limit": gettext_noop(
+        "The table could not be rebuilt in time: remove the largest table or "
+        "export, then prepare again."
+    ),
+    "build_unexpected": gettext_noop(
+        "The table could not be rebuilt. What you see is the last table that "
+        "was built."
+    ),
+}
+"""Wording of the error reasons the analyses API answers beyond the measurement
+tables (``constants.measurement_files``)."""
+
+NATURE_LABELS = {
+    "measure": gettext_noop("measurement"),
+    "table": gettext_noop("table"),
+    "annotations": gettext_noop("annotations"),
+    "image": gettext_noop("image"),
+    "document": gettext_noop("document"),
+    "ignored": gettext_noop("ignored"),
+}
+ROW_KIND_LABELS = {
+    "point": gettext_noop("spot"),
+    "imaging": gettext_noop("imaging"),
+}
+DEGREE_LABELS = {
+    "typed": gettext_noop("typed"),
+    "read": gettext_noop("read"),
+    "deduced": gettext_noop("deduced"),
+    "assumed": gettext_noop("assumed"),
+}
+SOURCE_LABELS = {
+    "existing": gettext_noop("existing analysis"),
+    "typed": gettext_noop("typed"),
+    "table": gettext_noop("table"),
+    "header": gettext_noop("file header"),
+    "name": gettext_noop("file name"),
+    "annotations": gettext_noop("annotations"),
+    "images": gettext_noop("images"),
+    "campaign": gettext_noop("campaign"),
+}
+FIELD_LABELS = {
+    "code": gettext_noop("Code"),
+    "technique": gettext_noop("Technique"),
+    "folio": gettext_noop("Folio"),
+    "date": gettext_noop("Date"),
+    "word": gettext_noop("Zone"),
+    "sample": gettext_noop("Sample taken"),
+    "point": gettext_noop("Spot"),
+    "note": gettext_noop("Note"),
+    "position": gettext_noop("Position"),
+    "instrument": gettext_noop("Instrument"),
+    "file": gettext_noop("File"),
+}
+"""English short nouns for the table's columns and badges (msgids, French in
+the catalogue)."""
+
+PLAN_BLOCKERS = {
+    "conflict": gettext_noop("Two sources disagree on a field of this measurement."),
+    "required_missing": gettext_noop(
+        "The code, the technique or the date of this measurement is missing."
+    ),
+    "pair_undecided": gettext_noop(
+        "It is not decided whether this measurement is the same as another."
+    ),
+    "technique_undecided": gettext_noop(
+        "The technique of this measurement is not matched to an item of our list."
+    ),
+    "component_undecided": gettext_noop(
+        "The component this measurement observes is not chosen."
+    ),
+    "not_editable": gettext_noop(
+        "You may not edit this analysis, or a field this measurement would write."
+    ),
+    "not_creatable": gettext_noop("You may not create this kind of record."),
+    "other_project": gettext_noop("This analysis belongs to another project."),
+    "sample_unknown": gettext_noop(
+        "The sample named is not a sample of this document you can read."
+    ),
+}
+PLAN_WARNINGS = {
+    "targets_document": gettext_noop(
+        "This measurement observes the whole document, not a component."
+    ),
+    "zone_not_in_document": gettext_noop(
+        "The image of this position is not in the manifest of the document: "
+        "no position is written."
+    ),
+    "zone_without_service": gettext_noop(
+        "The image of this position has no image service: no position is written."
+    ),
+    "zone_proportions": gettext_noop(
+        "The annotated image and the one the document serves differ in "
+        "proportions: no position is written."
+    ),
+    "zone_image_unreadable": gettext_noop(
+        "The image description could not be read: no position is written."
+    ),
+    "zone_estimated": gettext_noop(
+        "The position is placed on an estimated image size."
+    ),
+    "zone_differs": gettext_noop(
+        "The analysis already holds another position: it is left as it is."
+    ),
+    "spots_close": gettext_noop(
+        "Two measurements on one image are very close but not declared the same spot."
+    ),
+    "names_shared": gettext_noop("Several analyses will carry the same name"),
+}
+"""English wording of the blockers and warnings of the dry run (msgids, French in
+the catalogue). A blocked row writes nothing; a warning leaves the row written."""
+
+ROW_ERROR_LABELS = {
+    "not_ready": gettext_noop("This row is no longer ready to be written."),
+    "not_editable": gettext_noop("You may not modify this analysis."),
+    "not_creatable": gettext_noop("You may not create this kind of record."),
+    "analysis_missing": gettext_noop("The analysis no longer exists."),
+    "target_missing": gettext_noop(
+        "The component, sample or document no longer exists or can no longer be read."
+    ),
+    "list_item_missing": gettext_noop("A term of a list no longer exists."),
+    "write_failed": gettext_noop("The write failed; try again."),
+    "undo_failed": gettext_noop("The removal failed; try again."),
+}
+"""Sentence of each ``AnalysisRow.error`` code, ``ROW_ERRORS`` of the writer and
+``undo_failed`` of the undo (msgids, French in the catalogue)."""
+
+UNDO_REASONS = {
+    "kept_published": gettext_noop("Published since: kept."),
+    "kept_modified": gettext_noop("Changed since: kept."),
+    "kept_linked": gettext_noop("Another record refers to it: kept."),
+    "not_editable": gettext_noop("You may no longer remove it."),
+}
+"""Why « Remove this batch » kept something, by reason code (msgids, French in the
+catalogue)."""

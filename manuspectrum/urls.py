@@ -80,6 +80,32 @@ from manuspectrum.views.explorer.events_export import (
     ExplorerEventsCsvView,
     ExplorerEventsGeoJsonView,
 )
+from manuspectrum.views.analysis_batches import (
+    BatchCreateView,
+    BatchDecisionsView,
+    BatchFileDecisionsView,
+    BatchFilePreviewView,
+    BatchFilesView,
+    BatchOptionsView,
+    BatchFieldsView,
+    BatchTablesView,
+    BatchTargetsView,
+    BatchPlanView,
+    BatchPublishView,
+    BatchReportView,
+    BatchRetryView,
+    BatchStopView,
+    BatchUndoView,
+    BatchWriteView,
+    BatchPrepareView,
+    BatchRowView,
+    BatchRowsView,
+    BatchSettingsView,
+    BatchSettingView,
+    BatchToDecideView,
+    BatchView,
+    TechniquesView,
+)
 from manuspectrum.views.explorer.export import ExplorerExportView
 from manuspectrum.views.explorer.series import ExplorerSeriesView
 from manuspectrum.views.graph_nodes import RelatableNodesView
@@ -862,4 +888,44 @@ for _route, _view, _name in [
 ]:
     urlpatterns.append(
         path(f"api/measurement-files/{_route}", _view.as_view(), name=_name)
+    )
+
+### Analyses batch (campaign workflow)
+
+for _route, _view, _name in [
+    ("runs", BatchCreateView, "api-analysis-run-create"),
+    ("runs/<uuid:run_id>", BatchView, "api-analysis-run"),
+    ("runs/<uuid:run_id>/options", BatchOptionsView, "api-analysis-options"),
+    ("runs/<uuid:run_id>/files", BatchFilesView, "api-analysis-files"),
+    (
+        "runs/<uuid:run_id>/files/decisions",
+        BatchFileDecisionsView,
+        "api-analysis-file-decisions",
+    ),
+    (
+        "runs/<uuid:run_id>/files/<uuid:item_id>/preview",
+        BatchFilePreviewView,
+        "api-analysis-file-preview",
+    ),
+    ("runs/<uuid:run_id>/prepare", BatchPrepareView, "api-analysis-prepare"),
+    ("runs/<uuid:run_id>/rows", BatchRowsView, "api-analysis-rows"),
+    ("runs/<uuid:run_id>/rows/<uuid:row_id>", BatchRowView, "api-analysis-row"),
+    ("runs/<uuid:run_id>/to-decide", BatchToDecideView, "api-analysis-to-decide"),
+    ("runs/<uuid:run_id>/tables", BatchTablesView, "api-analysis-tables"),
+    ("runs/<uuid:run_id>/targets", BatchTargetsView, "api-analysis-targets"),
+    ("runs/<uuid:run_id>/decisions", BatchDecisionsView, "api-analysis-decisions"),
+    ("runs/<uuid:run_id>/plan", BatchPlanView, "api-analysis-plan"),
+    ("runs/<uuid:run_id>/write", BatchWriteView, "api-analysis-write"),
+    ("runs/<uuid:run_id>/stop", BatchStopView, "api-analysis-stop"),
+    ("runs/<uuid:run_id>/retry", BatchRetryView, "api-analysis-retry"),
+    ("runs/<uuid:run_id>/undo", BatchUndoView, "api-analysis-undo"),
+    ("runs/<uuid:run_id>/publish", BatchPublishView, "api-analysis-publish"),
+    ("runs/<uuid:run_id>/report", BatchReportView, "api-analysis-report"),
+    ("fields", BatchFieldsView, "api-analysis-fields"),
+    ("techniques", TechniquesView, "api-analysis-techniques"),
+    ("settings", BatchSettingsView, "api-analysis-settings"),
+    ("settings/<str:kind>/<path:key>", BatchSettingView, "api-analysis-setting"),
+]:
+    urlpatterns.append(
+        path(f"api/analysis-batches/{_route}", _view.as_view(), name=_name)
     )

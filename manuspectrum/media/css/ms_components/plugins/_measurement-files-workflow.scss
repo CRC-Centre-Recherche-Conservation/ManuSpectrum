@@ -2,38 +2,7 @@
 // Measurement files workflow
 // ============================================
 
-$mf-ink: #1a2a3a;
-$mf-muted: #5f6b78;
-$mf-border: #d6dde5;
-$mf-hair: #e8ecf0;
-$mf-bg: #f4f6f8;
-$mf-faint: #f7f9fb;
-$mf-faint-2: #fafbfc;
-$mf-aside: #aab4bf;
-$mf-accent: #1b5fa8;
-$mf-accent-ink: #144a85;
-$mf-accent-light: #e8f1fb;
-$mf-accent-line: #b7d3f3;
-$mf-accent-bg: #f4f8fd;
-$mf-selected: #eef5fd;
-$mf-success: #1d7a47;
-$mf-success-bg: #eaf6ef;
-$mf-success-line: #b9dcc6;
-$mf-warn: #fef9ec;
-$mf-warn-line: #e6cf8a;
-$mf-warn-ink: #7a5a00;
-$mf-danger: #b3261e;
-$mf-danger-bg: #fdf0f0;
-$mf-mono: Menlo, Consolas, monospace;
-
-@mixin mf-pill($bg, $fg, $line: null) {
-    background: $bg;
-    color: $fg;
-
-    @if $line {
-        border-color: $line;
-    }
-}
+@import "lab-workflow-tokens";
 
 %mf-overlay {
     position: fixed;
@@ -1699,22 +1668,7 @@ select.mf-code-select {
         overflow: visible;
     }
 
-    .mf-main {
-        flex: none;
-    }
-
-    .mf-tools {
-        position: sticky;
-        top: 0;
-        z-index: 6;
-        padding-bottom: 6px;
-    }
-
-    .mf-table {
-        flex: none;
-        overflow-x: auto;
-        overflow-y: hidden;
-    }
+    @include mf-single-scroll-parts;
 
     .mf-pv-foot {
         display: block;
@@ -2008,6 +1962,16 @@ select.mf-code-select {
 }
 
 @container mf-review (max-width: 760px) {
+    .mf-pv-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+// In a picker list the preview takes the whole row, its columns stacked: the
+// list sits in a side panel, outside the `mf-review` container.
+.mf-pk-list > .mf-pk-item:has(.mf-pv-grid) {
+    grid-template-columns: minmax(0, 1fr);
+
     .mf-pv-grid {
         grid-template-columns: minmax(0, 1fr);
     }

@@ -1,0 +1,103 @@
+{% load i18n %}
+
+<dialog class="mf-modal mf-modal-side" data-bind="mfModal: close, modalOpener: opener, attr: { 'aria-labelledby': titleId }">
+    <div class="modal-header">
+        <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: close"><span aria-hidden="true">&times;</span></button>
+        <h4 class="modal-title" data-bind="attr: { id: titleId }">
+            <span data-bind="text: title"></span>
+            <small data-bind="text: totalText"></small>
+        </h4>
+    </div>
+
+    <div class="modal-body">
+        <div class="mf-pk-tools">
+            <!-- ko ifnot: byRow -->
+            <div class="d-flex flex-wrap gap-6" role="group" aria-label="{% trans 'Show' %}">
+                <!-- ko foreach: filters -->
+                <button type="button" class="mf-chip" data-bind="css: { 'mf-chip-on': $parent.filter() === key }, attr: { 'aria-pressed': $parent.filter() === key ? 'true' : 'false' }, text: label, click: function() { $parent.setFilter(key); }"></button>
+                <!-- /ko -->
+            </div>
+            <!-- /ko -->
+            <div class="mf-note d-flex gap-8" role="alert" data-bind="visible: error">
+                <span class="flex-1" data-bind="text: error"></span>
+                <!-- ko if: canDismiss -->
+                <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: dismissError"><span aria-hidden="true">&times;</span></button>
+                <!-- /ko -->
+            </div>
+        </div>
+
+        <div class="mf-pk-list list-group" aria-live="polite" data-bind="attr: { 'aria-busy': loading() ? 'true' : 'false' }">
+            <!-- ko foreach: files -->
+            <!-- ko let: { line: $component.view($data) } -->
+            <div class="list-group-item mf-pk-item">
+                <div class="min-w-0">
+                    <div class="d-flex flex-wrap align-items-center gap-6">
+                        <span class="mf-mono ac-wrap" data-bind="text: line.name"></span>
+                        <span class="mf-tag" data-bind="text: line.natureText"></span>
+                        <span class="mf-badge" data-bind="visible: line.state.text, css: 'mf-b-' + line.state.tone, text: line.state.text"></span>
+                    </div>
+                    <div class="text-muted text-sm ac-wrap" data-bind="visible: line.folder, text: line.folder"></div>
+                    <!-- ko foreach: line.notes -->
+                    <div class="text-muted text-sm ac-wrap" data-bind="text: $data"></div>
+                    <!-- /ko -->
+                    <!-- ko if: outcome === 'csv' -->
+                    <!-- ko let: { cell: $component.cell($data) } -->
+                    <div class="d-flex flex-wrap align-items-center gap-6">
+                        <!-- ko if: $component.canChoose($data) -->
+                        <button type="button" class="mf-disp-btn" aria-haspopup="dialog" data-bind="css: { 'mf-disp-none': cell.kind === 'none' }, attr: { title: cell.title }, enable: !$component.busy(), click: function(d, e) { $component.chooseDisplay($data, e); }">
+                            <span class="text-ellipsis min-w-0" data-bind="text: cell.text"></span>
+                            <span class="mf-disp-auto" data-bind="visible: cell.badge && cell.kind === 'auto', text: cell.badge"></span>
+                            <span class="mf-disp-why" data-bind="visible: cell.badge && cell.kind === 'reason', text: cell.badge"></span>
+                            <i class="fa fa-chevron-down mf-disp-pen" aria-hidden="true"></i>
+                        </button>
+                        <!-- /ko -->
+                        <!-- ko ifnot: $component.canChoose($data) -->
+                        <span class="mf-disp-plain" data-bind="css: { 'mf-disp-none': cell.kind === 'none' }, text: cell.text, attr: { title: cell.title }"></span>
+                        <!-- /ko -->
+                    </div>
+                    <!-- /ko -->
+                    <!-- /ko -->
+                    <!-- ko if: $component.openPreview() === id -->
+                    <div class="d-flex align-items-center gap-8">
+                        <strong class="text-ellipsis min-w-0" data-bind="text: name"></strong>
+                        <button type="button" class="mf-pv-close btn btn-default btn-sm" data-bind="click: $component.closePreview"><i class="fa fa-times" aria-hidden="true"></i> {% trans "Close" %}</button>
+                    </div>
+                    <!-- ko component: { name: 'mf-file-preview', params: $component.previewParams($data) } --><!-- /ko -->
+                    <!-- /ko -->
+                </div>
+                <div class="d-flex flex-wrap align-items-center justify-content-end gap-6">
+                    <!-- ko foreach: $component.actionsOf($data) -->
+                    <!-- ko ifnot: $data === 'display' -->
+                    <button type="button" class="btn btn-default btn-xs" data-bind="text: $component.actionLabel($data), enable: !$component.busy(), click: function(d, e) { $component.act($parent, $data, e); }"></button>
+                    <!-- /ko -->
+                    <!-- /ko -->
+                    <button type="button" class="btn btn-link btn-xs text-muted" data-bind="visible: $component.canPreview($data), attr: { 'aria-expanded': $component.openPreview() === id ? 'true' : 'false', 'aria-label': $component.rowLabel(name) }, click: $component.togglePreview"><i class="fa fa-eye" aria-hidden="true"></i></button>
+                </div>
+            </div>
+            <!-- /ko -->
+            <!-- /ko -->
+            <p class="mf-pk-empty text-muted" role="status" data-bind="visible: empty">{% trans "No file matches." %}</p>
+        </div>
+    </div>
+
+    <!-- ko ifnot: byRow -->
+    <div class="mf-modal-foot">
+        <button type="button" class="btn btn-default btn-sm" data-bind="enable: canPrevious, click: previous">{% trans "Previous" %}</button>
+        <span class="text-muted" role="status" data-bind="text: pageText"></span>
+        <button type="button" class="btn btn-default btn-sm" data-bind="enable: canNext, click: next">{% trans "Next" %}</button>
+    </div>
+    <!-- /ko -->
+
+    <!-- ko if: menu -->
+    <!-- ko component: { name: 'mf-display-menu', params: menu() } --><!-- /ko -->
+    <!-- /ko -->
+    <!-- ko if: createPanel -->
+    <!-- ko component: { name: 'mf-display-create', params: createPanel() } --><!-- /ko -->
+    <!-- /ko -->
+    <!-- ko if: toast -->
+    <div class="mf-toast" role="status">
+        <span data-bind="text: toast"></span>
+        <button type="button" class="mf-toast-x" aria-label="{% trans 'Close' %}" data-bind="click: dismissToast"><i class="fa fa-times" aria-hidden="true"></i></button>
+    </div>
+    <!-- /ko -->
+</dialog>

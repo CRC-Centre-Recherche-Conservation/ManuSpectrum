@@ -1,0 +1,112 @@
+{% load i18n %}
+
+<div class="wf-summary mf-col">
+    <span class="mf-sum-rail" aria-hidden="true"></span>
+
+    <div class="alert alert-danger mf-alert d-flex gap-8" role="alert" data-bind="visible: error">
+        <span class="flex-1" data-bind="text: error"></span>
+        <!-- ko if: canDismiss -->
+        <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: dismissError"><span aria-hidden="true">&times;</span></button>
+        <!-- /ko -->
+    </div>
+
+    <!-- ko if: ready -->
+    <!-- ko if: note -->
+    <div class="mf-note" role="status">
+        <span data-bind="text: note().text"></span>
+        <!-- ko if: note().step -->
+        <button type="button" class="btn btn-link btn-xs" data-bind="click: goToStep, text: note().stepLabel"></button>
+        <!-- /ko -->
+    </div>
+    <!-- /ko -->
+
+    <!-- ko if: undone -->
+    <div role="status" data-bind="css: { 'alert alert-warning': undoneView().warning, 'mf-note': !undoneView().warning }">
+        <ul class="bbma-summary-list">
+            <!-- ko foreach: undoneView().lines -->
+            <li class="bbma-summary-row p-10" data-bind="text: $data"></li>
+            <!-- /ko -->
+        </ul>
+    </div>
+    <!-- /ko -->
+
+    <!-- ko if: written -->
+    <header class="bbma-summary-hero mf-sum-hero">
+        <h2 class="bbma-summary-title" data-bind="text: hero().title"></h2>
+        <span class="bbma-summary-pill" data-bind="css: { 'mf-pill-warn': hero().pill.warning }">
+            <span class="bbma-summary-pill-dot" aria-hidden="true"></span>
+            <span data-bind="text: hero().pill.label"></span>
+        </span>
+    </header>
+    <!-- ko if: hero().document -->
+    <p class="text-muted" data-bind="text: hero().document"></p>
+    <!-- /ko -->
+
+    <dl class="bbma-summary-metrics">
+        <!-- ko foreach: metrics -->
+        <div class="bbma-summary-metric" data-bind="css: { 'bbma-summary-metric--primary': tone === 'primary', 'bbma-summary-metric--alert': tone === 'alert' && value > 0, 'mf-metric--warn': tone === 'warn' }">
+            <dd class="bbma-summary-metric-value" data-bind="text: value"></dd>
+            <dt class="bbma-summary-metric-label" data-bind="text: label"></dt>
+        </div>
+        <!-- /ko -->
+    </dl>
+
+    <!-- ko if: publish() || published().length -->
+    <div class="ac-sum-publish" role="status">
+        <!-- ko if: publish -->
+        <!-- ko if: publish().kind === 'button' -->
+        <button type="button" class="btn btn-primary" data-bind="click: sendPublish, disable: publishing, text: publish().label"></button>
+        <!-- /ko -->
+        <!-- ko if: publish().kind === 'sentence' -->
+        <p class="mf-note" data-bind="text: publish().text"></p>
+        <!-- /ko -->
+        <!-- /ko -->
+        <!-- ko foreach: published -->
+        <p class="text-muted" data-bind="text: $data"></p>
+        <!-- /ko -->
+    </div>
+    <!-- /ko -->
+
+    <!-- ko foreach: groups -->
+    <section class="bbma-summary-section">
+        <header class="bbma-summary-section-head">
+            <h3 class="bbma-summary-section-title" data-bind="text: title"></h3>
+            <span class="text-muted text-sm">{% trans "Complete their records" %}</span>
+        </header>
+        <ul class="bbma-summary-list">
+            <!-- ko foreach: items -->
+            <li class="bbma-summary-row p-10"><a class="ac-wrap" target="_blank" rel="noopener" data-bind="attr: { href: href }, text: label"></a></li>
+            <!-- /ko -->
+        </ul>
+    </section>
+    <!-- /ko -->
+
+    <!-- ko if: remains().length -->
+    <section class="bbma-summary-section">
+        <header class="bbma-summary-section-head">
+            <h3 class="bbma-summary-section-title">{% trans "Still to complete" %}</h3>
+            <span class="bbma-summary-section-count" data-bind="text: remains().length"></span>
+        </header>
+        <ul class="bbma-summary-list">
+            <!-- ko foreach: remains -->
+            <li class="bbma-summary-row p-10" data-bind="text: text"></li>
+            <!-- /ko -->
+        </ul>
+    </section>
+    <!-- /ko -->
+
+    <!-- ko foreach: deleteNotes -->
+    <div class="mf-note" role="note" data-bind="text: $data"></div>
+    <!-- /ko -->
+
+    <div class="bbma-summary-footer flex-wrap gap-16">
+        <!-- ko foreach: links -->
+        <a class="bbma-summary-cta" data-bind="attr: { href: href, target: external ? '_blank' : null, rel: external ? 'noopener' : null, download: $data.download ? '' : null }">
+            <small class="bbma-summary-cta-eyebrow" data-bind="text: eyebrow"></small>
+            <span class="bbma-summary-cta-name" data-bind="text: label"></span>
+        </a>
+        <!-- /ko -->
+    </div>
+    <!-- /ko -->
+    <!-- /ko -->
+</div>

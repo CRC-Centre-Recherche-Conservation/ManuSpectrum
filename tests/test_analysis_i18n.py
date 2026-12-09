@@ -1,0 +1,187 @@
+"""Guard for the wording of the analysis-campaign vocabularies.
+
+Every closed vocabulary has a label table keyed by exactly its values, every
+reason code the analyses server emits is labelled in an analyses or a
+measurement table, and every label has a French translation of its own.
+"""
+
+import re
+from pathlib import Path
+
+from django.conf import settings
+from django.test import SimpleTestCase
+from django.utils import translation
+from django.utils.translation import gettext
+
+from manuspectrum.analysis_batches import plan, undo, writer
+from manuspectrum.constants import analysis_batches as vocab
+from manuspectrum.constants import measurement_files as measurement
+
+APP = Path(settings.APP_ROOT)
+SERVER = [APP / "views" / "analysis_batches.py"] + sorted(
+    (APP / "analysis_batches").glob("*.py")
+)
+CODE = r"""["']([a-z][a-z0-9_]*)["']"""
+PATTERNS = (
+    re.compile(r"""\b_error\(\s*""" + CODE),
+    re.compile(r"""\bRejection\([^\n]*,\s*""" + CODE + r"""\s*\)"""),
+    re.compile(r"""\brefusal\b[^\n=]*=[^\n]*,\s*""" + CODE),
+    re.compile(r"""\bValueError\(\s*""" + CODE),
+    re.compile(r"""\b_fail\([^\n,]*,\s*""" + CODE),
+    re.compile(r"""^UNREADABLE\s*=\s*""" + CODE, re.MULTILINE),
+)
+ANALYSES_TABLES = (
+    vocab.REFUSAL_LABELS,
+    vocab.ERROR_LABELS,
+)
+MEASUREMENT_TABLES = (
+    measurement.REFUSAL_LABELS,
+    measurement.ERROR_LABELS,
+)
+
+
+SAME_IN_FRENCH = {
+    "image",
+    "images",
+    "document",
+    "annotations",
+    "Code",
+    "Folio",
+    "Position",
+    "Technique",
+    "Date",
+    "Instrument",
+    "Zone",
+}
+
+
+def emitted_codes():
+    found = {}
+    for path in SERVER:
+        text = path.read_text(encoding="utf-8")
+        for pattern in PATTERNS:
+            for code in pattern.findall(text):
+                found.setdefault(code, path.name)
+    return found
+
+
+def all_tables():
+    return (
+        vocab.TO_DECIDE_LABELS,
+        vocab.REFUSAL_LABELS,
+        vocab.ERROR_LABELS,
+        vocab.ROW_ERROR_LABELS,
+        vocab.NATURE_LABELS,
+        vocab.ROW_KIND_LABELS,
+        vocab.DEGREE_LABELS,
+        vocab.SOURCE_LABELS,
+        vocab.FIELD_LABELS,
+        vocab.PLAN_BLOCKERS,
+        vocab.PLAN_WARNINGS,
+    )
+
+
+class AnalysisLabelTests(SimpleTestCase):
+    def test_every_to_decide_kind_has_a_label(self):
+        self.assertEqual(set(vocab.TO_DECIDE_LABELS), set(vocab.TO_DECIDE))
+
+    def test_every_nature_kind_degree_source_and_field_has_a_label(self):
+        for table, values in (
+            (vocab.NATURE_LABELS, vocab.NATURES),
+            (vocab.ROW_KIND_LABELS, vocab.ROW_KINDS),
+            (vocab.DEGREE_LABELS, vocab.DEGREES),
+            (vocab.SOURCE_LABELS, vocab.SOURCES),
+            (vocab.FIELD_LABELS, vocab.FIELDS),
+        ):
+            self.assertEqual(set(table), set(values))
+
+    def test_the_dry_run_blockers_and_warnings_are_labelled(self):
+        self.assertEqual(
+            set(vocab.PLAN_BLOCKERS),
+            {
+                "conflict",
+                "required_missing",
+                "pair_undecided",
+                "technique_undecided",
+                "component_undecided",
+                "not_editable",
+                "not_creatable",
+                "other_project",
+                "sample_unknown",
+            },
+        )
+        self.assertEqual(
+            set(vocab.PLAN_WARNINGS),
+            {
+                "targets_document",
+                "zone_not_in_document",
+                "zone_without_service",
+                "zone_proportions",
+                "zone_image_unreadable",
+                "zone_estimated",
+                "zone_differs",
+                "spots_close",
+                "names_shared",
+            },
+        )
+
+    def test_every_blocker_and_warning_the_planner_names_is_labelled(self):
+        named = vars(plan)
+        blockers = {v for k, v in named.items() if k.startswith("BLOCK_")}
+        warnings = {v for k, v in named.items() if k.startswith("WARN_")}
+        self.assertEqual(blockers, set(vocab.PLAN_BLOCKERS))
+        self.assertEqual(warnings, set(vocab.PLAN_WARNINGS))
+
+    def test_every_refusal_the_analyses_intake_adds_has_a_label(self):
+        self.assertEqual(
+            set(vocab.REFUSAL_LABELS),
+            {"document_set_aside", "image_too_large", "table_too_large"},
+        )
+
+    def test_every_reason_the_analyses_code_emits_has_a_label(self):
+        found = emitted_codes()
+        for code in (
+            "document_set_aside",
+            "image_too_large",
+            "table_too_large",
+            "unreadable_table",
+            "bad_value",
+            "staged_missing",
+            "storage_unavailable",
+        ):
+            self.assertIn(code, found)
+        labelled = {
+            code for table in ANALYSES_TABLES + MEASUREMENT_TABLES for code in table
+        }
+        missing = {c: f for c, f in found.items() if c not in labelled}
+        self.assertEqual(missing, {}, "codes without a label")
+
+    def test_the_reasons_a_table_is_failed_for_are_labelled(self):
+        for reason in (
+            "unreadable_table",
+            "table_too_long",
+            "table_too_wide",
+            "staged_missing",
+        ):
+            self.assertIn(reason, vocab.ERROR_LABELS)
+
+    def test_every_error_a_row_can_end_with_has_a_label(self):
+        self.assertEqual(
+            set(vocab.ROW_ERROR_LABELS), {*writer.ROW_ERRORS, undo.UNDO_FAILED}
+        )
+
+    def test_every_reason_a_build_fails_for_is_labelled(self):
+        self.assertEqual(
+            {f"build_{r}" for r in vocab.BUILD_FAILURES},
+            {k for k in vocab.ERROR_LABELS if k.startswith("build_")},
+        )
+
+    def test_every_label_has_a_french_translation(self):
+        with translation.override("fr"):
+            same = [
+                msgid
+                for table in all_tables()
+                for msgid in table.values()
+                if gettext(msgid) == msgid and msgid not in SAME_IN_FRENCH
+            ]
+        self.assertEqual(same, [])

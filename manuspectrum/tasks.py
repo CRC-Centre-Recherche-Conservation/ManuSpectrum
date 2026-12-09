@@ -268,6 +268,36 @@ def measurement_write_task(run_id):
 
 
 @shared_task(
+    name="manuspectrum.analysis_write",
+    acks_late=True,
+    reject_on_worker_lost=True,
+    soft_time_limit=45,
+    time_limit=55,
+)
+def analysis_write_task(run_id):
+    """Write one chunk of an analyses campaign, then send itself again while work remains."""
+    from manuspectrum.analysis_batches import writer
+    from manuspectrum.measurement_files import intake
+
+    _measurement_chunk(run_id, intake.ANALYSIS_WRITE_TASK, writer.write_run)
+
+
+@shared_task(
+    name="manuspectrum.analysis_undo",
+    acks_late=True,
+    reject_on_worker_lost=True,
+    soft_time_limit=45,
+    time_limit=55,
+)
+def analysis_undo_task(run_id):
+    """Undo one chunk of an analyses campaign, then send itself again while work remains."""
+    from manuspectrum.analysis_batches import undo
+    from manuspectrum.measurement_files import intake
+
+    _measurement_chunk(run_id, intake.ANALYSIS_UNDO_TASK, undo.undo_run)
+
+
+@shared_task(
     name="manuspectrum.measurement_undo",
     acks_late=True,
     reject_on_worker_lost=True,

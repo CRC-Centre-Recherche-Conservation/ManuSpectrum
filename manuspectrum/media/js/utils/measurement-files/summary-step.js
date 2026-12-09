@@ -3,9 +3,9 @@ import { pathOf } from "./paths";
 import { plural } from "./messages";
 
 /**
- * The pill of the hero: a warning when files failed or tiles were kept, a
- * neutral count when files were only set aside or have no analysis (a choice,
- * not a fault), « Done » otherwise.
+ * The pill of the hero: a warning when files failed or tiles were kept,
+ * « Done » otherwise, neutral when files were only set aside or have no
+ * analysis (a choice, not a fault: the « not written » metric counts them).
  */
 export const pillOf = (summary, counts) => {
     const review = (summary && summary.review) || {};
@@ -19,19 +19,11 @@ export const pillOf = (summary, counts) => {
             label: t("mfSumPillWarn", "With warnings"),
         };
     }
-    if (left > 0) {
-        return {
-            warning,
-            neutral: true,
-            label: plural(
-                left,
-                "mfSumPillAside",
-                "{n} file not written",
-                "{n} files not written",
-            ),
-        };
-    }
-    return { warning, neutral: false, label: t("mfSumPillDone", "Done") };
+    return {
+        warning,
+        neutral: left > 0,
+        label: t("mfSumPillDone", "Done"),
+    };
 };
 
 /** The metrics of the summary, from `summary.written` and `counts`. */

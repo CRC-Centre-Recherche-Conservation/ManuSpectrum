@@ -2,6 +2,7 @@
 
 from django.utils.translation import gettext_noop
 
+RUN_KINDS = ("files", "analyses")
 RUN_STATES = (
     "collecting",
     "preparing",

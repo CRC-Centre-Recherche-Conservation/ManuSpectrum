@@ -14,6 +14,16 @@ export const plural = (n, key, one, other, vars = {}) => {
         : tv(key, other, { ...vars, n });
 };
 
+/** « Reading: {done} / {n} files » from `prepareProgress` (`run-state`). */
+export const readProgressLine = (progress) =>
+    plural(
+        progress.total,
+        "mfReadProgress",
+        "Reading: {done} / {n} file",
+        "Reading: {done} / {n} files",
+        { done: progress.done },
+    );
+
 /**
  * The codes the page words itself, because no server answer carries them: a
  * request that never got one (`network`, `bad_response`), a session or batch
@@ -149,6 +159,18 @@ export const undoSlowText = () =>
 /** Shown while the undo of a written batch runs. */
 export const undoingText = () =>
     t("mfDeleteUndoing", "Removing what this batch added…");
+
+/** The same, with the share undone: « … 40 / 144 (28 %) », from `undoProgress`. */
+export const undoingProgressText = (progress) =>
+    tv(
+        "mfDeleteProgress",
+        "Removing what this batch added… {done} / {n} ({percent} %)",
+        {
+            done: progress.done,
+            n: progress.total,
+            percent: progress.percent,
+        },
+    );
 
 /** Shown when the undo ended with additions it could not remove. */
 export const undoFailedText = () =>
@@ -298,19 +320,19 @@ export const actionToast = (action, answer) => {
     return text;
 };
 
+const defaultLabelOf = (row) =>
+    row.cause_label || row.reason_label || row.error_label;
+
 /**
- * The files not written, `[{label, names}]`, grouped by the server's
- * `cause_label`, else `reason_label`, else `error_label`; the largest group
- * first, ties in order of first appearance.
+ * The files not written, `[{label, names}]`, grouped by `labelOf(row)` (the
+ * server's `cause_label`, else `reason_label`, else `error_label`; a row with
+ * none goes to « Other reasons »); the largest group first, ties in order of
+ * first appearance.
  */
-export const notWrittenGroups = (rows) => {
+export const notWrittenGroups = (rows, labelOf = defaultLabelOf) => {
     const groups = new Map();
     for (const row of rows) {
-        const label =
-            row.cause_label ||
-            row.reason_label ||
-            row.error_label ||
-            t("mfNotWrittenOther", "Other reasons");
+        const label = labelOf(row) || t("mfNotWrittenOther", "Other reasons");
         if (!groups.has(label)) groups.set(label, { label, names: [] });
         groups.get(label).names.push(row.name);
     }

@@ -1,0 +1,194 @@
+{% load i18n %}
+
+<div class="mf-review-root">
+    <div class="mf-review-frame">
+        <div class="mf-review ac-review">
+
+            <div class="mf-status">
+                <h3 class="sr-only">{% trans "The table" %}</h3>
+                <div class="alert alert-danger mf-alert d-flex gap-8" role="alert" data-bind="visible: error">
+                    <span class="flex-1" data-bind="text: error"></span>
+                    <!-- ko if: canDismiss -->
+                    <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: dismissError"><span aria-hidden="true">&times;</span></button>
+                    <!-- /ko -->
+                </div>
+                <div class="mf-note" role="status" data-bind="visible: notice, text: notice"></div>
+                <div class="mf-note" role="status" data-bind="visible: closedNote, text: closedNote"></div>
+
+                <!-- ko with: note -->
+                <div class="mf-note d-flex flex-wrap align-items-center gap-8" role="status">
+                    <span data-bind="text: text"></span>
+                    <button type="button" class="btn btn-link btn-xs" data-bind="visible: go, text: go, click: $component.goTo"></button>
+                </div>
+                <!-- /ko -->
+
+                <!-- ko if: shown -->
+                <div class="d-flex flex-wrap align-items-center gap-16">
+                    <span class="mf-big"><b data-bind="text: statusLine"></b></span>
+                    <span class="text-muted text-sm" data-bind="text: chooseLine"></span>
+                    <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy(), click: addRow">{% trans "Add a measurement" %}</button>
+                    <button type="button" class="btn btn-default btn-sm" data-bind="enable: families().length > 0, click: openInstruments">{% trans "Choose instruments…" %}</button>
+                </div>
+
+                <!-- ko component: { name: 'ac-component-groups', params: groupsParams } --><!-- /ko -->
+
+                <!-- ko if: why -->
+                <div class="ac-why" role="status">
+                    <button type="button" class="btn btn-link btn-xs ac-why-close" aria-label="{% trans 'Close' %}" data-bind="click: function() { why(null); }"><i class="fa fa-times" aria-hidden="true"></i></button>
+                    <strong data-bind="text: why().head"></strong>
+                    <!-- ko if: whyLoading -->
+                    <p class="help-block">{% trans "Reading where this comes from…" %}</p>
+                    <!-- /ko -->
+                    <!-- ko foreach: why().lines -->
+                    <p class="ac-why-line" data-bind="css: { 'ac-why-winner': winner }, text: text"></p>
+                    <!-- /ko -->
+                </div>
+                <!-- /ko -->
+                <!-- /ko -->
+            </div>
+
+            <!-- ko if: shown -->
+            <div class="mf-main">
+                <div class="mf-tools">
+                    <div class="d-flex flex-wrap align-items-center gap-10">
+                        <div class="mf-searchbox has-feedback">
+                            <input type="search" class="form-control input-sm" placeholder="{% trans 'Code, folio, technique, component, file…' %}" aria-label="{% trans 'Search the measurements' %}" data-bind="textInput: search" />
+                            <i class="fa fa-search form-control-feedback" aria-hidden="true"></i>
+                        </div>
+                        <span class="ac-legend d-flex flex-wrap align-items-center gap-8 text-sm text-muted">
+                            <!-- ko foreach: legend -->
+                            <span><span class="ac-pv" aria-hidden="true" data-bind="css: 'ac-pv-' + degree"></span> <span data-bind="text: label"></span></span>
+                            <!-- /ko -->
+                        </span>
+                    </div>
+
+                    <div class="mf-tools-row2 d-flex flex-wrap align-items-center gap-10">
+                        <!-- ko ifnot: bulk().count -->
+                        <div class="d-flex flex-wrap gap-6" role="group" aria-label="{% trans 'Show' %}">
+                            <!-- ko foreach: chips -->
+                            <button type="button" class="mf-chip" data-bind="visible: key === 'all' || count() > 0 || $component.chip() === key, css: { 'mf-chip-on': $component.chip() === key }, attr: { 'aria-pressed': $component.chip() === key ? 'true' : 'false' }, click: function() { $component.setChip(key); }">
+                                <span data-bind="text: label"></span> <b data-bind="text: count"></b>
+                            </button>
+                            <!-- /ko -->
+                        </div>
+                        <!-- /ko -->
+                        <!-- ko if: bulk().count -->
+                        <div class="mf-bulk d-flex flex-wrap align-items-center gap-8" role="group" aria-label="{% trans 'Selected measurements' %}">
+                            <strong data-bind="text: bulkText"></strong>
+                            <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().copy, enable: !busy(), click: openCopy">{% trans "Copy a value…" %}</button>
+                            <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().removable > 0, enable: !busy(), click: removeSelected">{% trans "Delete" %}</button>
+                            <button type="button" class="mf-bulk-x" aria-label="{% trans 'Clear the selection' %}" data-bind="click: clearSelection"><i class="fa fa-times" aria-hidden="true"></i></button>
+                        </div>
+                        <!-- /ko -->
+                    </div>
+
+                    <!-- ko with: copy -->
+                    <form class="ac-copy d-flex flex-wrap align-items-center gap-8" data-bind="submit: $component.submitCopy, event: { keydown: $component.copyKey }">
+                        <label class="d-inline-flex align-items-center gap-6 text-sm">
+                            <span>{% trans "Copy into the column" %}</span>
+                            <select class="form-control input-sm" data-bind="options: $component.bulkFields, optionsText: 'label', optionsValue: 'value', value: field"></select>
+                        </label>
+                        <!-- ko component: { name: 'ac-cell-editor', params: { editor: editor } } --><!-- /ko -->
+                        <button type="submit" class="btn btn-primary btn-sm" data-bind="enable: !$component.busy()">{% trans "Apply" %}</button>
+                        <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.cancelCopy">{% trans "Cancel" %}</button>
+                    </form>
+                    <!-- /ko -->
+                </div>
+
+                <div class="mf-table">
+                    <table class="table table-condensed mf-review-table ac-grid">
+                        <colgroup>
+                            <col class="c-sel" /><col class="c-file" /><col class="c-tech" /><col class="c-tech" /><col /><col class="c-disp" /><col class="c-tech" /><col class="c-ana" /><col /><col /><col class="c-st" />
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th scope="col"><input type="checkbox" aria-label="{% trans 'Select all the measurements shown' %}" data-bind="mfState: allSelected, event: { change: togglePage }, enable: editable" /></th>
+                                <!-- ko foreach: columns -->
+                                <th scope="col" data-bind="attr: { 'aria-sort': $component.sortMark($data) }">
+                                    <button type="button" class="ac-sort" data-bind="click: $component.sortBy">
+                                        <span data-bind="text: label"></span>
+                                        <i class="fa" aria-hidden="true" data-bind="css: { 'fa-sort-asc': $component.sortMark($data) === 'ascending', 'fa-sort-desc': $component.sortMark($data) === 'descending' }"></i>
+                                    </button>
+                                </th>
+                                <!-- /ko -->
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- ko foreach: pageViews -->
+                            <tr class="mf-row" data-bind="css: { 'mf-row-sel': $component.rowState($data) === 'all' }">
+                                <td><input type="checkbox" data-bind="mfState: $component.rowState($data), event: { change: function(d, e) { $component.toggleRow($data, e.target.checked); } }, attr: { 'aria-label': $component.selectLabel($data) }" /></td>
+                                <!-- ko foreach: cells -->
+                                <td data-bind="css: { 'ac-cell-conflict': conflict }">
+                                    <!-- ko if: $component.isEditing($parent, $data) -->
+                                    <form class="ac-editor d-flex align-items-center gap-4" data-bind="submit: $component.submitEditor, event: { keydown: $component.editorKey }">
+                                        <!-- ko component: { name: 'ac-cell-editor', params: { editor: $component.editing } } --><!-- /ko -->
+                                        <button type="submit" class="btn btn-primary btn-xs" data-bind="enable: !$component.busy()">{% trans "Apply" %}</button>
+                                        <button type="button" class="btn btn-default btn-xs" data-bind="click: $component.cancelEditor">{% trans "Cancel" %}</button>
+                                    </form>
+                                    <!-- /ko -->
+                                    <!-- ko ifnot: $component.isEditing($parent, $data) -->
+                                    <!-- ko if: column === 'state' -->
+                                    <span data-bind="css: $parent.badge.css, text: text, attr: { title: $parent.badge.error }"></span>
+                                    <!-- /ko -->
+                                    <!-- ko if: column === 'files' -->
+                                    <button type="button" class="ac-cell" data-bind="attr: { id: $component.cellId($parent, $data) }, click: function(d, e) { $component.openFiles($parent, e); }, text: text"></button>
+                                    <!-- /ko -->
+                                    <!-- ko if: column !== 'state' && column !== 'files' && field -->
+                                    <button type="button" class="ac-cell" data-bind="attr: { id: $component.cellId($parent, $data) }, click: function() { $component.activate($parent, $data); }">
+                                        <span class="ac-pv" aria-hidden="true" data-bind="visible: degree !== 'empty', css: 'ac-pv-' + degree"></span>
+                                        <span data-bind="text: text || '—'"></span>
+                                    </button>
+                                    <!-- /ko -->
+                                    <!-- ko if: column !== 'state' && column !== 'files' && !field -->
+                                    <span data-bind="text: text"></span>
+                                    <!-- /ko -->
+                                    <!-- /ko -->
+                                </td>
+                                <!-- /ko -->
+                            </tr>
+                            <!-- /ko -->
+                        </tbody>
+                    </table>
+                    <p class="mf-empty" role="status" data-bind="visible: empty">{% trans "There is no measurement: add one, or add files in « Your data »." %}</p>
+                    <p class="mf-empty" role="status" data-bind="visible: noMatch">{% trans "No measurement matches." %}</p>
+                </div>
+
+                <div class="d-flex align-items-center justify-content-center gap-10" data-bind="visible: pageInfo().pages > 1">
+                    <button type="button" class="btn btn-default btn-sm" data-bind="enable: pageInfo().page > 1, click: previousPage">{% trans "Previous" %}</button>
+                    <span class="text-sm" role="status" data-bind="text: pageText"></span>
+                    <button type="button" class="btn btn-default btn-sm" data-bind="enable: pageInfo().page < pageInfo().pages, click: nextPage">{% trans "Next" %}</button>
+                </div>
+            </div>
+            <!-- /ko -->
+        </div>
+    </div>
+
+    <div>
+        <!-- ko if: instrumentsOpen -->
+        <!-- ko component: { name: 'ac-instruments-dialog', params: instrumentsParams } --><!-- /ko -->
+        <!-- /ko -->
+        <!-- ko if: filesRow -->
+        <!-- ko component: { name: 'ac-files-panel', params: filesRow() } --><!-- /ko -->
+        <!-- /ko -->
+        <!-- ko if: toast -->
+        <div class="mf-toast" role="status">
+            <span data-bind="text: toast().text"></span>
+            <button type="button" data-bind="visible: toast().undo, enable: !busy(), click: undoLast">{% trans "Cancel" %}</button>
+            <button type="button" class="mf-toast-x" aria-label="{% trans 'Close' %}" data-bind="click: dismissToast"><i class="fa fa-times" aria-hidden="true"></i></button>
+        </div>
+        <!-- /ko -->
+    </div>
+
+    <!-- Creation panel of the Arches resource-instance-select picker behind « Full card… » -->
+    <div class="create-resource-instance-card-component rr-table-pop" id="resource-creator-panel" aria-label="{% trans 'Full card…' %}"
+         data-bind="attr: { role: activeNewResourceInstance() ? 'dialog' : null, tabindex: activeNewResourceInstance() ? -1 : null, 'aria-hidden': activeNewResourceInstance() ? null : 'true' }, event: { keydown: onFicheKey }, style: { transform: activeNewResourceInstance() ? 'translate(0,0)' : 'translate(100%,0)' }">
+        <!-- ko if: activeNewResourceInstance -->
+        <!-- ko with: activeNewResourceInstance -->
+        <!-- ko component: {
+            name: 'related-instance-creator',
+            params: { ...$data, graphName: $parent.graphNameOf(graphid) }
+        } --><!-- /ko -->
+        <!-- /ko -->
+        <!-- /ko -->
+    </div>
+</div>

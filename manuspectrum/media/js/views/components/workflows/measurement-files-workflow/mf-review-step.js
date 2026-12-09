@@ -29,11 +29,9 @@ import {
     unknownCodes,
 } from "utils/measurement-files/causes";
 import {
-    applyParams,
     canPreview,
     displayCell,
     displayTargets,
-    savedConfigId,
 } from "utils/measurement-files/display-step";
 import { createLatest } from "utils/measurement-files/document-step";
 import {
@@ -42,6 +40,7 @@ import {
     notEditableText,
     notInReviewText,
     plural,
+    readProgressLine,
 } from "utils/measurement-files/messages";
 import { createRunPoller } from "utils/measurement-files/poll";
 import {
@@ -96,6 +95,7 @@ import {
     visibleGroups,
 } from "utils/measurement-files/review-step";
 import {
+    formatLabel,
     labRows,
     labView,
     recognisedTable,
@@ -127,8 +127,8 @@ import {
     saveFailedAlert,
 } from "utils/measurement-files/alerts";
 import { KEYS, storeFor } from "utils/measurement-files/run-store";
-import { getRendererConfig, invalidate } from "utils/renderer-cache";
-import { XY_RENDERER_ID } from "views/components/plugins/importer-configuration";
+import { createToaster } from "utils/measurement-files/toast";
+import { createDisplayControls } from "views/components/workflows/measurement-files-workflow/display-controls";
 import "views/components/related-instance-creator";
 import "views/components/workflows/measurement-files-workflow/mf-analysis-picker";
 import "views/components/workflows/measurement-files-workflow/mf-codes-dialog";
@@ -160,8 +160,6 @@ const viewModel = function (params) {
     const nextChoices = createLatest();
     let disposed = false;
     let analysesStale = false;
-    const previewCache = new Map();
-    let toastTimer = null;
     let autoOpened = false;
 
     this.complete = form?.complete || ko.observable(false);
@@ -222,12 +220,7 @@ const viewModel = function (params) {
     this.creator = ko.observable(null);
     this.dictionary = ko.observable(false);
     this.toast = ko.observable(null);
-    this.displayAvailable = ko.observable(false);
     this.previewAvailable = ko.observable(true);
-    this.configs = ko.observableArray([]);
-    this.menu = ko.observable(null);
-    this.createPanel = ko.observable(null);
-    this.openPreview = ko.observable(null);
     this.analysisFilter = ko.observable("all");
 
     this.closed = ko.pureComputed(() => self.phase() !== "review");
@@ -338,15 +331,7 @@ const viewModel = function (params) {
     );
     this.readLine = ko.pureComputed(() => {
         const p = self.prepared();
-        return p
-            ? plural(
-                  p.total,
-                  "mfReadProgress",
-                  "Reading: {done} / {n} file",
-                  "Reading: {done} / {n} files",
-                  { done: p.done },
-              )
-            : "";
+        return p ? readProgressLine(p) : "";
     });
     this.readPercent = ko.pureComputed(() =>
         self.prepared() ? self.prepared().percent : 0,
@@ -450,6 +435,7 @@ const viewModel = function (params) {
     });
     this.sameFormatText = sameFormatText;
     this.tokenTitle = tokenTitle;
+    this.formatLabel = formatLabel;
     this.tableTokens = tableTokens;
     this.tokensTitle = tokensTitle;
     this.analysisLabel = analysisLabel;
@@ -604,7 +590,7 @@ const viewModel = function (params) {
         const mine = nextAll();
         if (fresh) store.drop("review:");
         analysesStale = false;
-        previewCache.clear();
+        display.clearPreviews();
         const [run, causes, analyses] = await Promise.all([
             store.run(),
             store.memo(KEYS.causes, () => api.causes(runId)),
@@ -656,7 +642,7 @@ const viewModel = function (params) {
         store.forgetRun();
         store.put(KEYS.last, answer.last_action ?? null);
         store.put(KEYS.causes, answer.causes || []);
-        previewCache.clear();
+        display.clearPreviews();
         self.last(answer.last_action);
         self.readyToWrite(Boolean(answer.ready_to_write));
         self.review(answer.review || {});
@@ -710,19 +696,12 @@ const viewModel = function (params) {
         return refined.text;
     };
 
-    const showToast = (text, undoable, decision = null) => {
-        if (toastTimer) clearTimeout(toastTimer);
-        self.toast({ text, undoable, decision });
-        toastTimer = setTimeout(() => {
-            toastTimer = null;
-            self.toast(null);
-        }, TOAST_MS);
-    };
+    const toaster = createToaster((value) => self.toast(value), TOAST_MS);
+    const showToast = (text, undoable, decision = null) =>
+        toaster.show({ text, undoable, decision });
 
     // A batch gone from the server leaves nothing behind its error.
-    this.canDismiss = ko.pureComputed(
-        () => Boolean(actionError()) && actionError() !== errorText("gone"),
-    );
+    this.canDismiss = errors.canDismiss;
     this.dismissError = () => {
         setError(null);
         keepFocus();
@@ -882,11 +861,7 @@ const viewModel = function (params) {
         );
     };
 
-    this.dismissToast = () => {
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = null;
-        self.toast(null);
-    };
+    this.dismissToast = toaster.dismiss;
 
     const withBusy = async (work) => {
         if (self.busy()) return null;
@@ -970,6 +945,7 @@ const viewModel = function (params) {
 
     const openPicker = (targets, onPick, opener, extra = {}) => {
         const again = { targets, onPick, opener };
+        display.openPreview(null);
         self.picker({
             api,
             runId,
@@ -1042,95 +1018,27 @@ const viewModel = function (params) {
     this.bulkValidate = () => bulkAct("validate");
     this.bulkSetAside = () => bulkAct("set_aside");
     this.bulkRestore = () => bulkAct("restore_proposal");
-    const idsOf = (rows) => rows.map((row) => row.id);
-
-    const loadConfigs = async () => {
-        const answer = await getRendererConfig(XY_RENDERER_ID);
-        if (disposed) return;
-        self.configs(answer.configs || []);
-        self.displayAvailable(true);
-    };
-
-    const refreshConfigs = () => {
-        invalidate(XY_RENDERER_ID);
-        return loadConfigs();
-    };
-
-    const applySaved = async (rows, saved) => {
-        const id = savedConfigId(saved);
-        if (!id) return;
-        try {
-            await refreshConfigs();
-        } catch {
-            setError(
-                t("mfDisplaysFailed", "The displays could not be loaded."),
-            );
-            return;
-        }
-        await perform("apply_display", idsOf(rows), applyParams(id));
-    };
-
-    const openCreate = (rows, name) => {
-        self.menu(null);
-        self.createPanel({
-            initialName: name,
-            count: rows.length,
-            onSaved: (saved) => applySaved(rows, saved),
-            onClose: () => self.createPanel(null),
-        });
-    };
-
-    this.chooseDisplay = (rows, event) => {
-        const targets = unlockedRows(displayTargets(rows), self.view);
-        if (!targets.length || !self.displayAvailable()) return;
-        const trigger = event && event.currentTarget;
-        self.createPanel(null);
-        self.menu({
-            configs: self.configs(),
-            rows: targets,
-            tableRows: self.tableRows(),
-            trigger,
-            onApply: (choice) =>
-                perform("apply_display", idsOf(targets), applyParams(choice)),
-            onCreate: (name) => openCreate(targets, name),
-            onClose: () => self.menu(null),
-        });
-    };
+    const display = createDisplayControls({
+        perform,
+        targets: (rows) => unlockedRows(displayTargets(rows), self.view),
+        allRows: () => self.tableRows(),
+        previewOf: (id) => api.preview(runId, id),
+        setError,
+        isDisposed: () => disposed,
+    });
+    this.displayAvailable = display.displayAvailable;
+    this.configs = display.configs;
+    this.menu = display.menu;
+    this.createPanel = display.createPanel;
+    this.openPreview = display.openPreview;
+    this.chooseDisplay = display.chooseDisplay;
     this.chooseRowDisplay = (row, event) => self.chooseDisplay([row], event);
     this.bulkDisplay = (data, event) =>
         self.chooseDisplay(self.selectedRows(), event);
-
-    this.togglePreview = (row) =>
-        self.openPreview(self.openPreview() === row.id ? null : row.id);
-    // The button goes with the preview: the focus returns to the row's eye.
-    this.closePreview = (row, event) => {
-        const eye = event.target
-            .closest("tr")
-            .previousElementSibling?.querySelector(".mf-eye");
-        self.openPreview(null);
-        eye?.focus();
-    };
-    const previewAnswer = (id) => {
-        if (!previewCache.has(id)) {
-            previewCache.set(
-                id,
-                api.preview(runId, id).catch((error) => {
-                    previewCache.delete(id);
-                    throw error;
-                }),
-            );
-        }
-        return previewCache.get(id);
-    };
-
-    this.previewParams = (row) => ({
-        load: () => previewAnswer(row.id),
-        row,
-        configs: self.configs(),
-        canChange: self.canChoose(row),
-        onChoose: (event) => self.chooseDisplay([row], event),
-        onCreate: () => openCreate([row], ""),
-    });
+    this.togglePreview = display.togglePreview;
+    this.closePreview = display.closePreview;
+    this.previewParams = (row) =>
+        display.previewParams(row, self.canChoose(row));
 
     this.pickIncoming = async (file, event) => {
         const opener = event && event.currentTarget;
@@ -1375,7 +1283,7 @@ const viewModel = function (params) {
         disposed = true;
         poller.stop();
         applySearch.cancel();
-        if (toastTimer) clearTimeout(toastTimer);
+        toaster.stop();
     };
 
     const initialise = async () => {
@@ -1387,11 +1295,16 @@ const viewModel = function (params) {
             const run = await store.run();
             applyRun(run);
             loadCodes().catch((error) => setError(errorText(error)));
-            loadConfigs().catch(() =>
-                setError(
-                    t("mfDisplaysFailed", "The displays could not be loaded."),
-                ),
-            );
+            display
+                .loadConfigs()
+                .catch(() =>
+                    setError(
+                        t(
+                            "mfDisplaysFailed",
+                            "The displays could not be loaded.",
+                        ),
+                    ),
+                );
             if (WAITING_PHASES.includes(self.phase())) {
                 if (form && self.phase() === "collecting") self.complete(false);
                 poller.start();

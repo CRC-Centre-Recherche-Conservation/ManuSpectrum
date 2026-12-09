@@ -528,3 +528,16 @@ describe("readable", () => {
         }
     });
 });
+
+describe("foldersOf field", () => {
+    it("groups by another folder property and keeps relative_dir by default", () => {
+        const rows = [
+            { folder: "lot/XRF", name: "a.png", id: "1" },
+            { folder: "", name: "b.tif", id: "2" },
+        ];
+        const folders = foldersOf(rows, "folder");
+        expect(folders.map((f) => f.label)).toEqual(["XRF", ".tif"]);
+        expect(folders[0]).toMatchObject({ key: "lot/XRF", ids: ["1"] });
+        expect(foldersOf(rows).map((f) => f.label)).toEqual([".png", ".tif"]);
+    });
+});

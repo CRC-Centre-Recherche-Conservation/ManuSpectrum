@@ -7,7 +7,8 @@ vi.mock("arches", () => mocked);
 
 import { ApiError } from "./api";
 import { createAlertOf, showUndoReport } from "./alerts";
-import { deleteBatch } from "./delete-batch";
+import { defaultRead, deleteBatch } from "./delete-batch";
+import { undoProgress } from "./run-state";
 import {
     busyText,
     deleteWarning,
@@ -16,6 +17,7 @@ import {
     noBatchText,
     undoFailedText,
     undoingText,
+    undoingProgressText,
     undoSlowText,
 } from "./messages";
 
@@ -270,6 +272,52 @@ describe("deleteBatch", () => {
         expect(t.calls.at(-1)).toBe("forget");
     });
 
+    it("shows the progress at each poll when the run carries counts", async () => {
+        const t = setup({
+            runs: [
+                RUN("written"),
+                RUN("undoing", { counts: { written: 3, removed: 1 } }),
+                RUN("undoing", { counts: { written: 1, removed: 3 } }),
+                RUN("undone", { counts: { removed: 4 } }),
+            ],
+            undo: { state: "undoing" },
+        });
+        expect(await t.start()).toEqual({ leave: true });
+        expect(t.onWait.mock.calls).toEqual([
+            [undoingText()],
+            [undoingProgressText({ done: 1, total: 4, percent: 25 })],
+            [undoingProgressText({ done: 3, total: 4, percent: 75 })],
+        ]);
+    });
+
+    it("reads the counts through the adapter's own rule", async () => {
+        const t = setup({
+            runs: [
+                RUN("written"),
+                RUN("undoing", { rows: { written: 1, undone: 1 } }),
+                RUN("undone"),
+            ],
+            undo: { state: "undoing" },
+        });
+        const read = {
+            ...defaultRead,
+            progress: (run) => undoProgress(run.rows, ["undone", "kept"]),
+        };
+        await t.start({ read });
+        expect(t.onWait).toHaveBeenCalledWith(
+            undoingProgressText({ done: 1, total: 2, percent: 50 }),
+        );
+    });
+
+    it("keeps the fixed text when the answer carries no count", async () => {
+        const t = setup({
+            runs: [RUN("written"), RUN("undoing"), RUN("undone")],
+            undo: { state: "undoing" },
+        });
+        await t.start();
+        expect(t.onWait.mock.calls).toEqual([[undoingText()]]);
+    });
+
     it("keeps the history when the undo ends with failed items", async () => {
         const t = setup({
             runs: [
@@ -351,5 +399,55 @@ describe("deleteBatch", () => {
             leave: false,
             message: errorText("forbidden"),
         });
+    });
+});
+
+describe("deleteBatch with another workflow's read", () => {
+    const read = (reports, extra = {}) => ({
+        run: vi.fn(async (api, runId) => ({
+            state: (await api.run(runId)).state,
+        })),
+        report: vi.fn(async () => reports.shift() ?? null),
+        warning: vi.fn(() => "Delete this campaign?"),
+        lines: vi.fn((report) =>
+            report && report.kept.length ? ["kept"] : [],
+        ),
+        failed: vi.fn((report) => Boolean(report && report.failed)),
+        ...extra,
+    });
+
+    it("confirms with read.warning, fetches the report through read.report and shows read.lines", async () => {
+        const t = setup({
+            runs: [RUN("written")],
+            undo: { state: "undone" },
+        });
+        const custom = read([{ kept: ["a"], failed: 0 }]);
+        const out = await t.start({ read: custom });
+        expect(out).toEqual({ leave: true });
+        expect(t.confirm).toHaveBeenCalledWith("Delete this campaign?");
+        expect(custom.report).toHaveBeenCalledWith(
+            t.api,
+            "r1",
+            expect.objectContaining({ state: "undone" }),
+        );
+        expect(t.onReport).toHaveBeenCalledWith(["kept"]);
+        expect(t.api.forgetWorkflow).toHaveBeenCalledWith("r1");
+    });
+
+    it("keeps the history when read.failed says the undo left failures", async () => {
+        const t = setup({
+            runs: [RUN("written"), RUN("undoing")],
+            undo: { state: "undoing" },
+        });
+        const custom = read([null, { kept: [], failed: 2 }]);
+        const out = await t.start({ read: custom });
+        expect(out).toEqual({ leave: false, message: undoFailedText() });
+        expect(t.api.forgetWorkflow).not.toHaveBeenCalled();
+    });
+
+    it("shows nothing when read.lines is empty", async () => {
+        const t = setup({ undo: { state: "undone" } });
+        await t.start({ read: read([{ kept: [], failed: 0 }]) });
+        expect(t.onReport).not.toHaveBeenCalled();
     });
 });

@@ -9670,6 +9670,10 @@ msgstr "Effacer la sélection"
 msgid "Name code"
 msgstr "Code du nom"
 
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-data-step.htm
+msgid "Every cause is settled."
+msgstr "Toutes les causes sont tranchées."
+
 #: templates/javascript.htm
 msgid "Family…"
 msgstr "Famille…"
@@ -10310,6 +10314,1784 @@ msgstr "{n} dossiers"
 msgid "{n} not taken"
 msgstr "{n} non pris"
 
+#: constants/analysis_batches.py
+msgid "How your files are named"
+msgstr "Comment vos fichiers sont nommés"
+
+#: constants/analysis_batches.py
+msgid "A column the workflow does not know"
+msgstr "Une colonne que le workflow ne reconnaît pas"
+
+#: constants/analysis_batches.py
+msgid "A word that is in none of our lists"
+msgstr "Un mot absent de toutes nos listes"
+
+#: constants/analysis_batches.py
+msgid "Two sources disagree"
+msgstr "Deux sources se contredisent"
+
+#: constants/analysis_batches.py
+msgid "Several measurements could be the same"
+msgstr "Plusieurs mesures pourraient être les mêmes"
+
+#: constants/analysis_batches.py
+msgid "This document was set aside: the workflow reads measurement files, tables and images, not reports."
+msgstr "Ce document a été écarté : le workflow lit des fichiers de mesure, des tableaux et des images, pas des rapports."
+
+#: constants/analysis_batches.py
+msgid "This image is too large to be deposited."
+msgstr "Cette image est trop volumineuse pour être déposée."
+
+#: constants/analysis_batches.py
+msgid "This table is too large to be read."
+msgstr "Ce tableau est trop volumineux pour être lu."
+
+#: constants/analysis_batches.py
+msgid "The campaign is being processed: try again in a moment."
+msgstr "La campagne est en cours de traitement : réessayez dans un instant."
+
+#: constants/analysis_batches.py
+msgid "Only a row you typed can be deleted."
+msgstr "Seule une ligne que vous avez saisie peut être supprimée."
+
+#: constants/analysis_batches.py
+msgid "This field does not exist."
+msgstr "Ce champ n'existe pas."
+
+#: constants/analysis_batches.py
+msgid "This kind of row does not exist."
+msgstr "Ce type de ligne n'existe pas."
+
+#: constants/analysis_batches.py
+msgid "This batch is not an analysis campaign."
+msgstr "Ce lot n'est pas une campagne d'analyses."
+
+#: constants/analysis_batches.py
+msgid "This table could not be read."
+msgstr "Ce tableau n'a pas pu être lu."
+
+#: constants/analysis_batches.py
+msgid "measurement"
+msgstr "mesure"
+
+#: constants/analysis_batches.py
+msgid "table"
+msgstr "tableau"
+
+#: constants/analysis_batches.py
+msgid "annotations"
+msgstr "annotations"
+
+#: constants/analysis_batches.py
+msgid "image"
+msgstr "image"
+
+#: constants/analysis_batches.py
+msgid "document"
+msgstr "document"
+
+#: constants/analysis_batches.py
+msgid "ignored"
+msgstr "ignoré"
+
+#: constants/analysis_batches.py
+msgid "spot"
+msgstr "ponctuelle"
+
+#: constants/analysis_batches.py
+msgid "imaging"
+msgstr "imagerie"
+
+#: constants/analysis_batches.py
+msgid "typed"
+msgstr "saisi"
+
+#: constants/analysis_batches.py
+msgid "read"
+msgstr "lu"
+
+#: constants/analysis_batches.py
+msgid "deduced"
+msgstr "déduit"
+
+#: constants/analysis_batches.py
+msgid "assumed"
+msgstr "supposé"
+
+#: constants/analysis_batches.py
+msgid "existing analysis"
+msgstr "analyse existante"
+
+#: constants/analysis_batches.py
+msgid "file header"
+msgstr "en-tête du fichier"
+
+#: constants/analysis_batches.py
+msgid "file name"
+msgstr "nom du fichier"
+
+#: constants/analysis_batches.py
+msgid "images"
+msgstr "images"
+
+#: constants/analysis_batches.py
+msgid "campaign"
+msgstr "campagne"
+
+#: constants/analysis_batches.py
+msgid "Code"
+msgstr "Code"
+
+#: constants/analysis_batches.py
+msgid "Folio"
+msgstr "Folio"
+
+#: constants/analysis_batches.py
+msgid "Spot"
+msgstr "Point"
+
+#: constants/analysis_batches.py
+msgid "Position"
+msgstr "Position"
+
+#: constants/analysis_batches.py
+msgid "Zone"
+msgstr "Zone"
+
+#: constants/analysis_batches.py
+msgid "Sample taken"
+msgstr "Prélèvement"
+
+#: constants/analysis_batches.py
+msgid "This table has too many lines to be read."
+msgstr "Ce tableau a trop de lignes pour être lu."
+
+#: constants/analysis_batches.py
+msgid "This table has too many columns to be read."
+msgstr "Ce tableau a trop de colonnes pour être lu."
+
+#: constants/analysis_batches.py
+msgid "This value does not fit this field."
+msgstr "Cette valeur ne convient pas à ce champ."
+
+#: constants/analysis_batches.py
+msgid "This file is no longer held: deposit it again."
+msgstr "Ce fichier n'est plus conservé : déposez-le de nouveau."
+
+#: constants/analysis_batches.py
+msgid "The deposited files cannot be read now: try again in a moment."
+msgstr "Les fichiers déposés ne peuvent pas être lus pour le moment : réessayez dans un instant."
+
+#: constants/analysis_batches.py
+msgid "The table could not be rebuilt in time: remove the largest table or export, then prepare again."
+msgstr "Le tableau n'a pas pu être reconstruit à temps : retirez le plus grand tableau ou la plus grande exportation, puis lancez de nouveau la préparation."
+
+#: constants/analysis_batches.py
+msgid "The table could not be rebuilt. What you see is the last table that was built."
+msgstr "Le tableau n'a pas pu être reconstruit. Ce que vous voyez est le dernier tableau construit."
+
+#: constants/analysis_batches.py
+msgid "Files that name another object"
+msgstr "Des fichiers désignent un autre objet"
+
+#: constants/analysis_batches.py
+msgid "A table was read only in part"
+msgstr "Un tableau n'a été lu qu'en partie"
+
+#: constants/analysis_batches.py
+msgid "Files with the same name in different folders"
+msgstr "Des fichiers de même nom sont dans des dossiers différents"
+
+#: constants/analysis_batches.py
+msgid "A table lists no measurement yet: place its code, file, page or point column"
+msgstr "Un tableau ne liste encore aucune mesure : placez sa colonne code, fichier, folio ou point"
+
+#: constants/analysis_batches.py
+msgid "Which technique of our list your word stands for"
+msgstr "À quelle technique de notre liste correspond votre mot"
+
+#: constants/analysis_batches.py
+msgid "Which component a zone of your table is"
+msgstr "À quel composant correspond une zone de votre tableau"
+
+#: constants/analysis_batches.py
+msgid "Too many entries for one campaign."
+msgstr "Trop d'entrées pour une seule campagne."
+
+#: constants/analysis_batches.py
+msgid "Two sources disagree on a field of this measurement."
+msgstr "Deux sources se contredisent sur un champ de cette mesure."
+
+#: constants/analysis_batches.py
+msgid "The code, the technique or the date of this measurement is missing."
+msgstr "Le code, la technique ou la date de cette mesure manque."
+
+#: constants/analysis_batches.py
+msgid "It is not decided whether this measurement is the same as another."
+msgstr "On n'a pas décidé si cette mesure est la même qu'une autre."
+
+#: constants/analysis_batches.py
+msgid "The technique of this measurement is not matched to an item of our list."
+msgstr "La technique de cette mesure n'est pas associée à un élément de notre liste."
+
+#: constants/analysis_batches.py
+msgid "The component this measurement observes is not chosen."
+msgstr "Le composant observé par cette mesure n'est pas choisi."
+
+#: constants/analysis_batches.py
+msgid "You may not edit this analysis, or a field this measurement would write."
+msgstr "Vous ne pouvez pas modifier cette analyse, ou un champ que cette mesure écrirait."
+
+#: constants/analysis_batches.py
+msgid "You may not create this kind of record."
+msgstr "Vous ne pouvez pas créer ce type de fiche."
+
+#: constants/analysis_batches.py
+msgid "This analysis belongs to another project."
+msgstr "Cette analyse appartient à un autre projet."
+
+#: constants/analysis_batches.py
+msgid "This measurement observes the whole document, not a component."
+msgstr "Cette mesure observe le document entier, pas un composant."
+
+#: constants/analysis_batches.py
+msgid "The image of this position is not in the manifest of the document: no position is written."
+msgstr "L'image de cette position n'est pas dans le manifeste du document : aucune position n'est écrite."
+
+#: constants/analysis_batches.py
+msgid "The image of this position has no image service: no position is written."
+msgstr "L'image de cette position n'a pas de service d'images : aucune position n'est écrite."
+
+#: constants/analysis_batches.py
+msgid "The annotated image and the one the document serves differ in proportions: no position is written."
+msgstr "L'image annotée et celle que sert le document n'ont pas les mêmes proportions : aucune position n'est écrite."
+
+#: constants/analysis_batches.py
+msgid "The image description could not be read: no position is written."
+msgstr "La description de l'image n'a pas pu être lue : aucune position n'est écrite."
+
+#: constants/analysis_batches.py
+msgid "The position is placed on an estimated image size."
+msgstr "La position est placée sur une taille d'image estimée."
+
+#: constants/analysis_batches.py
+msgid "The analysis already holds another position: it is left as it is."
+msgstr "L'analyse a déjà une autre position : elle reste telle quelle."
+
+#: constants/analysis_batches.py
+msgid "Two measurements on one image are very close but not declared the same spot."
+msgstr "Deux mesures sur une même image sont très proches mais ne sont pas déclarées au même point."
+
+#: constants/analysis_batches.py
+msgid "The sample named is not a sample of this document you can read."
+msgstr "Le prélèvement désigné n'est pas un prélèvement de ce document que vous pouvez lire."
+
+#: constants/analysis_batches.py
+msgid "Nothing to write: no row is ready."
+msgstr "Rien à écrire : aucune ligne n'est prête."
+
+#: measurement_files/writer.py
+#, python-format
+msgid "Analysis campaign - created: %(created)d, completed: %(completed)d, files: %(files)d, failed: %(failed)d."
+msgstr "Campagne d'analyses - créées : %(created)d, complétées : %(completed)d, fichiers : %(files)d, en échec : %(failed)d."
+
+#: constants/analysis_batches.py
+msgid "Published since: kept."
+msgstr "Publiée depuis : gardée."
+
+#: constants/analysis_batches.py
+msgid "Changed since: kept."
+msgstr "Modifiée depuis : gardée."
+
+#: constants/analysis_batches.py
+msgid "Another record refers to it: kept."
+msgstr "Une autre fiche y renvoie : gardée."
+
+#: constants/analysis_batches.py
+msgid "You may no longer remove it."
+msgstr "Vous ne pouvez plus la retirer."
+
+#: analysis_batches/undo.py
+#, python-format
+msgid "Analysis campaign removed - removed: %(removed)d, kept: %(kept)d."
+msgstr "Campagne d'analyses supprimée - retirées : %(removed)d, gardées : %(kept)d."
+
+#: constants/analysis_batches.py
+msgid "Only a reviewer can publish."
+msgstr "Seul un relecteur peut publier."
+
+#: constants/analysis_batches.py
+msgid "This row is no longer ready to be written."
+msgstr "Cette ligne n'est plus prête à être écrite."
+
+#: constants/analysis_batches.py
+msgid "You may not modify this analysis."
+msgstr "Vous ne pouvez pas modifier cette analyse."
+
+#: constants/analysis_batches.py
+msgid ""
+"The component, sample or document no longer exists or can no longer be read."
+msgstr ""
+"Le composant, le prélèvement ou le document n'existe plus ou n'est plus "
+"lisible."
+
+#: constants/analysis_batches.py
+msgid "A term of a list no longer exists."
+msgstr "Un terme d'une liste n'existe plus."
+
+#: constants/analysis_batches.py
+msgid "The write failed; try again."
+msgstr "L'écriture a échoué ; réessayez."
+
+#: constants/analysis_batches.py
+msgid "The removal failed; try again."
+msgstr "La suppression a échoué ; réessayez."
+
+#: constants/analysis_batches.py
+msgid "Several analyses will carry the same name"
+msgstr "Plusieurs analyses porteront le même nom"
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "Analysis campaign"
+msgstr "Campagne d'analyses"
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "This workflow creates the analyses of a campaign on one document from the files and the tables of your lab. It only adds: nothing that already exists is replaced, and a field that is already filled is never touched."
+msgstr "Ce workflow crée les analyses d'une campagne sur un document à partir des fichiers et des tableaux de votre laboratoire. Il ne fait qu'ajouter : rien de ce qui existe n'est remplacé, et un champ déjà rempli n'est jamais touché."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "The five steps: choose the document (and a project); drop your data; check the table, one row per analysis; check what will be created, then create it; read the summary."
+msgstr "Les cinq étapes : choisir le document (et un projet) ; déposer vos données ; vérifier le tableau, une ligne par analyse ; vérifier ce qui sera créé, puis le créer ; lire le résumé."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "You may drop measurement files, a table (xlsx, csv, tsv), an Annotate-On export and images, alone, in a folder or in a ZIP. Reports and slides are left aside and listed."
+msgstr "Vous pouvez déposer des fichiers de mesure, un tableau (xlsx, csv, tsv), un export Annotate-On et des images, seuls, dans un dossier ou dans un ZIP. Les rapports et les diaporamas sont mis de côté et listés."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "A row is recognised by the base name of its file. A code your lab uses can be taught once: it is kept in your personal dictionary and applies to your next campaigns."
+msgstr "Une ligne est reconnue par le nom de base de son fichier. Un code propre à votre laboratoire peut être enseigné une fois : il est gardé dans votre dictionnaire personnel et s'applique à vos prochaines campagnes."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "In a table, the header line is the first non-empty line unless you name another. Each column is matched to what it fills by its name; the ones that are not recognised are asked, and columns you do not need are left out."
+msgstr "Dans un tableau, la ligne d'en-tête est la première ligne non vide, sauf si vous en désignez une autre. Chaque colonne est associée à ce qu'elle remplit par son nom ; celles qui ne sont pas reconnues vous sont demandées, et les colonnes dont vous n'avez pas besoin sont laissées de côté."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "The component of an analysis is an existing component of the document, a component created with the campaign, or the whole document."
+msgstr "Le composant d'une analyse est un composant existant du document, un composant créé avec la campagne, ou le document entier."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "What is created is a draft. Only a reviewer can publish it, with « Publish » on the summary; until then it is visible as not published."
+msgstr "Ce qui est créé est un brouillon. Seul un relecteur peut le publier, avec « Publier » sur le résumé ; d'ici là, il est visible comme non publié."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "You may put the analyses and samples under embargo when you create them: the duration, the notices and the lifting are those of the site's embargo."
+msgstr "Vous pouvez placer les analyses et les échantillons sous embargo à leur création : la durée, les préavis et la levée sont ceux de l'embargo du site."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "A record the campaign created is deleted by « Delete » unless something was added to it since, someone published it, or another record refers to it. A value the campaign added to an existing record is removed if nobody changed it. A field the campaign filled in an existing record is emptied again if it still holds what the campaign wrote. What changed since is kept and listed."
+msgstr "Une fiche créée par la campagne est supprimée par « Supprimer » sauf si quelque chose y a été ajouté depuis, si quelqu'un l'a publiée, ou si une autre fiche y renvoie. Une valeur que la campagne a ajoutée à une fiche existante est retirée si personne ne l'a modifiée. Un champ que la campagne a rempli dans une fiche existante est vidé de nouveau s'il contient encore ce que la campagne a écrit. Ce qui a changé depuis est conservé et listé."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+#, python-format
+msgid "Sizes: each file is limited by the file card of the analysis; a campaign holds at most %(files)s files and %(run_mb)s MB; a ZIP alone may reach %(zip_mb)s MB, an image %(image_mb)s MB, a table or an Annotate-On export %(table_mb)s MB. Files that were not written are kept for %(days)s days."
+msgstr "Tailles : chaque fichier est limité par la carte fichier de l'analyse ; une campagne contient au plus %(files)s fichiers et %(run_mb)s Mo ; un ZIP seul peut atteindre %(zip_mb)s Mo, une image %(image_mb)s Mo, un tableau ou un export Annotate-On %(table_mb)s Mo. Les fichiers non écrits sont conservés %(days)s jours."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "You may close the page while the campaign works: a notification in the bell tells you when it is done."
+msgstr "Vous pouvez fermer la page pendant que la campagne travaille : une notification dans la cloche vous prévient quand elle est terminée."
+
+#: templates/javascript.htm
+msgid "Your data"
+msgstr "Vos données"
+
+#: templates/javascript.htm
+msgid "The table"
+msgstr "Le tableau"
+
+#: templates/javascript.htm
+msgid "Check and create"
+msgstr "Vérifier et créer"
+
+#: templates/javascript.htm
+msgid "Nothing is written yet: « Delete » abandons this campaign and empties its deposit."
+msgstr "Rien n'est encore écrit : « Supprimer » abandonne cette campagne et vide son dépôt."
+
+#: templates/javascript.htm
+msgid "« Delete » removes what this campaign created and nobody changed since: {analyses}, {samples}, {components}. What changed is kept and listed."
+msgstr "« Supprimer » retire ce que cette campagne a créé et que personne n'a modifié depuis : {analyses}, {samples}, {components}. Ce qui a changé est gardé et listé."
+
+#: templates/javascript.htm
+msgid "« Delete » removes what this campaign created and nobody changed since: {analyses} written so far, with their samples and components. What changed is kept and listed."
+msgstr "« Supprimer » retire ce que cette campagne a créé et que personne n'a modifié depuis : {analyses} écrites jusqu'ici, avec leurs échantillons et leurs composants. Ce qui a changé est gardé et listé."
+
+#: templates/javascript.htm
+msgid "{n} sample"
+msgstr "{n} échantillon"
+
+#: templates/javascript.htm
+msgid "{n} samples"
+msgstr "{n} échantillons"
+
+#: templates/javascript.htm
+msgid "{n} component"
+msgstr "{n} composant"
+
+#: templates/javascript.htm
+msgid "{n} components"
+msgstr "{n} composants"
+
+#: templates/javascript.htm
+msgid "{n} analysis removed"
+msgstr "{n} analyse retirée"
+
+#: templates/javascript.htm
+msgid "{n} analyses removed"
+msgstr "{n} analyses retirées"
+
+#: templates/javascript.htm
+msgid "{n} sample removed"
+msgstr "{n} échantillon retiré"
+
+#: templates/javascript.htm
+msgid "{n} samples removed"
+msgstr "{n} échantillons retirés"
+
+#: templates/javascript.htm
+msgid "{n} component removed"
+msgstr "{n} composant retiré"
+
+#: templates/javascript.htm
+msgid "{n} components removed"
+msgstr "{n} composants retirés"
+
+#: templates/javascript.htm
+msgid "{n} addition to an existing record removed"
+msgstr "{n} ajout à une fiche existante retiré"
+
+#: templates/javascript.htm
+msgid "{n} additions to existing records removed"
+msgstr "{n} ajouts à des fiches existantes retirés"
+
+#: templates/javascript.htm
+msgid "{n} file removed"
+msgstr "{n} fichier retiré"
+
+#: templates/javascript.htm
+msgid "{n} files removed"
+msgstr "{n} fichiers retirés"
+
+#: templates/javascript.htm
+msgid "{n} item kept: {list}"
+msgstr "{n} élément gardé : {list}"
+
+#: templates/javascript.htm
+msgid "{n} items kept: {list}"
+msgstr "{n} éléments gardés : {list}"
+
+#: accounts/workflows.py
+msgid "Create the analyses of a campaign"
+msgstr "Créer les analyses d'une campagne"
+
+#: templates/javascript.htm
+msgid "The end date is before the start date."
+msgstr "La date de fin précède la date de début."
+
+#: templates/javascript.htm
+msgid "Document image: {n} view"
+msgstr "Image du document : {n} vue"
+
+#: templates/javascript.htm
+msgid "Document image: {n} views"
+msgstr "Image du document : {n} vues"
+
+#: templates/javascript.htm
+msgid "This document has no image: the measurements will be created without a position."
+msgstr "Ce document n'a pas d'image : les mesures seront créées sans position."
+
+#: templates/javascript.htm
+msgid "Create under embargo"
+msgstr "Créer sous embargo"
+
+#: templates/javascript.htm
+msgid "The analyses and samples created are restricted by the site's embargo: its duration, notices and lifting apply, with no date to enter. Components are not restricted. Imaging images have no access control: under embargo, their address stays readable by anyone who knows it."
+msgstr "Les analyses et les échantillons créés sont restreints par l'embargo du site : sa durée, ses préavis et sa levée s'appliquent, sans date à saisir. Les composants ne sont pas restreints. Les images d'imagerie n'ont pas de contrôle d'accès : sous embargo, leur adresse reste lisible par qui la connaît."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "The document and the campaign"
+msgstr "Le document et la campagne"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "What applies to every measurement is said here, once."
+msgstr "Ce qui vaut pour toutes les mesures se dit ici, une seule fois."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "The campaign"
+msgstr "La campagne"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "optional: what is missing will be read from your files"
+msgstr "facultatif : ce qui manque sera lu dans vos fichiers"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "Place of the measurements"
+msgstr "Lieu des mesures"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "Measured from"
+msgstr "Du"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "Measured until"
+msgstr "Au"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "The date of each measurement is read from its file when it holds one; otherwise it is the campaign's."
+msgstr "La date de chaque mesure est lue dans son fichier quand elle y est ; sinon c'est celle de la campagne."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm
+msgid "The campaign details can no longer change at this stage."
+msgstr "Les réglages de la campagne ne peuvent plus changer à ce stade."
+
+# analysis campaign: data step
+
+#: templates/javascript.htm
+msgid "Put back"
+msgstr "Remettre"
+
+#: templates/javascript.htm
+msgid "Ask for its addition"
+msgstr "Demander l'ajout"
+
+#: templates/javascript.htm
+msgid "Associate"
+msgstr "Associer"
+
+#: templates/javascript.htm
+msgid "The reading failed: read the files again."
+msgstr "La lecture a échoué : lisez à nouveau les fichiers."
+
+#: templates/javascript.htm
+msgid "The files are being read: wait for the end."
+msgstr "Les fichiers sont en cours de lecture : attendez la fin."
+
+#: templates/javascript.htm
+msgid "Choose"
+msgstr "Choisir"
+
+#: templates/javascript.htm
+msgid "The campaign is being removed: this step can no longer change."
+msgstr "La campagne est en cours de suppression : cette étape ne peut plus changer."
+
+#: templates/javascript.htm
+msgid "This campaign has been removed."
+msgstr "Cette campagne a été supprimée."
+
+#: templates/javascript.htm
+msgid "The campaign is being created: this step can no longer change."
+msgstr "La campagne est en cours de création : cette étape ne peut plus changer."
+
+#: templates/javascript.htm
+msgid "The campaign has been created: this step can no longer change."
+msgstr "La campagne a été créée : cette étape ne peut plus changer."
+
+#: templates/javascript.htm
+msgid "Not recognised: place on…"
+msgstr "Non reconnue : placer sur…"
+
+#: templates/javascript.htm
+msgid "Field of the column"
+msgstr "Champ de la colonne"
+
+#: templates/javascript.htm
+msgid "Leave this column out"
+msgstr "Laisser cette colonne de côté"
+
+#: templates/javascript.htm
+msgid "Column « {header} » of {table}"
+msgstr "Colonne « {header} » de {table}"
+
+#: templates/javascript.htm
+msgid "That's right"
+msgstr "C'est bien ça"
+
+#: templates/javascript.htm
+msgid "Correct"
+msgstr "Corriger"
+
+#: templates/javascript.htm
+msgid "Different measurements"
+msgstr "Mesures différentes"
+
+#: templates/javascript.htm
+msgid "Set these rows aside"
+msgstr "Écarter ces lignes"
+
+#: templates/javascript.htm
+msgid "Technique family"
+msgstr "Famille de technique"
+
+#: templates/javascript.htm
+msgid "Field…"
+msgstr "Champ…"
+
+#: templates/javascript.htm
+msgid "Sample"
+msgstr "Échantillon"
+
+#: templates/javascript.htm
+msgid "Preview {name}"
+msgstr "Aperçu de {name}"
+
+#: templates/javascript.htm
+msgid "{n} files read"
+msgstr "{n} fichiers lus"
+
+#: templates/javascript.htm
+msgid "{n} file read"
+msgstr "{n} fichier lu"
+
+#: templates/javascript.htm
+msgid "In no row"
+msgstr "Non rangés"
+
+#: templates/javascript.htm
+msgid "Forget {name}"
+msgstr "Oublier {name}"
+
+#: templates/javascript.htm
+msgid "Single point"
+msgstr "Mesure ponctuelle"
+
+#: templates/javascript.htm
+msgid "Go to « Check and create »"
+msgstr "Aller à « Vérifier et créer »"
+
+#: templates/javascript.htm
+msgid "Go to « Document »"
+msgstr "Aller à « Document »"
+
+#: templates/javascript.htm
+msgid "Take line {n} as the header"
+msgstr "Prendre la ligne {n} comme ligne d'en-têtes"
+
+#: templates/javascript.htm
+msgid "Ignore"
+msgstr "Ignorer"
+
+#: templates/javascript.htm
+msgid "Take up the existing analyses of this document"
+msgstr "Reprendre les analyses de ce document"
+
+#: templates/javascript.htm
+msgid "The analyses already recorded on this document join the table, to be completed or placed."
+msgstr "Les analyses déjà enregistrées sur ce document rejoignent le tableau, pour être complétées ou placées."
+
+#: templates/javascript.htm
+msgid "One measurement"
+msgstr "Une seule mesure"
+
+#: templates/javascript.htm
+msgid "Keep {source} ({value})"
+msgstr "Garder {source} ({value})"
+
+#: templates/javascript.htm
+msgid "Keep them"
+msgstr "Les garder"
+
+#: templates/javascript.htm
+msgid "These answers are kept in your settings: next time you will only have to read them again."
+msgstr "Ces réponses sont gardées dans vos réglages : la prochaine fois, vous n'aurez qu'à les relire."
+
+#: templates/javascript.htm
+msgid "Kind of measurement…"
+msgstr "Genre de mesure…"
+
+#: templates/javascript.htm
+msgid "Kind of measurement"
+msgstr "Genre"
+
+#: templates/javascript.htm
+msgid "left out"
+msgstr "laissée de côté"
+
+#: templates/javascript.htm
+msgid "{n} Annotate-On exports"
+msgstr "{n} exports Annotate-On"
+
+#: templates/javascript.htm
+msgid "{n} Annotate-On export"
+msgstr "{n} export Annotate-On"
+
+#: templates/javascript.htm
+msgid "{n} files set aside"
+msgstr "{n} fichiers écartés"
+
+#: templates/javascript.htm
+msgid "{n} file set aside"
+msgstr "{n} fichier écarté"
+
+#: templates/javascript.htm
+msgid "{n} readable spectra"
+msgstr "{n} spectres lisibles"
+
+#: templates/javascript.htm
+msgid "{n} readable spectrum"
+msgstr "{n} spectre lisible"
+
+#: templates/javascript.htm
+msgid "{n} tables"
+msgstr "{n} tableaux"
+
+#: templates/javascript.htm
+msgid "{n} table"
+msgstr "{n} tableau"
+
+#: templates/javascript.htm
+msgid "{n} files in no row"
+msgstr "{n} fichiers non rangés"
+
+#: templates/javascript.htm
+msgid "{n} file in no row"
+msgstr "{n} fichier non rangé"
+
+#: templates/javascript.htm
+msgid "{n} measurements found"
+msgstr "{n} mesures trouvées"
+
+#: templates/javascript.htm
+msgid "{n} measurement found"
+msgstr "{n} mesure trouvée"
+
+#: templates/javascript.htm
+msgid "Annotate-On export"
+msgstr "Export Annotate-On"
+
+#: templates/javascript.htm
+msgid "Measurement"
+msgstr "Mesure"
+
+#: templates/javascript.htm
+msgid "{n} new files are waiting to be read."
+msgstr "{n} nouveaux fichiers attendent d'être lus."
+
+#: templates/javascript.htm
+msgid "{n} new file is waiting to be read."
+msgstr "{n} nouveau fichier attend d'être lu."
+
+#: templates/javascript.htm
+msgid "Nothing to decide"
+msgstr "Rien à trancher"
+
+#: templates/javascript.htm
+msgid "Show {n} more points"
+msgstr "Afficher {n} points de plus"
+
+#: templates/javascript.htm
+msgid "Show {n} more point"
+msgstr "Afficher {n} point de plus"
+
+#: templates/javascript.htm
+msgid "{n} files seem to belong to another object: {names}"
+msgstr "{n} fichiers semblent concerner un autre objet : {names}"
+
+#: templates/javascript.htm
+msgid "{n} file seems to belong to another object: {names}"
+msgstr "{n} fichier semble concerner un autre objet : {names}"
+
+#: templates/javascript.htm
+msgid "Page {page} of {pages}"
+msgstr "Page {page} sur {pages}"
+
+#: templates/javascript.htm
+msgid "{n} analyses already stored have this name"
+msgstr "{n} analyses déjà enregistrées portent ce nom"
+
+#: templates/javascript.htm
+msgid "{n} analysis already stored has this name"
+msgstr "{n} analyse déjà enregistrée porte ce nom"
+
+#: templates/javascript.htm
+msgid "Could be one measurement: {names}"
+msgstr "Pourrait être une seule mesure : {names}"
+
+#: templates/javascript.htm
+msgid "Read the files again"
+msgstr "Lire à nouveau les fichiers"
+
+#: templates/javascript.htm
+msgid "Read the files"
+msgstr "Lire les fichiers"
+
+#: templates/javascript.htm
+msgid "Read the files first: this step is complete once the campaign holds a measurement."
+msgstr "Lisez d'abord les fichiers : cette étape est terminée quand la campagne contient une mesure."
+
+#: templates/javascript.htm
+msgid "Read the new files"
+msgstr "Lire les nouveaux fichiers"
+
+#: templates/javascript.htm
+msgid "Reading {n} files on the server…"
+msgstr "Lecture de {n} fichiers sur le serveur…"
+
+#: templates/javascript.htm
+msgid "Reading {n} file on the server…"
+msgstr "Lecture de {n} fichier sur le serveur…"
+
+#: templates/javascript.htm
+msgid "{n} files received"
+msgstr "{n} fichiers reçus"
+
+#: templates/javascript.htm
+msgid "{n} file received"
+msgstr "{n} fichier reçu"
+
+#: templates/javascript.htm
+msgid "Please add the word « {word} » to the genre lists of the site: it appears in our campaign data and matches no term of the existing lists."
+msgstr "Merci d'ajouter le mot « {word} » aux listes de genres du site : il figure dans les données de notre campagne et ne correspond à aucun terme des listes existantes."
+
+#: templates/javascript.htm
+msgid "Please add the word « {word} » to the technique lists of the site: it appears in our campaign data and matches no term of the existing lists."
+msgstr "Merci d'ajouter le mot « {word} » aux listes de techniques du site : il figure dans les données de notre campagne et ne correspond à aucun terme des listes existantes."
+
+#: templates/javascript.htm
+msgid "{n} imaging acquisitions"
+msgstr "{n} acquisitions d'imagerie"
+
+#: templates/javascript.htm
+msgid "{n} imaging acquisition"
+msgstr "{n} acquisition d'imagerie"
+
+#: templates/javascript.htm
+msgid "{recognised} columns recognised out of {total}"
+msgstr "{recognised} colonnes reconnues sur {total}"
+
+#: templates/javascript.htm
+msgid "left aside: not read, not kept"
+msgstr "laissés de côté : non lus, non gardés"
+
+#: templates/javascript.htm
+msgid "{n} measurements"
+msgstr "{n} mesures"
+
+#: templates/javascript.htm
+msgid "{n} measurement"
+msgstr "{n} mesure"
+
+#: templates/javascript.htm
+msgid "joined to their measurement, not read"
+msgstr "joints à leur mesure, non lus"
+
+#: templates/javascript.htm
+msgid "{n} with a repeat"
+msgstr "{n} avec une reprise"
+
+#: templates/javascript.htm
+msgid "to join by hand in the table, or to leave"
+msgstr "à joindre à la main dans le tableau, ou à laisser"
+
+#: templates/javascript.htm
+msgid "Same measurement"
+msgstr "Même mesure"
+
+#: templates/javascript.htm
+msgid "{n} names appear in several folders"
+msgstr "{n} noms apparaissent dans plusieurs dossiers"
+
+#: templates/javascript.htm
+msgid "{n} name appears in several folders"
+msgstr "{n} nom apparaît dans plusieurs dossiers"
+
+#: templates/javascript.htm
+msgid "One per folder"
+msgstr "Une par dossier"
+
+#: templates/javascript.htm
+msgid "Column meanings"
+msgstr "Sens des colonnes"
+
+#: templates/javascript.htm
+msgid "Order of the sources"
+msgstr "Ordre des sources"
+
+#: templates/javascript.htm
+msgid "Techniques chosen"
+msgstr "Techniques choisies"
+
+#: templates/javascript.htm
+msgid "Words of the lab"
+msgstr "Mots du labo"
+
+#: templates/javascript.htm
+msgid "the Annotate-On export"
+msgstr "l'export Annotate-On"
+
+#: templates/javascript.htm
+msgid "the campaign"
+msgstr "la campagne"
+
+#: templates/javascript.htm
+msgid "the stored analysis"
+msgstr "l'analyse déjà enregistrée"
+
+#: templates/javascript.htm
+msgid "the file headers"
+msgstr "les en-têtes des fichiers"
+
+#: templates/javascript.htm
+msgid "the images"
+msgstr "les images"
+
+#: templates/javascript.htm
+msgid "the file names"
+msgstr "les noms de fichiers"
+
+#: templates/javascript.htm
+msgid "the table"
+msgstr "le tableau"
+
+#: templates/javascript.htm
+msgid "what you typed"
+msgstr "ce que vous avez saisi"
+
+#: templates/javascript.htm
+msgid "Set aside: its name carries an alert word"
+msgstr "Mis de côté : son nom contient un mot d'alerte"
+
+#: templates/javascript.htm
+msgid "already in the analysis"
+msgstr "déjà dans l'analyse"
+
+#: templates/javascript.htm
+msgid "converted"
+msgstr "converti"
+
+#: templates/javascript.htm
+msgid "CSV"
+msgstr "CSV"
+
+#: templates/javascript.htm
+msgid "put back"
+msgstr "remis"
+
+#: templates/javascript.htm
+msgid "unreadable"
+msgstr "illisible"
+
+#: templates/javascript.htm
+msgid "not supported"
+msgstr "non pris en charge"
+
+#: templates/javascript.htm
+msgid "« {table} » has no column that names a measurement: expected one of {needs}"
+msgstr "« {table} » n'a aucune colonne qui nomme une mesure : il en faut une parmi {needs}"
+
+#: templates/javascript.htm
+msgid "« {table} » was read only up to line {lines}"
+msgstr "« {table} » n'a été lu que jusqu'à la ligne {lines}"
+
+#: templates/javascript.htm
+msgid "Which technique of the list is « {family} »?"
+msgstr "Quelle technique de la liste est « {family} » ?"
+
+#: templates/javascript.htm
+msgid "Technique of the list"
+msgstr "Technique de la liste"
+
+#: templates/javascript.htm
+msgid "{n} points to decide"
+msgstr "{n} points à trancher"
+
+#: templates/javascript.htm
+msgid "{n} point to decide"
+msgstr "{n} point à trancher"
+
+#: templates/javascript.htm
+msgid "« {word} »: a genre of your Annotate-On export"
+msgstr "« {word} » : un genre de votre export Annotate-On"
+
+#: templates/javascript.htm
+msgid "« {word} » · {n} rows"
+msgstr "« {word} » · {n} lignes"
+
+#: templates/javascript.htm
+msgid "« {word} » · {n} row"
+msgstr "« {word} » · {n} ligne"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Drop what you have, as it is. The workflow sorts it and shows you what it understood."
+msgstr "Déposez ce que vous avez, dans l'état où c'est. Le workflow trie et vous montre ce qu'il a compris."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Measurement files, the lab's table, an Annotate-On export, imaging maps: everything goes in the same place."
+msgstr "Fichiers de mesure, tableau du labo, export Annotate-On, cartes d'imagerie : tout va au même endroit."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Files…"
+msgstr "Fichiers…"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "No measurement was found in these files: add files, or add a measurement by hand."
+msgstr "Aucune mesure n'a été trouvée dans ces fichiers : ajoutez des fichiers, ou ajoutez une mesure à la main."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "What the workflow understood"
+msgstr "Ce que le workflow a compris"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "see the list"
+msgstr "voir la liste"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Your tables"
+msgstr "Vos tableaux"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Header line"
+msgstr "Ligne d'en-têtes"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Choose the line that holds the column titles."
+msgstr "Choisissez la ligne qui porte les titres des colonnes."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Copy this text for the contact of the site. The platform sends nothing: these rows stay to decide until the word is associated or set aside."
+msgstr "Copiez ce texte pour le contact du site. La plateforme n'envoie rien : ces lignes restent à trancher tant que le mot n'est ni associé ni écarté."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Your settings"
+msgstr "Vos réglages"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "What you taught the workflow is applied to your next campaigns. What depends on a document (folios, components) is never kept."
+msgstr "Ce que vous avez appris au workflow s'applique à vos prochaines campagnes. Ce qui dépend d'un document (folios, composants) n'est jamais gardé."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Nothing is kept yet."
+msgstr "Rien n'est encore gardé."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Forget"
+msgstr "Oublier"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Add a measurement"
+msgstr "Ajouter une mesure"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/
+msgid "Type a measurement by hand: it joins the table."
+msgstr "Saisissez une mesure à la main : elle rejoint le tableau."
+
+#: templates/javascript.htm
+msgid "Lab code"
+msgstr "Code du labo"
+
+#: templates/javascript.htm
+msgid "Folio or view"
+msgstr "Folio ou vue"
+
+#: templates/javascript.htm
+msgid "Instrument used"
+msgstr "Instrument utilisé"
+
+#: templates/javascript.htm
+msgid "Picture"
+msgstr "Image"
+
+#: templates/javascript.htm
+msgid "{n} rows disagree on {field}"
+msgstr "{n} lignes sont en désaccord sur {field}"
+
+#: templates/javascript.htm
+msgid "{n} row disagrees on {field}"
+msgstr "{n} ligne est en désaccord sur {field}"
+
+#: templates/javascript.htm
+msgid "Choose a technique…"
+msgstr "Choisir une technique…"
+
+#: templates/javascript.htm
+msgid "Genre: « {word} »"
+msgstr "Genre : « {word} »"
+
+#: templates/javascript.htm
+msgid "{kind}, {family}"
+msgstr "{kind} · {family}"
+
+#: templates/javascript.htm
+msgid "{n} documents dropped"
+msgstr "{n} documents"
+
+#: templates/javascript.htm
+msgid "{n} document dropped"
+msgstr "{n} document"
+
+#: templates/javascript.htm
+msgid "{n} pictures"
+msgstr "{n} images"
+
+#: templates/javascript.htm
+msgid "{n} picture"
+msgstr "{n} image"
+
+# analysis campaign: check and create step
+
+#: templates/javascript.htm
+msgid "analyses to create"
+msgstr "analyses à créer"
+
+#: templates/javascript.htm
+msgid "analyses to complete"
+msgstr "analyses à compléter"
+
+#: templates/javascript.htm
+msgid "unchanged rows"
+msgstr "lignes inchangées"
+
+#: templates/javascript.htm
+msgid "blocked rows"
+msgstr "lignes bloquées"
+
+#: templates/javascript.htm
+msgid "components to create"
+msgstr "composants à créer"
+
+#: templates/javascript.htm
+msgid "samples to create"
+msgstr "échantillons à créer"
+
+#: templates/javascript.htm
+msgid "positions to write"
+msgstr "positions à écrire"
+
+#: templates/javascript.htm
+msgid "files to attach"
+msgstr "fichiers à joindre"
+
+#: templates/javascript.htm
+msgid "{n} rows"
+msgstr "{n} lignes"
+
+#: templates/javascript.htm
+msgid "{n} row"
+msgstr "{n} ligne"
+
+#: templates/javascript.htm
+msgid "{n} pairs"
+msgstr "{n} paires"
+
+#: templates/javascript.htm
+msgid "{n} pair"
+msgstr "{n} paire"
+
+#: templates/javascript.htm
+msgid "{n} items"
+msgstr "{n} éléments"
+
+#: templates/javascript.htm
+msgid "{n} item"
+msgstr "{n} élément"
+
+#: templates/javascript.htm
+msgid "End date"
+msgstr "Date de fin"
+
+#: templates/javascript.htm
+msgid "Place"
+msgstr "Lieu"
+
+#: templates/javascript.htm
+msgid "will be created"
+msgstr "sera créée"
+
+#: templates/javascript.htm
+msgid "will be completed"
+msgstr "sera complétée"
+
+#: templates/javascript.htm
+msgid "left unchanged"
+msgstr "inchangée"
+
+#: templates/javascript.htm
+msgid "blocked"
+msgstr "bloquée"
+
+#: templates/javascript.htm
+msgid "{n} files are already on their analysis. Add them anyway, or leave them?"
+msgstr "{n} fichiers sont déjà sur leur analyse. Les ajouter quand même, ou les laisser ?"
+
+#: templates/javascript.htm
+msgid "{n} file is already on its analysis. Add it anyway, or leave it?"
+msgstr "{n} fichier est déjà sur son analyse. L'ajouter quand même, ou le laisser ?"
+
+#: templates/javascript.htm
+msgid "analyses created"
+msgstr "analyses créées"
+
+#: templates/javascript.htm
+msgid "analyses completed"
+msgstr "analyses complétées"
+
+#: templates/javascript.htm
+msgid "components created"
+msgstr "composants créés"
+
+#: templates/javascript.htm
+msgid "samples created"
+msgstr "échantillons créés"
+
+#: templates/javascript.htm
+msgid "files attached"
+msgstr "fichiers joints"
+
+#: templates/javascript.htm
+msgid "files left out (already on their analysis)"
+msgstr "fichiers laissés de côté (déjà sur leur analyse)"
+
+#: templates/javascript.htm
+msgid "failed"
+msgstr "en échec"
+
+#: templates/javascript.htm
+msgid "{announced} announced, {written} written"
+msgstr "{announced} annoncés, {written} écrits"
+
+#: templates/javascript.htm
+msgid "Nothing to create: no ready row would create or complete an analysis."
+msgstr "Rien à créer : aucune ligne prête ne créerait ni ne compléterait d'analyse."
+
+#: templates/javascript.htm
+msgid "Resume"
+msgstr "Reprendre"
+
+#: templates/javascript.htm
+msgid "Stopping after the current row…"
+msgstr "Arrêt après la ligne en cours…"
+
+#: templates/javascript.htm
+msgid "Writing the files…"
+msgstr "Écriture des fichiers…"
+
+#: templates/javascript.htm
+msgid "Writing the analyses…"
+msgstr "Écriture des analyses…"
+
+#: templates/javascript.htm
+msgid "Writing ended with failures"
+msgstr "L'écriture s'est terminée avec des échecs"
+
+#: templates/javascript.htm
+msgid "Everything is written"
+msgstr "Tout est écrit"
+
+#: templates/javascript.htm
+msgid "Writing stopped"
+msgstr "Écriture arrêtée"
+
+#: templates/javascript.htm
+msgid "Dry run: nothing is written yet"
+msgstr "Essai à blanc : rien n'est encore écrit"
+
+#: templates/javascript.htm
+msgid "{done} of {n} analyses"
+msgstr "{done} sur {n} analyses"
+
+#: templates/javascript.htm
+msgid "{done} of {n} analysis"
+msgstr "{done} sur {n} analyse"
+
+#: templates/javascript.htm
+msgid "The campaign was stopped: {done} of {total} rows written."
+msgstr "La campagne a été arrêtée : {done} lignes écrites sur {total}."
+
+#: templates/javascript.htm
+msgid "The analyses and samples created are hidden from visitors while under embargo: they do not appear in the Data Lab. The components created are not restricted. Limit: the images of chemical imaging have no access control, so their address stays readable by anyone who knows it."
+msgstr "Les analyses et les échantillons créés sont cachés aux visiteurs tant qu'ils sont sous embargo : ils n'apparaissent pas dans le Laboratoire des données. Les composants créés ne sont pas restreints. Limite : les images d'imagerie chimique n'ont pas de contrôle d'accès ; leur adresse reste lisible par qui la connaît."
+
+#: templates/javascript.htm
+msgid "The analyses created are drafts. A draft is not hidden: it is visible to everyone, marked « unpublished ». Names, positions and files appear in the Data Lab as soon as they are created."
+msgstr "Les analyses créées sont des brouillons. Un brouillon n'est pas caché : il est visible de tous, marqué « non publié ». Les noms, les positions et les fichiers paraissent dans le Laboratoire des données dès la création."
+
+#: templates/javascript.htm
+msgid "No file is read yet."
+msgstr "Aucun fichier n'est encore lu."
+
+#: templates/javascript.htm
+msgid "The files are being read."
+msgstr "Les fichiers sont en cours de lecture."
+
+#: templates/javascript.htm
+msgid "The campaign holds no row yet."
+msgstr "La campagne ne contient encore aucune ligne."
+
+#: templates/javascript.htm
+msgid "This campaign is being deleted."
+msgstr "Cette campagne est en cours de suppression."
+
+#: templates/javascript.htm
+msgid "This campaign has been deleted."
+msgstr "Cette campagne a été supprimée."
+
+#: templates/javascript.htm
+msgid "Go to the « {step} » step"
+msgstr "Aller à l'étape « {step} »"
+
+#: templates/javascript.htm
+msgid "{n} positions are checked on their image only when the campaign is written."
+msgstr "{n} positions ne sont vérifiées sur leur image qu'à l'écriture de la campagne."
+
+#: templates/javascript.htm
+msgid "{n} position is checked on its image only when the campaign is written."
+msgstr "{n} position n'est vérifiée sur son image qu'à l'écriture de la campagne."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "0 values replaced"
+msgstr "0 valeur remplacée"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "What will be created"
+msgstr "Ce qui sera créé"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Blocked: these rows are not written"
+msgstr "Bloquées : ces lignes ne seront pas écrites"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Warnings: these rows are written anyway"
+msgstr "Avertissements : ces lignes seront écrites quand même"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Differences with the database"
+msgstr "Différences avec la base"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "shown, never written"
+msgstr "montrées, jamais écrites"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Row"
+msgstr "Ligne"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "In the database"
+msgstr "En base"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "In your data"
+msgstr "Dans vos données"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "kept as in the database"
+msgstr "gardée telle qu'en base"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Add them anyway"
+msgstr "Les ajouter quand même"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Leave them"
+msgstr "Les laisser"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Stop after the current row"
+msgstr "Arrêter après la ligne en cours"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "Announced and written"
+msgstr "Annoncé et écrit"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-create-step.htm
+msgid "The rows"
+msgstr "Les lignes"
+
+# analysis campaign: summary step
+
+#: templates/javascript.htm
+msgid "{n} analysis created"
+msgstr "{n} analyse créée"
+
+#: templates/javascript.htm
+msgid "{n} analyses created"
+msgstr "{n} analyses créées"
+
+#: templates/javascript.htm
+msgid "{n} analysis completed"
+msgstr "{n} analyse complétée"
+
+#: templates/javascript.htm
+msgid "{n} analyses completed"
+msgstr "{n} analyses complétées"
+
+#: templates/javascript.htm
+msgid "files added"
+msgstr "fichiers ajoutés"
+
+#: templates/javascript.htm
+msgid "files left out"
+msgstr "fichiers laissés de côté"
+
+#: templates/javascript.htm
+msgid "{n} analysis without a position"
+msgstr "{n} analyse sans position"
+
+#: templates/javascript.htm
+msgid "{n} analyses without a position"
+msgstr "{n} analyses sans position"
+
+#: templates/javascript.htm
+msgid "{n} row not written: {list}"
+msgstr "{n} ligne non écrite : {list}"
+
+#: templates/javascript.htm
+msgid "{n} rows not written: {list}"
+msgstr "{n} lignes non écrites : {list}"
+
+#: templates/javascript.htm
+msgid "{n} file left out: its analysis already holds one"
+msgstr "{n} fichier laissé de côté : son analyse en contient déjà un"
+
+#: templates/javascript.htm
+msgid "{n} files left out: their analysis already holds one"
+msgstr "{n} fichiers laissés de côté : leur analyse en contient déjà un"
+
+#: templates/javascript.htm
+msgid "Publish this draft"
+msgstr "Publier ce brouillon"
+
+#: templates/javascript.htm
+msgid "Publish these {n} drafts"
+msgstr "Publier ces {n} brouillons"
+
+#: templates/javascript.htm
+msgid "A reviewer (group « Resource Reviewer ») can publish these drafts."
+msgstr "Un relecteur (groupe « Resource Reviewer ») peut publier ces brouillons."
+
+#: templates/javascript.htm
+msgid "{n} draft published"
+msgstr "{n} brouillon publié"
+
+#: templates/javascript.htm
+msgid "{n} drafts published"
+msgstr "{n} brouillons publiés"
+
+#: templates/javascript.htm
+msgid "{n} left as it was"
+msgstr "{n} laissé tel quel"
+
+#: templates/javascript.htm
+msgid "{n} left as they were"
+msgstr "{n} laissés tels quels"
+
+#: templates/javascript.htm
+msgid "Measurement files that arrive later"
+msgstr "Fichiers de mesure arrivés plus tard"
+
+#: templates/javascript.htm
+msgid "Another campaign"
+msgstr "Une autre campagne"
+
+#: templates/javascript.htm
+msgid "Download"
+msgstr "Télécharger"
+
+#: templates/javascript.htm
+msgid "The table of the created analyses"
+msgstr "Le tableau des analyses créées"
+
+#: templates/javascript.htm
+msgid "The campaign is still being written. Go back to « {step} » to follow it."
+msgstr "La campagne est encore en cours d'écriture. Retournez à « {step} » pour la suivre."
+
+#: templates/javascript.htm
+msgid "The campaign is not written yet. Create it at the « {step} » step."
+msgstr "La campagne n'est pas encore écrite. Créez-la à l'étape « {step} »."
+
+#: templates/javascript.htm
+msgid "The campaign is not ready to write yet. Go back to « {step} »."
+msgstr "La campagne n'est pas encore prête à être écrite. Retournez à « {step} »."
+
+#: templates/javascript.htm
+msgid "Go to « {step} »"
+msgstr "Aller à « {step} »"
+
+#: templates/javascript.htm
+msgid "This campaign no longer exists on the server."
+msgstr "Cette campagne n'existe plus sur le serveur."
+
+#: templates/javascript.htm
+msgid "Records created through « Open the full record » were not created by this campaign: they stay."
+msgstr "Les fiches créées par « Ouvrir la fiche complète » ne viennent pas de cette campagne : elles restent."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-summary-step.htm
+msgid "Complete their records"
+msgstr "Compléter leurs fiches"
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-summary-step.htm
+msgid "Still to complete"
+msgstr "Ce qui reste à compléter"
+
+# analysis campaign: the table
+msgid "empty"
+msgstr "vide"
+
+msgid "annotation export"
+msgstr "export d'annotations"
+
+msgid "image files"
+msgstr "fichiers images"
+
+msgid "Measurement date"
+msgstr "Date de mesure"
+
+msgid "Position on the image"
+msgstr "Position sur l'image"
+
+msgid "Lab word"
+msgstr "Mot du labo"
+
+msgid "yes"
+msgstr "oui"
+
+msgid "no"
+msgstr "non"
+
+msgid "an existing sample"
+msgstr "un échantillon existant"
+
+msgid "placed"
+msgstr "placée"
+
+msgid "no position"
+msgstr "sans position"
+
+msgid "{field} of {code}: {degree}"
+msgstr "{field} de {code} : {degree}"
+
+msgid "{head}{place}: “{raw}”{rule}"
+msgstr "{head}{place} : « {raw} »{rule}"
+
+msgid "The sources disagree on this value: nothing is changed without you."
+msgstr "Les sources ne s'accordent pas sur cette valeur : rien n'est changé sans vous."
+
+msgid "Nothing is known for this field yet."
+msgstr "Rien n'est encore connu pour ce champ."
+
+msgid "the zone of this component holds the point of your export"
+msgstr "la zone de ce composant contient le point de votre export"
+
+msgid "component recognised by its name"
+msgstr "composant reconnu par son nom"
+
+msgid "no component recognised"
+msgstr "aucun composant reconnu"
+
+msgid "chosen by you"
+msgstr "choisi par vous"
+
+msgid "Whole document"
+msgstr "Document entier"
+
+msgid "a component of the document"
+msgstr "un composant du document"
+
+msgid "to create: {name}"
+msgstr "à créer : {name}"
+
+msgid "to choose"
+msgstr "à choisir"
+
+msgid "unchanged (already in the database)"
+msgstr "inchangé (déjà en base)"
+
+msgid "Both names are required."
+msgstr "Les deux noms sont obligatoires."
+
+msgid "Choose a type for the new component."
+msgstr "Choisissez un type pour le nouveau composant."
+
+msgid "+ Create “{name}”"
+msgstr "+ Créer « {name} »"
+
+msgid "Choose a component…"
+msgstr "Choisir un composant…"
+
+msgid "Choose a type…"
+msgstr "Choisir un type…"
+
+msgid "To create"
+msgstr "À créer"
+
+msgid "Already in the database, to complete"
+msgstr "Déjà en base, à compléter"
+
+msgid "Incomplete"
+msgstr "Incomplète"
+
+msgid "In conflict"
+msgstr "En conflit"
+
+msgid "Measurement written"
+msgstr "Mesure écrite"
+
+msgid "Measurement failed"
+msgstr "Mesure en échec"
+
+msgid "Kept"
+msgstr "Conservée"
+
+msgid "Removed"
+msgstr "Retirée"
+
+msgid "{n} measurements: {create} to create, {existing} already in the database"
+msgstr "{n} mesures : {create} à créer, {existing} déjà en base"
+
+msgid "{n} measurement: {create} to create, {existing} already in the database"
+msgstr "{n} mesure : {create} à créer, {existing} déjà en base"
+
+msgid "{n} components to choose"
+msgstr "{n} composants à choisir"
+
+msgid "{n} component to choose"
+msgstr "{n} composant à choisir"
+
+msgid "Every component is chosen"
+msgstr "Tous les composants sont choisis"
+
+msgid "Your files have not been read yet: the table opens when they are."
+msgstr "Vos fichiers n'ont pas encore été lus : le tableau s'ouvre quand ils le sont."
+
+msgid "Your files are being read: the table opens when they are."
+msgstr "Vos fichiers sont en cours de lecture : le tableau s'ouvre quand ils le sont."
+
+msgid "The campaign has no measurement yet: add files or a table in « Your data »."
+msgstr "La campagne n'a pas encore de mesure : ajoutez des fichiers ou un tableau dans « Vos données »."
+
+msgid "The campaign is being removed."
+msgstr "La campagne est en cours de suppression."
+
+msgid "This campaign was removed: start a new one."
+msgstr "Cette campagne a été supprimée : commencez-en une nouvelle."
+
+msgid "{n} instruments could not be used and were left out."
+msgstr "{n} instruments n'ont pas pu être utilisés et ont été laissés de côté."
+
+msgid "{n} instrument could not be used and was left out."
+msgstr "{n} instrument n'a pas pu être utilisé et a été laissé de côté."
+
+msgid "Choose the instrument used for each technique of your table."
+msgstr "Choisissez l'instrument utilisé pour chaque technique de votre tableau."
+
+msgid "The campaign has been written: the table can no longer be changed."
+msgstr "La campagne a été écrite : le tableau ne peut plus être modifié."
+
+msgid "The table was recalculated: check the row again."
+msgstr "Le tableau a été recalculé : vérifiez la ligne."
+
+msgid "Not stated"
+msgstr "Non précisé"
+
+msgid "Take a sample"
+msgstr "Prélever un échantillon"
+
+msgid "No sample"
+msgstr "Pas de prélèvement"
+
+msgid "Value changed"
+msgstr "Valeur modifiée"
+
+msgid "{n} measurements updated"
+msgstr "{n} mesures modifiées"
+
+msgid "{n} measurement updated"
+msgstr "{n} mesure modifiée"
+
+msgid "{n} measurements removed"
+msgstr "{n} mesures supprimées"
+
+msgid "{n} measurement removed"
+msgstr "{n} mesure supprimée"
+
+msgid "Measurement added"
+msgstr "Mesure ajoutée"
+
+msgid "{n} measurements selected"
+msgstr "{n} mesures sélectionnées"
+
+msgid "{n} measurement selected"
+msgstr "{n} mesure sélectionnée"
+
+msgid "Select at most {n} measurements at once."
+msgstr "Sélectionnez au plus {n} mesures à la fois."
+
+msgid "The component card cannot be opened here."
+msgstr "La fiche du composant ne peut pas être ouverte ici."
+
+msgid "Choose instruments…"
+msgstr "Choisir les instruments…"
+
+msgid "Reading where this comes from…"
+msgstr "Lecture de la provenance…"
+
+msgid "Code, folio, technique, component, file…"
+msgstr "Code, folio, technique, composant, fichier…"
+
+msgid "Search the measurements"
+msgstr "Rechercher dans les mesures"
+
+msgid "Selected measurements"
+msgstr "Mesures sélectionnées"
+
+msgid "Copy a value…"
+msgstr "Recopier une valeur…"
+
+msgid "Copy into the column"
+msgstr "Recopier dans la colonne"
+
+msgid "Apply"
+msgstr "Appliquer"
+
+msgid "Select all the measurements shown"
+msgstr "Sélectionner toutes les mesures affichées"
+
+msgid "There is no measurement: add one, or add files in « Your data »."
+msgstr "Aucune mesure : ajoutez-en une, ou ajoutez des fichiers dans « Vos données »."
+
+msgid "No measurement matches."
+msgstr "Aucune mesure ne correspond."
+
+msgid "Which component for each group?"
+msgstr "Quel composant pour chaque groupe ?"
+
+msgid "Measurements"
+msgstr "Mesures"
+
+msgid "Why"
+msgstr "Pourquoi"
+
+msgid "Full card…"
+msgstr "Fiche complète…"
+
+msgid "Name (English)"
+msgstr "Nom (anglais)"
+
+msgid "Name (French)"
+msgstr "Nom (français)"
+
+msgid "Component type"
+msgstr "Type de composant"
+
+msgid "Colour (optional)"
+msgstr "Couleur (facultative)"
+
+msgid "Instruments of the campaign"
+msgstr "Instruments de la campagne"
+
+msgid "No measurement has a technique yet."
+msgstr "Aucune mesure n'a encore de technique."
+
+msgid "Files of {label}"
+msgstr "Fichiers de {label}"
+
 #: templates/javascript.htm
 msgid "No analysis is proposed for this document."
 msgstr "Aucune analyse n'est proposée pour ce document."
@@ -10523,6 +12305,29 @@ msgstr "Une technique a été changée après cette décision : les décisions j
 msgid "A later decision can no longer be done again. You can remove all the decisions."
 msgstr "Une décision suivante ne peut plus être refaite. Vous pouvez retirer toutes les décisions."
 
+# analysis campaign: server complements on screen
+msgid "{n} analysis observes the whole document, not a component"
+msgstr "{n} analyse observe le document entier, et non un composant"
+
+msgid "{n} analyses observe the whole document, not a component"
+msgstr "{n} analyses observent le document entier, et non un composant"
+
+# analysis campaign: strings the merge of #462 dropped
+msgid "Look again"
+msgstr "Revoir"
+
+msgid "Last action cancelled"
+msgstr "Dernière action annulée"
+
+msgid "{n} cause settled"
+msgstr "{n} cause tranchée"
+
+msgid "{n} causes settled"
+msgstr "{n} causes tranchées"
+
+# analysis campaign: progress of the undo
+msgid "Removing what this batch added… {done} / {n} ({percent} %)"
+msgstr "Retrait de ce que ce lot a ajouté… {done} / {n} ({percent} %)"
 #: templates/javascript.htm
 msgid "Technique changed"
 msgstr "Technique modifiée"
@@ -10906,3 +12711,29 @@ msgstr "Cette fiche n'a pas pu être ajoutée au projet : vous n'avez pas le dro
 #: templates/javascript.htm
 msgid "The record could not be added to the project."
 msgstr "La fiche n'a pas pu être ajoutée au projet."
+
+# analysis campaign: playwright fixes B
+#: templates/javascript.htm
+msgid "{status} · written: {n}"
+msgstr "{status} · écrites : {n}"
+
+# analysis campaign: summary plurals
+#: templates/javascript.htm
+msgid "analysis created"
+msgstr "analyse créée"
+
+#: templates/javascript.htm
+msgid "component created"
+msgstr "composant créé"
+
+#: templates/javascript.htm
+msgid "sample created"
+msgstr "échantillon créé"
+
+#: templates/javascript.htm
+msgid "file added"
+msgstr "fichier ajouté"
+
+#: templates/javascript.htm
+msgid "file left out"
+msgstr "fichier laissé de côté"

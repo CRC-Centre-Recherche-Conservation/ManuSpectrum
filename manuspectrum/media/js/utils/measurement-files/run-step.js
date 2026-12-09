@@ -1,7 +1,7 @@
 import { t, tv } from "../i18n";
 import { plural } from "./messages";
 import { elapsed } from "./run-state";
-import { FORMAT_INFO } from "./recognised";
+import { formatLabel } from "./recognised";
 
 /** The history value of the Run step: the run and the client's start time. */
 export const runValue = (runId, startedAt) => ({
@@ -129,17 +129,23 @@ export const failureLine = (progress) =>
           )
         : "";
 
-/** Said once a run ended with tiles still unwritten and nothing failed: it was stopped. */
-export const stoppedNote = (progress) =>
+/**
+ * Said once a run ended with items still unwritten and nothing failed: it was
+ * stopped. *sentence* is the `[key, English]` of the text, with `{done}` and
+ * `{total}`; a workflow with its own wording gives it.
+ */
+export const stoppedNote = (
+    progress,
+    [key, fallback] = [
+        "mfRunStopped",
+        "The batch was stopped: {done} of {total} tiles written.",
+    ],
+) =>
     progress.failed === 0 && progress.done < progress.total
-        ? tv(
-              "mfRunStopped",
-              "The batch was stopped: {done} of {total} tiles written.",
-              {
-                  done: progress.done,
-                  total: progress.total,
-              },
-          )
+        ? tv(key, fallback, {
+              done: progress.done,
+              total: progress.total,
+          })
         : "";
 
 /** True for a run back in `review` that already holds written tiles: a stopped run, whose rest is written by `write` again. */
@@ -220,6 +226,6 @@ export const allWritten = (phase, progress) =>
 /** `[format, count]` pairs as lines `{label, count}`; a format the table does not know keeps its name. */
 export const formatLines = (formats) =>
     formats.map(([format, count]) => ({
-        label: FORMAT_INFO[format] ? FORMAT_INFO[format].label[1] : format,
+        label: formatLabel(format),
         count,
     }));

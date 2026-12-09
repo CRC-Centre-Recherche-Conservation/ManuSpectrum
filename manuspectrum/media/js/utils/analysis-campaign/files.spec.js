@@ -1,0 +1,231 @@
+import { describe, expect, it } from "vitest";
+
+import {
+    actionLabel,
+    depositLimits,
+    depositPhase,
+    fileActions,
+    fileView,
+    filterLabel,
+    newFiles,
+    pageQuery,
+} from "./files";
+
+const REVIEW = { state: "review" };
+const file = (extra = {}) => ({
+    id: "f1",
+    name: "a.mca",
+    folder: "x",
+    nature: "measure",
+    outcome: "csv",
+    state: "prepared",
+    decision: "ready",
+    cause: null,
+    display: { config_id: "c1", name: "XY", source: "technique", auto: true },
+    technique: { family: "fors", preset: "fors" },
+    converted: false,
+    added: false,
+    alert: false,
+    kept: false,
+    error: "",
+    error_label: "",
+    reason: "",
+    reason_label: "",
+    ...extra,
+});
+
+describe("fileView", () => {
+    it.each([
+        [{ converted: true }, "converted", "converted"],
+        [{}, "csv", "CSV"],
+        [{ outcome: "raw_only" }, "raw_only", "raw only"],
+        [{ outcome: "unreadable" }, "unreadable", "unreadable"],
+        [{ outcome: "unsupported" }, "unsupported", "not supported"],
+        [{ decision: "aside" }, "aside", "Set aside"],
+        [{ alert: true }, "alert", "Set aside: its name carries an alert word"],
+        [{ alert: true, kept: true }, "kept", "put back"],
+        [{ state: "failed", error_label: "Broken" }, "failed", "Broken"],
+        [{ state: "failed" }, "failed", "Failed"],
+    ])("%j reads as %s", (extra, key, text) => {
+        const view = fileView(file(extra));
+        expect([view.state.key, view.state.text]).toEqual([key, text]);
+    });
+
+    it("gives each state the tone of a badge", () => {
+        const tone = (extra) => fileView(file(extra)).state.tone;
+        expect(tone({ converted: true })).toBe("ready");
+        expect(tone({ decision: "aside" })).toBe("aside");
+        expect(tone({ state: "failed" })).toBe("failed");
+        expect(tone({ outcome: "raw_only" })).toBe("none");
+    });
+
+    it("says a file the analysis already holds, with the server's cause", () => {
+        const view = fileView(
+            file({
+                cause: { code: "already_provided", label: "Already provided" },
+            }),
+        );
+        expect(view.notes).toEqual([
+            "already in the analysis",
+            "Already provided",
+        ]);
+    });
+
+    it("names a document set aside at deposit, which has no id", () => {
+        const view = fileView(
+            file({
+                id: null,
+                nature: "document",
+                outcome: "not_measure",
+                decision: "aside",
+                state: "refused",
+            }),
+        );
+        expect(view.state.key).toBe("document");
+        expect(view.natureText).toBe("Document");
+    });
+
+    it("shows the nature of a file that is not a measurement", () => {
+        expect(fileView(file({ nature: "image" })).natureText).toBe("Picture");
+        expect(fileView(file({ nature: "table" })).natureText).toBe("Table");
+        expect(fileView(file({ nature: "annotations" })).natureText).toBe(
+            "Annotate-On export",
+        );
+        expect(fileView(file({ nature: "image" })).state.key).toBe("none");
+    });
+
+    it("keeps the folder and the name as text", () => {
+        const view = fileView(file({ name: "<b>x</b>.mca", folder: "<i>" }));
+        expect(view.name).toBe("<b>x</b>.mca");
+        expect(view.folder).toBe("<i>");
+    });
+});
+
+describe("fileActions", () => {
+    it("offers a display and set aside on a readable measurement", () => {
+        expect(fileActions(file(), REVIEW)).toEqual(["display", "aside"]);
+    });
+
+    it("offers « add » only for a file the analysis already holds, until it is added", () => {
+        const already = file({
+            cause: { code: "already_provided", label: "x" },
+        });
+        expect(fileActions(already, REVIEW)).toContain("add");
+        expect(fileActions({ ...already, added: true }, REVIEW)).not.toContain(
+            "add",
+        );
+        expect(fileActions(file(), REVIEW)).not.toContain("add");
+    });
+
+    it("offers « keep » only for an alert word that was not put back", () => {
+        expect(fileActions(file({ alert: true }), REVIEW)).toEqual(["keep"]);
+        expect(fileActions(file({ alert: true, kept: true }), REVIEW)).toEqual([
+            "display",
+            "aside",
+        ]);
+        expect(fileActions(file(), REVIEW)).not.toContain("keep");
+    });
+
+    it("offers the raw file alone for a converted file or a reading that failed", () => {
+        expect(fileActions(file({ converted: true }), REVIEW)).toContain(
+            "raw_only",
+        );
+        expect(
+            fileActions(
+                file({
+                    outcome: "unreadable",
+                    cause: { code: "unreadable_raw", label: "x" },
+                }),
+                REVIEW,
+            ),
+        ).toEqual(["raw_only", "aside"]);
+        expect(
+            fileActions(file({ converted: true, outcome: "raw_only" }), REVIEW),
+        ).not.toContain("raw_only");
+    });
+
+    it("restores what was set aside instead of setting it aside again", () => {
+        expect(fileActions(file({ decision: "aside" }), REVIEW)).toEqual([
+            "display",
+            "restore",
+        ]);
+    });
+
+    it("offers nothing outside review, for a document or for another nature", () => {
+        for (const state of [
+            "collecting",
+            "preparing",
+            "writing",
+            "written",
+            "undoing",
+            "undone",
+        ]) {
+            expect(fileActions(file({ alert: true }), { state })).toEqual([]);
+        }
+        expect(fileActions(file({ id: null }), REVIEW)).toEqual([]);
+        expect(fileActions(file({ nature: "image" }), REVIEW)).toEqual([]);
+        expect(fileActions(file(), null)).toEqual([]);
+    });
+});
+
+describe("pageQuery and filters", () => {
+    it("asks the server for one page of a filter", () => {
+        expect(pageQuery("all", 1)).toEqual({ page: 1 });
+        expect(pageQuery("unplaced", 2)).toEqual({ page: 2, unplaced: true });
+        expect(pageQuery("aside", 3)).toEqual({ page: 3, aside: true });
+        expect(pageQuery("nonsense", 0)).toEqual({ page: 1 });
+    });
+
+    it("words the filters and the actions", () => {
+        expect(filterLabel("all")).toBe("All");
+        expect(filterLabel("unplaced")).toBe("In no row");
+        expect(filterLabel("aside")).toBe("Set aside");
+        expect(actionLabel("keep")).toBe("Put back");
+        expect(actionLabel("display")).toBe("Choose a display…");
+    });
+});
+
+describe("the deposit", () => {
+    it("holds the deposit open while the run can still take files", () => {
+        expect(depositPhase("review")).toBe("collecting");
+        expect(depositPhase("collecting")).toBe("collecting");
+        expect(depositPhase("preparing")).toBe("preparing");
+        expect(depositPhase("written")).toBe("written");
+    });
+
+    it("gives each nature its own size limit and lets an image travel alone", () => {
+        const limits = {
+            file_bytes: 50,
+            image_bytes: 100,
+            table_bytes: 20,
+        };
+        const { fileBytes, aloneBytes } = depositLimits(() => limits);
+        const entry = (name) => ({ file: { name, size: 1 } });
+        expect(fileBytes(entry("a.TIF"))).toBe(100);
+        expect(fileBytes(entry("t.xlsx"))).toBe(20);
+        expect(fileBytes(entry("s.mca"))).toBe(50);
+        expect(fileBytes(entry("t.csv"))).toBe(50);
+        expect(aloneBytes(entry("a.jpg"))).toBe(100);
+        expect(aloneBytes(entry("s.mca"))).toBe(0);
+    });
+
+    it("falls back to the measurement limit when the server names no other", () => {
+        const { fileBytes, aloneBytes } = depositLimits(() => ({
+            file_bytes: 50,
+        }));
+        expect(fileBytes({ file: { name: "a.png" } })).toBe(50);
+        expect(aloneBytes({ file: { name: "a.png" } })).toBe(0);
+    });
+});
+
+describe("newFiles", () => {
+    it("counts the files deposited since the last reading, in review only", () => {
+        const run = (state, total) => ({ state, counts: { total } });
+        expect(newFiles(run("review", 14), 10)).toBe(4);
+        expect(newFiles(run("review", 10), 10)).toBe(0);
+        expect(newFiles(run("review", 8), 10)).toBe(0);
+        expect(newFiles(run("collecting", 14), 0)).toBe(0);
+        expect(newFiles(run("written", 14), 10)).toBe(0);
+        expect(newFiles(null, 10)).toBe(0);
+    });
+});

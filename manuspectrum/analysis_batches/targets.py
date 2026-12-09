@@ -1,0 +1,387 @@
+"""What a campaign writes into, and the choices that name it.
+
+A technique word of the table stands for one item of the technique list, a lab
+word for one Component of the Document: neither is guessed. ``to_decide`` asks
+for each choice the options do not answer yet; ``validate`` drops every option
+that names something the person may not use. The lists are found through the
+reference nodes of the roles (``utils/roles.py``): no list id is written here.
+"""
+
+from collections import defaultdict
+
+from django.db.models import Q
+
+from arches.extensions.controlled_lists.models import ListItem
+
+from manuspectrum.analysis_batches import settings_store
+from manuspectrum.analysis_batches.merge import ToDecide
+from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
+from manuspectrum.iiif import language as lang
+from manuspectrum.iiif.facts import names_of
+from manuspectrum.measurement_files import catalogue, matching
+from manuspectrum.measurement_files.catalogue import fold
+from manuspectrum.measurement_files.decisions import FAMILIES
+from manuspectrum.utils.public_visibility import readable_nodegroup_ids
+from manuspectrum.utils.role_links import graph_id_of
+from manuspectrum.utils.roles import ROLES
+from manuspectrum.utils.uuids import as_uuid
+from manuspectrum.views.summary_service import GraphIndex
+
+CANDIDATES_SHOWN = 20
+LANGUAGES = ("en", "fr")
+OPERATOR_MODELS = ("person", "group")
+FIELD_ROLES = {
+    "project": "analysis_by_project",
+    "operators": "operators",
+    "place": "an_place",
+    "instrument": "instrument",
+    "sample": "sample_used",
+}
+VALIDATED = ("operators", "place", "instruments", "techniques", "components", "pairs")
+
+
+def word(value):
+    """The first word of a ``word`` cell value (a text or a list of texts), stripped; ``""`` when none."""
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else ""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _value(cells, field):
+    return (cells.get(field) or {}).get("value")
+
+
+def folio_text_key(folio, text):
+    """``"<folio or ->|<folded text>"``: the key of a Component group or of a spot."""
+    return f"{folio or '-'}|{fold(text)}"
+
+
+def component_key(folio, cell):
+    """``"<folio or ->|<folded word>"``: the group of rows that target one Component.
+
+    ``None`` without a word (the row then targets the Document). A list of
+    words uses the first.
+    """
+    text = word(cell)
+    return folio_text_key(folio, text) if text else None
+
+
+def group_of(cells, analysis_id=None):
+    """The Component group key of a row to create from its *cells*; ``None`` for a row on a stored Analysis or without a word.
+
+    The one rule behind the ``component`` notice, the decision and the row.
+    """
+    if analysis_id:
+        return None
+    return component_key(_value(cells, "folio"), _value(cells, "word"))
+
+
+def _reached(role):
+    """The graph ids the reference node of *role* may point at, in configuration order."""
+    slug, alias = ROLES[role]
+    index = GraphIndex.for_slug(slug)
+    return list(index.targets.get(alias, ())) if index else []
+
+
+def field_graphs():
+    """``{field: {"graphids": [uuid]}}``: the models each picker of the campaign may offer.
+
+    Read off the configuration of the nodes the writer fills (``GraphIndex``).
+    ``component`` is the models of the Analysis's observed-target node other
+    than the Document's own.
+    """
+    found = {field: {"graphids": _reached(role)} for field, role in FIELD_ROLES.items()}
+    document = graph_id_of("document")
+    found["component"] = {
+        "graphids": [g for g in _reached("component_observed") if g != document]
+    }
+    return found
+
+
+def _list_id(role):
+    """The controlled list the reference node of *role* points to, or ``None``."""
+    slug, alias = ROLES[role]
+    index = GraphIndex.for_slug(slug)
+    return index.lists.get(alias) if index else None
+
+
+def items_of(role):
+    """``{item id: {"en", "fr"}}`` of the list of *role*, in label order.
+
+    A language without a preferred label takes the other one's.
+    """
+    list_id = _list_id(role)
+    if list_id is None:
+        return {}
+    labels = defaultdict(dict)
+    for item, language, value in ListItem.objects.filter(
+        Q(list_item_values__valuetype_id="prefLabel")
+        | Q(list_item_values__isnull=True),
+        list_id=list_id,
+    ).values_list("id", "list_item_values__language_id", "list_item_values__value"):
+        texts = labels[str(item)]
+        if language:
+            texts.setdefault(language, value)
+    found = {}
+    for item, texts in labels.items():
+        spare = next(iter(texts.values()), "")
+        found[item] = {lang: texts.get(lang, spare) for lang in LANGUAGES}
+    return dict(
+        sorted(found.items(), key=lambda pair: (pair[1]["en"].casefold(), pair[0]))
+    )
+
+
+def labelled(items):
+    """``[{"id", "labels": {"en", "fr"}}]`` of an ``items_of`` mapping, in its order."""
+    return [{"id": item, "labels": labels} for item, labels in items.items()]
+
+
+def _candidates(items, family):
+    """The items of *items* whose preset is *family*'s; every item when none is."""
+    wanted = matching.family_of(family)
+    chosen = labelled(
+        {
+            item: labels
+            for item, labels in items.items()
+            if TECHNIQUE_PRESETS.get(item)
+            and matching.family_of(TECHNIQUE_PRESETS[item]) == wanted
+        }
+    )
+    return chosen or labelled(items)
+
+
+def technique_candidates(family):
+    """``[{"id", "labels": {"en", "fr"}}]``: the technique items a family may stand for.
+
+    The items of the technique list whose ``TECHNIQUE_PRESETS`` family is the
+    family; every item of the list when none is.
+    """
+    return _candidates(items_of("technique"), family)
+
+
+def _text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _component_choice(entry, types):
+    """Whether *entry* is a component choice of a usable shape."""
+    if not isinstance(entry, dict):
+        return False
+    action = entry.get("action")
+    if action == "document":
+        return True
+    if action == "existing":
+        return _text(entry.get("component"))
+    if action == "create":
+        name = entry.get("name")
+        return (
+            isinstance(name, dict)
+            and all(_text(name.get(lang)) for lang in LANGUAGES)
+            and entry.get("type") in types
+        )
+    return False
+
+
+def component_parts(names, language):
+    """``[(component id, {folded first part of each of its names}, name in *language*)]`` of *names* (``{id: language map}``)."""
+    return [
+        (
+            component,
+            {
+                fold(text.split(" - ")[0])
+                for texts in found.values()
+                for text in texts
+                if text
+            },
+            lang.text_in(found, language),
+        )
+        for component, found in names.items()
+    ]
+
+
+def _component_parts(document_id, user, language):
+    """``component_parts`` of the Document's Components."""
+    ids = catalogue.document_components(document_id)
+    if not ids:
+        return []
+    return component_parts(names_of(ids, readable_nodegroup_ids(user)), language)
+
+
+def component_proposals(parts, folio, word, zones):
+    """The Components among *parts* that may be the one *word* names.
+
+    A name matches when it holds the word or the word holds its first part. The
+    reason is ``zone`` when an annotation export also holds a zone of that word
+    on that page, else ``name``.
+    """
+    wanted = fold(word)
+    confirmed = any(
+        fold(z.get("label") or "") == wanted and (z.get("folio") or None) == folio
+        for z in zones
+    )
+    found = [
+        {
+            "component": component,
+            "reason": "zone" if confirmed else "name",
+            "name": name,
+        }
+        for component, names, name in parts
+        if any(p and (wanted in p or p in wanted) for p in names)
+    ]
+    return sorted(found, key=lambda p: p["component"])
+
+
+def to_decide(cells_of_rows, options, user, keys=None, document_id=None, language="en"):
+    """The ``technique`` and ``component`` notices the rows still need.
+
+    *cells_of_rows* are the cells of the rows to create (``{field: cell}``),
+    *keys* their row keys in the same order. One ``technique`` per family used
+    with no usable choice in ``options["techniques"]``; one ``component`` per
+    group key (``component_key``) with no usable choice in
+    ``options["components"]``. A remembered technique is proposed in the
+    notice, never applied. With *document_id*, the Components of the Document
+    whose name fits the word are proposed, each with its name in *language*.
+    """
+    chosen = options.get("techniques") or {}
+    components = options.get("components") or {}
+    zones = options.get("component_zones") or ()
+    families, groups = {}, {}
+    for position, cells in enumerate(cells_of_rows):
+        family = _value(cells, "technique")
+        if isinstance(family, str) and family in FAMILIES:
+            families.setdefault(family, position)
+        folio = _value(cells, "folio")
+        key = group_of(cells)
+        if key is not None:
+            group = groups.setdefault(
+                key,
+                {
+                    "folio": folio,
+                    "word": word(_value(cells, "word")),
+                    "rows": [],
+                },
+            )
+            if keys is not None:
+                group["rows"].append(keys[position])
+    decide = []
+    items = items_of("technique") if families else {}
+    remembered = settings_store.load(user, "technique") if families else {}
+    types = items_of("comp_type") if groups else {}
+    parts = (
+        _component_parts(document_id, user, language) if document_id and groups else []
+    )
+    for family in families:
+        if chosen.get(family) in items:
+            continue
+        previous = remembered.get(family)
+        decide.append(
+            ToDecide(
+                "technique",
+                family,
+                (),
+                {
+                    "candidates": _candidates(items, family)[:CANDIDATES_SHOWN],
+                    "remembered": previous if previous in items else None,
+                },
+            )
+        )
+    for key, group in groups.items():
+        if _component_choice(components.get(key), types):
+            continue
+        proposals = component_proposals(parts, group["folio"], group["word"], zones)
+        decide.append(
+            ToDecide(
+                "component",
+                key,
+                tuple(group["rows"]),
+                {
+                    "folio": group["folio"],
+                    "word": group["word"],
+                    "proposals": proposals,
+                },
+            )
+        )
+    return decide
+
+
+def _canonical(value):
+    """The canonical text of the UUID *value* names, else ``None``."""
+    found = as_uuid(value)
+    return None if found is None else str(found)
+
+
+def _readable(user, ids, models):
+    """The ids among *ids* of a resource of one of the *models* (slugs) that *user* reads."""
+    wanted = [i for i in dict.fromkeys(_canonical(i) for i in ids) if i]
+    if not wanted:
+        return set()
+    return {
+        pk
+        for pk, row in catalogue.readable_rows(user, wanted).items()
+        if GraphIndex.slug_of(row.graph_id) in models
+    }
+
+
+def usable_instruments(user, instruments):
+    """*instruments* (``{family: id}``) without the entries that are no readable Instrument."""
+    if not isinstance(instruments, dict):
+        return {}
+    usable = _readable(user, instruments.values(), ("instrument",))
+    return {
+        family: _canonical(found)
+        for family, found in instruments.items()
+        if family in FAMILIES and _canonical(found) in usable
+    }
+
+
+def validate(run, pending_pairs=()):
+    """The options of *run* with every unusable value dropped.
+
+    Dropped: an operator that is not a Person or a Group the user reads, a place
+    that is not a readable Place (``None``), an instrument that is not a
+    readable Instrument, a component choice naming a Component of another
+    Document, a technique that is not an item of the technique list, a pair
+    naming no pending pair (*pending_pairs* and the pairs the last build
+    listed). Keys the options lack stay absent.
+    """
+    options = dict(run.options)
+    user = run.user
+    if "operators" in options:
+        usable = _readable(user, options["operators"] or (), OPERATOR_MODELS)
+        options["operators"] = [
+            i for i in options["operators"] if _canonical(i) in usable
+        ]
+    if options.get("place"):
+        place = _canonical(options["place"])
+        if place not in _readable(user, [place], ("place",)):
+            options["place"] = None
+    if "instruments" in options:
+        options["instruments"] = usable_instruments(user, options["instruments"])
+    if "techniques" in options:
+        items = items_of("technique")
+        options["techniques"] = {
+            family: item
+            for family, item in (options["techniques"] or {}).items()
+            if item in items
+        }
+    if "components" in options:
+        stored = {str(i) for i in catalogue.document_components(run.document_id)}
+        types = items_of("comp_type")
+        options["components"] = {
+            key: entry
+            for key, entry in (options["components"] or {}).items()
+            if _component_choice(entry, types)
+            and (entry["action"] != "existing" or entry["component"] in stored)
+        }
+    if "pairs" in options:
+        known = set(pending_pairs) | {
+            d["key"]
+            for d in options.get("to_decide", ())
+            if d.get("kind") == "ambiguous_pair"
+        }
+        options["pairs"] = {
+            key: entry
+            for key, entry in (options["pairs"] or {}).items()
+            if key in known
+        }
+    return options

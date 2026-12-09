@@ -1462,6 +1462,17 @@ describe("review step: displays, preview and the per-analysis view", () => {
         expect(document.activeElement).toBe(eye);
     });
 
+    it("closes an open preview before the picker of an analysis opens", async () => {
+        const { el } = await mount();
+        el.querySelectorAll("tr.mf-row .mf-eye")[0].click();
+        await settle();
+        expect(el.querySelector("tr.mf-detail")).not.toBeNull();
+        el.querySelector(".mf-ana-btn").click();
+        await settle();
+        expect(el.querySelector("dialog.mf-modal")).not.toBeNull();
+        expect(el.querySelector("tr.mf-detail")).toBeNull();
+    });
+
     it("changes the display from the preview and reloads it", async () => {
         const { el } = await mount();
         el.querySelectorAll("tr.mf-row .mf-eye")[0].click();

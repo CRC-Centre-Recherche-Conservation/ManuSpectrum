@@ -58,7 +58,7 @@ ROLE_NODES = [
     ("component", "type", "reference", "comp_type"),
     ("component", "color_features", "reference", "comp_colour"),
     ("analysis", "label_of_name", "string", "an_name"),
-    ("analysis", "component_observed", "resource-instance", "an_observed"),
+    ("analysis", "component_observed", "resource-instance-list", "an_observed"),
     ("analysis", "analysis_by_project", "resource-instance", "an_project"),
     ("analysis", "sample_used", "resource-instance", "an_sample"),
     ("analysis", "analysis_technique_used", "reference", "an_technique"),

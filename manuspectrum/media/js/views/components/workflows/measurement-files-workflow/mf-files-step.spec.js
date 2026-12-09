@@ -40,6 +40,24 @@ vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm",
     async () => ({ default: await tpl() }),
 );
+vi.mock(
+    "templates/views/components/workflows/measurement-files-workflow/mf-deposit.htm",
+    async () => {
+        const fs = await import("fs");
+        return {
+            default: fs
+                .readFileSync(
+                    "manuspectrum/templates/views/components/workflows/measurement-files-workflow/mf-deposit.htm",
+                    "utf8",
+                )
+                .replace("{% load i18n %}", "")
+                .replace(
+                    /\{%\s*trans\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*%\}/g,
+                    (m, a, b) => a || b,
+                ),
+        };
+    },
+);
 
 import ko from "knockout";
 import $ from "jquery";

@@ -206,6 +206,7 @@ WORKFLOW_KINDS = (
     "create-project-workflow",
     "import-biblissima-workflow",
     "measurement-files-workflow",
+    "analysis-campaign-workflow",
 )
 WORKFLOW_STATES = ("open", "stale")
 WORKFLOW_CLEANUP_OUTCOMES = ("cleaned", "kept_resources", "failed")
@@ -248,6 +249,7 @@ MEASUREMENT_FILE_OUTCOMES = (
     "kept",
 )
 MEASUREMENT_RUN_OUTCOMES = ("written", "undone", "purged")
+ANALYSIS_ROW_OUTCOMES = ("created", "completed", "failed", "removed", "kept")
 
 
 ZONE_STATES = ("measured", "estimated", "unstamped")
@@ -279,6 +281,14 @@ def measurement_run(outcome):
         ).inc()
     except Exception:
         logger.warning("metrics: measurement run not counted", exc_info=True)
+
+
+def analysis_row(outcome):
+    """Count one analyses-campaign row that changed state; never raises."""
+    try:
+        ANALYSIS_ROWS.labels(outcome=bounded(outcome, ANALYSIS_ROW_OUTCOMES)).inc()
+    except Exception:
+        logger.warning("metrics: analysis row not counted", exc_info=True)
 
 
 def language_label(code):
@@ -536,6 +546,12 @@ MEASUREMENT_RUNS = Counter(
     "Measurement-files runs written, undone or purged as abandoned.",
     ["outcome"],
 )
+ANALYSIS_ROWS = Counter(
+    "manuspectrum_analysis_rows",
+    "Analyses-campaign rows by outcome: created or completed by the write, "
+    "failed, removed or kept by an undo.",
+    ["outcome"],
+)
 MEASUREMENT_PURGE_TIMESTAMP = gauge(
     "manuspectrum_measurement_purge_timestamp_seconds",
     "Unix time of the last completed measurement staging purge.",
@@ -687,6 +703,7 @@ def _vocabularies(tasks):
             },
         ),
         (MEASUREMENT_RUNS, {"outcome": MEASUREMENT_RUN_OUTCOMES}),
+        (ANALYSIS_ROWS, {"outcome": ANALYSIS_ROW_OUTCOMES}),
     )
 
 

@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 
 from manuspectrum.constants.measurement_files import ALERT_WORDS, COMMON_CODES
 from manuspectrum.constants.xy_presets import ALREADY_COMPUTED_TWIN
+from manuspectrum.models import MeasurementNameCode
 
 IGNORE = "ignore"
 FOLIO_WORDS = ("f", "fol", "folio")
@@ -179,10 +180,20 @@ def _strip_extension(name):
     return name
 
 
-def _code_table(codes):
-    table = {
+def common_codes():
+    """``{folded code: family}`` of ``COMMON_CODES``, hyphens dropped."""
+    return {
         key.replace("-", "").casefold(): value for key, value in COMMON_CODES.items()
     }
+
+
+def user_codes(user):
+    """``{code: family}`` of *user*'s dictionary."""
+    return {c.code: c.family for c in MeasurementNameCode.objects.filter(user=user)}
+
+
+def _code_table(codes):
+    table = common_codes()
     table.update({key.casefold(): value for key, value in codes.items()})
     return table
 

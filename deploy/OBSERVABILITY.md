@@ -309,7 +309,9 @@ deletion, `ADMIN.md`); the section also gives the number of accounts anonymised 
 counts each file by converter format (`opus`, `asd`, `galactic_spc`, `bruker_spx`, `mzxml`, `elio_mca`,
 `amptek_mca`, `delimited`, else `other`) and outcome (`csv`, `raw_only`, `unreadable`, `unsupported` when prepared;
 `written`, `failed`; `removed`, `kept` by an undo) and `manuspectrum_measurement_runs_total{outcome}` counts
-runs `written`, `undone` and `purged`. No panel or alert reads them yet. The daily staging purge (05:15) is
+runs `written`, `undone` and `purged`, the runs of an analysis campaign included. An analysis campaign also counts its
+rows in `manuspectrum_analysis_rows_total{outcome}` (`created`, `completed`, `failed` by the write; `removed`, `kept`
+by an undo). No panel or alert reads them yet. The daily staging purge (05:15) is
 watched by `manuspectrum_measurement_purge_timestamp_seconds` (`MeasurementPurgeStale`) and `CeleryTaskFailures`.
 **Active accounts** read `manuspectrum_active_accounts`: one number, no label, the
 active accounts (staff and superusers included, the `anonymous` visitor not) whose last

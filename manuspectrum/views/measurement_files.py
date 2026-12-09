@@ -51,6 +51,7 @@ from manuspectrum.models import (
     MeasurementRun,
     RendererConfig,
 )
+from manuspectrum.utils.uuids import as_uuid
 
 RECENT_ITEMS = 20
 ITEMS_PER_PAGE = 200
@@ -66,21 +67,17 @@ def _refusal_label(reason):
     return gettext(REFUSAL_LABELS[reason]) if reason in REFUSAL_LABELS else ""
 
 
-def _error(reason, status, language=None):
-    """``{"error": code, "message": text}``; the text is in *language* (a run's), else the request's."""
+def _error(reason, status, language=None, label=_refusal_label):
+    """``{"error": code, "message": text}``; the text is in *language* (a run's), else the request's.
+
+    *label* turns a reason into its sentence.
+    """
     if language is None:
-        message = _refusal_label(reason)
+        message = label(reason)
     else:
         with translation.override(language):
-            message = _refusal_label(reason)
+            message = label(reason)
     return _json({"error": reason, "message": message}, status)
-
-
-def _uuid(value):
-    try:
-        return uuid.UUID(str(value))
-    except (TypeError, ValueError, AttributeError):
-        return None
 
 
 def _no_constant(name):
@@ -94,24 +91,26 @@ def _finite(text):
     return number
 
 
-def _body(request):
+def json_body(request):
+    """The JSON object of the request, or ``None`` (unreadable, too deeply nested, a non-finite number, not an object)."""
     try:
         data = json.loads(
             request.body or b"{}", parse_constant=_no_constant, parse_float=_finite
         )
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
 
-def _error_label(item):
+def error_label(item):
+    """The sentence of an item's ``error`` in the active language, or empty."""
     return gettext(ERROR_LABELS[item.error]) if item.error in ERROR_LABELS else ""
 
 
 def _item(item, language):
     """One uploaded item as the files list and the progress screens show it; ``error_label`` is in *language*."""
     with translation.override(language):
-        error_label = _error_label(item)
+        shown = error_label(item)
     return {
         "id": str(item.id),
         "origin": item.origin,
@@ -122,7 +121,7 @@ def _item(item, language):
         "state": item.state,
         "outcome": item.outcome,
         "error": item.error,
-        "error_label": error_label,
+        "error_label": shown,
     }
 
 
@@ -136,10 +135,10 @@ def _run(run):
     }
 
 
-def _rejections(rejected, language):
+def _rejections(rejected, language, label=_refusal_label):
     with translation.override(language):
         return [
-            {"name": r.name, "reason": r.reason, "label": _refusal_label(r.reason)}
+            {"name": r.name, "reason": r.reason, "label": label(r.reason)}
             for r in rejected
         ]
 
@@ -279,16 +278,40 @@ def _summary(run, report=None):
     }
 
 
+def discard_run(locked, *managers):
+    """End a locked run that wrote nothing: its decisions, its items and the rows of each of *managers* go, its staging directory goes once the transaction commits, and the run is ``undone``.
+
+    Shared by both workflows' ``POST undo``; the caller holds the run's row
+    lock, and locks follow the order of the write: the run, its items, its rows.
+    """
+    locked.decisions.all().delete()
+    locked.items.all().delete()
+    for manager in managers:
+        manager.all().delete()
+    transaction.on_commit(lambda: staging.remove_run(locked.id))
+    intake.transition(
+        locked.pk,
+        locked.state,
+        "undone",
+        stop_requested=False,
+        finished_at=timezone.now(),
+    )
+
+
 @method_decorator(
     group_required("Resource Editor", raise_exception=True), name="dispatch"
 )
 class RunBase(View):
+    kind = "files"
+
     def dispatch(self, request, *args, **kwargs):
         with resource_permission_memo(request.user):
             return super().dispatch(request, *args, **kwargs)
 
     def own_run(self, request, run_id):
-        run = MeasurementRun.objects.filter(pk=run_id, user=request.user).first()
+        run = MeasurementRun.objects.filter(
+            pk=run_id, user=request.user, kind=self.kind
+        ).first()
         if run is not None:
             run.user = request.user
         return run
@@ -298,13 +321,13 @@ class RunCreateView(RunBase):
     """201 for a new run, 200 when the same user repeats a ``workflow_id`` (idempotent)."""
 
     def post(self, request):
-        data = _body(request)
+        data = json_body(request)
         if data is None:
             return _error("bad_request", 400)
-        workflow_id = _uuid(data.get("workflow_id"))
-        document_id = _uuid(data.get("document_id"))
+        workflow_id = as_uuid(data.get("workflow_id"))
+        document_id = as_uuid(data.get("document_id"))
         project_raw = data.get("project_id")
-        project_id = _uuid(project_raw) if project_raw else None
+        project_id = as_uuid(project_raw) if project_raw else None
         language = data.get("language")
         if (
             workflow_id is None
@@ -315,7 +338,7 @@ class RunCreateView(RunBase):
             return _error("bad_request", 400)
         existing = MeasurementRun.objects.filter(pk=workflow_id).first()
         if existing is not None:
-            if existing.user_id != request.user.pk:
+            if existing.user_id != request.user.pk or existing.kind != self.kind:
                 return HttpResponseNotFound()
             return self._existing(request, existing, document_id, project_id)
         try:
@@ -333,24 +356,17 @@ class RunCreateView(RunBase):
                 "language": language,
             },
         )
-        if run.user_id != request.user.pk:
+        if run.user_id != request.user.pk or run.kind != self.kind:
             return HttpResponseNotFound()
         return _json({"run": _run(run)}, 201 if created else 200)
 
     def _existing(self, request, run, document_id, project_id):
-        """The run a repeated ``workflow_id`` names.
+        """The run a repeated ``workflow_id`` names (see ``move_empty_run``).
 
-        The same document and project: the stored run. Another one: 409
-        ``run_document_mismatch`` once the run holds items; a ``collecting``
-        run with no item takes the new document and project (after checking
-        them like a new run).
+        The new document must hold an Analysis the user may edit.
         """
-        if (run.document_id, run.project_id) == (document_id, project_id):
-            return _json({"run": _run(run)}, 200)
-        with transaction.atomic():
-            locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
-            if locked.state != "collecting" or locked.items.exists():
-                return _error("run_document_mismatch", 409, run.language)
+
+        def check(run):
             try:
                 cards = catalogue.document_analyses(
                     document_id, request.user, project_id
@@ -359,11 +375,47 @@ class RunCreateView(RunBase):
                 return _error("document_unavailable", 404, run.language)
             if not any(card.editable for card in cards):
                 return _error("no_editable_analysis", 422, run.language)
-            locked.document_id, locked.project_id = document_id, project_id
-            locked.save(update_fields=["document_id", "project_id", "updated_at"])
-            snapshot = staging.root() / str(locked.id) / prepare.CATALOGUE_FILE
-            snapshot.unlink(missing_ok=True)
-        return _json({"run": _run(locked)}, 200)
+
+        moved, refusal = move_empty_run(run, document_id, project_id, _error, check)
+        return refusal or _json({"run": _run(moved)}, 200)
+
+
+def move_empty_run(run, document_id, project_id, error, check):
+    """The run a repeated ``workflow_id`` names: ``(run, None)``, or ``(None, refusal)``.
+
+    The same document and project: the stored run. Another one: 409
+    ``run_document_mismatch`` once the run holds items or left ``collecting``;
+    otherwise the run, locked, takes the new document and project once
+    ``check(locked_run)`` (the view's own check on the new document: a refusal
+    response or ``None``) accepts them, and its catalogue snapshot is dropped.
+    *error* is the view's ``_error``.
+    """
+    if (run.document_id, run.project_id) == (document_id, project_id):
+        return run, None
+    with transaction.atomic():
+        locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
+        if locked.state != "collecting" or locked.items.exists():
+            return None, error("run_document_mismatch", 409, run.language)
+        refusal = check(locked)
+        if refusal is not None:
+            return None, refusal
+        locked.document_id, locked.project_id = document_id, project_id
+        locked.save(update_fields=["document_id", "project_id", "updated_at"])
+        snapshot = staging.root() / str(locked.id) / prepare.CATALOGUE_FILE
+        snapshot.unlink(missing_ok=True)
+    return locked, None
+
+
+def limits():
+    """The bounds that apply to the uploads of a run: the six measurement keys."""
+    return {
+        "request_files": settings.MEASUREMENT_MAX_REQUEST_FILES,
+        "request_bytes": settings.MEASUREMENT_MAX_REQUEST_BYTES,
+        "zip_bytes": settings.MEASUREMENT_MAX_ZIP_BYTES,
+        "file_bytes": intake.max_file_bytes(),
+        "run_files": settings.MEASUREMENT_MAX_RUN_FILES,
+        "run_bytes": settings.MEASUREMENT_MAX_RUN_BYTES,
+    }
 
 
 class RunView(RunBase):
@@ -406,15 +458,60 @@ class RunView(RunBase):
             except PermissionDenied:
                 payload["document_status"] = None
         if "limits" in wanted:
-            payload["limits"] = {
-                "request_files": settings.MEASUREMENT_MAX_REQUEST_FILES,
-                "request_bytes": settings.MEASUREMENT_MAX_REQUEST_BYTES,
-                "zip_bytes": settings.MEASUREMENT_MAX_ZIP_BYTES,
-                "file_bytes": intake.max_file_bytes(),
-                "run_files": settings.MEASUREMENT_MAX_RUN_FILES,
-                "run_bytes": settings.MEASUREMENT_MAX_RUN_BYTES,
-            }
+            payload["limits"] = limits()
         return _json(payload)
+
+
+def upload_request(request, run, error, closed, alone_bytes=0, alone_admits=None):
+    """The checks of a deposit request: ``(files, paths, None)``, or ``(None, None, refusal)``.
+
+    Order: declared ``Content-Length`` against the request cap (the ZIP cap for
+    ``?zip=1``, *alone_bytes* for ``?alone=1`` when the view allows it),
+    ``closed(run)`` (a refusal response or ``None``: the view's own state
+    check), then ``files`` present and bounded, ``paths`` matching them, and
+    anything but one ZIP part held to the request cap. A view that allows
+    ``?alone=1`` passes *alone_bytes* (the largest lone part) and
+    *alone_admits(name, folder)* (the nature that may travel alone): a lone
+    part it admits may exceed the request cap. *error* is the view's ``_error``
+    (its labels).
+    """
+    length = request.META.get("CONTENT_LENGTH")
+    try:
+        length = int(length) if length else 0
+    except ValueError:
+        length = 0
+    zipped = request.GET.get("zip") == "1"
+    alone = bool(alone_bytes) and request.GET.get("alone") == "1" and not zipped
+    if zipped:
+        cap = settings.MEASUREMENT_MAX_ZIP_BYTES
+    elif alone:
+        cap = max(alone_bytes, settings.MEASUREMENT_MAX_REQUEST_BYTES)
+    else:
+        cap = settings.MEASUREMENT_MAX_REQUEST_BYTES
+    if length > cap:
+        return None, None, error("request_too_large", 413, run.language)
+    refusal = closed(run)
+    if refusal is not None:
+        return None, None, refusal
+    files = request.FILES.getlist("files")
+    if not files:
+        return None, None, error("no_files", 400, run.language)
+    if len(files) > settings.MEASUREMENT_MAX_REQUEST_FILES:
+        return None, None, error("too_many_files", 400, run.language)
+    paths = request.POST.getlist("paths")
+    if len(paths) not in (0, len(files)):
+        return None, None, error("paths_mismatch", 400, run.language)
+    alone_zip = zipped and len(files) == 1 and files[0].name.lower().endswith(".zip")
+    alone_part = (
+        alone
+        and len(files) == 1
+        and alone_admits(files[0].name, paths[0] if paths else "")
+    )
+    if length > settings.MEASUREMENT_MAX_REQUEST_BYTES and not (
+        alone_zip or alone_part
+    ):
+        return None, None, error("request_too_large", 413, run.language)
+    return files, paths, None
 
 
 class RunFilesView(RunBase):
@@ -436,36 +533,18 @@ class RunFilesView(RunBase):
         items = run.items.filter(origin="upload").order_by("source_name", "id")
         return _json({"items": [_item(i, run.language) for i in items]})
 
+    @staticmethod
+    def closed(run):
+        if run.state != "collecting":
+            return _error("run_not_collecting", 409, run.language)
+
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        length = request.META.get("CONTENT_LENGTH")
-        try:
-            length = int(length) if length else 0
-        except ValueError:
-            length = 0
-        announced_zip = request.GET.get("zip") == "1"
-        cap = (
-            settings.MEASUREMENT_MAX_ZIP_BYTES
-            if announced_zip
-            else settings.MEASUREMENT_MAX_REQUEST_BYTES
-        )
-        if length > cap:
-            return _error("request_too_large", 413, run.language)
-        if run.state != "collecting":
-            return _error("run_not_collecting", 409, run.language)
-        files = request.FILES.getlist("files")
-        if not files:
-            return _error("no_files", 400, run.language)
-        if len(files) > settings.MEASUREMENT_MAX_REQUEST_FILES:
-            return _error("too_many_files", 400, run.language)
-        paths = request.POST.getlist("paths")
-        if len(paths) not in (0, len(files)):
-            return _error("paths_mismatch", 400, run.language)
-        alone_zip = len(files) == 1 and files[0].name.lower().endswith(".zip")
-        if length > settings.MEASUREMENT_MAX_REQUEST_BYTES and not alone_zip:
-            return _error("request_too_large", 413, run.language)
+        files, paths, refusal = upload_request(request, run, _error, self.closed)
+        if refusal is not None:
+            return refusal
         limit = intake.max_file_bytes()
         results, staged = [], []
         try:
@@ -549,14 +628,14 @@ class RunStoredView(RunBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        data = _body(request)
+        data = json_body(request)
         ids = data.get("file_ids") if data else None
-        if not isinstance(ids, list) or not ids or not all(_uuid(i) for i in ids):
+        if not isinstance(ids, list) or not ids or not all(as_uuid(i) for i in ids):
             return _error("bad_request", 400, run.language)
         if run.state != "collecting":
             return _error("run_not_collecting", 409, run.language)
         accepted, rejected = intake.select_stored(
-            run, request.user, [str(_uuid(i)) for i in ids]
+            run, request.user, [str(as_uuid(i)) for i in ids]
         )
         if not accepted and any(r.reason == "run_not_collecting" for r in rejected):
             return _error("run_not_collecting", 409, run.language)
@@ -580,7 +659,7 @@ class RunRemoveView(RunBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        data = _body(request)
+        data = json_body(request)
         if data is None:
             return _error("bad_request", 400, run.language)
         lists = {}
@@ -588,9 +667,9 @@ class RunRemoveView(RunBase):
             if key not in data:
                 continue
             values = data[key]
-            if not isinstance(values, list) or not all(_uuid(v) for v in values):
+            if not isinstance(values, list) or not all(as_uuid(v) for v in values):
                 return _error("bad_request", 400, run.language)
-            lists[key] = [_uuid(v) for v in values]
+            lists[key] = [as_uuid(v) for v in values]
         if not lists:
             return _error("bad_request", 400, run.language)
         try:
@@ -662,16 +741,7 @@ class RunRetryView(RunBase):
                 return _error("run_not_retryable", 409, run.language)
             if locked.state == "review" and not decisions.ready_to_write(locked):
                 return _error("items_pending", 409, run.language)
-            changed = locked.items.filter(
-                state="failed", error__in=writer.WRITE_ERRORS
-            ).update(
-                state="prepared",
-                decision="ready",
-                error="",
-                claimed_at=None,
-                attempts=0,
-                touched_at=timezone.now(),
-            )
+            changed = writer.reset_write_failures(locked, timezone.now())
             if not changed:
                 return _error("nothing_to_retry", 409, run.language)
             intake.transition(
@@ -727,16 +797,7 @@ class RunBatchUndoView(RunBase):
             if locked.state in ("writing", "preparing"):
                 return _error(locked.state, 409, run.language)
             if not locked.items.filter(state="written").exists():
-                staging.remove_run(locked.id)
-                locked.decisions.all().delete()
-                locked.items.all().delete()
-                intake.transition(
-                    locked.pk,
-                    locked.state,
-                    "undone",
-                    stop_requested=False,
-                    finished_at=timezone.now(),
-                )
+                discard_run(locked)
                 return _json({"state": "undone", "report": undo.report(locked)})
             intake.transition(
                 locked.pk,
@@ -780,7 +841,8 @@ def _last_action(run):
     }
 
 
-def _display_names(items):
+def display_names(items):
+    """``{config id: name}`` of the displays *items* name, the seeded presets included."""
     ids = {i.display_config_id for i in items if i.display_config_id}
     names = dict(
         RendererConfig.objects.filter(pk__in=ids).values_list("configid", "name")
@@ -794,7 +856,7 @@ def _folio(item):
     return next((t["piece"] for t in item.tokens if t["meaning"] == "folio"), "")
 
 
-def _reason_label(item):
+def reason_label(item):
     """The wording of an item's ``reason``, in the active language.
 
     Chosen in this order: the contract label (``REASON_LABELS``) when the
@@ -814,6 +876,16 @@ def _reason_label(item):
     return ""
 
 
+def review_display(item, names):
+    """``{config_id, name, source, auto}``: the display of *item* as the review table and the file menus read it; *names* comes from ``display_names``."""
+    return {
+        "config_id": str(item.display_config_id) if item.display_config_id else None,
+        "name": names.get(item.display_config_id),
+        "source": item.display_source,
+        "auto": item.display_source == "technique",
+    }
+
+
 def _review_item(item, cards, names):
     """One row of the review table; call under ``translation.override(run.language)``."""
     target = item.chosen_analysis_id or item.proposed_analysis_id
@@ -831,9 +903,9 @@ def _review_item(item, cards, names):
         "assignable": decisions.assignable(item),
         "cause_label": gettext(CAUSES[item.cause]) if item.cause in CAUSES else "",
         "reason": item.reason,
-        "reason_label": _reason_label(item),
+        "reason_label": reason_label(item),
         "error": item.error,
-        "error_label": _error_label(item),
+        "error_label": error_label(item),
         "content_family": matching.family_of(item.content_preset),
         "analysis": {"id": str(target), "label": card.name} if card else None,
         "proposed_analysis_id": (
@@ -850,14 +922,7 @@ def _review_item(item, cards, names):
             if card
             else None
         ),
-        "display": {
-            "config_id": (
-                str(item.display_config_id) if item.display_config_id else None
-            ),
-            "name": names.get(item.display_config_id),
-            "source": item.display_source,
-            "auto": item.display_source == "technique",
-        },
+        "display": review_display(item, names),
         "tokens": item.tokens,
         "paired_item_id": str(item.paired_item_id) if item.paired_item_id else None,
         "group_folio": _folio(item),
@@ -903,7 +968,7 @@ class RunItemsView(RunBase):
         if needle:
             rows = [i for i in rows if needle in self._haystack(i, cards)]
         with translation.override(run.language):
-            names = _display_names(rows)
+            names = display_names(rows)
             data = [_review_item(i, cards, names) for i in rows]
         for row in data:
             row["group"] = {
@@ -1125,7 +1190,7 @@ class RunAnalysesView(RunBase):
         if run is None:
             return HttpResponseNotFound()
         cards, shelfmark = prepare.load_snapshot(run)
-        fresh = _uuid(request.GET.get("refresh"))
+        fresh = as_uuid(request.GET.get("refresh"))
         if (
             fresh
             and run.state == "review"
@@ -1138,7 +1203,7 @@ class RunAnalysesView(RunBase):
         codes = {c.code: c.family for c in run.user.measurement_name_codes.all()}
         item = None
         if request.GET.get("item"):
-            item = run.items.filter(pk=_uuid(request.GET["item"])).first()
+            item = run.items.filter(pk=as_uuid(request.GET["item"])).first()
             if item is None:
                 return HttpResponseNotFound()
         needle = catalogue.fold(request.GET.get("q", "")).strip()
@@ -1247,7 +1312,7 @@ class RunDecisionsView(RunBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        data = _body(request)
+        data = json_body(request)
         if data is None or not isinstance(data.get("action"), str):
             return _error("bad_request", 400, run.language)
         selectors = [k for k in ("item_ids", "cause", "all_pending") if k in data]
@@ -1289,7 +1354,7 @@ class RunUndoView(RunBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        data = _body(request) if request.content_type == "application/json" else {}
+        data = json_body(request) if request.content_type == "application/json" else {}
         if data is None or not set(data) <= {"decision", "all", "last"}:
             return _error("bad_request", 400, run.language)
         one, last = data.get("decision"), data.get("last")
@@ -1357,46 +1422,55 @@ class RunPreviewView(RunBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        item = run.items.filter(pk=item_id).first()
-        if item is None or (
-            item.origin == "stored"
-            and not prepare.stored_guard(run)(item.source_analysis_id)
-        ):
+        payload = preview_payload(run, item_id)
+        if payload is None:
             return HttpResponseNotFound()
-        csv_text = description = None
-        for name in (f"{item.id}-{prepare.CONVERTED_SUFFIX}",) + (
-            (item.staged_name,)
-            if item.origin == "upload" and item.outcome == "csv"
-            else ()
-        ):
-            try:
-                csv_text = staging.read(run.id, name).decode("utf-8")
-                break
-            except (OSError, ValueError):
-                continue
+        return _json(payload)
+
+
+def preview_payload(run, item_id):
+    """The preview of the item *item_id* of *run* (see ``RunPreviewView``), or ``None`` for an unknown item or one the user may no longer read.
+
+    Shared by the measurement and the analysis-campaign routes: the item's
+    staged CSV and description, its display and the facts and warnings the
+    read recorded.
+    """
+    item = run.items.filter(pk=item_id).first()
+    if item is None or (
+        item.origin == "stored"
+        and not prepare.stored_guard(run)(item.source_analysis_id)
+    ):
+        return None
+    csv_text = description = None
+    for name in (f"{item.id}-{prepare.CONVERTED_SUFFIX}",) + (
+        (item.staged_name,) if item.origin == "upload" and item.outcome == "csv" else ()
+    ):
         try:
-            description = json.loads(
-                staging.read(run.id, f"{item.id}-{prepare.DESCRIPTION_SUFFIX}")
-            )
+            csv_text = staging.read(run.id, name).decode("utf-8")
+            break
         except (OSError, ValueError):
-            pass
-        config = RendererConfig.objects.filter(pk=item.display_config_id).first()
-        return _json(
-            {
-                "csv": csv_text,
-                "description": description,
-                "display": {
-                    "config_id": (
-                        str(item.display_config_id) if item.display_config_id else None
-                    ),
-                    "name": config.name if config else None,
-                    "config": config.config if config else None,
-                    "source": item.display_source,
-                },
-                "facts": item.facts,
-                "warnings": item.warnings,
-            }
+            continue
+    try:
+        description = json.loads(
+            staging.read(run.id, f"{item.id}-{prepare.DESCRIPTION_SUFFIX}")
         )
+    except (OSError, ValueError):
+        pass
+    config = RendererConfig.objects.filter(pk=item.display_config_id).first()
+    return {
+        "csv": csv_text,
+        "description": description,
+        "display": {
+            "config_id": (
+                str(item.display_config_id) if item.display_config_id else None
+            ),
+            "name": config.name if config else None,
+            "config": config.config if config else None,
+            "source": item.display_source,
+        },
+        "facts": item.facts,
+        "warnings": item.warnings,
+    }
 
 
 class DocumentsView(RunBase):
@@ -1406,16 +1480,20 @@ class DocumentsView(RunBase):
     may edit, at most ``catalogue.EDITABLE_DOCUMENTS_LIMIT``, by name, and
     whether others matched; ``project`` narrows to a Project's Documents and
     Analyses, ``q`` keeps names containing it (case and accents ignored).
+    ``holding=any`` lists every Document the user reads, with or without an
+    Analysis (the campaign workflow creates its first ones); any other value
+    than ``editable`` (the default) or ``any`` is a 400.
     """
 
     def get(self, request):
         project_raw = request.GET.get("project")
-        project_id = _uuid(project_raw) if project_raw else None
-        if project_raw and project_id is None:
+        project_id = as_uuid(project_raw) if project_raw else None
+        holding = request.GET.get("holding", "editable")
+        if (project_raw and project_id is None) or holding not in catalogue.HOLDINGS:
             return _error("bad_request", 400)
         limit = catalogue.EDITABLE_DOCUMENTS_LIMIT
         found = catalogue.editable_documents(
-            request.user, project_id, request.GET.get("q", ""), limit + 1
+            request.user, project_id, request.GET.get("q", ""), limit + 1, holding
         )
         return _json({"documents": found[:limit], "more": len(found) > limit})
 
@@ -1429,7 +1507,7 @@ class DocumentStatusView(RunBase):
 
     def get(self, request, document_id):
         project_raw = request.GET.get("project")
-        project_id = _uuid(project_raw) if project_raw else None
+        project_id = as_uuid(project_raw) if project_raw else None
         if project_raw and project_id is None:
             return _error("bad_request", 400)
         try:
@@ -1479,7 +1557,7 @@ class CodesView(RunBase):
         )
 
     def post(self, request):
-        data = _body(request)
+        data = json_body(request)
         code, family = (data or {}).get("code"), (data or {}).get("family")
         if not decisions.clean_code(code):
             return _error("bad_code", 400)
@@ -1496,7 +1574,7 @@ class CodesView(RunBase):
         return _json({"code": code, "family": family}, 200 if existed else 201)
 
     def delete(self, request):
-        code = request.GET.get("code") or (_body(request) or {}).get("code")
+        code = request.GET.get("code") or (json_body(request) or {}).get("code")
         if not isinstance(code, str) or not code.strip():
             return _error("bad_request", 400)
         deleted, _ = MeasurementNameCode.objects.filter(

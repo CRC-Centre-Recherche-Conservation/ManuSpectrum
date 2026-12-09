@@ -5,7 +5,7 @@ import AlertViewModel from "viewmodels/alert";
 import measurementFilesWorkflowTemplate from "templates/views/components/plugins/measurement-files-workflow.htm";
 import { createAlertOf, showUndoReport } from "utils/measurement-files/alerts";
 import { createApi } from "utils/measurement-files/api";
-import { deleteBatch } from "utils/measurement-files/delete-batch";
+import { quitSequence } from "utils/measurement-files/quit-workflow";
 import { runStores } from "utils/measurement-files/run-store";
 import { goToStep } from "utils/measurement-files/steps";
 import { t } from "utils/i18n";
@@ -138,27 +138,19 @@ const viewModel = function (params) {
         title: arches.translations.deleteWorkflowTitle,
     });
 
-    this.quitWorkflow = async () => {
-        const outcome = await deleteBatch({
+    this.quitWorkflow = () =>
+        quitSequence({
             api,
             runId: this.id(),
             created: () =>
                 Boolean(this.getDataFromComponentPath(DOCUMENT_STEP)?.run_id),
-            confirm: (text) => alertOf("ep-alert-red", text, true),
-            onWait: (text) => params.loading(text),
-            onReport: (lines) => {
-                params.loading(false);
-                return showUndoReport(alertOf, lines);
+            alertOf,
+            loading: (text) => params.loading(text),
+            showReport: showUndoReport,
+            leave: () => {
+                window.location.href = this.quitUrl;
             },
         });
-        if (outcome.leave) {
-            window.location.href = this.quitUrl;
-            return;
-        }
-        params.loading(false);
-        if (outcome.message)
-            await alertOf("ep-alert-red", outcome.message, false);
-    };
 
     // Nothing else may reverse the workflow id: the batch has its own transaction.
     this.reverseWorkflowTransactions = () => this.quitWorkflow();

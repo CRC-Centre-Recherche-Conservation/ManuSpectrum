@@ -8,11 +8,13 @@ vi.mock("arches", () => ({
             measurement_runs: "/api/measurement-files/runs",
             measurement_codes: "/api/measurement-files/codes",
             measurement_documents: "/api/measurement-files/documents",
+            analysis_fields: "/api/analysis-batches/fields",
         },
     },
 }));
 vi.mock("js-cookie", () => ({ default: { get: vi.fn() } }));
 
+import arches from "arches";
 import { ApiError, createApi, measurementUrls } from "./api";
 
 const json = (body, status = 200) =>
@@ -271,6 +273,40 @@ describe("requests", () => {
         );
     });
 
+    it("documents passes the holding only when given", async () => {
+        const { api, fetchImpl } = make(json({}), json({}));
+        await api.documents({ holding: "any" });
+        await api.documents({});
+        expect(fetchImpl.mock.calls[0][0]).toBe(
+            "/api/measurement-files/documents?holding=any",
+        );
+        expect(fetchImpl.mock.calls[1][0]).toBe(
+            "/api/measurement-files/documents",
+        );
+    });
+
+    it("fields reads the analysis fields route with a GET", async () => {
+        const { api, fetchImpl } = make(json({ project: { graphids: ["g"] } }));
+        expect(await api.fields()).toEqual({ project: { graphids: ["g"] } });
+        expect(fetchImpl.mock.calls[0][0]).toBe("/api/analysis-batches/fields");
+        expect(fetchImpl.mock.calls[0][1].method).toBe("GET");
+    });
+
+    it("fields rejects, without a request, when the route is not published", async () => {
+        const fetchImpl = vi.fn();
+        const api = createApi({
+            fetchImpl,
+            urls: { runs: "/r", codes: "/c", documents: "/d" },
+        });
+        arches.urls.analysis_fields = undefined;
+        try {
+            await expect(api.fields()).rejects.toThrow("analysis_fields");
+        } finally {
+            arches.urls.analysis_fields = "/api/analysis-batches/fields";
+        }
+        expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
     it("forgetWorkflow posts to the transaction reverse URL", async () => {
         const { api, fetchImpl } = make(json({}));
         await api.forgetWorkflow("w");
@@ -410,5 +446,64 @@ describe("errors", () => {
         const error = await failure(api.run("r"));
         expect(error.reason).toBe("network");
         expect(error.status).toBe(0);
+    });
+});
+
+import { createCaller } from "./api";
+
+describe("createCaller", () => {
+    const callerOf = (response, options = {}) => {
+        const fetchImpl = vi.fn().mockResolvedValue(response);
+        const call = createCaller({
+            fetchImpl,
+            csrfToken: () => "tok",
+            ...options,
+        });
+        return { call, fetchImpl };
+    };
+
+    it("sends JSON with the CSRF header on a write and parses the answer", async () => {
+        const { call, fetchImpl } = callerOf(json({ ok: 1 }));
+        expect(await call("/x", { method: "POST", json: { a: 1 } })).toEqual({
+            ok: 1,
+        });
+        const [url, init] = fetchImpl.mock.calls[0];
+        expect(url).toBe("/x");
+        expect(init.headers["X-CSRFToken"]).toBe("tok");
+        expect(init.body).toBe('{"a":1}');
+        expect(init.credentials).toBe("same-origin");
+    });
+
+    it("throws the server's code, and keeps today's bad_response on an empty 2xx by default", async () => {
+        const { call } = callerOf(json({ error: "busy" }, 409));
+        expect((await failure(call("/x"))).reason).toBe("busy");
+        const empty = callerOf(new Response("", { status: 200 })).call;
+        expect((await failure(empty("/x"))).reason).toBe("bad_response");
+        const noContent = callerOf(new Response(null, { status: 204 })).call;
+        expect((await failure(noContent("/x"))).reason).toBe("bad_response");
+    });
+
+    it("resolves null on a 204 or an empty 2xx body with allowEmpty, and still refuses a non-JSON body", async () => {
+        const options = { allowEmpty: true };
+        const none = callerOf(new Response(null, { status: 204 }), options);
+        expect(await none.call("/x")).toBeNull();
+        const blank = callerOf(new Response("", { status: 200 }), options);
+        expect(await blank.call("/x")).toBeNull();
+        const html = callerOf(new Response("<html>"), options);
+        expect((await failure(html.call("/x"))).reason).toBe("bad_response");
+    });
+});
+
+describe("uploadFiles alone", () => {
+    it("announces a lone large file with ?alone=1", async () => {
+        const { api, fetchImpl } = make(json({}));
+        await api.uploadFiles(
+            "r1",
+            [{ file: new File(["i"], "x.tif"), path: "" }],
+            { alone: true },
+        );
+        expect(fetchImpl.mock.calls[0][0]).toBe(
+            "/api/measurement-files/runs/r1/files?alone=1",
+        );
     });
 });

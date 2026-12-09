@@ -57,6 +57,7 @@ class AnalysisCard:
     parent_tile_id: str | None
     projects: tuple[str, ...]
     editable: bool
+    identifiers: tuple[str, ...] = ()
 
 
 def stored_file(file_id, analysis_id):
@@ -171,6 +172,17 @@ def _permission_rows(ids, **filters):
     }
 
 
+def readable_rows(user, ids, **filters):
+    """``{id: ResourceInstance}`` of the resources among *ids* (and *filters*) that *user* reads, through the permission framework with one prefetch."""
+    rows = _permission_rows(ids, **filters)
+    permission_memo.prefetch(rows.values())
+    return {
+        pk: row
+        for pk, row in rows.items()
+        if user_can_read_resource(user, resource=row)
+    }
+
+
 def _readable_document(document_id, user):
     row = (
         ResourceInstance.objects.filter(pk=document_id)
@@ -247,7 +259,8 @@ def document_analyses(document_id, user, project_id=None):
 
     Raises ``PermissionDenied`` when the Document is missing or unreadable.
     With *project_id*, only the Analyses that Project holds. ``editable`` is
-    ``user_can_edit_resource``: a Retired Analysis is not.
+    ``user_can_edit_resource``: a Retired Analysis is not. ``identifiers`` are
+    the values of its identifier tiles the reader may read, in tile order.
     """
     document = _readable_document(document_id, user)
     readable = readable_nodegroup_ids(user)
@@ -266,9 +279,8 @@ def document_analyses(document_id, user, project_id=None):
         else None
     )
     ids = [a for a in observed if in_project is None or a in in_project]
-    rows = _permission_rows(ids)
-    permission_memo.prefetch(rows.values())
-    ids = [a for a in rows if user_can_read_resource(user, resource=rows[a])]
+    rows = readable_rows(user, ids)
+    ids = list(rows)
     if not ids:
         return []
 
@@ -283,6 +295,7 @@ def document_analyses(document_id, user, project_id=None):
         key: role_node(*ROLES[key])
         for key in ("an_location_note", "an_location_label", "an_filename")
     }
+    identifier_node = role_node(*ROLES["an_identifier"])
     parent_group = (
         NodeGroup.objects.filter(pk=files_node.nodegroup_id)
         .values_list("parentnodegroup_id", flat=True)
@@ -292,7 +305,7 @@ def document_analyses(document_id, user, project_id=None):
     )
     wanted = {
         str(n.nodegroup_id)
-        for n in (files_node, technique_node, *text_nodes.values())
+        for n in (files_node, technique_node, identifier_node, *text_nodes.values())
         if n is not None and n.nodegroup_id in readable
     }
     if parent_group and str(parent_group) in readable:
@@ -343,6 +356,13 @@ def document_analyses(document_id, user, project_id=None):
                 parent_tile_id=str(parent_tiles[0].tileid) if parent_tiles else None,
                 projects=tuple(dict.fromkeys(projects[analysis])),
                 editable=bool(user_can_edit_resource(user, resource=rows[analysis])),
+                identifiers=tuple(
+                    text
+                    for text in (
+                        _plain(lang.string_map(v)) for v in values(identifier_node)
+                    )
+                    if text
+                ),
             )
         )
     return sorted(cards, key=lambda card: (card.name.casefold(), card.id))
@@ -421,13 +441,8 @@ def _other_projects(document_id, user, project_id):
     if project_id is None and len(studying) < 2:
         return []
     others = [p for p in studying if p != str(project_id)]
-    rows = _permission_rows(others)
-    permission_memo.prefetch(rows.values())
-    others = [
-        p
-        for p in others
-        if p in rows and user_can_read_resource(user, resource=rows[p])
-    ]
+    reads = readable_rows(user, others)
+    others = [p for p in others if p in reads]
     if not others:
         return []
     components = {
@@ -460,16 +475,37 @@ def _other_projects(document_id, user, project_id):
     ]
 
 
-def editable_documents(user, project_id=None, query="", limit=None):
+HOLDINGS = ("editable", "any")
+
+
+def _by_name(names, ids, needle):
+    """``[(name, id)]`` of the *ids* whose name contains *needle* (folded), by name then id."""
+    return sorted(
+        (
+            (_plain(names.get(d, {})), d)
+            for d in ids
+            if needle in fold(_plain(names.get(d, {})))
+        ),
+        key=lambda pair_: (pair_[0].casefold(), pair_[1]),
+    )
+
+
+def editable_documents(user, project_id=None, query="", limit=None, holding="editable"):
     """``[{id, name}]`` of the Documents *user* reads that hold an Analysis they may edit.
 
     With *project_id*, the Documents that Project studies and its own
     Analyses only. *query* keeps names containing it, case and accents
     ignored (``fold``). At most *limit* rows (``EDITABLE_DOCUMENTS_LIMIT``
-    when None, read at call time), ordered by name.
+    when None, read at call time), ordered by name. With ``holding="any"``
+    the Documents need hold no Analysis (every Document the user reads, or
+    the Project's studied ones).
     """
     limit = EDITABLE_DOCUMENTS_LIMIT if limit is None else limit
     readable = readable_nodegroup_ids(user)
+    if holding == "any":
+        return _readable_documents(
+            user, project_id, fold(query).strip(), limit, readable
+        )
     observed = defaultdict(set)
     for analysis, target in _links("component_observed", None, readable):
         observed[target].add(analysis)
@@ -502,17 +538,8 @@ def editable_documents(user, project_id=None, query="", limit=None):
     analysis_rows = _permission_rows(set().union(*analyses_of.values()))
     permission_memo.prefetch([*rows.values(), *analysis_rows.values()])
     names = names_of(analyses_of, readable)
-    needle = fold(query).strip()
-    ordered = sorted(
-        (
-            (_plain(names.get(d, {})), d)
-            for d in analyses_of
-            if needle in fold(_plain(names.get(d, {})))
-        ),
-        key=lambda pair_: (pair_[0].casefold(), pair_[1]),
-    )
     result = []
-    for name, document in ordered:
+    for name, document in _by_name(names, analyses_of, fold(query).strip()):
         if len(result) >= limit:
             break
         if not user_can_read_resource(user, resource=rows[document]):
@@ -524,4 +551,29 @@ def editable_documents(user, project_id=None, query="", limit=None):
         ):
             continue
         result.append({"id": document, "name": name})
+    return result
+
+
+def _readable_documents(user, project_id, needle, limit, readable):
+    """``editable_documents`` for ``holding="any"``: the read check and the cap, no Analysis needed."""
+    graph = graph_id_of("document")
+    if project_id:
+        studied = {
+            d
+            for project, d in _links("project_studied", None, readable)
+            if project == str(project_id)
+        }
+        rows = _permission_rows(studied, graph_id=graph)
+    else:
+        rows = _permission_rows(
+            ResourceInstance.objects.filter(graph_id=graph).values("pk"),
+            graph_id=graph,
+        )
+    permission_memo.prefetch(rows.values())
+    result = []
+    for name, document in _by_name(names_of(rows, readable), rows, needle):
+        if len(result) >= limit:
+            break
+        if user_can_read_resource(user, resource=rows[document]):
+            result.append({"id": document, "name": name})
     return result

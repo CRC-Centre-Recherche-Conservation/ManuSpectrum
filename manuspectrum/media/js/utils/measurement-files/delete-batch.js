@@ -1,20 +1,47 @@
 import {
-    deleteWarning,
     busyText,
+    deleteWarning,
     errorText,
     goneText,
     noBatchText,
     undoFailedText,
+    undoingProgressText,
     undoingText,
     undoReportLines,
     undoSlowText,
 } from "./messages";
-import { phase } from "./run-state";
+import { phase, undoProgress } from "./run-state";
 
 const NETWORK_RETRIES = 3;
 const UNDO_WAIT_MS = 300000;
 
 const reasonOf = (error) => (error && error.reason) || "bad_response";
+
+/**
+ * How the sequence reads a workflow's runs and reports; the default is the
+ * measurement API's: the run answers its own `report`, kept additions are the
+ * `kept_modified` list.
+ *
+ * - `run(api, runId)`: the run, with its top-level `state`.
+ * - `report(api, runId, answer)`: the report held by a run answer (`undo` or
+ *   `run`), or null; may fetch it. Asked on every answer read while undoing.
+ * - `warning(run)`: the text of the confirmation.
+ * - `lines(report)`: the lines to show when something was kept (none: nothing).
+ * - `failed(report)`: true when the undo left failures.
+ * - `progress(run)`: `{done, total, percent}` of the undo from a polled run
+ *   (`undoProgress`), or null; shown at each poll.
+ */
+export const defaultRead = {
+    run: (api, runId) => api.run(runId),
+    report: (api, runId, answer) => answer.report,
+    warning: deleteWarning,
+    lines: (report) =>
+        report && report.kept_modified && report.kept_modified.length > 0
+            ? undoReportLines(report)
+            : [],
+    failed: (report) => Boolean(report && report.failed > 0),
+    progress: (run) => undoProgress(run && run.counts),
+};
 
 let running = null;
 
@@ -30,16 +57,19 @@ let running = null;
  *    refused read (`forbidden`: the session ended) or any other failure
  *    stops with its text and deletes nothing.
  * 2. A run `writing` or `preparing` is refused without a question.
- * 3. `confirm(deleteWarning(run))`; false stops.
+ * 3. `confirm(read.warning(run))`; false stops.
  * 4. `api.undo`. `undoing` is polled every `pollMs` (`sleep` first, then
  *    read) until `undone`, or until `undoing` with `report.failed > 0`: the
  *    history is kept, and another call asks again and retries the failures.
+ *    `onWait` gets `undoingText()` first, then the progress line of
+ *    `read.progress(run)` at each poll that has one.
  *    A run that vanishes meanwhile counts as undone. The wait is bounded by
  *    `maxWaitMs`: past it the history is kept with `undoSlowText()`.
  * 5. A report with items kept is shown through `onReport(lines)`.
  * 6. `api.forgetWorkflow(runId)`.
  *
- * A call while one runs returns the running call's promise.
+ * `read` (see `defaultRead`) adapts the reads to another API. A call while one
+ * runs returns the running call's promise.
  */
 export const deleteBatch = (options) => {
     if (running) return running;
@@ -68,10 +98,11 @@ const sequence = async ({
     pollMs = 2000,
     maxWaitMs = UNDO_WAIT_MS,
     created = () => true,
+    read = defaultRead,
 }) => {
     let run;
     try {
-        run = await api.run(runId);
+        run = await read.run(api, runId);
     } catch (error) {
         if (reasonOf(error) !== "gone") {
             return { leave: false, message: errorText(error) };
@@ -85,7 +116,7 @@ const sequence = async ({
     if (current === "writing" || current === "preparing") {
         return { leave: false, message: busyText(current) };
     }
-    if (!(await confirm(deleteWarning(run)))) return { leave: false };
+    if (!(await confirm(read.warning(run)))) return { leave: false };
 
     let answer;
     try {
@@ -95,7 +126,13 @@ const sequence = async ({
         return { leave: false, message: errorText(error) };
     }
 
-    let report = answer.report;
+    let report;
+    try {
+        report = await read.report(api, runId, answer);
+    } catch (error) {
+        if (reasonOf(error) === "gone") return forget(api, runId);
+        return { leave: false, message: errorText(error) };
+    }
     if (phase(answer) === "undoing") {
         onWait(undoingText());
         let failures = 0;
@@ -108,7 +145,8 @@ const sequence = async ({
             waited += pollMs;
             let polled;
             try {
-                polled = await api.run(runId);
+                polled = await read.run(api, runId);
+                report = (await read.report(api, runId, polled)) || report;
             } catch (error) {
                 const reason = reasonOf(error);
                 if (reason === "gone") break;
@@ -119,16 +157,16 @@ const sequence = async ({
                 continue;
             }
             failures = 0;
-            report = polled.report || report;
             if (phase(polled) === "undone") break;
-            if (phase(polled) === "undoing" && report && report.failed > 0) {
+            const progress = read.progress && read.progress(polled);
+            if (progress) onWait(undoingProgressText(progress));
+            if (phase(polled) === "undoing" && read.failed(report)) {
                 return { leave: false, message: undoFailedText() };
             }
         }
     }
 
-    if (report && report.kept_modified && report.kept_modified.length > 0) {
-        await onReport(undoReportLines(report));
-    }
+    const lines = read.lines(report);
+    if (lines.length > 0) await onReport(lines);
     return forget(api, runId);
 };

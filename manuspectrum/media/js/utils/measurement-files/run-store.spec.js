@@ -267,3 +267,35 @@ describe("run stores", () => {
         expect(own.runId).toBe("r1");
     });
 });
+
+describe("run store second client", () => {
+    it("exposes the measurement keys by default and the keys it was given", () => {
+        const api = { run: vi.fn() };
+        expect(createRunStore({ api, runId: "r" }).keys).toBe(KEYS);
+        const keys = { rows: "rows" };
+        expect(createRunStore({ api, runId: "r", keys }).keys).toBe(keys);
+    });
+
+    it("drops the prefixes of resetOn on a new state, the measurement ones by default", async () => {
+        const run = async (resetOn) => {
+            const queue = [{ state: "a" }, { state: "b" }];
+            const api = { run: vi.fn(() => Promise.resolve(queue.shift())) };
+            const store = createRunStore({
+                api,
+                runId: "r",
+                now: () => 0,
+                ...(resetOn ? { resetOn } : {}),
+            });
+            await store.run();
+            store.put("uploads", 1);
+            store.put("rows:x", 2);
+            await store.run({ fresh: true });
+            return [
+                await store.memo("uploads", () => "reloaded"),
+                await store.memo("rows:x", () => "reloaded"),
+            ];
+        };
+        expect(await run()).toEqual(["reloaded", 2]);
+        expect(await run(["rows:"])).toEqual([1, "reloaded"]);
+    });
+});

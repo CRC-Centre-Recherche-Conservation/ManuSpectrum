@@ -113,6 +113,8 @@ Metrics (`metrics.py`, a counter is exposed with the `_total` suffix):
 - Measurement files: `manuspectrum_measurement_files{format,outcome}`,
   `manuspectrum_measurement_runs{outcome}` and `manuspectrum_measurement_purge_timestamp_seconds`
   (staging purge, daily at 05:15; read by `MeasurementPurgeStale`)
+- Analysis campaigns: `manuspectrum_analysis_rows{outcome}`; their runs count in
+  `manuspectrum_measurement_runs`
 - Outbound fetches: `manuspectrum_outbound_fetches`, `manuspectrum_outbound_fetch_seconds`,
   `manuspectrum_ssrf_rejections`
 - Celery: `manuspectrum_celery_tasks`, `manuspectrum_celery_task_seconds`,

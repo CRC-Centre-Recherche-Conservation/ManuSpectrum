@@ -1,0 +1,205 @@
+{% load i18n %}
+
+<div class="mf-col">
+    <div class="alert alert-danger mf-alert d-flex gap-8" role="alert" data-bind="visible: error">
+        <span class="flex-1" data-bind="text: error"></span>
+        <!-- ko if: canDismiss -->
+        <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: dismissError"><span aria-hidden="true">&times;</span></button>
+        <!-- /ko -->
+    </div>
+
+    <!-- ko if: ready -->
+    <!-- ko if: note -->
+    <div class="mf-note" role="status">
+        <span data-bind="text: note().text"></span>
+        <!-- ko if: note().step -->
+        <button type="button" class="btn btn-link btn-xs" data-bind="click: function() { goTo(note().step); }, text: goToLabel(note().step)"></button>
+        <!-- /ko -->
+    </div>
+    <!-- /ko -->
+
+    <!-- ko ifnot: note -->
+    <!-- ko if: showPlan -->
+    <div>
+        <div class="d-flex flex-wrap align-items-center gap-16">
+            <span class="mf-big" data-bind="text: title"></span>
+            <span class="mf-count">{% trans "0 values replaced" %}</span>
+            <span class="flex-1"></span>
+            <button type="button" class="btn btn-primary" data-bind="enable: !refused() && !busy(), click: create"><i class="fa fa-check" aria-hidden="true"></i> <span data-bind="text: createText"></span></button>
+        </div>
+        <p class="help-block">{% trans "Processing goes on if you close the page; a notification arrives at the end." %}</p>
+    </div>
+    <!-- ko if: refusal -->
+    <div class="mf-note" role="status" data-bind="text: refusal"></div>
+    <!-- /ko -->
+    <!-- ko if: stoppedNote -->
+    <div class="mf-note" role="status" data-bind="text: stoppedNote"></div>
+    <!-- /ko -->
+
+    <div class="well well-sm">
+        <div class="mf-section-head d-flex flex-wrap align-items-center gap-10">
+            <i class="fa fa-list" aria-hidden="true"></i>
+            <h4>{% trans "What will be created" %}</h4>
+        </div>
+        <div class="bbma-summary-metrics">
+            <!-- ko foreach: metrics -->
+            <div class="bbma-summary-metric" data-bind="css: { 'bbma-summary-metric--primary': tone === 'primary', 'bbma-summary-metric--alert': tone === 'alert' }">
+                <div class="bbma-summary-metric-value" data-bind="text: value"></div>
+                <div class="bbma-summary-metric-label" data-bind="text: label"></div>
+            </div>
+            <!-- /ko -->
+        </div>
+        <!-- ko if: unchecked -->
+        <p class="help-block"><i class="fa fa-info-circle" aria-hidden="true"></i> <span data-bind="text: uncheckedText"></span></p>
+        <!-- /ko -->
+        <p class="help-block"><i class="fa fa-eye" aria-hidden="true"></i> <span data-bind="text: visibility"></span></p>
+    </div>
+
+    <!-- ko if: blockers().length -->
+    <div class="mf-note" role="alert">
+        <h4>{% trans "Blocked: these rows are not written" %}</h4>
+        <ul class="list-unstyled">
+            <!-- ko foreach: blockers -->
+            <li class="d-flex flex-wrap align-items-center gap-10">
+                <span class="flex-1 min-w-0">
+                    <span data-bind="text: label"></span>
+                    <small class="text-muted" data-bind="text: codes.join(', ')"></small>
+                    <span class="mf-count" data-bind="text: count"></span>
+                </span>
+                <button type="button" class="btn btn-xs btn-default" data-bind="click: function() { $parent.goTo(step); }, text: $parent.goToLabel(step)"></button>
+            </li>
+            <!-- /ko -->
+        </ul>
+    </div>
+    <!-- /ko -->
+
+    <!-- ko if: warnings().length -->
+    <div class="mf-note" role="status">
+        <h4>{% trans "Warnings: these rows are written anyway" %}</h4>
+        <ul class="list-unstyled">
+            <!-- ko foreach: warnings -->
+            <li><span data-bind="text: label"></span> <small class="text-muted" data-bind="text: detail"></small></li>
+            <!-- /ko -->
+        </ul>
+    </div>
+    <!-- /ko -->
+
+    <!-- ko if: differences().length -->
+    <div class="well well-sm">
+        <div class="mf-section-head d-flex flex-wrap align-items-center gap-10">
+            <i class="fa fa-columns" aria-hidden="true"></i>
+            <h4>{% trans "Differences with the database" %}</h4>
+            <span class="mf-count">{% trans "shown, never written" %}</span>
+        </div>
+        <table class="table table-condensed">
+            <thead>
+                <tr>
+                    <th scope="col">{% trans "Row" %}</th>
+                    <th scope="col">{% trans "Field" %}</th>
+                    <th scope="col">{% trans "In the database" %}</th>
+                    <th scope="col">{% trans "In your data" %}</th>
+                    <th scope="col"></th>
+                </tr>
+            </thead>
+            <tbody>
+                <!-- ko foreach: differences -->
+                <tr>
+                    <td class="mf-mono" data-bind="text: code"></td>
+                    <td data-bind="text: label"></td>
+                    <td data-bind="text: stored"></td>
+                    <td data-bind="text: yours"></td>
+                    <td><span class="mf-badge">{% trans "kept as in the database" %}</span></td>
+                </tr>
+                <!-- /ko -->
+            </tbody>
+        </table>
+    </div>
+    <!-- /ko -->
+
+    <!-- ko if: held -->
+    <div class="alert alert-warning" role="alert">
+        <p data-bind="text: heldText"></p>
+        <ul class="list-group mf-run-items">
+            <!-- ko foreach: held().names -->
+            <li class="list-group-item mf-mono text-ellipsis" data-bind="text: $data"></li>
+            <!-- /ko -->
+        </ul>
+        <div class="d-flex flex-wrap align-items-center gap-10">
+            <button type="button" class="btn btn-sm btn-warning" data-bind="enable: !busy(), click: add">{% trans "Add them anyway" %}</button>
+            <button type="button" class="btn btn-sm btn-default" data-bind="enable: !busy(), click: leave">{% trans "Leave them" %}</button>
+        </div>
+    </div>
+    <!-- /ko -->
+    <!-- /ko -->
+
+    <!-- ko if: showProgress -->
+    <div class="alert alert-info d-flex flex-wrap align-items-center gap-16" role="status">
+        <span class="mf-pulse" aria-hidden="true" data-bind="visible: writing"></span>
+        <div class="mf-loading-txt">
+            <div class="mf-loading-msg" data-bind="text: title"></div>
+            <div class="mf-loading-hint">{% trans "You can close this page: processing goes on on the server." %}</div>
+        </div>
+        <!-- ko if: clock -->
+        <div class="mf-timer"><span>{% trans "Elapsed" %}</span><b data-bind="text: clock"></b></div>
+        <!-- /ko -->
+    </div>
+    <div class="d-flex flex-wrap justify-content-between gap-10 text-sm"><span data-bind="text: bar().line"></span><span class="mf-count">{% trans "0 values replaced" %}</span><span data-bind="text: bar().percent"></span></div>
+    <div class="progress mf-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-bind="attr: { 'aria-valuenow': progress().percent }"><div class="progress-bar progress-bar-striped active" data-bind="style: { width: bar().width }"></div></div>
+
+    <!-- ko if: writing -->
+    <div class="d-flex flex-wrap align-items-center gap-10">
+        <button type="button" class="btn btn-default btn-sm" data-bind="enable: !busy() && !stopRequested(), click: stop">{% trans "Stop after the current row" %}</button>
+    </div>
+    <!-- /ko -->
+    <!-- /ko -->
+
+    <!-- ko if: canRetry -->
+    <div class="alert alert-warning d-flex flex-wrap align-items-center gap-10" role="alert">
+        <span data-bind="text: failures"></span>
+        <button type="button" class="btn btn-xs btn-warning" data-bind="enable: !busy(), click: retry"><i class="fa fa-refresh" aria-hidden="true"></i> {% trans "Retry the failures" %}</button>
+    </div>
+    <!-- /ko -->
+
+    <!-- ko if: compareLines().length -->
+    <div class="well well-sm">
+        <div class="mf-section-head d-flex flex-wrap align-items-center gap-10">
+            <i class="fa fa-check" aria-hidden="true"></i>
+            <h4>{% trans "Announced and written" %}</h4>
+        </div>
+        <ul class="list-unstyled">
+            <!-- ko foreach: compareLines -->
+            <li class="d-flex flex-wrap gap-10" data-bind="css: { 'text-warning': !same && announced !== null }">
+                <span class="flex-1" data-bind="text: label"></span>
+                <b data-bind="text: text"></b>
+            </li>
+            <!-- /ko -->
+        </ul>
+        <button type="button" class="btn btn-default btn-sm" data-bind="click: function() { goTo(summaryStep); }, text: goToLabel(summaryStep)"></button>
+    </div>
+    <!-- /ko -->
+
+    <!-- ko if: lines().length -->
+    <div class="mf-section-head d-flex flex-wrap align-items-center gap-10">
+        <i class="fa fa-bars" aria-hidden="true"></i>
+        <h4>{% trans "The rows" %}</h4>
+        <span class="mf-count" data-bind="text: lines().length"></span>
+    </div>
+    <ul class="list-group mf-run-items">
+        <!-- ko foreach: visibleLines -->
+        <li class="list-group-item d-flex align-items-center gap-12" data-bind="css: { 'list-group-item-danger': state === 'failed' }">
+            <span class="flex-1 min-w-0">
+                <span class="mf-mono d-block text-ellipsis" data-bind="text: code"></span>
+                <!-- ko if: name --><small class="text-muted" data-bind="text: name"></small><!-- /ko -->
+                <!-- ko if: detail --><small class="text-muted" data-bind="text: detail"></small><!-- /ko -->
+            </span>
+            <span class="mf-badge" data-bind="css: badge.css"><i class="fa" aria-hidden="true" data-bind="css: badge.icon"></i> <span data-bind="text: badge.label"></span></span>
+        </li>
+        <!-- /ko -->
+    </ul>
+    <!-- ko if: more -->
+    <button type="button" class="btn btn-link btn-sm" data-bind="click: showMore, text: moreText"></button>
+    <!-- /ko -->
+    <!-- /ko -->
+    <!-- /ko -->
+    <!-- /ko -->
+</div>

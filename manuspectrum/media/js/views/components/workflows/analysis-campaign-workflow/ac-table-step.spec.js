@@ -1,0 +1,1443 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const read = vi.hoisted(() => async (path) => {
+    const fs = await import("fs");
+    return fs
+        .readFileSync(
+            `manuspectrum/templates/views/components/workflows/${path}`,
+            "utf8",
+        )
+        .replace("{% load i18n %}", "")
+        .replace(
+            /\{%\s*trans\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*%\}/g,
+            (m, a, b) => a || b,
+        );
+});
+vi.mock("arches", () => ({
+    default: {
+        activeLanguage: "en",
+        translations: {},
+        urls: {
+            transaction_reverse: (id) => "/tx/" + id,
+            analysis_runs: "/api/analysis-batches/runs",
+            analysis_fields: "/api/analysis-batches/fields",
+            analysis_techniques: "/api/analysis-batches/techniques",
+            analysis_settings: "/api/analysis-batches/settings",
+            measurement_runs: "/api/measurement-files/runs",
+            measurement_codes: "/api/measurement-files/codes",
+            measurement_documents: "/api/measurement-files/documents",
+        },
+    },
+}));
+vi.mock("js-cookie", () => ({ default: { get: vi.fn() } }));
+vi.mock(
+    "templates/views/components/workflows/analysis-campaign-workflow/ac-table-step.htm",
+    async () => ({
+        default: await read("analysis-campaign-workflow/ac-table-step.htm"),
+    }),
+);
+vi.mock(
+    "templates/views/components/workflows/analysis-campaign-workflow/ac-component-groups.htm",
+    async () => ({
+        default: await read(
+            "analysis-campaign-workflow/ac-component-groups.htm",
+        ),
+    }),
+);
+vi.mock(
+    "templates/views/components/workflows/analysis-campaign-workflow/ac-cell-editor.htm",
+    async () => ({
+        default: await read("analysis-campaign-workflow/ac-cell-editor.htm"),
+    }),
+);
+vi.mock(
+    "templates/views/components/workflows/analysis-campaign-workflow/ac-instruments-dialog.htm",
+    async () => ({
+        default: await read(
+            "analysis-campaign-workflow/ac-instruments-dialog.htm",
+        ),
+    }),
+);
+vi.mock(
+    "templates/views/components/workflows/analysis-campaign-workflow/ac-files-panel.htm",
+    async () => ({
+        default: await read("analysis-campaign-workflow/ac-files-panel.htm"),
+    }),
+);
+vi.mock("utils/renderer-cache", () => ({
+    getRendererConfig: async () => ({ configs: [] }),
+    invalidate: () => {},
+}));
+vi.mock("views/components/plugins/importer-configuration", () => ({
+    XY_RENDERER_ID: "xy",
+}));
+vi.mock(
+    "views/components/workflows/measurement-files-workflow/mf-display-create",
+    () => ({ default: {} }),
+);
+vi.mock(
+    "views/components/workflows/measurement-files-workflow/mf-display-menu",
+    () => ({ default: {} }),
+);
+vi.mock(
+    "views/components/workflows/measurement-files-workflow/mf-file-preview",
+    () => ({ default: {} }),
+);
+vi.mock(
+    "views/components/workflows/measurement-files-workflow/mf-modal-binding",
+    () => ({ default: {} }),
+);
+vi.mock("bindings/select2-query", () => ({ default: {} }));
+vi.mock("bindings/datepicker", () => ({ default: {} }));
+vi.mock("utils/resource", () => ({
+    default: {
+        lookupResourceInstanceData: async (id) => ({
+            _source: { displayname: `Name of ${id}` },
+        }),
+    },
+}));
+const pickers = vi.hoisted(() => []);
+const instances = vi.hoisted(() => []);
+vi.mock("viewmodels/resource-instance-select", async () => {
+    const ko = (await import("knockout")).default;
+    return {
+        default: function (params) {
+            pickers.push(params);
+            instances.push(this);
+            this.value = params.value;
+            this.select2Config = { onSelect: vi.fn() };
+            this.graphLookup = {};
+            this.newResourceInstance = ko.observable(null);
+        },
+    };
+});
+
+import ko from "knockout";
+import { createCampaignApi } from "utils/analysis-campaign/api";
+import { campaignStores } from "utils/analysis-campaign/run-store";
+import "./ac-table-step";
+
+let fakeTimers = false;
+const settle = async () => {
+    for (let i = 0; i < 30; i += 1) {
+        if (fakeTimers) await vi.advanceTimersByTimeAsync(0);
+        else await new Promise((r) => setTimeout(r, 0));
+    }
+};
+
+const reply = (status, body) => ({
+    ok: status < 400,
+    status,
+    text: async () => (body === undefined ? "" : JSON.stringify(body)),
+});
+
+const cell = (value, degree = "read", source = "name", extra = {}) => ({
+    value,
+    degree,
+    source,
+    conflict: false,
+    ...extra,
+});
+
+const makeRow = (n, extra = {}) => ({
+    id: `row-${n}`,
+    position: n,
+    key: `k${n}`,
+    kind: "point",
+    origin: "sources",
+    state: "ready",
+    error: null,
+    analysis_id: null,
+    group: "12r|red",
+    cells: {
+        code: cell(`FORS${n}`),
+        technique: cell("fors"),
+        folio: cell("12r"),
+        date: cell("2026-02-03"),
+        word: cell(["Red"]),
+    },
+    files: [{ id: `f${n}`, name: `scan-${n}.csv`, nature: "measure" }],
+    ...extra,
+});
+
+const NOTICE = {
+    kind: "component",
+    key: "12r|red",
+    rows: ["k1", "k2"],
+    detail: {
+        folio: "12r",
+        word: "Red",
+        proposals: [{ component: "c1", reason: "name", name: "Red, 12r" }],
+    },
+};
+
+const TARGETS = {
+    components: [{ id: "c1", name: "Red, 12r" }],
+    samples: [{ id: "s1", name: "Sample one" }],
+    component_types: [{ id: "t1", labels: { en: "Pigment", fr: "Pigment" } }],
+    colours: [],
+};
+
+/**
+ * A fake server holding one run. `fail` maps `"METHOD /path-suffix"` to a
+ * status the next such request answers (once).
+ */
+const server = ({
+    state = "review",
+    rows = [
+        makeRow(1),
+        makeRow(2),
+        makeRow(3, { origin: "existing", group: null }),
+    ],
+    toDecide = [NOTICE],
+    decided = [],
+    options = {},
+} = {}) => {
+    const calls = [];
+    const fail = new Map();
+    const world = { state, rows, toDecide, decided, options };
+    const run = () => ({
+        id: "r1",
+        state: world.state,
+        document_id: "d1",
+        project_id: null,
+        options: world.options,
+        rows: {},
+    });
+    window.fetch = vi.fn(async (url, init = {}) => {
+        const method = init.method || "GET";
+        const body = init.body ? JSON.parse(init.body) : undefined;
+        const path = url.split("?")[0].replace("/api/analysis-batches", "");
+        calls.push({ url, method, body, path });
+        const key = `${method} ${path}`;
+        if (fail.has(key)) {
+            const status = fail.get(key);
+            fail.delete(key);
+            return reply(
+                status,
+                status === 409
+                    ? { error: "busy", message: "Busy." }
+                    : undefined,
+            );
+        }
+        if (method === "GET" && path === "/runs/r1") {
+            return reply(200, {
+                run: run(),
+                counts: { measure: 1 },
+                rows: {
+                    total: world.rows.length,
+                    ready: world.rows.filter((r) => r.state === "ready").length,
+                },
+                to_decide: world.toDecide.length,
+            });
+        }
+        if (method === "GET" && path === "/runs/r1/rows") {
+            const only = new URL(url, "http://x").searchParams.get("row");
+            if (only) {
+                const found = world.rows.find((r) => r.id === only);
+                if (!found) return reply(404);
+                const cells = Object.fromEntries(
+                    Object.entries(found.cells).map(([f, c]) => [
+                        f,
+                        {
+                            ...c,
+                            claims: [
+                                {
+                                    value: c.value,
+                                    raw: String(c.value),
+                                    source: c.source,
+                                    locator: "scan.csv",
+                                    rule: "",
+                                },
+                            ],
+                        },
+                    ]),
+                );
+                return reply(200, { rows: [{ ...found, cells }] });
+            }
+            return reply(200, { rows: world.rows });
+        }
+        if (method === "GET" && path === "/runs/r1/files") {
+            const only = new URL(url, "http://x").searchParams.get("row");
+            const found = world.rows.find((r) => r.id === only);
+            if (!found) return reply(404);
+            const files = found.files.map((file) => ({
+                decision: "ready",
+                outcome: "unreadable",
+                cause: null,
+                ...file,
+            }));
+            return reply(200, {
+                files,
+                total: files.length,
+                page: 1,
+                pages: 1,
+            });
+        }
+        if (method === "POST" && path === "/runs/r1/files/decisions") {
+            return reply(200, { changed: 1, skipped: [] });
+        }
+        if (method === "GET" && path === "/runs/r1/to-decide") {
+            return reply(200, {
+                items: world.toDecide,
+                decided: world.decided,
+            });
+        }
+        if (method === "GET" && path === "/runs/r1/targets") {
+            return reply(200, TARGETS);
+        }
+        if (method === "GET" && path === "/fields") {
+            return reply(200, {
+                component: { graphids: ["gc"] },
+                instrument: { graphids: ["gi"] },
+            });
+        }
+        if (method === "PATCH" && path === "/runs/r1/rows") {
+            const changed = world.rows.filter((r) => body.rows.includes(r.id));
+            for (const r of changed) {
+                r.cells = {
+                    ...r.cells,
+                    [body.field]: cell(body.value, "typed", "typed"),
+                };
+            }
+            return reply(200, { rows: changed });
+        }
+        const one = path.match(/^\/runs\/r1\/rows\/(row-\d+)$/);
+        if (one && method === "PATCH") {
+            const target = world.rows.find((r) => r.id === one[1]);
+            if (!target) return reply(404);
+            const cells = { ...target.cells };
+            if (body.value === null) delete cells[body.field];
+            else cells[body.field] = cell(body.value, "typed", "typed");
+            Object.assign(target, { cells });
+            return reply(200, { row: target });
+        }
+        if (one && method === "DELETE") {
+            world.rows = world.rows.filter((r) => r.id !== one[1]);
+            return { ok: true, status: 204, text: async () => "" };
+        }
+        if (method === "POST" && path === "/runs/r1/rows") {
+            const added = makeRow(world.rows.length + 1, {
+                origin: "typed",
+                state: "draft",
+                cells: {},
+                files: [],
+            });
+            world.rows = [...world.rows, added];
+            return reply(201, { row: added });
+        }
+        if (method === "POST" && path === "/runs/r1/decisions") {
+            world.options = {
+                ...world.options,
+                components: {
+                    ...(world.options.components || {}),
+                    [body.key]: { action: body.action, component: body.value },
+                },
+            };
+            world.toDecide = world.toDecide.filter((d) => d.key !== body.key);
+            world.decided = [
+                ...world.decided.filter((d) => d.key !== body.key),
+                {
+                    key: body.key,
+                    rows: ["k1", "k2"],
+                    decision: { action: body.action, component: body.value },
+                },
+            ];
+            return reply(200, {
+                items: world.toDecide,
+                decided: world.decided,
+            });
+        }
+        if (method === "PATCH" && path === "/runs/r1/options") {
+            world.options = { ...world.options, ...body };
+            return reply(200, { run: run() });
+        }
+        return reply(200, {});
+    });
+    return { calls, world, fail };
+};
+
+const mount = async ({
+    seed = (f) => f,
+    goToStep = vi.fn(),
+    shared = null,
+} = {}) => {
+    const form = seed({
+        workflowId: "r1",
+        complete: ko.observable(false),
+        value: ko.observable(null),
+        savedData: ko.observable(null),
+        error: ko.observable(null),
+        dirty: ko.observable(false),
+    });
+    const api = createCampaignApi({
+        transactionReverseUrl: (id) => "/tx/" + id,
+    });
+    const runStore = shared || campaignStores(api);
+    const el = document.createElement("div");
+    el.innerHTML =
+        '<ac-table-step params="form: form, runStore: runStore, goToStep: goToStep, pageVm: pageVm"></ac-table-step>';
+    document.body.appendChild(el);
+    const pageVm = { alert: vi.fn() };
+    ko.applyBindings({ form, runStore, goToStep, pageVm }, el);
+    await settle();
+    const model = ko.dataFor(el.querySelector(".mf-review-root"));
+    return { el, form, model, goToStep, runStore };
+};
+
+const click = async (el) => {
+    el.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true }),
+    );
+    await settle();
+};
+const cellOf = (el, row, column) =>
+    el.querySelector(`#campaign-cell-row-${row}-${column}`);
+const rowsShown = (el) => el.querySelectorAll("tr.mf-row");
+const type = async (select, value) => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+};
+const submit = async (form) => {
+    form.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await settle();
+};
+const check = async (box, on = true) => {
+    box.checked = on;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+};
+const writes = (calls) =>
+    calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
+
+describe("the table step of the analysis campaign", () => {
+    beforeEach(() => {
+        pickers.length = 0;
+        instances.length = 0;
+        vi.useRealTimers();
+        fakeTimers = false;
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+        fakeTimers = false;
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+    });
+
+    it("reads the run, the rows, the decisions and the targets, once each, and says what it holds", async () => {
+        const { calls } = server();
+        const { el } = await mount();
+        expect(calls.map((c) => `${c.method} ${c.path}`).sort()).toEqual([
+            "GET /runs/r1",
+            "GET /runs/r1/rows",
+            "GET /runs/r1/targets",
+            "GET /runs/r1/to-decide",
+        ]);
+        expect(el.querySelector(".mf-big").textContent).toBe(
+            "3 measurements: 2 to create, 1 already in the database",
+        );
+        expect(el.textContent).toContain("1 component to choose");
+        expect(rowsShown(el)).toHaveLength(3);
+        expect(cellOf(el, 1, "technique").textContent.trim()).toBe("FORS");
+    });
+
+    it(
+        "mounts 100 rows of 500 and pages through them",
+        { timeout: 20000 },
+        async () => {
+            server({
+                rows: Array.from({ length: 500 }, (_, i) => makeRow(i + 1)),
+                toDecide: [],
+            });
+            const { el } = await mount();
+            expect(rowsShown(el)).toHaveLength(100);
+            expect(el.textContent).toContain("Page 1 of 5");
+            const next = [...el.querySelectorAll("button")].find(
+                (b) => b.textContent.trim() === "Next",
+            );
+            await click(next);
+            expect(rowsShown(el)).toHaveLength(100);
+            expect(el.textContent).toContain("Page 2 of 5");
+            expect(cellOf(el, 101, "code")).not.toBeNull();
+            expect(cellOf(el, 1, "code")).toBeNull();
+        },
+    );
+
+    it("shows a value from a file as text, never as markup", async () => {
+        server({
+            rows: [
+                makeRow(1, {
+                    cells: {
+                        ...makeRow(1).cells,
+                        code: cell("<img src=x onerror=alert(1)>"),
+                    },
+                }),
+            ],
+            toDecide: [],
+        });
+        const { el } = await mount();
+        expect(el.querySelector("img")).toBeNull();
+        expect(cellOf(el, 1, "code").textContent).toContain(
+            "<img src=x onerror=alert(1)>",
+        );
+    });
+
+    it("types a value into a cell with one request and shows the row the server answers", async () => {
+        const { calls } = server();
+        const { el } = await mount();
+        await click(cellOf(el, 1, "technique"));
+        const select = el.querySelector(".ac-editor select");
+        expect(select).not.toBeNull();
+        await type(select, "xrf");
+        calls.length = 0;
+        await submit(el.querySelector(".ac-editor"));
+        expect(writes(calls)).toEqual(["PATCH /runs/r1/rows/row-1"]);
+        expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+            field: "technique",
+            value: "xrf",
+        });
+        expect(el.querySelector(".ac-editor")).toBeNull();
+        const shown = cellOf(el, 1, "technique");
+        expect(shown.textContent.trim()).toBe("XRF");
+        expect(shown.querySelector(".ac-pv-typed")).not.toBeNull();
+    });
+
+    describe("the lab's word", () => {
+        it("labels the editor and the why line of the word cell « Lab word », and the bulk editor « Component »", async () => {
+            server();
+            const { el } = await mount();
+            expect(el.querySelector("thead").textContent).toContain(
+                "Component",
+            );
+            await click(cellOf(el, 1, "component"));
+            expect(
+                el.querySelector(".ac-editor input").getAttribute("aria-label"),
+            ).toBe("Lab word");
+            expect(el.querySelector(".ac-why strong").textContent).toBe(
+                "Lab word of FORS1: read",
+            );
+            const boxes = [
+                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+            ];
+            await check(boxes[0]);
+            await click(
+                [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+                    /Copy a value/.test(b.textContent),
+                ),
+            );
+            const form = el.querySelector(".ac-copy");
+            await type(form.querySelector("select:not([aria-label])"), "word");
+            expect(
+                form
+                    .querySelector(".ac-field input")
+                    .getAttribute("aria-label"),
+            ).toBe("Component");
+        });
+    });
+
+    describe("what is left to decide after a typed edit", () => {
+        const reads = (calls) =>
+            calls
+                .filter((c) => c.method === "GET" && /to-decide/.test(c.path))
+                .map((c) => c.path);
+        const editWord = async (el, text) => {
+            await click(cellOf(el, 1, "component"));
+            const input = el.querySelector(".ac-editor input");
+            input.value = text;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            await submit(el.querySelector(".ac-editor"));
+        };
+
+        it("reads the decisions once after a word, and the groups panel and the status line follow", async () => {
+            const { calls, world } = server();
+            const { el } = await mount();
+            expect(el.textContent).toContain("1 component to choose");
+            world.toDecide = [];
+            calls.length = 0;
+            await editWord(el, "Blue");
+            expect(writes(calls)).toEqual(["PATCH /runs/r1/rows/row-1"]);
+            expect(reads(calls)).toEqual(["/runs/r1/to-decide"]);
+            expect(el.textContent).not.toContain("component to choose");
+        });
+
+        it("reads them once after a technique too", async () => {
+            const { calls } = server();
+            const { el } = await mount();
+            await click(cellOf(el, 1, "technique"));
+            await type(el.querySelector(".ac-editor select"), "xrf");
+            calls.length = 0;
+            await submit(el.querySelector(".ac-editor"));
+            expect(reads(calls)).toEqual(["/runs/r1/to-decide"]);
+        });
+
+        it("reads none after a field that decides nothing", async () => {
+            const { calls } = server();
+            const { el } = await mount();
+            await click(cellOf(el, 1, "code"));
+            const input = el.querySelector(".ac-editor input");
+            input.value = "NEW1";
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            calls.length = 0;
+            await submit(el.querySelector(".ac-editor"));
+            expect(writes(calls)).toEqual(["PATCH /runs/r1/rows/row-1"]);
+            expect(reads(calls)).toEqual([]);
+        });
+
+        it("reads them once after a bulk edit and once after its « Cancel »", async () => {
+            const { calls } = server();
+            const { el } = await mount();
+            const boxes = [
+                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+            ];
+            await check(boxes[0]);
+            await check(boxes[1]);
+            await click(
+                [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+                    /Copy a value/.test(b.textContent),
+                ),
+            );
+            const form = el.querySelector(".ac-copy");
+            await type(
+                form.querySelector("select:not([aria-label])"),
+                "technique",
+            );
+            await type(form.querySelector(".ac-field select"), "raman");
+            calls.length = 0;
+            await submit(form);
+            expect(reads(calls)).toEqual(["/runs/r1/to-decide"]);
+            calls.length = 0;
+            await click(
+                [...el.querySelectorAll(".mf-toast button")].find(
+                    (b) => b.textContent.trim() === "Cancel",
+                ),
+            );
+            expect(writes(calls)).toEqual(["PATCH /runs/r1/rows"]);
+            expect(reads(calls)).toEqual(["/runs/r1/to-decide"]);
+        });
+
+        it("reads none when the undo restores a field that decides nothing", async () => {
+            const { calls } = server();
+            const { el } = await mount();
+            await click(cellOf(el, 1, "code"));
+            const input = el.querySelector(".ac-editor input");
+            input.value = "NEW1";
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            await submit(el.querySelector(".ac-editor"));
+            calls.length = 0;
+            await click(
+                [...el.querySelectorAll(".mf-toast button")].find(
+                    (b) => b.textContent.trim() === "Cancel",
+                ),
+            );
+            expect(writes(calls)).toHaveLength(1);
+            expect(reads(calls)).toEqual([]);
+        });
+    });
+
+    it("sends the previous typed value back on « Cancel », null when there was none", async () => {
+        const { calls, world } = server();
+        const { el } = await mount();
+        await click(cellOf(el, 1, "technique"));
+        await type(el.querySelector(".ac-editor select"), "xrf");
+        await submit(el.querySelector(".ac-editor"));
+        const toast = el.querySelector(".mf-toast");
+        expect(toast.textContent).toContain("Value changed");
+        calls.length = 0;
+        const cancel = [...toast.querySelectorAll("button")].find(
+            (b) => b.textContent.trim() === "Cancel",
+        );
+        await click(cancel);
+        expect(
+            calls.filter((c) => c.method !== "GET").map((c) => c.body),
+        ).toEqual([{ field: "technique", value: null }]);
+        expect(world.rows[0].cells.technique).toBeUndefined();
+        expect(el.querySelector(".mf-toast").textContent).toContain(
+            "Last action cancelled",
+        );
+        expect(el.querySelector(".mf-toast button").style.display).toBe("none");
+    });
+
+    it("restores a typed value, not null, when the cell already held one", async () => {
+        const typedRow = makeRow(1, {
+            cells: {
+                ...makeRow(1).cells,
+                technique: cell("fors", "typed", "typed"),
+            },
+        });
+        const { calls } = server({ rows: [typedRow], toDecide: [] });
+        const { el } = await mount();
+        await click(cellOf(el, 1, "technique"));
+        await type(el.querySelector(".ac-editor select"), "xrf");
+        await submit(el.querySelector(".ac-editor"));
+        calls.length = 0;
+        await click(
+            [...el.querySelectorAll(".mf-toast button")].find(
+                (b) => b.textContent.trim() === "Cancel",
+            ),
+        );
+        expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+            field: "technique",
+            value: "fors",
+        });
+    });
+
+    it("closes the editor on Escape and sends nothing", async () => {
+        const { calls } = server();
+        const { el } = await mount();
+        await click(cellOf(el, 1, "technique"));
+        calls.length = 0;
+        const form = el.querySelector(".ac-editor");
+        form.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key: "Escape",
+                bubbles: true,
+                cancelable: true,
+            }),
+        );
+        await settle();
+        expect(el.querySelector(".ac-editor")).toBeNull();
+        expect(writes(calls)).toEqual([]);
+        expect(cellOf(el, 1, "technique")).not.toBeNull();
+    });
+
+    it("shows where a value comes from, reading the claims once per row", async () => {
+        const { calls } = server();
+        const { el } = await mount();
+        calls.length = 0;
+        await click(cellOf(el, 1, "date"));
+        const why = el.querySelector(".ac-why");
+        expect(why.textContent).toContain("Measurement date of FORS1: read");
+        expect(why.textContent).toContain("file name (scan.csv): “2026-02-03”");
+        expect(
+            calls.filter((c) => /rows\?row=row-1&claims=1/.test(c.url)),
+        ).toHaveLength(1);
+        await click(cellOf(el, 1, "folio"));
+        expect(calls.filter((c) => /claims=1/.test(c.url))).toHaveLength(1);
+    });
+
+    it("closes the « Copy a value » form on Escape and gives the focus back to the button that opened it", async () => {
+        const { calls } = server();
+        const { el } = await mount();
+        const boxes = [
+            ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+        ];
+        await check(boxes[0]);
+        const opener = [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+            /Copy a value/.test(b.textContent),
+        );
+        opener.focus();
+        await click(opener);
+        await settle();
+        const form = el.querySelector(".ac-copy");
+        expect(form.contains(document.activeElement)).toBe(true);
+        calls.length = 0;
+        document.activeElement.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key: "Escape",
+                bubbles: true,
+                cancelable: true,
+            }),
+        );
+        await settle();
+        expect(el.querySelector(".ac-copy")).toBeNull();
+        expect(document.activeElement).toBe(opener);
+        expect(writes(calls)).toEqual([]);
+    });
+
+    it("drops the « why » notice of a cell once its value is typed", async () => {
+        server();
+        const { el } = await mount();
+        await click(cellOf(el, 1, "technique"));
+        expect(el.querySelector(".ac-why")).not.toBeNull();
+        await type(el.querySelector(".ac-editor select"), "raman");
+        await submit(el.querySelector(".ac-editor"));
+        expect(cellOf(el, 1, "technique").textContent.trim()).toContain(
+            "Raman",
+        );
+        expect(el.querySelector(".ac-why")).toBeNull();
+    });
+
+    it("types a value into three rows with one request", async () => {
+        const { calls, world } = server();
+        const { el } = await mount();
+        const boxes = [
+            ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+        ];
+        await check(boxes[0]);
+        await check(boxes[1]);
+        const bar = el.querySelector(".mf-bulk");
+        expect(bar.textContent).toContain("2 measurements selected");
+        await click(
+            [...bar.querySelectorAll("button")].find((b) =>
+                /Copy a value/.test(b.textContent),
+            ),
+        );
+        calls.length = 0;
+        const form = el.querySelector(".ac-copy");
+        await type(form.querySelector("select:not([aria-label])"), "technique");
+        await type(form.querySelector(".ac-field select"), "raman");
+        await submit(form);
+        expect(writes(calls)).toEqual(["PATCH /runs/r1/rows"]);
+        expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+            rows: ["row-1", "row-2"],
+            field: "technique",
+            value: "raman",
+        });
+        expect(world.rows[1].cells.technique.value).toBe("raman");
+        expect(cellOf(el, 2, "technique").textContent.trim()).toBe("Raman");
+        expect(el.querySelector(".mf-toast").textContent).toContain(
+            "2 measurements updated",
+        );
+    });
+
+    it(
+        "reloads the rows and the decisions on a 404, keeps the page, drops the selection of a row that is gone and says so",
+        { timeout: 20000 },
+        async () => {
+            const { calls, world, fail } = server({
+                rows: Array.from({ length: 150 }, (_, i) => makeRow(i + 1)),
+            });
+            const { el } = await mount();
+            await click(
+                [...el.querySelectorAll("button")].find(
+                    (b) => b.textContent.trim() === "Next",
+                ),
+            );
+            const boxes = [
+                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+            ];
+            await check(boxes[0]);
+            await check(boxes[1]);
+            await click(cellOf(el, 102, "technique"));
+            await type(el.querySelector(".ac-editor select"), "xrf");
+            world.rows = world.rows.filter((r) => r.id !== "row-101");
+            fail.set("PATCH /runs/r1/rows/row-102", 404);
+            calls.length = 0;
+            await submit(el.querySelector(".ac-editor"));
+            expect(
+                calls
+                    .map((c) => `${c.method} ${c.path}`)
+                    .filter((p) => p !== "GET /runs/r1/targets"),
+            ).toEqual([
+                "PATCH /runs/r1/rows/row-102",
+                "GET /runs/r1",
+                "GET /runs/r1/rows",
+                "GET /runs/r1/to-decide",
+            ]);
+            expect(el.textContent).toContain(
+                "The table was recalculated: check the row again.",
+            );
+            expect(el.textContent).toContain("Page 2 of 2");
+            expect(rowsShown(el)).toHaveLength(49);
+            expect(el.querySelector(".mf-bulk").textContent).toContain(
+                "1 measurement selected",
+            );
+            expect(el.querySelector(".ac-editor")).toBeNull();
+        },
+    );
+
+    it("reloads and turns read-only on a 409 when the run left review", async () => {
+        const { world, fail } = server();
+        const { el } = await mount();
+        await click(cellOf(el, 1, "technique"));
+        await type(el.querySelector(".ac-editor select"), "xrf");
+        world.state = "writing";
+        fail.set("PATCH /runs/r1/rows/row-1", 409);
+        await submit(el.querySelector(".ac-editor"));
+        expect(el.textContent).toContain("The table was recalculated");
+        expect(el.textContent).toContain(
+            "The campaign has been written: the table can no longer be changed.",
+        );
+        await click(cellOf(el, 1, "technique"));
+        expect(el.querySelector(".ac-editor")).toBeNull();
+    });
+
+    it.each(["writing", "written"])(
+        "is read-only while the run is %s: no editor, no add, no bulk",
+        async (state) => {
+            const { calls } = server({ state });
+            const { el } = await mount();
+            expect(rowsShown(el)).toHaveLength(3);
+            expect(el.textContent).toContain("can no longer be changed");
+            await click(cellOf(el, 1, "technique"));
+            expect(el.querySelector(".ac-editor")).toBeNull();
+            expect(el.querySelector(".ac-why")).not.toBeNull();
+            const add = [...el.querySelectorAll("button")].find(
+                (b) => b.textContent.trim() === "Add a measurement",
+            );
+            expect(add.disabled).toBe(true);
+            expect(writes(calls)).toEqual([]);
+        },
+    );
+
+    it("reads the run once for a written campaign, which nothing polls", async () => {
+        const { calls } = server({ state: "written" });
+        await mount();
+        expect(calls.filter((c) => c.path === "/runs/r1")).toHaveLength(1);
+    });
+
+    it.each([
+        ["collecting", /not been read yet/, "ac-data"],
+        ["preparing", /being read/, "ac-data"],
+        ["undoing", /being removed/, "ac-create"],
+        ["undone", /was removed/, "ac-document"],
+    ])(
+        "sends a %s run to its step instead of showing the table",
+        async (state, text, step) => {
+            const { calls } = server({ state });
+            const { el, goToStep } = await mount();
+            expect(el.querySelector("table")).toBeNull();
+            expect(el.textContent).toMatch(text);
+            expect(calls.some((c) => c.path === "/runs/r1/rows")).toBe(false);
+            await click(
+                [...el.querySelectorAll(".mf-note button")].find(
+                    (b) => b.textContent,
+                ),
+            );
+            expect(goToStep).toHaveBeenCalledWith(step);
+        },
+    );
+
+    it("says the campaign is gone when the server does not know it", async () => {
+        window.fetch = vi.fn(async () => reply(404));
+        const { el } = await mount();
+        expect(el.querySelector("table")).toBeNull();
+        expect(el.textContent).toContain(
+            "This campaign no longer exists on the server.",
+        );
+    });
+
+    it("says there is no measurement when a table with none is shown", async () => {
+        server({ rows: [], toDecide: [] });
+        // The run still announces a row: the table was emptied since.
+        const original = window.fetch;
+        window.fetch = vi.fn(async (url, init) => {
+            const answer = await original(url, init);
+            if (/\/runs\/r1$/.test(url)) {
+                const body = JSON.parse(await answer.text());
+                return reply(200, { ...body, rows: { total: 1, ready: 1 } });
+            }
+            return answer;
+        });
+        const { el } = await mount();
+        expect(el.textContent).toContain("There is no measurement");
+    });
+
+    it("filters by search and by state", async () => {
+        server({
+            rows: [
+                makeRow(1),
+                makeRow(2, { state: "draft" }),
+                makeRow(3, {
+                    cells: { ...makeRow(3).cells, code: cell("IRTF7") },
+                }),
+            ],
+            toDecide: [],
+        });
+        const { el, model } = await mount();
+        model.search("irtf");
+        await settle();
+        expect(rowsShown(el)).toHaveLength(1);
+        model.search("");
+        await settle();
+        const chip = [...el.querySelectorAll(".mf-chip")].find((b) =>
+            /Incomplete/.test(b.textContent),
+        );
+        await click(chip);
+        expect(rowsShown(el)).toHaveLength(1);
+        expect(cellOf(el, 2, "code")).not.toBeNull();
+        model.search("nothing at all");
+        await settle();
+        expect(el.textContent).toContain("No measurement matches.");
+    });
+
+    it("decides a component with one request, then reads the run and the rows", async () => {
+        const { calls, world } = server();
+        const { el } = await mount();
+        const select = el.querySelector(".ac-groups select");
+        expect([...select.options].map((o) => o.value)).toEqual([
+            "",
+            "component:c1",
+            "create",
+            "document",
+        ]);
+        calls.length = 0;
+        await type(select, "component:c1");
+        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+            "POST /runs/r1/decisions",
+            "GET /runs/r1",
+            "GET /runs/r1/rows",
+        ]);
+        expect(calls[0].body).toEqual({
+            kind: "component",
+            key: "12r|red",
+            action: "existing",
+            value: "c1",
+        });
+        expect(world.options.components["12r|red"]).toBeDefined();
+        expect(el.querySelector(".ac-groups select").value).toBe(
+            "component:c1",
+        );
+        expect(el.textContent).toContain("Every component is chosen");
+        expect(cellOf(el, 1, "component").textContent).toContain("Red, 12r");
+    });
+
+    describe("a group that is already decided", () => {
+        const DECIDED = {
+            key: "12r|red",
+            rows: ["k1", "k2"],
+            decision: { action: "existing", component: "c1" },
+        };
+        const decidedWorld = (extra = {}) =>
+            server({
+                toDecide: [],
+                decided: [DECIDED],
+                options: {
+                    components: { "12r|red": DECIDED.decision },
+                },
+                ...extra,
+            });
+
+        it("shows the select on the current choice and changes it with the request of an undecided group", async () => {
+            const { calls, world } = decidedWorld();
+            const { el } = await mount();
+            const select = el.querySelector(".ac-groups select");
+            expect(select.value).toBe("component:c1");
+            expect(el.textContent).toContain("Every component is chosen");
+            calls.length = 0;
+            await type(select, "document");
+            expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+                "POST /runs/r1/decisions",
+                "GET /runs/r1",
+                "GET /runs/r1/rows",
+            ]);
+            expect(calls[0].body).toEqual({
+                kind: "component",
+                key: "12r|red",
+                action: "document",
+            });
+            expect(world.options.components["12r|red"].action).toBe("document");
+            expect(el.querySelector(".ac-groups select").value).toBe(
+                "document",
+            );
+        });
+
+        it("puts the select back on the old choice when the change is refused", async () => {
+            const { fail } = decidedWorld();
+            const { el } = await mount();
+            fail.set("POST /runs/r1/decisions", 409);
+            await type(el.querySelector(".ac-groups select"), "document");
+            expect(el.querySelector(".ac-groups select").value).toBe(
+                "component:c1",
+            );
+        });
+
+        it("closes the error of a refused decision with its Close button", async () => {
+            const { fail } = decidedWorld();
+            const { el } = await mount();
+            fail.set("POST /runs/r1/decisions", 500);
+            await type(el.querySelector(".ac-groups select"), "document");
+            const alert = el.querySelector(".mf-alert");
+            expect(alert.textContent.trim()).not.toBe("");
+            alert.querySelector(".close").click();
+            await settle();
+            expect(alert.style.display).toBe("none");
+            expect(alert.querySelector(".close")).toBeNull();
+        });
+
+        it("keeps a group with a written row read-only: the server does not list it as decided", async () => {
+            decidedWorld({ decided: [] });
+            const { el } = await mount();
+            expect(el.querySelector(".ac-groups select")).toBeNull();
+            expect(el.querySelector(".ac-groups").textContent).toContain(
+                "Red, 12r",
+            );
+        });
+    });
+
+    it("creates a component from the form once both names and a type are given", async () => {
+        const { calls } = server();
+        const { el } = await mount();
+        await type(el.querySelector(".ac-groups select"), "create");
+        const form = el.querySelector(".ac-draft");
+        expect(form.querySelectorAll("input")[1].value).toBe("Red - 12r");
+        calls.length = 0;
+        await submit(form);
+        expect(el.querySelector(".ac-draft").textContent).toContain(
+            "Both names are required.",
+        );
+        expect(calls).toHaveLength(0);
+        const inputs = form.querySelectorAll("input");
+        inputs[0].value = "Red";
+        inputs[0].dispatchEvent(new Event("input", { bubbles: true }));
+        await submit(form);
+        expect(form.textContent).toContain("Choose a type");
+        await type(form.querySelectorAll("select")[0], "t1");
+        await submit(form);
+        expect(calls[0]).toMatchObject({
+            path: "/runs/r1/decisions",
+            body: {
+                kind: "component",
+                key: "12r|red",
+                action: "create",
+                value: {
+                    name: { en: "Red", fr: "Red - 12r" },
+                    type: "t1",
+                    colour: null,
+                },
+            },
+        });
+    });
+
+    it("opens the full Component card on the graph of fields and decides on the card it creates", async () => {
+        const { calls } = server();
+        const { el } = await mount();
+        const fiche = [...el.querySelectorAll(".ac-groups button")].find((b) =>
+            /Full card/.test(b.textContent),
+        );
+        await click(fiche);
+        const picker = pickers.find((p) => p.graphids[0] === "gc");
+        expect(picker.allowInstanceCreation).toBe(true);
+        expect(picker.multiple).toBe(false);
+        expect(picker.onlyManageResourceIds).toBe(true);
+        expect(calls.filter((c) => c.path === "/fields")).toHaveLength(1);
+        calls.length = 0;
+        picker.value("c1");
+        await settle();
+        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+            "GET /runs/r1/targets",
+            "POST /runs/r1/decisions",
+            "GET /runs/r1",
+            "GET /runs/r1/rows",
+        ]);
+        expect(calls[1].body).toMatchObject({
+            action: "existing",
+            value: "c1",
+        });
+    });
+
+    it("closes the full Component card on Escape as its close button does, and gives the focus back", async () => {
+        server();
+        const { el } = await mount();
+        const fiche = [...el.querySelectorAll(".ac-groups button")].find((b) =>
+            /Full card/.test(b.textContent),
+        );
+        fiche.focus();
+        await click(fiche);
+        if (!ko.components.isRegistered("related-instance-creator")) {
+            ko.components.register("related-instance-creator", {
+                template: "<i></i>",
+            });
+        }
+        const panel = { graphid: "gc", complete: ko.observable(false) };
+        instances[instances.length - 1].newResourceInstance(panel);
+        await settle();
+        const host = el.querySelector("#resource-creator-panel");
+        expect(host.getAttribute("role")).toBe("dialog");
+        host.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key: "Escape",
+                bubbles: true,
+                cancelable: true,
+            }),
+        );
+        await settle();
+        expect(panel.complete()).toBe(true);
+        expect(document.activeElement).toBe(fiche);
+    });
+
+    it("stops listening to the Component card picker once the step is unmounted", async () => {
+        const { calls } = server();
+        const { el } = await mount();
+        await click(
+            [...el.querySelectorAll(".ac-groups button")].find((b) =>
+                /Full card/.test(b.textContent),
+            ),
+        );
+        const picker = pickers.find((p) => p.graphids[0] === "gc");
+        ko.cleanNode(el);
+        calls.length = 0;
+        picker.value("c1");
+        await settle();
+        expect(calls).toEqual([]);
+    });
+
+    describe("the files of a row", () => {
+        const panel = (el) => el.querySelector("dialog");
+        const filesCell = (el) => cellOf(el, 1, "files");
+
+        it("opens the files panel on the row of the cell, as one page with no filter", async () => {
+            const { calls } = server();
+            const { el, model } = await mount();
+            calls.length = 0;
+            await click(filesCell(el));
+            expect(
+                calls.map((c) => c.url.replace("/api/analysis-batches", "")),
+            ).toEqual(["/runs/r1/files?row=row-1"]);
+            expect(model.filesRow().row).toEqual({
+                id: "row-1",
+                label: "FORS1",
+            });
+            expect(
+                panel(el).querySelector(".modal-title").textContent,
+            ).toContain("Files of FORS1");
+            expect(panel(el).textContent).toContain("scan-1.csv");
+            expect(panel(el).querySelector(".mf-chip")).toBeNull();
+        });
+
+        it("empties filesRow on closing and gives the focus back to the cell", async () => {
+            server();
+            const { el, model } = await mount();
+            await click(filesCell(el));
+            await click(panel(el).querySelector("button.close"));
+            expect(model.filesRow()).toBeNull();
+            expect(panel(el)).toBeNull();
+            expect(document.activeElement).toBe(filesCell(el));
+        });
+
+        it("reads the run, the rows and the decisions again after a decision in the panel", async () => {
+            const { calls } = server();
+            const { el } = await mount();
+            await click(filesCell(el));
+            calls.length = 0;
+            await click(
+                [...panel(el).querySelectorAll("button")].find(
+                    (b) => b.textContent.trim() === "Set aside",
+                ),
+            );
+            expect(writes(calls)).toEqual(["POST /runs/r1/files/decisions"]);
+            const reads = calls
+                .filter((c) => c.method === "GET")
+                .map((c) => c.path)
+                .sort();
+            expect(reads).toEqual([
+                "/runs/r1",
+                "/runs/r1/files",
+                "/runs/r1/rows",
+                "/runs/r1/to-decide",
+            ]);
+        });
+
+        it("recalculates the table and closes the panel when the row is gone", async () => {
+            const { world } = server();
+            const { el, model } = await mount();
+            world.rows = world.rows.filter((r) => r.id !== "row-1");
+            await click(filesCell(el));
+            expect(model.filesRow()).toBeNull();
+            expect(rowsShown(el)).toHaveLength(2);
+            expect(model.notice()).toContain("recalculated");
+        });
+
+        it("asks the decisions again after another step wrote to the run", async () => {
+            const { calls } = server();
+            const first = await mount();
+            await first.runStore("r1").api.decide("r1", {
+                kind: "component",
+                key: "12r|red",
+                action: "document",
+            });
+            ko.removeNode(first.el);
+            calls.length = 0;
+            await mount({ shared: first.runStore });
+            const reads = calls
+                .filter((c) => c.method === "GET")
+                .map((c) => c.path);
+            expect(reads).toContain("/runs/r1/to-decide");
+            expect(reads).toContain("/runs/r1/rows");
+        });
+    });
+
+    it("adds a measurement and opens its code for typing", async () => {
+        const { calls } = server();
+        const { el } = await mount();
+        calls.length = 0;
+        await click(
+            [...el.querySelectorAll("button")].find(
+                (b) => b.textContent.trim() === "Add a measurement",
+            ),
+        );
+        expect(writes(calls)).toEqual(["POST /runs/r1/rows"]);
+        expect(rowsShown(el)).toHaveLength(4);
+        expect(el.querySelector(".ac-editor input")).not.toBeNull();
+        expect(el.querySelector(".mf-toast").textContent).toContain(
+            "Measurement added",
+        );
+    });
+
+    it("removes the typed rows of a selection, one request each, and none for the others", async () => {
+        const { calls } = server({
+            rows: [
+                makeRow(1, { origin: "typed", state: "draft" }),
+                makeRow(2),
+                makeRow(3, { origin: "typed", state: "draft" }),
+            ],
+            toDecide: [],
+        });
+        const { el } = await mount();
+        for (const box of el.querySelectorAll(
+            "tr.mf-row input[type=checkbox]",
+        )) {
+            await check(box);
+        }
+        calls.length = 0;
+        await click(
+            [...el.querySelectorAll(".mf-bulk button")].find(
+                (b) => b.textContent.trim() === "Delete",
+            ),
+        );
+        expect(writes(calls)).toEqual([
+            "DELETE /runs/r1/rows/row-1",
+            "DELETE /runs/r1/rows/row-3",
+        ]);
+        expect(rowsShown(el)).toHaveLength(1);
+    });
+
+    it("is not left busy when the reload after a refused removal fails", async () => {
+        const { calls, fail } = server({
+            rows: [makeRow(1, { origin: "typed", state: "draft" }), makeRow(2)],
+            toDecide: [],
+        });
+        const real = window.fetch;
+        let offline = false;
+        window.fetch = vi.fn(async (url, init = {}) => {
+            if (
+                offline &&
+                (init.method || "GET") === "GET" &&
+                /\/runs\/r1\/rows$/.test(url.split("?")[0])
+            ) {
+                throw new TypeError("offline");
+            }
+            return real(url, init);
+        });
+        const { el, model } = await mount();
+        await check(el.querySelector("tr.mf-row input[type=checkbox]"));
+        offline = true;
+        fail.set("DELETE /runs/r1/rows/row-1", 409);
+        await click(
+            [...el.querySelectorAll(".mf-bulk button")].find(
+                (b) => b.textContent.trim() === "Delete",
+            ),
+        );
+        expect(writes(calls)).toEqual(["DELETE /runs/r1/rows/row-1"]);
+        expect(model.busy()).toBe(false);
+    });
+
+    it("keeps the newest rows when an older read of them answers last", async () => {
+        const { world } = server({ state: "writing", toDecide: [] });
+        const held = [];
+        const real = window.fetch;
+        let gate = false;
+        window.fetch = vi.fn(async (url, init = {}) => {
+            if (
+                gate &&
+                (init.method || "GET") === "GET" &&
+                /\/runs\/r1\/rows$/.test(url.split("?")[0])
+            ) {
+                const snapshot = [...world.rows];
+                return new Promise((resolve) =>
+                    held.push(() => resolve(reply(200, { rows: snapshot }))),
+                );
+            }
+            return real(url, init);
+        });
+        vi.useFakeTimers();
+        fakeTimers = true;
+        const { el } = await mount();
+        expect(rowsShown(el)).toHaveLength(3);
+        gate = true;
+        world.state = "written";
+        await vi.advanceTimersByTimeAsync(2000);
+        await settle();
+        expect(held).toHaveLength(1);
+        world.rows = world.rows.filter((r) => r.id !== "row-1");
+        await click(cellOf(el, 1, "files"));
+        expect(held).toHaveLength(2);
+        held[1]();
+        await settle();
+        held[0]();
+        await settle();
+        expect(rowsShown(el)).toHaveLength(2);
+    });
+
+    it("opens the instruments dialog for the families present and saves them with one request", async () => {
+        const { calls, world } = server({
+            rows: [
+                makeRow(1),
+                makeRow(2, {
+                    cells: { ...makeRow(2).cells, technique: cell("xrf") },
+                }),
+            ],
+            toDecide: [],
+            options: { instruments: { xrf: "i9" } },
+        });
+        window.HTMLDialogElement.prototype.showModal = vi.fn(function () {
+            this.open = true;
+        });
+        window.HTMLDialogElement.prototype.close = vi.fn(function () {
+            this.open = false;
+        });
+        const { el } = await mount();
+        calls.length = 0;
+        const open = [...el.querySelectorAll("button")].find((b) =>
+            /Choose instruments/.test(b.textContent),
+        );
+        await click(open);
+        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+            "GET /fields",
+        ]);
+        const dialog = el.querySelector("dialog");
+        expect(dialog.querySelectorAll("select")).toHaveLength(2);
+        expect(dialog.textContent).toContain("FORS");
+        expect(dialog.textContent).toContain("XRF");
+        const instrumentPickers = pickers.filter((p) => p.graphids[0] === "gi");
+        expect(instrumentPickers).toHaveLength(2);
+        instrumentPickers.find((p) => p.value() === null).value("i1");
+        calls.length = 0;
+        await click(
+            [...dialog.querySelectorAll("button")].find(
+                (b) => b.textContent.trim() === "Save",
+            ),
+        );
+        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+            "PATCH /runs/r1/options",
+        ]);
+        expect(calls[0].body).toEqual({
+            instruments: { fors: "i1", xrf: "i9" },
+        });
+        expect(world.options.instruments).toEqual({ fors: "i1", xrf: "i9" });
+        expect(el.querySelector("dialog")).toBeNull();
+    });
+
+    it("writes the history value from the run when the step is saved", async () => {
+        server();
+        const { form } = await mount();
+        expect(form.complete()).toBe(true);
+        await form.save();
+        expect(form.value()).toEqual({ run_id: "r1", rows: 3, ready: 3 });
+        expect(form.savedData()).toEqual({ run_id: "r1", rows: 3, ready: 3 });
+    });
+
+    it(
+        "keeps its filter and page on the form across a rebuild of the step",
+        { timeout: 20000 },
+        async () => {
+            server({
+                rows: Array.from({ length: 150 }, (_, i) => makeRow(i + 1)),
+                toDecide: [],
+            });
+            const first = await mount();
+            first.model.search("fors1");
+            await settle();
+            const second = await mount({ seed: () => first.form });
+            expect(second.model.search()).toBe("fors1");
+        },
+    );
+
+    it("unmounts cleanly", async () => {
+        server();
+        const { el } = await mount();
+        expect(() => ko.cleanNode(el)).not.toThrow();
+    });
+});

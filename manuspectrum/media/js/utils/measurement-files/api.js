@@ -27,7 +27,7 @@ export const measurementUrls = (source = arches.urls) => {
     };
 };
 
-const query = (params = {}) => {
+export const query = (params = {}) => {
     const search = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
         if (value !== undefined && value !== null && value !== "") {
@@ -63,20 +63,18 @@ const failure = (status, text) => {
 };
 
 /**
- * Client of the measurement-files API (bases from `arches.urls`). Every method resolves to the parsed
- * body (200 and 202 alike: `state` tells them apart) or throws `ApiError`
- * whose `reason` is the server's `error` code and `message` its text in the
- * run's language (empty when absent), else `gone` (404), `forbidden`
- * (403), `network` (fetch rejected), `bad_response` (2xx that is not JSON) or
- * `http_<status>`. No rule lives here beyond the wire format.
+ * The request function every client of the lab-workflow API shares:
+ * `call(url, {method = "GET", json, form})` resolves to the parsed body or
+ * throws `ApiError` (see `createApi`). `allowEmpty` makes a 204, or a 2xx with
+ * an empty body, resolve to `null`; without it such an answer is
+ * `bad_response`.
  */
-export const createApi = ({
+export const createCaller = ({
     fetchImpl = (...args) => window.fetch(...args),
     csrfToken = () => Cookies.get("csrftoken") || "",
-    urls = measurementUrls(),
-    transactionReverseUrl,
-}) => {
-    const call = async (url, { method = "GET", json, form } = {}) => {
+    allowEmpty = false,
+} = {}) => {
+    return async (url, { method = "GET", json, form } = {}) => {
         const headers = { Accept: "application/json" };
         let body;
         if (method !== "GET") headers["X-CSRFToken"] = csrfToken();
@@ -100,11 +98,30 @@ export const createApi = ({
             throw new ApiError(0, "network");
         }
         if (!response.ok) throw failure(response.status, text);
+        if (allowEmpty && (response.status === 204 || text === "")) {
+            return null;
+        }
         const parsed = parse(text);
         if (!parsed) throw new ApiError(response.status, "bad_response");
         return parsed.body;
     };
+};
 
+/**
+ * Client of the measurement-files API (bases from `arches.urls`). Every method resolves to the parsed
+ * body (200 and 202 alike: `state` tells them apart) or throws `ApiError`
+ * whose `reason` is the server's `error` code and `message` its text in the
+ * run's language (empty when absent), else `gone` (404), `forbidden`
+ * (403), `network` (fetch rejected), `bad_response` (2xx that is not JSON) or
+ * `http_<status>`. No rule lives here beyond the wire format.
+ */
+export const createApi = ({
+    fetchImpl = (...args) => window.fetch(...args),
+    csrfToken = () => Cookies.get("csrftoken") || "",
+    urls = measurementUrls(),
+    transactionReverseUrl,
+}) => {
+    const call = createCaller({ fetchImpl, csrfToken });
     const run = (runId, suffix = "") => `${urls.runs}/${runId}${suffix}`;
     const get = (url) => call(url);
     const post = (url, json = {}) => call(url, { method: "POST", json });
@@ -131,13 +148,14 @@ export const createApi = ({
         run: (runId, { with: extras = [] } = {}) =>
             get(run(runId, query({ with: extras.join(",") }))),
         listFiles: (runId) => get(run(runId, "/files")),
-        uploadFiles: (runId, entries, { zip = false } = {}) => {
+        uploadFiles: (runId, entries, { zip = false, alone = false } = {}) => {
             const form = new FormData();
             for (const { file, path } of entries) {
                 form.append("files", file);
                 form.append("paths", path || "");
             }
-            return call(run(runId, `/files${zip ? "?zip=1" : ""}`), {
+            const flag = zip ? "?zip=1" : alone ? "?alone=1" : "";
+            return call(run(runId, `/files${flag}`), {
                 method: "POST",
                 form,
             });
@@ -195,10 +213,17 @@ export const createApi = ({
             call(`${urls.codes}?code=${encodeURIComponent(code)}`, {
                 method: "DELETE",
             }),
-        documents: ({ project, q } = {}) =>
-            get(`${urls.documents}${query({ project, q })}`),
+        documents: ({ project, q, holding } = {}) =>
+            get(`${urls.documents}${query({ project, q, holding })}`),
         documentStatus: (documentId, { project } = {}) =>
             get(`${urls.documents}/${documentId}/status${query({ project })}`),
+
+        fields: async () => {
+            const url =
+                urls.fields || (arches.urls && arches.urls.analysis_fields);
+            if (!url) throw new Error("arches.urls.analysis_fields is missing");
+            return get(url);
+        },
 
         forgetWorkflow: (workflowId) => post(transactionReverseUrl(workflowId)),
     };

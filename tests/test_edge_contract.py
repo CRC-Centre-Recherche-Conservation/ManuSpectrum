@@ -110,6 +110,11 @@ BARE = [
         f"/api/measurement-files/runs/{UUID}/files",
         "api-measurement-files",
     ),
+    (
+        "snippets/edge-rules.conf",
+        f"/api/analysis-batches/runs/{UUID}/files",
+        "api-analysis-files",
+    ),
     ("snippets/edge-rules.conf", "/api/explorer/export", "explorer-export"),
     ("snippets/edge-rules.conf", "/api/explorer/series.csv", "explorer-series-csv"),
     ("snippets/edge-rules.conf", "/api/explorer/events.csv", "explorer-events-csv"),
@@ -369,6 +374,24 @@ class EdgeContractTests(SimpleTestCase):
         self.assertIn("limit_conn perip", body)
         limit = re.search(r"client_max_body_size (\d+)m;", body)
         self.assertIsNotNone(limit)
+        self.assertLessEqual(
+            settings.MEASUREMENT_MAX_ZIP_BYTES,
+            int(limit.group(1)) * 1024 * 1024,
+            "the body limit must fit the largest ZIP",
+        )
+
+    def test_analysis_deposits_have_the_limits_of_the_measurement_uploads(self):
+        measurement = self.location_body(
+            "snippets/edge-rules.conf", f"/api/measurement-files/runs/{UUID}/files"
+        )
+        path = f"/api/analysis-batches/runs/{UUID}/files"
+        body = self.location_body("snippets/edge-rules.conf", path)
+        general = self.location_body(
+            "snippets/edge-rules.conf", f"/api/analysis-batches/runs/{UUID}"
+        )
+        self.assertNotEqual(body, general)
+        self.assertEqual(body, measurement)
+        limit = re.search(r"client_max_body_size (\d+)m;", body)
         self.assertLessEqual(
             settings.MEASUREMENT_MAX_ZIP_BYTES,
             int(limit.group(1)) * 1024 * 1024,

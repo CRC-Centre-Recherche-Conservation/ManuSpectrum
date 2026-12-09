@@ -8,6 +8,7 @@ vi.mock("arches", () => mocked);
 import {
     FAMILY_LABELS,
     FORMAT_INFO,
+    formatLabel,
     countByFormat,
     labRows,
     labView,
@@ -31,6 +32,13 @@ const row = (extra) => ({
     decision: "pending",
     paired_item_id: null,
     ...extra,
+});
+
+describe("formatLabel", () => {
+    it("names a known format by its product and keeps an unknown one", () => {
+        expect(formatLabel("elio_mca")).toBe("MCA (Elio)");
+        expect(formatLabel("future_format")).toBe("future_format");
+    });
 });
 
 describe("FORMAT_INFO", () => {

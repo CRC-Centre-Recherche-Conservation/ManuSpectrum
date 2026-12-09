@@ -1,0 +1,180 @@
+"""From a position in image pixels to an annotation zone stamped with its frame.
+
+A position is the cell ``{"image", "width", "height", "shape", "x", "y"[, "w",
+"h"]}``: pixels of the annotated image (``width`` x ``height``), origin top
+left. ``feature`` converts it to the Leaflet units of the IIIF image the
+Document's canvas serves (``unit`` pixels per unit, ``Frame``) and writes the
+four stamp keys of that frame, so the zone is saved by ``Tile.save`` already
+placed. Nothing here writes a tile: a zone written in bulk carries no stamp.
+"""
+
+import re
+import uuid
+from typing import Mapping
+
+from arches.app.models.models import TileModel
+
+from manuspectrum.iiif.frame_writes import frame_for_service
+from manuspectrum.iiif.frames import leaflet_round
+from manuspectrum.iiif.sources import canvases_of
+from manuspectrum.utils.manifest_registry import find_registered
+from manuspectrum.utils.manifest_values import first_manifest_url
+from manuspectrum.utils.role_links import role_node
+from manuspectrum.utils.roles import ROLES
+from manuspectrum.views.explorer.values import rewrite_legacy_url
+
+PROPORTION_TOLERANCE = 0.01
+
+# The properties Arches' annotation card gives a drawn feature
+# (``iiif-annotation.js`` ``styleProperties``).
+STYLE = {
+    "color": "#3388ff",
+    "fillColor": "#3388ff",
+    "weight": 3,
+    "radius": 10,
+    "opacity": 1,
+    "fillOpacity": 0.2,
+}
+
+_REGION_REQUEST = re.compile(
+    r"/(?:full|square|pct:[\d.,]+|\d+,\d+,\d+,\d+)"
+    r"/(?:full|max|\^?!?[\d.]*,[\d.]*|\^?pct:[\d.]+)"
+    r"/!?\d+(?:\.\d+)?"
+    r"/(?:default|color|gray|bitonal|native)\.[A-Za-z0-9]+$"
+)
+
+
+class Unplaced(Exception):
+    """A position that cannot become a zone; ``code`` is one of ``zone_not_in_document``, ``zone_without_service``, ``zone_proportions``."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def service_of(address):
+    """The IIIF image service of *address*: no ``/info.json``, no ``/{region}/{size}/{rotation}/{quality}.{format}``, legacy host rewritten, no trailing slash."""
+    service = rewrite_legacy_url((address or "").strip()).rstrip("/")
+    if service.endswith("/info.json"):
+        service = service[: -len("/info.json")]
+    else:
+        service = _REGION_REQUEST.sub("", service)
+    return service.rstrip("/")
+
+
+def document_canvases(document_id):
+    """``(manifest URL, canvases)`` of the Document's manifest as stored (role ``doc_manifest``) and ``canvases_of`` its registered row; ``("", [])`` when it has none.
+
+    Reads the database only: a manifest that is not registered is not fetched
+    and has no canvas.
+    """
+    node = role_node(*ROLES["doc_manifest"])
+    if node is None or not node.nodegroup_id:
+        return "", []
+    tiles = TileModel.objects.filter(
+        resourceinstance_id=document_id, nodegroup_id=node.nodegroup_id
+    ).order_by("sortorder", "tileid")
+    values = []
+    for data in tiles.values_list("data", flat=True):
+        raw = (data or {}).get(str(node.nodeid))
+        values.extend(raw if isinstance(raw, list) else [raw])
+    url = first_manifest_url(values)
+    if not url:
+        return "", []
+    row, _outcome = find_registered(url)
+    return url, canvases_of(getattr(row, "manifest", None))
+
+
+def canvas_for(position, canvases):
+    """The canvas of *canvases* whose image service or id is the image of *position*; the first match wins.
+
+    Raises ``Unplaced("zone_not_in_document")`` when none is, and
+    ``Unplaced("zone_without_service")`` for a canvas without image service.
+    """
+    wanted = service_of(position["image"])
+    for canvas in canvases:
+        service = (canvas.get("image") or {}).get("service")
+        if wanted in (
+            service_of(service) if service else None,
+            service_of(canvas["id"]),
+        ):
+            if not service:
+                raise Unplaced("zone_without_service")
+            return canvas
+    raise Unplaced("zone_not_in_document")
+
+
+def services_of(rows, canvases):
+    """The distinct image services the *rows*' positions name, in row order; a position no canvas matches names none."""
+    found = {}
+    for row in rows:
+        position = (row.cells.get("position") or {}).get("value")
+        if not isinstance(position, Mapping):
+            continue
+        try:
+            found[canvas_for(position, canvases)["image"]["service"]] = 1
+        except (Unplaced, KeyError, TypeError):
+            continue
+    return list(found)
+
+
+def frames_for(services, manifest_url):
+    """``{service: Frame | None}``, one ``frame_for_service`` per distinct service.
+
+    Reads the image description over the network: never call it inside a
+    transaction.
+    """
+    return {
+        service: frame_for_service(service, manifest_url, service)
+        for service in dict.fromkeys(services)
+    }
+
+
+def _clamped(value, high):
+    return min(max(value, 0), high)
+
+
+def feature(position, canvas, frame, manifest_url, node_id):
+    """The GeoJSON feature of *position* on *canvas*, stamped with *frame*.
+
+    ``lng = round6(x * W / sw / U)`` and ``lat = round6(-y * H / sh / U)``
+    (``W``, ``H``, ``U``: the frame's width, height, unit; ``sw``, ``sh``: the
+    annotated image's), coordinates clamped to the image first. A point is a
+    ``Point``, a rectangle a closed ``Polygon`` (top left, top right, bottom
+    right, bottom left, top left). Raises ``Unplaced("zone_proportions")`` when
+    the annotated image and the served one differ in proportions by more than
+    ``PROPORTION_TOLERANCE``, or when the position has no size: a zone is
+    never stretched.
+    """
+    sw, sh = position["width"], position["height"]
+    if not (sw > 0 and sh > 0):
+        raise Unplaced("zone_proportions")
+    served = frame.width / frame.height
+    if abs(sw / sh - served) / served > PROPORTION_TOLERANCE:
+        raise Unplaced("zone_proportions")
+
+    def at(x, y):
+        return [
+            leaflet_round(_clamped(x, sw) * frame.width / sw / frame.unit),
+            leaflet_round(-_clamped(y, sh) * frame.height / sh / frame.unit),
+        ]
+
+    x, y = position["x"], position["y"]
+    if position["shape"] == "rect":
+        right, bottom = x + position["w"], y + position["h"]
+        ring = [at(x, y), at(right, y), at(right, bottom), at(x, bottom), at(x, y)]
+        geometry = {"type": "Polygon", "coordinates": [ring]}
+    else:
+        geometry = {"type": "Point", "coordinates": at(x, y)}
+    return {
+        "id": str(uuid.uuid4()),
+        "type": "Feature",
+        "properties": {
+            "nodeId": node_id,
+            "canvas": canvas["image"]["service"],
+            "manifest": manifest_url,
+            **STYLE,
+            **frame.stamp(),
+        },
+        "geometry": geometry,
+    }

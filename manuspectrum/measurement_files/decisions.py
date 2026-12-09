@@ -60,6 +60,7 @@ from manuspectrum.models import (
     MeasurementRun,
     RendererConfig,
 )
+from manuspectrum.utils.uuids import as_uuid
 
 ACTIONS = (
     "assign",
@@ -339,10 +340,7 @@ class Context:
     def codes(self):
         """The user's dictionary, read once per action (``reset_codes`` after it changed)."""
         if self._codes is None:
-            self._codes = {
-                c.code: c.family
-                for c in MeasurementNameCode.objects.filter(user=self.run.user)
-            }
+            self._codes = matching.user_codes(self.run.user)
         return self._codes
 
     def keyed(self):
@@ -722,14 +720,6 @@ def _display_params(params):
     return {"config_id": config_id}
 
 
-def _is_uuid(value):
-    try:
-        uuid.UUID(str(value))
-    except (TypeError, ValueError, AttributeError):
-        return False
-    return True
-
-
 NO_SELECTION = frozenset({"validate_codes", "technique"})
 """Actions that take no selection of items."""
 ANSWERS = frozenset(
@@ -913,7 +903,7 @@ def _run_action(
     else:
         if not isinstance(item_ids, list) or not item_ids:
             raise ActionError("bad_request")
-        if not all(_is_uuid(i) for i in item_ids):
+        if not all(as_uuid(i) is not None for i in item_ids):
             raise ActionError("bad_request")
         wanted = {str(uuid.UUID(str(i))) for i in item_ids}
         selected = sorted(wanted)
