@@ -615,3 +615,27 @@ class AnalysisStateTests(SimpleTestCase):
 
     def test_incoming_defaults_to_nothing(self):
         self.assertEqual(catalogue.analysis_state([]), "without_file")
+
+
+class TwoComponentAnalysisTests(CatalogueCase):
+    def setUp(self):
+        super().setUp()
+        self.both = self.new_resource("analysis", "E both")
+        self.tile(self.both, "component_observed", self.refs(self.comp1, self.comp2))
+        self.tile(self.both, "analysis_by_project", self.refs(self.p1))
+
+    def test_an_analysis_observing_two_components_is_listed_once(self):
+        self.assertEqual(
+            list(self.cards()), ["A link", "B name", "C raw", "D retired", "E both"]
+        )
+
+    def test_it_is_counted_once_in_the_status(self):
+        status = catalogue.document_status(self.document.pk, self.editor)
+
+        self.assertEqual(status["analyses"], 5)
+        self.assertEqual(status["without_file"], 2)
+
+    def test_its_document_is_listed_once(self):
+        found = catalogue.editable_documents(self.editor)
+
+        self.assertEqual([d["name"] for d in found].count("Catalogue manuscript"), 1)
