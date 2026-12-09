@@ -85,7 +85,11 @@ from manuspectrum.accounts import creation, embargo
 from manuspectrum.analysis_batches import manifests, plan, writer
 from manuspectrum.analysis_batches.rows import set_options
 from manuspectrum.analysis_batches.intake import check_kind
-from manuspectrum.constants.analysis_batches import UNDO_REASONS
+from manuspectrum.constants.analysis_batches import (
+    UNDO_FAILED,
+    UNDO_REASONS,
+    UNDO_WAITING,
+)
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import undo as files_undo
 from manuspectrum.measurement_files import writer as files_writer
@@ -105,7 +109,6 @@ from manuspectrum.utils.public_visibility import (
 
 logger = logging.getLogger(__name__)
 
-UNDO_FAILED = "undo_failed"
 UNDO_CHUNK = writer.ROW_CHUNK
 UNDONE_STATES = ("undone", "kept")
 """Row states the undo has dealt with (removed, or kept after a doubt)."""
@@ -329,17 +332,6 @@ def _kept(kind, reason, **ids):
     return {"kind": kind, "reason": reason, **ids}
 
 
-def _manifest_named_elsewhere(globalid):
-    """Whether a tile names the manifest *globalid* (the row's own manifest tile is gone by then)."""
-    nodegroups = Node.objects.filter(datatype="manifest").values("nodegroup_id")
-    return (
-        TileModel.objects.filter(nodegroup_id__in=nodegroups)
-        .annotate(text=Cast("data", TextField()))
-        .filter(text__contains=str(globalid))
-        .exists()
-    )
-
-
 def _undo_manifest(journal, removed, kept):
     """Remove the manifest the journal of a row names, with its ``File`` rows and bytes, once no tile of the row names it.
 
@@ -361,7 +353,7 @@ def _undo_manifest(journal, removed, kept):
         str(found.pk) for found in manifests.files_of(manifest)
     } != set(state["files"]):
         reason = KEPT_MODIFIED
-    elif _manifest_named_elsewhere(manifest.globalid):
+    elif manifests.named_elsewhere(manifest.globalid):
         reason = KEPT_LINKED
     elif manifests.remove(manifest) == "in_use":
         reason = MANIFEST_ANNOTATED
@@ -504,7 +496,9 @@ def _settled(journal):
 def _pending(run, model):
     """``[(row id, resource id)]`` of the resources of *model* a settled row created that still exist and are undecided, last row first."""
     found = []
-    rows = AnalysisRow.objects.filter(run=run, state__in=UNDONE_STATES, error="")
+    rows = AnalysisRow.objects.filter(run=run, state__in=UNDONE_STATES).exclude(
+        error=UNDO_FAILED
+    )
     for row_id, journal in rows.order_by("-position").values_list("pk", "written"):
         settled = _settled(journal)
         found.extend(
@@ -630,7 +624,8 @@ def _undo_rows(run, chunk):
     state and get ``undo_failed``, for a later retry.
     """
     ids = list(
-        AnalysisRow.objects.filter(run=run, state="written", error="")
+        AnalysisRow.objects.filter(run=run)
+        .filter(UNDO_WAITING)
         .order_by("-position", "-id")
         .values_list("pk", flat=True)[: chunk or UNDO_CHUNK]
     )
@@ -674,9 +669,10 @@ def _undo_resources(run, chunk):
 
 
 def _undo_leftovers(run):
-    """Remove the manifests the run made that no journal names (a write killed between the view's answer and the journal)."""
+    """Remove the manifests the run made that no journal names (a write killed between the view's answer and the journal), and the file of a call killed in the view."""
     for manifest in manifests.leftovers(run):
         manifests.remove(manifest)
+    manifests.forget_inflight(run)
 
 
 def _step(run, chunk):

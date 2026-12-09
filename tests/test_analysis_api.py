@@ -378,6 +378,38 @@ class FilesTests(ApiCase):
             "des tableaux et des images, pas des rapports.",
         )
 
+    def test_an_image_that_belongs_to_a_row_is_not_set_aside(self):
+        run = self.make_batch(state="review")
+        row = batch_rows.add_row(run)
+
+        def image(name, **extra):
+            return MeasurementItem.objects.create(
+                **extra,
+                run=run,
+                origin="upload",
+                source_name=name,
+                sha256=uuid.uuid4().hex * 2,
+                size=1,
+                nature="image",
+                state="prepared",
+                outcome="not_measure",
+                decision="aside",
+                touched_at=timezone.now(),
+            )
+
+        belonging = image("S1_f12v_map2-Fe.png", row=row)
+        alone = image("S1_f13v_map.png")
+        shown = {
+            f["name"]: f
+            for f in self.client.get(self.name("files", run)).json()["files"]
+        }
+        self.assertEqual(shown[belonging.source_name]["decision"], "ready")
+        self.assertIsNone(shown[belonging.source_name]["cause"])
+        self.assertEqual(shown[alone.source_name]["decision"], "aside")
+        aside = self.client.get(self.name("files", run) + "?aside=1").json()
+        self.assertEqual([f["name"] for f in aside["files"]], [alone.source_name])
+        self.assertEqual(aside["total"], 1)
+
     def test_a_zip_is_expanded(self):
         run = self.make_batch()
         archive = zip_bytes([("S1_f1v_X01.mca", b"one"), ("S1_f1v_X02.mca", b"two")])

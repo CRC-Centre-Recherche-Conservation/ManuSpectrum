@@ -10,6 +10,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
+import requests
 from celery.exceptions import SoftTimeLimitExceeded
 from django.contrib.auth.models import Group, User
 from django.core.cache import caches
@@ -1357,6 +1358,35 @@ class ImagesUndoTests(ImagesPhaseCase, UndoCase):
         return [
             t["id"] for t in self.row_now(row).written["tiles"] if t["role"] == "layer"
         ]
+
+    def test_an_undo_removes_the_file_of_a_call_killed_in_the_view(self):
+        class Killed(BaseException):
+            pass
+
+        self.run = self.writing()
+        self.imaging(self.run, "X05-2 Ca K.tif", point="a")
+        self.get.side_effect = Killed()
+        with self.commit_at_once(), self.assertRaises(Killed):
+            while writer.write_run(self.run):
+                pass
+        self.assertEqual(File.objects.count(), self.files_before + 1)
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertEqual(File.objects.count(), self.files_before)
+        self.assertEqual(self.uploaded(), [])
+
+    def test_a_row_whose_images_failed_is_undone_and_the_run_ends_undone(self):
+        self.with_layers()
+        self.run = self.writing()
+        row = self.imaging(self.run, "X05-2 Ca K.tif", point="a")
+        self.get.side_effect = requests.ConnectionError("down")
+        self.drive()
+        self.assertEqual(self.row_now(row).error, "image_service")
+        analysis = self.row_now(row).written["analysis"]
+        self.undo()
+        self.assertEqual(self.run.state, "undone")
+        self.assertFalse(self.exists(analysis))
+        self.assertEqual(self.row_states(), ["undone"])
 
     def test_a_created_analysis_goes_with_its_manifest_its_file_rows_and_bytes(self):
         row = self.imaged("X05-2 Ca K.tif", "X05-2 Fe K.tif")

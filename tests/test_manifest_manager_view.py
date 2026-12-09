@@ -7,6 +7,7 @@ Usage:
     python manage.py test tests.test_manifest_manager_view --settings="tests.test_settings"
 """
 
+import inspect
 import json
 import os
 import shutil
@@ -311,3 +312,79 @@ class CoreGuardCanaryTests(TestCase):
                 URL, data={"manifest": "/manifest/unknown", "manifest_title": "x"}
             )
         )
+
+
+class FailedCallTests(TestCase):
+    """A failed image-server call answers a JSON reason and removes what it stored."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.editor = User.objects.create_user("ism-failing", password="pw")
+        cls.editor.groups.add(Group.objects.get(name="Resource Editor"))
+
+    def setUp(self):
+        pin_language(self)
+        self.media_root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media_root, ignore_errors=True)
+        media = override_settings(MEDIA_ROOT=self.media_root)
+        media.enable()
+        self.addCleanup(media.disable)
+        self.client.force_login(self.editor)
+
+    def create(self, name="folio.png"):
+        upload = SimpleUploadedFile(name, PNG, content_type="image/png")
+        return self.client.post(
+            URL,
+            data={"operation": "create", "manifest_title": "Folio", "files": [upload]},
+        )
+
+    def media_files(self):
+        return [f for _, _, files in os.walk(self.media_root) for f in files]
+
+    def test_an_unreachable_image_server_answers_a_json_reason_and_leaves_nothing(self):
+        other = models.File.objects.create(
+            path=SimpleUploadedFile("folio_other.png", PNG)
+        )
+        with mock.patch(
+            "manuspectrum.views.manifest_manager.requests.get",
+            side_effect=OSError("down"),
+        ):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.create()
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json()["reason"], "image_service")
+        self.assertFalse(models.IIIFManifest.objects.exists())
+        self.assertEqual(
+            list(models.File.objects.values_list("pk", flat=True)), [other.pk]
+        )
+        self.assertEqual(self.media_files(), ["folio_other.png"])
+
+    def test_the_stored_name_is_the_one_of_the_info_json_url(self):
+        recorded = []
+        with mock.patch(
+            "manuspectrum.views.manifest_manager.requests.get",
+            side_effect=OSError("down"),
+        ):
+            with mock.patch.object(
+                ManifestManagerView, "on_stored", recorded.append, create=True
+            ):
+                self.create()
+
+        self.assertEqual(recorded, ["folio.png"])
+
+
+class CoreCreateImagePinTests(SimpleTestCase):
+    """What ``fetch`` and ``post`` of the project view rely on in the core ``post``."""
+
+    def test_the_core_view_stores_the_file_then_reads_info_json_by_its_name(self):
+        source = inspect.getsource(CoreManifestManagerView.post)
+
+        self.assertIn(
+            "models.File.objects.create(fileid=new_image_id, path=file)", source
+        )
+        self.assertIn(
+            'file_json_url = f"{self.cantaloupe_uri}/2/{file_name}/info.json"', source
+        )
+        self.assertIn("self.fetch(file_json_url)", source)
+        self.assertIn("file_name = os.path.basename(new_image_file.path.name)", source)

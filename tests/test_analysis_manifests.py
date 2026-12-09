@@ -164,13 +164,49 @@ class CreateTests(ManifestCase):
         run = self.run_of()
         self.get.side_effect = requests.ConnectionError("down")
 
-        with self.assertRaises(Refused) as caught:
-            manifests.create(run, "Campaign", self.item(run))
+        with self.captureOnCommitCallbacks(execute=True):
+            with self.assertRaises(Refused) as caught:
+                manifests.create(run, "Campaign", self.item(run))
 
         self.assertEqual(caught.exception.code, "image_service")
         self.assertFalse(models.IIIFManifest.objects.exists())
         self.assertFalse(models.File.objects.exists())
         self.assertEqual(self.uploaded(), [])
+
+    def test_a_failure_spares_a_file_stored_meanwhile_under_the_same_prefix(self):
+        run = self.run_of()
+        meanwhile = []
+
+        def failing(url, **kwargs):
+            meanwhile.append(
+                models.File.objects.create(
+                    path=ContentFile(b"another", name="X05-2_Ca_K_other.tif")
+                )
+            )
+            raise requests.ConnectionError("down")
+
+        self.get.side_effect = failing
+
+        with self.captureOnCommitCallbacks(execute=True):
+            with self.assertRaises(Refused):
+                manifests.create(run, "Campaign", self.item(run))
+
+        self.assertEqual(
+            list(models.File.objects.values_list("pk", flat=True)),
+            [meanwhile[0].pk],
+        )
+        self.assertEqual(self.uploaded(), ["X05-2_Ca_K_other.tif"])
+
+    def test_the_stored_name_is_given_before_the_info_json_is_read(self):
+        run = self.run_of()
+        names = []
+        self.get.side_effect = lambda url, **kwargs: (
+            self.assertEqual(names, ["X05-2_Ca_K.tif"]) or answer(INFO)
+        )
+
+        manifests.create(run, "Campaign", self.item(run), names.append)
+
+        self.assertEqual(names, ["X05-2_Ca_K.tif"])
 
     def test_a_failure_spares_a_file_that_was_there_before(self):
         run = self.run_of()
@@ -179,8 +215,9 @@ class CreateTests(ManifestCase):
         )
         self.get.side_effect = requests.ConnectionError("down")
 
-        with self.assertRaises(Refused):
-            manifests.create(run, "Campaign", self.item(run))
+        with self.captureOnCommitCallbacks(execute=True):
+            with self.assertRaises(Refused):
+                manifests.create(run, "Campaign", self.item(run))
 
         self.assertTrue(models.File.objects.filter(pk=kept.pk).exists())
         self.assertEqual(len(self.uploaded()), 1)
@@ -214,8 +251,9 @@ class AddTests(ManifestCase):
         manifest = manifests.create(run, "Campaign", self.item(run, "a.tif"))
         self.get.side_effect = requests.ConnectionError("down")
 
-        with self.assertRaises(Refused):
-            manifests.add(run, manifest, self.item(run, "b.tif"))
+        with self.captureOnCommitCallbacks(execute=True):
+            with self.assertRaises(Refused):
+                manifests.add(run, manifest, self.item(run, "b.tif"))
 
         manifest.refresh_from_db()
         self.assertEqual(len(manifest.manifest["sequences"][0]["canvases"]), 1)

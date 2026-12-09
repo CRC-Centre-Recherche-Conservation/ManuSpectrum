@@ -315,6 +315,41 @@ class RegisterTests(DocumentManifestCase):
         self.assertFalse(self.tiles().exists())
 
 
+class UnattachedManifestTests(DocumentManifestCase):
+    def discard(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(self.name("undo", self.run))
+
+    def test_a_pasted_address_removes_the_manifest_this_run_started(self):
+        started = stored_manifest(2, self.tx)
+        row = stored_manifest(5)
+        patched = mock.patch.object(
+            batch_views.manifest_registry,
+            "register_remote_manifest",
+            return_value=(row, "registered"),
+        )
+        patched.start()
+        self.addCleanup(patched.stop)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.post({"url": "https://remote.example/m"})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertFalse(IIIFManifest.objects.filter(pk=started.pk).exists())
+        self.assertTrue(IIIFManifest.objects.filter(pk=row.pk).exists())
+
+    def test_a_discarded_run_removes_the_manifest_it_started(self):
+        started = stored_manifest(2, self.tx)
+        other = stored_manifest(2, uuid.uuid4())
+        self.assertEqual(self.discard().status_code, 200)
+        self.assertFalse(IIIFManifest.objects.filter(pk=started.pk).exists())
+        self.assertTrue(IIIFManifest.objects.filter(pk=other.pk).exists())
+
+    def test_a_discarded_run_keeps_the_manifest_its_document_holds(self):
+        attached = stored_manifest(2, self.tx)
+        self.attach_existing(attached.url)
+        self.assertEqual(self.discard().status_code, 200)
+        self.assertTrue(IIIFManifest.objects.filter(pk=attached.pk).exists())
+
+
 class CreatedRouteTests(DocumentManifestCase):
     def test_a_manifest_this_run_started_is_attached(self):
         row = stored_manifest(2, self.tx)

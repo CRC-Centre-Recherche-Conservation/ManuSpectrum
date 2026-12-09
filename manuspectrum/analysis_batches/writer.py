@@ -85,6 +85,7 @@ from manuspectrum.analysis_batches import geometry, manifests, plan
 from manuspectrum.analysis_batches import rows as batch_rows
 from manuspectrum.analysis_batches.intake import check_kind
 from manuspectrum.analysis_batches.sources.files import READABLE_OUTCOMES
+from manuspectrum.constants.analysis_batches import IMAGES_WAITING
 from manuspectrum.iiif import frame_writes
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import writer as files_writer
@@ -1134,7 +1135,7 @@ def _fail_rows(rows, error):
 
 
 def _images_waiting(run):
-    return AnalysisRow.objects.filter(run=run).filter(intake.IMAGES_WAITING)
+    return AnalysisRow.objects.filter(run=run).filter(IMAGES_WAITING)
 
 
 def reset_image_failures(run) -> int:
@@ -1166,6 +1167,7 @@ def _reset_manifest(run, row):
     state.update(
         globalid=None, files=[], items=[], todo=[*state["items"], *state["todo"]]
     )
+    state.pop("inflight", None)
     row.save(update_fields=["written", "updated_at"])
 
 
@@ -1270,15 +1272,25 @@ def _publish_next(run, row):
         if manifest is None or manifests.canvas_count(manifest) != len(state["items"]):
             _reset_manifest(run, row)
             state, manifest = row.written["manifest"], None
+    if state.get("inflight"):
+        manifests.forget_inflight(run, [row])
+        state.pop("inflight")
+        row.save(update_fields=["written", "updated_at"])
     if state["todo"]:
         item = MeasurementItem.objects.filter(run=run, pk=state["todo"][0]).first()
         if item is None:
             raise Refused("image_service")
+
+        def journal_stored(name):
+            state["inflight"] = name
+            row.save(update_fields=["written", "updated_at"])
+
         manifest = (
-            manifests.create(run, "", item)
+            manifests.create(run, "", item, journal_stored)
             if manifest is None
-            else manifests.add(run, manifest, item)
+            else manifests.add(run, manifest, item, journal_stored)
         )
+        state.pop("inflight", None)
         state.update(
             globalid=str(manifest.globalid),
             files=[str(found.pk) for found in manifests.files_of(manifest)],
@@ -1295,8 +1307,11 @@ def _write_images(run):
 
     One image per call (the view's own bound is the task's 45 s). A failure
     removes the row's manifest and leaves the row ``written`` with the error
-    (``reset_image_failures`` takes it up again); the time limit is raised,
-    the journal telling the next call where to go on.
+    (``reset_image_failures`` takes it up again); the time limit is a pause,
+    not a failure: it is raised, the journal telling the next call where to go
+    on. The stored name of the image the view is reading is journaled
+    (``manifest.inflight``) so a call killed there is cleaned by the next one,
+    by the undo or by the leftover sweep.
     """
     row = _images_waiting(run).order_by("position", "id").first()
     if row is None:

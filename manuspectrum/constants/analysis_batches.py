@@ -1,5 +1,6 @@
 """Closed vocabularies of the analysis-campaign batch workflow."""
 
+from django.db.models import Q
 from django.utils.translation import gettext_noop
 
 RUN_KIND = "analyses"
@@ -308,3 +309,12 @@ UNDO_REASONS = {
 }
 """Why « Remove this batch » kept something, by reason code (msgids, French in the
 catalogue)."""
+
+IMAGES_WAITING = Q(state="written", error="", written__manifest__done=False)
+"""The rows of an analyses run that are written but whose images are not published yet and have not failed."""
+
+UNDO_FAILED = "undo_failed"
+"""``AnalysisRow.error`` of a row whose undo failed."""
+
+UNDO_WAITING = Q(state="written") & ~Q(error=UNDO_FAILED)
+"""The written rows an undo still has to take: those whose image phase failed are rows to undo, not undo failures."""

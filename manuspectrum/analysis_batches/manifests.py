@@ -12,9 +12,10 @@ manifest ``@id`` are the public ones. ``request.user`` is the run's user,
 ``transaction_id`` the run's, and the staged file is passed under its source
 name (the canvas label is its stem, which the imaging-layers rule reads).
 
-The view is not atomic: a failed ``info.json`` read leaves the ``File`` row and
-the bytes it wrote. A failed call removes what it created; the ``File`` rows of
-a killed call are not found here.
+The view is not atomic: it writes the ``File`` row and the bytes before the
+``info.json`` read. A failed call is cleaned by the view itself, by the exact
+stored name it recorded. A killed call leaves them: the caller journals the
+name (*on_stored*) and ``forget_inflight`` removes it later.
 
 Refusals are ``measurement_files.writer.Refused`` with ``not_permitted`` (the
 user left the groups), ``image_service`` (Cantaloupe did not answer or the view
@@ -28,21 +29,29 @@ import re
 import uuid
 from urllib.parse import urlsplit
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.files import File as StagedFile
-from django.core.files.storage import default_storage
 from django.db import transaction
+from django.db.models import TextField
+from django.db.models.functions import Cast
 from django.http import HttpRequest, QueryDict
 from django.utils.datastructures import MultiValueDict
 
-from arches.app.models.models import File, IIIFManifest, IIIFManifestValidationError
+from arches.app.models.models import (
+    File,
+    IIIFManifest,
+    IIIFManifestValidationError,
+    Node,
+    TileModel,
+)
 
 from manuspectrum.constants.analysis_batches import MANIFEST_SUFFIXES
 from manuspectrum.measurement_files import staging
 from manuspectrum.measurement_files.writer import Refused
 from manuspectrum.models import AnalysisRow
-from manuspectrum.views.manifest_manager import ManifestManagerView
+from manuspectrum.views.manifest_manager import ManifestManagerView, forget_stored
 
 logger = logging.getLogger(__name__)
 
@@ -85,65 +94,47 @@ def _staged_path(run, item):
     return directory / name
 
 
-def _stored_like(name):
-    """The ``File`` rows a call for *name* may have created, as ``{id: path}``.
+def _call(run, item, post, on_stored=None):
+    """One call of the view with *item*'s bytes; returns the parsed answer.
 
-    The storage cleans the name and adds a suffix when it is taken.
+    *on_stored* receives the stored name of the image before the view reads its
+    ``info.json``. The view removes the files of a failed call itself; a call
+    cut by the soft time limit is re-raised once they are removed.
     """
-    stem, extension = os.path.splitext(default_storage.get_valid_name(name))
-    prefix = f"{settings.UPLOADED_FILES_DIR}/{stem}"
-    return {
-        row.pk: row.path.name
-        for row in File.objects.filter(path__startswith=prefix)
-        if row.path.name.endswith(extension)
-    }
-
-
-def _forget(before, name):
-    """Remove the ``File`` rows and bytes a failed call for *name* created."""
-    for pk, stored in _stored_like(name).items():
-        if pk in before:
-            continue
-        row = File.objects.get(pk=pk)
-        storage = row.path.storage
-        row.delete()
-        storage.delete(stored)
-
-
-def _call(run, item, post):
-    """One call of the view with *item*'s bytes; returns the parsed answer."""
     name = item.source_name
     if os.path.splitext(name)[1].lower() not in ACCEPTED:
         raise Refused("image_format")
-    before = set(_stored_like(name))
     with open(_staged_path(run, item), "rb") as handle:
         request = _request(run, post, StagedFile(handle, name=name))
         try:
-            response = ManifestManagerView.as_view()(request)
+            response = ManifestManagerView.as_view(on_stored=on_stored)(request)
         except PermissionDenied:
             raise Refused("not_permitted")
+        except SoftTimeLimitExceeded:
+            raise
         except Exception:
             logger.exception("The Image Service Manager view failed")
-            _forget(before, name)
             raise Refused("image_service")
     if response.status_code != 200:
-        _forget(before, name)
         raise Refused("image_service")
     return json.loads(response.content)
 
 
-def create(run, title, item) -> IIIFManifest:
+def create(run, title, item, on_stored=None) -> IIIFManifest:
     """A new manifest titled *title* with *item* as its first canvas."""
     answer = _call(
-        run, item, {"operation": "create", "manifest_title": title or item.source_name}
+        run,
+        item,
+        {"operation": "create", "manifest_title": title or item.source_name},
+        on_stored,
     )
     return IIIFManifest.objects.get(globalid=answer["globalid"])
 
 
-def add(run, manifest, item) -> IIIFManifest:
+def add(run, manifest, item, on_stored=None) -> IIIFManifest:
     """*item* as one more canvas of *manifest* (sequential: the view rewrites the whole JSON)."""
     count = canvas_count(manifest)
-    _call(run, item, {"manifest": manifest.url})
+    _call(run, item, {"manifest": manifest.url}, on_stored)
     manifest.refresh_from_db()
     if canvas_count(manifest) <= count:
         raise Refused("image_service")
@@ -208,3 +199,60 @@ def leftovers(run, known=()) -> list[IIIFManifest]:
         ).order_by("pk")
         if str(manifest.globalid) not in named
     ]
+
+
+def named_elsewhere(globalid) -> bool:
+    """Whether a tile of a manifest node names the manifest *globalid*."""
+    nodegroups = Node.objects.filter(datatype="manifest").values("nodegroup_id")
+    return (
+        TileModel.objects.filter(nodegroup_id__in=nodegroups)
+        .annotate(text=Cast("data", TextField()))
+        .filter(text__contains=str(globalid))
+        .exists()
+    )
+
+
+def forget_inflight(run, rows=None) -> None:
+    """Remove the file a call the rows' journals show interrupted had stored.
+
+    A journal's ``manifest.inflight`` is the stored name of the image the view
+    was reading when the call stopped. It stays when a canvas of a manifest of
+    the run names it (the call had finished).
+    """
+    rows = AnalysisRow.objects.filter(run=run) if rows is None else rows
+    names = [
+        found
+        for found in (
+            ((row.written or {}).get("manifest") or {}).get("inflight") for row in rows
+        )
+        if found
+    ]
+    if not names:
+        return
+    live = {
+        row.path.name
+        for manifest in IIIFManifest.objects.filter(transactionid=run.transaction_id)
+        for row in files_of(manifest)
+    }
+    forget_stored(
+        [n for n in names if f"{settings.UPLOADED_FILES_DIR}/{n}" not in live]
+    )
+
+
+def document_transaction(run) -> uuid.UUID:
+    """The transaction id the manifest of the run's Document is created under.
+
+    Distinct from the run's own ``transaction_id``, which names what the write
+    publishes: the Document's manifest is created outside the run and an undo
+    of the write never takes an attached one away.
+    """
+    return uuid.uuid5(run.transaction_id, "document-manifest")
+
+
+def remove_unattached(run) -> None:
+    """Remove the manifests created under the run's Document transaction that no tile names."""
+    for manifest in IIIFManifest.objects.filter(
+        transactionid=document_transaction(run)
+    ).order_by("pk"):
+        if not named_elsewhere(manifest.globalid):
+            remove(manifest)

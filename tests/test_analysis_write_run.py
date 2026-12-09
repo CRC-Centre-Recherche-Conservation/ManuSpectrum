@@ -50,6 +50,7 @@ from tests.test_analysis_plan import (
     export_zone,
     position,
 )
+from tests.test_analysis_targets import XRF_ITEMS
 from tests.test_analysis_writer import WriteCase
 from tests.test_measurement_writer import publish_graph
 
@@ -1231,6 +1232,46 @@ class ImagesInterruptedTests(ImagesPhaseCase):
         self.assertEqual(len(self.canvases(self.manifest_of(row))), 2)
         self.assertTrue(self.row_now(row).written["manifest"]["done"])
 
+    def test_the_soft_time_limit_inside_the_view_call_is_a_pause_not_a_failure(self):
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", "X05-2 Fe K.tif", point="a")
+        self.get.side_effect = SoftTimeLimitExceeded()
+        with self.commit_at_once(), self.assertRaises(SoftTimeLimitExceeded):
+            while writer.write_run(run):
+                pass
+        found = self.row_now(row)
+        self.assertEqual((found.state, found.error), ("written", ""))
+        self.assertEqual(len(found.written["manifest"]["todo"]), 2)
+        self.assertEqual(File.objects.count(), self.files_before)
+        self.assertEqual(self.uploaded(), [])
+        self.get.side_effect = None
+        self.get.return_value = answer(INFO)
+        self.drive(run)
+        self.assertEqual(self.row_now(row).error, "")
+        self.assertEqual(len(self.canvases(self.manifest_of(row))), 2)
+
+    def test_a_call_killed_in_the_view_leaves_a_file_the_next_chunk_removes(self):
+        class Killed(BaseException):
+            pass
+
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", point="a")
+        self.get.side_effect = Killed()
+        with self.commit_at_once(), self.assertRaises(Killed):
+            while writer.write_run(run):
+                pass
+        orphan = File.objects.get(tile__isnull=True, path__endswith="X05-2_Ca_K.tif")
+        self.assertEqual(
+            self.row_now(row).written["manifest"]["inflight"], "X05-2_Ca_K.tif"
+        )
+        self.get.side_effect = None
+        self.get.return_value = answer(INFO)
+        self.drive(run)
+        self.assertFalse(File.objects.filter(pk=orphan.pk).exists())
+        self.assertEqual(File.objects.count(), self.files_before + 1)
+        self.assertEqual(self.uploaded(), ["X05-2_Ca_K.tif"])
+        self.assertNotIn("inflight", self.row_now(row).written["manifest"])
+
     def test_a_stop_between_two_images_resumes_with_the_same_manifest(self):
         run = self.writing()
         row = self.imaging(run, "X05-2 Ca K.tif", "X05-2 Fe K.tif", point="a")
@@ -1480,6 +1521,27 @@ class MicroViewTests(MicroViewWriteCase):
         self.assertIn(
             str(self.nodes[("analysis", "micro_macro_imaging")].nodegroup_id), saved
         )
+
+    def test_an_isolated_photo_of_its_own_is_a_micro_view_and_no_manifest(self):
+        run = self.writing(techniques={"macro_micro": XRF_ITEMS[0]})
+        self.run = run
+        row = self.new_row(run, technique="macro_micro", code="loupe")
+        AnalysisRow.objects.filter(pk=row.pk).update(kind="imaging")
+        row.refresh_from_db()
+        self.view(row, "Loupe_f3r.jpg", self.JPEG)
+        self.drive(run)
+        self.assertEqual(self.states(run), ["written"])
+        written = self.written(row)
+        self.assertNotIn("manifest", written)
+        (tile,) = self.micro_tiles(written["analysis"])
+        self.assertEqual(
+            len(tile.data[str(self.nodes[("analysis", "micro_macro_imaging")].nodeid)]),
+            1,
+        )
+        self.assertEqual(
+            self.tiles_of(written["analysis"], "chemical_imaging_manifest"), []
+        )
+        self.assertFalse(IIIFManifest.objects.exists())
 
     def test_the_views_are_added_to_a_stored_analysis(self):
         stored = self.new_resource("analysis", "X07 - f12v")

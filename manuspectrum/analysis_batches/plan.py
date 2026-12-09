@@ -36,12 +36,14 @@ from manuspectrum.constants.analysis_batches import (
     IDENTIFIER_INTERNAL_ITEM,
     NAME_TYPE_PREFERRED_ITEM,
     REQUIRED_FIELDS,
+    UNDO_FAILED,
 )
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif import units
 from manuspectrum.iiif.facts import names_of, refs
 from manuspectrum.iiif.frames import same_geometry
 from manuspectrum.measurement_files import catalogue, prepare
+from manuspectrum.measurement_files.decisions import MACRO_MICRO
 from manuspectrum.models import AnalysisRow, MeasurementItem
 from manuspectrum.permissions.memo import resource_permission_memo
 from manuspectrum.utils.public_visibility import readable_nodegroup_ids
@@ -145,7 +147,9 @@ def journal_counts(run):
         "images": 0,
     }
     for state, written, error in run.rows.values_list("state", "written", "error"):
-        out["failed"] += state == "failed" or (state == "written" and bool(error))
+        out["failed"] += state == "failed" or (
+            state == "written" and bool(error) and error != UNDO_FAILED
+        )
         if state == "written":
             action = (written or {}).get("action")
             out["created"] += action == "create"
@@ -687,9 +691,15 @@ def _has_zone(ctx, analysis):
     )
 
 
+def _own_photo(row):
+    """Whether *row* is an isolated macro/micro photo taken as an analysis of its own: its image is a view, not a manifest."""
+    technique = (row.cells.get("technique") or {}).get("value")
+    return row.kind == "imaging" and technique == MACRO_MICRO
+
+
 def _manifest_items(ctx, row):
-    """The deposited images the manifest of *row* would be made of: those of an imaging row whose Analysis holds no manifest yet."""
-    if row.kind != "imaging":
+    """The deposited images the manifest of *row* would be made of: those of an imaging row (an own photo excepted) whose Analysis holds no manifest yet."""
+    if row.kind != "imaging" or _own_photo(row):
         return []
     if row.analysis_id and any(
         present(value) for value in _stored_values(ctx, str(row.analysis_id), "imaging")
@@ -699,8 +709,10 @@ def _manifest_items(ctx, row):
 
 
 def _view_items(ctx, row):
-    """The deposited images that become views of the analysis of *row* (macro/micro): those of a point row."""
-    return ctx.images.get(str(row.id), []) if row.kind == "point" else []
+    """The deposited images that become views of the analysis of *row* (macro/micro): those of a point row or of an own photo."""
+    if row.kind == "point" or _own_photo(row):
+        return ctx.images.get(str(row.id), [])
+    return []
 
 
 def _view_op(ctx, draft, resource):

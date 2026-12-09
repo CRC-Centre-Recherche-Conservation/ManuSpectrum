@@ -1745,6 +1745,14 @@ class WrittenRowTests(PlanCase):
         counts = plan.journal_counts(run)
         self.assertEqual((counts["manifests"], counts["images"]), (1, 3))
 
+    def test_the_journal_does_not_count_an_undo_failure_as_a_failed_write(self):
+        run = self.run_of()
+        for error in ("undo_failed", "image_service"):
+            row = self.journal(self.new_row(run))
+            row.error = error
+            row.save()
+        self.assertEqual(plan.journal_counts(run)["failed"], 1)
+
     def test_the_journal_counts_a_written_file_once_whatever_it_stored(self):
         run = self.run_of()
         row = self.journal(self.new_row(run))

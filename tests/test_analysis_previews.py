@@ -35,8 +35,8 @@ def bomb_png(width=40000, height=40000):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IEND", b"")
 
 
-def sixteen_bit_tiff():
-    image = Image.new("I;16", (60, 40))
+def sixteen_bit_tiff(mode="I;16"):
+    image = Image.new(mode, (60, 40))
     image.putdata([20000 + x * 4 for x in range(60 * 40)])
     return encoded(image, "TIFF")
 
@@ -89,6 +89,26 @@ class BuildTests(PreviewCase):
         self.assertTrue(previews.build(run, item))
         low, high = self.preview(run, item, 256).convert("L").getextrema()
         self.assertGreater(high - low, 100)
+
+    def test_a_big_endian_sixteen_bit_tiff_gets_its_previews(self):
+        data = sixteen_bit_tiff("I;16B")
+        self.assertEqual(Image.open(io.BytesIO(data)).mode, "I;16B")
+        run = self.make_batch(state="review")
+        item = self.image_item(run, data, "depth.tif")
+        self.assertTrue(previews.build(run, item))
+        low, high = self.preview(run, item, 256).convert("L").getextrema()
+        self.assertGreater(high - low, 100)
+
+    def test_a_large_image_is_reduced_before_it_is_flattened_and_keeps_its_ratio(self):
+        run = self.make_batch(state="review")
+        item = self.image_item(
+            run, encoded(Image.new("RGB", (6000, 4000), "teal"), "TIFF"), "big.tif"
+        )
+        with mock.patch.object(previews, "_flat", wraps=previews._flat) as flat:
+            self.assertTrue(previews.build(run, item))
+        self.assertLessEqual(max(flat.call_args.args[0].size), previews.WORKING * 2)
+        self.assertEqual(self.preview(run, item, 1024).size, (1024, 683))
+        self.assertEqual(self.preview(run, item, 256).size, (256, 171))
 
     def test_the_orientation_is_applied_and_no_metadata_is_kept(self):
         exif = Image.Exif()

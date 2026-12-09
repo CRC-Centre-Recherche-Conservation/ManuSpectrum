@@ -32,7 +32,7 @@ from arches.app.utils.permission_backend import (
     user_is_resource_reviewer,
 )
 
-from manuspectrum.analysis_batches import closeups, geometry, placement
+from manuspectrum.analysis_batches import closeups, geometry, manifests, placement
 from manuspectrum.analysis_batches import intake as batch_intake
 from manuspectrum.analysis_batches import names as batch_names
 from manuspectrum.analysis_batches import plan, rows, settings_store, targets
@@ -51,6 +51,7 @@ from manuspectrum.constants.analysis_batches import (
     ERROR_LABELS,
     FIELD_PRIORITY,
     FIELDS,
+    IMAGES_WAITING,
     MANIFEST_SUFFIXES,
     MAX_EXCLUDED_WORDS,
     MAX_PAIRS,
@@ -229,7 +230,7 @@ def _write_progress(run):
         return counts, None
     if counts.get("ready"):
         return counts, "rows"
-    if AnalysisRow.objects.filter(run=run).filter(intake.IMAGES_WAITING).exists():
+    if AnalysisRow.objects.filter(run=run).filter(IMAGES_WAITING).exists():
         return counts, "images"
     return counts, "files"
 
@@ -627,7 +628,7 @@ class BatchFilesView(BatchBase):
         ``?row=<id>``: the files of that row, in one page, without the
         documents (a bodyless 404 for a row that is not this run's).
         ``?unplaced=1``: the measurements of no row (not the tables or the exports), without the documents.
-        ``?aside=1``: the files set aside (``decision`` ``aside``), the
+        ``?aside=1``: the files set aside (``decision`` ``aside``, the images that belong to a row excepted), the
         measurements whose name carries an alert word and that were not put
         back (``options["kept_files"]``), then the documents.
         """
@@ -648,7 +649,7 @@ class BatchFilesView(BatchBase):
         if request.GET.get("aside") == "1":
             kept_back = {str(i) for i in run.options.get("kept_files") or ()}
             found = found.filter(
-                Q(decision="aside")
+                Q(decision="aside") & ~_GROUPED_IMAGE
                 | Q(nature="measure", tokens__contains=[ALERT_TOKEN])
                 & ~Q(pk__in=kept_back)
             )
@@ -754,6 +755,10 @@ def _closeup(item, isolated, targets):
     return {"mode": "attach" if attached else "own", "target": targets.get(key)}
 
 
+_GROUPED_IMAGE = Q(nature="image", row__isnull=False)
+"""An image that belongs to a row (an acquisition, a macro/micro view): the measurement pipeline marks every image ``aside``, the campaign uses it."""
+
+
 def _file(item, names, techniques, added, kept, closeup=None):
     """One file in the review-row shape the measurement front reads (``display``, ``technique``, ``outcome``…).
 
@@ -762,8 +767,11 @@ def _file(item, names, techniques, added, kept, closeup=None):
     ``options["added_files"]`` and ``options["kept_files"]``; call under
     ``translation.override(run.language)``. ``alert`` is true for a
     measurement whose name carries an alert word (the build leaves it out
-    unless ``kept``). *closeup* is ``_closeup``'s answer.
+    unless ``kept``). *closeup* is ``_closeup``'s answer. An image that belongs
+    to a row is ``ready``, never set aside, whatever the measurement pipeline
+    stored.
     """
+    belongs = item.nature == "image" and item.row_id is not None
     return {
         "id": str(item.id),
         "closeup": closeup,
@@ -775,8 +783,8 @@ def _file(item, names, techniques, added, kept, closeup=None):
         "reason_label": measurement_views.reason_label(item),
         "row": str(item.row_id) if item.row_id else None,
         "state": item.state,
-        "decision": item.decision,
-        "cause": _cause(item.cause),
+        "decision": "ready" if belongs else item.decision,
+        "cause": None if belongs else _cause(item.cause),
         "display": measurement_views.review_display(item, names),
         "technique": _technique(item, techniques),
         "content_family": matching.family_of(item.content_preset),
@@ -1410,14 +1418,7 @@ def _manifest_label(reason):
 _manifest_error = partial(measurement_views._error, label=_manifest_label)
 
 
-def document_manifest_transaction(run):
-    """The transaction id the manifest of the run's Document is created under (``transaction_id`` of the core route).
-
-    Distinct from the run's own ``transaction_id``, which names what the write
-    publishes: the Document's manifest is created outside the run and a delete
-    never takes it away.
-    """
-    return uuid.uuid5(run.transaction_id, "document-manifest")
+document_manifest_transaction = manifests.document_transaction
 
 
 def _facsimile_tiles(document_id):
@@ -1518,6 +1519,7 @@ class BatchDocumentManifestView(BatchBase):
             if _holds_facsimile(node, tiles):
                 return _manifest_error("has_manifest", 409, run.language)
             self._save(run, node, tiles, row)
+            manifests.remove_unattached(run)
         transaction.on_commit(
             lambda: files_writer.index_touched([str(run.document_id)])
         )
@@ -1875,8 +1877,9 @@ class BatchUndoView(BatchBase):
         """A run in ``collecting`` or ``review`` that wrote nothing: ``discard_run`` with its rows; no task is sent.
 
         Locks in the order of the write and the undo: the run, then its items,
-        then its rows.
+        then its rows. The Document manifest the run started and nothing names goes too.
         """
+        manifests.remove_unattached(locked)
         discard_run(locked, locked.rows)
         return _json({"state": "undone"})
 
