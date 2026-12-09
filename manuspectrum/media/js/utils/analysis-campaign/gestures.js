@@ -72,8 +72,8 @@ const homeOf = (row, pages) =>
 
 /**
  * The refusal common to every gesture on *row* in *frame* with *page* shown,
- * or `null`. A row whose page has no image service is never placed; a placed
- * row is moved only on the page it sits on.
+ * or `null`. A row whose page has no image service is never placed; a row
+ * that sits on a page is placed or moved only on that page.
  */
 const checked = (row, frame, page, pages) => {
     if (!row) return refused("no_row");
@@ -83,13 +83,8 @@ const checked = (row, frame, page, pages) => {
     if (home && !home.placeable) {
         return { refusal: "no_image", reason: home.reason || null };
     }
-    if (
-        stateOf(row) === "placed" &&
-        home &&
-        page &&
-        home.canvas !== page.canvas
-    ) {
-        return refused("elsewhere");
+    if (home && page && home.canvas !== page.canvas) {
+        return refused(stateOf(row) === "placed" ? "elsewhere" : "other_page");
     }
     return null;
 };
@@ -97,7 +92,8 @@ const checked = (row, frame, page, pages) => {
 /**
  * The points of the other rows of *page*, as `hitSpot` reads them: the placed
  * rows' positions and the zone centre of a stored Analysis of the run
- * (`stored_position`), each on the image the page shows.
+ * (`stored_position`, a target only when its zone is drawn on that page's own
+ * image), each on the image the page shows.
  */
 const spotsOf = (rows, current, page, frame) =>
     (rows || [])
@@ -106,7 +102,8 @@ const spotsOf = (rows, current, page, frame) =>
                 other.id !== current &&
                 page &&
                 other.page === page.canvas &&
-                ["placed", "stored"].includes(stateOf(other)),
+                (stateOf(other) === "placed" ||
+                    (stateOf(other) === "stored" && other.page_by === "image")),
         )
         .map((other) => ({
             id: other.id,
@@ -151,18 +148,30 @@ const sameSpot = ({ row, target, page }) => {
 };
 
 /**
- * Whether a point drawn on the page, `{resourceId, latlng}`, belongs to a
- * record that is not an Analysis of the run (*rows*' `analysis_id`) and lies
- * within *tolerance* pixels of *latlng*.
+ * Whether a point drawn on the page, `{resourceId, nodeId, latlng}`, is the
+ * zone of an Analysis (*zoneNode*, the node `GET pages` names) that is not an
+ * Analysis of the run (*rows*' `analysis_id`) and lies within *tolerance*
+ * pixels of *latlng*. A point of another node (a Sample, a Component, an
+ * Interpretation) is not one; without *zoneNode* nothing can be told.
  */
-export const foreignPoint = ({ features, rows, latlng, frame, tolerance }) => {
-    if (!Array.isArray(features) || !features.length || !latlng) return false;
+export const foreignPoint = ({
+    features,
+    rows,
+    latlng,
+    frame,
+    tolerance,
+    zoneNode,
+}) => {
+    if (!zoneNode || !Array.isArray(features) || !features.length || !latlng) {
+        return false;
+    }
     const own = new Set(
         (rows || []).map((other) => other.analysis_id).filter(Boolean),
     );
     const unit = 2 ** frame.zoom;
     return features.some(
         (feature) =>
+            feature.nodeId === zoneNode &&
             feature.resourceId &&
             !own.has(feature.resourceId) &&
             feature.latlng &&
@@ -181,13 +190,13 @@ export const foreignPoint = ({ features, rows, latlng, frame, tolerance }) => {
  * of the run already holds, declares the same measurement point (both rows get
  * the target's point name, else its code; the row takes its position and its
  * folio; a stored Analysis of the run is a target too, and is left as it is).
- * A click within the tolerance of a point of a record that is not a row of
- * the run is refused (`other_analysis`). The result is `{kind:
+ * A click within the tolerance of the zone point of an Analysis that is not a
+ * row of the run is refused (`other_analysis`). The result is `{kind:
  * "point"|"same", items, …}` for `POST placements`, or `{refusal}` (`no_row`,
- * `not_placeable`, `not_ready`, `no_image`, `elsewhere`, `outside`,
- * `no_name`, `other_analysis`). `latlng` is the clicked Leaflet position,
- * `zoom` the map's, `pages` the Document's pages and `features` the points
- * the viewer draws.
+ * `not_placeable`, `not_ready`, `no_image`, `elsewhere`, `other_page`,
+ * `outside`, `no_name`, `other_analysis`). `latlng` is the clicked Leaflet
+ * position, `zoom` the map's, `pages` the Document's pages, `features` the
+ * points the viewer draws and `zoneNode` the node of an Analysis's zone.
  */
 export const pointGesture = ({
     rows,
@@ -198,6 +207,7 @@ export const pointGesture = ({
     latlng,
     zoom,
     features,
+    zoneNode,
 }) => {
     const refusal = checked(row, frame, page, pages);
     if (refusal) return refusal;
@@ -213,7 +223,7 @@ export const pointGesture = ({
             page,
         });
     }
-    if (foreignPoint({ features, rows, latlng, frame, tolerance })) {
+    if (foreignPoint({ features, rows, latlng, frame, tolerance, zoneNode })) {
         return refused("other_analysis");
     }
     return { kind: "point", items: [item(row, page, { position: where })] };
@@ -249,29 +259,34 @@ export const noneGesture = ({ row }) => {
 /** Whether a row waits for its page to be validated. */
 const toCheck = (row) => placeable(row) && stateOf(row) === "to_check";
 
-/** The component zones of *page* nobody checked yet. */
+/** The component zones of *page* nobody checked yet, drawn on the page's own image: a zone of another image is never written, so it is never to check. */
 export const zonesToCheck = (zones, page) =>
     page
         ? (zones || []).filter(
-              (zone) => zone.canvas === page.canvas && !zone.confirmed,
+              (zone) =>
+                  zone.canvas === page.canvas &&
+                  zone.by === "image" &&
+                  !zone.confirmed,
           )
         : [];
 
 /**
  * « Validate the page »: every row of *rows* whose position is still to check
  * and every component zone of *zones* on *page* not checked yet, confirmed in
- * one call. A position or zone of the export whose image is not the page's
- * own (the server says so: `page_by` or `by` is not `image`) is refused,
- * nothing is moved: it has to be placed again on this page.
+ * one call. A position of the export whose image is not the page's own (the
+ * server says so: `page_by` is not `image`) is refused, nothing is moved: it
+ * has to be placed again on this page (`foreign_image`, naming the rows in
+ * `names`). A zone on another image is left out.
  */
 export const validateGesture = ({ rows, zones, page }) => {
     const waiting = (rows || []).filter(toCheck);
     const marked = zonesToCheck(zones, page);
-    if (
-        waiting.some((row) => row.page_by !== "image") ||
-        marked.some((zone) => zone.by !== "image")
-    ) {
-        return refused("foreign_image");
+    const foreign = waiting.filter((row) => row.page_by !== "image");
+    if (foreign.length) {
+        return {
+            refusal: "foreign_image",
+            names: foreign.map((row) => rowCode(row) || "—").join(", "),
+        };
     }
     const items = waiting.map((row) => ({ row: row.id, confirm: true }));
     if (!items.length && !marked.length) return refused("nothing_to_validate");
@@ -413,7 +428,11 @@ const REFUSALS = {
     ],
     foreign_image: [
         "acImageForeignImage",
-        "A position of the export was drawn on another image than this page's: place it again on this page, then validate.",
+        "{names}: drawn on another image than this page's. Place again on this page, then validate.",
+    ],
+    other_page: [
+        "acImageOtherPage",
+        "This measurement belongs to another page than the one shown: choose it in the list to go to its page.",
     ],
     other_analysis: [
         "acImageOtherAnalysis",
@@ -436,17 +455,16 @@ const REASONS = {
     ],
 };
 
-/** The sentence for a refusal code of a gesture (and the *reason* a page gave, `pages[].reason`), `""` for an unknown code. */
-export const refusalText = (code, reason) => {
+/** The sentence for a refusal code of a gesture (*reason*: the `pages[].reason` of a page; *names*: the rows a `foreign_image` refusal names), `""` for an unknown code. */
+export const refusalText = (code, reason, names) => {
     if (
         code === "no_image" &&
         Object.prototype.hasOwnProperty.call(REASONS, reason)
     ) {
         return t(REASONS[reason][0], REASONS[reason][1]);
     }
-    return Object.prototype.hasOwnProperty.call(REFUSALS, code)
-        ? t(REFUSALS[code][0], REFUSALS[code][1])
-        : "";
+    if (!Object.prototype.hasOwnProperty.call(REFUSALS, code)) return "";
+    return tv(REFUSALS[code][0], REFUSALS[code][1], { names: names || "" });
 };
 
 /** The line the live region says after a gesture: what was placed where. */
@@ -475,13 +493,22 @@ export const liveText = (result, row, page) => {
     if (result.kind === "none") {
         return tv("acImageNoPosition", "{code}: no position.", { code });
     }
-    return plural(
-        result.items.length + Object.keys(result.zones || {}).length,
+    const zones = Object.keys(result.zones || {}).length;
+    const positions = plural(
+        result.items.length,
         "acImageValidated",
         "{n} position validated on {page}.",
         "{n} positions validated on {page}.",
         { page: where },
     );
+    return zones
+        ? `${positions} ${plural(
+              zones,
+              "acImageZonesValidated",
+              "{n} zone checked.",
+              "{n} zones checked.",
+          )}`
+        : positions;
 };
 
 const STATES = {
@@ -513,6 +540,9 @@ export const rowLine = (row) => {
         hint: [
             cellText("word", cellOf(row, "word")),
             cellText("note", cellOf(row, "note")),
+            state === "to_check" && row.page_by === "folio"
+                ? t("acImageDrawnElsewhere", "drawn on another image")
+                : "",
         ]
             .filter(Boolean)
             .join(" · "),

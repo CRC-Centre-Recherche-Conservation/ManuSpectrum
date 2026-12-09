@@ -1043,14 +1043,20 @@ def _zone_choices(run, zones):
     return zones
 
 
-def _confirm_zones(run, choices):
-    """Record that the Component zones of *choices* (``{key: bool}``) were checked on the image (``True``) or not (``False``): ``options["confirmed_zones"]``, ``{key: position}``, the position the export holds for the key."""
-    if not choices:
-        return
+def _zone_positions(run):
+    """``{key: position}`` of the Component zones of the run's export that have a position, the first zone of a key winning (the one ``targets.named_zone`` picks)."""
     positions = {}
     for zone in run.options.get("component_zones") or ():
         if isinstance(zone.get("position"), Mapping):
             positions.setdefault(targets.zone_key(zone), zone["position"])
+    return positions
+
+
+def _confirm_zones(run, choices):
+    """Record that the Component zones of *choices* (``{key: bool}``) were checked on the image (``True``) or not (``False``): ``options["confirmed_zones"]``, ``{key: position}``, the position the export holds for the key."""
+    if not choices:
+        return
+    positions = _zone_positions(run)
 
     def update(options):
         held = {
@@ -1073,7 +1079,8 @@ def place(run, items, zones=None):
     away: an export position comes back to be checked). ``confirm: true``
     copies the row's own position (an export one) into a typed claim and
     takes no ``position``. A position's ``image`` must be an image service or
-    a canvas of the Document's manifest, a confirmed one included. *zones*
+    a canvas of the Document's manifest, a confirmed one included, and so
+    must the image of a Component zone checked. *zones*
     (``{key: bool}``, the ``key`` of ``component_zones``) records that
     Component zones of the export were checked on the image (``True``) or not
     any more (``False``); *items* may then be empty. All or nothing, in one
@@ -1110,7 +1117,12 @@ def place(run, items, zones=None):
                     raise ValueError("bad_value")
                 fields = {**fields, "position": held}
             resolved.append((row_id, fields))
-        _on_document(locked, [f["position"] for _, f in resolved if "position" in f])
+        positions = _zone_positions(locked)
+        _on_document(
+            locked,
+            [f["position"] for _, f in resolved if "position" in f]
+            + [positions[key] for key, on in choices.items() if on],
+        )
         priority = settings_store.load(locked.user, "priority")
         now = timezone.now()
         for row_id, fields in resolved:

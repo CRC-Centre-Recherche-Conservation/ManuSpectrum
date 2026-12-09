@@ -13006,3 +13006,40 @@ msgid ""
 msgstr ""
 "La zone du composant vient d'un export d'annotations et personne ne l'a "
 "vérifiée sur l'image : le composant est créé sans zone."
+
+# analysis campaign: on the image, second fix wave
+#: templates/javascript.htm
+msgid ""
+"{names}: drawn on another image than this page's. Place again on this page, "
+"then validate."
+msgstr ""
+"{names} : dessinée sur une autre image que celle de cette page. Placez-la de "
+"nouveau sur cette page, puis validez."
+
+#: templates/javascript.htm
+msgid ""
+"This measurement belongs to another page than the one shown: choose it in "
+"the list to go to its page."
+msgstr ""
+"Cette mesure appartient à une autre page que celle affichée : choisissez-la "
+"dans la liste pour aller à sa page."
+
+#: templates/javascript.htm
+msgid "drawn on another image"
+msgstr "dessinée sur une autre image"
+
+#: templates/javascript.htm
+msgid "on another image: not written"
+msgstr "sur une autre image : non écrite"
+
+#: templates/javascript.htm
+msgid "{n} zones checked."
+msgstr "{n} zones vérifiées."
+
+#: templates/javascript.htm
+msgid "{n} zone checked."
+msgstr "{n} zone vérifiée."
+
+#: templates/views/components/workflows/analysis-campaign-workflow/ac-table-step.htm
+msgid "Reading the measurements…"
+msgstr "Lecture des mesures…"

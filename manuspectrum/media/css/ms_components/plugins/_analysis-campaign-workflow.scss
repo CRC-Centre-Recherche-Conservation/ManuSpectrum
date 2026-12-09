@@ -513,6 +513,11 @@ $ac-typed: #7b4bb0;
     stroke-dasharray: none;
 }
 
+.ac-zone--foreign {
+    stroke-dasharray: 2 4;
+    opacity: 0.6;
+}
+
 // The rectangle being drawn with the zone tool (leaflet-draw's `shapeOptions.className`).
 .ac-draw {
     stroke: $mf-accent;

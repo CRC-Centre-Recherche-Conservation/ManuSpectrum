@@ -226,6 +226,7 @@ describe("zonesOf", () => {
                     [-640 / UNIT, (320 + 64) / UNIT],
                 ],
                 checked: false,
+                foreign: false,
             },
         ]);
     });
@@ -245,6 +246,27 @@ describe("zonesOf", () => {
         expect(found.map((z) => [z.label, z.checked])).toEqual([
             ["Done", true],
             ["Open", false],
+        ]);
+    });
+
+    it("marks a zone drawn on another image than the page's", () => {
+        const found = zonesOf(
+            [
+                {
+                    ...zone("Far", PAGE.canvas, at("rect", { w: 4, h: 4 })),
+                    by: "folio",
+                },
+                {
+                    ...zone("Near", PAGE.canvas, at("rect", { w: 4, h: 4 })),
+                    by: "image",
+                },
+            ],
+            FRAME,
+            PAGE,
+        );
+        expect(found.map((z) => [z.label, z.foreign])).toEqual([
+            ["Far", true],
+            ["Near", false],
         ]);
     });
 
@@ -292,5 +314,24 @@ describe("drawZones", () => {
         expect(made[0].tooltip.content.children).toHaveLength(0);
         expect(made[1].options.className).toBe("ac-zone ac-zone--checked");
         expect(made[1].tooltip).toBeNull();
+    });
+
+    it("dots a zone of another image and says it is not written", () => {
+        const { L, made } = fakeL();
+        const group = { clearLayers: vi.fn(), addLayer: vi.fn() };
+        drawZones(L, group, [
+            {
+                label: "Initial",
+                foreign: true,
+                bounds: [
+                    [0, 0],
+                    [1, 1],
+                ],
+            },
+        ]);
+        expect(made[0].options.className).toBe("ac-zone ac-zone--foreign");
+        expect(made[0].tooltip.content.textContent).toBe(
+            "Initial · on another image: not written",
+        );
     });
 });

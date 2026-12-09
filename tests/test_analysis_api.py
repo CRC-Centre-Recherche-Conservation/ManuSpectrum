@@ -33,6 +33,8 @@ from manuspectrum.constants.analysis_batches import (
     MAX_TYPED_ROWS,
 )
 from manuspectrum.measurement_files import intake, matching, prepare, staging
+from manuspectrum.utils.role_links import role_node
+from manuspectrum.utils.roles import ROLES
 from manuspectrum.models import (
     AnalysisRow,
     MeasurementDecision,
@@ -4039,6 +4041,7 @@ class PagesRouteTests(ApiCase):
                 "viewer_manifest": None,
                 "pages": [],
                 "export": {"zones": 0, "matched": 0, "component_zones": []},
+                "zone_node": str(role_node(*ROLES["zone"]).nodeid),
             },
         )
 
@@ -4167,8 +4170,44 @@ class PagesRouteTests(ApiCase):
             [("2r|initial", True), ("2r|border", False)],
         )
 
+    def test_the_pages_name_the_node_of_an_analysis_zone(self):
+        body = self.pages(self.make_batch(state="review"), manifest_of(1)).json()
+        self.assertEqual(body["zone_node"], str(role_node(*ROLES["zone"]).nodeid))
+
+    def test_two_zones_of_one_key_are_checked_together(self):
+        run = self.make_batch(state="review")
+        zone = {
+            "image": "https://h/iiif/3/p2",
+            "width": 100,
+            "height": 200,
+            "shape": "rect",
+            "x": 1,
+            "y": 2,
+            "w": 30,
+            "h": 40,
+        }
+        MeasurementRun.objects.filter(pk=run.pk).update(
+            options={
+                "component_zones": [
+                    {"label": "Initial", "folio": "2r", "position": zone},
+                    {
+                        "label": "Initial",
+                        "folio": "2r",
+                        "position": {**zone, "x": 50},
+                    },
+                ],
+                "confirmed_zones": {"2r|initial": zone},
+            }
+        )
+        body = self.pages(run, manifest_of(3)).json()
+        self.assertEqual(
+            [z["confirmed"] for z in body["export"]["component_zones"]],
+            [True, True],
+        )
+
     def test_the_sql_count_does_not_grow_with_the_canvases(self):
         counts = []
+        self.pages(self.make_batch(state="review"), manifest_of(1))
         for canvases in (10, 300):
             run = self.make_batch(state="review")
             with CaptureQueriesContext(connection) as queries:
@@ -4311,6 +4350,56 @@ class PlacementRouteTests(ApiCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"], "zone_not_in_document")
         self.assertEqual(self.listed()[str(far.id)]["placement"], "to_check")
+
+    def test_a_stored_analysis_sits_on_the_page_of_its_zone(self):
+        stored = self.row(7, folio="1r")
+        analysis = uuid.uuid4()
+        AnalysisRow.objects.filter(pk=stored.pk).update(analysis_id=analysis)
+        centre = {**self.POINT, "image": self.SERVICE + "/"}
+        with mock.patch.object(
+            placement, "stored_zones", return_value={str(analysis): centre}
+        ):
+            shown = self.listed()[str(stored.id)]
+        self.assertEqual(
+            (shown["page"], shown["page_by"]), ("https://h/canvas/2", "image")
+        )
+
+    def test_a_stored_analysis_without_a_readable_zone_keeps_the_page_of_its_folio(
+        self,
+    ):
+        stored = self.row(7, folio="1r")
+        analysis = uuid.uuid4()
+        AnalysisRow.objects.filter(pk=stored.pk).update(analysis_id=analysis)
+        with mock.patch.object(
+            placement, "stored_zones", return_value={str(analysis): None}
+        ):
+            shown = self.listed()[str(stored.id)]
+        self.assertEqual(
+            (shown["page"], shown["page_by"]), ("https://h/canvas/1", "folio")
+        )
+
+    def test_a_zone_on_an_image_outside_the_document_is_not_checked(self):
+        far = {
+            **self.POINT,
+            "image": "https://h/iiif/3/other",
+            "shape": "rect",
+            "w": 30,
+            "h": 40,
+        }
+        MeasurementRun.objects.filter(pk=self.run.pk).update(
+            options={
+                "component_zones": [
+                    {"label": "Initial", "folio": "2r", "position": far}
+                ]
+            }
+        )
+        response = self.post({"items": [], "zones": {"2r|initial": True}})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "zone_not_in_document")
+        self.run.refresh_from_db()
+        self.assertFalse(self.run.options.get("confirmed_zones"))
+        back = self.post({"items": [], "zones": {"2r|initial": False}})
+        self.assertEqual(back.status_code, 200)
 
     def test_a_placed_position_refreshes_the_component_notices(self):
         with mock.patch.object(

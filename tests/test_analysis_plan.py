@@ -1841,6 +1841,14 @@ class ComponentZoneTests(PlanCase):
         self.assertEqual(self.zone_ops([found]), [])
         self.assertIn("zone_not_in_document", found.warnings)
 
+    def test_an_unchecked_zone_off_the_document_warns_to_check_not_the_geometry(
+        self,
+    ):
+        other = export_zone(image="https://h.example/iiif/3/other.tif")
+        found = self.planned_after([other], {})
+        self.assertIn("component_zone_to_check", found.warnings)
+        self.assertNotIn("zone_not_in_document", found.warnings)
+
     def test_the_services_of_the_zones_are_read_with_those_of_the_rows(self):
         run = self.run_of(
             components=self.create_component(), component_zones=[export_zone()]

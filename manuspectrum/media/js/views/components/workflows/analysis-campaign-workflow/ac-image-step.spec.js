@@ -20,6 +20,9 @@ vi.mock("arches", () => ({
             measurement_runs: "/api/measurement-files/runs",
             measurement_codes: "/api/measurement-files/codes",
             measurement_documents: "/api/measurement-files/documents",
+            iiifannotationnodes: "/iiifannotationnodes",
+            iiifannotations: "/iiifannotations",
+            iiifannotations_batch: "/iiifannotations/batch",
         },
     },
 }));
@@ -29,7 +32,12 @@ vi.mock(
     () => ({ default: '<div class="probe"></div>' }),
 );
 
-const fakes = vi.hoisted(() => ({ viewers: [], rectangles: [], groups: [] }));
+const fakes = vi.hoisted(() => ({
+    viewers: [],
+    rectangles: [],
+    groups: [],
+    cached: {},
+}));
 
 vi.mock("views/components/iiif-viewer", async () => {
     const ko = (await import("knockout")).default;
@@ -56,6 +64,54 @@ vi.mock("views/components/iiif-viewer", async () => {
             this.manifestData.subscribe((data) => {
                 if (data) this.canvas(PAGES[0].id);
             });
+            this.getCanvasService = (canvas) => canvas.id;
+            // The annotation loading of Arches' viewer (iiif-viewer.js 8.2,
+            // `buildAnnotationNodes`): a batch when the manifest is read, the
+            // per-canvas preload 100 ms after a call that found no canvas.
+            this.annotationCounts = ko.observable({});
+            let batch = null;
+            const batchOnce = () => {
+                const ids = this.canvases().map((c) => c.id);
+                if (!ids.length) return Promise.resolve(false);
+                batch =
+                    batch ||
+                    window
+                        .fetch("/iiifannotations/batch", {
+                            method: "POST",
+                            body: JSON.stringify({ canvases: ids }),
+                        })
+                        .then(() => {
+                            ids.forEach((id) => (fakes.cached[id] = true));
+                            return true;
+                        });
+                return batch;
+            };
+            window
+                .fetch("/iiifannotationnodes")
+                .then((response) => response.text())
+                .then((text) =>
+                    this.annotationNodes(
+                        JSON.parse(text).map((node) => {
+                            const preloadAll = () =>
+                                this.canvases().forEach((canvas) => {
+                                    if (!fakes.cached[canvas.id]) {
+                                        window.fetch(
+                                            `/iiifannotations?canvas=${canvas.id}&nodeid=${node.nodeid}`,
+                                        );
+                                    }
+                                });
+                            const initialise = async () => {
+                                const preloading = batchOnce();
+                                if (!(await preloading)) {
+                                    setTimeout(preloadAll, 100);
+                                }
+                            };
+                            this.manifestData.subscribe(initialise);
+                            initialise();
+                            return { active: ko.observable(false) };
+                        }),
+                    ),
+                );
             this.getManifestData = vi.fn(() => this.manifestData({ read: 1 }));
             this.selectCanvas = vi.fn((canvas) => this.canvas(canvas.id));
         },
@@ -122,7 +178,7 @@ vi.mock("leaflet", () => {
 import ko from "knockout";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import { campaignStores } from "utils/analysis-campaign/run-store";
-import "./ac-image-step";
+import { annotationTiming } from "./ac-image-step";
 
 const settle = async () => {
     for (let i = 0; i < 30; i += 1) await new Promise((r) => setTimeout(r, 0));
@@ -229,6 +285,7 @@ const server = ({
     viewerManifest = manifest,
     pages = PAGES,
     zones = [],
+    zoneNode = "zone-node",
 } = {}) => {
     const calls = [];
     const fail = new Map();
@@ -279,6 +336,9 @@ const server = ({
         return target;
     };
     window.fetch = vi.fn(async (url, init = {}) => {
+        if (url.startsWith("/iiifannotation")) {
+            return reply(200, url === "/iiifannotationnodes" ? [] : {});
+        }
         const method = init.method || "GET";
         const body = init.body ? JSON.parse(init.body) : undefined;
         const path = url.split("?")[0].replace("/api/analysis-batches", "");
@@ -308,6 +368,7 @@ const server = ({
                           manifest,
                           viewer_manifest: viewerManifest,
                           pages,
+                          zone_node: zoneNode,
                           export: {
                               zones: 1,
                               matched: 1,
@@ -413,13 +474,44 @@ const stateOf = (model, id) =>
         .find((l) => l.id === id).state;
 
 describe("the step « On the image »", () => {
+    const timing = { ...annotationTiming };
     beforeEach(() => {
+        annotationTiming.settle = 0;
+        annotationTiming.wait = 0;
+        fakes.cached = {};
         fakes.viewers.length = 0;
         fakes.rectangles.length = 0;
         fakes.groups.length = 0;
     });
     afterEach(() => {
+        Object.assign(annotationTiming, timing);
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+    });
+
+    it("gives the viewer its manifest after its annotation nodes, so it reads the annotations of every page in one batch", async () => {
+        Object.assign(annotationTiming, timing);
+        server();
+        const seen = [];
+        const wrapped = window.fetch;
+        window.fetch = vi.fn(async (url, init = {}) => {
+            if (url === "/iiifannotationnodes") {
+                return reply(200, [{ nodeid: "n1" }, { nodeid: "n2" }]);
+            }
+            if (url.startsWith("/iiifannotations")) {
+                seen.push(`${init.method || "GET"} ${url}`);
+                if (init.method === "POST") {
+                    await new Promise((resolve) => setTimeout(resolve, 300));
+                }
+                return reply(200, {});
+            }
+            return wrapped(url, init);
+        });
+        await mount();
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        expect(seen.filter((call) => call.startsWith("POST"))).toEqual([
+            "POST /iiifannotations/batch",
+        ]);
+        expect(seen.filter((call) => call.startsWith("GET"))).toEqual([]);
     });
 
     it("reads the run, the rows and the pages once each and lists the rows by page", async () => {
@@ -539,6 +631,7 @@ describe("the step « On the image »", () => {
             const { calls } = server();
             const { model } = await mount();
             const map = await giveMap(model);
+            model.currentId(null);
             await clickAt(map, 100, 100);
             expect(model.error()).toContain("Choose a measurement");
             model.selectRow("a");
@@ -762,10 +855,53 @@ describe("the step « On the image »", () => {
             makeRow("f", { folio: cell("32r", "read", "name") }),
         ];
 
-        it("opens on the page of the first row to place", async () => {
+        it("opens on the page of the first row to place, with that row current", async () => {
             server({ rows: onPageTwo() });
             const { model } = await mount();
             expect(model.canvas()).toBe(IMAGE(2));
+            expect(model.currentId()).toBe("e");
+        });
+
+        it("opens on that page again when the viewer falls back to its first canvas as the map appears, until the person chooses", async () => {
+            server({ rows: onPageTwo() });
+            const { model } = await mount();
+            model.canvas(IMAGE(1));
+            model.currentId(null);
+            await giveMap(model);
+            expect(model.canvas()).toBe(IMAGE(2));
+            expect(model.currentId()).toBe("e");
+            model.selectRow("a");
+            model.canvas(IMAGE(1));
+            model.currentId(null);
+            await giveMap(model);
+            expect(model.canvas()).toBe(IMAGE(1));
+        });
+
+        it("goes to the page of a row chosen before the viewer is ready, once it is, and not before", async () => {
+            server({ rows: onPageTwo() });
+            const { model } = await mount();
+            model.canvas(IMAGE(1));
+            model.manifestData(undefined);
+            model.selectRow("e");
+            expect(model.currentId()).toBe("e");
+            expect(model.canvas()).toBe(IMAGE(1));
+            model.manifestData({ read: 1 });
+            expect(model.canvas()).toBe(IMAGE(2));
+        });
+
+        it("refuses a typed place for a row whose page is not the one shown", async () => {
+            const { calls } = server({ rows: onPageTwo() });
+            const { model } = await mount();
+            await giveMap(model);
+            model.canvas(IMAGE(1));
+            model.currentId("e");
+            await settle();
+            model.coordinates("10 10");
+            model.placeTyped();
+            await settle();
+            expect(writes(calls)).toEqual([]);
+            expect(model.error()).toContain("another page than the one shown");
+            expect(model.coordinates()).toBe("10 10");
         });
 
         it("opens on the page of the first position to check when no row is left to place", async () => {
@@ -929,7 +1065,7 @@ describe("the step « On the image »", () => {
             model.validatePage();
             await settle();
             expect(writes(calls)).toEqual([]);
-            expect(model.error()).toContain("place it again on this page");
+            expect(model.error()).toContain("code-c: drawn on another image");
             expect(stateOf(model, "c")).toBe("to_check");
         });
 
@@ -1009,17 +1145,33 @@ describe("the step « On the image »", () => {
             ]);
         });
 
-        it("is not validated from the image that is not the page's", async () => {
+        it("on another image than the page's is left out of the validation, which goes on for the rows", async () => {
+            const { calls } = server({ zones: [zone({ by: "folio" })] });
+            const { model } = await mount();
+            await giveMap(model);
+            expect(model.toValidate()).toBe(1);
+            model.validatePage();
+            await settle();
+            expect(placementsOf(calls).map((c) => c.body)).toEqual([
+                { items: [{ row: "c", confirm: true }] },
+            ]);
+            expect(model.toValidate()).toBe(0);
+        });
+
+        it("on another image alone leaves nothing to validate, and is drawn as not written", async () => {
             const { calls } = server({
                 rows: [makeRow("a", { folio: cell("31v", "read", "name") })],
                 zones: [zone({ by: "folio" })],
             });
             const { model } = await mount();
             await giveMap(model);
+            expect(model.toValidate()).toBe(0);
+            expect(zonesDrawn().map((l) => l.options.className)).toEqual([
+                "ac-zone ac-zone--foreign",
+            ]);
             model.validatePage();
             await settle();
             expect(writes(calls)).toEqual([]);
-            expect(model.error()).toContain("place it again on this page");
         });
     });
 
@@ -1073,6 +1225,7 @@ describe("the step « On the image »", () => {
                     placement: "stored",
                     analysis_id: "an-1",
                     stored_position: spot(700, 800),
+                    page_by: "image",
                 },
             );
 
@@ -1101,22 +1254,40 @@ describe("the step « On the image »", () => {
             ]);
         });
 
-        it("says to take the analyses up when the point hit is a record that is not a row of the run", async () => {
-            const { calls } = server();
-            const { model } = await mount();
-            const map = await giveMap(model);
-            const viewer = fakes.viewers[0];
+        const drawnAt = (viewer, feature) =>
             viewer.params.onEachFeature(
-                { properties: { resourceId: "someone-else" } },
+                { properties: feature },
                 {
                     options: {},
                     getLatLng: () => ({ lat: -5000 / UNIT, lng: 4000 / UNIT }),
                 },
             );
+
+        it("says to take the analyses up when the point hit is the zone of an analysis that is not a row of the run", async () => {
+            const { calls } = server();
+            const { model } = await mount();
+            const map = await giveMap(model);
+            drawnAt(fakes.viewers[0], {
+                resourceId: "someone-else",
+                nodeId: "zone-node",
+            });
             model.selectRow("a");
             await clickAt(map, 4002, 5001);
             expect(writes(calls)).toEqual([]);
             expect(model.error()).toContain("not in this campaign");
+        });
+
+        it("lets the click through on the point of a record of another node", async () => {
+            const { calls } = server();
+            const { model } = await mount();
+            const map = await giveMap(model);
+            drawnAt(fakes.viewers[0], {
+                resourceId: "a-sample",
+                nodeId: "sample-node",
+            });
+            model.selectRow("a");
+            await clickAt(map, 4002, 5001);
+            expect(writes(calls)).toHaveLength(1);
         });
     });
 
@@ -1163,6 +1334,35 @@ describe("the step « On the image »", () => {
             expect(model.tool()).toBe("point");
             map.handlers["draw:canceled"]();
             expect(model.tool()).toBe("point");
+        });
+    });
+
+    describe("Esc while a zone is being drawn", () => {
+        it("cancels the whole gesture: the release that follows places nothing", async () => {
+            const { calls } = server();
+            const { model } = await mount();
+            const map = await giveMap(model);
+            model.selectRow("a");
+            model.chooseTool("zone");
+            map.handlers.mousedown();
+            map.handlers["draw:canceled"]();
+            map.handlers.mouseup();
+            await clickAt(map, 4000, 5000);
+            expect(writes(calls)).toEqual([]);
+            expect(model.tool()).toBe("point");
+            await clickAt(map, 4000, 5000);
+            expect(writes(calls)).toHaveLength(1);
+        });
+
+        it("swallows no click when no button was down", async () => {
+            const { calls } = server();
+            const { model } = await mount();
+            const map = await giveMap(model);
+            model.selectRow("a");
+            model.chooseTool("zone");
+            map.handlers["draw:canceled"]();
+            await clickAt(map, 4000, 5000);
+            expect(writes(calls)).toHaveLength(1);
         });
     });
 

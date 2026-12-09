@@ -22,6 +22,10 @@
                 </div>
                 <!-- /ko -->
 
+                <!-- ko if: reading -->
+                <p class="mf-empty" role="status">{% trans "Reading the measurements…" %}</p>
+                <!-- /ko -->
+
                 <!-- ko if: shown -->
                 <div class="d-flex flex-wrap align-items-center gap-16">
                     <span class="mf-big"><b data-bind="text: statusLine"></b></span>

@@ -72,6 +72,8 @@ from manuspectrum.views.explorer import export
 from manuspectrum.permissions.memo import resource_permission_memo
 from manuspectrum.utils.dates import valid_day
 from manuspectrum.utils.public_visibility import readable_nodegroup_ids
+from manuspectrum.utils.role_links import role_node
+from manuspectrum.utils.roles import ROLES
 from manuspectrum.utils.uuids import as_uuid
 from manuspectrum.views.measurement_files import (
     RunBase,
@@ -261,14 +263,16 @@ def _row(row, items, stored, claims=False, language=None, index=None):
     """The row's payload; *stored* the analyses that hold a zone (``placement.stored_zones``), *index* the pages of the Document (``geometry.page_index``).
 
     ``page`` is the canvas of the page the row sits on and ``page_by`` what
-    says so, ``"image"`` (its position names that page's image) or
-    ``"folio"``, both ``null`` when it sits on none (``geometry.page_of``);
-    ``stored_position`` is the centre of the zone a stored Analysis holds, a
-    position in the pixels of its frame, else ``null``.
+    says so, ``"image"`` (its position, or the zone a stored Analysis holds,
+    names that page's image) or ``"folio"``, both ``null`` when it sits on
+    none (``geometry.page_of``); ``stored_position`` is the centre of the
+    zone a stored Analysis holds, a position in the pixels of its frame,
+    else ``null``.
     """
+    centre = stored.get(str(row.analysis_id)) if isinstance(stored, dict) else None
     page, page_by = (
         geometry.page_of(
-            (row.cells.get("position") or {}).get("value"),
+            centre or (row.cells.get("position") or {}).get("value"),
             (row.cells.get("folio") or {}).get("value"),
             index,
         )
@@ -289,9 +293,7 @@ def _row(row, items, stored, claims=False, language=None, index=None):
         "placement": placement.state_of(row.cells, row.analysis_id, stored),
         "page": page,
         "page_by": page_by,
-        "stored_position": (
-            stored.get(str(row.analysis_id)) if isinstance(stored, dict) else None
-        ),
+        "stored_position": centre,
         "files": [
             {
                 "id": str(i.id),
@@ -308,18 +310,21 @@ def _rows(run, found, claims=False):
     """The payloads of *found* rows: their files and the zones their analyses hold read once for all."""
     items = _items_by_row(run, [r.id for r in found])
     stored = placement.stored_zones(r.analysis_id for r in found)
-    index = _page_index(run, found)
+    index = _page_index(run, found, stored)
     return [
         _row(r, items.get(r.id, ()), stored, claims, run.language, index) for r in found
     ]
 
 
-def _page_index(run, found):
-    """``geometry.page_index`` of the Document's pages when a row of *found* holds a position or a folio to lay on them, else ``None``: one manifest read per listing."""
-    if not run.document_id or not any(
-        (r.cells.get("position") or {}).get("value")
-        or (r.cells.get("folio") or {}).get("value")
-        for r in found
+def _page_index(run, found, stored=None):
+    """``geometry.page_index`` of the Document's pages when a row of *found* holds a position, a folio or a stored zone (*stored*) to lay on them, else ``None``: one manifest read per listing."""
+    if not run.document_id or not (
+        any(stored.values() if isinstance(stored, dict) else ())
+        or any(
+            (r.cells.get("position") or {}).get("value")
+            or (r.cells.get("folio") or {}).get("value")
+            for r in found
+        )
     ):
         return None
     _, canvases = geometry.document_canvases(run.document_id)
@@ -1164,7 +1169,10 @@ class BatchPagesView(BatchBase):
     ``{key, label, folio, canvas, by, position, confirmed}``, the position in the
     pixels of its image, ``canvas`` the page it sits on or ``null`` and ``by`` why
     (``image`` or ``folio``, as a row's ``page_by``),
-    ``confirmed`` whether it was checked on the image). Database only:
+    ``confirmed`` whether it was checked on the image; zones of one key are
+    checked together, as the first of them says). ``zone_node`` is the node id
+    of an Analysis's zone (what the viewer's features carry as ``nodeId``).
+    Database only:
     nothing is fetched.
     """
 
@@ -1181,13 +1189,18 @@ class BatchPagesView(BatchBase):
             for claim in (cells.get("position") or {}).get("claims") or ()
             if claim.get("source") == "annotations"
         ]
+        node = role_node(*ROLES["zone"])
+        found["zone_node"] = str(node.nodeid) if node else None
+        first = {}
         found["export"] = {
             **geometry.export_counts(entries, found["pages"]),
             "component_zones": [
                 {
                     **zone,
                     "key": targets.zone_key(zone),
-                    "confirmed": targets.confirmed_position(run.options, zone),
+                    "confirmed": targets.confirmed_position(
+                        run.options, first.setdefault(targets.zone_key(zone), zone)
+                    ),
                 }
                 for zone in geometry.export_zones(
                     run.options.get("component_zones") or (), found["pages"]

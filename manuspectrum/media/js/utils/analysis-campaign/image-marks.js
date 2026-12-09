@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { stateOf } from "./image-list";
 import { boundsOf, latLngOf } from "./place";
 
@@ -81,8 +82,10 @@ export const drawMarks = (L, group, marks) => {
 
 /**
  * The Component zones of an export to outline on *page* (a `pages` entry): the
- * zones whose `canvas` is the page's, `{label, bounds}` with the Leaflet
- * bounds of `place.boundsOf` in *frame*. A zone without a rectangle, one on
+ * zones whose `canvas` is the page's, `{label, bounds, checked, foreign}`
+ * with the Leaflet bounds of `place.boundsOf` in *frame*; `foreign` is a zone
+ * drawn on another image than the page's (`by` not `image`), which is never
+ * written. A zone without a rectangle, one on
  * another page and a page shown without a frame draw nothing.
  */
 export const zonesOf = (zones, frame, page) => {
@@ -98,6 +101,7 @@ export const zonesOf = (zones, frame, page) => {
                 label: typeof zone.label === "string" ? zone.label : "",
                 bounds,
                 checked: Boolean(zone.confirmed),
+                foreign: Boolean(zone.by) && zone.by !== "image",
             });
         }
     }
@@ -106,20 +110,30 @@ export const zonesOf = (zones, frame, page) => {
 
 /**
  * Replaces the layers of *group* by outlines of the *zones* of `zonesOf`,
- * dashed while nobody checked them and plain once checked: no fill, not
+ * dashed while nobody checked them and plain once checked, dotted and told
+ * « on another image: not written » when drawn on another image: no fill, not
  * interactive, so a click on one is a click on the page. The label goes
  * through an element's `textContent`.
  */
 export const drawZones = (L, group, zones) => {
     group.clearLayers();
     for (const zone of zones) {
+        const classes = ["ac-zone"];
+        if (zone.checked) classes.push("ac-zone--checked");
+        if (zone.foreign) classes.push("ac-zone--foreign");
         const layer = L.rectangle(zone.bounds, {
             interactive: false,
-            className: zone.checked ? "ac-zone ac-zone--checked" : "ac-zone",
+            className: classes.join(" "),
         });
-        if (zone.label) {
+        const words = [
+            zone.label,
+            zone.foreign
+                ? t("acImageZoneElsewhere", "on another image: not written")
+                : "",
+        ].filter(Boolean);
+        if (words.length) {
             const label = document.createElement("span");
-            label.textContent = zone.label;
+            label.textContent = words.join(" · ");
             layer.bindTooltip(label, { permanent: false, direction: "top" });
         }
         group.addLayer(layer);

@@ -910,7 +910,12 @@
     ac-image-to-check='{% trans "{n} to check" as acImageToCheck %} "{{ acImageToCheck|escapejs }}"'
     ac-image-no-image='{% trans "This page has no image to place the measurement on." as acImageNoImage %} "{{ acImageNoImage|escapejs }}"'
     ac-image-no-service='{% trans "This page has no image service: nothing can be placed on it." as acImageNoService %} "{{ acImageNoService|escapejs }}"'
-    ac-image-foreign-image='{% trans "A position of the export was drawn on another image than this page's: place it again on this page, then validate." as acImageForeignImage %} "{{ acImageForeignImage|escapejs }}"'
+    ac-image-foreign-image='{% trans "{names}: drawn on another image than this page's. Place again on this page, then validate." as acImageForeignImage %} "{{ acImageForeignImage|escapejs }}"'
+    ac-image-other-page='{% trans "This measurement belongs to another page than the one shown: choose it in the list to go to its page." as acImageOtherPage %} "{{ acImageOtherPage|escapejs }}"'
+    ac-image-drawn-elsewhere='{% trans "drawn on another image" as acImageDrawnElsewhere %} "{{ acImageDrawnElsewhere|escapejs }}"'
+    ac-image-zone-elsewhere='{% trans "on another image: not written" as acImageZoneElsewhere %} "{{ acImageZoneElsewhere|escapejs }}"'
+    ac-image-zones-validated='{% trans "{n} zones checked." as acImageZonesValidated %} "{{ acImageZonesValidated|escapejs }}"'
+    ac-image-zones-validated-one='{% trans "{n} zone checked." as acImageZonesValidatedOne %} "{{ acImageZonesValidatedOne|escapejs }}"'
     ac-image-other-analysis='{% trans "That point belongs to an analysis that is not in this campaign: take up the existing analyses of the document in the data step to repeat it." as acImageOtherAnalysis %} "{{ acImageOtherAnalysis|escapejs }}"'
     ac-image-busy='{% trans "The previous change is still being saved: try again in a moment." as acImageBusy %} "{{ acImageBusy|escapejs }}"'
 

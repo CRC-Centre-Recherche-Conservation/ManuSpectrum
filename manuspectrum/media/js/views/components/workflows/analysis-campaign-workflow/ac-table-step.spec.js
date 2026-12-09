@@ -909,6 +909,29 @@ describe("the table step of the analysis campaign", () => {
         );
     });
 
+    it("says it is reading the measurements until the rows answer, never « 0 measurements »", async () => {
+        server();
+        const original = window.fetch;
+        let release = null;
+        const gate = new Promise((resolve) => {
+            release = resolve;
+        });
+        window.fetch = vi.fn(async (url, init) => {
+            if (/\/runs\/r1\/rows$/.test(url)) await gate;
+            return original(url, init);
+        });
+        const first = await mount();
+        expect(first.model.ready()).toBe(false);
+        expect(first.el.textContent).toContain("Reading the measurements…");
+        expect(first.el.textContent).not.toContain("0 measurements");
+        expect(first.el.textContent).not.toContain("There is no measurement");
+        expect(first.el.querySelector("table")).toBeNull();
+        release();
+        await settle();
+        expect(first.el.textContent).not.toContain("Reading the measurements…");
+        expect(first.el.querySelector("table")).not.toBeNull();
+    });
+
     it("says there is no measurement when a table with none is shown", async () => {
         server({ rows: [], toDecide: [] });
         // The run still announces a row: the table was emptied since.

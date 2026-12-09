@@ -790,15 +790,18 @@ def _component(ctx, draft, folio_text):
             _cell(row, "word"),
         )
         if export_zone is not None:
-            feature, _ = _zone(ctx, draft, export_zone["position"], "comp_zone")
-            if feature is not None and not targets.confirmed_position(
-                ctx.options, export_zone
-            ):
+            if not targets.confirmed_position(ctx.options, export_zone):
                 draft.warn(WARN_COMPONENT_ZONE_TO_CHECK)
-            elif feature is not None:
-                draft.op(
-                    "tile", "component", "location", placeholder, {"comp_zone": feature}
-                )
+            else:
+                feature, _ = _zone(ctx, draft, export_zone["position"], "comp_zone")
+                if feature is not None:
+                    draft.op(
+                        "tile",
+                        "component",
+                        "location",
+                        placeholder,
+                        {"comp_zone": feature},
+                    )
     return placeholder, zone
 
 

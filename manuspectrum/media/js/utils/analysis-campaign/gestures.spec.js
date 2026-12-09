@@ -297,6 +297,19 @@ describe("a stored Analysis of the run (D4)", () => {
         expect(result.kind).toBe("point");
     });
 
+    it("is a target only when its zone is drawn on the page's own image", () => {
+        const result = ask(
+            [row("a"), stored({ page_by: "folio" })],
+            latlng(703, 802),
+        );
+        expect(result.kind).toBe("point");
+    });
+
+    it("keeps the image of its zone for the row it is shared with", () => {
+        const result = ask([row("a"), stored()], latlng(703, 802));
+        expect(result.items[0].position.image).toBe(FRAME.image);
+    });
+
     it("takes the folio of its target for the row, so both name one spot", () => {
         const target = row(
             "b",
@@ -312,10 +325,12 @@ describe("a stored Analysis of the run (D4)", () => {
     });
 });
 
-describe("a point of a record that is not a row of the run", () => {
+describe("a point of an analysis that is not a row of the run", () => {
+    const ZONE_NODE = "zone-node";
     const features = [
         {
             resourceId: "foreign",
+            nodeId: ZONE_NODE,
             latlng: { lat: -640 / UNIT, lng: 320 / UNIT },
         },
     ];
@@ -329,6 +344,7 @@ describe("a point of a record that is not a row of the run", () => {
             latlng: at,
             zoom: 5,
             features,
+            zoneNode: ZONE_NODE,
             ...extra,
         });
 
@@ -342,6 +358,23 @@ describe("a point of a record that is not a row of the run", () => {
         expect(ask([row("a")], latlng(360, 640)).kind).toBe("point");
         const ours = row("o", {}, { analysis_id: "foreign" });
         expect(ask([row("a"), ours], latlng(322, 641)).kind).toBe("point");
+    });
+
+    it("lets a click through on the point of a record of another node (a Sample, an Interpretation)", () => {
+        const sample = [{ ...features[0], nodeId: "sample-node" }];
+        expect(
+            ask([row("a")], latlng(322, 641), { features: sample }).kind,
+        ).toBe("point");
+        const unnamed = [{ ...features[0], nodeId: undefined }];
+        expect(
+            ask([row("a")], latlng(322, 641), { features: unnamed }).kind,
+        ).toBe("point");
+    });
+
+    it("tells nothing apart when the server named no zone node", () => {
+        expect(ask([row("a")], latlng(322, 641), { zoneNode: null }).kind).toBe(
+            "point",
+        );
     });
 });
 
@@ -475,7 +508,7 @@ describe("a row placed on another page", () => {
         ).toBe("point");
     });
 
-    it("moves on its own page, and a position still to check or none is placed anywhere", () => {
+    it("moves on its own page", () => {
         const mine = placed("a", 10, 10);
         expect(
             pointGesture({
@@ -488,15 +521,44 @@ describe("a row placed on another page", () => {
                 zoom: 5,
             }).kind,
         ).toBe("point");
+    });
+
+    it("is refused on this page for a row to place, to check or decided, whose page is another", () => {
+        const base = { page: PAGE, pages: PAGES, frame: FRAME };
         const toCheck = row(
             "b",
             { position: cell(there, "read", "annotations") },
             { placement: "to_check", page: "c2" },
         );
+        const toPlace = row("c", {}, { page: "c2", page_by: "folio" });
+        for (const other of [toCheck, toPlace]) {
+            expect(
+                pointGesture({
+                    ...base,
+                    rows: [other],
+                    row: other,
+                    latlng: latlng(50, 50),
+                    zoom: 5,
+                }).refusal,
+            ).toBe("other_page");
+            expect(
+                coordinateGesture({
+                    ...base,
+                    rows: [other],
+                    row: other,
+                    text: "10 10",
+                }).refusal,
+            ).toBe("other_page");
+        }
+        expect(refusalText("other_page")).toMatch(/another page/);
+    });
+
+    it("is placed anywhere when it sits on no page", () => {
+        const loose = row("d", {}, { page: null, page_by: null });
         expect(
             pointGesture({
-                rows: [toCheck],
-                row: toCheck,
+                rows: [loose],
+                row: loose,
                 page: PAGE,
                 pages: PAGES,
                 frame: FRAME,
@@ -554,21 +616,47 @@ describe("validateGesture", () => {
         expect(zonesToCheck(zones, null)).toEqual([]);
     });
 
-    it("refuses a position or a zone drawn on another image than the page's: nothing is confirmed", () => {
-        const far = row("a", {}, { placement: "to_check", page_by: "folio" });
-        const near = row("b", {}, { placement: "to_check" });
-        expect(validateGesture({ rows: [near, far] }).refusal).toBe(
-            "foreign_image",
+    it("refuses a position drawn on another image than the page's, naming its row: nothing is confirmed", () => {
+        const far = row(
+            "a",
+            { code: cell("PT-FAR") },
+            { placement: "to_check", page_by: "folio" },
         );
+        const near = row("b", {}, { placement: "to_check" });
+        const result = validateGesture({ rows: [near, far] });
+        expect(result.refusal).toBe("foreign_image");
+        expect(result.names).toBe("PT-FAR");
+        expect(refusalText("foreign_image", null, result.names)).toBe(
+            "PT-FAR: drawn on another image than this page's. Place again on this page, then validate.",
+        );
+    });
+
+    it("leaves a zone drawn on another image out: the page's other rows still validate", () => {
+        const near = row("b", {}, { placement: "to_check" });
         const zones = [
             { key: "k", canvas: "c1", confirmed: false, by: "folio" },
+            { key: "j", canvas: "c1", confirmed: false, by: "image" },
         ];
+        expect(zonesToCheck(zones, PAGE).map((z) => z.key)).toEqual(["j"]);
+        expect(validateGesture({ rows: [near], zones, page: PAGE })).toEqual({
+            kind: "validate",
+            items: [{ row: "b", confirm: true }],
+            zones: { j: true },
+        });
+        const alone = [zones[0]];
         expect(
-            validateGesture({ rows: [near], zones, page: PAGE }).refusal,
-        ).toBe("foreign_image");
-        expect(refusalText("foreign_image")).toMatch(
-            /place it again on this page/,
-        );
+            validateGesture({ rows: [], zones: alone, page: PAGE }).refusal,
+        ).toBe("nothing_to_validate");
+    });
+
+    it("sends one entry for the zones that share a key", () => {
+        const zones = [
+            { key: "k", canvas: "c1", confirmed: false, by: "image" },
+            { key: "k", canvas: "c1", confirmed: false, by: "image" },
+        ];
+        expect(validateGesture({ rows: [], zones, page: PAGE }).zones).toEqual({
+            k: true,
+        });
     });
 
     it("refuses when nothing is to check", () => {
@@ -776,6 +864,13 @@ describe("texts", () => {
         expect(
             liveText({ kind: "validate", items: [{}, {}] }, null, PAGE),
         ).toBe("2 positions validated on f. 31v.");
+        expect(
+            liveText(
+                { kind: "validate", items: [], zones: { k: true } },
+                null,
+                PAGE,
+            ),
+        ).toBe("0 positions validated on f. 31v. 1 zone checked.");
     });
 });
 
@@ -799,6 +894,10 @@ describe("the list", () => {
             stateText: "To check",
             placeable: true,
         });
+        expect(
+            rowLine(row("x", {}, { placement: "to_check", page_by: "folio" }))
+                .hint,
+        ).toBe("drawn on another image");
         const bare = rowLine(
             row("b", { code: cell("") }, { placement: "stored" }),
         );

@@ -78,6 +78,14 @@ import { createStepErrors } from "views/components/workflows/measurement-files-w
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm";
 
 const TOAST_MS = 7000;
+/**
+ * The viewer reads the annotations of every page in one batch when it gets its
+ * manifest after its annotation nodes exist; the nodes it builds before the
+ * manifest ask, 100 ms later, for every page one by one unless a batch has
+ * answered. The manifest is therefore given `settle` ms after the nodes were
+ * built (`wait` ms at most when they never are).
+ */
+export const annotationTiming = { settle: 150, wait: 3000 };
 const SHOWN_PHASES = ["review", "writing", "written"];
 const ZONE_STYLE = { className: "ac-draw" };
 
@@ -126,9 +134,11 @@ const viewModel = function (params) {
     const noteFeature = (feature, layer) => {
         readOnlyZone(feature, layer);
         if (typeof layer.getLatLng === "function") {
+            const properties = feature.properties || {};
             drawn.add({
                 layer,
-                resourceId: feature.properties && feature.properties.resourceId,
+                resourceId: properties.resourceId,
+                nodeId: properties.nodeId,
             });
         }
     };
@@ -141,6 +151,7 @@ const viewModel = function (params) {
             } else {
                 found.push({
                     resourceId: entry.resourceId,
+                    nodeId: entry.nodeId,
                     latlng: entry.layer.getLatLng(),
                 });
             }
@@ -173,6 +184,7 @@ const viewModel = function (params) {
     self.rows = ko.observable([]);
     self.pages = ko.observable([]);
     self.componentZones = ko.observable([]);
+    self.zoneNode = ko.observable(null);
     self.toast = ko.observable(null);
     self.live = ko.observable("");
     self.aim = ko.observable(false);
@@ -290,7 +302,11 @@ const viewModel = function (params) {
         self.componentZones(
             (answer.export && answer.export.component_zones) || [],
         );
+        self.zoneNode(answer.zone_node || null);
         if (answer.viewer_manifest && self.pages().length) {
+            await nodesSettled;
+            if (disposed) return;
+            watchManifest();
             self.manifest(answer.viewer_manifest);
             self.getManifestData();
         }
@@ -356,7 +372,17 @@ const viewModel = function (params) {
         if (token === frameToken && !disposed) self.frame(frameOf(layer));
     };
 
+    // The page a row chosen before the viewer was ready asked for.
+    let pendingPage = null;
+    // The page and row the step opened on, until the person chooses another.
+    let opening = null;
+
     const showPage = (page) => {
+        if (!self.canvases().length) {
+            pendingPage = page;
+            return;
+        }
+        pendingPage = null;
         const canvas = canvasOfPage(self.pages(), self.canvases(), page);
         if (canvas && canvas.id !== self.canvas()) {
             self.zoomToCanvas = true;
@@ -386,11 +412,33 @@ const viewModel = function (params) {
         self.currentId(nextToPlace([group], null));
     };
 
+    /** Shows the page of the first row to place and makes that row current. */
+    const openOnFirst = () => {
+        const id = firstOpen();
+        const row = self.rows().find((r) => r.id === id);
+        const group = id
+            ? groupViews().find((g) => g.rows.includes(row))
+            : null;
+        if (!group) return;
+        opening = { page: group.page, id };
+        showPage(group.page);
+        if (!self.currentId()) self.currentId(id);
+    };
+
+    /** Puts the opening page and row back when the viewer moved off them before the person chose anything. */
+    const reopen = () => {
+        if (!opening) return;
+        const { page, id } = opening;
+        opening = null;
+        showPage(page);
+        if (!self.currentId()) self.currentId(id);
+    };
+
     let following = false;
     const subscriptions = [];
     subscriptions.push(
         self.canvas.subscribe((canvas) => {
-            held.canvas = canvas || null;
+            if (following) held.canvas = canvas || null;
             readFrame();
             if (following) followPage();
         }),
@@ -399,33 +447,50 @@ const viewModel = function (params) {
     // to fit it: a held page and view are put back after it; a first visit
     // opens on the page of the first row that needs a position.
     const heldCanvas = held.canvas;
-    subscriptions.push(
-        self.manifestData.subscribe((manifestData) => {
-            if (!manifestData) return;
-            if (held.view) self.zoomToCanvas = false;
-            if (heldCanvas) {
-                const again = self.canvases().find((c) => c.id === heldCanvas);
-                if (again && again.id !== self.canvas()) {
-                    self.selectCanvas(again);
+    const watchManifest = () => {
+        subscriptions.push(
+            self.manifestData.subscribe((manifestData) => {
+                if (!manifestData) return;
+                if (held.view) self.zoomToCanvas = false;
+                const wanted = pendingPage;
+                pendingPage = null;
+                if (wanted) {
+                    showPage(wanted);
+                } else if (heldCanvas) {
+                    const again = self
+                        .canvases()
+                        .find((c) => c.id === heldCanvas);
+                    if (again && again.id !== self.canvas()) {
+                        self.selectCanvas(again);
+                    }
+                } else {
+                    openOnFirst();
                 }
-            } else {
-                const id = firstOpen();
-                const row = self.rows().find((r) => r.id === id);
-                const group = id
-                    ? groupViews().find((g) => g.rows.includes(row))
-                    : null;
-                if (group) showPage(group.page);
-            }
-            following = true;
-        }),
-    );
+                held.canvas = self.canvas() || null;
+                following = true;
+            }),
+        );
+    };
 
-    // The viewer draws every annotation node its user may read, on by default.
-    subscriptions.push(
-        self.annotationNodes.subscribe((nodes) => {
-            for (const node of nodes) node.active(true);
-        }),
-    );
+    // The viewer draws every annotation node its user may read, on by default;
+    // the manifest is given once they are built (`annotationTiming`).
+    let settleTimer = null;
+    let waitTimer = null;
+    const nodesSettled = new Promise((resolve) => {
+        const settled = () => {
+            clearTimeout(settleTimer);
+            clearTimeout(waitTimer);
+            resolve();
+        };
+        waitTimer = setTimeout(settled, annotationTiming.wait);
+        subscriptions.push(
+            self.annotationNodes.subscribe((nodes) => {
+                for (const node of nodes) node.active(true);
+                clearTimeout(settleTimer);
+                settleTimer = setTimeout(settled, annotationTiming.settle);
+            }),
+        );
+    });
 
     // Gestures ------------------------------------------------------------
 
@@ -478,7 +543,11 @@ const viewModel = function (params) {
     /** Sends a gesture's items in one call; a refusal is said, not sent. `true` when the server took it. */
     const apply = async (result, row) => {
         if (result.refusal) {
-            const text = refusalText(result.refusal, result.reason);
+            const text = refusalText(
+                result.refusal,
+                result.reason,
+                result.names,
+            );
             say(text);
             errors.action(text);
             return false;
@@ -519,7 +588,16 @@ const viewModel = function (params) {
 
     const place = (result) => apply(result, currentRow());
 
+    // Esc during a drag cancels the drawing; the release that follows is part
+    // of that gesture and its click places nothing.
+    let pressed = false;
+    let cancelledPress = false;
+
     const mapClick = (event) => {
+        if (cancelledPress) {
+            cancelledPress = false;
+            return;
+        }
         if (self.tool() !== "point") return;
         const map = self.map();
         place(
@@ -528,6 +606,7 @@ const viewModel = function (params) {
                 latlng: event.latlng,
                 zoom: map.getZoom(),
                 features: drawnPoints(),
+                zoneNode: self.zoneNode(),
             }),
         );
     };
@@ -583,6 +662,7 @@ const viewModel = function (params) {
                 latlng: map.getCenter(),
                 zoom: map.getZoom(),
                 features: drawnPoints(),
+                zoneNode: self.zoneNode(),
             }),
         );
     };
@@ -621,12 +701,14 @@ const viewModel = function (params) {
     // The list ------------------------------------------------------------
 
     self.selectRow = (id) => {
+        opening = null;
         self.currentId(id);
         const group = groupViews().find((g) => g.rows.some((r) => r.id === id));
         if (group && group.page) showPage(group.page);
         focusRow(id);
     };
     self.goToGroup = (group) => {
+        opening = null;
         if (group.page) showPage(group.page);
     };
     self.onListKey = (data, event) => {
@@ -730,7 +812,15 @@ const viewModel = function (params) {
         mapHandlers = {
             click: mapClick,
             "draw:created": zoneDrawn,
+            mousedown: () => {
+                pressed = true;
+                cancelledPress = false;
+            },
+            mouseup: () => {
+                pressed = false;
+            },
             "draw:canceled": () => {
+                cancelledPress = pressed;
                 if (self.tool() === "zone") self.chooseTool("point");
             },
             moveend: () => {
@@ -755,6 +845,7 @@ const viewModel = function (params) {
         });
         armZone();
         readFrame();
+        reopen();
     };
     subscriptions.push(self.map.subscribe(wireMap));
     if (self.map()) wireMap(self.map());
@@ -800,6 +891,8 @@ const viewModel = function (params) {
     const coreDispose = self.dispose;
     self.dispose = () => {
         disposed = true;
+        clearTimeout(settleTimer);
+        clearTimeout(waitTimer);
         toaster.stop();
         subscriptions.forEach((subscription) => subscription.dispose());
         unwireMap();
