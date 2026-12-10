@@ -14,8 +14,10 @@ import {
     selectOptions,
     selectValue,
 } from "./components";
+import { resetReference, setFields } from "../measurement-files/reference";
 
 beforeEach(() => {
+    resetReference();
     mocked.default.activeLanguage = "en";
     mocked.default.translations = {};
 });
@@ -284,6 +286,16 @@ describe("decisionBody", () => {
         ).toBe("k1");
     });
 
+    it("sends one name per language of the site, whatever they are", () => {
+        setFields({ languages: ["en", "fr", "de"] });
+        const body = decisionBody("k", {
+            action: "create",
+            name: { en: "Red", fr: "Rouge", de: " Rot " },
+            type: "t1",
+        });
+        expect(body.value.name).toEqual({ en: "Red", fr: "Rouge", de: "Rot" });
+    });
+
     it("refuses an action it does not know", () => {
         expect(() => decisionBody("k", { action: "merge" })).toThrow();
     });
@@ -295,6 +307,16 @@ describe("createError", () => {
         type: "t1",
         colour: "",
         ...extra,
+    });
+
+    it("asks for a name in every language the site has", () => {
+        setFields({
+            languages: [{ code: "en" }, { code: "fr" }, { code: "de" }],
+        });
+        expect(createError(draft())).toBe("Both names are required.");
+        expect(
+            createError(draft({ name: { en: "Red", fr: "Rouge", de: "Rot" } })),
+        ).toBeNull();
     });
 
     it("accepts a complete draft", () => {

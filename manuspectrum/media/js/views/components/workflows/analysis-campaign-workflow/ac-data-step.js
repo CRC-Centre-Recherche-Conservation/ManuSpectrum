@@ -53,6 +53,10 @@ import {
 } from "utils/analysis-campaign/to-decide";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { t, tv } from "utils/i18n";
+import {
+    loadReference,
+    shownLanguage,
+} from "utils/measurement-files/reference";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
 import { createLatest } from "utils/measurement-files/document-step";
 import { errorText, plural } from "utils/measurement-files/messages";
@@ -180,7 +184,7 @@ const viewModel = function (params) {
 
     const context = () => ({
         families: self.families(),
-        language: arches.activeLanguage === "fr" ? "fr" : "en",
+        language: shownLanguage(),
     });
     self.noticeViews = ko.pureComputed(() =>
         noticesOf(self.items()).map((item) => noticeView(item, context())),
@@ -284,6 +288,7 @@ const viewModel = function (params) {
     };
 
     const familiesOf = async () => {
+        await loadReference(store, api);
         const view = codesView(await store.memo(keys.codes, () => api.codes()));
         self.families(
             view.families.filter((family) => family.value !== "ignore"),

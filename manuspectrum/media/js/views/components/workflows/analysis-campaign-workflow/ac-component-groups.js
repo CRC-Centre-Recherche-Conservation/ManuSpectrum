@@ -21,6 +21,11 @@ import {
     textIn,
 } from "utils/analysis-campaign/components";
 import { t, tv } from "utils/i18n";
+import {
+    languageCodes,
+    languageLabel,
+    shownLanguage,
+} from "utils/measurement-files/reference";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-component-groups.htm";
 
 let groupsShown = 0;
@@ -93,8 +98,15 @@ const viewModel = function (params) {
         if (choice.action === "create") {
             self.drafting({
                 key: line.key,
-                en: ko.observable(""),
-                fr: ko.observable(defaultName(line)),
+                names: languageCodes().map((code) => ({
+                    code,
+                    label: tv("acDraftNameIn", "Name ({language})", {
+                        language: languageLabel(code),
+                    }),
+                    value: ko.observable(
+                        code === shownLanguage() ? defaultName(line) : "",
+                    ),
+                })),
                 type: ko.observable(""),
                 colour: ko.observable(""),
                 error: ko.observable(null),
@@ -114,7 +126,9 @@ const viewModel = function (params) {
         if (!draft) return;
         const choice = {
             action: "create",
-            name: { en: draft.en(), fr: draft.fr() },
+            name: Object.fromEntries(
+                draft.names.map((name) => [name.code, name.value()]),
+            ),
             type: draft.type(),
             colour: draft.colour(),
         };

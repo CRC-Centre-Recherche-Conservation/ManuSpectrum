@@ -1,10 +1,8 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { familyLabel } from "../measurement-files/review-step";
+import { decisionKeyMax, textIn } from "../measurement-files/reference";
 import { booleanLabel, fieldLabel, sourceLabel } from "./labels";
-
-/** The longest key a decision may name (the server refuses a longer one). */
-export const DECISION_KEY_MAX = 200;
 
 /** The fields a table column can be placed on, in the order the select shows them. */
 export const FIELD_CHOICES = [
@@ -258,7 +256,7 @@ const techniqueView = (item, language) => {
         const labels = candidate.labels || {};
         return {
             value: candidate.id,
-            text: labels[language] || labels.en || labels.fr || candidate.id,
+            text: textIn(labels, language) || candidate.id,
         };
     });
     return {
@@ -358,7 +356,7 @@ const KINDS = {
         };
     },
     unknown_column: (item) => {
-        const usable = item.key.length <= DECISION_KEY_MAX;
+        const usable = item.key.length <= decisionKeyMax();
         return {
             lines: [
                 tv("acColumnOf", "Column « {header} » of {table}", {

@@ -1,6 +1,7 @@
 import arches from "arches";
 
 import { t, tv, isSingular } from "../i18n";
+import { stagingDays } from "./reference";
 
 /**
  * `{n}` text in the active language: `key + "One"` when the language uses its
@@ -137,10 +138,17 @@ export const deleteWarning = (run) => {
 
 /** Confirmation text when the run no longer exists on the server. */
 export const goneText = () =>
-    t(
-        "mfDeleteGone",
-        "This batch no longer exists on the server (erased after 30 days without activity, or deleted from another tab). Only this workflow will be erased.",
+    tv(
+        "mfDeleteGoneDays",
+        "This batch no longer exists on the server (erased after {days} days without activity, or deleted from another tab). Only this workflow will be erased.",
+        { days: stagingDays() },
     );
+
+/** How long the deposit keeps the files of a batch. */
+export const stayText = () =>
+    tv("mfStaysInDeposit", "These files stay in the deposit for {days} days.", {
+        days: stagingDays(),
+    });
 
 /** Shown when the workflow never created a batch (its first step was not saved). */
 export const noBatchText = () =>

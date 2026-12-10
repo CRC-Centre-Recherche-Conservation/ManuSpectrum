@@ -35,6 +35,8 @@ import { createLatest } from "utils/measurement-files/document-step";
 import { phase } from "utils/measurement-files/run-state";
 import { heldOn } from "utils/measurement-files/step-state";
 import { t } from "utils/i18n";
+import { imageMegabytes } from "utils/analysis-campaign/document-image";
+import { loadReference } from "utils/measurement-files/reference";
 import { createDocumentHost } from "views/components/workflows/measurement-files-workflow/document-host";
 import "views/components/workflows/analysis-campaign-workflow/ac-document-image";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-document-step.htm";
@@ -170,6 +172,7 @@ const viewModel = function (params) {
     });
 
     self.imageApi = host.store.api;
+    self.imageMb = ko.observable(imageMegabytes());
     self.lacksImage = ko.pureComputed(() => self.imageText() === imageNone());
     self.photosPending = () => form?.dirty?.(true);
     self.savedRunId = ko.pureComputed(() => {
@@ -190,6 +193,8 @@ const viewModel = function (params) {
         } catch {
             fields = {};
         }
+        await loadReference(host.store, host.store.api);
+        self.imageMb(imageMegabytes());
         const idsOf = (field) => fields[field]?.graphids || [];
         const unusable = (ids) =>
             ko.pureComputed(() => self.optionsLocked() || ids.length === 0);

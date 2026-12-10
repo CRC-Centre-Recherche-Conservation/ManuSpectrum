@@ -2,7 +2,7 @@
 
 <!-- ko with: editor -->
 <span class="ac-field d-inline-flex align-items-center gap-4">
-    <!-- ko if: kind === 'family' || kind === 'sample' -->
+    <!-- ko if: kind === 'technique' || kind === 'sample' -->
     <select class="form-control input-sm" data-bind="options: options, optionsText: 'label', optionsValue: 'value', value: input, hasFocus: true, attr: { id: inputId, 'aria-label': label }"></select>
     <!-- /ko -->
     <!-- ko if: kind === 'date' -->

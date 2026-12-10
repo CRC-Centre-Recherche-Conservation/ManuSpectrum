@@ -1,17 +1,26 @@
 import { plural } from "../measurement-files/messages";
-import { FAMILY_LABELS } from "../measurement-files/recognised";
+import { familyKeys, techniqueItems } from "../measurement-files/reference";
 
-const FAMILIES = Object.keys(FAMILY_LABELS);
+/** The family a technique cell stands for: its list item's family, else the family key it holds. */
+export const familyOfValue = (value) => {
+    if (typeof value !== "string") return null;
+    const item = techniqueItems().find((entry) => entry.id === value);
+    return item ? item.family : value;
+};
 
-/** The families the rows hold, once each, in the order of the dictionary (the ones the page names). */
+/** The families the rows hold, once each, in the server's order (the ones it names; all of them when it named none). */
 export const familiesOf = (rows) => {
     const present = new Set();
     for (const row of rows || []) {
-        const family =
-            row.cells && row.cells.technique && row.cells.technique.value;
-        if (typeof family === "string") present.add(family);
+        const family = familyOfValue(
+            row.cells && row.cells.technique && row.cells.technique.value,
+        );
+        if (family) present.add(family);
     }
-    return FAMILIES.filter((family) => present.has(family));
+    const known = familyKeys();
+    return known.length
+        ? known.filter((family) => present.has(family))
+        : [...present];
 };
 
 /** `{family: instrument id}` saved in the run's options. */

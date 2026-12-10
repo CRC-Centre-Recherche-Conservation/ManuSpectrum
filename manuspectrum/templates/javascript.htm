@@ -1019,6 +1019,15 @@
     ac-photos-pending-one='{% trans "{n} photo is not sent yet: « Send the photos » sends it, or it is dropped when you leave this step." as acPhotosPendingOne %} "{{ acPhotosPendingOne|escapejs }}"'
     ac-photos-pending='{% trans "{n} photos are not sent yet: « Send the photos » sends them, or they are dropped when you leave this step." as acPhotosPending %} "{{ acPhotosPending|escapejs }}"'
 
+    {% comment %} Vocabulary wave: limits and languages the server states. {% endcomment %}
+    ac-photo-refused-size-mb='{% trans "This image is too large to be sent ({mb} MB at most)." as acPhotoRefusedSizeMb %} "{{ acPhotoRefusedSizeMb|escapejs }}"'
+    ac-photo-limit='{% trans "JPEG, PNG or TIFF, {mb} MB at most each." as acPhotoLimit %} "{{ acPhotoLimit|escapejs }}"'
+    ac-photo-not-an-image='{% trans "This file is not a readable image. Nothing was added." as acPhotoNotAnImage %} "{{ acPhotoNotAnImage|escapejs }}"'
+    ac-result-no-column='{% trans "No known column: this file is not a table of measurements or the campaign's table to fill in" as acResultNoColumn %} "{{ acResultNoColumn|escapejs }}"'
+    ac-draft-name-in='{% trans "Name ({language})" as acDraftNameIn %} "{{ acDraftNameIn|escapejs }}"'
+    mf-delete-gone-days='{% trans "This batch no longer exists on the server (erased after {days} days without activity, or deleted from another tab). Only this workflow will be erased." as mfDeleteGoneDays %} "{{ mfDeleteGoneDays|escapejs }}"'
+    mf-stays-in-deposit='{% trans "These files stay in the deposit for {days} days." as mfStaysInDeposit %} "{{ mfStaysInDeposit|escapejs }}"'
+
     {% comment %} File licences — catalogue of the licence picker and notice (utils/file-license.js). {% endcomment %}
     license-catalogue='{% license_catalogue_json %}'
 ></div>

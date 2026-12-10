@@ -24,7 +24,7 @@ import {
     columnLabel,
     dateProblem,
     degreeLabel,
-    familyChoices,
+    techniqueChoices,
     inputOf,
     sampleChoices,
     typedOf,
@@ -43,7 +43,6 @@ import {
 import {
     BULK_EDITORS,
     BULK_FIELDS,
-    BULK_MAX,
     COLUMNS,
     STATE_FILTERS,
     bulkState,
@@ -63,6 +62,7 @@ import { familiesOf } from "utils/analysis-campaign/instruments";
 import { editable, stepComplete, whereTo } from "utils/analysis-campaign/run";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { t, tv } from "utils/i18n";
+import { bulkMax, loadReference } from "utils/measurement-files/reference";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
 import { errorText, plural } from "utils/measurement-files/messages";
 import { createLatest } from "utils/measurement-files/document-step";
@@ -377,6 +377,7 @@ const viewModel = function (params) {
         const [rowsAnswer, decideAnswer] = await Promise.all([
             store.memo(rowsKey, () => api.rows(runId)),
             store.memo(keys.toDecide, () => api.toDecide(runId)),
+            loadReference(store, api),
         ]);
         if (disposed || !isLatest()) return;
         const next = rowsAnswer.rows || [];
@@ -527,8 +528,8 @@ const viewModel = function (params) {
             options:
                 kind === "sample"
                     ? sampleChoices(self.targets().samples)
-                    : kind === "family"
-                      ? familyChoices()
+                    : kind === "technique"
+                      ? techniqueChoices(initial)
                       : [],
             inputId: `campaign-editor-${editors}`,
         };
@@ -800,12 +801,12 @@ const viewModel = function (params) {
                 );
                 return;
             }
-            if (targets.length > BULK_MAX) {
+            if (targets.length > bulkMax()) {
                 errors.action(
                     tv(
                         "acBulkTooMany",
                         "Select at most {n} measurements at once.",
-                        { n: BULK_MAX },
+                        { n: bulkMax() },
                     ),
                 );
                 return;

@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("arches", () => ({
+    default: { activeLanguage: "en", translations: {} },
+}));
 
 import {
-    DECISION_KEY_MAX,
     FIELD_CHOICES,
     genreChoices,
     mergeSettled,
@@ -11,6 +14,15 @@ import {
     requestText,
     settledAfter,
 } from "./to-decide";
+import {
+    decisionKeyMax,
+    resetReference,
+    setFields,
+} from "../measurement-files/reference";
+
+beforeEach(() => {
+    resetReference();
+});
 
 const families = [
     { value: "fors", label: "FORS" },
@@ -137,12 +149,24 @@ describe("noticeView", () => {
 
     it("unknown_column: a header too long for a decision shows without action", () => {
         const v = view(
-            item("unknown_column", "x".repeat(DECISION_KEY_MAX + 1), {
+            item("unknown_column", "x".repeat(decisionKeyMax() + 1), {
                 table: "t.xlsx",
             }),
         );
         expect(v.buttons).toEqual([]);
         expect(v.control).toBeNull();
+    });
+
+    it("a key longer than the server's limit shows without action, a shorter one keeps its buttons", () => {
+        setFields({ decision_key_max: 20 });
+        const long = view(
+            item("unknown_column", "x".repeat(21), { table: "t.xlsx" }),
+        );
+        expect(long.buttons).toEqual([]);
+        const short = view(
+            item("unknown_column", "x".repeat(20), { table: "t.xlsx" }),
+        );
+        expect(short.buttons.length).toBeGreaterThan(0);
     });
 
     it("unknown_word (technique): family select, associate, set the rows aside, ask for its addition", () => {

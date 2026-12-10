@@ -1,6 +1,5 @@
-import arches from "arches";
-
 import { t, tv } from "../i18n";
+import { languageCodes, textIn } from "../measurement-files/reference";
 import { has } from "./labels";
 
 const firstWord = (word) => {
@@ -11,14 +10,7 @@ const firstWord = (word) => {
 const valueOf = (row, field) =>
     row.cells && row.cells[field] ? row.cells[field].value : null;
 
-const languageOf = () => (arches.activeLanguage === "fr" ? "fr" : "en");
-
-/** A `{en, fr}` map (or `{labels}` entry) in the page language, the other one's when empty. */
-export const textIn = (map) => {
-    const texts = (map && map.labels) || map || {};
-    const language = languageOf();
-    return texts[language] || texts.en || texts.fr || "";
-};
+export { textIn };
 
 const REASONS = {
     zone: [
@@ -140,7 +132,7 @@ export const groupRows = (notices, decided, options, targets, rows) => {
 
 /**
  * The body of `POST decisions` for a group: `existing` (`component`), `create`
- * (`name` `{en, fr}` trimmed, `type`, `colour` or `null`) or `document`.
+ * (`name` a text per site language, trimmed, `type`, `colour` or `null`) or `document`.
  * Throws for another action.
  */
 export const decisionBody = (key, choice) => {
@@ -154,10 +146,12 @@ export const decisionBody = (key, choice) => {
         return {
             ...base,
             value: {
-                name: {
-                    en: String(name.en).trim(),
-                    fr: String(name.fr).trim(),
-                },
+                name: Object.fromEntries(
+                    languageCodes().map((code) => [
+                        code,
+                        String(name[code]).trim(),
+                    ]),
+                ),
                 type: choice.type,
                 colour: choice.colour || null,
             },
@@ -171,7 +165,7 @@ const present = (text) => typeof text === "string" && text.trim() !== "";
 /** The sentence that says why a creation draft cannot be sent, `null` when it can. */
 export const createError = (draft) => {
     const name = (draft && draft.name) || {};
-    if (!present(name.en) || !present(name.fr)) {
+    if (!languageCodes().every((code) => present(name[code]))) {
         return t("acCreateNames", "Both names are required.");
     }
     if (!present(draft.type)) {

@@ -11,20 +11,45 @@ import {
     dateProblem,
     degreeOf,
     editorOf,
-    familyChoices,
     inputOf,
     rowCode,
     sampleChoices,
+    techniqueChoices,
     typedOf,
     undoGroups,
     valueToSend,
     whyHead,
     whyLines,
 } from "./cells";
+import {
+    resetReference,
+    setFields,
+    setTechniques,
+} from "../measurement-files/reference";
+
+const FAMILIES = {
+    fors: { en: "FORS", fr: "FORS" },
+    xrf: { en: "XRF", fr: "XRF" },
+    mass_spec: { en: "Mass spectrometry", fr: "Spectrométrie de masse" },
+};
+const ITEMS = [
+    {
+        id: "item-xrf",
+        labels: { en: "X-ray fluorescence", fr: "Fluorescence X" },
+        family: "xrf",
+    },
+    {
+        id: "item-fors",
+        labels: { en: "Fibre optics reflectance", fr: "Réflectance" },
+        family: "fors",
+    },
+];
 
 beforeEach(() => {
     mocked.default.activeLanguage = "en";
     mocked.default.translations = {};
+    resetReference();
+    setFields({ families: FAMILIES });
 });
 
 const cell = (value, degree = "read", extra = {}) => ({
@@ -41,7 +66,7 @@ describe("editorOf", () => {
         ["word", "text"],
         ["point", "text"],
         ["note", "text"],
-        ["technique", "family"],
+        ["technique", "technique"],
         ["folio", "folio"],
         ["date", "date"],
         ["sample", "sample"],
@@ -391,12 +416,54 @@ describe("sampleChoices", () => {
     });
 });
 
-describe("familyChoices", () => {
-    it("starts with an empty choice and gives each family its label", () => {
-        const choices = familyChoices();
-        expect(choices[0]).toEqual({ value: "", label: "" });
-        expect(choices.length).toBeGreaterThan(1);
-        expect(choices.every((c) => typeof c.label === "string")).toBe(true);
+describe("techniqueChoices", () => {
+    it("offers the technique list items in the server's order after an empty choice", () => {
+        setTechniques({ items: ITEMS });
+        expect(techniqueChoices()).toEqual([
+            { value: "", label: "" },
+            { value: "item-xrf", label: "X-ray fluorescence" },
+            { value: "item-fors", label: "Fibre optics reflectance" },
+        ]);
+    });
+
+    it("labels the items in the page language", () => {
+        mocked.default.activeLanguage = "fr";
+        setTechniques({ items: ITEMS });
+        expect(techniqueChoices().map((c) => c.label)).toEqual([
+            "",
+            "Fluorescence X",
+            "Réflectance",
+        ]);
+    });
+
+    it("keeps a family the cell holds offered under its own word", () => {
+        setTechniques({ items: ITEMS });
+        expect(techniqueChoices("fors")[1]).toEqual({
+            value: "fors",
+            label: "FORS",
+        });
+        expect(techniqueChoices("item-xrf")).toHaveLength(3);
+    });
+
+    it("offers the families when the list could not be read", () => {
+        expect(techniqueChoices().map((c) => c.value)).toEqual([
+            "",
+            "fors",
+            "xrf",
+            "mass_spec",
+        ]);
+    });
+});
+
+describe("a technique cell holding a list item", () => {
+    it("shows the item's label, in the page language", () => {
+        setTechniques({ items: ITEMS });
+        expect(cellText("technique", cell("item-xrf"))).toBe(
+            "X-ray fluorescence",
+        );
+        mocked.default.activeLanguage = "fr";
+        expect(cellText("technique", cell("item-xrf"))).toBe("Fluorescence X");
+        expect(valueToSend("technique", "item-xrf")).toBe("item-xrf");
     });
 });
 

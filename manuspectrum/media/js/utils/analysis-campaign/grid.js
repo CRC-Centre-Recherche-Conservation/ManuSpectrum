@@ -7,12 +7,10 @@ import { choiceLabel } from "./components";
 import { rowFilesText } from "./images";
 
 export const PAGE_SIZE = 100;
-/** The most rows one `PATCH rows` takes (`MAX_BULK_ROWS` of the server). */
-export const BULK_MAX = 500;
 /** The fields the bulk bar copies to every selected row, and the editor of each. */
 export const BULK_FIELDS = ["technique", "folio", "date", "word", "sample"];
 export const BULK_EDITORS = {
-    technique: "family",
+    technique: "technique",
     folio: "folio",
     date: "date",
     word: "text",

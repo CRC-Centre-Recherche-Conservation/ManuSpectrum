@@ -17,10 +17,13 @@ import {
     notWrittenGroups,
     plural,
     recapLines,
+    stayText,
     undoReportLines,
 } from "./messages";
+import { resetReference, setFields } from "./reference";
 
 beforeEach(() => {
+    resetReference();
     mocked.default.activeLanguage = "en";
     mocked.default.translations = {};
 });
@@ -112,6 +115,16 @@ describe("deleteWarning", () => {
         const run = { summary: { written: { raw_files: 1, csv_files: 0 } } };
         expect(deleteWarning(run)).toContain("1 raw file and");
         expect(deleteWarning(run)).toContain("0 CSV files");
+    });
+});
+
+describe("the staging duration the server states", () => {
+    it("is 30 days until the server says another, in both texts", () => {
+        expect(stayText()).toBe("These files stay in the deposit for 30 days.");
+        expect(goneText()).toContain("erased after 30 days");
+        setFields({ staging_days: 14 });
+        expect(stayText()).toBe("These files stay in the deposit for 14 days.");
+        expect(goneText()).toContain("erased after 14 days");
     });
 });
 

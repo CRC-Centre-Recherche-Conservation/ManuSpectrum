@@ -13,6 +13,7 @@
  */
 import { t, tv } from "../i18n";
 import { errorText, plural } from "../measurement-files/messages";
+import { imageMaxBytes } from "../measurement-files/reference";
 import { byteProgress } from "../measurement-files/upload-progress";
 
 const KIB = 1024;
@@ -20,10 +21,18 @@ const MIB = KIB * KIB;
 
 /** The extensions the route accepts; it ignores every other file in silence. */
 export const ACCEPTED_EXTENSIONS = [".jpg", ".jpeg", ".tif", ".tiff", ".png"];
-/** What one request may carry: the edge's 100 MB less the form's own bytes. */
-export const REQUEST_BYTES = 100 * MIB - 256 * KIB;
-/** Packets are filled up to this size; an image above it travels alone. */
+const FORM_BYTES = 256 * KIB;
+
+/** What one request may carry: the image limit the server states less the form's own bytes. */
+export const requestBytes = () => imageMaxBytes() - FORM_BYTES;
+
+/** The image limit in whole megabytes, as the pages say it. */
+export const imageMegabytes = () => Math.floor(imageMaxBytes() / MIB);
+/** Packets are filled up to `packetBytes()`, never above this size. */
 export const PACKET_BYTES = 50 * MIB;
+
+/** What a packet may hold: `PACKET_BYTES`, less when a request carries less; an image above it travels alone. */
+export const packetBytes = () => Math.min(PACKET_BYTES, requestBytes());
 const NAME_MAX = 120;
 const CREDIT_MAX = 500;
 
@@ -76,10 +85,11 @@ export const addItems = (items, files) => {
                 "acPhotoRefusedFormat",
                 "Only JPEG, PNG and TIFF images are accepted.",
             );
-        } else if (file.size > REQUEST_BYTES) {
-            label = t(
-                "acPhotoRefusedSize",
-                "This image is too large to be sent (100 MB at most).",
+        } else if (file.size > requestBytes()) {
+            label = tv(
+                "acPhotoRefusedSizeMb",
+                "This image is too large to be sent ({mb} MB at most).",
+                { mb: imageMegabytes() },
             );
         } else if (listed.has(signature)) {
             label = t(
@@ -186,14 +196,14 @@ export const namesProblem = (items) => {
     return null;
 };
 
-/** *items* cut into packets, in order: filled up to `PACKET_BYTES`, an image above it alone. */
+/** *items* cut into packets, in order: filled up to `packetBytes()`, an image above it alone. */
 export const packetsOf = (items) => {
     const packets = [];
     let current = [];
     let bytes = 0;
     for (const item of items) {
         const { size } = item.file;
-        if (current.length && bytes + size > PACKET_BYTES) {
+        if (current.length && bytes + size > packetBytes()) {
             packets.push(current);
             current = [];
             bytes = 0;
@@ -287,6 +297,10 @@ const SEND_REASONS = {
     bad_request: [
         "acPhotoBadRequest",
         "The server refused these photos. Nothing was added.",
+    ],
+    not_an_image: [
+        "acPhotoNotAnImage",
+        "This file is not a readable image. Nothing was added.",
     ],
 };
 

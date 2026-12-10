@@ -43,14 +43,12 @@
             <tr>
                 <td colspan="6">
                     <form class="ac-draft d-flex flex-wrap align-items-center gap-8" data-bind="submit: function() { $component.createGroup($data); }">
+                        <!-- ko foreach: $component.drafting().names -->
                         <label class="d-inline-flex align-items-center gap-6 text-sm">
-                            <span>{% trans "Name (English)" %}</span>
-                            <input type="text" class="form-control input-sm" data-bind="textInput: $component.drafting().en" />
+                            <span data-bind="text: label"></span>
+                            <input type="text" class="form-control input-sm" data-bind="textInput: value" />
                         </label>
-                        <label class="d-inline-flex align-items-center gap-6 text-sm">
-                            <span>{% trans "Name (French)" %}</span>
-                            <input type="text" class="form-control input-sm" data-bind="textInput: $component.drafting().fr" />
-                        </label>
+                        <!-- /ko -->
                         <label class="d-inline-flex align-items-center gap-6 text-sm">
                             <span>{% trans "Component type" %}</span>
                             <select class="form-control input-sm" data-bind="options: $component.typeOptions, optionsText: 'label', optionsValue: 'value', value: $component.drafting().type"></select>

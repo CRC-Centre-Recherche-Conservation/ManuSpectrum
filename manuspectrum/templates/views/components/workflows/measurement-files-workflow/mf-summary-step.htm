@@ -53,7 +53,7 @@
         <div class="mf-sum-copy d-flex flex-wrap align-items-center gap-8">
             <button type="button" class="btn btn-default btn-sm" data-bind="clipboard: { value: listText, tooltip: true, beforeCopiedText: copyLabel, afterCopiedText: copiedLabel }, click: announceCopied"><i class="fa fa-copy" aria-hidden="true"></i> {% trans "Copy the list" %}</button>
             <span class="text-muted text-sm" role="status" data-bind="text: copyMessage"></span>
-            <span class="text-muted text-sm">{% trans "These files stay in the deposit for 30 days." %}</span>
+            <span class="text-muted text-sm" data-bind="text: stayText"></span>
         </div>
     </section>
     <!-- /ko -->

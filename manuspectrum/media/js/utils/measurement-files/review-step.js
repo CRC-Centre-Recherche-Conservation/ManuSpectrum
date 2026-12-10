@@ -2,7 +2,7 @@ import { t, tv } from "../i18n";
 import { CAUSE_UI, causeButtons } from "./causes";
 import { errorText, notInReviewText, plural } from "./messages";
 import { chipQuery, tokenView } from "./review-table";
-import { FAMILY_LABELS } from "./recognised";
+import { familyName } from "./reference";
 import {
     resetLeavesChanges,
     resetPlan,
@@ -534,10 +534,10 @@ export const analysisTags = (analysis, fileName) => {
     return tags;
 };
 
-/** Label of a family the dictionary offers; the server's word when it is not known here. */
+/** Label of a family the dictionary offers: the server's word, else the key it sent. */
 export const familyLabel = (family) => {
-    const entry = FAMILY_LABELS[family];
-    if (entry) return t(entry[0], entry[1]);
+    const name = familyName(family);
+    if (name) return name;
     return family === "ignore"
         ? t("mfFamilyIgnore", "Ignore this code")
         : family;

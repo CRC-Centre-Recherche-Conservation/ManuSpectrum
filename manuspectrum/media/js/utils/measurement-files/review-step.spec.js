@@ -51,10 +51,18 @@ import {
     setAsideAllLabel,
     unlockedRows,
 } from "./review-step";
+import { resetReference, setFields } from "./reference";
 
 beforeEach(() => {
     mocked.default.activeLanguage = "en";
     mocked.default.translations = {};
+    resetReference();
+    setFields({
+        families: {
+            fors: { en: "FORS", fr: "FORS" },
+            xrf: { en: "XRF", fr: "XRF" },
+        },
+    });
 });
 
 describe("reviewValue and savedMark", () => {

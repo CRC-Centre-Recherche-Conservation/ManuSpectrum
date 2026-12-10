@@ -1,5 +1,6 @@
 import { t } from "../i18n";
 import { previewSeries } from "./preview";
+import { languageCodes, textIn } from "./reference";
 
 /**
  * The stored configuration to draw a preview under: the display's entry of
@@ -91,22 +92,16 @@ export const factsView = (facts) =>
         text: [fact.value, fact.unit].filter((part) => part).join(" "),
     }));
 
-/** The description in a language (`en` or `fr`), the other one when it is missing, `""` when none. */
-export const descriptionOf = (description, language) => {
-    if (!description) return "";
-    const other = language === "fr" ? "en" : "fr";
-    return description[language] || description[other] || "";
-};
+/** The description in a language, the site's other languages in order when it is missing, `""` when none. */
+export const descriptionOf = (description, language) =>
+    description ? textIn(description, language) : "";
 
-/** The tab shown first: the page's language when the description has it. */
+/** The tab shown first: the page's language when the description has it, else the first language it has. */
 export const firstLanguage = (description, pageLanguage) => {
-    const wanted = String(pageLanguage || "").startsWith("fr") ? "fr" : "en";
-    if (description && description[wanted]) return wanted;
-    return description && description[wanted === "fr" ? "en" : "fr"]
-        ? wanted === "fr"
-            ? "en"
-            : "fr"
-        : wanted;
+    const base = String(pageLanguage || "").split("-")[0];
+    const wanted = languageCodes().includes(base) ? base : languageCodes()[0];
+    if (!description || description[wanted]) return wanted;
+    return languageCodes().find((code) => description[code]) || wanted;
 };
 
 /**

@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
+import { resetReference, setFields } from "../measurement-files/reference";
 import { settingsView, techniqueFamilies } from "./settings";
+
+beforeEach(() => {
+    resetReference();
+    setFields({ families: { fors: { en: "FORS" }, xrf: { en: "XRF" } } });
+});
 
 const answer = {
     column: { "couleur du fond": "word", remarque: "ignore" },

@@ -219,3 +219,16 @@ export const campaignRead = {
     failed: (report) => Boolean(report && report.failed > 0),
     progress: (run) => undoProgress(run && run.rows, ["undone", "kept"]),
 };
+
+/** « {recognised} columns recognised out of {total} »; a table none of whose columns is known says what that means. */
+export const columnsSentence = (recognised, total) =>
+    recognised === 0 && total > 0
+        ? t(
+              "acResultNoColumn",
+              "No known column: this file is not a table of measurements or the campaign's table to fill in",
+          )
+        : tv(
+              "acResultColumns",
+              "{recognised} columns recognised out of {total}",
+              { recognised, total },
+          );

@@ -1433,7 +1433,11 @@ describe("review step: displays, preview and the per-analysis view", () => {
             "English description",
         );
         const tabs = detail.querySelectorAll(".mf-segctl button");
-        tabs[0].click();
+        expect([...tabs].map((tab) => tab.textContent.trim())).toEqual([
+            "English",
+            "French",
+        ]);
+        tabs[1].click();
         await settle();
         expect(detail.querySelector(".mf-pv-desc").textContent).toBe(
             "Description française",

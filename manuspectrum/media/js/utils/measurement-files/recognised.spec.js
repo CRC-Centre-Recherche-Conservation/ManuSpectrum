@@ -6,7 +6,6 @@ const mocked = vi.hoisted(() => ({
 vi.mock("arches", () => mocked);
 
 import {
-    FAMILY_LABELS,
     FORMAT_INFO,
     formatLabel,
     countByFormat,
@@ -15,10 +14,18 @@ import {
     recognisedRows,
     recognisedTable,
 } from "./recognised";
+import { resetReference, setFields } from "./reference";
 
 beforeEach(() => {
     mocked.default.activeLanguage = "en";
     mocked.default.translations = {};
+    resetReference();
+    setFields({
+        families: {
+            fors: { en: "FORS", fr: "FORS (fr)" },
+            raman: { en: "Raman", fr: "Raman" },
+        },
+    });
 });
 
 let seq = 0;
@@ -65,21 +72,6 @@ describe("FORMAT_INFO", () => {
             expect(label).toHaveLength(2);
             expect(clue).toHaveLength(2);
         }
-    });
-
-    it("has the ten families", () => {
-        expect(Object.keys(FAMILY_LABELS)).toEqual([
-            "fors",
-            "ftir",
-            "xrf",
-            "raman",
-            "mass_spec",
-            "xrd",
-            "uv_vis",
-            "libs",
-            "luminescence",
-            "colorimetry",
-        ]);
     });
 });
 
@@ -236,16 +228,21 @@ describe("recognisedTable", () => {
         expect(wdf.technique).toBe("Raman");
     });
 
+    it("leaves the technique empty for a family the server did not name", () => {
+        const [asd] = recognisedTable([
+            row({ format: "asd", content_family: "uv_vis" }),
+        ]).rows;
+        expect(asd.technique).toBeNull();
+    });
+
     it("keeps an unknown format as the server wrote it", () => {
         const [unknown] = recognisedTable([row({ format: "zzz" })]).rows;
         expect(unknown).toMatchObject({ label: "zzz", clue: "", reader: true });
     });
 
     it("reads the catalogue for the clue and the technique", () => {
-        mocked.default.translations = {
-            mfClueBinary: "Signature binaire",
-            mfFamilyFors: "FORS (fr)",
-        };
+        mocked.default.activeLanguage = "fr";
+        mocked.default.translations = { mfClueBinary: "Signature binaire" };
         const [asd] = recognisedTable([
             row({ format: "asd", content_family: "fors" }),
         ]).rows;

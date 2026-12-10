@@ -79,6 +79,15 @@ describe("natureLines", () => {
         expect(by.unplaced.action).toBe("unplaced");
     });
 
+    it("says a table with no known column is not a table of measurements", () => {
+        const lines = natureLines(run({ table: 1 }), [], {
+            tables: [{ recognised: 0, total: 4 }],
+        });
+        expect(lines[0].result).toBe(
+            "No known column: this file is not a table of measurements or the campaign's table to fill in",
+        );
+    });
+
     it("counts the tables the tables route lists, so a removed table leaves the line", () => {
         const kept = natureLines(run({ table: 2 }), [], {
             tables: [{ recognised: 3, total: 4 }],

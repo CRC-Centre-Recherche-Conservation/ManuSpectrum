@@ -78,8 +78,10 @@ vi.mock("viewmodels/resource-instance-select", async () => {
 import ko from "knockout";
 import { campaignStores } from "utils/analysis-campaign/run-store";
 import { createCampaignApi } from "utils/analysis-campaign/api";
+import { resetReference } from "utils/measurement-files/reference";
 import "./ac-document-step";
 
+const fieldsExtra = {};
 const UUID = "0a1b2c3d-0000-4000-8000-000000000001";
 
 ko.components.register("views/components/simple-switch", {
@@ -129,6 +131,7 @@ const server = ({
                 project: { graphids: ["pg"] },
                 operators: { graphids: ["og"] },
                 place: { graphids: ["plg"] },
+                ...fieldsExtra,
             });
         }
         if (/runs\/r1\/document-manifest$/.test(url) && documentManifest) {
@@ -217,6 +220,25 @@ describe("the Document step of the analysis campaign", () => {
     });
     afterEach(() => {
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+    });
+
+    it("tells the photo panel the image limit the server states", async () => {
+        resetReference();
+        fieldsExtra.image_max_bytes = 40 * 1024 * 1024;
+        try {
+            server({
+                documentManifest: { state: "none", transaction_id: "tx" },
+            });
+            const { el } = await mount({
+                seed: (f) => (f.value(SAVED), f.savedData(SAVED), f),
+            });
+            expect(el.textContent).toContain(
+                "JPEG, PNG or TIFF, 40 MB at most each.",
+            );
+        } finally {
+            delete fieldsExtra.image_max_bytes;
+            resetReference();
+        }
     });
 
     it("mounts the shared picker with no status card and no status request", async () => {

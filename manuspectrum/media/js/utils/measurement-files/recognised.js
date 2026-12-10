@@ -1,4 +1,5 @@
 import { t, tv } from "../i18n";
+import { familyName } from "./reference";
 
 const CLUE_BINARY = ["mfClueBinary", "Binary signature"];
 const CLUE_XML = ["mfClueXml", "XML structure"];
@@ -33,19 +34,6 @@ export const FORMAT_INFO = {
 /** The product name of a format the server names; a format the table does not know keeps its name. */
 export const formatLabel = (format) =>
     FORMAT_INFO[format] ? FORMAT_INFO[format].label[1] : format;
-
-export const FAMILY_LABELS = {
-    fors: ["mfFamilyFors", "FORS"],
-    ftir: ["mfFamilyFtir", "FTIR"],
-    xrf: ["mfFamilyXrf", "XRF"],
-    raman: ["mfFamilyRaman", "Raman"],
-    mass_spec: ["mfFamilyMassSpec", "Mass spectrometry"],
-    xrd: ["mfFamilyXrd", "X-ray diffraction"],
-    uv_vis: ["mfFamilyUvVis", "UV-visible spectroscopy"],
-    libs: ["mfFamilyLibs", "Laser-induced breakdown spectroscopy"],
-    luminescence: ["mfFamilyLuminescence", "Luminescence spectroscopy"],
-    colorimetry: ["mfFamilyColorimetry", "Colorimetry"],
-};
 
 const mostFrequent = (counts) => {
     let best = null;
@@ -156,13 +144,13 @@ export const recognisedTable = (items) => {
         notMeasure,
         rows: formats.map(({ format, family, count }) => {
             const known = FORMAT_INFO[format];
-            const label = FAMILY_LABELS[family];
+            const technique = family ? familyName(family) : null;
             return {
                 format,
                 label: formatLabel(format),
                 clue: known ? t(known.clue[0], known.clue[1]) : "",
                 reader: known ? known.reader : true,
-                technique: label ? t(label[0], label[1]) : null,
+                technique,
                 count,
             };
         }),

@@ -1,5 +1,6 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
+import { columnsSentence } from "./messages";
 
 const count = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
 
@@ -128,13 +129,7 @@ export const natureLines = (run, rows, extra = {}) => {
                 "table",
                 tableCount,
                 plural(tableCount, "acLineTable", "{n} table", "{n} tables"),
-                columns
-                    ? tv(
-                          "acResultColumns",
-                          "{recognised} columns recognised out of {total}",
-                          { recognised, total: columns },
-                      )
-                    : "",
+                columns ? columnsSentence(recognised, columns) : "",
             ),
         );
     }

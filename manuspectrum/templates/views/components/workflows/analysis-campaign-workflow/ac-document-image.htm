@@ -31,7 +31,7 @@
 
     <div>
         <button type="button" class="btn btn-default btn-sm" data-bind="click: pick, disable: busy">{% trans "Choose photos" %}</button>
-        <span class="help-block">{% trans "JPEG, PNG or TIFF, 100 MB at most each." %}</span>
+        <span class="help-block" data-bind="text: limitText"></span>
         <input type="file" class="hidden" multiple accept=".jpg,.jpeg,.tif,.tiff,.png,image/jpeg,image/png,image/tiff" data-bind="attr: { id: inputId }, event: { change: onPicked }" />
     </div>
 

@@ -1,5 +1,9 @@
 import { t, tv } from "../i18n";
-import { FAMILY_LABELS } from "../measurement-files/recognised";
+import {
+    techniqueItems,
+    techniqueName,
+    familyKeys,
+} from "../measurement-files/reference";
 import { familyLabel } from "../measurement-files/review-step";
 import { stateOf } from "./image-list";
 import { booleanLabel, fieldLabel, has, sourceLabel } from "./labels";
@@ -9,7 +13,7 @@ const EDITORS = {
     word: "text",
     point: "text",
     note: "text",
-    technique: "family",
+    technique: "technique",
     folio: "folio",
     date: "date",
     sample: "sample",
@@ -41,7 +45,7 @@ export const columnLabel = (key, options) =>
     lookup(pair(COLUMNS, key)) ||
     fieldLabel(key === "component" ? "word" : key, options);
 
-/** `text`, `family`, `folio`, `date`, `sample` or `none` (`position`, `instrument`, `file`: not edited in the grid). */
+/** `text`, `technique`, `folio`, `date`, `sample` or `none` (`position`, `instrument`, `file`: not edited in the grid). */
 export const editorOf = (field) =>
     has(EDITORS, field) ? EDITORS[field] : "none";
 
@@ -112,7 +116,11 @@ export const cellText = (field, cell, context) => {
         return (POSITION_TEXT[state] || POSITION_TEXT.to_place)();
     }
     if (value === null || value === undefined) return "";
-    if (field === "technique") return familyLabel(value);
+    if (field === "technique") {
+        return typeof value === "string"
+            ? techniqueName(value) || familyLabel(value)
+            : "";
+    }
     if (field === "date") return dateText(value);
     if (field === "sample") return sampleText(value, context);
     if (Array.isArray(value)) return value.join(", ");
@@ -339,14 +347,30 @@ export const sampleChoices = (samples) => [
     })),
 ];
 
-/** The choices of a technique-family editor: an empty one, then every family. */
-export const familyChoices = () => [
-    { value: "", label: "" },
-    ...Object.keys(FAMILY_LABELS).map((family) => ({
-        value: family,
-        label: familyLabel(family),
-    })),
-];
+/**
+ * The choices of a technique editor: an empty one, then every item of the
+ * technique list in the server's order. The value a cell holds that the list
+ * does not offer (a family) stays offered under its own word; the families
+ * stand in for the items when the list could not be read.
+ */
+export const techniqueChoices = (current = "") => {
+    const items = techniqueItems().map((item) => ({
+        value: item.id,
+        label: item.label,
+    }));
+    const families = items.length
+        ? []
+        : familyKeys().map((family) => ({
+              value: family,
+              label: familyLabel(family),
+          }));
+    const offered = [...items, ...families];
+    const held =
+        current && !offered.some((choice) => choice.value === current)
+            ? [{ value: current, label: familyLabel(current) }]
+            : [];
+    return [{ value: "", label: "" }, ...held, ...offered];
+};
 
 /**
  * What cancelling a bulk edit of *field* puts back: `{undoable, groups}`, the

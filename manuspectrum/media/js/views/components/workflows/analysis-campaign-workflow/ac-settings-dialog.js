@@ -11,6 +11,11 @@ import ko from "knockout";
 import { tv } from "utils/i18n";
 import { errorText } from "utils/measurement-files/messages";
 import {
+    loadReference,
+    techniqueItems,
+    textIn,
+} from "utils/measurement-files/reference";
+import {
     settingsView,
     techniqueFamilies,
 } from "utils/analysis-campaign/settings";
@@ -33,16 +38,22 @@ const viewModel = function (params) {
         tv("acForget", "Forget {name}", { name: row.name });
 
     const labelsOf = async (answer) => {
+        await loadReference(store, api);
+        const listed = techniqueItems();
         const labels = {};
         await Promise.all(
             techniqueFamilies(answer).map(async (family) => {
-                const found = await api.techniques(family);
                 labels[family] = Object.fromEntries(
-                    (found.items || []).map((item) => [
-                        item.id,
-                        (item.labels && (item.labels.en || item.labels.fr)) ||
-                            item.id,
-                    ]),
+                    listed.length
+                        ? listed
+                              .filter((item) => item.family === family)
+                              .map((item) => [item.id, item.label])
+                        : ((await api.techniques(family)).items || []).map(
+                              (item) => [
+                                  item.id,
+                                  textIn(item.labels) || item.id,
+                              ],
+                          ),
                 );
             }),
         );

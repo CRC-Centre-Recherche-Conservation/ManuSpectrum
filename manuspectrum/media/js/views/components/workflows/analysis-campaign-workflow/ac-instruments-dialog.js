@@ -21,6 +21,7 @@ import {
 } from "utils/analysis-campaign/instruments";
 import { t } from "utils/i18n";
 import { errorText } from "utils/measurement-files/messages";
+import { loadReference } from "utils/measurement-files/reference";
 import { familyLabel } from "utils/measurement-files/review-step";
 import "views/components/workflows/measurement-files-workflow/mf-modal-binding";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-instruments-dialog.htm";
@@ -64,6 +65,7 @@ const viewModel = function (params) {
     const load = async () => {
         let fields = {};
         try {
+            await loadReference(params.store, params.api);
             fields =
                 (await params.store.memo(params.store.keys.fields, () =>
                     params.api.fields(),

@@ -1,6 +1,8 @@
 import arches from "arches";
 import Cookies from "js-cookie";
 
+import { shownLanguage } from "../measurement-files/reference";
+
 import {
     createApi,
     createCaller,
@@ -224,12 +226,7 @@ export const createCampaignApi = ({
         plan: (runId) => get(run(runId, "/plan")),
         publish: (runId) => send("POST", run(runId, "/publish")),
         report: (runId) =>
-            get(
-                run(
-                    runId,
-                    `/report${query({ lang: arches.activeLanguage === "fr" ? "fr" : "en" })}`,
-                ),
-            ),
+            get(run(runId, `/report${query({ lang: shownLanguage() })}`)),
         reportCsvUrl: (runId) => run(runId, "/report?format=csv"),
         workbookUrl: (runId) => run(runId, "/workbook"),
 

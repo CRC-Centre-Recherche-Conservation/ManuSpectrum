@@ -1,5 +1,6 @@
-import { t, tv } from "../i18n";
+import { t } from "../i18n";
 import { fieldLabel } from "./labels";
+import { columnsSentence } from "./messages";
 import { FIELD_CHOICES } from "./to-decide";
 
 /** The sheet lines a header decision may name: 1 to this number (`TABLE_HEADER_MAX_LINE` of the server). */
@@ -70,13 +71,7 @@ export const tableView = (table) => {
                   selectable: numbers[at] >= 1 && numbers[at] <= HEADER_LINES,
               })),
         columns: error ? [] : (table.columns || []).map(columnOf),
-        summary: error
-            ? null
-            : tv(
-                  "acResultColumns",
-                  "{recognised} columns recognised out of {total}",
-                  { recognised: table.recognised, total: table.total },
-              ),
+        summary: error ? null : columnsSentence(table.recognised, table.total),
     };
 };
 

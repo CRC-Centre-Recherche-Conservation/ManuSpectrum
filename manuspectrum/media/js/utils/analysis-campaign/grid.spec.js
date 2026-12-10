@@ -8,7 +8,6 @@ vi.mock("arches", () => mocked);
 import {
     BULK_EDITORS,
     BULK_FIELDS,
-    BULK_MAX,
     COLUMNS,
     PAGE_SIZE,
     STATE_FILTERS,
@@ -27,8 +26,21 @@ import {
     stepNote,
     tableValue,
 } from "./grid";
+import {
+    bulkMax,
+    resetReference,
+    setFields,
+} from "../measurement-files/reference";
 
 beforeEach(() => {
+    resetReference();
+    setFields({
+        families: {
+            fors: { en: "FORS" },
+            xrf: { en: "XRF" },
+            mass_spec: { en: "Mass spectrometry" },
+        },
+    });
     mocked.default.activeLanguage = "en";
     mocked.default.translations = {};
 });
@@ -89,7 +101,12 @@ describe("COLUMNS", () => {
             "state",
         ]);
         expect(PAGE_SIZE).toBe(100);
-        expect(BULK_MAX).toBe(500);
+        expect(bulkMax()).toBe(500);
+    });
+
+    it("takes the bulk limit from the server when it states one", () => {
+        setFields({ bulk_max: 200 });
+        expect(bulkMax()).toBe(200);
     });
 
     it("gives every field of the bulk bar an editor", () => {
@@ -244,7 +261,7 @@ describe("rowView", () => {
             field: "technique",
             text: "FORS",
             degree: "read",
-            editor: "family",
+            editor: "technique",
             conflict: false,
         });
         const kind = view.cells.find((cell) => cell.column === "kind");

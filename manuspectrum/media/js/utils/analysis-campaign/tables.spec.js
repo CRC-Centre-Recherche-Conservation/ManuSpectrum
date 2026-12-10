@@ -24,6 +24,17 @@ const table = (extra = {}) => ({
     ...extra,
 });
 
+describe("tableView of a table none of whose columns is known", () => {
+    it("says what that means instead of 0 columns recognised", () => {
+        expect(tableView(table({ recognised: 0, total: 5 })).summary).toBe(
+            "No known column: this file is not a table of measurements or the campaign's table to fill in",
+        );
+        expect(tableView(table({ recognised: 0, total: 0 })).summary).toBe(
+            "0 columns recognised out of 0",
+        );
+    });
+});
+
 describe("tableView", () => {
     it("lays the first lines with their sheet numbers and marks the header line", () => {
         const v = tableView(table());

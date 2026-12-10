@@ -17,6 +17,7 @@ import {
     addItems,
     checkSignatures,
     attachedLine,
+    imageMegabytes,
     moveItem,
     photoReadiness,
     sendErrorText,
@@ -45,6 +46,12 @@ const viewModel = function (params) {
     self.runId = params.runId;
     self.documentName = params.documentName;
     self.lacksImage = params.lacksImage || ko.observable(true);
+    self.imageMb = params.imageMb || ko.observable(imageMegabytes());
+    self.limitText = ko.pureComputed(() =>
+        tv("acPhotoLimit", "JPEG, PNG or TIFF, {mb} MB at most each.", {
+            mb: self.imageMb(),
+        }),
+    );
     self.inputId = `campaign-photo-input-${instances}`;
     self.creditId = `campaign-photo-credit-${instances}`;
     self.addressId = `campaign-photo-address-${instances}`;
@@ -299,6 +306,7 @@ const viewModel = function (params) {
 
     self.dispose = () => {
         disposed = true;
+        self.limitText.dispose();
         stopClock();
         guard.dispose();
         subscriptions.forEach((subscription) => subscription.dispose());

@@ -13843,3 +13843,59 @@ msgstr "La date de cette mesure manque : saisissez-la dans le tableau, ou donnez
 # analysis campaign: rule codes (lead)
 msgid "kind of the annotated zone"
 msgstr "type de la zone annotée"
+
+# analysis campaign: vocabulary wave V1
+msgid "Sample %(code)s"
+msgstr "Prélèvement %(code)s"
+
+msgid "%(technique)s: imaging %(spot)s"
+msgstr "%(technique)s : imagerie %(spot)s"
+
+msgid "%(technique)s: measurement spot %(spot)s"
+msgstr "%(technique)s : point de mesure %(spot)s"
+
+msgid "%(text)s on %(zone)s"
+msgstr "%(text)s sur %(zone)s"
+
+msgid ""
+"The macro/micro views of an analysis take %(formats)s images only, as the "
+"analysis card states."
+msgstr ""
+"Les vues macro/micro d'une analyse n'acceptent que des images %(formats)s, "
+"comme l'indique la fiche de l'analyse."
+
+msgid "Macro and micro photography"
+msgstr "Macrophotographie et microphotographie"
+
+msgid ""
+"An image attached to this measurement does not fit its macro/micro views: "
+"the card takes %(formats)s images up to a size and a number it states."
+msgstr ""
+"Une image rattachée à cette mesure ne convient pas à ses vues macro/micro : "
+"la fiche accepte des images %(formats)s jusqu'à une taille et un nombre "
+"qu'elle indique."
+
+# analysis campaign: vocabulary wave, front
+#: templates/javascript.htm
+msgid "This image is too large to be sent ({mb} MB at most)."
+msgstr "Cette image est trop volumineuse pour être envoyée ({mb} Mo au maximum)."
+
+#: templates/javascript.htm
+msgid "JPEG, PNG or TIFF, {mb} MB at most each."
+msgstr "JPEG, PNG ou TIFF, {mb} Mo au maximum chacune."
+
+#: templates/javascript.htm
+msgid "No known column: this file is not a table of measurements or the campaign's table to fill in"
+msgstr "Aucune colonne connue : ce fichier n'est ni un tableau de mesures ni le tableau de la campagne à remplir"
+
+#: templates/javascript.htm
+msgid "Name ({language})"
+msgstr "Nom ({language})"
+
+#: templates/javascript.htm
+msgid "This batch no longer exists on the server (erased after {days} days without activity, or deleted from another tab). Only this workflow will be erased."
+msgstr "Ce lot n'existe plus sur le serveur (effacé après {days} jours sans activité, ou supprimé depuis un autre onglet). Seul ce workflow sera effacé."
+
+#: templates/javascript.htm
+msgid "These files stay in the deposit for {days} days."
+msgstr "Ces fichiers restent dans le dépôt {days} jours."

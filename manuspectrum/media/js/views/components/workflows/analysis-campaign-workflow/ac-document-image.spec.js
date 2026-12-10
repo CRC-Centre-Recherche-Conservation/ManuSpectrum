@@ -75,18 +75,20 @@ const mount = async ({
     api = fakeApi(),
     runId = "r1",
     lacksImage = true,
+    imageMb,
 } = {}) => {
     const model = {
         api,
         runId: ko.observable(runId),
         documentName: ko.observable("Codex"),
         lacksImage: ko.observable(lacksImage),
+        imageMb: imageMb ? ko.observable(imageMb) : undefined,
         onPending: vi.fn(),
         onAttached: vi.fn(),
     };
     const el = document.createElement("div");
     el.innerHTML =
-        '<ac-document-image params="api: api, runId: runId, documentName: documentName, lacksImage: lacksImage, onPending: onPending, onAttached: onAttached"></ac-document-image>';
+        '<ac-document-image params="api: api, runId: runId, documentName: documentName, lacksImage: lacksImage, imageMb: imageMb, onPending: onPending, onAttached: onAttached"></ac-document-image>';
     document.body.appendChild(el);
     ko.applyBindings(model, el);
     await settle();
@@ -124,6 +126,17 @@ describe("the Document image panel", () => {
         expect(t).toContain("GPS");
         expect(t).toContain("final change in your name");
         expect(t).toContain("does not remove it");
+    });
+
+    it("states the image limit the step was given, not a fixed one", async () => {
+        const { el } = await mount({ imageMb: 40 });
+        expect(text(el)).toContain("JPEG, PNG or TIFF, 40 MB at most each.");
+        expect(text(el)).not.toContain("100 MB");
+    });
+
+    it("states 100 MB when the step gave none", async () => {
+        const { el } = await mount();
+        expect(text(el)).toContain("JPEG, PNG or TIFF, 100 MB at most each.");
     });
 
     it("shows nothing before the run exists, only a hint", async () => {

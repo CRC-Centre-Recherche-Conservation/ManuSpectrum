@@ -11,9 +11,23 @@ import {
     instrumentsBody,
     instrumentsOf,
 } from "./instruments";
+import {
+    resetReference,
+    setFields,
+    setTechniques,
+} from "../measurement-files/reference";
 
 beforeEach(() => {
     mocked.default.translations = {};
+    resetReference();
+    setFields({
+        families: {
+            fors: { en: "FORS" },
+            xrf: { en: "XRF" },
+            ftir: { en: "FTIR" },
+            raman: { en: "Raman" },
+        },
+    });
 });
 
 const row = (family, extra = {}) => ({
@@ -28,6 +42,25 @@ describe("familiesOf", () => {
         expect(
             familiesOf([row("xrf"), row("fors"), row("xrf"), row("raman")]),
         ).toEqual(["fors", "xrf", "raman"]);
+    });
+
+    it("takes the family of a technique list item", () => {
+        setTechniques({
+            items: [
+                { id: "i1", labels: { en: "A" }, family: "xrf" },
+                { id: "i2", labels: { en: "B" }, family: "fors" },
+                { id: "i3", labels: { en: "C" }, family: "xrf" },
+            ],
+        });
+        expect(familiesOf([row("i1"), row("i2"), row("i3")])).toEqual([
+            "fors",
+            "xrf",
+        ]);
+    });
+
+    it("keeps every family it meets when the server named none", () => {
+        resetReference();
+        expect(familiesOf([row("xrf"), row("zzz")])).toEqual(["xrf", "zzz"]);
     });
 
     it("skips a row with no technique and a family the page does not know", () => {

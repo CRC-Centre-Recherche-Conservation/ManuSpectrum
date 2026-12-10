@@ -115,6 +115,7 @@ vi.mock("viewmodels/resource-instance-select", async () => {
 import ko from "knockout";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import { campaignStores } from "utils/analysis-campaign/run-store";
+import { resetReference } from "utils/measurement-files/reference";
 import "./ac-table-step";
 
 let fakeTimers = false;
@@ -290,7 +291,17 @@ const server = ({
             return reply(200, {
                 component: { graphids: ["gc"] },
                 instrument: { graphids: ["gi"] },
+                families: {
+                    fors: { en: "FORS", fr: "FORS" },
+                    xrf: { en: "XRF", fr: "XRF" },
+                    raman: { en: "Raman", fr: "Raman" },
+                },
+                languages: ["en", "fr"],
+                ...FIELDS,
             });
+        }
+        if (method === "GET" && path === "/techniques") {
+            return reply(200, { items: TECHNIQUE_ITEMS });
         }
         if (method === "PATCH" && path === "/runs/r1/rows") {
             const changed = world.rows.filter((r) => body.rows.includes(r.id));
@@ -413,8 +424,17 @@ const check = async (box, on = true) => {
 const writes = (calls) =>
     calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
 
+const FIELDS = { bulk_max: 500 };
+const TECHNIQUE_ITEMS = [
+    { id: "it-fors", labels: { en: "FORS", fr: "FORS" }, family: "fors" },
+    { id: "it-xrf", labels: { en: "XRF", fr: "XRF" }, family: "xrf" },
+    { id: "it-raman", labels: { en: "Raman", fr: "Raman" }, family: "raman" },
+];
+
 describe("the table step of the analysis campaign", () => {
     beforeEach(() => {
+        resetReference();
+        FIELDS.bulk_max = 500;
         pickers.length = 0;
         instances.length = 0;
         vi.useRealTimers();
@@ -430,10 +450,12 @@ describe("the table step of the analysis campaign", () => {
         const { calls } = server();
         const { el } = await mount();
         expect(calls.map((c) => `${c.method} ${c.path}`).sort()).toEqual([
+            "GET /fields",
             "GET /runs/r1",
             "GET /runs/r1/rows",
             "GET /runs/r1/targets",
             "GET /runs/r1/to-decide",
+            "GET /techniques",
         ]);
         expect(el.querySelector(".mf-big").textContent).toBe(
             "3 measurements: 2 to create, 1 already in the database",
@@ -490,18 +512,57 @@ describe("the table step of the analysis campaign", () => {
         await click(cellOf(el, 1, "technique"));
         const select = el.querySelector(".ac-editor select");
         expect(select).not.toBeNull();
-        await type(select, "xrf");
+        await type(select, "it-xrf");
         calls.length = 0;
         await submit(el.querySelector(".ac-editor"));
         expect(writes(calls)).toEqual(["PATCH /runs/r1/rows/row-1"]);
         expect(calls.find((c) => c.method === "PATCH").body).toEqual({
             field: "technique",
-            value: "xrf",
+            value: "it-xrf",
         });
         expect(el.querySelector(".ac-editor")).toBeNull();
         const shown = cellOf(el, 1, "technique");
         expect(shown.textContent.trim()).toBe("XRF");
         expect(shown.querySelector(".ac-pv-typed")).not.toBeNull();
+    });
+
+    it("offers the items of the technique list in the server's order, after the family the cell holds", async () => {
+        server();
+        const { el } = await mount();
+        await click(cellOf(el, 1, "technique"));
+        const options = [...el.querySelectorAll(".ac-editor select option")];
+        expect(options.map((o) => [o.value, o.textContent])).toEqual([
+            ["", ""],
+            ["fors", "FORS"],
+            ["it-fors", "FORS"],
+            ["it-xrf", "XRF"],
+            ["it-raman", "Raman"],
+        ]);
+    });
+
+    it("refuses a bulk edit above the limit the server states, with that number", async () => {
+        FIELDS.bulk_max = 1;
+        const { calls } = server();
+        const { el } = await mount();
+        const boxes = [
+            ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+        ];
+        await check(boxes[0]);
+        await check(boxes[1]);
+        await click(
+            [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+                /Copy a value/.test(b.textContent),
+            ),
+        );
+        const form = el.querySelector(".ac-copy");
+        await type(form.querySelector("select:not([aria-label])"), "technique");
+        await type(form.querySelector(".ac-field select"), "it-raman");
+        calls.length = 0;
+        await submit(form);
+        expect(writes(calls)).toEqual([]);
+        expect(el.textContent).toContain(
+            "Select at most 1 measurements at once.",
+        );
     });
 
     describe("the lab's word", () => {
@@ -566,7 +627,7 @@ describe("the table step of the analysis campaign", () => {
             const { calls } = server();
             const { el } = await mount();
             await click(cellOf(el, 1, "technique"));
-            await type(el.querySelector(".ac-editor select"), "xrf");
+            await type(el.querySelector(".ac-editor select"), "it-xrf");
             calls.length = 0;
             await submit(el.querySelector(".ac-editor"));
             expect(reads(calls)).toEqual(["/runs/r1/to-decide"]);
@@ -603,7 +664,7 @@ describe("the table step of the analysis campaign", () => {
                 form.querySelector("select:not([aria-label])"),
                 "technique",
             );
-            await type(form.querySelector(".ac-field select"), "raman");
+            await type(form.querySelector(".ac-field select"), "it-raman");
             calls.length = 0;
             await submit(form);
             expect(reads(calls)).toEqual(["/runs/r1/to-decide"]);
@@ -640,7 +701,7 @@ describe("the table step of the analysis campaign", () => {
         const { calls, world } = server();
         const { el } = await mount();
         await click(cellOf(el, 1, "technique"));
-        await type(el.querySelector(".ac-editor select"), "xrf");
+        await type(el.querySelector(".ac-editor select"), "it-xrf");
         await submit(el.querySelector(".ac-editor"));
         const toast = el.querySelector(".mf-toast");
         expect(toast.textContent).toContain("Value changed");
@@ -669,7 +730,7 @@ describe("the table step of the analysis campaign", () => {
         const { calls } = server({ rows: [typedRow], toDecide: [] });
         const { el } = await mount();
         await click(cellOf(el, 1, "technique"));
-        await type(el.querySelector(".ac-editor select"), "xrf");
+        await type(el.querySelector(".ac-editor select"), "it-xrf");
         await submit(el.querySelector(".ac-editor"));
         calls.length = 0;
         await click(
@@ -751,7 +812,7 @@ describe("the table step of the analysis campaign", () => {
         const { el } = await mount();
         await click(cellOf(el, 1, "technique"));
         expect(el.querySelector(".ac-why")).not.toBeNull();
-        await type(el.querySelector(".ac-editor select"), "raman");
+        await type(el.querySelector(".ac-editor select"), "it-raman");
         await submit(el.querySelector(".ac-editor"));
         expect(cellOf(el, 1, "technique").textContent.trim()).toContain(
             "Raman",
@@ -777,15 +838,15 @@ describe("the table step of the analysis campaign", () => {
         calls.length = 0;
         const form = el.querySelector(".ac-copy");
         await type(form.querySelector("select:not([aria-label])"), "technique");
-        await type(form.querySelector(".ac-field select"), "raman");
+        await type(form.querySelector(".ac-field select"), "it-raman");
         await submit(form);
         expect(writes(calls)).toEqual(["PATCH /runs/r1/rows"]);
         expect(calls.find((c) => c.method === "PATCH").body).toEqual({
             rows: ["row-1", "row-2"],
             field: "technique",
-            value: "raman",
+            value: "it-raman",
         });
-        expect(world.rows[1].cells.technique.value).toBe("raman");
+        expect(world.rows[1].cells.technique.value).toBe("it-raman");
         expect(cellOf(el, 2, "technique").textContent.trim()).toBe("Raman");
         expect(el.querySelector(".mf-toast").textContent).toContain(
             "2 measurements updated",
@@ -1069,7 +1130,7 @@ describe("the table step of the analysis campaign", () => {
             await check(boxes[0]);
             await check(boxes[1]);
             await click(cellOf(el, 102, "technique"));
-            await type(el.querySelector(".ac-editor select"), "xrf");
+            await type(el.querySelector(".ac-editor select"), "it-xrf");
             world.rows = world.rows.filter((r) => r.id !== "row-101");
             fail.set("PATCH /runs/r1/rows/row-102", 404);
             calls.length = 0;
@@ -1100,7 +1161,7 @@ describe("the table step of the analysis campaign", () => {
         const { world, fail } = server();
         const { el } = await mount();
         await click(cellOf(el, 1, "technique"));
-        await type(el.querySelector(".ac-editor select"), "xrf");
+        await type(el.querySelector(".ac-editor select"), "it-xrf");
         world.state = "writing";
         fail.set("PATCH /runs/r1/rows/row-1", 409);
         await submit(el.querySelector(".ac-editor"));
@@ -1352,7 +1413,8 @@ describe("the table step of the analysis campaign", () => {
         const { el } = await mount();
         await type(el.querySelector(".ac-groups select"), "create");
         const form = el.querySelector(".ac-draft");
-        expect(form.querySelectorAll("input")[1].value).toBe("Red - 12r");
+        expect(form.querySelectorAll("input")[0].value).toBe("Red - 12r");
+        expect(form.querySelectorAll("input")[1].value).toBe("");
         calls.length = 0;
         await submit(form);
         expect(el.querySelector(".ac-draft").textContent).toContain(
@@ -1360,8 +1422,8 @@ describe("the table step of the analysis campaign", () => {
         );
         expect(calls).toHaveLength(0);
         const inputs = form.querySelectorAll("input");
-        inputs[0].value = "Red";
-        inputs[0].dispatchEvent(new Event("input", { bubbles: true }));
+        inputs[1].value = "Rouge";
+        inputs[1].dispatchEvent(new Event("input", { bubbles: true }));
         await submit(form);
         expect(form.textContent).toContain("Choose a type");
         await type(form.querySelectorAll("select")[0], "t1");
@@ -1373,7 +1435,7 @@ describe("the table step of the analysis campaign", () => {
                 key: "12r|red",
                 action: "create",
                 value: {
-                    name: { en: "Red", fr: "Red - 12r" },
+                    name: { en: "Red - 12r", fr: "Rouge" },
                     type: "t1",
                     colour: null,
                 },
@@ -1674,9 +1736,7 @@ describe("the table step of the analysis campaign", () => {
             /Choose instruments/.test(b.textContent),
         );
         await click(open);
-        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-            "GET /fields",
-        ]);
+        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([]);
         const dialog = el.querySelector("dialog");
         expect(dialog.querySelectorAll("select")).toHaveLength(2);
         expect(dialog.textContent).toContain("FORS");

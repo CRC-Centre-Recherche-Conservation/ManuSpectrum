@@ -1,5 +1,6 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
+import { textIn } from "../measurement-files/reference";
 import { badgeOf } from "../measurement-files/run-step";
 import { rowCode } from "./cells";
 import { fieldLabel } from "./labels";
@@ -263,8 +264,7 @@ const STATE_CLASS = {
     running: "mf-badge-running",
 };
 
-const nameOf = (name, language) =>
-    name ? name[language] || name.en || "" : "";
+const nameOf = (name, language) => (name ? textIn(name, language) : "");
 
 const errorDetail = (row, imagesFailed) => {
     if (row.error && row.error.code === "undo_failed") {
