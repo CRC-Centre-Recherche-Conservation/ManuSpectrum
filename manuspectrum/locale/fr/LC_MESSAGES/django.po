@@ -13659,3 +13659,46 @@ msgstr "Recopier vers le bas dans la colonne"
 
 msgid "Value to copy:"
 msgstr "Valeur à recopier :"
+
+# analysis campaign: help
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "In « Your data », « Download the table to fill in » gives a spreadsheet with one line per measurement file of the campaign, already filled with what the files and their names say. Complete it, save it as .xlsx and drop it back with your other files: it is read like any table of yours. An empty cell keeps what was read; a cell that differs from the reading of the file name shows as « Two sources disagree », and nothing changes without you."
+msgstr "Dans « Vos données », « Télécharger le tableau à remplir » donne un tableur avec une ligne par fichier de mesure de la campagne, déjà rempli avec ce que disent les fichiers et leurs noms. Complétez-le, enregistrez-le en .xlsx et redéposez-le avec vos autres fichiers : il est lu comme n'importe lequel de vos tableaux. Une cellule vide garde ce qui a été lu ; une cellule qui diffère de la lecture du nom du fichier apparaît comme « Deux sources se contredisent », et rien ne change sans vous."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "A table dropped by mistake leaves the campaign with « Remove this table » in the list of files, and « Restore the proposal » brings it back. A removed table feeds nothing."
+msgstr "Un tableau déposé par erreur sort de la campagne avec « Retirer ce tableau » dans la liste des fichiers, et « Remettre la proposition » le ramène. Un tableau retiré n'alimente rien."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "What you taught the workflow is listed in « Your settings » and applies to your next campaigns; each entry can be forgotten there. What depends on a document (folios, components) is never kept."
+msgstr "Ce que vous avez appris au workflow est listé dans « Vos réglages » et s'applique à vos prochaines campagnes ; chaque entrée peut y être oubliée. Ce qui dépend d'un document (folios, composants) n'est jamais conservé."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "A document without an image is given one at the document step, with photos (JPEG, PNG or TIFF) or the address of a IIIF manifest. Photos are public as soon as they are sent, and the manifest is attached to the document at once. In a JPEG, what can identify a person, a place or a device is removed (GPS position, descriptions, owner and serial numbers, XMP, IPTC, comments); the author, the copyright, the make and model, the dates and the exposure are kept."
+msgstr "Un document sans image en reçoit une à l'étape du document, avec des photos (JPEG, PNG ou TIFF) ou l'adresse d'un manifeste IIIF. Les photos sont publiques dès leur envoi, et le manifeste est rattaché au document aussitôt. Dans un JPEG, ce qui peut identifier une personne, un lieu ou un appareil est retiré (position GPS, descriptions, numéros de propriétaire et de série, XMP, IPTC, commentaires) ; l'auteur, le copyright, la marque et le modèle, les dates et l'exposition sont conservés."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "A close-up photo (a macro or micro view) is attached to a measurement with « Attach to a measurement », or becomes its own analysis with « Own analysis ». A photo that cannot be used (format, size, number) is set aside with the reason, and the others go on."
+msgstr "Une photo de détail (vue macro ou micro) est rattachée à une mesure avec « Rattacher à une mesure », ou devient sa propre analyse avec « Analyse propre ». Une photo inutilisable (format, taille, nombre) est mise de côté avec la raison, et les autres continuent."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "The lab workflows lead to one another on the same document, when you may open them. At the end of a campaign, « Measurement files that arrive later » opens the measurement files workflow; from that workflow, « Create them in an analysis campaign » opens the campaign, when the document holds no analysis yet and on its summary."
+msgstr "Les workflows du labo mènent de l'un à l'autre sur le même document, quand vous pouvez les ouvrir. À la fin d'une campagne, « Fichiers de mesure arrivés plus tard » ouvre le workflow des fichiers de mesure ; depuis ce workflow, « Les créer dans une campagne d'analyses » ouvre la campagne, quand le document ne contient encore aucune analyse et sur son récapitulatif."
+
+#: templates/help/measurement-files-workflow-help.htm
+#, python-format
+msgid "Sizes: each file is limited by the file card of the analysis; a batch holds at most %(files)s files and %(run_mb)s MB; a ZIP alone may reach %(zip_mb)s MB. Files that were not written are kept for %(days)s days."
+msgstr "Tailles : chaque fichier est limité par la carte fichier de l'analyse ; un lot contient au plus %(files)s fichiers et %(run_mb)s Mo ; un ZIP seul peut atteindre %(zip_mb)s Mo. Les fichiers qui n'ont pas été écrits sont conservés %(days)s jours."
+
+# analysis campaign: photo metadata warning
+msgid ""
+"Anyone who knows the address can read them, with or without an embargo. A "
+"JPEG loses what can identify a person, a place or a device (GPS position "
+"included); PNG and TIFF keep their metadata. The names of the files become "
+"the labels of the views."
+msgstr ""
+"Toute personne qui connaît l'adresse peut les lire, avec ou sans embargo. "
+"Un JPEG perd ce qui peut identifier une personne, un lieu ou un appareil "
+"(position GPS comprise) ; PNG et TIFF gardent leurs métadonnées. Les noms "
+"des fichiers deviennent les libellés des vues."

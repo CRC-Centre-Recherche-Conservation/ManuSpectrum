@@ -60,6 +60,36 @@
 
         <p>
             {% blocktrans trimmed %}
+                In « Your data », « Download the table to fill in » gives a
+                spreadsheet with one line per measurement file of the campaign,
+                already filled with what the files and their names say.
+                Complete it, save it as .xlsx and drop it back with your other
+                files: it is read like any table of yours. An empty cell keeps
+                what was read; a cell that differs from the reading of the file
+                name shows as « Two sources disagree », and nothing changes
+                without you.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                A table dropped by mistake leaves the campaign with « Remove
+                this table » in the list of files, and « Restore the proposal »
+                brings it back. A removed table feeds nothing.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                What you taught the workflow is listed in « Your settings » and
+                applies to your next campaigns; each entry can be forgotten
+                there. What depends on a document (folios, components) is never
+                kept.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
                 The component of an analysis is an existing component of the
                 document, a component created with the campaign, or the whole
                 document.
@@ -96,6 +126,29 @@
 
         <p>
             {% blocktrans trimmed %}
+                A document without an image is given one at the document step,
+                with photos (JPEG, PNG or TIFF) or the address of a IIIF
+                manifest. Photos are public as soon as they are sent, and the
+                manifest is attached to the document at once. In a JPEG, what
+                can identify a person, a place or a device is removed (GPS
+                position, descriptions, owner and serial numbers, XMP, IPTC,
+                comments); the author, the copyright, the make and model, the
+                dates and the exposure are kept.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                A close-up photo (a macro or micro view) is attached to a
+                measurement with « Attach to a measurement », or becomes its
+                own analysis with « Own analysis ». A photo that cannot be used
+                (format, size, number) is set aside with the reason, and the
+                others go on.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
                 Images are published when the campaign is created: those of
                 the document and of the analyses go to the image server and
                 are public from then on, whether or not the analyses are under
@@ -122,6 +175,17 @@
                 ZIP alone may reach {{ zip_mb }} MB, an image {{ image_mb }} MB,
                 a table or an Annotate-On export {{ table_mb }} MB. Files that
                 were not written are kept for {{ days }} days.
+            {% endblocktrans %}
+        </p>
+
+        <p>
+            {% blocktrans trimmed %}
+                The lab workflows lead to one another on the same document,
+                when you may open them. At the end of a campaign, « Measurement
+                files that arrive later » opens the measurement files workflow;
+                from that workflow, « Create them in an analysis campaign »
+                opens the campaign, when the document holds no analysis yet and
+                on its summary.
             {% endblocktrans %}
         </p>
 

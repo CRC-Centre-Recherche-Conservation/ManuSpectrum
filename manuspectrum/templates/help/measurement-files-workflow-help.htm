@@ -1,4 +1,5 @@
-{% load i18n %}
+{% load i18n manuspectrum_settings %}
+{% lab_batch_limits as limits %}
 
 <div class="ep-help-content">
     <div>
@@ -55,10 +56,11 @@
         </p>
 
         <p>
-            {% blocktrans trimmed %}
+            {% blocktrans trimmed with files=limits.run_files run_mb=limits.run_mb zip_mb=limits.zip_mb days=limits.days %}
                 Sizes: each file is limited by the file card of the analysis; a
-                batch holds at most 500 files and 500 MB; a ZIP alone may reach
-                100 MB. Files that were not written are kept for 30 days.
+                batch holds at most {{ files }} files and {{ run_mb }} MB; a ZIP
+                alone may reach {{ zip_mb }} MB. Files that were not written
+                are kept for {{ days }} days.
             {% endblocktrans %}
         </p>
 

@@ -5,13 +5,16 @@ reason code the analyses server emits is labelled in an analyses or a
 measurement table, and every label has a French translation of its own.
 """
 
+import ast
 import re
 from pathlib import Path
 
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.template.loader import render_to_string
+from django.test import SimpleTestCase, override_settings
 from django.utils import translation
 from django.utils.translation import gettext
+from django.utils.translation.template import templatize
 
 from manuspectrum.analysis_batches import closeups, plan, undo, writer
 from manuspectrum.constants import analysis_batches as vocab
@@ -200,3 +203,75 @@ class AnalysisLabelTests(SimpleTestCase):
                 if gettext(msgid) == msgid and msgid not in SAME_IN_FRENCH
             ]
         self.assertEqual(same, [])
+
+
+HELP = APP / "templates" / "help"
+HELP_TEMPLATES = (
+    "analysis-campaign-workflow-help.htm",
+    "measurement-files-workflow-help.htm",
+)
+SCREEN = APP / "templates" / "views" / "components" / "workflows"
+GETTEXT_CALL = re.compile(r"""gettext\((u'(?:[^'\\]|\\.)*'|u"(?:[^"\\]|\\.)*")""")
+
+
+def help_msgids(name):
+    path = HELP / name
+    compiled = templatize(path.read_text(encoding="utf-8"), origin=str(path))
+    return [ast.literal_eval(m[1:]) for m in GETTEXT_CALL.findall(compiled)]
+
+
+def screen_text():
+    files = [
+        APP / "templates" / "javascript.htm",
+        APP / "constants" / "analysis_batches.py",
+        *sorted(SCREEN.rglob("*.htm")),
+    ]
+    return "\n".join(f.read_text(encoding="utf-8") for f in files)
+
+
+class HelpTests(SimpleTestCase):
+    def test_every_help_string_has_a_french_translation(self):
+        with translation.override("fr"):
+            same = [
+                msgid
+                for name in HELP_TEMPLATES
+                for msgid in help_msgids(name)
+                if gettext(msgid) == msgid
+            ]
+        self.assertEqual(same, [])
+
+    def test_the_campaign_help_names_what_the_screen_shows(self):
+        text = render_to_string("help/analysis-campaign-workflow-help.htm")
+        screen = screen_text()
+        for label in (
+            "Download the table to fill in",
+            "Two sources disagree",
+            "Remove this table",
+            "Restore the proposal",
+            "Your settings",
+            "Place the map",
+            "Measurement files that arrive later",
+            "Create them in an analysis campaign",
+            "Attach to a measurement",
+            "Own analysis",
+        ):
+            self.assertIn(label, text)
+            self.assertIn(label, screen)
+
+    def test_the_campaign_help_says_what_photos_lose(self):
+        text = render_to_string("help/analysis-campaign-workflow-help.htm")
+        self.assertIn("GPS position", text)
+        self.assertIn("copyright", text)
+
+    @override_settings(
+        MEASUREMENT_MAX_RUN_FILES=321,
+        MEASUREMENT_MAX_RUN_BYTES=654 * 1024 * 1024,
+        MEASUREMENT_MAX_ZIP_BYTES=87 * 1024 * 1024,
+        MEASUREMENT_STAGING_DAYS=45,
+    )
+    def test_the_measurement_help_reads_its_limits_from_the_settings(self):
+        text = render_to_string("help/measurement-files-workflow-help.htm")
+        for value in ("321", "654", "87", "45"):
+            self.assertIn(value, text)
+        for value in ("500", "100 MB", "30 days"):
+            self.assertNotIn(value, text)
