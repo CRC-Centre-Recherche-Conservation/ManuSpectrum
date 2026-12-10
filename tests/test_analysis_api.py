@@ -383,8 +383,8 @@ class FilesTests(ApiCase):
         body = self.post_files(run, SimpleUploadedFile("rapport.pdf", b"%PDF")).json()
         self.assertEqual(
             body["rejected"][0]["label"],
-            "Ce document a été écarté : le workflow lit des fichiers de mesure, "
-            "des tableaux et des images, pas des rapports.",
+            "Ce document n'a pas été lu : la campagne lit les fichiers de mesure, "
+            "les tableaux et les images, pas les rapports ni les présentations.",
         )
 
     def test_an_image_that_belongs_to_a_row_is_not_set_aside(self):
@@ -1953,7 +1953,7 @@ class PlanTests(ApiCase):
         self.assertEqual(body["rows"][0]["blockers"], ["technique_undecided"])
         self.assertEqual(
             body["labels"]["blockers"]["technique_undecided"],
-            "La technique de cette mesure n'est pas associée à un élément de notre liste.",
+            "La technique de cette mesure n'est associée à aucun terme de la liste de référence.",
         )
         self.assertEqual(
             body["labels"]["warnings"], {}, "only the codes the answer holds"
@@ -2255,7 +2255,7 @@ class DepositedFilesTests(ApiCase):
             entry["cause"],
             {
                 "code": "already_provided",
-                "label": "This file is already provided on the analysis.",
+                "label": "This file is already attached to the analysis.",
             },
         )
         card = SimpleNamespace(id=str(held))
@@ -3282,13 +3282,13 @@ class RowErrorTests(ApiCase):
         self.add(english, 1, error="write_failed")
         self.assertEqual(
             self.listed(english)[0]["error"],
-            {"code": "write_failed", "label": "The write failed; try again."},
+            {"code": "write_failed", "label": "Recording failed; try again."},
         )
         french = self.run_in("fr")
         self.add(french, 1, error="write_failed")
         self.assertEqual(
             self.listed(french)[0]["error"],
-            {"code": "write_failed", "label": "L'écriture a échoué ; réessayez."},
+            {"code": "write_failed", "label": "L'enregistrement a échoué ; réessayez."},
         )
 
     def test_a_row_without_error_carries_none(self):

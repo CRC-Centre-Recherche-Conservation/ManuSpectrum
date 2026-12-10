@@ -84,9 +84,13 @@ export const natureLines = (run, rows, extra = {}) => {
                     "{n} readable spectra",
                 ),
                 measures.repeats
-                    ? `${found} (${tv("acResultRepeats", "{n} with a repeat", {
-                          n: measures.repeats,
-                      })})`
+                    ? `${found} (${tv(
+                          "acResultRepeats",
+                          "{n} with several spectra",
+                          {
+                              n: measures.repeats,
+                          },
+                      )})`
                     : found,
             ),
         );
@@ -96,12 +100,7 @@ export const natureLines = (run, rows, extra = {}) => {
             line(
                 "image",
                 counts.image,
-                plural(
-                    counts.image,
-                    "acLineImage",
-                    "{n} picture",
-                    "{n} pictures",
-                ),
+                plural(counts.image, "acLineImage", "{n} image", "{n} images"),
                 acquisitions
                     ? plural(
                           acquisitions,
@@ -119,7 +118,10 @@ export const natureLines = (run, rows, extra = {}) => {
                 "raw",
                 raw,
                 plural(raw, "acLineRaw", "{n} raw file", "{n} raw files"),
-                t("acResultRaw", "joined to their measurement, not read"),
+                t(
+                    "acResultRaw",
+                    "attached to their measurement without being read",
+                ),
             ),
         );
     }
@@ -155,10 +157,10 @@ export const natureLines = (run, rows, extra = {}) => {
                 plural(
                     documents,
                     "acLineDocument",
-                    "{n} document dropped",
-                    "{n} documents dropped",
+                    "{n} document (not read)",
+                    "{n} documents (not read)",
                 ),
-                t("acResultDocuments", "left aside: not read, not kept"),
+                t("acResultDocuments", "not read and not kept"),
             ),
         );
     }
@@ -170,8 +172,8 @@ export const natureLines = (run, rows, extra = {}) => {
                 plural(
                     aside,
                     "acLineAside",
-                    "{n} file set aside",
-                    "{n} files set aside",
+                    "{n} file excluded",
+                    "{n} files excluded",
                 ),
                 "",
                 "aside",
@@ -186,12 +188,12 @@ export const natureLines = (run, rows, extra = {}) => {
                 plural(
                     extra.unplaced,
                     "acLineUnplaced",
-                    "{n} file in no row",
-                    "{n} files in no row",
+                    "{n} file not linked to a measurement",
+                    "{n} files not linked to a measurement",
                 ),
                 t(
                     "acResultUnplaced",
-                    "to join by hand in the table, or to leave",
+                    "to be linked manually in the table, or ignored",
                 ),
                 "unplaced",
             ),

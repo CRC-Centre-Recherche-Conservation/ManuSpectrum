@@ -121,7 +121,7 @@ describe("metrics", () => {
             samples: "sample created",
             components: "components created",
             files: "file added",
-            held: "file left out",
+            held: "file not attached",
         });
         expect(labels(REPORT).analyses).toBe("analyses created");
         mocked.default.activeLanguage = "fr";
@@ -184,11 +184,11 @@ describe("remains", () => {
             },
             {
                 key: "failed",
-                text: "1 row not written: D (Could not be written)",
+                text: "1 measurement not recorded: D (Could not be written)",
             },
             {
                 key: "held",
-                text: "3 files left out: their analysis already holds one",
+                text: "3 files not attached: already on their analysis",
             },
         ]);
     });
@@ -317,11 +317,11 @@ describe("publishView", () => {
     it("names who can publish to anyone else", () => {
         expect(publishView({ can_publish: false, drafts: 4 })).toEqual({
             kind: "sentence",
-            text: "A reviewer (group « Resource Reviewer ») can publish these drafts.",
+            text: "Only a member of the « Resource Reviewer » group can publish these drafts.",
         });
         expect(publishView({ can_publish: true, drafts: 4 }, true)).toEqual({
             kind: "sentence",
-            text: "A reviewer (group « Resource Reviewer ») can publish these drafts.",
+            text: "Only a member of the « Resource Reviewer » group can publish these drafts.",
         });
     });
 
@@ -441,15 +441,15 @@ describe("phaseNote", () => {
     it("sends a run not written yet to the step that moves it", () => {
         expect(phaseNote({ state: "writing" })).toMatchObject({
             step: "create",
-            stepLabel: "Go to « Check and create »",
-            text: "The campaign is still being written. Go back to « Check and create » to follow it.",
+            stepLabel: "Go to « Review and create »",
+            text: "The campaign is still being created. Return to the « Review and create » step to follow its progress.",
         });
         expect(phaseNote({ state: "review" })).toMatchObject({
             step: "create",
         });
         expect(phaseNote({ state: "collecting" })).toMatchObject({
             step: "data",
-            stepLabel: "Go to « Your data »",
+            stepLabel: "Go to « Data »",
         });
     });
 
@@ -513,8 +513,8 @@ describe("undoneView", () => {
 describe("deleteNotes", () => {
     it("says what « Delete » removes and that full-record creations stay", () => {
         expect(deleteNotes(REPORT)).toEqual([
-            "« Delete » removes what this campaign created and nobody changed since: 3 analyses, 1 sample, 1 component. What changed is kept and listed.",
-            "Records created through « Open the full record » were not created by this campaign: they stay.",
+            "« Delete » removes what this campaign created and nobody has modified since: 3 analyses, 1 sample, 1 component. Anything modified since is kept and listed.",
+            "Components created with « New component (full form)… » are not part of this campaign: « Delete » does not remove them.",
         ]);
     });
 });
@@ -535,7 +535,7 @@ describe("images in the summary", () => {
         const notes = deleteNotes({ ...REPORT, manifests: 2, images: 14 });
         expect(notes).toHaveLength(3);
         expect(notes[2]).toContain("images");
-        expect(notes[2]).toContain("stay");
+        expect(notes[2]).toContain("is kept");
         expect(deleteNotes(REPORT)).toHaveLength(2);
     });
 });

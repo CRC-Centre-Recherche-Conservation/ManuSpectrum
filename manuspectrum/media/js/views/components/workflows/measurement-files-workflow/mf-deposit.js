@@ -139,8 +139,8 @@ export const createDeposit = ({
         plural(
             self.refusalView().total,
             "mfRefusedHead",
-            "{n} file not taken:",
-            "{n} files not taken:",
+            "{n} file refused:",
+            "{n} files refused:",
         ),
     );
     self.readingText = t("mfReadingDropped", "Reading the dropped files…");

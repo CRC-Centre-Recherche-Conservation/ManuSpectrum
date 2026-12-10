@@ -238,9 +238,11 @@ describe("campaign summary step", () => {
             1,
         );
         expect(text).toContain("1 analysis without a position");
-        expect(text).toContain("1 row not written: Z (Could not be written)");
-        expect(text).toContain("What changed is kept and listed.");
-        expect(text).toContain("they stay");
+        expect(text).toContain(
+            "1 measurement not recorded: Z (Could not be written)",
+        );
+        expect(text).toContain("Anything modified since is kept and listed.");
+        expect(text).toContain("does not remove them");
         const hrefs = [...el.querySelectorAll(".bbma-summary-cta")].map((a) =>
             a.getAttribute("href"),
         );
@@ -379,7 +381,7 @@ describe("campaign summary step", () => {
         el = mounted.el;
         expect(el.querySelector(".ac-sum-publish button")).toBeNull();
         expect(el.querySelector(".ac-sum-publish").textContent).toContain(
-            "A reviewer (group « Resource Reviewer ») can publish these drafts.",
+            "Only a member of the « Resource Reviewer » group can publish these drafts.",
         );
         ko.removeNode(el);
         run.can_publish = true;
@@ -417,7 +419,7 @@ describe("campaign summary step", () => {
         run.state = "writing";
         const mounted = await mount();
         el = mounted.el;
-        expect(el.textContent).toContain("still being written");
+        expect(el.textContent).toContain("still being created");
         expect(el.querySelector(".bbma-summary-footer")).toBeNull();
         expect(requests).toEqual(["GET /api/analysis-batches/runs/r1"]);
         expect(mounted.form.complete()).toBe(false);

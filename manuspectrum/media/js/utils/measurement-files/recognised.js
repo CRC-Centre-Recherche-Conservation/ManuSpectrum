@@ -161,7 +161,7 @@ const labText = (row) => {
     if (row.kind === "aside") {
         return t(
             "mfLabAside",
-            "Set aside: a raw file gets one CSV, our conversion is written.",
+            "Excluded: each raw file has a single CSV, the converted one.",
         );
     }
     if (row.kind === "refused") {
@@ -170,10 +170,10 @@ const labText = (row) => {
     if (row.kind === "pair") {
         return t(
             "mfLabPair",
-            "Written together, without conversion (no reader for this format).",
+            "Attached together without conversion (no converter for this format).",
         );
     }
-    return t("mfLabOk", "CSV checked, written as it is.");
+    return t("mfLabOk", "CSV validated, attached unchanged.");
 };
 
 /** The rows of `labRows` with the sentence of what will be done. */

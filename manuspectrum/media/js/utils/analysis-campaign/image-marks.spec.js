@@ -372,7 +372,7 @@ describe("drawZones", () => {
         ]);
         expect(made[0].options.className).toBe("ac-zone ac-zone--foreign");
         expect(made[0].tooltip.content.textContent).toBe(
-            "Initial · on another image: not written",
+            "Initial · on another image: not recorded",
         );
     });
 });

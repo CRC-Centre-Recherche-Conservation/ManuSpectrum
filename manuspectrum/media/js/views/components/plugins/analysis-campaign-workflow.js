@@ -76,17 +76,10 @@ const viewModel = function (params) {
             runStore,
             STEP_CLASS,
         ),
-        step(
-            "data",
-            t("acStepData", "Your data"),
-            true,
-            goTo,
-            runStore,
-            STEP_CLASS,
-        ),
+        step("data", t("acStepData", "Data"), true, goTo, runStore, STEP_CLASS),
         step(
             "table",
-            t("acStepTable", "The table"),
+            t("acStepTable", "Measurement table"),
             false,
             goTo,
             runStore,
@@ -94,7 +87,7 @@ const viewModel = function (params) {
         ),
         step(
             "image",
-            t("acStepImage", "On the image"),
+            t("acStepImage", "Location"),
             false,
             goTo,
             runStore,
@@ -102,7 +95,7 @@ const viewModel = function (params) {
         ),
         step(
             "create",
-            t("acStepCreate", "Check and create"),
+            t("acStepCreate", "Review and create"),
             true,
             goTo,
             runStore,
@@ -143,7 +136,7 @@ const viewModel = function (params) {
     const alertOf = createAlertOf({
         AlertViewModel,
         show: (alert) => this.alert(alert),
-        title: arches.translations.deleteWorkflowTitle,
+        title: t("acDeleteTitle", "Delete this campaign?"),
     });
 
     this.quitWorkflow = () =>

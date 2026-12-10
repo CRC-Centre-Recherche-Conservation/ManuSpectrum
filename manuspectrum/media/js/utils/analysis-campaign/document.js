@@ -1,6 +1,7 @@
 import { t } from "../i18n";
 import { runLanguage } from "../measurement-files/document-step";
-import { errorText, plural } from "../measurement-files/messages";
+import { campaignErrorText } from "./messages";
+import { plural } from "../measurement-files/messages";
 import { imageLine, loadViews, manifestUrl } from "./manifest";
 import { editable } from "./run";
 
@@ -86,13 +87,13 @@ export const changedOptions = (shown, wanted) => {
 export const lockedText = () =>
     t(
         "acDocumentLocked",
-        "The document can no longer change: files have been dropped. « Delete » erases this batch.",
+        "The document can no longer be changed: files have been uploaded. « Delete » deletes this campaign.",
     );
 
 const failureText = (error) =>
     error && error.reason === "run_document_mismatch"
         ? lockedText()
-        : errorText(error);
+        : campaignErrorText(error);
 
 /**
  * Creates the run of the campaign with its options at the first save, or

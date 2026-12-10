@@ -43,7 +43,11 @@ vi.mock("viewmodels/workflow", async () => {
         },
     };
 });
-vi.mock("viewmodels/alert", () => ({ default: function () {} }));
+vi.mock("viewmodels/alert", () => ({
+    default: function (...args) {
+        this.args = args;
+    },
+}));
 vi.mock("viewmodels/workflow-step", () => ({}));
 vi.mock(
     "templates/views/components/plugins/analysis-campaign-workflow.htm",
@@ -151,10 +155,10 @@ describe("analysis-campaign-workflow plugin", () => {
             ]),
         ).toEqual([
             ["ac-document", "document", "ac-document-step", "Document"],
-            ["ac-data", "data", "ac-data-step", "Your data"],
-            ["ac-table", "table", "ac-table-step", "The table"],
-            ["ac-image", "image", "ac-image-step", "On the image"],
-            ["ac-create", "create", "ac-create-step", "Check and create"],
+            ["ac-data", "data", "ac-data-step", "Data"],
+            ["ac-table", "table", "ac-table-step", "Measurement table"],
+            ["ac-image", "image", "ac-image-step", "Location"],
+            ["ac-create", "create", "ac-create-step", "Review and create"],
             ["ac-summary", "summary", "ac-summary-step", "Summary"],
         ]);
     });
@@ -216,11 +220,20 @@ describe("analysis-campaign-workflow plugin", () => {
         expect(captured.options.read).toBe(campaignRead);
         expect(
             captured.options.read.warning({ state: "collecting" }),
-        ).toContain("Nothing is written yet");
+        ).toContain("Nothing has been recorded yet");
         expect(captured.options.created()).toBe(true);
     });
 
-    it("says no batch exists before the first step was saved", async () => {
+    it("titles its confirmation with its own question, not Arches' workflow one", async () => {
+        const { vm } = build({ run_id: "r1" });
+        const shown = [];
+        vm.alert = (alert) => shown.push(alert);
+        await vm.quitWorkflow();
+        captured.options.confirm("Delete?");
+        expect(shown[0].args[1]).toBe("Delete this campaign?");
+    });
+
+    it("says no campaign exists before the first step was saved", async () => {
         for (const saved of [undefined, null, {}]) {
             const { vm } = build(saved);
             await vm.quitWorkflow();

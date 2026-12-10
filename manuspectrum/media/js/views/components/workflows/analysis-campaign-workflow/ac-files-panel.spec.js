@@ -152,13 +152,13 @@ describe("the files panel of the analysis campaign", () => {
         expect(el.textContent).toContain("<i>a</i>.mca");
     });
 
-    it("puts back a file set aside for an alert word, then re-reads the page and tells the step", async () => {
+    it("puts back a file excluded for an alert word, then re-reads the page and tells the step", async () => {
         const { el, onChanged } = await mount({
             files: [file({ alert: true })],
         });
         calls.length = 0;
         const keep = [...el.querySelectorAll("button")].find(
-            (b) => b.textContent.trim() === "Put back",
+            (b) => b.textContent.trim() === "Include again",
         );
         keep.click();
         await settle();
@@ -205,7 +205,7 @@ describe("the files panel of the analysis campaign", () => {
         expect(el.textContent).toContain("Removed: not read");
         calls.length = 0;
         const back = [...el.querySelectorAll("button")].find(
-            (b) => b.textContent.trim() === "Put this table back",
+            (b) => b.textContent.trim() === "Include this table again",
         );
         expect(back).toBeTruthy();
         back.click();
@@ -222,8 +222,8 @@ describe("the files panel of the analysis campaign", () => {
         const labels = [...el.querySelectorAll(".list-group-item button")].map(
             (b) => b.textContent.trim(),
         );
-        expect(labels).not.toContain("Set aside");
-        expect(labels).not.toContain("Put back");
+        expect(labels).not.toContain("Excluded");
+        expect(labels).not.toContain("Include again");
     });
 
     describe("images", () => {
@@ -251,7 +251,7 @@ describe("the files panel of the analysis campaign", () => {
             expect(pictures[0].getAttribute("loading")).toBe("lazy");
             expect(el.querySelector("b")).toBeNull();
             expect(el.textContent).toContain("<b>mac</b>.jpg");
-            expect(el.textContent).toContain("Its own macro/micro analysis");
+            expect(el.textContent).toContain("Separate macro/micro analysis");
         });
 
         it("hides a thumbnail the server could not make", async () => {
@@ -294,21 +294,21 @@ describe("the files panel of the analysis campaign", () => {
             );
         });
 
-        it("offers « Own analysis » to an attached image and nothing once written", async () => {
+        it("offers « Separate analysis » to an attached image and nothing once written", async () => {
             const attached = photo({
                 closeup: { mode: "attach", target: "MA-12" },
             });
             const { el } = await mount({ files: [attached] });
-            expect(button(el, "Own analysis")).toBeTruthy();
+            expect(button(el, "Separate analysis")).toBeTruthy();
             const done = await mount({ files: [attached], state: "written" });
-            expect(button(done.el, "Own analysis")).toBeUndefined();
+            expect(button(done.el, "Separate analysis")).toBeUndefined();
         });
     });
 
     describe("what a person can close", () => {
         const putBack = (el) =>
             [...el.querySelectorAll("button")]
-                .find((b) => b.textContent.trim() === "Put back")
+                .find((b) => b.textContent.trim() === "Include again")
                 .click();
         const closeLine = (el) =>
             el.querySelector(".mf-note[role=alert] .close");
@@ -430,7 +430,7 @@ describe("the files panel of the analysis campaign", () => {
             });
             calls.length = 0;
             [...el.querySelectorAll("button")]
-                .find((b) => b.textContent.trim() === "Put back")
+                .find((b) => b.textContent.trim() === "Include again")
                 .click();
             await settle();
             expect(calls[0]).toMatchObject({

@@ -54,7 +54,7 @@ export const readyText = (bar) =>
 export const afterText = (line) =>
     tv(
         "mfAfterBatch",
-        "After this batch: {after} of {total} analyses complete (before: {before})",
+        "After this import: {after} of {total} analyses complete (before: {before})",
         line,
     );
 
@@ -65,8 +65,8 @@ export const hintText = (hint) => {
     let text = plural(
         hint.n,
         "mfHintDecide",
-        "{n} file left to decide before continuing",
-        "{n} files left to decide before continuing",
+        "{n} file still awaits a decision before you can continue",
+        "{n} files still await a decision before you can continue",
     );
     if (hint.noAnalysis > 0) {
         text += tv("mfHintNoAnalysis", ", of which {m} without an analysis", {
@@ -79,11 +79,11 @@ export const hintText = (hint) => {
 const ACTION_LABELS = {
     assign: ["mfLastAssign", "Analysis chosen"],
     validate: ["mfLastValidate", "Validated"],
-    set_aside: ["mfLastSetAside", "Set aside"],
-    restore_proposal: ["mfLastRestore", "Proposal restored"],
+    set_aside: ["mfLastSetAside", "Excluded"],
+    restore_proposal: ["mfLastRestore", "Reverted to the proposal"],
     apply_display: ["mfLastDisplay", "Display applied"],
-    add_anyway: ["mfLastAddAnyway", "Added anyway"],
-    keep_replicas: ["mfLastReplicas", "Kept as replicas"],
+    add_anyway: ["mfLastAddAnyway", "Attached anyway"],
+    keep_replicas: ["mfLastReplicas", "Kept as replicates"],
     raw_only: ["mfLastRawOnly", "Raw file only"],
     validate_codes: ["mfLastCodes", "Codes validated"],
     technique: ["mfLastTechnique", "Technique changed"],
@@ -186,8 +186,8 @@ export const removedToast = ({ view, all, count, dropped, asked }) => {
             plural(
                 asked,
                 "mfAskedAgain",
-                "{n} file must be decided again",
-                "{n} files must be decided again",
+                "{n} file needs a new decision",
+                "{n} files need a new decision",
             ),
         );
     }
@@ -195,11 +195,11 @@ export const removedToast = ({ view, all, count, dropped, asked }) => {
 };
 
 const TAB_LABELS = {
-    settle: ["mfTabSettle", "To settle ({n})"],
+    settle: ["mfTabSettle", "To resolve ({n})"],
     decisions: ["mfTabDecisions", "Decisions ({n})"],
 };
 const RAIL_LABELS = {
-    settle: ["mfRailSettle", "To settle: {n}"],
+    settle: ["mfRailSettle", "To resolve: {n}"],
     decisions: ["mfRailDecisions", "Decisions: {n}"],
 };
 
@@ -225,8 +225,8 @@ export const saveOutcome = ({ phase, readyToWrite, review }) => {
             notice: plural(
                 n,
                 "mfSavedLeft",
-                "Saved. {n} file left to decide before the next step.",
-                "Saved. {n} files left to decide before the next step.",
+                "Saved. {n} file still awaits a decision before the next step.",
+                "Saved. {n} files still await a decision before the next step.",
             ),
         };
     }
@@ -269,7 +269,7 @@ const STEP_FOR = {
 const STEP_NAMES = {
     files: ["mfStepFiles", "Files"],
     review: ["mfStepReview", "Review"],
-    run: ["mfStepRun", "Run"],
+    run: ["mfStepRun", "Import"],
 };
 
 /**
@@ -294,14 +294,14 @@ export const phaseNote = (phase) =>
     ["writing", "written", "undoing", "undone"].includes(phase)
         ? t(
               "mfReviewClosed",
-              "The batch has been run: these choices can no longer be changed.",
+              "The files have been imported: these decisions can no longer be modified.",
           )
         : "";
 
 const DECISIONS = {
     ready: ["mfDecisionReady", "Ready"],
-    pending: ["mfDecisionPending", "To decide"],
-    aside: ["mfDecisionAside", "Set aside"],
+    pending: ["mfDecisionPending", "Pending decision"],
+    aside: ["mfDecisionAside", "Excluded"],
 };
 
 /** Title of a group of the table for the grouping in use. */
@@ -331,8 +331,16 @@ export const groupCounts = (group) => {
     const parts = [];
     if (ready) parts.push(tv("mfGroupReady", "{n} ready", { n: ready }));
     if (pending)
-        parts.push(tv("mfGroupPending", "{n} to decide", { n: pending }));
-    if (aside) parts.push(tv("mfGroupAside", "{n} set aside", { n: aside }));
+        parts.push(tv("mfGroupPending", "{n} pending", { n: pending }));
+    if (aside)
+        parts.push(
+            plural(
+                aside,
+                "mfGroupAside",
+                "{n} file excluded",
+                "{n} files excluded",
+            ),
+        );
     return {
         text: parts.join(" · "),
         widths: {
@@ -402,12 +410,12 @@ export const pruneSelection = (selected, rows) => {
 };
 
 const STATUS_LABELS = {
-    written: ["mfStatusWritten", "Written"],
+    written: ["mfStatusWritten", "Attached"],
     failed: ["mfStatusFailed", "Failed"],
     ready: ["mfStatusReady", "Ready"],
-    aside: ["mfStatusAside", "Set aside"],
+    aside: ["mfStatusAside", "Excluded"],
     none: ["mfStatusNone", "No analysis"],
-    decide: ["mfStatusDecide", "To decide"],
+    decide: ["mfStatusDecide", "Pending decision"],
 };
 
 /** Badge text of a `rowView` status. */
@@ -458,10 +466,10 @@ export const causeRowView = (row) => {
         count: plural(
             row.pending,
             "mfCauseToDecide",
-            "{n} file to decide",
-            "{n} files to decide",
+            "{n} file pending decision",
+            "{n} files pending decision",
         ),
-        see: plural(row.pending, "mfCauseSee", "See it", "See the {n}"),
+        see: plural(row.pending, "mfCauseSee", "See the file", "See the {n}"),
         buttons: causeButtons(row),
     };
 };
@@ -523,8 +531,8 @@ export const analysisTags = (analysis, fileName) => {
             text: plural(
                 analysis.receives,
                 "mfTagReceives",
-                "already receives {n} file of this batch",
-                "already receives {n} files of this batch",
+                "already receives {n} file of this import",
+                "already receives {n} files of this import",
             ),
         });
     }
@@ -575,10 +583,10 @@ export const codeChoices = (choices) =>
 
 const CHIP_LABELS = {
     all: ["mfChipAll", "All"],
-    decide: ["mfChipDecide", "To decide"],
+    decide: ["mfChipDecide", "Pending decision"],
     none: ["mfChipNone", "No analysis"],
     ready: ["mfChipReady", "Ready"],
-    aside: ["mfChipAside", "Set aside"],
+    aside: ["mfChipAside", "Excluded"],
 };
 
 /** Text of a status chip above the table. */
@@ -624,7 +632,7 @@ export const tabTarget = (length, index, shift) => {
 
 /** The text of the « set everything aside » button: every file still to decide. */
 export const setAsideAllLabel = (review) =>
-    tv("mfSetAsideAll", "Set everything aside ({n})", {
+    tv("mfSetAsideAll", "Exclude all ({n})", {
         n: toDecideCount(review),
     });
 

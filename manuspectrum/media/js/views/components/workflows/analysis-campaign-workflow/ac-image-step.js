@@ -1,5 +1,5 @@
 /**
- * Analysis campaign workflow, step "On the image".
+ * Analysis campaign workflow, step "Location".
  *
  * The page image of the Document (Arches' IIIF viewer, applied as the
  * `iiif-annotation` card applies it, its template extended through the blocks
@@ -78,7 +78,7 @@ import { editable, stepComplete, whereTo } from "utils/analysis-campaign/run";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { t } from "utils/i18n";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
-import { errorText } from "utils/measurement-files/messages";
+import { campaignErrorText } from "utils/analysis-campaign/messages";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
 import { stepNameOf } from "utils/measurement-files/steps";
 import {
@@ -232,7 +232,7 @@ const viewModel = function (params) {
         self.shown() && !self.editable()
             ? t(
                   "acImageClosed",
-                  "The campaign has been written: the positions can no longer be changed.",
+                  "The campaign has been created: the positions can no longer be modified.",
               )
             : "",
     );
@@ -360,7 +360,7 @@ const viewModel = function (params) {
             if (["gone", "forbidden"].includes(error && error.reason)) {
                 self.source(error);
             } else {
-                errors.action(errorText(error));
+                errors.action(campaignErrorText(error));
             }
             return null;
         }
@@ -375,13 +375,13 @@ const viewModel = function (params) {
         try {
             await loadRows({ fresh: true });
         } catch (error) {
-            errors.action(errorText(error));
+            errors.action(campaignErrorText(error));
             return;
         }
         self.notice(
             t(
                 "acTableRecalculated",
-                "The table was recalculated: check the row again.",
+                "The table has been recalculated: check this measurement again.",
             ),
         );
     };
@@ -390,7 +390,7 @@ const viewModel = function (params) {
         if (staleRow(error)) {
             await recalculate();
         } else {
-            errors.action(errorText(error));
+            errors.action(campaignErrorText(error));
         }
     };
 
@@ -739,7 +739,7 @@ const viewModel = function (params) {
             replaceRows(answer.rows || []);
             checkZones(answer);
             self.undoStack(held.undo);
-            const text = t("mfToastUndone", "Last action cancelled");
+            const text = t("mfToastUndone", "Last action undone");
             toaster.show({ text, undo: false });
             say(text);
             focusRow(entry.rows[0] || self.tabId());
@@ -973,7 +973,7 @@ const viewModel = function (params) {
                     persistValue(form, imageValue(runId, self.rows()));
                     updateComplete();
                 } catch (error) {
-                    const text = errorText(error);
+                    const text = campaignErrorText(error);
                     saveFailedAlert(params, text);
                     form.error(text);
                 }
@@ -1011,7 +1011,7 @@ const viewModel = function (params) {
                 self.source(error);
                 updateComplete();
             } else {
-                errors.action(errorText(error));
+                errors.action(campaignErrorText(error));
             }
         }
         self.ready(true);

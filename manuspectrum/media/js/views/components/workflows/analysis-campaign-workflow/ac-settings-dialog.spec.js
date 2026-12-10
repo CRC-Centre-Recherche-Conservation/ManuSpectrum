@@ -79,12 +79,12 @@ describe("the settings dialog", () => {
         expect(el.textContent).toContain("<b>x</b>");
         expect(el.querySelector("b")).toBeNull();
         [...el.querySelectorAll("button")]
-            .find((b) => b.textContent.trim() === "Forget")
+            .find((b) => b.textContent.trim() === "Remove")
             .click();
         await settle();
         expect(calls).toContain(
             "DELETE /api/analysis-batches/settings/column/%3Cb%3Ex%3C/b%3E",
         );
-        expect(el.textContent).toContain("Nothing is kept yet.");
+        expect(el.textContent).toContain("No saved settings yet.");
     });
 });

@@ -7,27 +7,27 @@ export const FILTERS = ["all", "unplaced", "aside"];
 
 const FILTER_LABELS = {
     all: ["mfChipAll", "All"],
-    unplaced: ["acFilterUnplaced", "In no row"],
-    aside: ["mfChipAside", "Set aside"],
+    unplaced: ["acFilterUnplaced", "Not linked"],
+    aside: ["mfChipAside", "Excluded"],
 };
 
 const ACTION_LABELS = {
     display: ["mfActionChooseDisplay", "Choose a display…"],
-    raw_only: ["mfActionRawOnly", "Keep the raw file only"],
-    aside: ["mfChipAside", "Set aside"],
-    restore: ["acActionRestore", "Restore the proposal"],
-    restore_table: ["acActionRestoreTable", "Put this table back"],
-    add: ["mfActionAddAnyway", "Add anyway"],
-    keep: ["acActionKeep", "Put back"],
+    raw_only: ["mfActionRawOnly", "Attach the raw file only"],
+    aside: ["mfChipAside", "Excluded"],
+    restore: ["acActionRestore", "Revert to the proposal"],
+    restore_table: ["acActionRestoreTable", "Include this table again"],
+    add: ["mfActionAddAnyway", "Attach anyway"],
+    keep: ["acActionKeep", "Include again"],
     attach: ["acActionAttach", "Attach to a measurement"],
-    own: ["acActionOwn", "Own analysis"],
+    own: ["acActionOwn", "Separate analysis"],
     remove_table: ["acActionRemoveTable", "Remove this table"],
 };
 const TABLE_NATURES = ["table", "annotations"];
 
 const NATURE_LABELS = {
     measure: ["acNatureMeasure", "Measurement"],
-    image: ["acNatureImage", "Picture"],
+    image: ["acNatureImage", "Image"],
     table: ["acNatureTable", "Table"],
     annotations: ["acNatureAnnotations", "Annotate-On export"],
     document: ["acNatureDocument", "Document"],
@@ -111,12 +111,15 @@ const STATES = {
     raw_only: ["mfDisplayRawOnly", "raw only"],
     unreadable: ["acStateUnreadable", "unreadable"],
     unsupported: ["acStateUnsupported", "not supported"],
-    aside: ["mfStatusAside", "Set aside"],
+    aside: ["mfStatusAside", "Excluded"],
     removed: ["acStateRemoved", "Removed: not read"],
-    alert: ["acStateAlert", "Set aside: its name carries an alert word"],
-    kept: ["acStateKept", "put back"],
+    alert: [
+        "acStateAlert",
+        "Excluded: its name contains a control keyword (test, blank, reference)",
+    ],
+    kept: ["acStateKept", "included again"],
     failed: ["mfStatusFailed", "Failed"],
-    document: ["acResultDocuments", "left aside: not read, not kept"],
+    document: ["acResultDocuments", "not read and not kept"],
 };
 
 const TONES = {

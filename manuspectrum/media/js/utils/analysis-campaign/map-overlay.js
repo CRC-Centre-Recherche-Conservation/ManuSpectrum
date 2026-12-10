@@ -89,5 +89,8 @@ export const frameCoordinateGesture = (context) => {
 /** The sentence for a refusal of the map tool, falling back to the gestures'. */
 export const mapRefusalText = (code, reason, names) =>
     code === "map_no_image"
-        ? t("acMapNoImage", "This measurement has no image to lay on the page.")
+        ? t(
+              "acMapNoImage",
+              "This measurement has no image to overlay on the page.",
+          )
         : refusalText(code, reason, names);

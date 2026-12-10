@@ -10,7 +10,7 @@
     <div class="mf-note" role="status">
         <span data-bind="text: note().text"></span>
         <!-- ko if: note().step === 'run' -->
-        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: goToRun">{% trans "Back to Run" %}</button>
+        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: goToRun">{% trans "Back to « Import »" %}</button>
         <!-- /ko -->
     </div>
     <!-- /ko -->
@@ -61,7 +61,7 @@
     <!-- ko if: notWrittenCount() -->
     <section class="bbma-summary-section">
         <header class="bbma-summary-section-head">
-            <h3 class="bbma-summary-section-title">{% trans "Not written" %}</h3>
+            <h3 class="bbma-summary-section-title">{% trans "Not attached" %}</h3>
             <span class="bbma-summary-section-count" data-bind="text: notWrittenCount"></span>
         </header>
         <ul class="bbma-summary-list">

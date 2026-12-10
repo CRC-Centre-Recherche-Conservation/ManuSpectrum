@@ -126,7 +126,7 @@ export const drawZones = (L, group, zones) => {
         const words = [
             zone.label,
             zone.foreign
-                ? t("acImageZoneElsewhere", "on another image: not written")
+                ? t("acImageZoneElsewhere", "on another image: not recorded")
                 : "",
         ].filter(Boolean);
         if (words.length) {

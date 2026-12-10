@@ -107,7 +107,7 @@ const viewModel = function (params) {
         step(
             "mf-run",
             "run",
-            t("mfStepRun", "Run"),
+            t("mfStepRun", "Import"),
             "mf-run-step",
             goTo,
             runStore,
@@ -135,7 +135,7 @@ const viewModel = function (params) {
     const alertOf = createAlertOf({
         AlertViewModel,
         show: (alert) => this.alert(alert),
-        title: arches.translations.deleteWorkflowTitle,
+        title: t("mfDeleteTitle", "Delete this import?"),
     });
 
     this.quitWorkflow = () =>

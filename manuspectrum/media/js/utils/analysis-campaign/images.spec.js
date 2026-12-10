@@ -60,7 +60,7 @@ describe("closeupLine", () => {
     it("says an image on its own makes an analysis of its own", () => {
         expect(
             closeupLine(image({ closeup: { mode: "own", target: "MA-12" } })),
-        ).toBe("Its own macro/micro analysis");
+        ).toBe("Separate macro/micro analysis");
     });
 });
 

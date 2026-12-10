@@ -49,17 +49,17 @@ export const STATE_FILTERS = [
 const FIXED_STATES = new Set(["written", "kept", "undone"]);
 
 const KINDS = {
-    point: ["acKindPoint", "spot"],
+    point: ["acKindPoint", "point"],
     imaging: ["acKindImaging", "imaging"],
 };
 
 const BADGES = {
     create: ["acStateCreate", "To create"],
-    existing: ["acStateExisting", "Already in the database, to complete"],
+    existing: ["acStateExisting", "Existing, to be completed"],
     incomplete: ["acStateIncomplete", "Incomplete"],
     conflict: ["acStateConflict", "In conflict"],
-    written: ["acStateWritten", "Measurement written"],
-    failed: ["acStateFailed", "Measurement failed"],
+    written: ["acStateWritten", "Recorded"],
+    failed: ["acStateFailed", "Recording failed"],
     kept: ["acRowStateKept", "Kept"],
     undone: ["acRowStateUndone", "Removed"],
 };
@@ -138,10 +138,7 @@ export const componentOf = (row, options, targets) => {
         return {
             kind: "unchanged",
             key: null,
-            label: t(
-                "acComponentUnchanged",
-                "unchanged (already in the database)",
-            ),
+            label: t("acComponentUnchanged", "unchanged (already recorded)"),
         };
     }
     const key = row.group || null;
@@ -337,12 +334,12 @@ export const statusText = (views) => {
     const status = plural(
         views.length,
         "acTableStatus",
-        "{n} measurement: {create} to create, {existing} already in the database",
-        "{n} measurements: {create} to create, {existing} already in the database",
+        "{n} measurement: {create} to create, {existing} already recorded",
+        "{n} measurements: {create} to create, {existing} already recorded",
         { create: views.length - existing - written, existing },
     );
     return written
-        ? tv("acTableStatusWritten", "{status} · written: {n}", {
+        ? tv("acTableStatusWritten", "{status} · recorded: {n}", {
               status,
               n: written,
           })
@@ -363,26 +360,29 @@ export const chooseText = (n) =>
 const NOTES = {
     collecting: [
         "acNoteCollecting",
-        "Your files have not been read yet: the table opens when they are.",
+        "The files have not been read yet: the table opens once they are.",
     ],
     preparing: [
         "acNotePreparing",
-        "Your files are being read: the table opens when they are.",
+        "The files are being read: the table opens once they are.",
     ],
     no_rows: [
         "acNoteNoRows",
-        "The campaign has no measurement yet: add files or a table in « Your data ».",
+        "The campaign has no measurement yet: add files or a table at the « Data » step.",
     ],
-    undoing: ["acNoteUndoing", "The campaign is being removed."],
-    undone: ["acNoteUndone", "This campaign was removed: start a new one."],
+    undoing: ["acNoteUndoing", "The campaign is being deleted."],
+    undone: [
+        "acNoteUndone",
+        "This campaign has been deleted: start a new one.",
+    ],
     gone: ["acNoteGone", "This campaign no longer exists on the server."],
 };
 
 const STEPS = {
     document: ["mfStepDocument", "Document"],
-    data: ["acStepData", "Your data"],
-    image: ["acStepImage", "On the image"],
-    create: ["acStepCreate", "Check and create"],
+    data: ["acStepData", "Data"],
+    image: ["acStepImage", "Location"],
+    create: ["acStepCreate", "Review and create"],
 };
 
 /**

@@ -24,7 +24,7 @@
                     <div class="progress">
                         <div class="progress-bar progress-bar-striped active" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-bind="attr: { 'aria-valuenow': readPercent() }, style: { width: readWidth() }"></div>
                     </div>
-                    <p class="help-block">{% trans "Reading goes on on the server if you leave the page." %}</p>
+                    <p class="help-block">{% trans "Reading continues on the server if you leave the page." %}</p>
                 </div>
                 <!-- /ko -->
 
@@ -79,7 +79,7 @@
                         </div>
                         <!-- /ko -->
                         <!-- ko if: lab().length -->
-                        <h5 class="mf-subhead">{% trans "CSV and unconverted files dropped with the raw files" %}</h5>
+                        <h5 class="mf-subhead">{% trans "CSV and unconverted files uploaded with the raw files" %}</h5>
                         <div class="table-responsive">
                             <table class="table table-condensed mf-tech-table">
                                 <thead><tr><th>{% trans "Files" %}</th><th>{% trans "What will be done" %}</th></tr></thead>
@@ -91,7 +91,7 @@
                                 </tbody>
                             </table>
                         </div>
-                        <p class="help-block">{% trans "A CSV you made yourself is written as it is when it follows the format the viewer reads (described in the help). Next to a raw file we can convert, our conversion is written." %}</p>
+                        <p class="help-block">{% trans "A laboratory CSV is attached unchanged when it follows the format read by the XY viewer (described in the help). Next to a raw file in a supported format, the converted CSV is attached instead." %}</p>
                         <!-- /ko -->
                         <!-- /ko -->
                     </div>
@@ -101,7 +101,7 @@
 
             <!-- ko if: blockShown -->
             <!-- ko ifnot: panelOpen -->
-            <div class="mf-causes-rail" role="group" aria-label="{% trans 'Causes and decisions' %}">
+            <div class="mf-causes-rail" role="group" aria-label="{% trans 'Points to resolve and decisions' %}">
                 <button type="button" class="mf-rail-btn mf-rail-settle" aria-expanded="false" data-bind="css: { 'is-warn': pendingCauses() > 0 }, click: function() { openPanel('settle'); }, attr: { 'aria-label': railSettle, title: railSettle }">
                     <i class="fa fa-exclamation-triangle" aria-hidden="true"></i>
                     <span class="mf-rail-n" data-bind="text: pendingCauses" aria-hidden="true"></span>
@@ -118,7 +118,7 @@
             <!-- ko if: panelOpen -->
             <div class="mf-causes" data-bind="css: { 'is-calm': !hasCauses() }">
                 <div class="mf-causes-head d-flex align-items-center gap-8">
-                    <div class="mf-tabs" role="tablist" aria-label="{% trans 'Causes and decisions' %}" data-bind="event: { keydown: onTabKey }">
+                    <div class="mf-tabs" role="tablist" aria-label="{% trans 'Points to resolve and decisions' %}" data-bind="event: { keydown: onTabKey }">
                         <button type="button" role="tab" class="mf-tab mf-tab-settle" data-bind="css: { 'is-warn': pendingCauses() > 0 }, attr: { id: tabId.settle, 'aria-selected': activeTab() === 'settle' ? 'true' : 'false', 'aria-controls': panelId.settle, tabindex: activeTab() === 'settle' ? 0 : -1 }, click: function() { selectTab('settle'); }, text: tabSettle"></button>
                         <button type="button" role="tab" class="mf-tab mf-tab-decisions" data-bind="attr: { id: tabId.decisions, 'aria-selected': activeTab() === 'decisions' ? 'true' : 'false', 'aria-controls': panelId.decisions, tabindex: activeTab() === 'decisions' ? 0 : -1 }, click: function() { selectTab('decisions'); }, text: tabDecisions"></button>
                     </div>
@@ -126,7 +126,7 @@
                 </div>
 
                 <div class="mf-panel mf-panel-settle" role="tabpanel" data-bind="attr: { id: panelId.settle, 'aria-labelledby': tabId.settle }, visible: activeTab() === 'settle'">
-                    <p class="mf-panel-empty text-muted" data-bind="visible: !hasCauses()">{% trans "Nothing to settle." %}</p>
+                    <p class="mf-panel-empty text-muted" data-bind="visible: !hasCauses()">{% trans "No point to resolve." %}</p>
                     <div class="mf-causes-list">
                     <!-- ko foreach: causeLines().shown -->
                     <div class="mf-crow">
@@ -279,8 +279,8 @@
                             <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().assign, enable: !busy(), click: bulkAssign">{% trans "Change the analysis…" %}</button>
                             <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().display, enable: !busy() && displayAvailable(), click: bulkDisplay">{% trans "Apply a display…" %}</button>
                             <button type="button" class="btn btn-success btn-sm" data-bind="visible: bulk().validate, enable: !busy(), click: bulkValidate">{% trans "Validate" %}</button>
-                            <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().setAside, enable: !busy(), click: bulkSetAside">{% trans "Set them aside" %}</button>
-                            <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().restore, enable: !busy(), click: bulkRestore">{% trans "Restore the proposal" %}</button>
+                            <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().setAside, enable: !busy(), click: bulkSetAside">{% trans "Exclude" %}</button>
+                            <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().restore, enable: !busy(), click: bulkRestore">{% trans "Revert to the proposal" %}</button>
                             <button type="button" class="mf-bulk-x" aria-label="{% trans 'Clear the selection' %}" data-bind="click: clearSelection"><i class="fa fa-times" aria-hidden="true"></i></button>
                         </div>
                         <!-- /ko -->
@@ -299,7 +299,7 @@
                                 <th scope="col">{% trans "Analysis" %}</th>
                                 <th scope="col" class="mf-hide-tech">{% trans "Technique" %}</th>
                                 <th scope="col">{% trans "Display" %}</th>
-                                <th scope="col" class="mf-hide-how">{% trans "Name read as" %}</th>
+                                <th scope="col" class="mf-hide-how">{% trans "Filename parsing" %}</th>
                                 <th scope="col">{% trans "State" %}</th>
                                 <th scope="col"><span class="sr-only">{% trans "Preview" %}</span></th>
                             </tr>
@@ -330,7 +330,7 @@
                                     <div class="mf-one d-flex align-items-center gap-6 min-w-0">
                                         <span class="text-ellipsis min-w-0" data-bind="text: name, attr: { title: $component.rowName($data) }"></span>
                                         <span class="mf-tag" data-bind="text: $component.formatLabel(format)"></span>
-                                        <span class="mf-tag" data-bind="visible: origin === 'stored'">{% trans "stored" %}</span>
+                                        <span class="mf-tag" data-bind="visible: origin === 'stored'">{% trans "attached" %}</span>
                                     </div>
                                 </td>
                                 <td>
@@ -421,9 +421,9 @@
                         <thead>
                             <tr>
                                 <th scope="col">{% trans "Analysis" %}</th>
-                                <th scope="col">{% trans "Already stored" %}</th>
-                                <th scope="col">{% trans "Arrives with this batch" %}</th>
-                                <th scope="col">{% trans "After the batch" %}</th>
+                                <th scope="col">{% trans "Files already attached" %}</th>
+                                <th scope="col">{% trans "Added by this import" %}</th>
+                                <th scope="col">{% trans "After this import" %}</th>
                             </tr>
                         </thead>
                         <tbody data-bind="foreach: analysisRows">

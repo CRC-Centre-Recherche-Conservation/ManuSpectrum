@@ -161,7 +161,7 @@ const row = (id, over = {}) => ({
     state: "prepared",
     decision: "pending",
     cause: "near_name",
-    cause_label: "Near name",
+    cause_label: "Similar name",
     reason: "",
     reason_label: "",
     error: "",
@@ -189,7 +189,7 @@ const row = (id, over = {}) => ({
 const ROWS = [
     row("r1", { decision: "ready", cause: "" }),
     row("r2"),
-    row("r3", { cause: "unknown_codes", cause_label: "Unknown codes" }),
+    row("r3", { cause: "unknown_codes", cause_label: "Unrecognised codes" }),
     row("r4", {
         cause: "no_analysis",
         analysis: null,
@@ -304,14 +304,14 @@ const answer = (url, init) => {
             causesAnswer || [
                 {
                     cause: "unknown_codes",
-                    label: "Unknown codes",
+                    label: "Unrecognised codes",
                     actions: ["validate_codes", "set_aside"],
                     pending: 1,
                     settled: 0,
                 },
                 {
                     cause: "near_name",
-                    label: "Near name",
+                    label: "Similar name",
                     actions: ["validate", "assign"],
                     pending: 1,
                     settled: 1,
@@ -546,7 +546,7 @@ describe("review step across the rebuild Arches does on save", () => {
         expect(alert.type).toBe("ep-alert-blue");
         expect(alert.title).toBe("Step saved");
         expect(alert.text).toBe(
-            "Saved. 3 files left to decide before the next step.",
+            "Saved. 3 files still await a decision before the next step.",
         );
         expect(mounted.el.textContent).not.toContain("Saved. 3 files left");
     });
@@ -680,10 +680,10 @@ describe("review step smoke", () => {
         const text = el.textContent;
         expect(text).toContain("1 / 4 files ready");
         expect(text).toContain(
-            "After this batch: 3 of 5 analyses complete (before: 1)",
+            "After this import: 3 of 5 analyses complete (before: 1)",
         );
         expect(text).toContain(
-            "3 files left to decide before continuing, of which 1 without an analysis",
+            "3 files still await a decision before you can continue, of which 1 without an analysis",
         );
         expect(el.querySelectorAll(".mf-crow").length).toBe(3);
         expect(el.querySelectorAll("tr.mf-row").length).toBe(4);
@@ -700,9 +700,9 @@ describe("review step smoke", () => {
     it("the state cell carries its reason as a title and as screen-reader text", async () => {
         const { el } = await mount();
         const st = el.querySelectorAll("tr.mf-row")[1].querySelector(".mf-st");
-        expect(st.getAttribute("title")).toBe("Near name");
+        expect(st.getAttribute("title")).toBe("Similar name");
         expect(st.querySelector(".mf-badge")).not.toBeNull();
-        expect(st.querySelector(".sr-only").textContent).toBe("Near name");
+        expect(st.querySelector(".sr-only").textContent).toBe("Similar name");
         expect(st.querySelector(".mf-why")).toBeNull();
     });
 
@@ -710,7 +710,7 @@ describe("review step smoke", () => {
         const { el } = await mount();
         for (const [name, head] of [
             ["tech", "Technique"],
-            ["how", "Name read as"],
+            ["how", "Filename parsing"],
         ]) {
             const cls = `mf-hide-${name}`;
             expect(cls).not.toContain("col-");
@@ -738,7 +738,7 @@ describe("review step smoke", () => {
         causesAnswer = [
             {
                 cause: "near_name",
-                label: "Near name",
+                label: "Similar name",
                 actions: ["validate"],
                 pending: 0,
                 settled: 1,
@@ -766,7 +766,7 @@ describe("review step smoke", () => {
             .querySelector("select");
         expect([...reason.options].map((o) => o.text)).toEqual([
             "All",
-            "Near name (1)",
+            "Similar name (1)",
         ]);
         calls.length = 0;
         reason.value = "near_name";
@@ -808,7 +808,7 @@ describe("review step smoke", () => {
         const shown = [...el.querySelectorAll(".mf-why")]
             .filter((w) => w.style.display !== "none")
             .map((w) => w.textContent);
-        expect(shown).toContain("Near name");
+        expect(shown).toContain("Similar name");
     });
 
     it("says nothing is left only once the batch is read", async () => {
@@ -858,8 +858,8 @@ describe("review step smoke", () => {
         const { el, form } = await mount();
         const btn = [...el.querySelectorAll(".mf-crow-acts button")].find(
             (b) =>
-                b.textContent.includes("Do not add them") ||
-                b.textContent.includes("Set these files aside"),
+                b.textContent.includes("Exclude them") ||
+                b.textContent.includes("Exclude these files"),
         );
         expect(btn).toBeTruthy();
         btn.click();
@@ -873,7 +873,7 @@ describe("review step smoke", () => {
         expect(form.value().journal).toBe(1);
         el.querySelector(".mf-tab-decisions").click();
         expect(el.querySelector(".mf-panel-decisions").textContent).toContain(
-            "Set aside · 1 file",
+            "Excluded · 1 file",
         );
     });
 
@@ -910,7 +910,7 @@ describe("review step smoke", () => {
             1,
         );
         expect(el.textContent).toContain(
-            "3 files left to decide before continuing, of which 1 without an analysis",
+            "3 files still await a decision before you can continue, of which 1 without an analysis",
         );
     });
 
@@ -919,7 +919,7 @@ describe("review step smoke", () => {
         await closeOpenCauses(el);
         calls.length = 0;
         bodies.length = 0;
-        causeButton(el, "Set these files aside").click();
+        causeButton(el, "Exclude these files").click();
         await settle();
         expect(calls.some((c) => /decision=pending/.test(c))).toBe(false);
         expect(bodies).toEqual([
@@ -933,7 +933,7 @@ describe("review step smoke", () => {
         calls.length = 0;
         bodies.length = 0;
         [...el.querySelectorAll(".mf-linkbtn")]
-            .find((b) => b.textContent.includes("Set everything aside"))
+            .find((b) => b.textContent.includes("Exclude all"))
             .click();
         await settle();
         expect(calls.some((c) => /decision=pending/.test(c))).toBe(false);
@@ -958,7 +958,7 @@ describe("review step smoke", () => {
             return working(url, init);
         });
         calls.length = 0;
-        causeButton(el, "Set these files aside").click();
+        causeButton(el, "Exclude these files").click();
         await settle();
         expect(el.querySelector(".mf-toast").textContent).toContain(
             "Nothing changed.",
@@ -983,7 +983,7 @@ describe("review step smoke", () => {
             }
             return working(url, init);
         });
-        causeButton(el, "Set these files aside").click();
+        causeButton(el, "Exclude these files").click();
         await settle();
         const alert = el.querySelector(".mf-status .alert");
         expect(alert.style.display).toBe("");
@@ -1051,7 +1051,7 @@ describe("review step smoke", () => {
         expect(
             document.getElementById(dictionary.getAttribute("aria-labelledby"))
                 .textContent,
-        ).toBe("Your dictionary");
+        ).toBe("Code dictionary");
         dictionary.querySelector(".modal-footer button").click();
         await settle();
         expect(el.querySelector(".mf-modal")).toBeNull();
@@ -1073,7 +1073,7 @@ describe("review step smoke", () => {
         form.error.subscribe((v) => v && errors.push(v));
         await form.save();
         expect(errors[0]).toBe(
-            "Saved. 3 files left to decide before the next step.",
+            "Saved. 3 files still await a decision before the next step.",
         );
         expect(form.savedData()).toEqual({
             run_id: "r1",
@@ -1202,8 +1202,8 @@ describe("review step: displays, preview and the per-analysis view", () => {
         const heads = [...menu.querySelectorAll(".mf-dm-group")].map((g) =>
             g.textContent.trim(),
         );
-        expect(heads[0]).toBe("The technique's display");
-        expect(heads[1]).toBe("Used in this batch");
+        expect(heads[0]).toBe("Default display of the technique");
+        expect(heads[1]).toBe("Used in this import");
         expect(heads[2]).toMatch(/^Same family/);
         expect(heads[3]).toBe("Other displays (1)");
         expect(menu.querySelectorAll(".mf-dm-opt").length).toBe(3);
@@ -1211,7 +1211,7 @@ describe("review step: displays, preview and the per-analysis view", () => {
             b.textContent.trim(),
         );
         expect(foot).toEqual([
-            "Restore the technique's display",
+            "Revert to the technique's default display",
             "Create a display…",
         ]);
     });
@@ -1689,7 +1689,7 @@ describe("review step shows the read and what was recognised", () => {
             "Last read: x.asd",
         );
         expect(el.querySelector(".mf-reading").textContent).toContain(
-            "Reading goes on on the server if you leave the page.",
+            "Reading continues on the server if you leave the page.",
         );
         expect(el.textContent).not.toContain("is not ready");
         expect(el.querySelector(".mf-recognised")).toBeNull();
@@ -2138,7 +2138,7 @@ describe("review step: the side panel and the decisions", () => {
         const list = el.querySelector("[role=tablist]");
         const tabs = [...list.querySelectorAll("[role=tab]")];
         expect(tabs.map((t) => t.textContent.trim())).toEqual([
-            "To settle (3)",
+            "To resolve (3)",
             "Decisions (2)",
         ]);
         expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual([
@@ -2194,9 +2194,9 @@ describe("review step: the side panel and the decisions", () => {
         ).toBe(true);
         const buttons = [...rail(el).querySelectorAll("button")];
         expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
-            "To settle: 3",
+            "To resolve: 3",
             "Decisions: 2",
-            "Your dictionary (2)",
+            "Code dictionary (2)",
         ]);
         expect(document.activeElement).toBe(
             el.querySelector(".mf-rail-settle"),
@@ -2221,7 +2221,7 @@ describe("review step: the side panel and the decisions", () => {
         ).toBe(false);
         expect(
             el.querySelector(".mf-rail-settle").getAttribute("aria-label"),
-        ).toBe("To settle: 0");
+        ).toBe("To resolve: 0");
         el.querySelector(".mf-rail-dict").click();
         await settle();
         expect(vmOf(el).dictionary()).toBe(true);
@@ -2279,7 +2279,7 @@ describe("review step: the side panel and the decisions", () => {
         const button = lines(el)[0].querySelector("button");
         expect(button.textContent.trim()).toBe("Remove");
         expect(button.getAttribute("aria-label")).toBe(
-            "Remove this decision: Set aside · 2 files",
+            "Remove this decision: Excluded · 2 files",
         );
         expect(el.textContent).not.toContain("Cancel");
         expect(el.textContent).not.toContain("Back to before");
@@ -2289,7 +2289,7 @@ describe("review step: the side panel and the decisions", () => {
         expect(pageVm.alert).not.toHaveBeenCalled();
         expect(bodies.at(-1)).toEqual({ decision: 3, last: 3 });
         expect(el.querySelector(".mf-toast").textContent).toContain(
-            "Decision removed: Set aside · 2 files",
+            "Decision removed: Excluded · 2 files",
         );
     });
 
@@ -2301,7 +2301,7 @@ describe("review step: the side panel and the decisions", () => {
         lines(el)[2].querySelector("button").click();
         await settle();
         expect(el.querySelector(".mf-toast").textContent).toContain(
-            "Decision removed: Set aside · 2 files · 2 later decisions no longer applied and were removed",
+            "Decision removed: Excluded · 2 files · 2 later decisions no longer applied and were removed",
         );
     });
 
@@ -2359,7 +2359,7 @@ describe("review step: the side panel and the decisions", () => {
         expect(bodies).toHaveLength(1);
     });
 
-    it("says how many files must be decided again", async () => {
+    it("says how many files need a new decision", async () => {
         noCauses();
         const { el } = await withList(2);
         await showDecisions(el);
@@ -2367,7 +2367,7 @@ describe("review step: the side panel and the decisions", () => {
         lines(el)[1].querySelector("button").click();
         await settle();
         expect(el.querySelector(".mf-toast").textContent).toContain(
-            "2 files must be decided again",
+            "2 files need a new decision",
         );
     });
 
@@ -2476,7 +2476,7 @@ describe("review step: the side panel and the decisions", () => {
         const { el } = await withList(2);
         expect(
             el.querySelector("[role=tablist]").getAttribute("aria-label"),
-        ).toBe("Causes and decisions");
+        ).toBe("Points to resolve and decisions");
         const collapse = el.querySelector(".mf-collapse");
         expect(collapse.getAttribute("aria-expanded")).toBe("true");
         collapse.click();
@@ -2547,7 +2547,7 @@ describe("review step: the side panel and the decisions", () => {
             [...el.querySelectorAll("[role=tab]")].map((t) =>
                 t.textContent.trim(),
             ),
-        ).toEqual(["To settle (3)", "Decisions (0)"]);
+        ).toEqual(["To resolve (3)", "Decisions (0)"]);
         expect(el.querySelector(".mf-alert").style.display).toBe("none");
         expect(el.querySelector(".mf-next").textContent).not.toBe("");
         el.querySelector(".mf-collapse").click();
@@ -2828,7 +2828,7 @@ describe("technique pencil", () => {
         expect(el.querySelector(".mf-toast")).toBeNull();
     });
 
-    it("says the analysis can no longer be changed when the fresh answer withdrew the right", async () => {
+    it("says the analysis can no longer be modified when the fresh answer withdrew the right", async () => {
         const { el } = await mount({ technique: ["a1"] });
         techniqueRights = new Set();
         pencils(el)[0].click();

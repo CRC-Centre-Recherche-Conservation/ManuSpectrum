@@ -1625,7 +1625,8 @@ class ReadingTests(ReviewCase):
         self.assertEqual((rows[0]["pending"], rows[0]["settled"]), (2, 0))
         self.assertIn("keep_replicas", rows[0]["actions"])
         self.assertEqual(
-            rows[0]["label"], "Several files target the same analysis and role."
+            rows[0]["label"],
+            "Several files are assigned to the same analysis and role.",
         )
         pending = [r["pending"] for r in rows]
         self.assertEqual(pending, sorted(pending, reverse=True))
@@ -1683,7 +1684,7 @@ class ReadingTests(ReviewCase):
         rows = self.client.get(self.url("causes")).json()
         self.assertEqual(
             rows[0]["label"],
-            "Plusieurs fichiers visent la même analyse et le même rôle.",
+            "Plusieurs fichiers sont affectés à la même analyse pour le même rôle.",
         )
 
     def test_ready_to_write_when_nothing_is_pending(self):
@@ -2810,7 +2811,7 @@ class ToConfirmTests(FileMakers, ChoicesCase):
         )
         self.assertEqual(
             rows["to_confirm"]["label"],
-            "The name is close to one analysis: to be confirmed.",
+            "The file name closely matches one analysis: confirmation required.",
         )
 
     def test_a_validation_is_replayed_after_an_earlier_removal(self):

@@ -723,7 +723,7 @@ class ZoneTests(PlanCase):
 
 class UncheckedPositionTests(PlanCase):
     def exported(self, row):
-        """*row* with its position cell as an annotation export gave it."""
+        """*row* with its position cell as an Annotate-On export gave it."""
         row.cells["position"]["source"] = "annotations"
         row.cells["position"]["degree"] = "read"
         row.save()

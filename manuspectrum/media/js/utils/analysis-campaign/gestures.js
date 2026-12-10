@@ -297,8 +297,8 @@ export const foreignText = (n) =>
     plural(
         n,
         "acImageNoneForeign",
-        "No position for the {n} row drawn on another image",
-        "No position for the {n} rows drawn on another image",
+        "No position for the {n} measurement drawn on another image",
+        "No position for the {n} measurements drawn on another image",
     );
 
 /** « No position » for every row of *rows* drawn on another image, in one call: `{kind: "none_many", items}` or `{refusal: "nothing_foreign"}`. */
@@ -465,7 +465,7 @@ const REFUSALS = {
     no_area: ["acImageNoArea", "Drag a rectangle that has an area."],
     not_placeable: [
         "acImageNotPlaceable",
-        "This measurement cannot be placed: its zone is already stored or it is written.",
+        "This measurement cannot be placed: its zone is already recorded or the measurement has been recorded.",
     ],
     elsewhere: [
         "acImageElsewhere",
@@ -473,7 +473,7 @@ const REFUSALS = {
     ],
     no_name: [
         "acImageNoName",
-        "The measurement at that place has neither a point name nor a code to share.",
+        "The measurement at this location has neither a measurement-spot name nor a code that can be shared.",
     ],
     nothing_to_validate: [
         "acImageNothingToValidate",
@@ -497,7 +497,7 @@ const REFUSALS = {
     ],
     other_analysis: [
         "acImageOtherAnalysis",
-        "That point belongs to an analysis that is not in this campaign: take up the existing analyses of the document in the data step to repeat it.",
+        "This point belongs to an analysis outside this campaign. To place it again, include the document's existing analyses at the « Data » step.",
     ],
     busy: [
         "acImageBusy",
@@ -562,8 +562,8 @@ export const liveText = (result, row, page) => {
         return plural(
             result.items.length,
             "acImageNoPositionMany",
-            "{n} row set to no position.",
-            "{n} rows set to no position.",
+            "{n} measurement set to no position.",
+            "{n} measurements set to no position.",
         );
     }
     const zones = Object.keys(result.zones || {}).length;
@@ -629,7 +629,7 @@ export const rowLine = (row) => {
 export const groupLabel = (group) =>
     group.page && group.label
         ? group.label
-        : t("acImageWithoutFolio", "Without a page");
+        : t("acImageWithoutFolio", "No folio");
 
 /** « 3 to place · 1 to check » from the counts of a group, a part left out at zero. */
 export const countsText = (counts) =>

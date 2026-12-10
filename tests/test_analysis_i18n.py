@@ -246,16 +246,16 @@ class HelpTests(SimpleTestCase):
         text = render_to_string("help/analysis-campaign-workflow-help.htm")
         screen = screen_text()
         for label in (
-            "Download the table to fill in",
-            "Two sources disagree",
+            "Download the data-entry workbook",
+            "Conflicting values between sources",
             "Remove this table",
-            "Put this table back",
-            "Your settings",
-            "Place the map",
-            "Measurement files that arrive later",
+            "Include this table again",
+            "Saved settings",
+            "Position the imaging map",
+            "Add further measurement files",
             "Create them in an analysis campaign",
             "Attach to a measurement",
-            "Own analysis",
+            "Separate analysis",
         ):
             self.assertIn(label, text)
             self.assertIn(label, screen)

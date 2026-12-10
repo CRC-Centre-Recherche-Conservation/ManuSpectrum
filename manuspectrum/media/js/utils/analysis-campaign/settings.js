@@ -6,10 +6,10 @@ import { genreChoices } from "./to-decide";
 
 const KINDS = ["column", "word", "priority", "technique"];
 const TITLES = {
-    column: ["acSettingsColumns", "Column meanings"],
-    word: ["acSettingsWords", "Words of the lab"],
-    priority: ["acSettingsPriority", "Order of the sources"],
-    technique: ["acSettingsTechniques", "Techniques chosen"],
+    column: ["acSettingsColumns", "Column mappings"],
+    word: ["acSettingsWords", "Laboratory terms"],
+    priority: ["acSettingsPriority", "Source priority"],
+    technique: ["acSettingsTechniques", "Technique mappings"],
 };
 const GENRE_PREFIX = "genre:";
 
@@ -31,7 +31,7 @@ const lineOf = (kind, key, value, labels) => {
             name: key,
             value:
                 value === IGNORE_CHOICE
-                    ? t("acLeftOut", "left out")
+                    ? t("acLeftOut", "excluded")
                     : typeof value === "string"
                       ? fieldLabel(value)
                       : textOf(value),
@@ -44,7 +44,7 @@ const lineOf = (kind, key, value, labels) => {
             typeof value === "object"
         ) {
             return {
-                name: tv("acGenreWord", "Genre: « {word} »", {
+                name: tv("acGenreWord", "Annotate-On genre: « {word} »", {
                     word: key.slice(GENRE_PREFIX.length),
                 }),
                 value: genreText(value),

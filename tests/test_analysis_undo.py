@@ -376,7 +376,7 @@ class UntouchedCampaignTests(UndoCase):
         self.assertFalse(directory.exists())
         self.notify.assert_called_once()
         message = self.notify.call_args.args[0]
-        self.assertEqual(message, "Analysis campaign removed - removed: 5, kept: 0.")
+        self.assertEqual(message, "Analysis campaign deleted - removed: 5, kept: 0.")
         self.assertEqual(self.notify.call_args.args[1], self.user)
 
     def test_the_notice_is_in_the_language_of_the_run(self):
@@ -385,7 +385,7 @@ class UntouchedCampaignTests(UndoCase):
         self.undo()
         self.assertEqual(
             self.notify.call_args.args[0],
-            "Campagne d'analyses supprimée - retirées : 5, gardées : 0.",
+            "Campagne d'analyses supprimée - retirés : 5, conservés : 0.",
         )
 
     def test_a_chunk_undoes_five_rows_at_most_last_written_first(self):

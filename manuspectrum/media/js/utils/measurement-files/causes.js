@@ -1,7 +1,7 @@
 const type = (key, fallback) => [key, fallback];
 
-const SET_ASIDE = ["mfActionSetAside", "Do not add them"];
-const RAW_ONLY = ["mfActionRawOnly", "Keep the raw file only"];
+const SET_ASIDE = ["mfActionSetAside", "Exclude them"];
+const RAW_ONLY = ["mfActionRawOnly", "Attach the raw file only"];
 
 const button = (action, label, extra = {}) => ({
     action,
@@ -34,25 +34,25 @@ const pickDisplay = () =>
  */
 export const CAUSE_UI = {
     already_provided: {
-        type: type("mfCauseAlreadyProvided", "Already provided"),
+        type: type("mfCauseAlreadyProvided", "Already attached"),
         buttons: [
-            button("add_anyway", ["mfActionAddAnyway", "Add anyway"], mint),
+            button("add_anyway", ["mfActionAddAnyway", "Attach anyway"], mint),
             button("set_aside", SET_ASIDE),
         ],
     },
     same_target: {
-        type: type("mfCauseSameTarget", "Same target"),
+        type: type("mfCauseSameTarget", "Same analysis and role"),
         buttons: [
             button(
                 "keep_replicas",
-                ["mfActionKeepReplicas", "Keep (replicas)"],
+                ["mfActionKeepReplicas", "Keep as replicates"],
                 mint,
             ),
             button("set_aside", SET_ASIDE),
         ],
     },
     unknown_codes: {
-        type: type("mfCauseUnknownCodes", "Unknown codes"),
+        type: type("mfCauseUnknownCodes", "Unrecognised codes"),
         buttons: [
             button(
                 "validate_codes",
@@ -61,30 +61,30 @@ export const CAUSE_UI = {
             ),
             button("set_aside", [
                 "mfActionSetAsideThese",
-                "Set these files aside",
+                "Exclude these files",
             ]),
         ],
     },
     name_alert: {
-        type: type("mfCauseNameAlert", "Name"),
+        type: type("mfCauseNameAlert", "Control keyword"),
         buttons: [
             button("set_aside", [
                 "mfActionIgnoreTrials",
-                "Ignore these trials",
+                "Exclude these test measurements",
             ]),
             button(
                 "keep_replicas",
-                ["mfActionAddReplicas", "Add them as replicas"],
+                ["mfActionAddReplicas", "Attach them as replicates"],
                 mint,
             ),
         ],
     },
     near_name: {
-        type: type("mfCauseNearName", "Near name"),
+        type: type("mfCauseNearName", "Similar name"),
         buttons: [
             button(
                 "validate",
-                ["mfActionValidateProposal", "Yes, validate the proposal"],
+                ["mfActionValidateProposal", "Confirm the match"],
                 mint,
             ),
             pickAnalysis([
@@ -105,7 +105,10 @@ export const CAUSE_UI = {
         ],
     },
     format_vs_technique: {
-        type: type("mfCauseFormatVsTechnique", "Format vs technique"),
+        type: type(
+            "mfCauseFormatVsTechnique",
+            "Format incompatible with technique",
+        ),
         buttons: [
             pickAnalysis(["mfActionChangeAnalysis", "Change the analysis…"]),
             pickDisplay(),
@@ -113,18 +116,21 @@ export const CAUSE_UI = {
         ],
     },
     no_display: {
-        type: type("mfCauseNoDisplay", "No display"),
+        type: type("mfCauseNoDisplay", "No display configuration"),
         buttons: [
             pickDisplay(),
             button(
                 "apply_display",
-                ["mfActionNoDisplay", "Write without a display"],
+                ["mfActionNoDisplay", "Attach without a display configuration"],
                 { ...mint, params: { none: true } },
             ),
         ],
     },
     content_vs_display: {
-        type: type("mfCauseContentVsDisplay", "Content vs display"),
+        type: type(
+            "mfCauseContentVsDisplay",
+            "Content incompatible with display",
+        ),
         buttons: [
             pickDisplay(),
             button("validate", ["mfActionKeep", "Keep"], mint),
@@ -160,7 +166,7 @@ export const CAUSE_UI = {
         ],
     },
     in_database: {
-        type: type("mfCauseInDatabase", "Already in the database"),
+        type: type("mfCauseInDatabase", "Already recorded"),
         buttons: [],
     },
     not_measure: {
@@ -168,11 +174,11 @@ export const CAUSE_UI = {
         buttons: [],
     },
     lab_csv_set_aside: {
-        type: type("mfCauseLabCsv", "Lab CSV"),
+        type: type("mfCauseLabCsv", "Laboratory CSV"),
         buttons: [],
     },
     csv_contract: {
-        type: type("mfCauseCsvContract", "CSV refused"),
+        type: type("mfCauseCsvContract", "Non-compliant CSV"),
         buttons: [],
     },
 };

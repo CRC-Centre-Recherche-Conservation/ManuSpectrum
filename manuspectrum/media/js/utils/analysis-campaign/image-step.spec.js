@@ -16,9 +16,9 @@ describe("imageNote", () => {
             const note = imageNote({ step: "data", key });
             expect(note.step).toBe("data");
             expect(note.text).toBe(
-                "Your files have not been read yet: this step opens when they are.",
+                "The files have not been read yet: this step opens once they are.",
             );
-            expect(note.go).toContain("Your data");
+            expect(note.go).toContain("Data");
         }
     });
 

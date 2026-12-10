@@ -1377,7 +1377,7 @@ IMAGE_STEP_VIEWER_BLOCKS = ("tabs", "sidepanel", "content_management", "gallery_
 
 
 def image_step_viewer_problems(viewer, template, workbench):
-    """What the step « On the image » relies on in Arches' IIIF viewer, its template and `workbench.htm`.
+    """What the step « Location » relies on in Arches' IIIF viewer, its template and `workbench.htm`.
 
     The viewmodel: the observables the step reads or sets (`map`, `manifest`,
     `editManifest`, `canvas`, `manifestData`, `annotationNodes` with an
@@ -1395,7 +1395,7 @@ def image_step_viewer_problems(viewer, template, workbench):
         if bare(snippet) not in source:
             problems.append(
                 f"iiif-viewer.js no longer contains `{snippet}`: check the step "
-                "« On the image » (`ac-image-step.js`) still finds what it reads or sets."
+                "« Location » (`ac-image-step.js`) still finds what it reads or sets."
             )
     for block in IMAGE_STEP_VIEWER_BLOCKS:
         if "{% block " + block + " %}" not in template or (
@@ -1429,7 +1429,7 @@ def image_step_viewer_problems(viewer, template, workbench):
 
 
 class ImageStepViewerContractTests(unittest.TestCase):
-    """What the campaign's step « On the image » relies on in Arches' IIIF viewer.
+    """What the campaign's step « Location » relies on in Arches' IIIF viewer.
 
     The step applies `IIIFViewerViewmodel` and extends its template through
     blocks (`manuspectrum/templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm`,

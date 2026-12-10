@@ -102,7 +102,7 @@ const viewModel = function (params) {
     );
     this.noAnalysisHint = t(
         "mfSumNoAnalysisHint",
-        "No matching analysis in this document: create it first, then run this workflow again.",
+        "No matching analysis on this document: create it first, then start this workflow again.",
     );
 
     this.goToRun = () => {

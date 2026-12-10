@@ -1,5 +1,5 @@
 /**
- * Analysis campaign workflow, step "The table".
+ * Analysis campaign workflow, step "Measurement table".
  *
  * One row per analysis: the status line, the component decision of each group
  * (`ac-component-groups`), the grid by pages of 100 with its sort, state filter
@@ -64,7 +64,8 @@ import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { t, tv } from "utils/i18n";
 import { bulkMax, loadReference } from "utils/measurement-files/reference";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
-import { errorText, plural } from "utils/measurement-files/messages";
+import { campaignErrorText } from "utils/analysis-campaign/messages";
+import { plural } from "utils/measurement-files/messages";
 import { createLatest } from "utils/measurement-files/document-step";
 import { createRunPoller } from "utils/measurement-files/poll";
 import {
@@ -178,7 +179,7 @@ const viewModel = function (params) {
         self.shown() && !self.editable()
             ? t(
                   "acTableClosed",
-                  "The campaign has been written: the table can no longer be changed.",
+                  "The campaign has been created: the table can no longer be modified.",
               )
             : "",
     );
@@ -410,7 +411,7 @@ const viewModel = function (params) {
             if (["gone", "forbidden"].includes(error && error.reason)) {
                 self.source(error);
             } else {
-                errors.action(errorText(error));
+                errors.action(campaignErrorText(error));
             }
             return null;
         }
@@ -429,14 +430,14 @@ const viewModel = function (params) {
         try {
             await loadTable({ fresh: true });
         } catch (error) {
-            errors.action(errorText(error));
+            errors.action(campaignErrorText(error));
             return;
         }
         self.editing(null);
         self.notice(
             t(
                 "acTableRecalculated",
-                "The table was recalculated: check the row again.",
+                "The table has been recalculated: check this measurement again.",
             ),
         );
     };
@@ -445,9 +446,9 @@ const viewModel = function (params) {
         if (staleRow(error)) {
             await recalculate();
         } else if (editor && error && error.status === 400) {
-            editor.error(errorText(error));
+            editor.error(campaignErrorText(error));
         } else {
-            errors.action(errorText(error));
+            errors.action(campaignErrorText(error));
         }
     };
 
@@ -669,7 +670,7 @@ const viewModel = function (params) {
                     await restore(toast.undo.field, group);
                 }
                 await readDecisions(toast.undo.field);
-                notify(t("mfToastUndone", "Last action cancelled"));
+                notify(t("mfToastUndone", "Last action undone"));
             } catch (error) {
                 await failure(error);
             } finally {
@@ -1010,7 +1011,7 @@ const viewModel = function (params) {
         try {
             await loadTargets({ fresh: true });
         } catch (error) {
-            errors.action(errorText(error));
+            errors.action(campaignErrorText(error));
             return;
         }
         const line = self.groupLines().find((entry) => entry.key === key);
@@ -1054,7 +1055,7 @@ const viewModel = function (params) {
                 errors.action(
                     t(
                         "acFicheUnavailable",
-                        "The component card cannot be opened here.",
+                        "The component form cannot be opened here.",
                     ),
                 );
                 return;
@@ -1063,7 +1064,7 @@ const viewModel = function (params) {
             ficheKey = line.key;
             self.fichePicker().select2Config.onSelect({ _id: graphids[0] });
         } catch (error) {
-            errors.action(errorText(error));
+            errors.action(campaignErrorText(error));
         }
     };
 
@@ -1121,14 +1122,14 @@ const viewModel = function (params) {
             try {
                 await Promise.all([loadTable({ fresh: true }), loadTargets()]);
             } catch (error) {
-                errors.poll(errorText(error));
+                errors.poll(campaignErrorText(error));
             }
         },
         onGone: (error) => {
             self.source(error);
             updateComplete();
         },
-        onError: (error) => errors.poll(errorText(error)),
+        onError: (error) => errors.poll(campaignErrorText(error)),
         isDone: (run) => !POLLED_PHASES.includes(phaseOf(run)),
     });
 
@@ -1142,7 +1143,7 @@ const viewModel = function (params) {
                     persistValue(form, tableValue(runId, run));
                     updateComplete();
                 } catch (error) {
-                    const text = errorText(error);
+                    const text = campaignErrorText(error);
                     saveFailedAlert(params, text);
                     form.error(text);
                 }
@@ -1160,7 +1161,7 @@ const viewModel = function (params) {
             return;
         }
         loadTable({ fresh: true }).catch((error) =>
-            errors.poll(errorText(error)),
+            errors.poll(campaignErrorText(error)),
         );
     };
     document.addEventListener("visibilitychange", onVisible);
@@ -1195,7 +1196,7 @@ const viewModel = function (params) {
                 self.source(error);
                 updateComplete();
             } else {
-                errors.action(errorText(error));
+                errors.action(campaignErrorText(error));
             }
         }
         self.ready(true);

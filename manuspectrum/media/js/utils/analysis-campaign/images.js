@@ -31,7 +31,7 @@ export const closeupLine = (file) => {
               )
             : t("acCloseupAttachedAny", "Macro/micro view of a measurement");
     }
-    return t("acCloseupOwn", "Its own macro/micro analysis");
+    return t("acCloseupOwn", "Separate macro/micro analysis");
 };
 
 /**

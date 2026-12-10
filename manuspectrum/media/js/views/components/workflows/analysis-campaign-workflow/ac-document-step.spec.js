@@ -392,7 +392,7 @@ describe("the Document step of the analysis campaign", () => {
         const model = ko.dataFor(el.querySelector(".mf-col"));
         expect(model.optionsLocked()).toBe(true);
         expect(el.textContent).toContain(
-            "The campaign details can no longer change at this stage.",
+            "The campaign information can no longer be modified at this stage.",
         );
         expect(el.querySelector("input[type=text]").disabled).toBe(true);
     });
@@ -425,14 +425,14 @@ describe("the Document step of the analysis campaign", () => {
         expect(el.querySelector(".ac-doc-image")).not.toBeNull();
         expect(el.textContent).toContain("This document has no image");
         [...el.querySelectorAll("button")]
-            .find((b) => b.textContent.includes("Use a manifest address"))
+            .find((b) => b.textContent.includes("Use a IIIF manifest URL"))
             .click();
         await settle();
         const input = el.querySelector('input[type="url"]');
         input.value = "https://example.test/m.json";
         input.dispatchEvent(new Event("input", { bubbles: true }));
         [...el.querySelectorAll("button")]
-            .find((b) => b.textContent.includes("Check and use"))
+            .find((b) => b.textContent.includes("Validate and use"))
             .click();
         await settle();
         expect(

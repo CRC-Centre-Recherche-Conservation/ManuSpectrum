@@ -982,7 +982,7 @@ describe("the list", () => {
 
     it("titles a group by its page, or says the rows sit on none", () => {
         expect(groupLabel({ page: PAGE, label: "f. 31v" })).toBe("f. 31v");
-        expect(groupLabel({ page: null, label: "" })).toBe("Without a page");
+        expect(groupLabel({ page: null, label: "" })).toBe("No folio");
     });
 
     it("counts what is left to place and to check, saying nothing for zero", () => {
@@ -1161,7 +1161,9 @@ describe("rows drawn on another image", () => {
             { row: "a", position: { shape: "none" } },
             { row: "d", position: { shape: "none" } },
         ]);
-        expect(liveText(result, null, PAGE)).toBe("2 rows set to no position.");
+        expect(liveText(result, null, PAGE)).toBe(
+            "2 measurements set to no position.",
+        );
     });
 
     it("refuses when no row is drawn on another image", () => {
@@ -1172,10 +1174,10 @@ describe("rows drawn on another image", () => {
 
     it("words the button with the count", () => {
         expect(foreignText(1)).toBe(
-            "No position for the 1 row drawn on another image",
+            "No position for the 1 measurement drawn on another image",
         );
         expect(foreignText(86)).toBe(
-            "No position for the 86 rows drawn on another image",
+            "No position for the 86 measurements drawn on another image",
         );
     });
 });

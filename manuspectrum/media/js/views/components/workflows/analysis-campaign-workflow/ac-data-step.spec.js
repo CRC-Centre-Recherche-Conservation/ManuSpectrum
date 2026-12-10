@@ -131,7 +131,7 @@ const NOTICES = [
         kind: "naming_rule",
         key: "files",
         rows: [],
-        label: "How your files are named",
+        label: "File naming convention",
         detail: {
             examples: [
                 {
@@ -145,7 +145,7 @@ const NOTICES = [
         kind: "unknown_column",
         key: "<b>Couleur</b>",
         rows: [],
-        label: "A column the workflow does not know",
+        label: "Unrecognised table column",
         detail: { table: "t.xlsx" },
     },
 ];
@@ -273,7 +273,7 @@ const press = async (el, text) => {
     return button;
 };
 
-describe("the Your data step of the analysis campaign", () => {
+describe("the Data step of the analysis campaign", () => {
     beforeEach(() => {
         world = {
             run: RUN,
@@ -304,9 +304,11 @@ describe("the Your data step of the analysis campaign", () => {
         ]);
         expect(el.textContent).toContain("4 files read · 2 measurements found");
         expect(el.textContent).toContain("3 readable spectra");
-        expect(el.textContent).toContain("2 measurements (1 with a repeat)");
-        expect(el.textContent).toContain("2 points to decide");
-        expect(el.textContent).toContain("How your files are named");
+        expect(el.textContent).toContain(
+            "2 measurements (1 with several spectra)",
+        );
+        expect(el.textContent).toContain("2 points to resolve");
+        expect(el.textContent).toContain("File naming convention");
         expect(form.complete()).toBe(true);
         expect(form.savedData()).toEqual({ run_id: "r1", files: 4, rows: 2 });
     });
@@ -345,7 +347,7 @@ describe("the Your data step of the analysis campaign", () => {
     it("sends one decision and re-reads the rows and the counts, not the tables", async () => {
         const { el } = await mount();
         calls.length = 0;
-        await press(el, "That's right");
+        await press(el, "Confirm");
         expect(requests()).toEqual(
             [
                 "POST runs/r1/decisions",
@@ -360,8 +362,8 @@ describe("the Your data step of the analysis campaign", () => {
             key: "files",
             action: "confirm",
         });
-        expect(el.textContent).toContain("1 cause settled");
-        expect(el.textContent).not.toContain("How your files are named");
+        expect(el.textContent).toContain("1 point resolved");
+        expect(el.textContent).not.toContain("File naming convention");
     });
 
     it("closes the error of a refused decision with its Close button", async () => {
@@ -372,7 +374,7 @@ describe("the Your data step of the analysis campaign", () => {
                 ? reply(409, { error: "busy", message: "Busy." })
                 : working(url, init),
         );
-        await press(el, "That's right");
+        await press(el, "Confirm");
         const alert = el.querySelector(".mf-alert");
         expect(alert.textContent).toContain("Busy");
         alert.querySelector(".close").click();
@@ -476,16 +478,14 @@ describe("the Your data step of the analysis campaign", () => {
         world.run = { ...RUN, state: "writing" };
         const { el, goToStep } = await mount();
         expect(el.textContent).toContain(
-            "The campaign is being created: this step can no longer change.",
+            "The campaign is being created: this step can no longer be modified.",
         );
         const buttons = [...el.querySelectorAll("button")].filter((b) =>
-            ["Associate", "Ignore", "That's right"].includes(
-                b.textContent.trim(),
-            ),
+            ["Associate", "Ignore", "Confirm"].includes(b.textContent.trim()),
         );
         expect(buttons.length).toBeGreaterThan(0);
         expect(buttons.every((b) => b.disabled)).toBe(true);
-        await press(el, "Go to « Check and create »");
+        await press(el, "Go to « Review and create »");
         expect(goToStep).toHaveBeenCalledWith("ac-create");
         expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
     });
@@ -520,7 +520,7 @@ describe("the Your data step of the analysis campaign", () => {
     it("offers the table to fill in as a download of the workbook route, with its help sentence", async () => {
         const { el } = await mount();
         const link = [...el.querySelectorAll("a")].find((a) =>
-            a.textContent.includes("Download the table to fill in"),
+            a.textContent.includes("Download the data-entry workbook"),
         );
         expect(link).toBeTruthy();
         expect(link.getAttribute("href")).toBe(
@@ -528,7 +528,7 @@ describe("the Your data step of the analysis campaign", () => {
         );
         expect(link.hasAttribute("download")).toBe(true);
         expect(el.textContent).toContain(
-            "Complete it, save it as .xlsx and drop it here.",
+            "Complete it, save it in .xlsx format and upload it here.",
         );
         expect(calls.filter((c) => c.url.includes("workbook"))).toEqual([]);
     });
@@ -540,7 +540,7 @@ describe("the Your data step of the analysis campaign", () => {
         world.counts = { ...world.counts, table: 0, measure: 0 };
         const { el } = await mount();
         const link = [...el.querySelectorAll("a")].find((a) =>
-            a.textContent.includes("Download the table to fill in"),
+            a.textContent.includes("Download the data-entry workbook"),
         );
         expect(link).toBeTruthy();
         expect(
@@ -553,7 +553,7 @@ describe("the Your data step of the analysis campaign", () => {
         world.run = { ...RUN, state: "written" };
         const closed = await mount();
         expect(closed.el.textContent).not.toContain(
-            "Download the table to fill in",
+            "Download the data-entry workbook",
         );
     });
 
@@ -578,7 +578,7 @@ describe("the Your data step of the analysis campaign", () => {
 
     it("keeps an answer on this campaign unless « Remember » is ticked", async () => {
         const { el } = await mount();
-        await press(el, "That's right");
+        await press(el, "Confirm");
         expect(calls.find((c) => c.method === "POST").body).not.toHaveProperty(
             "remember",
         );
@@ -589,20 +589,20 @@ describe("the Your data step of the analysis campaign", () => {
         );
         box.querySelector("input").click();
         calls.length = 0;
-        await press(again.el, "That's right");
+        await press(again.el, "Confirm");
         expect(calls.find((c) => c.method === "POST").body.remember).toBe(true);
     });
 
     it("opens the files panel on the list a line names", async () => {
         world.counts = { ...world.counts, set_aside: 0 };
         const { el } = await mount();
-        await press(el, "Files…");
+        await press(el, "File list…");
         expect(el.querySelector(".fake-panel")).toBeTruthy();
     });
 
     it("reads the tables again when the files panel removed or restored one", async () => {
         const { el } = await mount();
-        await press(el, "Files…");
+        await press(el, "File list…");
         calls.length = 0;
         await panelParams.store.api.decideFiles("r1", "aside", ["t1"]);
         await panelParams.onChanged();

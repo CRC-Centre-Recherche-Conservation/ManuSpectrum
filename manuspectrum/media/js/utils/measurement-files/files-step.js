@@ -132,8 +132,8 @@ export const sendLine = ({ sentFiles, totalFiles, chunksDone, chunks }) =>
     plural(
         totalFiles,
         "mfSendLine",
-        "Sending: {sent} / {n} file · package {k} / {m}",
-        "Sending: {sent} / {n} files · package {k} / {m}",
+        "Sending: {sent} / {n} file · part {k} / {m}",
+        "Sending: {sent} / {n} files · part {k} / {m}",
         { sent: sentFiles, k: Math.min(chunksDone + 1, chunks), m: chunks },
     );
 
@@ -256,7 +256,7 @@ export const limitsLine = (limits) => {
     if (!limits || !limits.run_files) return "";
     const line = tv(
         "mfLimitsLine",
-        "Up to {files} files, {size} MB per file; subfolders are kept.",
+        "Up to {files} files, {size} MB per file; the folder structure is preserved.",
         {
             files: limits.run_files,
             size: Math.round(limits.file_bytes / MB),

@@ -25,17 +25,17 @@ export const stepView = (run) => {
 const CLOSED = {
     writing: [
         "acClosedWriting",
-        "The campaign is being created: this step can no longer change.",
+        "The campaign is being created: this step can no longer be modified.",
     ],
     written: [
         "acClosedWritten",
-        "The campaign has been created: this step can no longer change.",
+        "The campaign has been created: this step can no longer be modified.",
     ],
     undoing: [
         "acClosedUndoing",
-        "The campaign is being removed: this step can no longer change.",
+        "The campaign is being deleted: this step can no longer be modified.",
     ],
-    undone: ["acClosedUndone", "This campaign has been removed."],
+    undone: ["acClosedUndone", "This campaign has been deleted."],
 };
 
 /** The sentence for a run the step can no longer change, `""` for any other phase. */
@@ -53,7 +53,7 @@ export const stepLink = (phase) => {
     if (["writing", "written", "undoing"].includes(phase)) {
         return {
             step: "create",
-            text: t("acGoCreate", "Go to « Check and create »"),
+            text: t("acGoCreate", "Go to « Review and create »"),
         };
     }
     if (phase === "undone" || phase === "gone") {
@@ -95,7 +95,7 @@ export const buildFailure = (run) => {
     if (!run || !run.build_failed) return "";
     return (
         run.build_failed_label ||
-        t("acBuildFailed", "The reading failed: read the files again.")
+        t("acBuildFailed", "Reading failed: start reading the files again.")
     );
 };
 
@@ -123,8 +123,8 @@ export const newFilesLine = (run, read) =>
     plural(
         newFiles(run, read),
         "acNewFiles",
-        "{n} new file is waiting to be read.",
-        "{n} new files are waiting to be read.",
+        "{n} new file has not been read yet.",
+        "{n} new files have not been read yet.",
     );
 
 /** The history value of the step: the run, the files it held and the rows it built when it was read. */
@@ -138,14 +138,19 @@ export const dataValue = (run, rows) => ({
 export const keptHint = () =>
     t(
         "acKeptHintCampaign",
-        "Your answers apply to this campaign only. Tick « Remember for my next campaigns » to keep them in your settings.",
+        "These answers apply to this campaign only. Tick « Remember for my next campaigns » to save them in your settings.",
     );
 
 /** « N points to decide » or « Nothing to decide ». */
 export const toDecideLine = (n) =>
     n
-        ? plural(n, "acToDecide", "{n} point to decide", "{n} points to decide")
-        : t("acNothingToDecide", "Nothing to decide");
+        ? plural(
+              n,
+              "acToDecide",
+              "{n} point to resolve",
+              "{n} points to resolve",
+          )
+        : t("acNothingToDecide", "No point to resolve");
 
 /**
  * « N positions in the export », from `GET pages` (`export: {zones, matched}`):

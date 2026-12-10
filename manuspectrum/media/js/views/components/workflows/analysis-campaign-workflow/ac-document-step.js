@@ -97,7 +97,7 @@ const viewModel = function (params) {
         label: t("acEmbargo", "Create under embargo"),
         subtitle: t(
             "acEmbargoSentence",
-            "The analyses and samples created are restricted by the site's embargo: its duration, notices and lifting apply, with no date to enter. Components are not restricted. Imaging images have no access control: under embargo, their address stays readable by anyone who knows it.",
+            "The analyses and samples created are restricted by the site's embargo: its duration, notices and lifting apply, with no date to enter. Components are not restricted. Images from imaging acquisitions are not access-controlled: under embargo, anyone who knows their address can still view them.",
         ),
     };
 

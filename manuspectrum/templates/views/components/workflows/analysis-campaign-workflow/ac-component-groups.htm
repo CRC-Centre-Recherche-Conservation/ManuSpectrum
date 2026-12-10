@@ -8,16 +8,16 @@
     </button>
     <div class="ac-groups-body" data-bind="attr: { id: bodyId }">
     <!-- ko if: open -->
-    <h4 class="ac-groups-title">{% trans "Which component for each group?" %}</h4>
+    <h4 class="ac-groups-title">{% trans "Component of each group of measurements" %}</h4>
     <table class="table table-condensed ac-groups-table">
         <thead>
             <tr>
                 <th scope="col">{% trans "Folio or view" %}</th>
-                <th scope="col">{% trans "Lab word" %}</th>
+                <th scope="col">{% trans "Zone" %}</th>
                 <th scope="col">{% trans "Measurements" %}</th>
                 <th scope="col">{% trans "Component" %}</th>
-                <th scope="col">{% trans "Why" %}</th>
-                <th scope="col"><span class="sr-only">{% trans "Full card…" %}</span></th>
+                <th scope="col">{% trans "Basis" %}</th>
+                <th scope="col"><span class="sr-only">{% trans "New component (full form)…" %}</span></th>
             </tr>
         </thead>
         <tbody>
@@ -36,7 +36,7 @@
                 </td>
                 <td class="text-muted" data-bind="text: why"></td>
                 <td>
-                    <button type="button" class="btn btn-link btn-xs" data-bind="visible: !decided || changeable, enable: $component.editable() && !$component.busy(), click: $component.fiche">{% trans "Full card…" %}</button>
+                    <button type="button" class="btn btn-link btn-xs" data-bind="visible: !decided || changeable, enable: $component.editable() && !$component.busy(), click: $component.fiche">{% trans "New component (full form)…" %}</button>
                 </td>
             </tr>
             <!-- ko if: $component.isDrafting($data) -->

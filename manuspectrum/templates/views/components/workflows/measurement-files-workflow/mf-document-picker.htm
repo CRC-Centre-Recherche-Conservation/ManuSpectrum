@@ -22,7 +22,7 @@
                 <!-- /ko -->
             </select>
             <p class="help-block" role="status" data-bind="visible: moreHint, text: moreHint"></p>
-            <p class="mf-note" data-bind="visible: locked">{% trans "The document can no longer change: files have been dropped. « Delete » erases this batch." %}</p>
+            <p class="mf-note" data-bind="visible: locked">{% trans "The document can no longer be changed: files have been uploaded. « Delete » deletes this import." %}</p>
         </div>
     </div>
     <!-- /ko -->
@@ -33,7 +33,7 @@
     <!-- ko with: status -->
     <div class="mf-state-card">
         <div class="mf-state-head d-flex align-items-center justify-content-between gap-12">
-            <h4>{% trans "Already stored" %}</h4>
+            <h4>{% trans "Files already attached" %}</h4>
             <span data-bind="text: totalText"></span>
         </div>
 
@@ -65,7 +65,7 @@
             <div class="progress-bar mf-key-csv" data-bind="style: { width: widths.csv }"></div>
         </div>
         <!-- /ko -->
-        <p class="help-block" data-bind="visible: convertHint">{% trans "The next step can make the missing CSV files of the raw files it can read." %}</p>
+        <p class="help-block" data-bind="visible: convertHint">{% trans "The next step can generate the missing CSV files from raw files in a supported format." %}</p>
 
         <!-- ko if: techniques.length -->
         <div class="mf-tech">
@@ -74,7 +74,7 @@
                     <tr>
                         <th scope="col">{% trans "Technique" %}</th>
                         <th scope="col" class="text-right">{% trans "Analyses" %}</th>
-                        <th scope="col" class="mf-tech-stored">{% trans "Files already stored" %}</th>
+                        <th scope="col" class="mf-tech-stored">{% trans "Files already attached" %}</th>
                     </tr>
                 </thead>
                 <tbody data-bind="foreach: techniques">

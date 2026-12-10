@@ -44,12 +44,12 @@ describe("fieldLabel", () => {
                 fieldLabel,
             ),
         ).toEqual([
-            "Lab code",
+            "Laboratory code",
             "Technique",
             "Folio or view",
             "Measurement date",
             "Component",
-            "Sample taken",
+            "Sampling",
         ]);
         expect(fieldLabel("position")).toBe("Position on the image");
     });
@@ -61,11 +61,11 @@ describe("fieldLabel", () => {
     });
 
     it("calls the word the lab's word where the cell itself is edited or explained", () => {
-        expect(fieldLabel("word", { cell: true })).toBe("Lab word");
+        expect(fieldLabel("word", { cell: true })).toBe("Zone");
         expect(fieldLabel("word")).toBe("Component");
         expect(fieldLabel("word", { cell: false })).toBe("Component");
         expect(columnLabel("component")).toBe("Component");
-        expect(columnLabel("word", { cell: true })).toBe("Lab word");
+        expect(columnLabel("word", { cell: true })).toBe("Zone");
         for (const field of ["code", "technique", "folio", "date", "sample"]) {
             expect(fieldLabel(field, { cell: true })).toBe(fieldLabel(field));
         }
@@ -82,8 +82,8 @@ describe("sourceLabel", () => {
         expect(
             SOURCES.map((source) => sourceLabel(source, { article: true })),
         ).toEqual([
-            "the stored analysis",
-            "what you typed",
+            "the existing analysis",
+            "manual entry",
             "the table",
             "the file headers",
             "the file names",
@@ -100,7 +100,7 @@ describe("sourceLabel", () => {
             "table",
             "file header",
             "file name",
-            "annotation export",
+            "Annotate-On export",
             "image files",
             "campaign",
         ]);

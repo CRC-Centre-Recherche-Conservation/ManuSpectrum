@@ -21,7 +21,7 @@ const ERROR_TEXTS = {
     ],
     staged_missing: [
         "acTableMissing",
-        "This file is no longer held: deposit it again.",
+        "This file is no longer available: upload it again.",
     ],
 };
 
@@ -111,6 +111,6 @@ export const columnChoices = () => [
     ...FIELD_CHOICES.map((value) => ({ value, text: fieldLabel(value) })),
     {
         value: IGNORE_CHOICE,
-        text: t("acColumnIgnore", "Leave this column out"),
+        text: t("acColumnIgnore", "Ignore this column"),
     },
 ];

@@ -154,19 +154,19 @@ describe("sentences", () => {
     });
 
     it("explains what « Delete » removes", () => {
-        expect(deleteNotice(7)).toContain("the 7 tiles");
-        expect(deleteNotice(1)).toContain("the 1 tile ");
+        expect(deleteNotice(7)).toContain("the 7 file entries");
+        expect(deleteNotice(1)).toContain("the 1 file entry ");
     });
 
     it("titles the hero with the document", () => {
-        expect(heroTitle("Codex 1")).toBe("Batch finished: Codex 1");
-        expect(heroTitle("")).toBe("Batch finished");
+        expect(heroTitle("Codex 1")).toBe("Import completed: Codex 1");
+        expect(heroTitle("")).toBe("Import completed");
     });
 
     it("says why the summary is not final", () => {
         expect(phaseNote("writing").step).toBe("run");
         expect(phaseNote("undone").step).toBeNull();
-        expect(phaseNote("undone").text).toBe("This batch has been deleted.");
+        expect(phaseNote("undone").text).toBe("This import has been deleted.");
         expect(phaseNote("written")).toBeNull();
     });
 });

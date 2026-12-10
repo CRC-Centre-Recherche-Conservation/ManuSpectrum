@@ -290,7 +290,7 @@ describe("saveDocument", () => {
         });
         expect(result).toEqual({ error: lockedText() });
         expect(lockedText()).toBe(
-            "The document can no longer change: files have been dropped. « Delete » erases this batch.",
+            "The document can no longer be changed: files have been uploaded. « Delete » deletes this campaign.",
         );
     });
 

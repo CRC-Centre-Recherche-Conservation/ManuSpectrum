@@ -1503,10 +1503,10 @@ DOCUMENT_MANIFEST_LABELS = {
     ),
     "unknown_manifest": gettext_noop("This manifest was not started by this campaign."),
     "empty_manifest": gettext_noop("This manifest has no image."),
-    "invalid_url": gettext_noop("This is not a valid manifest address."),
-    "rejected": gettext_noop("This address cannot be used."),
-    "unreachable": gettext_noop("This address could not be reached: try again later."),
-    "not_iiif": gettext_noop("This address does not give a IIIF manifest."),
+    "invalid_url": gettext_noop("This is not a valid manifest URL."),
+    "rejected": gettext_noop("This URL cannot be used."),
+    "unreachable": gettext_noop("This URL could not be reached: try again later."),
+    "not_iiif": gettext_noop("This URL does not return a IIIF manifest."),
     "canvas_mismatch": gettext_noop("This manifest does not hold the expected images."),
 }
 """Wording of the refusals of ``document-manifest``; the other codes are the campaign's and the measurement ones."""

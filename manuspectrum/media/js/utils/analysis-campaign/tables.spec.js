@@ -61,7 +61,7 @@ describe("tableView", () => {
         expect(
             v.columns.map((c) => [c.status, c.fieldLabel, c.choosable]),
         ).toEqual([
-            ["mapped", "Lab code", true],
+            ["mapped", "Laboratory code", true],
             ["mapped", "Measurement date", true],
             ["unknown", "", true],
             ["ignored", "", true],
@@ -131,11 +131,11 @@ describe("decision bodies", () => {
 describe("columnChoices", () => {
     it("offers every field a column can be placed on, then leaving it out", () => {
         const choices = columnChoices();
-        expect(choices[0]).toEqual({ value: "code", text: "Lab code" });
+        expect(choices[0]).toEqual({ value: "code", text: "Laboratory code" });
         expect(choices.map((c) => c.value)).not.toContain("position");
         expect(choices[choices.length - 1]).toEqual({
             value: "ignore",
-            text: "Leave this column out",
+            text: "Ignore this column",
         });
     });
 });

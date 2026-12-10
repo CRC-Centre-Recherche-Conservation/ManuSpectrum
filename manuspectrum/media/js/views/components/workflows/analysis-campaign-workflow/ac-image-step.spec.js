@@ -499,7 +499,7 @@ const stateOf = (model, id) =>
         .flatMap((g) => g.lines)
         .find((l) => l.id === id).state;
 
-describe("the step « On the image »", () => {
+describe("the step « Location »", () => {
     const timing = { ...annotationTiming };
     beforeEach(() => {
         annotationTiming.settle = 0;
@@ -575,7 +575,7 @@ describe("the step « On the image »", () => {
         ).toEqual([
             ["f. 31v", ["a", "b", "c"]],
             ["f. 32r", ["e"]],
-            ["Without a page", ["d"]],
+            ["No folio", ["d"]],
         ]);
         expect(model.groups()[0].countsLine).toBe("1 to place · 1 to check");
         expect(model.showViewer()).toBe(true);
@@ -625,7 +625,7 @@ describe("the step « On the image »", () => {
         const { calls } = server({ state: "collecting" });
         const { model } = await mount();
         expect(model.note().step).toBe("data");
-        expect(model.note().text).toContain("this step opens when they are");
+        expect(model.note().text).toContain("this step opens once they are");
         expect(calls.map((c) => c.path)).toEqual(["/runs/r1"]);
         expect(model.showViewer()).toBe(false);
     });
@@ -1025,7 +1025,7 @@ describe("the step « On the image »", () => {
             await giveMap(model);
             expect(model.foreignCount()).toBe(2);
             expect(model.foreignLabel()).toBe(
-                "No position for the 2 rows drawn on another image",
+                "No position for the 2 measurements drawn on another image",
             );
             model.placeForeignNone();
             await settle();
@@ -1090,7 +1090,7 @@ describe("the step « On the image »", () => {
             });
             expect(stateOf(model, "a")).toBe("to_place");
             expect(model.undoable()).toBe(false);
-            expect(model.toast().text).toBe("Last action cancelled");
+            expect(model.toast().text).toBe("Last action undone");
         });
 
         it("takes away the folio the gesture typed", async () => {
@@ -1104,9 +1104,7 @@ describe("the step « On the image »", () => {
             expect(placementsOf(calls)[1].body).toEqual({
                 items: [{ row: "d", position: null, folio: null }],
             });
-            expect(model.groups().map((g) => g.label)).toContain(
-                "Without a page",
-            );
+            expect(model.groups().map((g) => g.label)).toContain("No folio");
         });
 
         it("puts back what a validation changed", async () => {
@@ -1570,7 +1568,7 @@ describe("the step « On the image »", () => {
             model.selectRow("a");
             await clickAt(map, 4002, 5001);
             expect(writes(calls)).toEqual([]);
-            expect(model.error()).toContain("not in this campaign");
+            expect(model.error()).toContain("outside this campaign");
         });
 
         it("lets the click through on the point of a record of another node", async () => {
@@ -1833,7 +1831,7 @@ describe("the step « On the image »", () => {
             model.placeNone();
             await settle();
             expect(writes(calls)).toEqual([]);
-            expect(model.closedNote()).toContain("can no longer be changed");
+            expect(model.closedNote()).toContain("can no longer be modified");
             expect(model.editable()).toBe(false);
         });
     });

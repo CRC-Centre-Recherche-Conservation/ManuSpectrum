@@ -124,7 +124,7 @@ describe("the Document image panel", () => {
         const t = text(el);
         expect(t).toContain("public as soon as they are sent");
         expect(t).toContain("GPS");
-        expect(t).toContain("final change in your name");
+        expect(t).toContain("permanent change recorded under your name");
         expect(t).toContain("does not remove it");
     });
 
@@ -156,7 +156,7 @@ describe("the Document image panel", () => {
     it("says what a JPEG keeps and what it loses", async () => {
         const { el } = await mount();
         expect(text(el)).toContain("serial numbers");
-        expect(text(el)).toContain("the author, the copyright");
+        expect(text(el)).toContain("author, copyright");
     });
 
     it("tells the step when photos are picked, and says they are not sent yet", async () => {
@@ -252,7 +252,9 @@ describe("the Document image panel", () => {
         buttons(el, "Send the photos").click();
         await settle();
         expect(api.sendManifestForm).not.toHaveBeenCalled();
-        expect(text(el)).toContain("Confirm that you may publish");
+        expect(text(el)).toContain(
+            "Confirm that you hold the right to publish",
+        );
     });
 
     it("creates, credits, attaches, says what the Document holds and tells the step", async () => {
@@ -361,11 +363,11 @@ describe("the Document image panel", () => {
         expect(alert.getAttribute("role")).toBe("alert");
         expect(el.querySelectorAll(".alert-danger").length).toBe(1);
 
-        buttons(el, "Use a manifest address").click();
+        buttons(el, "Use a IIIF manifest URL").click();
         await settle();
         expect(el.querySelectorAll(".alert-danger").length).toBe(0);
         setValue(el, el.querySelector('input[type="url"]'), "nope");
-        const check = buttons(el, "Check and use this manifest");
+        const check = buttons(el, "Validate and use this manifest");
         check.click();
         await settle();
         expect(after(check)).not.toBeNull();
@@ -379,7 +381,7 @@ describe("the Document image panel", () => {
                 new ApiError(
                     502,
                     "unreachable",
-                    "This address could not be reached.",
+                    "This URL could not be reached.",
                 ),
             )
             .mockResolvedValue({
@@ -389,14 +391,14 @@ describe("the Document image panel", () => {
                 placeable: 2,
             });
         const { el, model } = await mount({ api });
-        buttons(el, "Use a manifest address").click();
+        buttons(el, "Use a IIIF manifest URL").click();
         await settle();
         const input = el.querySelector('input[type="url"]');
         setValue(el, input, "https://example.test/manifest.json");
-        buttons(el, "Check and use this manifest").click();
+        buttons(el, "Validate and use this manifest").click();
         await settle();
         expect(text(el)).toContain("could not be reached");
-        buttons(el, "Check and use this manifest").click();
+        buttons(el, "Validate and use this manifest").click();
         await settle();
         expect(api.attachManifest).toHaveBeenLastCalledWith("r1", {
             url: "https://example.test/manifest.json",

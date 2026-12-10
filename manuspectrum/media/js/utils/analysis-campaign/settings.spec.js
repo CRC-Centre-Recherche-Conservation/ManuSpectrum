@@ -37,17 +37,17 @@ describe("settingsView", () => {
         );
         expect(lines.column).toEqual([
             ["couleur du fond", "Component"],
-            ["remarque", "left out"],
+            ["remarque", "excluded"],
         ]);
         expect(lines.word).toEqual([
             ["fors-uv", "FORS"],
-            ["Genre: « ma-xrf »", "Imaging, XRF"],
-            ["Genre: « spot »", "Single point"],
+            ["Annotate-On genre: « ma-xrf »", "Imaging, XRF"],
+            ["Annotate-On genre: « spot »", "Point measurement"],
         ]);
         expect(lines.priority).toEqual([
             [
                 "Measurement date",
-                "the stored analysis › what you typed › the file headers › the table",
+                "the existing analysis › manual entry › the file headers › the table",
             ],
         ]);
         expect(lines.technique).toEqual([

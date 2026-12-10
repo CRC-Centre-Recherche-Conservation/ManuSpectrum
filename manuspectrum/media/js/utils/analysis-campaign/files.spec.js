@@ -66,9 +66,13 @@ describe("fileView", () => {
         [{ outcome: "raw_only" }, "raw_only", "raw only"],
         [{ outcome: "unreadable" }, "unreadable", "unreadable"],
         [{ outcome: "unsupported" }, "unsupported", "not supported"],
-        [{ decision: "aside" }, "aside", "Set aside"],
-        [{ alert: true }, "alert", "Set aside: its name carries an alert word"],
-        [{ alert: true, kept: true }, "kept", "put back"],
+        [{ decision: "aside" }, "aside", "Excluded"],
+        [
+            { alert: true },
+            "alert",
+            "Excluded: its name contains a control keyword (test, blank, reference)",
+        ],
+        [{ alert: true, kept: true }, "kept", "included again"],
         [{ state: "failed", error_label: "Broken" }, "failed", "Broken"],
         [{ state: "failed" }, "failed", "Failed"],
     ])("%j reads as %s", (extra, key, text) => {
@@ -129,7 +133,7 @@ describe("fileView", () => {
     });
 
     it("shows the nature of a file that is not a measurement", () => {
-        expect(fileView(file({ nature: "image" })).natureText).toBe("Picture");
+        expect(fileView(file({ nature: "image" })).natureText).toBe("Image");
         expect(fileView(file({ nature: "table" })).natureText).toBe("Table");
         expect(fileView(file({ nature: "annotations" })).natureText).toBe(
             "Annotate-On export",
@@ -170,8 +174,8 @@ describe("fileActions", () => {
     });
 
     it("words that action as the table coming back, not as a proposal", () => {
-        expect(actionLabel("restore_table")).toBe("Put this table back");
-        expect(actionLabel("restore")).toBe("Restore the proposal");
+        expect(actionLabel("restore_table")).toBe("Include this table again");
+        expect(actionLabel("restore")).toBe("Revert to the proposal");
     });
 
     it("offers nothing on a table outside review or without an id", () => {
@@ -256,9 +260,9 @@ describe("pageQuery and filters", () => {
 
     it("words the filters and the actions", () => {
         expect(filterLabel("all")).toBe("All");
-        expect(filterLabel("unplaced")).toBe("In no row");
-        expect(filterLabel("aside")).toBe("Set aside");
-        expect(actionLabel("keep")).toBe("Put back");
+        expect(filterLabel("unplaced")).toBe("Not linked");
+        expect(filterLabel("aside")).toBe("Excluded");
+        expect(actionLabel("keep")).toBe("Include again");
         expect(actionLabel("display")).toBe("Choose a display…");
     });
 });
@@ -334,7 +338,7 @@ describe("images in the files panel", () => {
 
     it("words the two actions", () => {
         expect(actionLabel("attach")).toBe("Attach to a measurement");
-        expect(actionLabel("own")).toBe("Own analysis");
+        expect(actionLabel("own")).toBe("Separate analysis");
     });
 
     it("tells in the notes what an isolated image is", () => {
@@ -342,7 +346,7 @@ describe("images in the files panel", () => {
             "Macro/micro view of the measurement MA-12",
         ]);
         expect(fileView(isolated("own")).notes).toEqual([
-            "Its own macro/micro analysis",
+            "Separate macro/micro analysis",
         ]);
         expect(
             fileView(isolated("own", null, { closeup: null })).notes,

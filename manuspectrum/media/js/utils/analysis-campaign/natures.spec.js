@@ -60,22 +60,26 @@ describe("natureLines", () => {
         const by = byKey(lines);
         expect(by.measure.count).toBe(3);
         expect(by.measure.label).toBe("3 readable spectra");
-        expect(by.measure.result).toBe("2 measurements (1 with a repeat)");
-        expect(by.image.label).toBe("28 pictures");
+        expect(by.measure.result).toBe(
+            "2 measurements (1 with several spectra)",
+        );
+        expect(by.image.label).toBe("28 images");
         expect(by.image.result).toBe("2 imaging acquisitions");
         expect(by.raw.label).toBe("1 raw file");
-        expect(by.raw.result).toBe("joined to their measurement, not read");
+        expect(by.raw.result).toBe(
+            "attached to their measurement without being read",
+        );
         expect(by.table.label).toBe("1 table");
         expect(by.table.result).toBe("9 columns recognised out of 12");
         expect(by.annotations.label).toBe("1 Annotate-On export");
         expect(by.annotations.result).toBe("");
-        expect(by.document.label).toBe("3 documents dropped");
-        expect(by.document.result).toBe("left aside: not read, not kept");
+        expect(by.document.label).toBe("3 documents (not read)");
+        expect(by.document.result).toBe("not read and not kept");
         // The documents set aside are in the aside list the server counts.
         expect(by.aside.count).toBe(12);
-        expect(by.aside.label).toBe("12 files set aside");
+        expect(by.aside.label).toBe("12 files excluded");
         expect(by.aside.action).toBe("aside");
-        expect(by.unplaced.label).toBe("21 files in no row");
+        expect(by.unplaced.label).toBe("21 files not linked to a measurement");
         expect(by.unplaced.action).toBe("unplaced");
     });
 

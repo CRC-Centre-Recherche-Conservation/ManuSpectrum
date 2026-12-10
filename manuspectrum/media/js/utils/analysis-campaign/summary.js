@@ -15,8 +15,8 @@ import { whereTo } from "./run";
 const NAMES_SHOWN = 4;
 
 const STEP_TITLES = {
-    data: () => t("acStepData", "Your data"),
-    create: () => t("acStepCreate", "Check and create"),
+    data: () => t("acStepData", "Data"),
+    create: () => t("acStepCreate", "Review and create"),
 };
 
 const WRITTEN = (run) => run && run.state === "written";
@@ -155,8 +155,8 @@ export const metrics = (report) => {
             label: plural(
                 held,
                 "acSumMetricHeld",
-                "file left out",
-                "files left out",
+                "file not attached",
+                "files not attached",
             ),
             tone: "warn",
         });
@@ -226,8 +226,8 @@ export const remains = ({ rows, resources, report, run }) => {
             text: plural(
                 failed.length,
                 "acSumFailedRows",
-                "{n} row not written: {list}",
-                "{n} rows not written: {list}",
+                "{n} measurement not recorded: {list}",
+                "{n} measurements not recorded: {list}",
                 { list: namesLine(failed.map(failedName)) },
             ),
         });
@@ -238,8 +238,8 @@ export const remains = ({ rows, resources, report, run }) => {
             text: plural(
                 held,
                 "acSumHeld",
-                "{n} file left out: its analysis already holds one",
-                "{n} files left out: their analysis already holds one",
+                "{n} file not attached: already on its analysis",
+                "{n} files not attached: already on their analysis",
             ),
         });
     }
@@ -282,7 +282,7 @@ export const publishView = (run, refused = false) => {
         kind: "sentence",
         text: t(
             "acSumReviewerOnly",
-            "A reviewer (group « Resource Reviewer ») can publish these drafts.",
+            "Only a member of the « Resource Reviewer » group can publish these drafts.",
         ),
     };
 };
@@ -328,14 +328,14 @@ export const links = (documentId, urls) => {
             {
                 key: "document",
                 eyebrow: t("mfSumCtaOpen", "Open"),
-                label: t("mfSumCtaDocument", "The document sheet"),
+                label: t("mfSumCtaDocument", "The document record"),
                 href: urls.resourceReport + documentId,
                 external: true,
             },
             {
                 key: "curves",
                 eyebrow: t("mfSumCtaSee", "See"),
-                label: t("mfSumCtaCurves", "The curves in the Data Lab"),
+                label: t("mfSumCtaCurves", "Spectra in the Data Lab"),
                 href: `${urls.explorer}?doc=${id}`,
                 external: true,
             },
@@ -344,10 +344,7 @@ export const links = (documentId, urls) => {
             out.push({
                 key: "files",
                 eyebrow: t("mfSumCtaContinue", "Continue"),
-                label: t(
-                    "acSumCtaFiles",
-                    "Measurement files that arrive later",
-                ),
+                label: t("acSumCtaFiles", "Add further measurement files"),
                 href: `${urls.plugin(MEASUREMENT_FILES)}?document=${id}`,
                 external: false,
             });
@@ -366,7 +363,7 @@ export const links = (documentId, urls) => {
         out.push({
             key: "again",
             eyebrow: t("mfSumCtaContinue", "Continue"),
-            label: t("acSumCtaAgain", "Another campaign"),
+            label: t("acSumCtaAgain", "Start another campaign"),
             href: urls.plugin(CAMPAIGN),
             external: false,
         });
@@ -375,7 +372,7 @@ export const links = (documentId, urls) => {
         out.push({
             key: "csv",
             eyebrow: t("acSumCtaDownload", "Download"),
-            label: t("acSumCtaCsv", "The table of the created analyses"),
+            label: t("acSumCtaCsv", "Table of the created analyses (CSV)"),
             href: urls.csv,
             external: false,
             download: true,
@@ -425,19 +422,19 @@ const NOTES = {
     writing: () =>
         tv(
             "acSumStillWriting",
-            "The campaign is still being written. Go back to « {step} » to follow it.",
+            "The campaign is still being created. Return to the « {step} » step to follow its progress.",
             { step: STEP_TITLES.create() },
         ),
     review: () =>
         tv(
             "acSumNotWritten",
-            "The campaign is not written yet. Create it at the « {step} » step.",
+            "The campaign has not been created yet. Create it at the « {step} » step.",
             { step: STEP_TITLES.create() },
         ),
     toData: () =>
         tv(
             "acSumNotReady",
-            "The campaign is not ready to write yet. Go back to « {step} ».",
+            "The campaign is not ready to be created yet. Return to the « {step} » step.",
             { step: STEP_TITLES.data() },
         ),
 };
@@ -503,13 +500,13 @@ export const deleteNotes = (report) => [
     deleteWarning({ created: createdCounts(report && report.resources) }),
     t(
         "acSumKeepsNote",
-        "Records created through « Open the full record » were not created by this campaign: they stay.",
+        "Components created with « New component (full form)… » are not part of this campaign: « Delete » does not remove them.",
     ),
     ...(report && report.manifests > 0
         ? [
               t(
                   "acSumKeepsImages",
-                  "Delete removes the records, files and images this campaign published with their analyses. The image server may keep a cached copy for a while. A manifest stays when a view carries an annotation, when another record uses it or when someone changed it: the report names it and says why.",
+                  "« Delete » removes the records, files and images this campaign published with its analyses. The image server may keep a cached copy for some time. A manifest is kept when a view carries an annotation, when another record uses it or when it has been modified since: the report names it and gives the reason.",
               ),
           ]
         : []),

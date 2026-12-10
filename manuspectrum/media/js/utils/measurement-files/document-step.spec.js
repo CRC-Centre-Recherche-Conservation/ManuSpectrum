@@ -192,7 +192,7 @@ describe("documentsMoreHint", () => {
     it("names the number of listed documents when more matched", () => {
         const documents = Array.from({ length: 7 }, (_, i) => ({ id: `${i}` }));
         expect(documentsMoreHint({ documents, more: true })).toBe(
-            "The first 7 by name: type part of the name",
+            "First 7 by name: type part of the name to narrow the list",
         );
     });
 
@@ -468,7 +468,7 @@ describe("statusCard", () => {
             },
         );
         expect(c.techniques.map((r) => r.stored)).toEqual([
-            "none stored",
+            "none attached",
             "raw file and CSV",
         ]);
     });

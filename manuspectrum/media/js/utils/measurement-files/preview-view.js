@@ -58,7 +58,7 @@ const WARNINGS = {
     date_order_unknown:
         "The date is given as written; its day/month order is unknown.",
     detector_jumps_uncorrected:
-        "Detector jumps are not corrected in this spectrum.",
+        "Detector splice steps are not corrected in this spectrum.",
     h2o_compensation_not_applied:
         "The file names a water-vapour compensation; it was not applied to this CSV.",
     grids_differ:
@@ -121,7 +121,7 @@ export const previewNote = ({ plot, row }) => {
     if (plot.noDisplay) {
         return t(
             "mfPreviewNoDisplay",
-            "No display: the XY card will ask for one. The curve is drawn without axis titles.",
+            "No display configuration: the XY viewer will request one. The spectrum is plotted without axis titles.",
         );
     }
     if (

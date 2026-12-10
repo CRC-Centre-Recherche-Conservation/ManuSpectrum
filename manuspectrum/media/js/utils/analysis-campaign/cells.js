@@ -23,13 +23,13 @@ const DEGREES = {
     read: ["acDegreeRead", "read"],
     deduced: ["acDegreeDeduced", "deduced"],
     assumed: ["acDegreeAssumed", "assumed"],
-    typed: ["acDegreeTyped", "typed"],
+    typed: ["acDegreeTyped", "entered"],
 };
 
 const COLUMNS = {
-    kind: ["acColumnKind", "Kind of measurement"],
+    kind: ["acColumnKind", "Measurement type"],
     files: ["acColumnFiles", "Files"],
-    state: ["acColumnState", "State"],
+    state: ["acColumnState", "Status"],
 };
 
 const pair = (table, key) => (has(table, key) ? table[key] : null);
@@ -85,7 +85,7 @@ const POSITION_TEXT = {
     placed: () => t("acPositionPlaced", "placed"),
     to_check: () => t("acPositionToCheck", "to check"),
     none: () => t("acPositionNone", "no position"),
-    stored: () => t("acPositionStored", "stored"),
+    stored: () => t("acPositionStored", "recorded"),
 };
 
 const sampleText = (value, context) => {
@@ -327,7 +327,7 @@ export const whyLines = (row, field) => {
         lines.push({
             text: t(
                 "acWhyConflict",
-                "The sources disagree on this value: nothing is changed without you.",
+                "The sources give conflicting values: no value is applied until you decide.",
             ),
             winner: false,
             conflict: true,
@@ -339,8 +339,8 @@ export const whyLines = (row, field) => {
 /** The choices of a sample editor: not stated, a sample, no sample, then each stored one (`samples` of `GET targets`). */
 export const sampleChoices = (samples) => [
     { value: "", label: t("acSampleUnset", "Not stated") },
-    { value: "yes", label: t("acSampleYes", "Take a sample") },
-    { value: "no", label: t("acSampleNo", "No sample") },
+    { value: "yes", label: t("acSampleYes", "Sample taken") },
+    { value: "no", label: t("acSampleNo", "No sample taken") },
     ...(samples || []).map((sample) => ({
         value: sample.id,
         label: sample.name,

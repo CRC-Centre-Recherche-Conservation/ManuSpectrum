@@ -264,7 +264,7 @@ describe("elapsed", () => {
 });
 
 describe("toDecideCount", () => {
-    it("adds the files to decide and those without an analysis", () => {
+    it("adds the files pending decision and those without an analysis", () => {
         expect(toDecideCount({ to_decide: 2, no_analysis: 3, ready: 9 })).toBe(
             5,
         );

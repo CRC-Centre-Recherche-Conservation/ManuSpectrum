@@ -106,11 +106,11 @@ describe("instrumentsOf and instrumentsBody", () => {
 describe("droppedText", () => {
     it("says how many instruments the server left out", () => {
         expect(droppedText({ fors: "i1", xrf: "i2" }, { fors: "i1" })).toBe(
-            "1 instrument could not be used and was left out.",
+            "1 instrument could not be used and was ignored.",
         );
         expect(droppedText({ fors: "i1" }, { fors: "i1" })).toBe("");
         expect(droppedText({ fors: "i1", xrf: "i2", raman: "i3" }, {})).toBe(
-            "3 instruments could not be used and were left out.",
+            "3 instruments could not be used and were ignored.",
         );
     });
 });

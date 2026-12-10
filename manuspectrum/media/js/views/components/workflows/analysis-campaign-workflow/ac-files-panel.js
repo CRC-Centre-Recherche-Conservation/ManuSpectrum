@@ -1,5 +1,5 @@
 /**
- * Analysis campaign workflow: the files panel of step 2 (`Your data`).
+ * Analysis campaign workflow: the files panel of step 2 (`Data`).
  *
  * A side `<dialog>` that lists the deposited files as the server pages them
  * (all, in no row, set aside) with what each file is, the actions it allows
@@ -31,11 +31,8 @@ import {
 } from "utils/analysis-campaign/files";
 import { thumbnailOf } from "utils/analysis-campaign/images";
 import { canPreview, displayCell } from "utils/measurement-files/display-step";
-import {
-    actionToast,
-    errorText,
-    plural,
-} from "utils/measurement-files/messages";
+import { actionToast, plural } from "utils/measurement-files/messages";
+import { campaignErrorText } from "utils/analysis-campaign/messages";
 import { createToaster } from "utils/measurement-files/toast";
 import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import { createDisplayControls } from "views/components/workflows/measurement-files-workflow/display-controls";
@@ -125,7 +122,7 @@ const viewModel = function (params) {
                 if (row && error && error.reason === "gone" && params.onGone) {
                     params.onGone();
                 } else {
-                    errors.poll(errorText(error));
+                    errors.poll(campaignErrorText(error));
                 }
             }
         } finally {
@@ -149,7 +146,7 @@ const viewModel = function (params) {
             await params.onChanged();
             return { ok: true };
         } catch (error) {
-            const text = errorText(error);
+            const text = campaignErrorText(error);
             if (error && error.reason === "nothing_changed") {
                 showToast(text);
             } else {

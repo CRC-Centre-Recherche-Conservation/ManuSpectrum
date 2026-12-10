@@ -278,8 +278,8 @@ const viewModel = function (params) {
         plural(
             self.causeLines().hiddenCount,
             "mfCausesMore",
-            "Show {n} other cause",
-            "Show {n} other causes",
+            "Show {n} other point",
+            "Show {n} other points",
         ),
     );
     this.hasDecisions = ko.pureComputed(() => self.decisions().length > 0);
@@ -323,7 +323,7 @@ const viewModel = function (params) {
         ),
     );
     this.dictionaryText = ko.pureComputed(() =>
-        tv("mfDictionaryLink", "Your dictionary ({n})", {
+        tv("mfDictionaryLink", "Code dictionary ({n})", {
             n: self.codes().count,
         }),
     );

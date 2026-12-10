@@ -154,7 +154,7 @@ describe("cellText", () => {
             ["placed", "placed"],
             ["to_check", "to check"],
             ["none", "no position"],
-            ["stored", "stored"],
+            ["stored", "recorded"],
         ]) {
             expect(cellText("position", none, { placement })).toBe(text);
         }
@@ -297,7 +297,7 @@ describe("whyLines and whyHead", () => {
             "Measurement date of FORS40: deduced",
         );
         expect(whyHead({ cells: { code: cell("FORS40") } }, "word")).toBe(
-            "Lab word of FORS40: empty",
+            "Zone of FORS40: empty",
         );
         expect(whyHead({ cells: {} }, "technique")).toBe(
             "Technique of —: empty",
@@ -334,7 +334,7 @@ describe("whyLines and whyHead", () => {
                 }),
             },
         };
-        expect(whyLines(typed, "technique")[0].text).toBe("typed: “fors”");
+        expect(whyLines(typed, "technique")[0].text).toBe("entered: “fors”");
         const assumed = {
             cells: {
                 date: cell("2026-02-03", "assumed", {
@@ -394,7 +394,7 @@ describe("whyLines and whyHead", () => {
 describe("columnLabel", () => {
     it("labels every column", () => {
         expect(columnLabel("component")).toBe("Component");
-        expect(columnLabel("state")).toBe("State");
+        expect(columnLabel("state")).toBe("Status");
         expect(columnLabel("nope")).toBe("nope");
     });
 });
@@ -408,8 +408,8 @@ describe("sampleChoices", () => {
             ]),
         ).toEqual([
             ["", "Not stated"],
-            ["yes", "Take a sample"],
-            ["no", "No sample"],
+            ["yes", "Sample taken"],
+            ["no", "No sample taken"],
             ["s1", "Sample one"],
         ]);
         expect(sampleChoices()).toHaveLength(3);

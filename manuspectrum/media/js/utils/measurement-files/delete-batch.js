@@ -18,6 +18,22 @@ const UNDO_WAIT_MS = 300000;
 const reasonOf = (error) => (error && error.reason) || "bad_response";
 
 /**
+ * The sentences of the sequence: `gone` and `noBatch` (the confirmation of a
+ * delete with no run behind it), `busy(phase)`, `undoing`,
+ * `undoingProgress(progress)`, `undoSlow`, `undoFailed` and `error(error)`.
+ */
+export const defaultTexts = {
+    gone: goneText,
+    noBatch: noBatchText,
+    busy: busyText,
+    undoing: undoingText,
+    undoingProgress: undoingProgressText,
+    undoSlow: undoSlowText,
+    undoFailed: undoFailedText,
+    error: errorText,
+};
+
+/**
  * How the sequence reads a workflow's runs and reports; the default is the
  * measurement API's: the run answers its own `report`, kept additions are the
  * `kept_modified` list.
@@ -30,6 +46,9 @@ const reasonOf = (error) => (error && error.reason) || "bad_response";
  * - `failed(report)`: true when the undo left failures.
  * - `progress(run)`: `{done, total, percent}` of the undo from a polled run
  *   (`undoProgress`), or null; shown at each poll.
+ * - `texts`: optional, the sentences of the sequence a workflow words itself
+ *   (`defaultTexts` names them); each one missing falls back to the
+ *   measurement files' wording.
  */
 export const defaultRead = {
     run: (api, runId) => api.run(runId),
@@ -79,12 +98,12 @@ export const deleteBatch = (options) => {
     return running;
 };
 
-const forget = async (api, runId) => {
+const forget = async (api, runId, text) => {
     try {
         await api.forgetWorkflow(runId);
         return { leave: true };
     } catch (error) {
-        return { leave: false, message: errorText(error) };
+        return { leave: false, message: text.error(error) };
     }
 };
 
@@ -100,21 +119,22 @@ const sequence = async ({
     created = () => true,
     read = defaultRead,
 }) => {
+    const text = { ...defaultTexts, ...read.texts };
     let run;
     try {
         run = await read.run(api, runId);
     } catch (error) {
         if (reasonOf(error) !== "gone") {
-            return { leave: false, message: errorText(error) };
+            return { leave: false, message: text.error(error) };
         }
-        const text = created() ? goneText() : noBatchText();
-        if (!(await confirm(text))) return { leave: false };
-        return forget(api, runId);
+        const question = created() ? text.gone() : text.noBatch();
+        if (!(await confirm(question))) return { leave: false };
+        return forget(api, runId, text);
     }
 
     const current = phase(run);
     if (current === "writing" || current === "preparing") {
-        return { leave: false, message: busyText(current) };
+        return { leave: false, message: text.busy(current) };
     }
     if (!(await confirm(read.warning(run)))) return { leave: false };
 
@@ -122,24 +142,24 @@ const sequence = async ({
     try {
         answer = await api.undo(runId);
     } catch (error) {
-        if (reasonOf(error) === "gone") return forget(api, runId);
-        return { leave: false, message: errorText(error) };
+        if (reasonOf(error) === "gone") return forget(api, runId, text);
+        return { leave: false, message: text.error(error) };
     }
 
     let report;
     try {
         report = await read.report(api, runId, answer);
     } catch (error) {
-        if (reasonOf(error) === "gone") return forget(api, runId);
-        return { leave: false, message: errorText(error) };
+        if (reasonOf(error) === "gone") return forget(api, runId, text);
+        return { leave: false, message: text.error(error) };
     }
     if (phase(answer) === "undoing") {
-        onWait(undoingText());
+        onWait(text.undoing());
         let failures = 0;
         let waited = 0;
         for (;;) {
             if (waited >= maxWaitMs) {
-                return { leave: false, message: undoSlowText() };
+                return { leave: false, message: text.undoSlow() };
             }
             await sleep(pollMs);
             waited += pollMs;
@@ -152,21 +172,21 @@ const sequence = async ({
                 if (reason === "gone") break;
                 failures += 1;
                 if (reason !== "network" || failures >= NETWORK_RETRIES) {
-                    return { leave: false, message: errorText(error) };
+                    return { leave: false, message: text.error(error) };
                 }
                 continue;
             }
             failures = 0;
             if (phase(polled) === "undone") break;
             const progress = read.progress && read.progress(polled);
-            if (progress) onWait(undoingProgressText(progress));
+            if (progress) onWait(text.undoingProgress(progress));
             if (phase(polled) === "undoing" && read.failed(report)) {
-                return { leave: false, message: undoFailedText() };
+                return { leave: false, message: text.undoFailed() };
             }
         }
     }
 
     const lines = read.lines(report);
     if (lines.length > 0) await onReport(lines);
-    return forget(api, runId);
+    return forget(api, runId, text);
 };

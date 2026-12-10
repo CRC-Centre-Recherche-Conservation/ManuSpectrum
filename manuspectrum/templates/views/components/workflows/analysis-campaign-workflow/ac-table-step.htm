@@ -5,7 +5,7 @@
         <div class="mf-review ac-review">
 
             <div class="mf-status">
-                <h3 class="sr-only">{% trans "The table" %}</h3>
+                <h3 class="sr-only">{% trans "Measurement table" %}</h3>
                 <div class="alert alert-danger mf-alert d-flex gap-8" role="alert" data-bind="visible: error">
                     <span class="flex-1" data-bind="text: error"></span>
                     <!-- ko if: canDismiss -->
@@ -23,7 +23,7 @@
                 <!-- /ko -->
 
                 <!-- ko if: reading -->
-                <p class="mf-empty" role="status">{% trans "Reading the measurements…" %}</p>
+                <p class="mf-empty" role="status">{% trans "Loading measurements…" %}</p>
                 <!-- /ko -->
 
                 <!-- ko if: shown -->
@@ -33,7 +33,7 @@
                     <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy(), click: addRow">{% trans "Add a measurement" %}</button>
                     <button type="button" class="btn btn-default btn-sm" data-bind="enable: families().length > 0, click: openInstruments">{% trans "Choose instruments…" %}</button>
                     <!-- ko if: editable -->
-                    <a class="btn btn-default btn-sm" download data-bind="attr: { href: workbookUrl }"><i class="fa fa-download" aria-hidden="true"></i> {% trans "Download the table to fill in" %}</a>
+                    <a class="btn btn-default btn-sm" download data-bind="attr: { href: workbookUrl }"><i class="fa fa-download" aria-hidden="true"></i> {% trans "Download the data-entry workbook" %}</a>
                     <!-- /ko -->
                 </div>
 
@@ -44,7 +44,7 @@
                     <button type="button" class="btn btn-link btn-xs ac-why-close" aria-label="{% trans 'Close' %}" data-bind="click: function() { why(null); }"><i class="fa fa-times" aria-hidden="true"></i></button>
                     <strong data-bind="text: why().head"></strong>
                     <!-- ko if: whyLoading -->
-                    <p class="help-block">{% trans "Reading where this comes from…" %}</p>
+                    <p class="help-block">{% trans "Loading provenance…" %}</p>
                     <!-- /ko -->
                     <!-- ko foreach: why().lines -->
                     <p class="ac-why-line" data-bind="css: { 'ac-why-winner': winner }, text: text"></p>
@@ -87,7 +87,7 @@
                             <!-- /ko -->
                             <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().copy, enable: !busy(), click: openCopy">{% trans "Copy a value…" %}</button>
                             <button type="button" class="btn btn-default btn-sm" data-bind="visible: canFill, enable: !busy(), click: openFill">{% trans "Fill down" %}</button>
-                            <button type="button" class="btn btn-default btn-sm" data-bind="visible: canLike, enable: !busy(), click: addLike">{% trans "Add a measurement like this one" %}</button>
+                            <button type="button" class="btn btn-default btn-sm" data-bind="visible: canLike, enable: !busy(), click: addLike">{% trans "Add a similar measurement" %}</button>
                             <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().removable > 0, enable: !busy(), click: removeSelected">{% trans "Delete" %}</button>
                             <button type="button" class="mf-bulk-x" aria-label="{% trans 'Clear the selection' %}" data-bind="click: clearSelection"><i class="fa fa-times" aria-hidden="true"></i></button>
                         </div>
@@ -176,7 +176,7 @@
                             <!-- /ko -->
                         </tbody>
                     </table>
-                    <p class="mf-empty" role="status" data-bind="visible: empty">{% trans "There is no measurement: add one, or add files in « Your data »." %}</p>
+                    <p class="mf-empty" role="status" data-bind="visible: empty">{% trans "No measurement yet: add one, or add files at the « Data » step." %}</p>
                     <p class="mf-empty" role="status" data-bind="visible: noMatch">{% trans "No measurement matches." %}</p>
                 </div>
 
@@ -207,7 +207,7 @@
     </div>
 
     <!-- Creation panel of the Arches resource-instance-select picker behind « Full card… » -->
-    <div class="create-resource-instance-card-component rr-table-pop" id="resource-creator-panel" aria-label="{% trans 'Full card…' %}"
+    <div class="create-resource-instance-card-component rr-table-pop" id="resource-creator-panel" aria-label="{% trans 'New component (full form)…' %}"
          data-bind="attr: { role: activeNewResourceInstance() ? 'dialog' : null, tabindex: activeNewResourceInstance() ? -1 : null, 'aria-hidden': activeNewResourceInstance() ? null : 'true' }, event: { keydown: onFicheKey }, style: { transform: activeNewResourceInstance() ? 'translate(0,0)' : 'translate(100%,0)' }">
         <!-- ko if: activeNewResourceInstance -->
         <!-- ko with: activeNewResourceInstance -->

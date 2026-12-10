@@ -124,19 +124,19 @@ describe("status line texts", () => {
 
     it("words the analyses line", () => {
         expect(afterText({ after: 3, total: 10, before: 1 })).toBe(
-            "After this batch: 3 of 10 analyses complete (before: 1)",
+            "After this import: 3 of 10 analyses complete (before: 1)",
         );
     });
 
     it("words the next hint", () => {
         expect(hintText({ kind: "decide", n: 4, noAnalysis: 0 })).toBe(
-            "4 files left to decide before continuing",
+            "4 files still await a decision before you can continue",
         );
         expect(hintText({ kind: "decide", n: 1, noAnalysis: 0 })).toBe(
-            "1 file left to decide before continuing",
+            "1 file still awaits a decision before you can continue",
         );
         expect(hintText({ kind: "decide", n: 4, noAnalysis: 2 })).toBe(
-            "4 files left to decide before continuing, of which 2 without an analysis",
+            "4 files still await a decision before you can continue, of which 2 without an analysis",
         );
         expect(hintText({ kind: "done" })).toBe("Review complete");
         expect(hintText(null)).toBe("");
@@ -253,12 +253,12 @@ describe("status line texts", () => {
     });
 
     it("says what was removed, and how many later decisions no longer applied", () => {
-        const view = { text: "Set aside · 2 files" };
+        const view = { text: "Excluded · 2 files" };
         expect(removedToast({ view, count: 1, dropped: 0 })).toBe(
-            "Decision removed: Set aside · 2 files",
+            "Decision removed: Excluded · 2 files",
         );
         expect(removedToast({ view, count: 2, dropped: 1 })).toBe(
-            "Decision removed: Set aside · 2 files · 1 later decision no longer applied and was removed",
+            "Decision removed: Excluded · 2 files · 1 later decision no longer applied and was removed",
         );
         expect(removedToast({ view, count: 3, dropped: 2 })).toContain(
             "2 later decisions no longer applied and were removed",
@@ -267,17 +267,17 @@ describe("status line texts", () => {
             "3 decisions removed",
         );
         expect(removedToast({ view, count: 1, dropped: 0, asked: 1 })).toBe(
-            "Decision removed: Set aside · 2 files · 1 file must be decided again",
+            "Decision removed: Excluded · 2 files · 1 file needs a new decision",
         );
         expect(
             removedToast({ view, count: 1, dropped: 0, asked: 3 }),
-        ).toContain("3 files must be decided again");
+        ).toContain("3 files need a new decision");
     });
 
     it("labels the tabs and the rail buttons with their counts", () => {
-        expect(tabLabel("settle", 4)).toBe("To settle (4)");
+        expect(tabLabel("settle", 4)).toBe("To resolve (4)");
         expect(tabLabel("decisions", 3)).toBe("Decisions (3)");
-        expect(railLabel("settle", 4)).toBe("To settle: 4");
+        expect(railLabel("settle", 4)).toBe("To resolve: 4");
         expect(railLabel("decisions", 3)).toBe("Decisions: 3");
     });
 });
@@ -301,7 +301,7 @@ describe("saveOutcome", () => {
         });
         expect(out.complete).toBe(false);
         expect(out.notice).toBe(
-            "Saved. 3 files left to decide before the next step.",
+            "Saved. 3 files still await a decision before the next step.",
         );
     });
 
@@ -313,7 +313,7 @@ describe("saveOutcome", () => {
         });
         expect(out.complete).toBe(false);
         expect(out.notice).toBeUndefined();
-        expect(out.error).toBe("The batch is not at the Review step.");
+        expect(out.error).toBe("The import is not at the « Review » step.");
     });
 
     it("stays complete once the batch is written", () => {
@@ -453,10 +453,10 @@ describe("phaseNote", () => {
     it("says nothing while the review is open, and why it is closed", () => {
         expect(phaseNote("review")).toBe("");
         expect(phaseNote("written")).toBe(
-            "The batch has been run: these choices can no longer be changed.",
+            "The files have been imported: these decisions can no longer be modified.",
         );
         expect(phaseNote("writing")).toBe(
-            "The batch has been run: these choices can no longer be changed.",
+            "The files have been imported: these decisions can no longer be modified.",
         );
         expect(phaseNote("preparing")).toBe("");
     });
@@ -492,15 +492,15 @@ describe("groups, folding and selection", () => {
         expect(groupTitle("", "folio")).toBe("No folio");
         expect(groupTitle("XRF", "technique")).toBe("XRF");
         expect(groupTitle("", "technique")).toBe("No technique");
-        expect(groupTitle("pending", "state")).toBe("To decide");
+        expect(groupTitle("pending", "state")).toBe("Pending decision");
         expect(groupTitle("", "")).toBe("");
     });
 
     it("counts a group with the non-zero parts only", () => {
         expect(groupCounts(group("a", 3, 2, 0)).text).toBe(
-            "3 ready · 2 to decide",
+            "3 ready · 2 pending",
         );
-        expect(groupCounts(group("a", 0, 0, 1)).text).toBe("1 set aside");
+        expect(groupCounts(group("a", 0, 0, 1)).text).toBe("1 file excluded");
     });
 
     it("folds one group, and all of them or none", () => {
@@ -554,8 +554,8 @@ describe("row texts", () => {
     it("labels each status", () => {
         expect(statusLabel("ready")).toBe("Ready");
         expect(statusLabel("none")).toBe("No analysis");
-        expect(statusLabel("decide")).toBe("To decide");
-        expect(statusLabel("written")).toBe("Written");
+        expect(statusLabel("decide")).toBe("Pending decision");
+        expect(statusLabel("written")).toBe("Attached");
     });
 
     it("warns about the format the Analysis already holds", () => {
@@ -569,7 +569,7 @@ describe("row texts", () => {
     it("explains a token by its meaning and its source", () => {
         expect(
             tokenTitle({ piece: "F2", meaning: "code", source: "dictionary" }),
-        ).toBe("Technique code · your dictionary");
+        ).toBe("Technique code · code dictionary");
         expect(tokenTitle({ piece: "x", meaning: "odd", source: "" })).toBe(
             "odd · ",
         );
@@ -580,13 +580,13 @@ describe("causeRowView", () => {
     it("gives the type, the count and the buttons of a cause", () => {
         const view = causeRowView({
             cause: "near_name",
-            label: "Near name",
+            label: "Similar name",
             pending: 3,
             settled: 0,
             actions: ["validate", "assign"],
         });
-        expect(view.type).toBe("Near name");
-        expect(view.count).toBe("3 files to decide");
+        expect(view.type).toBe("Similar name");
+        expect(view.count).toBe("3 files pending decision");
         expect(view.see).toBe("See the 3");
         expect(view.buttons.map((b) => b.action)).toEqual(["validate"]);
     });
@@ -594,13 +594,13 @@ describe("causeRowView", () => {
     it("keeps one pending file's assign button and a singular count", () => {
         const view = causeRowView({
             cause: "near_name",
-            label: "Near name",
+            label: "Similar name",
             pending: 1,
             settled: 2,
             actions: ["validate", "assign"],
         });
-        expect(view.count).toBe("1 file to decide");
-        expect(view.see).toBe("See it");
+        expect(view.count).toBe("1 file pending decision");
+        expect(view.see).toBe("See the file");
         expect(view.buttons.map((b) => b.action)).toEqual([
             "validate",
             "assign",
@@ -665,14 +665,17 @@ describe("picker", () => {
             { kind: "plain", text: "already: 2 files" },
             {
                 kind: "incoming",
-                text: "already receives 3 files of this batch",
+                text: "already receives 3 files of this import",
             },
             { kind: "warn", text: "already .asd" },
         ]);
         expect(analysisTags({ already: 0, receives: 0 }, "x")).toEqual([]);
         expect(
             analysisTags({ already: 1, receives: 1 }, "x").map((t) => t.text),
-        ).toEqual(["already: 1 file", "already receives 1 file of this batch"]);
+        ).toEqual([
+            "already: 1 file",
+            "already receives 1 file of this import",
+        ]);
     });
 });
 
@@ -732,7 +735,13 @@ describe("chipLabel", () => {
     it("names each chip of the table", () => {
         expect(
             ["all", "decide", "none", "ready", "aside"].map(chipLabel),
-        ).toEqual(["All", "To decide", "No analysis", "Ready", "Set aside"]);
+        ).toEqual([
+            "All",
+            "Pending decision",
+            "No analysis",
+            "Ready",
+            "Excluded",
+        ]);
     });
 });
 
@@ -767,7 +776,7 @@ describe("runReset with a fresh read", () => {
 describe("setAsideAllLabel", () => {
     it("counts every file still to decide", () => {
         expect(setAsideAllLabel({ to_decide: 2, no_analysis: 1 })).toBe(
-            "Set everything aside (3)",
+            "Exclude all (3)",
         );
     });
 });
@@ -808,7 +817,7 @@ describe("the « Reason » menu and the reason of a row", () => {
         ).toEqual([
             { cause: "", text: "All" },
             { cause: "not_measure", text: "Not a measurement (2)" },
-            { cause: "near_name", text: "Near name (2)" },
+            { cause: "near_name", text: "Similar name (2)" },
         ]);
     });
 
@@ -817,7 +826,7 @@ describe("the « Reason » menu and the reason of a row", () => {
         expect(rowReason(row("not_measure"), "aside")).toBe(
             "Not a measurement",
         );
-        expect(rowReason(row("near_name"), "decide")).toBe("Near name");
+        expect(rowReason(row("near_name"), "decide")).toBe("Similar name");
         expect(rowReason(row("to_confirm"), "decide")).toBe("To confirm");
         expect(rowReason(row("no_analysis"), "none")).toBe("");
         expect(rowReason(row("same_target"), "ready")).toBe("");

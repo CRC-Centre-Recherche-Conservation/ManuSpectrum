@@ -15,7 +15,7 @@ export { textIn };
 const REASONS = {
     zone: [
         "acWhyZone",
-        "the zone of this component holds the point of your export",
+        "the Annotate-On point lies within this component's zone",
     ],
     name: ["acWhyName", "component recognised by its name"],
 };
@@ -116,7 +116,7 @@ export const groupRows = (notices, decided, options, targets, rows) => {
             choice,
             label: choiceLabel(choice, targets),
             proposals: [],
-            why: t("acWhyChosen", "chosen by you"),
+            why: t("acWhyChosen", "chosen manually"),
         };
     };
     for (const [key, group] of members) {

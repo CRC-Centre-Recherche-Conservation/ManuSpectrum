@@ -101,13 +101,13 @@ const PLAN = {
     ],
     labels: {
         blockers: {
-            conflict: "Two sources disagree.",
+            conflict: "Conflicting values between sources.",
             not_editable: "You may not edit.",
         },
         warnings: {
             zone_differs: "Another position is held.",
             spots_close: "Two spots are close.",
-            names_shared: "Several analyses will carry the same name",
+            names_shared: "Several analyses will have the same name.",
         },
     },
 };
@@ -120,7 +120,7 @@ const ROWS = [
     {
         id: "e",
         state: "failed",
-        error: { code: "write_failed", label: "The write failed; try again." },
+        error: { code: "write_failed", label: "Recording failed; try again." },
         cells: {},
     },
 ];
@@ -188,7 +188,7 @@ describe("blockerGroups", () => {
         expect(blockerGroups(PLAN, ROWS)).toEqual([
             {
                 code: "conflict",
-                label: "Two sources disagree.",
+                label: "Conflicting values between sources.",
                 rows: ["b", "d"],
                 count: 2,
                 codes: ["XRF_1", "RAMAN_1"],
@@ -239,7 +239,7 @@ describe("warningLines", () => {
             },
             {
                 code: "names_shared",
-                label: "Several analyses will carry the same name",
+                label: "Several analyses will have the same name.",
                 detail: "FORS 3, XRF 1",
             },
         ]);
@@ -336,7 +336,7 @@ describe("rowLines", () => {
             ["RAMAN_1", "Written", ""],
             ["", "Error", ""],
         ]);
-        expect(lines[4].detail).toBe("The write failed; try again.");
+        expect(lines[4].detail).toBe("Recording failed; try again.");
         expect(lines[3].badge.css).toBe("mf-badge-written");
         expect(lines[4].badge.css).toBe("mf-badge-failed");
         expect(lines[0].badge.css).toBe("mf-b-ready");
@@ -361,11 +361,11 @@ describe("rowLines", () => {
             },
         ];
         const lines = rowLines(null, rows, { language: "en" });
-        expect(lines[0].badge.label).toBe("Written, images failed");
+        expect(lines[0].badge.label).toBe("Recorded; image publication failed");
         expect(lines[0].badge.css).toBe("mf-badge-failed");
         expect(lines[0].detail).toBe("The image server refused the images.");
         expect(lines[1].detail).toBe(
-            "The images of this row could not be published.",
+            "The images of this measurement could not be published.",
         );
     });
 
@@ -383,9 +383,13 @@ describe("rowLines", () => {
             { id: "v", state: "written", error: { code: "undo_failed" } },
         ];
         const lines = rowLines(null, rows, { language: "en" });
-        expect(lines[0].badge.label).not.toBe("Written, images failed");
+        expect(lines[0].badge.label).not.toBe(
+            "Recorded; image publication failed",
+        );
         expect(lines[0].detail).toBe("The removal failed; try again.");
-        expect(lines[1].badge.label).not.toBe("Written, images failed");
+        expect(lines[1].badge.label).not.toBe(
+            "Recorded; image publication failed",
+        );
         expect(lines[1].detail).toBe("The removal failed; try again.");
     });
 
@@ -448,10 +452,10 @@ describe("heldQuestion", () => {
         expect(heldQuestion([file("a", { decision: "aside" })])).toBeNull();
         expect(heldQuestion(undefined)).toBeNull();
         expect(heldText(1)).toBe(
-            "1 file is already on its analysis. Add it anyway, or leave it?",
+            "1 file is already attached to its analysis. Attach it again or skip it?",
         );
         expect(heldText(3)).toBe(
-            "3 files are already on their analysis. Add them anyway, or leave them?",
+            "3 files are already attached to their analysis. Attach them again or skip them?",
         );
     });
 });
@@ -491,7 +495,7 @@ describe("announced and compare", () => {
         ],
     };
 
-    it("sets what was announced against what was written, and adds the files left out", () => {
+    it("sets what was announced against what was written, and adds the files not attached", () => {
         const lines = compare(announced(COUNTS), report);
         expect(
             lines.map((l) => [l.key, l.announced, l.written, l.same]),
@@ -503,7 +507,7 @@ describe("announced and compare", () => {
             ["files", 9, 7, false],
             ["held", null, 2, false],
         ]);
-        expect(lines[3].text).toBe("5 announced, 1 written");
+        expect(lines[3].text).toBe("5 planned, 1 recorded");
         expect(lines[5].text).toBe("2");
         expect(lines[0].label).toBe("analyses created");
     });
@@ -526,7 +530,7 @@ describe("canCreate", () => {
         expect(canCreate({ written: 4 })).toEqual({ ok: true });
     });
 
-    it("refuses a plan with nothing to write, blocked rows apart", () => {
+    it("refuses a plan with nothing to write, blocked measurements apart", () => {
         expect(
             canCreate({
                 create: 0,
@@ -556,20 +560,20 @@ describe("the state of the write", () => {
 
     it("titles each state", () => {
         const title = (extra) => statusTitle({ phase: "review", ...extra });
-        expect(title({})).toBe("Dry run: nothing is written yet");
-        expect(title({ stopped: true })).toBe("Writing stopped");
+        expect(title({})).toBe("Preview: nothing has been recorded yet");
+        expect(title({ stopped: true })).toBe("Recording stopped");
         expect(title({ phase: "writing", writing: "rows" })).toBe(
-            "Writing the analyses…",
+            "Recording the analyses…",
         );
         expect(title({ phase: "writing", writing: "files" })).toBe(
-            "Writing the files…",
+            "Attaching the files…",
         );
         expect(title({ phase: "writing", stopRequested: true })).toBe(
-            "Stopping after the current row…",
+            "Stopping after the current measurement…",
         );
-        expect(title({ phase: "written" })).toBe("Everything is written");
+        expect(title({ phase: "written" })).toBe("All measurements recorded");
         expect(title({ phase: "written", failed: true })).toBe(
-            "Writing ended with failures",
+            "Recording completed with errors",
         );
     });
 
@@ -581,7 +585,7 @@ describe("the state of the write", () => {
             width: "100%",
         });
         expect(barOf({ ...rows, phase: "files" })).toEqual({
-            line: "Writing the files…",
+            line: "Attaching the files…",
             percent: "",
             width: "100%",
         });
@@ -591,7 +595,7 @@ describe("the state of the write", () => {
         expect(progressLine(progress)).toBe("2 of 5 analyses");
         expect(progressLine({ done: 0, total: 1 })).toBe("0 of 1 analysis");
         expect(stoppedNote(progress, STOPPED_SENTENCE)).toBe(
-            "The campaign was stopped: 2 of 5 rows written.",
+            "Creation was stopped: 2 of 5 measurements recorded.",
         );
         expect(stoppedNote({ ...progress, failed: 1 }, STOPPED_SENTENCE)).toBe(
             "",
@@ -611,7 +615,7 @@ describe("visibilityText", () => {
         expect(visibilityText(undefined)).toContain("drafts");
         const embargo = visibilityText({ embargo: true });
         expect(embargo).toContain("hidden from visitors");
-        expect(embargo).toContain("images");
+        expect(embargo).toContain("imaging maps");
     });
 });
 
@@ -638,7 +642,7 @@ describe("stateNote", () => {
         expect(
             stateNote(run("review", { rowTotals: { total: 0, ready: 0 } })),
         ).toEqual({
-            text: "The campaign holds no row yet.",
+            text: "The campaign holds no measurement yet.",
             step: "ac-data",
         });
     });
@@ -685,9 +689,11 @@ describe("the history value and the step buttons", () => {
     });
 
     it("names the step a button goes to", () => {
-        expect(goToLabel("ac-table")).toBe("Go to the « The table » step");
-        expect(goToLabel("ac-data")).toBe("Go to the « Your data » step");
-        expect(goToLabel("ac-image")).toBe("Go to the « On the image » step");
+        expect(goToLabel("ac-table")).toBe(
+            "Go to the « Measurement table » step",
+        );
+        expect(goToLabel("ac-data")).toBe("Go to the « Data » step");
+        expect(goToLabel("ac-image")).toBe("Go to the « Location » step");
         expect(goToLabel("ac-summary")).toBe("Go to the « Summary » step");
         expect(goToLabel("ac-document")).toBe("Go to the « Document » step");
         expect(goToLabel("ac-elsewhere")).toBe(
@@ -699,9 +705,9 @@ describe("the history value and the step buttons", () => {
 describe("the short lines", () => {
     it("words the unchecked positions by count and the rows left to show", () => {
         expect(uncheckedText(1)).toBe(
-            "1 position is checked on its image only when the campaign is written.",
+            "1 position is verified against its image only when the campaign is created.",
         );
-        expect(uncheckedText(4)).toContain("4 positions are checked");
+        expect(uncheckedText(4)).toContain("4 positions are verified");
         expect(moreText(250)).toBe("and 250 more");
     });
 
@@ -735,7 +741,7 @@ describe("images in the plan", () => {
         ).toEqual([
             ["manifests", 2, "image manifests to create"],
             ["images", 14, "images to publish"],
-            ["photos", 3, "close-up photos to attach"],
+            ["photos", 3, "macro/micro views to attach"],
         ]);
     });
 
@@ -775,7 +781,7 @@ describe("images in the plan", () => {
     });
 });
 
-describe("« Create » with blocked rows", () => {
+describe("« Create » with blocked measurements", () => {
     const counts = { create: 54, complete: 2, blocked: 7 };
 
     it("keeps the plain label when no row is blocked", () => {
@@ -785,10 +791,10 @@ describe("« Create » with blocked rows", () => {
 
     it("says how many analyses it writes and how many rows stay blocked", () => {
         expect(createLabel(false, counts)).toBe(
-            "Create 56 analyses — 7 blocked rows will not be written",
+            "Create 56 analyses — 7 blocked measurements will not be recorded",
         );
         expect(createLabel(false, { create: 1, complete: 0, blocked: 1 })).toBe(
-            "Create 1 analysis — 1 blocked row will not be written",
+            "Create 1 analysis — 1 blocked measurement will not be recorded",
         );
     });
 
@@ -797,7 +803,7 @@ describe("« Create » with blocked rows", () => {
     });
 
     it("words the confirmation, null when nothing is blocked or the campaign resumes", () => {
-        expect(createConfirmText(counts)).toContain("7 blocked rows");
+        expect(createConfirmText(counts)).toContain("7 blocked measurements");
         expect(createConfirmText(counts)).toContain("56");
         expect(createConfirmText({ create: 3, blocked: 0 })).toBeNull();
     });

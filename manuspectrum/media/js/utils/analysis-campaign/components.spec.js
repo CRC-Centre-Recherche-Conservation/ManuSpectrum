@@ -125,10 +125,10 @@ describe("groupRows", () => {
     it("gives each line its reason", () => {
         const lines = groupRows(notices, [], options, targets, rows);
         expect(lines[0].why).toBe(
-            "the zone of this component holds the point of your export",
+            "the Annotate-On point lies within this component's zone",
         );
         expect(lines[1].why).toBe("no component recognised");
-        expect(lines[2].why).toBe("chosen by you");
+        expect(lines[2].why).toBe("chosen manually");
         const byName = groupRows(
             [
                 {

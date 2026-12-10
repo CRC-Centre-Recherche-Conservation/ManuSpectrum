@@ -201,19 +201,19 @@ def build(run):
     with translation.override(language):
         titles = (gettext("Measurements"), gettext("Lists"), gettext("Notice"))
         notice = [
-            gettext("Fill in what the files do not say."),
+            gettext("Enter the information the files do not provide."),
             gettext(
                 "One line per measurement file. Keep the headers on the first line."
             ),
             gettext(
-                "Leave a cell empty to keep what was read from the files and the names."
+                "Leave a cell empty to keep the value read from the file or its name."
             ),
-            gettext("Technique: choose a technique of the list."),
+            gettext("Technique: choose a technique from the reference list."),
             gettext(
-                "A value that differs from what a file name says is shown as « Two sources disagree »."
+                "A value that differs from the one read in a file name is reported as « Conflicting values between sources »."
             ),
             gettext(
-                "Drop this workbook back with your other files: it is read like any table of yours."
+                "Upload this workbook again with the other files; it is read like any other table."
             ),
         ]
     book = Workbook()

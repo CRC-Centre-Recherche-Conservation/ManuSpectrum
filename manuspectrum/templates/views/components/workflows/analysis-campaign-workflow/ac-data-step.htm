@@ -5,8 +5,8 @@
         <div class="d-flex align-items-center gap-12">
             <div class="mf-head-icon"><i class="fa fa-upload" aria-hidden="true"></i></div>
             <div>
-                <h3 class="mf-head-title">{% trans "Your data" %}</h3>
-                <p class="mf-head-sub">{% trans "Drop what you have, as it is. The workflow sorts it and shows you what it understood." %}</p>
+                <h3 class="mf-head-title">{% trans "Data" %}</h3>
+                <p class="mf-head-sub">{% trans "Upload the campaign files as they are. They are sorted and read, and the result is shown below for review." %}</p>
             </div>
         </div>
 
@@ -41,12 +41,12 @@
             </div>
             <!-- /ko -->
 
-            <p class="help-block">{% trans "Measurement files, the lab's table, an Annotate-On export, imaging maps: everything goes in the same place." %}</p>
+            <p class="help-block">{% trans "Accepted in a single upload: measurement files, laboratory tables, Annotate-On exports, imaging maps and images." %}</p>
 
             <!-- ko if: canDownloadTable -->
             <div class="d-flex flex-wrap align-items-center gap-10">
-                <a class="btn btn-default btn-sm" download data-bind="attr: { href: workbookUrl }"><i class="fa fa-download" aria-hidden="true"></i> {% trans "Download the table to fill in" %}</a>
-                <span class="help-block">{% trans "Complete it, save it as .xlsx and drop it here." %}</span>
+                <a class="btn btn-default btn-sm" download data-bind="attr: { href: workbookUrl }"><i class="fa fa-download" aria-hidden="true"></i> {% trans "Download the data-entry workbook" %}</a>
+                <span class="help-block">{% trans "Complete it, save it in .xlsx format and upload it here." %}</span>
             </div>
             <!-- /ko -->
 
@@ -64,7 +64,7 @@
             <div class="progress">
                 <div class="progress-bar progress-bar-striped active" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-bind="css: { 'ac-bar-full': readingIndeterminate }, attr: { 'aria-valuenow': readingPercent }, style: { width: readingWidth }"></div>
             </div>
-            <p class="help-block">{% trans "Reading goes on on the server if you leave the page." %}</p>
+            <p class="help-block">{% trans "Reading continues on the server if you leave the page." %}</p>
         </div>
         <!-- /ko -->
 
@@ -73,14 +73,14 @@
             <div class="d-flex flex-wrap align-items-center gap-10" role="status">
                 <strong data-bind="text: statusText"></strong>
                 <span class="mf-count" data-bind="text: toDecideText"></span>
-                <button type="button" class="btn btn-default btn-sm" data-bind="click: openAll">{% trans "Files…" %}</button>
+                <button type="button" class="btn btn-default btn-sm" data-bind="click: openAll">{% trans "File list…" %}</button>
             </div>
 
             <p class="mf-count" role="status" data-bind="visible: exportText, text: exportText"></p>
 
-            <p class="mf-note" role="status" data-bind="visible: noRows">{% trans "No measurement was found in these files: add files, or add a measurement by hand." %}</p>
+            <p class="mf-note" role="status" data-bind="visible: noRows">{% trans "No measurement was identified in these files: add files or enter a measurement manually." %}</p>
 
-            <table class="table table-condensed" aria-label="{% trans 'What the workflow understood' %}">
+            <table class="table table-condensed" aria-label="{% trans 'Result of the reading' %}">
                 <tbody data-bind="foreach: lines">
                     <tr>
                         <td class="ac-wrap" data-bind="text: label"></td>
@@ -97,7 +97,7 @@
         <section class="mf-recognised">
             <button type="button" class="mf-fold" data-bind="click: toggleTables, attr: { 'aria-expanded': tablesOpen() ? 'true' : 'false', 'aria-controls': tablesId }">
                 <i class="fa" data-bind="css: tablesOpen() ? 'fa-chevron-down' : 'fa-chevron-right'" aria-hidden="true"></i>
-                {% trans "Your tables" %}
+                {% trans "Tables" %}
             </button>
             <div data-bind="attr: { id: tablesId }">
                 <!-- ko if: tablesOpen -->
@@ -111,7 +111,7 @@
                     <!-- ko if: lines.length -->
                     <div class="table-responsive">
                         <table class="table table-condensed">
-                            <caption class="sr-only">{% trans "Header line" %}</caption>
+                            <caption class="sr-only">{% trans "Header row" %}</caption>
                             <tbody data-bind="foreach: lines">
                                 <tr data-bind="css: { 'ac-header-line': header }">
                                     <td>
@@ -148,13 +148,13 @@
         <div class="mf-causes ac-notices" data-bind="css: { 'is-done': !pending() }">
             <!-- ko if: pending -->
             <div class="mf-causes-head d-flex flex-wrap align-items-center gap-8">
-                <strong>{% trans "To decide" %}</strong>
+                <strong>{% trans "To resolve" %}</strong>
                 <span class="mf-count" data-bind="text: pending"></span>
             </div>
             <!-- /ko -->
             <!-- ko ifnot: pending -->
             <div class="ac-notices-done d-flex flex-wrap align-items-center gap-8" role="status">
-                <i class="fa fa-check" aria-hidden="true"></i> {% trans "Every cause is settled." %}
+                <i class="fa fa-check" aria-hidden="true"></i> {% trans "All points are resolved." %}
             </div>
             <!-- /ko -->
 
@@ -184,7 +184,7 @@
                         </div>
                         <!-- ko if: $data.request && $component.requestOpen() === id -->
                         <div>
-                            <p class="help-block">{% trans "Copy this text for the contact of the site. The platform sends nothing: these rows stay to decide until the word is associated or set aside." %}</p>
+                            <p class="help-block">{% trans "Copy this text and send it to the site contact; the platform sends no message itself. These rows remain unresolved until the term is mapped or excluded." %}</p>
                             <textarea class="form-control input-sm" readonly rows="3" data-bind="text: request, attr: { 'aria-label': title }"></textarea>
                             <button type="button" class="btn btn-default btn-xs" data-bind="click: function() { $component.copyRequest($data); }">{% trans "Copy" %}</button>
                         </div>
@@ -201,7 +201,7 @@
                 <div class="ac-settled d-flex flex-wrap align-items-center gap-8 text-success text-sm">
                     <i class="fa fa-check" aria-hidden="true"></i>
                     <span data-bind="text: settledText"></span>
-                    <button type="button" class="btn btn-link btn-xs" data-bind="click: toggleSettled, attr: { 'aria-expanded': showSettled() ? 'true' : 'false' }">{% trans "Look again" %}</button>
+                    <button type="button" class="btn btn-link btn-xs" data-bind="click: toggleSettled, attr: { 'aria-expanded': showSettled() ? 'true' : 'false' }">{% trans "Show resolved points" %}</button>
                 </div>
                 <!-- ko if: showSettled -->
                 <ul class="list-unstyled">
@@ -214,8 +214,8 @@
             </div>
 
             <div class="mf-causes-foot d-flex flex-wrap align-items-center gap-8">
-                <button type="button" class="btn btn-link btn-xs" data-bind="click: openSettings"><i class="fa fa-sliders" aria-hidden="true"></i> {% trans "Your settings" %}</button>
-                <button type="button" class="btn btn-link btn-xs" data-bind="click: openDictionary"><i class="fa fa-book" aria-hidden="true"></i> {% trans "Your dictionary" %}</button>
+                <button type="button" class="btn btn-link btn-xs" data-bind="click: openSettings"><i class="fa fa-sliders" aria-hidden="true"></i> {% trans "Saved settings" %}</button>
+                <button type="button" class="btn btn-link btn-xs" data-bind="click: openDictionary"><i class="fa fa-book" aria-hidden="true"></i> {% trans "Code dictionary" %}</button>
                 <label class="checkbox-inline text-sm" data-bind="visible: pending"><input type="checkbox" data-bind="checked: remember, enable: editable() && !busy()"> {% trans "Remember for my next campaigns" %}</label>
                 <span class="text-muted text-sm" data-bind="text: keptHint"></span>
             </div>
@@ -227,7 +227,7 @@
             <div class="form-group" data-bind="component: { name: 'views/components/simple-switch', params: { value: includeExisting, config: switchConfig } }"></div>
             <div class="d-flex flex-wrap align-items-center gap-10">
                 <button type="button" class="btn btn-default btn-sm" data-bind="enable: !busy(), click: addMeasurement">{% trans "Add a measurement" %}</button>
-                <span class="help-block">{% trans "Type a measurement by hand: it joins the table." %}</span>
+                <span class="help-block">{% trans "Enter a measurement manually; it is added to the table." %}</span>
             </div>
         </div>
         <!-- /ko -->

@@ -44,15 +44,15 @@ describe("stepView", () => {
 describe("what the step says of the run", () => {
     it("names the state of a run the step can no longer change", () => {
         expect(closedNote("writing")).toBe(
-            "The campaign is being created: this step can no longer change.",
+            "The campaign is being created: this step can no longer be modified.",
         );
         expect(closedNote("written")).toBe(
-            "The campaign has been created: this step can no longer change.",
+            "The campaign has been created: this step can no longer be modified.",
         );
         expect(closedNote("undoing")).toBe(
-            "The campaign is being removed: this step can no longer change.",
+            "The campaign is being deleted: this step can no longer be modified.",
         );
-        expect(closedNote("undone")).toBe("This campaign has been removed.");
+        expect(closedNote("undone")).toBe("This campaign has been deleted.");
         expect(closedNote("review")).toBe("");
         expect(closedNote("collecting")).toBe("");
     });
@@ -64,7 +64,7 @@ describe("what the step says of the run", () => {
         expect(stepLink("undone").step).toBe("document");
         expect(stepLink("gone").step).toBe("document");
         expect(stepLink("review")).toBeNull();
-        expect(stepLink("writing").text).toBe("Go to « Check and create »");
+        expect(stepLink("writing").text).toBe("Go to « Review and create »");
         expect(stepLink("gone").text).toBe("Go to « Document »");
     });
 
@@ -117,7 +117,7 @@ describe("what the step says of the run", () => {
         ).toBe("Too long.");
         expect(
             buildFailure(run("review", { build_failed: "unexpected" })),
-        ).toBe("The reading failed: read the files again.");
+        ).toBe("Reading failed: start reading the files again.");
     });
 });
 

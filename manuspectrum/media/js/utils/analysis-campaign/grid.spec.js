@@ -237,7 +237,7 @@ describe("stateBadge", () => {
         });
         expect(stateBadge(failed)).toEqual({
             key: "failed",
-            label: "Measurement failed",
+            label: "Recording failed",
             error: "The write failed.",
             css: "mf-badge mf-b-failed",
         });
@@ -266,7 +266,7 @@ describe("rowView", () => {
         });
         const kind = view.cells.find((cell) => cell.column === "kind");
         expect(kind).toMatchObject({
-            text: "spot",
+            text: "point",
             field: null,
             editor: "none",
         });
@@ -281,7 +281,7 @@ describe("rowView", () => {
         const stored = rowView(row(1, { placement: "stored" }), context());
         expect(
             stored.cells.find((cell) => cell.column === "position").text,
-        ).toBe("stored");
+        ).toBe("recorded");
     });
 
     it("keeps a value from a file as text and marks a written row fixed", () => {
@@ -479,10 +479,10 @@ describe("texts", () => {
             rowView(row(3), context()),
         ];
         expect(statusText(views)).toBe(
-            "3 measurements: 2 to create, 1 already in the database",
+            "3 measurements: 2 to create, 1 already recorded",
         );
         expect(statusText(views.slice(0, 1))).toBe(
-            "1 measurement: 1 to create, 0 already in the database",
+            "1 measurement: 1 to create, 0 already recorded",
         );
     });
 
@@ -493,7 +493,7 @@ describe("texts", () => {
             rowView(row(3), context()),
         ];
         expect(statusText(views)).toBe(
-            "3 measurements: 1 to create, 0 already in the database · written: 2",
+            "3 measurements: 1 to create, 0 already recorded · recorded: 2",
         );
     });
 
@@ -517,10 +517,10 @@ describe("texts", () => {
             /no measurement/,
         );
         expect(stepNote({ step: "create", key: "undoing" }).text).toMatch(
-            /being removed/,
+            /being deleted/,
         );
         expect(stepNote({ step: "document", key: "undone" }).text).toMatch(
-            /removed/,
+            /deleted/,
         );
         expect(stepNote({ step: "document", key: "gone" }).text).toMatch(
             /no longer exists/,
@@ -572,7 +572,7 @@ describe("the incomplete badge says what is missing", () => {
             "Incomplete: measurement date",
         );
         expect(stateBadge(draft(["code", "technique"])).label).toBe(
-            "Incomplete: lab code, technique",
+            "Incomplete: laboratory code, technique",
         );
         expect(stateBadge(draft(["date"])).key).toBe("incomplete");
     });

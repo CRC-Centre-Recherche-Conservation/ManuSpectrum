@@ -35,25 +35,25 @@ export const summaryMetrics = (summary, counts) => {
         {
             key: "csv",
             value: written.csv_files || 0,
-            label: t("mfSumMetricCsv", "CSV written"),
+            label: t("mfSumMetricCsv", "CSV files attached"),
             tone: "primary",
         },
         {
             key: "raw",
             value: written.raw_files || 0,
-            label: t("mfSumMetricRaw", "raw files added"),
+            label: t("mfSumMetricRaw", "raw files attached"),
             tone: "primary",
         },
         {
             key: "analyses",
             value: written.analyses || 0,
-            label: t("mfSumMetricAnalyses", "analyses touched"),
+            label: t("mfSumMetricAnalyses", "analyses updated"),
             tone: "plain",
         },
         {
             key: "aside",
             value: (review.aside || 0) + (review.no_analysis || 0),
-            label: t("mfSumMetricAside", "not written"),
+            label: t("mfSumMetricAside", "not attached"),
             tone: ((counts && counts.failed) || 0) > 0 ? "warn" : "plain",
         },
         {
@@ -118,15 +118,15 @@ export const deleteNotice = (tiles) =>
     plural(
         tiles,
         "mfSumDeleteNotice",
-        "« Delete », at the top right, removes only the {n} tile added by this batch; it keeps and reports those changed by someone else since.",
-        "« Delete », at the top right, removes only the {n} tiles added by this batch; it keeps and reports those changed by someone else since.",
+        "« Delete » (top right) removes only the {n} file entry added by this import; an entry modified since by someone else is kept and reported.",
+        "« Delete » (top right) removes only the {n} file entries added by this import; entries modified since by someone else are kept and reported.",
     );
 
 /** « Batch finished: <document> ». */
 export const heroTitle = (name) =>
     name
-        ? tv("mfSumTitle", "Batch finished: {name}", { name })
-        : t("mfSumTitleBare", "Batch finished");
+        ? tv("mfSumTitle", "Import completed: {name}", { name })
+        : t("mfSumTitleBare", "Import completed");
 
 /** Why the summary is not final (a run still writing or deleted), with the step to go back to; `null` otherwise. */
 export const phaseNote = (phase) => {
@@ -135,20 +135,20 @@ export const phaseNote = (phase) => {
             step: "run",
             text: t(
                 "mfSumStillWriting",
-                "The batch is still being written. Go back to the « Run » step to follow it.",
+                "The import is still in progress. Return to the « Import » step to follow it.",
             ),
         };
     }
     if (phase === "undoing") {
         return {
             step: null,
-            text: t("mfSumUndoing", "This batch is being deleted."),
+            text: t("mfSumUndoing", "This import is being deleted."),
         };
     }
     if (phase === "undone") {
         return {
             step: null,
-            text: t("mfSumUndone", "This batch has been deleted."),
+            text: t("mfSumUndone", "This import has been deleted."),
         };
     }
     return null;
@@ -165,7 +165,10 @@ export const ctaLinks = (documentId, urls) => {
     const again = {
         key: "again",
         eyebrow: t("mfSumCtaContinue", "Continue"),
-        label: t("mfSumCtaAgain", "Measurement files of another document"),
+        label: t(
+            "mfSumCtaAgain",
+            "Import measurement files for another document",
+        ),
         href: urls.plugin("measurement-files-workflow"),
         external: false,
     };
@@ -174,14 +177,14 @@ export const ctaLinks = (documentId, urls) => {
         {
             key: "document",
             eyebrow: t("mfSumCtaOpen", "Open"),
-            label: t("mfSumCtaDocument", "The document sheet"),
+            label: t("mfSumCtaDocument", "The document record"),
             href: urls.resourceReport + documentId,
             external: true,
         },
         {
             key: "curves",
             eyebrow: t("mfSumCtaSee", "See"),
-            label: t("mfSumCtaCurves", "The curves in the Data Lab"),
+            label: t("mfSumCtaCurves", "Spectra in the Data Lab"),
             href: `${urls.explorer}?doc=${encodeURIComponent(documentId)}`,
             external: true,
         },

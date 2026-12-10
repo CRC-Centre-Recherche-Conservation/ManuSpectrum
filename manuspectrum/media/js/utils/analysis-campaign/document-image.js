@@ -12,7 +12,8 @@
  * sent.
  */
 import { t, tv } from "../i18n";
-import { errorText, plural } from "../measurement-files/messages";
+import { campaignErrorText } from "./messages";
+import { plural } from "../measurement-files/messages";
 import { imageMaxBytes } from "../measurement-files/reference";
 import { byteProgress } from "../measurement-files/upload-progress";
 
@@ -188,7 +189,7 @@ export const namesProblem = (items) => {
         if (seen.has(key)) {
             return t(
                 "acPhotoNamesClash",
-                "Two photos have the same name: the views must be told apart.",
+                "Two photos have the same name: each view needs a distinct name.",
             );
         }
         seen.add(key);
@@ -221,7 +222,7 @@ export const creditProblem = (credit) => {
     if (!text) {
         return t(
             "acPhotoCreditRequired",
-            "Give the credit of these photos (author, institution).",
+            "Enter the photo credit (author, institution).",
         );
     }
     return text.length > CREDIT_MAX
@@ -248,7 +249,7 @@ export const photoReadiness = ({ items, credit, rights, started }) => {
             "rights",
             t(
                 "acPhotoRightsRequired",
-                "Confirm that you may publish these photos.",
+                "Confirm that you hold the right to publish these photographs.",
             ),
         );
     }
@@ -288,7 +289,7 @@ export const attributionForm = ({ manifest, credit }) => {
 const SEND_REASONS = {
     http_500: [
         "acPhotoServerFailed",
-        "The server could not read one of these images. Check the image service, then try again.",
+        "The image server could not read one of these images. Check the file, then try again.",
     ],
     image_service: [
         "acPhotoImageService",
@@ -315,7 +316,7 @@ export const sendErrorText = (error) => {
         Object.prototype.hasOwnProperty.call(SEND_REASONS, error.reason)
             ? SEND_REASONS[error.reason]
             : null;
-    return entry ? t(entry[0], entry[1]) : errorText(error);
+    return entry ? t(entry[0], entry[1]) : campaignErrorText(error);
 };
 
 /**

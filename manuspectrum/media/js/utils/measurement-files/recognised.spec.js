@@ -266,12 +266,12 @@ describe("labView", () => {
             "pair",
         ]);
         expect(view[0].text).toBe(
-            "Set aside: a raw file gets one CSV, our conversion is written.",
+            "Excluded: each raw file has a single CSV, the converted one.",
         );
-        expect(view[1].text).toBe("CSV checked, written as it is.");
+        expect(view[1].text).toBe("CSV validated, attached unchanged.");
         expect(view[2].text).toBe("Refused: Rows differ.");
         expect(view[3].text).toBe(
-            "Written together, without conversion (no reader for this format).",
+            "Attached together without conversion (no converter for this format).",
         );
         expect(view[3].names).toEqual(["d.wdf", "d.csv"]);
     });

@@ -458,7 +458,7 @@ describe("the table step of the analysis campaign", () => {
             "GET /techniques",
         ]);
         expect(el.querySelector(".mf-big").textContent).toBe(
-            "3 measurements: 2 to create, 1 already in the database",
+            "3 measurements: 2 to create, 1 already recorded",
         );
         expect(el.textContent).toContain("1 component to choose");
         expect(rowsShown(el)).toHaveLength(3);
@@ -575,9 +575,9 @@ describe("the table step of the analysis campaign", () => {
             await click(cellOf(el, 1, "component"));
             expect(
                 el.querySelector(".ac-editor input").getAttribute("aria-label"),
-            ).toBe("Lab word");
+            ).toBe("Zone");
             expect(el.querySelector(".ac-why strong").textContent).toBe(
-                "Lab word of FORS1: read",
+                "Zone of FORS1: read",
             );
             const boxes = [
                 ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
@@ -715,7 +715,7 @@ describe("the table step of the analysis campaign", () => {
         ).toEqual([{ field: "technique", value: null }]);
         expect(world.rows[0].cells.technique).toBeUndefined();
         expect(el.querySelector(".mf-toast").textContent).toContain(
-            "Last action cancelled",
+            "Last action undone",
         );
         expect(el.querySelector(".mf-toast button").style.display).toBe("none");
     });
@@ -1069,7 +1069,7 @@ describe("the table step of the analysis campaign", () => {
             const { el } = await mount();
             await select(el, 1);
             calls.length = 0;
-            await click(button(el, "Add a measurement like this one"));
+            await click(button(el, "Add a similar measurement"));
             const sent = calls.filter((c) => c.method !== "GET");
             expect(sent.map((c) => `${c.method} ${c.path}`)).toEqual([
                 "POST /runs/r1/rows",
@@ -1095,9 +1095,7 @@ describe("the table step of the analysis campaign", () => {
             server({ toDecide: [] });
             const { el } = await mount();
             await select(el, 1, 2);
-            expect(
-                button(el, "Add a measurement like this one"),
-            ).toBeUndefined();
+            expect(button(el, "Add a similar measurement")).toBeUndefined();
         });
 
         it("keeps the new row and says why when one of its values is refused", async () => {
@@ -1105,7 +1103,7 @@ describe("the table step of the analysis campaign", () => {
             const { el } = await mount();
             await select(el, 1);
             fail.set("PATCH /runs/r1/rows/row-4", 400);
-            await click(button(el, "Add a measurement like this one"));
+            await click(button(el, "Add a similar measurement"));
             expect(rowsShown(el)).toHaveLength(4);
             expect(el.querySelector("[role=alert]")).not.toBeNull();
         });
@@ -1146,7 +1144,7 @@ describe("the table step of the analysis campaign", () => {
                 "GET /runs/r1/to-decide",
             ]);
             expect(el.textContent).toContain(
-                "The table was recalculated: check the row again.",
+                "The table has been recalculated: check this measurement again.",
             );
             expect(el.textContent).toContain("Page 2 of 2");
             expect(rowsShown(el)).toHaveLength(49);
@@ -1165,9 +1163,9 @@ describe("the table step of the analysis campaign", () => {
         world.state = "writing";
         fail.set("PATCH /runs/r1/rows/row-1", 409);
         await submit(el.querySelector(".ac-editor"));
-        expect(el.textContent).toContain("The table was recalculated");
+        expect(el.textContent).toContain("The table has been recalculated");
         expect(el.textContent).toContain(
-            "The campaign has been written: the table can no longer be changed.",
+            "The campaign has been created: the table can no longer be modified.",
         );
         await click(cellOf(el, 1, "technique"));
         expect(el.querySelector(".ac-editor")).toBeNull();
@@ -1179,7 +1177,7 @@ describe("the table step of the analysis campaign", () => {
             const { calls } = server({ state });
             const { el } = await mount();
             expect(rowsShown(el)).toHaveLength(3);
-            expect(el.textContent).toContain("can no longer be changed");
+            expect(el.textContent).toContain("can no longer be modified");
             await click(cellOf(el, 1, "technique"));
             expect(el.querySelector(".ac-editor")).toBeNull();
             expect(el.querySelector(".ac-why")).not.toBeNull();
@@ -1200,8 +1198,8 @@ describe("the table step of the analysis campaign", () => {
     it.each([
         ["collecting", /not been read yet/, "ac-data"],
         ["preparing", /being read/, "ac-data"],
-        ["undoing", /being removed/, "ac-create"],
-        ["undone", /was removed/, "ac-document"],
+        ["undoing", /being deleted/, "ac-create"],
+        ["undone", /has been deleted/, "ac-document"],
     ])(
         "sends a %s run to its step instead of showing the table",
         async (state, text, step) => {
@@ -1241,13 +1239,13 @@ describe("the table step of the analysis campaign", () => {
         });
         const first = await mount();
         expect(first.model.ready()).toBe(false);
-        expect(first.el.textContent).toContain("Reading the measurements…");
+        expect(first.el.textContent).toContain("Loading measurements…");
         expect(first.el.textContent).not.toContain("0 measurements");
-        expect(first.el.textContent).not.toContain("There is no measurement");
+        expect(first.el.textContent).not.toContain("No measurement yet");
         expect(first.el.querySelector("table")).toBeNull();
         release();
         await settle();
-        expect(first.el.textContent).not.toContain("Reading the measurements…");
+        expect(first.el.textContent).not.toContain("Loading measurements…");
         expect(first.el.querySelector("table")).not.toBeNull();
     });
 
@@ -1264,7 +1262,7 @@ describe("the table step of the analysis campaign", () => {
             return answer;
         });
         const { el } = await mount();
-        expect(el.textContent).toContain("There is no measurement");
+        expect(el.textContent).toContain("No measurement yet");
     });
 
     it("filters by search and by state", async () => {
@@ -1447,7 +1445,7 @@ describe("the table step of the analysis campaign", () => {
         const { calls } = server();
         const { el } = await mount();
         const fiche = [...el.querySelectorAll(".ac-groups button")].find((b) =>
-            /Full card/.test(b.textContent),
+            /New component/.test(b.textContent),
         );
         await click(fiche);
         const picker = pickers.find((p) => p.graphids[0] === "gc");
@@ -1474,7 +1472,7 @@ describe("the table step of the analysis campaign", () => {
         server();
         const { el } = await mount();
         const fiche = [...el.querySelectorAll(".ac-groups button")].find((b) =>
-            /Full card/.test(b.textContent),
+            /New component/.test(b.textContent),
         );
         fiche.focus();
         await click(fiche);
@@ -1505,7 +1503,7 @@ describe("the table step of the analysis campaign", () => {
         const { el } = await mount();
         await click(
             [...el.querySelectorAll(".ac-groups button")].find((b) =>
-                /Full card/.test(b.textContent),
+                /New component/.test(b.textContent),
             ),
         );
         const picker = pickers.find((p) => p.graphids[0] === "gc");
@@ -1556,7 +1554,7 @@ describe("the table step of the analysis campaign", () => {
             calls.length = 0;
             await click(
                 [...panel(el).querySelectorAll("button")].find(
-                    (b) => b.textContent.trim() === "Set aside",
+                    (b) => b.textContent.trim() === "Excluded",
                 ),
             );
             expect(writes(calls)).toEqual(["POST /runs/r1/files/decisions"]);

@@ -68,14 +68,18 @@ CODE_EXCLUSIONS = frozenset({"MS", "SM"})
 « MS » starts a manuscript shelfmark."""
 
 CAUSES = {
-    "already_provided": gettext_noop("This file is already provided on the analysis."),
-    "same_target": gettext_noop("Several files target the same analysis and role."),
-    "unknown_codes": gettext_noop("Some codes in the file name are not known."),
+    "already_provided": gettext_noop("This file is already attached to the analysis."),
+    "same_target": gettext_noop(
+        "Several files are assigned to the same analysis and role."
+    ),
+    "unknown_codes": gettext_noop("The file name contains unrecognised codes."),
     "name_alert": gettext_noop(
-        "The file name contains a word that suggests a test or a reference."
+        "The file name contains a keyword indicating a test, blank or reference measurement."
     ),
     "near_name": gettext_noop("Several analyses have a similar name."),
-    "to_confirm": gettext_noop("The name is close to one analysis: to be confirmed."),
+    "to_confirm": gettext_noop(
+        "The file name closely matches one analysis: confirmation required."
+    ),
     "format_vs_technique": gettext_noop(
         "The file format does not match the technique of the analysis."
     ),
@@ -84,19 +88,19 @@ CAUSES = {
         "The content of the file does not match the chosen display."
     ),
     "other_shelfmark": gettext_noop(
-        "The file name points to another manuscript than the document."
+        "The file name refers to a shelfmark other than the document's."
     ),
     "no_analysis": gettext_noop("No analysis matches this file."),
-    "in_database": gettext_noop("This file is already in the database."),
+    "in_database": gettext_noop("This file is already recorded."),
     "not_measure": gettext_noop("This file is not a measurement."),
     "lab_csv_set_aside": gettext_noop(
-        "This CSV comes from the laboratory and is set aside."
+        "This laboratory CSV is excluded: the CSV converted from the raw file is used."
     ),
     "unreadable_raw": gettext_noop(
-        "The file could not be converted: keep the raw file only, or set it aside."
+        "The file could not be converted: attach the raw file only, or exclude it."
     ),
     "csv_contract": gettext_noop(
-        "The CSV does not follow the format the viewer reads."
+        "The CSV does not follow the format read by the XY viewer."
     ),
     "too_large": gettext_noop("The converted CSV is too large to be stored."),
     "image_unreadable": gettext_noop("This image cannot be read or is too large."),
@@ -135,14 +139,14 @@ ERROR_LABELS = {
     "analysis_missing": gettext_noop("The analysis no longer exists."),
     "not_editable": gettext_noop("You can no longer edit this analysis."),
     "no_analysis": gettext_noop("No analysis was chosen for this file."),
-    "nothing_to_write": gettext_noop("There was nothing to write for this file."),
+    "nothing_to_write": gettext_noop("There was nothing to attach for this file."),
     "pair_incomplete": gettext_noop("The matching CSV or raw file is missing."),
     "too_large": gettext_noop("The CSV is too large to be stored."),
     "bytes_missing": gettext_noop("The prepared file is no longer available."),
     "type_not_allowed": gettext_noop("This type of file is not allowed."),
     "not_in_document": gettext_noop("The analysis no longer belongs to this document."),
-    "write_failed": gettext_noop("The file could not be written."),
-    "write_timeout": gettext_noop("Writing this file took too long."),
+    "write_failed": gettext_noop("The file could not be attached."),
+    "write_timeout": gettext_noop("Attaching this file took too long."),
     "prepare": gettext_noop("The file could not be prepared."),
     "prepare_timeout": gettext_noop("Preparing this file took too long."),
     "missing": gettext_noop("The stored file could not be read."),
@@ -154,8 +158,8 @@ ERROR_LABELS = {
 REFUSAL_LABELS = {
     "not_measure": gettext_noop("Not a measurement file."),
     "too_large": gettext_noop("The file is too large."),
-    "run_full": gettext_noop("The batch is full."),
-    "duplicate": gettext_noop("Already in this batch."),
+    "run_full": gettext_noop("This import has reached its file limit."),
+    "duplicate": gettext_noop("Already in this import."),
     "zip_alone": gettext_noop("A ZIP archive must be sent on its own."),
     "not_in_document": gettext_noop("Not attached to this document."),
     "not_editable": gettext_noop("You cannot edit this analysis."),
@@ -167,10 +171,10 @@ REFUSAL_LABELS = {
     "encrypted": gettext_noop("The archive entry is encrypted."),
     "unreadable": gettext_noop("The file cannot be read."),
     "not_prepared": gettext_noop("Not prepared yet."),
-    "settled": gettext_noop("Nothing left to decide for it."),
-    "unchanged": gettext_noop("Already as asked."),
-    "paired": gettext_noop("Follows its partner file."),
-    "no_csv": gettext_noop("No CSV to write."),
+    "settled": gettext_noop("No decision pending for this file."),
+    "unchanged": gettext_noop("Already in the requested state."),
+    "paired": gettext_noop("Follows its paired file."),
+    "no_csv": gettext_noop("No CSV to attach."),
     "raw_only_kept": gettext_noop("Already kept as a raw file only."),
     "fixed_analysis": gettext_noop("Its analysis cannot be changed."),
     "no_analysis": gettext_noop("No analysis chosen."),
@@ -179,27 +183,29 @@ REFUSAL_LABELS = {
     "unknown_item": gettext_noop("Unknown file."),
     "not_validatable": gettext_noop("Nothing to validate."),
     "not_already_provided": gettext_noop("Not an already provided file."),
-    "not_replicas": gettext_noop("Not a set of replicas."),
-    "run_document_mismatch": gettext_noop("This batch belongs to another document."),
+    "not_replicas": gettext_noop("Not a set of replicates."),
+    "run_document_mismatch": gettext_noop("This import belongs to another document."),
     "no_editable_analysis": gettext_noop("No analysis of this document can be edited."),
     "document_unavailable": gettext_noop("The document is unavailable."),
-    "run_not_collecting": gettext_noop("Files can no longer be added to this batch."),
+    "run_not_collecting": gettext_noop("Files can no longer be added to this import."),
     "no_files": gettext_noop("No file was sent."),
-    "items_pending": gettext_noop("Some files are still to decide at the Review step"),
-    "nothing_to_write": gettext_noop("Nothing to write."),
-    "run_not_in_review": gettext_noop("The batch is not at the Review step."),
-    "run_not_retryable": gettext_noop("This batch cannot be retried."),
+    "items_pending": gettext_noop(
+        "Some files still await a decision at the « Review » step."
+    ),
+    "nothing_to_write": gettext_noop("Nothing to attach."),
+    "run_not_in_review": gettext_noop("The import is not at the « Review » step."),
+    "run_not_retryable": gettext_noop("This import cannot be retried."),
     "nothing_to_retry": gettext_noop("Nothing to retry."),
-    "run_not_writing": gettext_noop("The batch is not being written."),
+    "run_not_writing": gettext_noop("The import is not in progress."),
     "writing": gettext_noop(
-        "The batch is being written: wait for the end or stop it first."
+        "The import is in progress: wait for the end or stop it first."
     ),
     "preparing": gettext_noop(
-        "The batch is being prepared: wait for the end or stop it first."
+        "The import is being prepared: wait for the end or stop it first."
     ),
     "nothing_to_undo": gettext_noop("Nothing to undo."),
     "written": gettext_noop(
-        "The batch is already written: decisions can no longer change."
+        "The files have already been imported: decisions can no longer be modified."
     ),
     "journal_changed": gettext_noop(
         "These decisions changed elsewhere. The list has been refreshed."
@@ -239,8 +245,8 @@ REFUSAL_LABELS = {
     "bytes_missing": gettext_noop("The staged file is missing on the server."),
     "analysis_missing": gettext_noop("The analysis no longer exists."),
     "pair_incomplete": gettext_noop("The raw file and its CSV are not both ready."),
-    "write_failed": gettext_noop("The write failed."),
-    "write_timeout": gettext_noop("The write took too long."),
+    "write_failed": gettext_noop("The attachment failed."),
+    "write_timeout": gettext_noop("The attachment took too long."),
 }
 """English wording of every code the API sends in ``error``, ``rejected[].reason``
 or ``skipped[].reason`` (msgids, French in the catalogue). ``tests/test_measurement_reason_codes.py``

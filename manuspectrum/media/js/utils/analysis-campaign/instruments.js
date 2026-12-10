@@ -55,8 +55,8 @@ export const droppedText = (sent, saved) => {
         ? plural(
               dropped,
               "acInstrumentsDropped",
-              "{n} instrument could not be used and was left out.",
-              "{n} instruments could not be used and were left out.",
+              "{n} instrument could not be used and was ignored.",
+              "{n} instruments could not be used and were ignored.",
           )
         : "";
 };

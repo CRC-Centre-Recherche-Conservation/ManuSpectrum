@@ -24,7 +24,7 @@ import {
     resourceLinks,
     undoneView,
 } from "utils/analysis-campaign/summary";
-import { errorText } from "utils/measurement-files/messages";
+import { campaignErrorText } from "utils/analysis-campaign/messages";
 import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
 import { stepNameOf } from "utils/measurement-files/steps";
@@ -123,7 +123,7 @@ const viewModel = function (params) {
             if (error && error.reason === "not_reviewer") {
                 self.refused(true);
             } else {
-                errors.action(errorText(error));
+                errors.action(campaignErrorText(error));
             }
         }
         self.publishing(false);
@@ -169,7 +169,7 @@ const viewModel = function (params) {
             if (phaseOf(error) === "gone") {
                 self.failure(error);
             } else {
-                errors.poll(errorText(error));
+                errors.poll(campaignErrorText(error));
             }
         }
         self.ready(true);

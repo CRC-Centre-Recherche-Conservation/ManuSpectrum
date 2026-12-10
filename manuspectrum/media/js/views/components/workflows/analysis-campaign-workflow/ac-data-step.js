@@ -1,5 +1,5 @@
 /**
- * Analysis campaign workflow, step 2 (Your data).
+ * Analysis campaign workflow, step 2 (Data).
  *
  * One deposit for files, tables, an Annotate-On export and images (the shared
  * `mf-deposit`), the reading of the deposit, what the reading made of it (the
@@ -59,7 +59,8 @@ import {
 } from "utils/measurement-files/reference";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
 import { createLatest } from "utils/measurement-files/document-step";
-import { errorText, plural } from "utils/measurement-files/messages";
+import { campaignErrorText } from "utils/analysis-campaign/messages";
+import { plural } from "utils/measurement-files/messages";
 import { createRunPoller } from "utils/measurement-files/poll";
 import { codesView, tokenTitle } from "utils/measurement-files/review-step";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
@@ -222,8 +223,8 @@ const viewModel = function (params) {
         plural(
             settled().length,
             "mfCausesSettled",
-            "{n} cause settled",
-            "{n} causes settled",
+            "{n} point resolved",
+            "{n} points resolved",
         ),
     );
     self.toggleSettled = () => self.showSettled(!self.showSettled());
@@ -395,7 +396,7 @@ const viewModel = function (params) {
             fail(error);
             return;
         }
-        let text = errorText(error);
+        let text = campaignErrorText(error);
         try {
             await refreshRun();
             if (error && error.reason === "busy") {
@@ -464,7 +465,7 @@ const viewModel = function (params) {
             }
         },
         onGone: fail,
-        onError: (error) => pollError(errorText(error)),
+        onError: (error) => pollError(campaignErrorText(error)),
         isDone: (run) => phaseOf(run) !== "preparing",
     });
 
@@ -538,7 +539,7 @@ const viewModel = function (params) {
             ? perform(headerBody(table, line.number), { tables: true })
             : false;
     self.columnOptions = columnChoices();
-    self.columnCaption = t("acColumnCaption", "Not recognised: place on…");
+    self.columnCaption = t("acColumnCaption", "Unrecognised: map to…");
     self.changeColumn = (column, event) => {
         const body = columnBody(column, event.target.value);
         if (body && self.editable() && !self.busy()) {
@@ -546,7 +547,7 @@ const viewModel = function (params) {
         }
     };
     self.headerLabel = (number) =>
-        tv("acHeaderLine", "Take line {n} as the header", { n: number });
+        tv("acHeaderLine", "Use line {n} as the header row", { n: number });
     self.toggleTables = () => self.tablesOpen(!self.tablesOpen());
 
     self.openFiles = (filter, event) => {
@@ -581,7 +582,7 @@ const viewModel = function (params) {
     self.switchConfig = {
         label: t(
             "acIncludeExisting",
-            "Take up the existing analyses of this document",
+            "Include the analyses already recorded for this document",
         ),
         subtitle: t(
             "acIncludeExistingSentence",
@@ -656,7 +657,7 @@ const viewModel = function (params) {
                 if (!self.complete()) {
                     const text = t(
                         "acReadFirst",
-                        "Read the files first: this step is complete once the campaign holds a measurement.",
+                        "Read the files first: this step is complete once at least one measurement has been identified.",
                     );
                     saveFailedAlert(params, text);
                     form.error(text);
@@ -673,7 +674,7 @@ const viewModel = function (params) {
 
     const initialise = async () => {
         if (!runId) {
-            actionError(errorText("gone"));
+            actionError(campaignErrorText("gone"));
             self.ready(true);
             return;
         }

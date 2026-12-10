@@ -575,7 +575,7 @@ def _message(run):
     removed, kept = _counts(run)
     with translation.override(run.language):
         return gettext(
-            "Analysis campaign removed - removed: %(removed)d, kept: %(kept)d."
+            "Analysis campaign deleted - removed: %(removed)d, kept: %(kept)d."
         ) % {"removed": removed, "kept": kept}
 
 

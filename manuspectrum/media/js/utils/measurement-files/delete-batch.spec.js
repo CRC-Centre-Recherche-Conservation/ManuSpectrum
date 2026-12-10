@@ -445,6 +445,38 @@ describe("deleteBatch with another workflow's read", () => {
         expect(t.api.forgetWorkflow).not.toHaveBeenCalled();
     });
 
+    it("words the sequence through read.texts, each missing sentence falling back to the default", async () => {
+        const texts = {
+            gone: vi.fn(() => "no such campaign"),
+            noBatch: vi.fn(() => "no campaign started"),
+            undoing: vi.fn(() => "removing"),
+            undoFailed: vi.fn(() => "campaign kept"),
+        };
+        const gone = setup({ runs: [new ApiError(404, "gone")] });
+        await gone.start({ read: read([], { texts }) });
+        expect(gone.confirm).toHaveBeenCalledWith("no such campaign");
+
+        const never = setup({ runs: [new ApiError(404, "gone")] });
+        await never.start({ created: () => false, read: read([], { texts }) });
+        expect(never.confirm).toHaveBeenCalledWith("no campaign started");
+
+        const failing = setup({
+            runs: [RUN("written"), RUN("undoing")],
+            undo: { state: "undoing" },
+        });
+        const out = await failing.start({
+            read: read([null, { kept: [], failed: 2 }], { texts }),
+        });
+        expect(failing.onWait).toHaveBeenCalledWith("removing");
+        expect(out).toEqual({ leave: false, message: "campaign kept" });
+
+        const busy = setup({ runs: [RUN("writing")] });
+        expect(await busy.start({ read: read([], { texts }) })).toEqual({
+            leave: false,
+            message: busyText("writing"),
+        });
+    });
+
     it("shows nothing when read.lines is empty", async () => {
         const t = setup({ undo: { state: "undone" } });
         await t.start({ read: read([{ kept: [], failed: 0 }]) });

@@ -85,7 +85,7 @@ const PLAN = () => ({
     ],
     labels: {
         blockers: { component_undecided: "The component is not chosen." },
-        warnings: { names_shared: "Several analyses will carry the same name" },
+        warnings: { names_shared: "Several analyses will have the same name." },
     },
 });
 
@@ -283,19 +283,21 @@ describe("check and create step", () => {
             "GET /runs/r1/plan",
             "GET /runs/r1/rows",
         ]);
-        expect(el.textContent).toContain("Dry run: nothing is written yet");
-        expect(el.textContent).toContain("0 values replaced");
+        expect(el.textContent).toContain(
+            "Preview: nothing has been recorded yet",
+        );
+        expect(el.textContent).toContain("No existing value is overwritten");
         const metrics = [...el.querySelectorAll(".bbma-summary-metric")].map(
             (m) => m.textContent.replace(/\s+/g, " ").trim(),
         );
         expect(metrics[0]).toBe("2 analyses to create");
         expect(metrics[1]).toBe("1 analyses to complete");
-        expect(metrics[3]).toBe("1 blocked rows");
+        expect(metrics[3]).toBe("1 blocked measurements");
         expect(el.textContent).toContain(
-            "Several analyses will carry the same name",
+            "Several analyses will have the same name.",
         );
         expect(el.textContent).toContain("Same name");
-        expect(el.textContent).toContain("Differences with the database");
+        expect(el.textContent).toContain("Differences from existing records");
         expect(el.textContent).toContain("2026-02-11");
         expect(el.textContent).toContain("2026-02-12");
         expect(el.textContent).toContain("drafts");
@@ -312,7 +314,7 @@ describe("check and create step", () => {
         el = mounted;
         expect(el.textContent).toContain("The component is not chosen.");
         expect(el.textContent).toContain("D_1");
-        await click(el, "Go to the « The table » step");
+        await click(el, "Go to the « Measurement table » step");
         expect(goToStep).toHaveBeenCalledWith("ac-table");
     });
 
@@ -331,7 +333,7 @@ describe("check and create step", () => {
         S.plan.rows[0].public_at_creation = true;
         ({ el } = await mount());
         expect(el.textContent).toContain(
-            "Online as soon as the campaign is written, with or without an embargo: 14 images of 1 analysis.",
+            "Published online when the campaign is created, with or without an embargo: 14 images of 1 analysis.",
         );
         const metrics = [...el.querySelectorAll(".bbma-summary-metric")].map(
             (m) => m.textContent.replace(/\s+/g, " ").trim(),
@@ -342,7 +344,7 @@ describe("check and create step", () => {
 
     it("keeps the line off when no row publishes an image", async () => {
         ({ el } = await mount());
-        expect(el.textContent).not.toContain("Online as soon as");
+        expect(el.textContent).not.toContain("Published online when");
     });
 
     it("names the images phase while the written rows wait for their images", async () => {
@@ -381,22 +383,24 @@ describe("check and create step", () => {
         ({ el } = await mount());
         expect(calls).toContain("GET /runs/r1/files");
         expect(el.textContent).toContain(
-            "2 files are already on their analysis",
+            "2 files are already attached to their analysis",
         );
         expect(el.textContent).toContain("one.csv");
         calls = [];
-        await click(el, "Add them anyway");
+        await click(el, "Attach them again");
         expect(calls).toEqual([
             "POST /runs/r1/files/decisions",
             "GET /runs/r1/plan",
             "GET /runs/r1/rows",
             "GET /runs/r1/files",
         ]);
-        expect(el.textContent).not.toContain("already on their analysis");
+        expect(el.textContent).not.toContain(
+            "already attached to their analysis",
+        );
         expect(button(el, "Create").disabled).toBe(false);
     });
 
-    it("sets the held files aside with « Leave them »", async () => {
+    it("sets the held files aside with « Skip them »", async () => {
         S.plan.counts.files = 1;
         S.files = [
             {
@@ -408,7 +412,7 @@ describe("check and create step", () => {
             },
         ];
         ({ el } = await mount());
-        await click(el, "Leave them");
+        await click(el, "Skip them");
         expect(S.files[0].decision).toBe("aside");
         expect(el.textContent).not.toContain("already on its analysis");
     });
@@ -433,7 +437,7 @@ describe("check and create step", () => {
         });
         expect(mounted.form.value().started_at).toBeTruthy();
         expect(mounted.form.setToWorkflowHistory).toHaveBeenCalledTimes(1);
-        expect(el.textContent).toContain("Writing the analyses…");
+        expect(el.textContent).toContain("Recording the analyses…");
         expect(el.querySelector(".progress-bar")).toBeTruthy();
     });
 
@@ -449,7 +453,7 @@ describe("check and create step", () => {
             started_at: null,
         }));
         expect(calls).not.toContain("GET /runs/r1/plan");
-        expect(el.textContent).toContain("Writing the analyses…");
+        expect(el.textContent).toContain("Recording the analyses…");
         expect(el.textContent).toContain("1 of 5 analyses");
         const rowReads = () => reads("/rows").length;
         const before = rowReads();
@@ -470,10 +474,14 @@ describe("check and create step", () => {
         S.phase = "rows";
         S.counts = { ready: 4, written: 1 };
         ({ el } = await mount());
-        await click(el, "Stop after the current row");
+        await click(el, "Stop after the current measurement");
         expect(posts()).toEqual(["POST /runs/r1/stop"]);
-        expect(el.textContent).toContain("Stopping after the current row…");
-        expect(button(el, "Stop after the current row").disabled).toBe(true);
+        expect(el.textContent).toContain(
+            "Stopping after the current measurement…",
+        );
+        expect(button(el, "Stop after the current measurement").disabled).toBe(
+            true,
+        );
     });
 
     it("offers « Resume » on a stopped run and asks the dry run for what is left", async () => {
@@ -485,9 +493,9 @@ describe("check and create step", () => {
             started_at: "2026-12-03T10:00:00Z",
         }));
         expect(calls).toContain("GET /runs/r1/plan");
-        expect(el.textContent).toContain("Writing stopped");
+        expect(el.textContent).toContain("Recording stopped");
         expect(el.textContent).toContain(
-            "The campaign was stopped: 2 of 5 rows written.",
+            "Creation was stopped: 2 of 5 measurements recorded.",
         );
         await click(el, "Resume");
         expect(posts()).toEqual(["POST /runs/r1/write"]);
@@ -545,7 +553,7 @@ describe("check and create step", () => {
         ({ el } = await mount());
         expect(calls.filter((c) => c === "GET /runs/r1")).toHaveLength(2);
         expect(el.textContent).toContain("The campaign is being processed");
-        expect(el.textContent).toContain("Writing the analyses…");
+        expect(el.textContent).toContain("Recording the analyses…");
         expect(el.querySelector(".bbma-summary-metric")).toBeNull();
     });
 
@@ -555,7 +563,7 @@ describe("check and create step", () => {
         el = mounted.el;
         expect(calls).toEqual(["GET /runs/r1"]);
         expect(el.textContent).toContain("No file is read yet.");
-        await click(el, "Go to the « Your data » step");
+        await click(el, "Go to the « Data » step");
         expect(mounted.goToStep).toHaveBeenCalledWith("ac-data");
         expect(el.querySelector(".bbma-summary-metric")).toBeNull();
     });
@@ -591,9 +599,9 @@ describe("check and create step", () => {
         el = mounted.el;
         expect(calls).not.toContain("GET /runs/r1/plan");
         expect(calls).toContain("GET /runs/r1/report");
-        expect(el.textContent).toContain("Everything is written");
-        expect(el.textContent).toContain("2 announced, 2 written");
-        expect(el.textContent).toContain("2 announced, 1 written");
+        expect(el.textContent).toContain("All measurements recorded");
+        expect(el.textContent).toContain("2 planned, 2 recorded");
+        expect(el.textContent).toContain("2 planned, 1 recorded");
         expect(mounted.form.complete()).toBe(true);
         await click(el, "Go to the « Summary » step");
         expect(mounted.goToStep).toHaveBeenCalledWith("ac-summary");
@@ -623,8 +631,8 @@ describe("check and create step", () => {
         };
         const mounted = await mount(saved);
         el = mounted.el;
-        expect(el.textContent).toContain("Writing ended with failures");
-        await click(el, "Retry the failures");
+        expect(el.textContent).toContain("Recording completed with errors");
+        await click(el, "Retry failed measurements");
         expect(posts()).toEqual(["POST /runs/r1/retry"]);
         expect(mounted.form.value().announced).toEqual(saved.announced);
         expect(mounted.form.value().started_at).not.toBe(saved.started_at);
@@ -667,7 +675,7 @@ describe("check and create step", () => {
         ({ el } = await mount());
         await vi.advanceTimersByTimeAsync(2000);
         expect(el.textContent).toContain(
-            "Some additions could not be removed. The workflow is kept: delete again to retry.",
+            "Some items could not be removed. The campaign is kept: use « Delete » again to retry.",
         );
         const reports = () => calls.filter((c) => c.endsWith("/report")).length;
         const polled = reads("").length;
@@ -722,7 +730,7 @@ describe("check and create step", () => {
         el = null;
     });
 
-    describe("« Create » with blocked rows", () => {
+    describe("« Create » with blocked measurements", () => {
         const fakeAlerts = () => {
             const shown = [];
             return {
@@ -740,7 +748,7 @@ describe("check and create step", () => {
             ({ el } = await mount(null, null, alerts));
             const create = button(el, "Create 3 analyses");
             expect(create.textContent).toContain(
-                "1 blocked row will not be written",
+                "1 blocked measurement will not be recorded",
             );
             create.click();
             await settle();
