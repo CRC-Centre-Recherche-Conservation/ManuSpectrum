@@ -964,3 +964,48 @@ class AmbiguityKeyTests(SimpleTestCase):
         rows, decide = merge.merge([file], {})
         self.assertFalse(rows[0].cells["file"]["conflict"])
         self.assertEqual([d for d in decide if d.kind == "conflict"], [])
+
+
+class TypedAnswerTests(SimpleTestCase):
+    def cell(self, field, claims, campaign=None):
+        return merge.cell_of(field, claims, campaign or {})
+
+    def test_a_date_typed_over_a_header_date_is_no_conflict(self):
+        cell = self.cell(
+            "date",
+            [
+                claim("date", "2026-03-01", "typed"),
+                claim("date", "2026-02-12", "header"),
+            ],
+        )
+        self.assertEqual((cell["value"], cell["degree"]), ("2026-03-01", "typed"))
+        self.assertFalse(cell["conflict"])
+        self.assertEqual(len(cell["claims"]), 2)
+
+    def test_a_value_typed_over_a_file_value_is_no_conflict(self):
+        cell = self.cell(
+            "folio", [claim("folio", "3r", "typed"), claim("folio", "1r", "name")]
+        )
+        self.assertEqual((cell["value"], cell["degree"]), ("3r", "typed"))
+        self.assertFalse(cell["conflict"])
+        self.assertEqual([c["value"] for c in cell["claims"]], ["3r", "1r"])
+
+    def test_two_sources_that_differ_stay_in_conflict(self):
+        cell = self.cell(
+            "date",
+            [
+                claim("date", "2026-03-01", "table"),
+                claim("date", "2026-02-12", "header"),
+            ],
+        )
+        self.assertTrue(cell["conflict"])
+        cell = self.cell(
+            "folio", [claim("folio", "3r", "table"), claim("folio", "1r", "name")]
+        )
+        self.assertTrue(cell["conflict"])
+
+    def test_a_stored_value_still_ranks_above_a_typed_one(self):
+        cell = self.cell(
+            "folio", [claim("folio", "3r", "typed"), claim("folio", "1r", "existing")]
+        )
+        self.assertEqual(cell["source"], "existing")

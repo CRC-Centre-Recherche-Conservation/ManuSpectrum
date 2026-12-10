@@ -1,5 +1,6 @@
 """Measurement files already prepared by the files pipeline, as partial records."""
 
+import dataclasses
 import re
 from dataclasses import dataclass, field
 
@@ -15,7 +16,7 @@ from manuspectrum.analysis_batches.sources.base import (
 from manuspectrum.measurement_files import matching
 from manuspectrum.measurement_files.catalogue import fold
 
-CONTENT_RULE = "family of the file content"
+CONTENT_RULE = "family_of_content"
 READABLE_OUTCOMES = ("csv", "raw_only")
 _DATE = re.compile(r"(\d{1,4})[/.\-](\d{1,2})[/.\-](\d{1,4})(?:[ T]\d.*)?$")
 _NOT_WORDS = ("code", "number", "folio")
@@ -23,8 +24,8 @@ OTHER_OBJECT_MIN_LETTERS = 2
 SAME_NAME_CHOICES = ("join", "separate")
 
 
-DAY_MONTH_READ = "day and month order read from the values"
-DAY_MONTH_UNKNOWN = "day and month order unknown"
+DAY_MONTH_READ = "day_month_read"
+DAY_MONTH_UNKNOWN = "day_month_unknown"
 
 
 def _read_date(text):
@@ -288,6 +289,36 @@ def _shared_names(group):
     ]
 
 
+def _stem_duplicate_codes(groups):
+    """Give the code claims of every group whose code another group also reads the stem of the group's first file, as written.
+
+    Codes are compared folded. A group already coded by its stem keeps it.
+    """
+    held = {}
+    for group in groups:
+        for _rank, claims, _item in group.entries:
+            for claim in claims:
+                if claim.field == "code":
+                    held.setdefault(fold(str(claim.value)), set()).add(id(group))
+    for group in groups:
+        stem = group.plain or group.stems[0]
+        group.entries = [
+            (
+                rank,
+                [
+                    (
+                        dataclasses.replace(c, value=stem, raw=stem)
+                        if c.field == "code" and len(held[fold(str(c.value))]) > 1
+                        else c
+                    )
+                    for c in claims
+                ],
+                item,
+            )
+            for rank, claims, item in group.entries
+        ]
+
+
 def read_files(
     items, shelfmark, codes, kept=(), set_aside=(), same_name=None, alert_kept=()
 ):
@@ -331,6 +362,7 @@ def read_files(
         if item.nature == "measure"
         and item.state == "prepared"
         and item.outcome in READABLE_OUTCOMES
+        and item.decision != "aside"
     ]
     named = any(_names_document(reading) for _, _, reading in read)
     for rank, item, reading in read:
@@ -382,6 +414,7 @@ def read_files(
     if same_name is None:
         shared = [names for g in singles if (names := _shared_names(g))]
     gathered = _repeats(singles, shelfmark, codes)
+    _stem_duplicate_codes(gathered)
     partials = []
     for group in gathered:
         claims = [c for _, cl, _i in group.entries for c in cl]

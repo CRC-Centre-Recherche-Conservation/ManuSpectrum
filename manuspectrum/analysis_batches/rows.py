@@ -132,27 +132,47 @@ def _family_of_word(word, words):
     return key if key in FAMILIES else None
 
 
-def _translate_techniques(partials, words, excluded, unknown):
+def _translate_techniques(partials, words, excluded, unknown, labels=None, read=None):
     """The partials with each free-text technique claim turned into a family.
 
-    A word nobody recognises keeps its raw text, loses its value and is added
-    to *unknown* (``{folded word: word as written}``), unless the person
-    excluded it (*excluded*, folded words): it then keeps an empty value only.
+    A word the person mapped comes first, then a label of a technique item
+    (*labels*, ``targets.technique_labels``): the claim takes that item's family
+    and the item is added to *read* (``{family: {item ids}}``). Then the common
+    codes and the family names. A word nobody recognises keeps its raw text,
+    loses its value and is added to *unknown* (``{folded word: word as
+    written}``), unless the person excluded it (*excluded*, folded words): it
+    then keeps an empty value only.
     """
+    labels = labels or {}
     result = []
     for partial in partials:
         claims = []
         for claim in partial.claims:
             if claim.field == "technique" and claim.source in FREE_TEXT_SOURCES:
                 word = claim.value if isinstance(claim.value, str) else claim.raw
-                family = _family_of_word(word, words)
                 key = fold(str(word).strip())
+                family = None
+                if not (isinstance(words.get(key), str) and words.get(key)):
+                    item, family = labels.get(targets.label_key(word), (None, None))
+                    if item and read is not None:
+                        read.setdefault(family, set()).add(item)
+                family = family or _family_of_word(word, words)
                 if family is None and key not in excluded:
                     unknown.setdefault(key, str(word).strip())
                 claim = dataclasses.replace(claim, value=family)
             claims.append(claim)
         result.append(dataclasses.replace(partial, claims=tuple(claims)))
     return result
+
+
+def _take_read_items(options, read):
+    """Settle, in *options*, the technique of each family the table named by one item's label and the person has not chosen: ``options["techniques"]`` holds that item."""
+    chosen = dict(options.get("techniques") or {})
+    for family, items in read.items():
+        if len(items) == 1 and family not in chosen:
+            chosen[family] = next(iter(items))
+    if chosen != (options.get("techniques") or {}):
+        options["techniques"] = chosen
 
 
 def _typed_claims(row):
@@ -268,7 +288,8 @@ def _naming_rule(items, shelfmark, codes):
     Files that gave no reading (a note, a log) are never an example. In name
     order, the first file of each distinct name shape (the sequence of token
     meanings) is taken; the places left go to the first other files. At most
-    ``NAMING_SCAN`` files are read.
+    ``NAMING_SCAN`` files are read. The tokens are those of the file name: a
+    folder word is never one.
     """
     read = sorted(
         (
@@ -283,12 +304,13 @@ def _naming_rule(items, shelfmark, codes):
         reading = matching.read_name(
             item.source_name, item.relative_dir, shelfmark, codes
         )
-        shape = tuple(t.meaning for t in reading.tokens)
+        tokens = [t for t in reading.tokens if t.source != "folder"]
+        shape = tuple(t.meaning for t in tokens)
         if shape in shapes:
-            spare.append((item, reading))
+            spare.append((item, tokens))
             continue
         shapes.add(shape)
-        chosen.append((item, reading))
+        chosen.append((item, tokens))
         if len(chosen) == NAMING_EXAMPLES:
             break
     order = {id(item): n for n, item in enumerate(read)}
@@ -297,11 +319,9 @@ def _naming_rule(items, shelfmark, codes):
     examples = [
         {
             "name": item.source_name,
-            "tokens": [
-                {"piece": t.piece, "meaning": t.meaning} for t in reading.tokens
-            ],
+            "tokens": [{"piece": t.piece, "meaning": t.meaning} for t in tokens],
         }
-        for item, reading in chosen
+        for item, tokens in chosen
     ]
     return ToDecide("naming_rule", "files", (), {"examples": examples})
 
@@ -683,9 +703,9 @@ def build_rows(run, cards=None):
         snapshot, shelfmark = prepare.load_snapshot(run)
         cards = snapshot if cards is None else cards
         codes = matching.user_codes(run.user)
-        known_columns = settings_store.load(run.user, "column")
-        words = settings_store.load(run.user, "word")
-        priority = settings_store.load(run.user, "priority")
+        known_columns = settings_store.for_run(run, "column")
+        words = settings_store.for_run(run, "word")
+        priority = settings_store.for_run(run, "priority")
         excluded = {fold(w.strip()) for w in run.options.get("excluded_words", ())}
         items = list(run.items.order_by("relative_dir", "source_name", "id"))
 
@@ -708,8 +728,10 @@ def build_rows(run, cards=None):
             shelfmark,
             codes,
         )
-        unknown = {}
-        partials = _translate_techniques(partials, words, excluded, unknown)
+        unknown, read_items = {}, {}
+        partials = _translate_techniques(
+            partials, words, excluded, unknown, targets.technique_labels(), read_items
+        )
 
         old_rows = list(AnalysisRow.objects.filter(run=run).order_by("position"))
         partials, successors = _with_typed_rows(partials, old_rows, codes, shelfmark)
@@ -723,6 +745,7 @@ def build_rows(run, cards=None):
         cleaned = targets.validate(
             run, pending_pairs=[d.key for d in merged if d.kind == "ambiguous_pair"]
         )
+        _take_read_items(cleaned, read_items)
         pending = []
         if not run.options.get("naming_rule_confirmed") and any(
             i.nature == "measure" for i in items
@@ -1054,7 +1077,8 @@ def set_cells(run, row_ids, field, value):
     Each cell is computed as ``merge`` computes it, and ``row.state`` follows (a
     ``draft`` or ``ready`` row only). ``None`` removes the typed claim. All or
     nothing, in one transaction under the run's lock: one read, one
-    ``bulk_update``. Returns the rows, by position.
+    ``bulk_update``. Returns the rows, by position. A row whose folio changes
+    loses the position a person typed or placed (it is « to place » again).
     ``ValueError("unknown_field")`` for a field outside ``FIELDS``,
     ``ValueError("bad_value")`` for a value the field does not take,
     ``ValueError("bad_request")`` for no id, too many, or an id that is not a
@@ -1086,14 +1110,33 @@ def _set_cells(run_id, row_ids, field, value):
         if any(r.state in FIXED_STATES for r in found):
             raise ValueError("busy")
         _frames_only_on_imaging(value, [r.kind for r in found])
-        priority = settings_store.load(locked.user, "priority")
+        priority = settings_store.for_run(locked, "priority")
         now = timezone.now()
         for row in found:
+            before = _value_of(row, "folio")
             row.cells, row.state = _typed(row, field, value, locked.options, priority)
+            if field == "folio" and before != _value_of(row, "folio"):
+                row.cells, row.state = _unplaced(row, locked.options, priority)
             row.updated_at = now
         AnalysisRow.objects.bulk_update(found, ["cells", "state", "updated_at"])
         touch(locked)
     return found
+
+
+def _value_of(row, field):
+    return (row.cells.get(field) or {}).get("value")
+
+
+def _unplaced(row, options, priority):
+    """The cells and state of *row* without the position a person typed or placed.
+
+    A position of an export or a stored Analysis, and the decision « no
+    position », stay.
+    """
+    cell = row.cells.get("position") or {}
+    if cell.get("source") == TYPED and placement.is_position(cell.get("value")):
+        return _typed(row, "position", None, options, priority)
+    return row.cells, row.state
 
 
 PLACE_KEYS = {"row", "position", "point", "folio", "confirm"}
@@ -1230,7 +1273,7 @@ def place(run, items, zones=None):
             [f["position"] for _, f in resolved if "position" in f]
             + [positions[key] for key, on in choices.items() if on],
         )
-        priority = settings_store.load(locked.user, "priority")
+        priority = settings_store.for_run(locked, "priority")
         now = timezone.now()
         for row_id, fields in resolved:
             row = by_id[row_id]

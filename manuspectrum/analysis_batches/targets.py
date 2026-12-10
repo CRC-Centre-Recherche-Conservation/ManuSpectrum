@@ -16,7 +16,7 @@ from arches.extensions.controlled_lists.models import ListItem
 
 from manuspectrum.analysis_batches import geometry, placement, settings_store
 from manuspectrum.analysis_batches.merge import ToDecide
-from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
+from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS, XY_PRESETS
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif.facts import names_of
 from manuspectrum.measurement_files import catalogue, matching
@@ -166,13 +166,63 @@ def _candidates(items, family):
     return chosen or labelled(items)
 
 
-def technique_candidates(family):
-    """``[{"id", "labels": {"en", "fr"}}]``: the technique items a family may stand for.
+def ordered_techniques(items, language="en"):
+    """*items* (``{item id: {"en", "fr"}}``) with the main techniques first.
+
+    The items whose ``TECHNIQUE_PRESETS`` family has an XY configuration come
+    first, grouped by family in the order the families appear in
+    ``XY_PRESETS``, each group by label in *language*; every other item
+    follows, by label. A language without labels sorts on English.
+    """
+    families = {}
+    for preset in XY_PRESETS:
+        families.setdefault(matching.family_of(preset), len(families))
+
+    def label(pair):
+        texts = pair[1]
+        return (texts.get(language) or texts.get("en") or "").casefold(), pair[0]
+
+    def rank(pair):
+        preset = TECHNIQUE_PRESETS.get(pair[0])
+        return (
+            families.get(matching.family_of(preset), len(families))
+            if preset
+            else len(families)
+        )
+
+    return dict(sorted(items.items(), key=lambda pair: (rank(pair), *label(pair))))
+
+
+def label_key(text):
+    """*text* as technique labels are compared: folded, whitespace collapsed."""
+    return " ".join(fold(str(text)).split())
+
+
+def technique_labels():
+    """``{label_key: (item id, family)}``: the labels, in either language, of the technique items that stand for one family (``TECHNIQUE_PRESETS``).
+
+    A label two items share names none.
+    """
+    found, shared = {}, set()
+    for item, labels in items_of("technique").items():
+        preset = TECHNIQUE_PRESETS.get(item)
+        family = matching.family_of(preset) if preset else None
+        if family is None:
+            continue
+        for key in {label_key(text) for text in labels.values() if text}:
+            if key in found and found[key][0] != item:
+                shared.add(key)
+            found[key] = (item, family)
+    return {key: pair for key, pair in found.items() if key not in shared}
+
+
+def technique_candidates(family, language="en"):
+    """``[{"id", "labels": {"en", "fr"}}]``: the technique items a family may stand for, in ``ordered_techniques`` order.
 
     The items of the technique list whose ``TECHNIQUE_PRESETS`` family is the
     family; every item of the list when none is.
     """
-    return _candidates(items_of("technique"), family)
+    return _candidates(ordered_techniques(items_of("technique"), language), family)
 
 
 def _text(value):

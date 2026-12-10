@@ -48,6 +48,7 @@ from tests.explorer_fixtures import ACTIVE
 from tests.test_analysis_plan import checked_zones, export_zone, position
 from tests.test_measurement_writer import publish_graph
 from tests.test_analysis_writer import two_targets
+from tests.test_analysis_api import ApiCase
 from tests.test_analysis_write_run import ImagesPhaseCase, WriteRunCase
 
 
@@ -1658,3 +1659,15 @@ class UndoAgainstWriteTests(TransactionTestCase):
             self.assertEqual(rest, before)
         else:
             self.assertTrue(row_a.written["undone"]["kept"])
+
+
+class ReportCountTests(ApiCase):
+    def test_a_file_pair_is_one_file_in_the_report_as_in_the_plan_and_the_summary(self):
+        run = self.make_batch(state="undone")
+        for name, stored in (("a.mca", ["f1", "f2"]), ("b.mca", ["f3", "f4"])):
+            item = self.measure(run, name)
+            MeasurementItem.objects.filter(pk=item.pk).update(
+                state="removed",
+                written={"files": stored, "undone": {"outcome": "removed"}},
+            )
+        self.assertEqual(undo.report(run)["removed"]["files"], 2)

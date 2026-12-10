@@ -225,7 +225,7 @@ class ReadExportTests(SimpleTestCase):
         (partial,) = read([line(Name="spot 7", Character="FTIR")]).partials
         (technique,) = claims(partial, "technique")
         self.assertEqual(technique.value, "ftir")
-        self.assertEqual(technique.rule, "genre of the zone")
+        self.assertEqual(technique.rule, "genre_of_zone")
 
     def test_the_name_family_wins_over_the_genre(self):
         (partial,) = read([line(Name="XRF_03", Character="FTIR")]).partials

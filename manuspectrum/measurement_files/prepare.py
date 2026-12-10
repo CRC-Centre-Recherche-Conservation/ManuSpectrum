@@ -330,7 +330,9 @@ def _convert(item, data):
     except UnsupportedFormat as error:
         if error.format is None:
             item.outcome, item.reason = "not_measure", (
-                "document_content" if _is_document(data) else "no_reader"
+                "empty"
+                if not data.strip()
+                else "document_content" if _is_document(data) else "no_reader"
             )
         else:
             item.outcome, item.reason = "unsupported", "no_reader"

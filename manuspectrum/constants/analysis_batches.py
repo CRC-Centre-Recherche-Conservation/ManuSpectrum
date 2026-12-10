@@ -38,6 +38,14 @@ FIELD_PRIORITY = {
     "date": ("existing", "typed", "header", "table", "name", "campaign"),
 }
 SETTING_KINDS = ("column", "word", "priority", "technique")
+CLAIM_RULES = (
+    "family_of_content",
+    "day_month_read",
+    "day_month_unknown",
+    "genre_of_zone",
+)
+"""The codes a claim's ``rule`` takes when its value was derived, not copied;
+the screen words each one."""
 MAX_EXCLUDED_WORDS = 500
 MAX_PAIRS = 500
 MAX_TYPED_ROWS = 1000
@@ -201,8 +209,11 @@ the catalogue)."""
 
 PLAN_BLOCKERS = {
     "conflict": gettext_noop("Two sources disagree on a field of this measurement."),
-    "required_missing": gettext_noop(
-        "The code, the technique or the date of this measurement is missing."
+    "code_missing": gettext_noop("The code of this measurement is missing."),
+    "technique_missing": gettext_noop("The technique of this measurement is missing."),
+    "date_missing": gettext_noop(
+        "The date of this measurement is missing: type it in the table, or give "
+        "the campaign's dates at the « Document » step."
     ),
     "pair_undecided": gettext_noop(
         "It is not decided whether this measurement is the same as another."

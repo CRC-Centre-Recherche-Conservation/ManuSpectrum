@@ -60,7 +60,7 @@ def check_kind(run):
 
 
 def _set_aside(run, rejections):
-    """Append the names of the refused documents to ``run.options["set_aside"]``."""
+    """Append the names of the refused documents to ``run.options["set_aside"]``, each name once."""
     names = [
         staging.bounded_name(r.name)
         for r in rejections
@@ -71,7 +71,8 @@ def _set_aside(run, rejections):
 
     def merged(options):
         kept = list(options.get("set_aside", []))
-        kept.extend(names[: max(SET_ASIDE_MAX - len(kept), 0)])
+        fresh = [n for n in dict.fromkeys(names) if n not in kept]
+        kept.extend(fresh[: max(SET_ASIDE_MAX - len(kept), 0)])
         return {"set_aside": kept}
 
     rows.set_options(run, merged)
@@ -108,6 +109,36 @@ def accept(run, name, relative_dir, stream, *, declared_size=None):
     if isinstance(result, intake.Rejection):
         _set_aside(run, [result])
     return result
+
+
+def accept_many(run, uploads, *, limit):
+    """Stage and insert deposited files in one pass; returns one result per upload, in order.
+
+    *uploads* is a list of ``(name, relative_dir, stream, declared_size)``,
+    *limit* the measurement byte limit the caller read once. The staged items
+    go in with one ``insert_staged`` (one lock, one quota read, one duplicate
+    query, one ``bulk_create``); the refused documents are recorded once.
+    """
+    check_kind(run)
+    admitting = partial(admit, measure_limit=limit)
+    results, staged = [], []
+    try:
+        for name, relative_dir, stream, size in uploads:
+            result = intake.stage_upload(
+                run, name, relative_dir, stream, declared_size=size, admit=admitting
+            )
+            if isinstance(result, MeasurementItem):
+                staged.append((len(results), result))
+            results.append(result)
+        for (slot, _), result in zip(
+            staged, intake.insert_staged(run, [i for _, i in staged])
+        ):
+            results[slot] = result
+    except BaseException:
+        intake.discard_staged(run, [i for _, i in staged])
+        raise
+    _set_aside(run, [r for r in results if isinstance(r, intake.Rejection)])
+    return results
 
 
 def expand(run, stream):

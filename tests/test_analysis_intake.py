@@ -119,3 +119,17 @@ class AdmitRuleTests(SimpleTestCase):
     def test_a_stream_that_cannot_seek_has_no_size(self):
         self.assertIsNone(analysis_intake._size_of(object()))
         self.assertEqual(analysis_intake._size_of(io.BytesIO(b"abcd")), 4)
+
+
+class EmptyFileTests(SimpleTestCase):
+    def test_an_empty_file_says_it_is_empty_not_that_no_reader_exists(self):
+        from manuspectrum.measurement_files import prepare
+        from manuspectrum.models import MeasurementItem
+
+        for data in (b"", b"  \n"):
+            item = MeasurementItem()
+            prepare._convert(item, data)
+            self.assertEqual((item.outcome, item.reason), ("not_measure", "empty"))
+        item = MeasurementItem()
+        prepare._convert(item, b"some words, no spectrum")
+        self.assertEqual(item.reason, "no_reader")

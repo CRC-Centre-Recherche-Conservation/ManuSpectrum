@@ -33,6 +33,7 @@ from arches.app.views.manifest_manager import (
     ManifestManagerView as CoreManifestManagerView,
 )
 
+from manuspectrum.views import manifest_manager
 from manuspectrum.views.manifest_manager import ManifestManagerView
 
 URL = "/en/image-service-manager"
@@ -359,6 +360,45 @@ class FailedCallTests(TestCase):
             list(models.File.objects.values_list("pk", flat=True)), [other.pk]
         )
         self.assertEqual(self.media_files(), ["folio_other.png"])
+
+    def test_an_empty_or_fake_image_is_refused_as_not_an_image_before_anything_is_stored(
+        self,
+    ):
+        for name, body in (
+            ("empty.jpg", b""),
+            ("notes.jpg", b"just some text"),
+            ("fake.png", b"%PDF-1.4"),
+            ("fake.tif", b"GIF89a"),
+        ):
+            with self.subTest(name=name):
+                upload = SimpleUploadedFile(name, body)
+                with mock.patch(
+                    "manuspectrum.views.manifest_manager.requests.get"
+                ) as fetched:
+                    response = self.client.post(
+                        URL,
+                        data={
+                            "operation": "create",
+                            "manifest_title": "Folio",
+                            "files": [upload],
+                        },
+                    )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["reason"], "not_an_image")
+                fetched.assert_not_called()
+                self.assertFalse(models.IIIFManifest.objects.exists())
+                self.assertEqual(self.media_files(), [])
+
+    def test_a_real_jpeg_png_or_tiff_is_not_refused(self):
+        for name, head in (
+            ("a.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 16),
+            ("b.TIF", b"II*\x00" + b"\x00" * 16),
+            ("c.tiff", b"MM\x00+" + b"\x00" * 16),
+        ):
+            with self.subTest(name=name):
+                upload = SimpleUploadedFile(name, head)
+                self.assertTrue(manifest_manager.readable_image(upload))
+                self.assertEqual(upload.read(2), head[:2])
 
     def test_an_unknown_manifest_answers_400_with_its_reason(self):
         upload = SimpleUploadedFile("folio.png", PNG, content_type="image/png")

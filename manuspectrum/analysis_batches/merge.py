@@ -142,6 +142,13 @@ def _rivals(others, winner, field, priority):
     return [pair for pair in others if pair[0].source == winner.source]
 
 
+def _unanswered(rivals, winner):
+    """The *rivals* that can still contradict *winner*: a typed winner is the person's answer to every other source, and only another typed claim contradicts it."""
+    if winner.source != "typed":
+        return rivals
+    return [pair for pair in rivals if pair[0].source == "typed"]
+
+
 def _cell(winner_claim, value, degree, conflict, claims):
     return {
         "value": value,
@@ -161,6 +168,7 @@ def _date_cell(claims, campaign, priority):
     winner, (span, deduced) = usable[0]
     value = span[0] if deduced else winner.value
     rivals = _rivals(usable[1:], winner, field="date", priority=priority)
+    rivals = _unanswered(rivals, winner)
     conflict = any(
         other[0] > span[1] or other[1] < span[0] for _, (other, _d) in rivals
     )
@@ -188,6 +196,7 @@ def _plain_cell(field, claims, priority):
         return _cell(None, None, None, False, ordered)
     winner = valued[0]
     rivals = _rivals([(c, None) for c in valued[1:]], winner, field, priority)
+    rivals = _unanswered(rivals, winner)
     conflict = field not in NEVER_CONFLICTING and any(
         normal(c.value) != normal(winner.value) for c, _ in rivals
     )

@@ -3,6 +3,7 @@ import uuid
 from unittest import mock
 
 from django.utils import timezone
+from arches.extensions.controlled_lists.models import ListItem, ListItemValue
 from openpyxl import load_workbook
 
 from manuspectrum.analysis_batches import geometry, rows, workbook
@@ -11,6 +12,7 @@ from manuspectrum.analysis_batches.sources.base import folio_key
 from manuspectrum.measurement_files.decisions import FAMILIES, MACRO_MICRO
 from manuspectrum.models import AnalysisRow, MeasurementItem
 from tests.test_analysis_api import CAMPAIGN, ApiCase
+from tests.test_analysis_targets import OTHER_ITEM, XRF_ITEMS, make_list
 
 LABELS = ["1r", "1v", "f. 2r", "Plat supérieur", "Garde 3", "folio 2r"]
 """Canvas labels of a manuscript: two do not name a page, one repeats another."""
@@ -32,7 +34,24 @@ def cell(value, degree="read"):
     }
 
 
+TECHNIQUES = [
+    (XRF_ITEMS[0], "Handheld XRF", "Fluorescence X de poche"),
+    (XRF_ITEMS[1], "Portable XRF", "Fluorescence X portable"),
+    (OTHER_ITEM, "Other technique", "Autre technique"),
+]
+"""The technique list of the test database: ids of three presets, labels in both languages."""
+
+
+MAIN_FIRST = ["Handheld XRF", "Portable XRF", "Other technique"]
+"""The order of the list sheet: techniques with an XY configuration by family, then the others."""
+
+
 class WorkbookCase(ApiCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        make_list(cls, ("analysis", "analysis_technique_used"), TECHNIQUES)
+
     def make_row(self, run, order, name="X1_f1r.mca", kind="point", **cells):
         row = AnalysisRow.objects.create(
             run=run,
@@ -94,13 +113,99 @@ class HeaderTests(WorkbookCase):
         self.assertEqual((fr["sample"], fr["file"]), ("Prélèvement", "Fichier"))
 
 
-class TechniqueWordTests(WorkbookCase):
-    def test_every_family_but_the_imaging_one_has_a_word(self):
-        self.assertEqual(set(workbook.technique_words()), FAMILIES - {MACRO_MICRO})
+class TechniqueListTests(WorkbookCase):
+    def column(self, run):
+        book, _ = self.sheets(run)
+        return [c.value for c in book.worksheets[1]["A"] if c.value][1:]
 
-    def test_every_word_reads_back_to_its_family(self):
-        for family, word in workbook.technique_words().items():
-            self.assertEqual(rows._family_of_word(word, {}), family, word)
+    def test_no_hand_written_technique_vocabulary_is_left(self):
+        self.assertFalse(hasattr(workbook, "TECHNIQUE_WORDS"))
+        self.assertFalse(hasattr(workbook, "technique_words"))
+
+    def test_the_technique_list_offers_the_labels_of_the_database_list_main_ones_first(
+        self,
+    ):
+        self.assertEqual(
+            self.column(self.run_with()),
+            MAIN_FIRST,
+        )
+
+    def test_the_labels_are_those_of_the_run_language(self):
+        run = self.run_with()
+        run.language = "fr"
+        self.assertEqual(
+            self.column(run),
+            ["Fluorescence X de poche", "Fluorescence X portable", "Autre technique"],
+        )
+
+    def test_an_item_added_to_the_list_appears_without_any_code_change(self):
+        item = ListItem.objects.create(
+            list=ListItem.objects.get(pk=XRF_ITEMS[0]).list,
+            uri="https://example.org/new-technique",
+            sortorder=9,
+        )
+        ListItemValue.objects.create(
+            list_item=item, valuetype_id="prefLabel", language_id="en", value="Aardvark"
+        )
+        self.assertEqual(self.column(self.run_with())[-1], "Aardvark")
+
+    def test_a_chosen_item_is_written_as_its_label(self):
+        run = self.run_with(techniques={"xrf": XRF_ITEMS[1]})
+        self.make_row(run, 0, technique="xrf")
+        _, data = self.sheets(run)
+        (line,) = self.lines_of(data)
+        self.assertEqual(line["technique"], "Portable XRF")
+
+    def test_a_family_without_a_chosen_item_is_written_as_the_family_word(self):
+        run = self.run_with(techniques={"xrf": str(uuid.uuid4())})
+        self.make_row(run, 0, technique="xrf")
+        self.make_row(run, 1, name="B.mca", technique="uv_vis")
+        found = workbook.lines(run)
+        self.assertEqual([line["technique"] for line in found], ["xrf", "uv_vis"])
+        for line in found:
+            self.assertIn(
+                rows._family_of_word(line["technique"], {}), {"xrf", "uv_vis"}
+            )
+
+    def test_the_chosen_item_follows_the_label_language(self):
+        run = self.run_with(techniques={"xrf": XRF_ITEMS[0]})
+        run.language = "fr"
+        self.make_row(run, 0, technique="xrf")
+        (line,) = workbook.lines(run)
+        self.assertEqual(line["technique"], "Fluorescence X de poche")
+
+
+class BlankWorkbookTests(WorkbookCase):
+    def get(self, run):
+        with mock.patch.object(
+            geometry,
+            "document_canvases",
+            return_value=("https://h/m", canvases(LABELS)),
+        ):
+            return self.client.get(self.name("workbook", run))
+
+    def test_a_run_without_a_row_gets_the_headers_the_lists_and_the_notice(self):
+        for state in ("collecting", "review"):
+            with self.subTest(state=state):
+                run = self.make_batch(state=state, **CAMPAIGN)
+                answer = self.get(run)
+                self.assertEqual(answer.status_code, 200)
+                book = load_workbook(io.BytesIO(answer.content))
+                data, lists, notice = book.worksheets
+                self.assertEqual(
+                    [c.value for c in data[1]],
+                    [h for _, h in workbook.HEADERS["en"]],
+                )
+                self.assertEqual(data.max_row, 1)
+                self.assertEqual(
+                    [c.value for c in lists["A"] if c.value][1:],
+                    MAIN_FIRST,
+                )
+                self.assertEqual(
+                    [c.value for c in lists["C"] if c.value][1:],
+                    ["1r", "1v", "f. 2r", "Garde 3"],
+                )
+                self.assertGreater(len([c for c in notice["A"] if c.value]), 2)
 
 
 class LinesTests(WorkbookCase):
@@ -124,7 +229,7 @@ class LinesTests(WorkbookCase):
             {
                 "code": "X1",
                 "file": "X1_f1r.mca",
-                "technique": "XRF",
+                "technique": "xrf",
                 "folio": "f12v",
                 "date": "2026-02-11",
                 "word": "Lettrine",
@@ -157,7 +262,7 @@ class LinesTests(WorkbookCase):
     def test_a_typed_value_is_written_even_when_its_row_has_other_degrees(self):
         run = self.run_with()
         self.make_row(run, 0, code="X1", technique=cell("raman", "typed"))
-        self.assertEqual(workbook.lines(run)[0]["technique"], "Raman")
+        self.assertEqual(workbook.lines(run)[0]["technique"], "raman")
 
     def test_an_imaging_row_and_a_row_without_a_file_are_never_written(self):
         run = self.run_with()
@@ -265,7 +370,7 @@ class BuildTests(WorkbookCase):
         book, _ = self.sheets(run, LABELS)
         lists, notice = book.worksheets[1], book.worksheets[2]
         column = [c.value for c in lists["A"] if c.value]
-        self.assertEqual(column[1:], list(workbook.technique_words().values()))
+        self.assertEqual(column[1:], MAIN_FIRST)
         self.assertGreater(len([c for c in notice["A"] if c.value]), 2)
 
     def test_a_value_that_opens_a_formula_stays_text(self):
@@ -292,7 +397,7 @@ class BuildTests(WorkbookCase):
         types = {c.data_type for row in book.worksheets[0].iter_rows() for c in row}
         self.assertLessEqual(types, {"s", "inlineStr"})
 
-    def test_the_lists_validate_technique_and_sample_and_warn_on_a_folio(self):
+    def test_the_lists_validate_the_sample_and_warn_on_a_technique_or_a_folio(self):
         run = self.run_with()
         self.make_row(run, 0, code="X1")
         book, _ = self.sheets(run, LABELS)
@@ -308,7 +413,7 @@ class BuildTests(WorkbookCase):
             self.assertEqual(validation.type, "list")
             self.assertIn("!$", validation.formula1)
         self.assertEqual(folio.errorStyle, "warning")
-        self.assertNotEqual(technique.errorStyle, "warning")
+        self.assertEqual(technique.errorStyle, "warning")
         self.assertEqual(
             [c.value for c in book.worksheets[1]["C"] if c.value][1:],
             ["1r", "1v", "f. 2r", "Garde 3"],

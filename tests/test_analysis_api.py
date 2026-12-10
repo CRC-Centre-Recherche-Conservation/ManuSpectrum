@@ -528,6 +528,20 @@ class RowsTests(ApiCase):
         for cell in first["cells"].values():
             self.assertEqual(set(cell), {"value", "degree", "source", "conflict"})
 
+    def test_a_row_says_what_it_lacks(self):
+        run = self.reviewed()
+        created = self.send("post", self.name("rows", run), {"kind": "point"})
+        listed = {
+            r["id"]: r for r in self.client.get(self.name("rows", run)).json()["rows"]
+        }
+        self.assertEqual(
+            listed[created.json()["row"]["id"]]["missing"], ["code", "technique"]
+        )
+        self.assertEqual(
+            [r["missing"] for r in listed.values() if r["origin"] == "sources"],
+            [[], []],
+        )
+
     def test_a_row_carries_its_key(self):
         run = self.reviewed()
         row = AnalysisRow.objects.filter(run=run).first()
@@ -770,10 +784,12 @@ class RowsTests(ApiCase):
 
 
 class DecisionTests(ApiCase):
-    def decide(self, run, kind, key, action, value=None):
+    def decide(self, run, kind, key, action, value=None, remember=None):
         body = {"kind": kind, "key": key, "action": action}
         if value is not None:
             body["value"] = value
+        if remember is not None:
+            body["remember"] = remember
         return self.send("post", self.name("decisions", run), body)
 
     def tabled(self, **options):
@@ -802,7 +818,9 @@ class DecisionTests(ApiCase):
 
     def test_a_map_decision_is_remembered_for_the_next_batch(self):
         first = self.tabled()
-        response = self.decide(first, "unknown_column", "Opérateur", "map", "note")
+        response = self.decide(
+            first, "unknown_column", "Opérateur", "map", "note", remember=True
+        )
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(
             ("unknown_column", "Opérateur"),
@@ -820,9 +838,67 @@ class DecisionTests(ApiCase):
             },
         )
 
+    def test_an_answer_without_remember_applies_to_this_campaign_only(self):
+        first = self.tabled()
+        response = self.decide(first, "unknown_column", "Opérateur", "map", "note")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(
+            ("unknown_column", "Opérateur"),
+            {(i["kind"], i["key"]) for i in response.json()["items"]},
+        )
+        self.assertEqual(settings_store.load(self.editor, "column"), {})
+        first.refresh_from_db()
+        self.assertEqual(first.options["answers"], {"column": {"operateur": "note"}})
+        again = self.client.get(self.name("to-decide", first)).json()["items"]
+        self.assertNotIn(
+            ("unknown_column", "Opérateur"), {(i["kind"], i["key"]) for i in again}
+        )
+        second = self.tabled()
+        self.assertIn(
+            ("unknown_column", "Opérateur"),
+            {
+                (i["kind"], i["key"])
+                for i in self.client.get(self.name("to-decide", second)).json()["items"]
+            },
+        )
+
+    def test_an_answer_can_be_changed_in_the_campaign(self):
+        run = self.tabled()
+        self.decide(run, "unknown_column", "Opérateur", "ignore")
+        self.decide(run, "unknown_column", "Opérateur", "map", "note")
+        run.refresh_from_db()
+        self.assertEqual(run.options["answers"], {"column": {"operateur": "note"}})
+
+    def test_an_answer_wins_over_the_remembered_one_in_this_campaign(self):
+        settings_store.remember(self.editor, "column", "Opérateur", "ignore")
+        run = self.tabled()
+        self.decide(run, "unknown_column", "Opérateur", "map", "note")
+        tables = self.client.get(self.name("tables", run)).json()["tables"]
+        columns = {c["header"]: c["field"] for c in tables[0]["columns"]}
+        self.assertEqual(columns["Opérateur"], "note")
+        self.assertEqual(
+            settings_store.load(self.editor, "column"), {"operateur": "ignore"}
+        )
+
+    def test_remember_must_be_a_bool(self):
+        run = self.tabled()
+        for bad in ("yes", 1, None, [True]):
+            response = self.send(
+                "post",
+                self.name("decisions", run),
+                {
+                    "kind": "unknown_column",
+                    "key": "Opérateur",
+                    "action": "ignore",
+                    "remember": bad,
+                },
+            )
+            self.assertEqual(response.status_code, 400, bad)
+        self.assertEqual(settings_store.load(self.editor, "column"), {})
+
     def test_an_ignored_column_is_not_asked_again(self):
         first = self.tabled()
-        self.decide(first, "unknown_column", "Opérateur", "ignore")
+        self.decide(first, "unknown_column", "Opérateur", "ignore", remember=True)
         self.assertEqual(
             settings_store.load(self.editor, "column")["operateur"], "ignore"
         )
@@ -835,7 +911,7 @@ class DecisionTests(ApiCase):
 
     def test_an_unknown_word_is_mapped_to_a_family_or_excluded(self):
         run = self.tabled()
-        mapped = self.decide(run, "unknown_word", "rouge", "map", "xrf")
+        mapped = self.decide(run, "unknown_word", "rouge", "map", "xrf", remember=True)
         self.assertEqual(mapped.status_code, 200)
         self.assertEqual(settings_store.load(self.editor, "word")["rouge"], "xrf")
         self.assertEqual(
@@ -873,7 +949,9 @@ class DecisionTests(ApiCase):
                 self.decide(run, "unknown_word", "Mystery", "map", bad).status_code, 400
             )
         value = {"kind": "imaging", "family": "xrf"}
-        response = self.decide(run, "unknown_word", "Mystery", "map", value)
+        response = self.decide(
+            run, "unknown_word", "Mystery", "map", value, remember=True
+        )
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(
             ("unknown_word", "Mystery"),
@@ -938,7 +1016,7 @@ class DecisionTests(ApiCase):
 
     def test_a_kept_source_is_remembered_for_that_field(self):
         run = self.tabled()
-        response = self.decide(run, "conflict", "date", "keep", "table")
+        response = self.decide(run, "conflict", "date", "keep", "table", remember=True)
         self.assertEqual(response.status_code, 200)
         order = settings_store.load(self.editor, "priority")["date"]
         self.assertEqual(order[2], "table")
@@ -950,12 +1028,12 @@ class DecisionTests(ApiCase):
 
     def test_a_kept_source_goes_after_existing_and_typed(self):
         run = self.tabled()
-        self.decide(run, "conflict", "date", "keep", "table")
+        self.decide(run, "conflict", "date", "keep", "table", remember=True)
         self.assertEqual(
             settings_store.load(self.editor, "priority")["date"],
             ["existing", "typed", "table", "header", "name", "campaign"],
         )
-        self.decide(run, "conflict", "code", "keep", "name")
+        self.decide(run, "conflict", "code", "keep", "name", remember=True)
         order = settings_store.load(self.editor, "priority")["code"]
         self.assertEqual(order[:3], ["existing", "typed", "name"])
         self.assertEqual(sorted(order), sorted(set(order)))
@@ -1013,10 +1091,12 @@ class TargetChoiceTests(ApiCase):
         super().setUpTestData()
         make_lists(cls)
 
-    def decide(self, run, kind, key, action, value=None):
+    def decide(self, run, kind, key, action, value=None, remember=None):
         body = {"kind": kind, "key": key, "action": action}
         if value is not None:
             body["value"] = value
+        if remember is not None:
+            body["remember"] = remember
         return self.send("post", self.name("decisions", run), body)
 
     def typed_run(self, **options):
@@ -1044,7 +1124,9 @@ class TargetChoiceTests(ApiCase):
 
     def test_a_technique_is_chosen_and_remembered(self):
         run = self.typed_run()
-        response = self.decide(run, "technique", "xrf", "choose", XRF_ITEMS[0])
+        response = self.decide(
+            run, "technique", "xrf", "choose", XRF_ITEMS[0], remember=True
+        )
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(("technique", "xrf"), self.kinds(response))
         run.refresh_from_db()
@@ -1052,6 +1134,13 @@ class TargetChoiceTests(ApiCase):
         self.assertEqual(
             settings_store.load(self.editor, "technique"), {"xrf": XRF_ITEMS[0]}
         )
+
+    def test_a_technique_chosen_without_remember_is_not_stored_in_the_settings(self):
+        run = self.typed_run()
+        self.decide(run, "technique", "xrf", "choose", XRF_ITEMS[0])
+        run.refresh_from_db()
+        self.assertEqual(run.options["techniques"], {"xrf": XRF_ITEMS[0]})
+        self.assertEqual(settings_store.load(self.editor, "technique"), {})
 
     def test_an_item_outside_the_technique_list_is_a_bad_value(self):
         run = self.typed_run()
@@ -1437,10 +1526,12 @@ class TargetChoiceTests(ApiCase):
 
 
 class FieldTrialDecisionTests(ApiCase):
-    def decide(self, run, kind, key, action, value=None):
+    def decide(self, run, kind, key, action, value=None, remember=None):
         body = {"kind": kind, "key": key, "action": action}
         if value is not None:
             body["value"] = value
+        if remember is not None:
+            body["remember"] = remember
         return self.send("post", self.name("decisions", run), body)
 
     def mixed(self, **options):
@@ -2058,6 +2149,27 @@ class DepositedFilesTests(ApiCase):
         self.decide(run, [item], "restore")
         self.assertNotEqual(self.by_name(run)["X3_f12v.mca"]["decision"], "aside")
 
+    def built(self, *names):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        items = [self.measure(run, name) for name in names]
+        batch_rows.build_rows(run)
+        return run, items
+
+    def test_a_file_set_aside_takes_the_measurement_only_it_makes(self):
+        run, [a, _b] = self.built("X3_f12v.mca", "X4_f12v.mca")
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 2)
+        self.assertEqual(self.decide(run, [a], "aside").status_code, 200)
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 1)
+        self.assertEqual(self.decide(run, [a], "restore").status_code, 200)
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 2)
+
+    def test_a_row_that_still_has_another_file_stays(self):
+        run, [a, b] = self.built("S1_f12v_X03.mca", "S1_f12v_X03b.mca")
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 1)
+        self.decide(run, [a], "aside")
+        (row,) = AnalysisRow.objects.filter(run=run)
+        self.assertEqual([i.pk for i in row.files.all()], [b.pk])
+
     def test_raw_only_keeps_a_convertible_raw_file_alone(self):
         run, [item] = self.reviewed_run("X3_f12v.mca")
         self.assertEqual(self.decide(run, [item], "raw_only").status_code, 200)
@@ -2090,6 +2202,19 @@ class DepositedFilesTests(ApiCase):
         self.assertEqual(entry["decision"], "ready")
         self.assertEqual(entry["cause"]["code"], "already_provided")
 
+    @staticmethod
+    def card(held):
+        return SimpleNamespace(
+            id=str(held),
+            editable=True,
+            projects=(),
+            name="",
+            identifiers=(),
+            folio_sources=(),
+            technique_label={},
+            technique_preset=None,
+        )
+
     def held_file(self, run, name="X3_f12v.mca"):
         item = MeasurementItem.objects.get(run=run, source_name=name)
         held = uuid.uuid4()
@@ -2102,7 +2227,7 @@ class DepositedFilesTests(ApiCase):
         return item, mock.patch.object(
             prepare,
             "load_snapshot",
-            return_value=([SimpleNamespace(id=str(held), editable=True)], ""),
+            return_value=([self.card(held)], ""),
         )
 
     def added(self, run):
@@ -3906,7 +4031,9 @@ class KeepFileTests(ApiCase):
         answer, count = self.builds(run, [blank], "keep")
         self.assertEqual((answer.status_code, count), (422, 0))
         answer, count = self.builds(run, [other], "aside")
-        self.assertEqual((answer.status_code, count), (200, 0))
+        self.assertEqual((answer.status_code, count), (200, 1))
+        answer, count = self.builds(run, [other], "aside")
+        self.assertEqual(count, 0)
         answer, count = self.builds(run, [other], "raw_only")
         self.assertEqual(count, 0)
         answer, count = self.builds(run, [other], "display")
@@ -5188,3 +5315,28 @@ class WorkbookRouteTests(ApiCase):
         MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
         sheet = load_workbook(io.BytesIO(self.get(run).content)).worksheets[0]
         self.assertIn("Prélèvement", [c.value for c in sheet[1]])
+
+
+class UploadQueryCountTests(ApiCase):
+    def queries_for(self, count):
+        run = self.make_batch()
+        files = [
+            SimpleUploadedFile(f"S{n}_f1v_X{n:02d}.mca", f"spectrum {n}".encode())
+            for n in range(count)
+        ]
+        with CaptureQueriesContext(connection) as queries:
+            answer = self.post_files(run, files)
+        self.assertEqual(len(answer.json()["accepted"]), count)
+        return len(queries)
+
+    def test_the_queries_of_a_deposit_do_not_grow_with_its_files(self):
+        small, large = self.queries_for(2), self.queries_for(20)
+        self.assertEqual(small, large)
+
+    def test_a_pdf_dropped_twice_is_listed_once(self):
+        run = self.make_batch()
+        for _ in range(2):
+            self.post_files(run, SimpleUploadedFile("thing.pdf", b"%PDF-1.4"))
+        self.assertEqual(self.client.get(self.name("files", run)).json()["total"], 1)
+        run.refresh_from_db()
+        self.assertEqual(run.options["set_aside"], ["thing.pdf"])

@@ -4,7 +4,7 @@ Sheet 1 is the data sheet (the table reader takes the first worksheet): one
 line per measurement file of the run, headers on line 1 in the run's language.
 Sheet 2 holds the lists the cells are validated against, sheet 3 the notice.
 Headers and values are words ``sources/table.py`` already reads (``HEADERS``,
-``technique_words``, ``SAMPLE_TRUE``/``SAMPLE_FALSE``), so the workbook carries
+the labels of the technique list, ``SAMPLE_WORDS``), so the workbook carries
 no marker and is read back by no rule of its own.
 
 Every cell is text: a value opening with ``=``, ``+``, ``-`` or ``@`` is never a
@@ -22,10 +22,11 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from manuspectrum.analysis_batches import geometry
+from manuspectrum.analysis_batches import geometry, targets
 from manuspectrum.analysis_batches import names as batch_names
 from manuspectrum.analysis_batches.rows import FIXED_STATES
 from manuspectrum.analysis_batches.sources.base import folio_key, stem_of
+from manuspectrum.measurement_files.decisions import MACRO_MICRO
 from manuspectrum.models import AnalysisRow, MeasurementItem
 from manuspectrum.utils.dates import valid_day
 from manuspectrum.utils.values import present
@@ -56,29 +57,12 @@ HEADERS = {
 }
 """``{language: [(field, header)]}``: the built-in words of the table reader, in the order of the columns."""
 SAMPLE_WORDS = {"en": ("yes", "no"), "fr": ("oui", "non")}
-TECHNIQUE_WORDS = {
-    "fors": "FORS",
-    "ftir": "FTIR",
-    "xrf": "XRF",
-    "raman": "Raman",
-    "xrd": "XRD",
-    "uv_vis": "UV-VIS",
-    "libs": "LIBS",
-    "mass_spec": "Mass-spec",
-    "luminescence": "Luminescence",
-    "colorimetry": "Colorimetry",
-}
 DEFAULT_LANGUAGE = "en"
 SHOWN_DEGREES = ("read", "typed")
 """Degrees of a cell the workbook pre-fills; a deduced or assumed value is left for the person to state."""
 TEXT = "@"
 LISTS_COLUMNS = {"technique": "A", "sample": "B", "folio": "C"}
 WIDTHS = {"code": 14, "file": 34, "folio": 12, "date": 12, "word": 24, "note": 40}
-
-
-def technique_words():
-    """``{family: word}``: the word of each family the table reader turns back into it (``MACRO_MICRO`` has none)."""
-    return dict(TECHNIQUE_WORDS)
 
 
 def folio_choices(document_id, canvases=None):
@@ -93,6 +77,16 @@ def folio_choices(document_id, canvases=None):
             seen.add(key)
             choices.append(label)
     return choices
+
+
+def _technique_word(family, run, items, language):
+    """The cell text of a technique: the label of the item chosen for the family (``options["techniques"]``) in *language*, else the family word; none for a photography family."""
+    if not isinstance(family, str) or family == MACRO_MICRO:
+        return ""
+    chosen = (run.options.get("techniques") or {}).get(family)
+    if isinstance(chosen, str) and chosen in items:
+        return items[chosen][language]
+    return family
 
 
 def _shown(row, field):
@@ -147,7 +141,7 @@ def lines(run, choices=None):
     pages = {folio_key(label): label for label in reversed(choices)}
     language = run.language if run.language in SAMPLE_WORDS else DEFAULT_LANGUAGE
     yes, no = SAMPLE_WORDS[language]
-    words = technique_words()
+    items = targets.items_of("technique")
     out = []
     for row in found:
         item = first.get(row.id)
@@ -160,7 +154,7 @@ def lines(run, choices=None):
             if isinstance(value, str):
                 line[field] = value
         value = _shown(row, "technique")
-        line["technique"] = words.get(value, "") if isinstance(value, str) else ""
+        line["technique"] = _technique_word(value, run, items, language)
         value = _shown(row, "folio")
         if isinstance(value, str):
             line["folio"] = pages.get(value) or batch_names.folio_text(value)
@@ -200,7 +194,7 @@ def build(run):
     """The workbook of *run* as ``.xlsx`` bytes, texts in the run's language.
 
     Sheet 1 the lines of ``lines`` under the headers of ``HEADERS``, frozen on
-    line 1 and text-formatted; sheet 2 the lists (technique words, sample
+    line 1 and text-formatted; sheet 2 the lists (technique labels, sample
     words, folio choices); sheet 3 the notice. The technique and sample cells
     are validated against their list, the folio cell too with a warning (a
     folio outside the list is accepted); no folio list without a manifest.
@@ -216,9 +210,7 @@ def build(run):
             gettext(
                 "Leave a cell empty to keep what was read from the files and the names."
             ),
-            gettext(
-                "Technique: choose a family. The precise technique is chosen on screen."
-            ),
+            gettext("Technique: choose a technique of the list."),
             gettext(
                 "A value that differs from what a file name says is shown as « Two sources disagree »."
             ),
@@ -242,7 +234,12 @@ def build(run):
     data.freeze_panes = "A2"
 
     choices = {
-        "technique": list(technique_words().values()),
+        "technique": [
+            labels[language]
+            for labels in targets.ordered_techniques(
+                targets.items_of("technique"), language
+            ).values()
+        ],
         "sample": list(SAMPLE_WORDS[language]),
         "folio": folios,
     }
@@ -264,7 +261,7 @@ def build(run):
             type="list",
             formula1=f"'{lists.title}'!${letter}$2:${letter}${len(values) + 1}",
             allow_blank=True,
-            errorStyle="warning" if field == "folio" else "stop",
+            errorStyle="warning" if field in ("folio", "technique") else "stop",
             showErrorMessage=True,
         )
         validation.add(

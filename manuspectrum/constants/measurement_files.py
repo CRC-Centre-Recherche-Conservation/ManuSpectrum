@@ -138,6 +138,7 @@ REASON_LABELS = {
     "x_not_ascending": gettext_noop("The first column does not strictly increase."),
     "too_few_rows": gettext_noop("The CSV has too few rows."),
     "no_reader": gettext_noop("No reader is available for this file."),
+    "empty": gettext_noop("This file is empty."),
     "document_content": gettext_noop("This file holds an image or a document."),
     "no_series": gettext_noop("No series could be read from this file."),
     "kept_raw": gettext_noop("Only the raw file is kept."),

@@ -134,6 +134,7 @@ SHOWN_OPTIONS = OPTION_KEYS + (
     "ungrouped_images",
     "image_choices",
     "image_targets",
+    "answers",
 )
 ALERT_TOKEN = {"meaning": "alert"}
 REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
@@ -321,6 +322,7 @@ def _row(row, items, stored, claims=False, language=None, index=None):
         "analysis_id": str(row.analysis_id) if row.analysis_id else None,
         "group": targets.group_of(row.cells, row.analysis_id),
         "cells": {f: _cell(c, claims) for f, c in row.cells.items()},
+        "missing": plan.missing_fields(row),
         "placement": placement.state_of(row.cells, row.analysis_id, stored),
         "page": page,
         "page_by": page_by,
@@ -580,29 +582,25 @@ class BatchFilesView(BatchBase):
         )
         if refusal is not None:
             return refusal
-        accepted, rejected = [], []
+        limit = intake.max_file_bytes()
+        results, singles = [], []
         for number, upload in enumerate(files):
             if upload.name.lower().endswith(".zip"):
                 if len(files) > 1:
-                    rejected.append(intake.Rejection(upload.name, "zip_alone"))
+                    results.append(intake.Rejection(upload.name, "zip_alone"))
                     continue
                 try:
                     items, refused = batch_intake.expand(run, upload)
                 except intake.ZipRefused as refusal:
                     return _error(f"zip_{refusal.reason}", 400, run.language)
-                accepted.extend(items)
-                rejected.extend(refused)
+                results.extend([*items, *refused])
                 continue
-            result = batch_intake.accept(
-                run,
-                upload.name,
-                paths[number] if paths else "",
-                upload,
-                declared_size=upload.size,
+            singles.append(
+                (upload.name, paths[number] if paths else "", upload, upload.size)
             )
-            (rejected if isinstance(result, intake.Rejection) else accepted).append(
-                result
-            )
+        results.extend(batch_intake.accept_many(run, singles, limit=limit))
+        accepted = [r for r in results if not isinstance(r, intake.Rejection)]
+        rejected = [r for r in results if isinstance(r, intake.Rejection)]
         if not accepted and any(r.reason == "run_not_collecting" for r in rejected):
             return self.busy(run)
         return _json(
@@ -892,8 +890,10 @@ class BatchFileDecisionsView(BatchBase):
     id goes to ``options["kept_files"]`` and the rows are rebuilt in the same
     request; ``aside`` and ``restore`` forget it. The rows are also rebuilt
     after a ``restore`` that changed a file (it reads the name again and may
-    change the Analysis proposed) and after an ``aside`` of a kept file; the
-    other actions change nothing the rows read. A file that is no
+    change the Analysis proposed) and after an ``aside`` that changed one: a
+    file set aside is no longer read, so the measurement it alone makes goes
+    and a row with another file stays; the other actions change nothing the
+    rows read. A file that is no
     measurement is skipped as ``not_measure``, one not ``prepared`` as
     ``not_prepared``; nothing kept is 422 ``nothing_changed``.
 
@@ -1012,7 +1012,6 @@ class BatchFileDecisionsView(BatchBase):
             response, changed = self._closeup(run, data.get("items"), action)
             return response, changed
         params = {"config_id": data.get("config")} if action == "apply_display" else {}
-        kept = {str(i) for i in run.options.get("kept_files") or ()}
         try:
             result = decisions.apply_action(run.pk, action, data.get("items"), params)
         except decisions.ActionError as refused:
@@ -1020,10 +1019,9 @@ class BatchFileDecisionsView(BatchBase):
                 return HttpResponseNotFound(), False
             return _error(refused.reason, refused.status, run.language), False
         _remember_added(run, action, data["items"])
-        named = {str(uuid.UUID(str(i))) for i in data["items"]}
-        rebuild = bool(result["changed"]) and (
-            action == "restore_proposal"
-            or (action == "set_aside" and bool(kept & named))
+        rebuild = bool(result["changed"]) and action in (
+            "restore_proposal",
+            "set_aside",
         )
         return (
             _json(
@@ -2258,11 +2256,13 @@ def _genre_value(value):
     return None
 
 
-def _remember(user, kind, key, value):
-    """Store a setting; ``False`` when its folded key would not fit the column."""
+def _answer(run, user, kind, key, value, remember):
+    """Keep an answer on the run, and in the person's settings when *remember*; ``False`` when its folded key would not fit the column."""
     if len(fold(str(key).strip())) > SETTING_KEY_MAX:
         return False
-    settings_store.remember(user, kind, key, value)
+    rows.set_options(run, lambda o: settings_store.answered(o, kind, key, value))
+    if remember:
+        settings_store.remember(user, kind, key, value)
     return True
 
 
@@ -2297,7 +2297,7 @@ def _other_object_after(current, action, ids):
     return {action: chosen, other: rest}
 
 
-def _decide(run, user, kind, key, action, value):
+def _decide(run, user, kind, key, action, value, remember=False):
     """Apply one decision; returns ``False`` when the kind or action is unknown.
 
     A genre is mapped to ``{"kind", "family"}``, any other word to a family.
@@ -2330,19 +2330,19 @@ def _decide(run, user, kind, key, action, value):
         update = _header_line(run, key, value)
         rows.set_options(run, lambda o: update)
     elif kind == "unknown_column" and action == "map" and text in FIELDS:
-        return _remember(user, "column", key, text)
+        return _answer(run, user, "column", key, text, remember)
     elif kind == "unknown_column" and action == "ignore":
-        return _remember(user, "column", key, IGNORED)
+        return _answer(run, user, "column", key, IGNORED, remember)
     elif kind == "unknown_word" and action == "map" and _is_genre(run, key):
         if _genre_value(value) is None:
             return False
-        return _remember(user, "word", f"{rows.GENRE_PREFIX}{key}", value)
+        return _answer(run, user, "word", f"{rows.GENRE_PREFIX}{key}", value, remember)
     elif kind == "unknown_word" and action == "map" and text in decisions.FAMILIES:
-        return _remember(user, "word", key, text)
+        return _answer(run, user, "word", key, text, remember)
     elif kind == "unknown_word" and action == "exclude":
         rows.set_options(run, lambda o: _add_word(o, key))
     elif kind == "conflict" and action == "keep" and key in FIELDS and text in SOURCES:
-        return _remember(user, "priority", key, _priority_after(key, text))
+        return _answer(run, user, "priority", key, _priority_after(key, text), remember)
     elif kind == "ambiguous_pair" and action in ("join", "separate"):
         entry = {"action": action, "value": text if action == "join" else None}
         rows.set_options(run, lambda o: _add_pair(o, key, entry))
@@ -2352,7 +2352,8 @@ def _decide(run, user, kind, key, action, value):
         rows.set_options(
             run, lambda o: {"techniques": {**o.get("techniques", {}), key: text}}
         )
-        return _remember(user, "technique", key, text)
+        if remember:
+            settings_store.remember(user, "technique", key, text)
     elif kind == "component" and action in ("existing", "create", "document"):
         group = rows.component_groups(run).get(key)
         if _pending(run, kind, key) is None and group is None:
@@ -2369,7 +2370,7 @@ def _decide(run, user, kind, key, action, value):
 
 
 class BatchDecisionsView(BatchBase):
-    """``POST {kind, key, action, value?}``: one decision, then the new to-decide list.
+    """``POST {kind, key, action, value?, remember?}``: one decision, then the new to-decide list.
 
     ``naming_rule``/``confirm``; ``other_object``/``keep`` (the files the
     pending notice lists are read as rows) or ``set_aside`` (they stay out):
@@ -2396,8 +2397,12 @@ class BatchDecisionsView(BatchBase):
     each needing its pending notice or, to change it, a decided group (a row to
     create names it) none of whose rows is written (409 ``busy`` otherwise);
     in ``options["components"]``. ``map``,
-    ``ignore``, ``keep`` and ``choose`` are remembered in the person's settings. A run in ``review``
-    rebuilds its rows after the decision.
+    ``ignore``, ``keep`` and ``choose`` answer for this campaign only (the
+    answer is kept in ``options["answers"]``, ``{kind: {folded key: value}}``,
+    ``technique`` in ``options["techniques"]``); with ``remember: true`` (a
+    bool, ``false`` by default) the answer is also stored in the person's
+    settings, for the next campaigns. A run in ``review`` rebuilds its rows
+    after the decision.
     """
 
     def post(self, request, run_id):
@@ -2411,10 +2416,12 @@ class BatchDecisionsView(BatchBase):
             (data or {}).get("action"),
         )
         value = (data or {}).get("value")
+        remember = (data or {}).get("remember", False)
         if (
             not all(isinstance(v, str) and v for v in (kind, key, action))
             or len(key) > DECISION_KEY_MAX
             or (value is not None and not isinstance(value, (str, dict)))
+            or not isinstance(remember, bool)
         ):
             return _error("bad_request", 400, run.language)
         try:
@@ -2425,7 +2432,9 @@ class BatchDecisionsView(BatchBase):
                     return self.busy(run)
                 run.options = locked.options
                 try:
-                    decided = _decide(run, request.user, kind, key, action, value)
+                    decided = _decide(
+                        run, request.user, kind, key, action, value, remember
+                    )
                 except ValueError as refused:
                     if str(refused) == "busy":
                         return self.busy(run)
@@ -2444,13 +2453,14 @@ class BatchDecisionsView(BatchBase):
 
 
 class TechniquesView(BatchBase):
-    """``GET ?family=``: ``{items: [{id, labels: {en, fr}}]}``, the technique items that family may stand for (400 for an unknown family)."""
+    """``GET ?family=``: ``{items: [{id, labels: {en, fr}}]}``, the technique items that family may stand for, main techniques first (``targets.ordered_techniques``, labels sorted in the request language; 400 for an unknown family)."""
 
     def get(self, request):
         family = request.GET.get("family")
         if family not in decisions.FAMILIES:
             return _error("bad_request", 400)
-        return _json({"items": targets.technique_candidates(family)})
+        language = (translation.get_language() or "en")[:2]
+        return _json({"items": targets.technique_candidates(family, language)})
 
 
 class BatchTablesView(BatchBase):
@@ -2467,7 +2477,7 @@ class BatchTablesView(BatchBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        known = settings_store.load(request.user, "column")
+        known = settings_store.for_run(run, "column")
         listed = []
         removed = {str(i) for i in run.options.get("removed_sources") or ()}
         items = run.items.filter(nature="table", state__in=("prepared", "failed"))

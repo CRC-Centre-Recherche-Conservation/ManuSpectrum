@@ -659,7 +659,9 @@ class ZoneTests(PlanCase):
         self.assertIn("zone_estimated", found.warnings)
         self.assertEqual(found.zone_state, "estimated")
 
-    def test_the_dry_run_without_a_kept_read_leaves_the_zone_unchecked(self):
+    def test_the_dry_run_without_a_kept_read_leaves_the_zone_unchecked_and_counts_it(
+        self,
+    ):
         run = self.run_of()
         row = self.new_row(run, position=position())
         with mock.patch.object(units, "known_info", return_value=None):
@@ -668,7 +670,7 @@ class ZoneTests(PlanCase):
         self.assertIsNone(found.ops_for("observed")[0].values["zone"])
         self.assertEqual(found.warnings, ["targets_document"])
         self.assertEqual(
-            (result.counts["zones"], result.counts["zones_unchecked"]), (0, 1)
+            (result.counts["zones"], result.counts["zones_unchecked"]), (1, 1)
         )
         self.assertEqual(found.row_id, str(row.pk))
 
@@ -1426,7 +1428,21 @@ class BlockerTests(PlanCase):
         run = self.run_of()
         for missing in ("code", "technique", "date"):
             row = self.new_row(run, **{missing: None})
-            self.assertEqual(self.plan_of(row).blockers, ["required_missing"], missing)
+            self.assertEqual(
+                self.plan_of(row).blockers, [f"{missing}_missing"], missing
+            )
+
+    def test_a_row_lacking_two_fields_names_both(self):
+        row = self.new_row(self.run_of(), code=None, date=None)
+        self.assertEqual(self.plan_of(row).blockers, ["code_missing", "date_missing"])
+
+    def test_missing_fields_name_what_a_new_row_lacks(self):
+        run = self.run_of()
+        self.assertEqual(plan.missing_fields(self.new_row(run)), [])
+        self.assertEqual(
+            plan.missing_fields(self.new_row(run, code=None, date=None)),
+            ["code", "date"],
+        )
 
     def test_a_technique_without_a_choice_blocks_the_row(self):
         found = self.plan_of(self.new_row(self.run_of(techniques={})))

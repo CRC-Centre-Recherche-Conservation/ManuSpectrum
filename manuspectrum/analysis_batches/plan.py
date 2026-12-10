@@ -64,7 +64,9 @@ MAX_SHARED_NAMES = 100
 LANGUAGES = ("en", "fr")
 
 BLOCK_CONFLICT = "conflict"
-BLOCK_REQUIRED_MISSING = "required_missing"
+BLOCK_CODE_MISSING = "code_missing"
+BLOCK_TECHNIQUE_MISSING = "technique_missing"
+BLOCK_DATE_MISSING = "date_missing"
 BLOCK_PAIR_UNDECIDED = "pair_undecided"
 BLOCK_TECHNIQUE_UNDECIDED = "technique_undecided"
 BLOCK_COMPONENT_UNDECIDED = "component_undecided"
@@ -826,16 +828,32 @@ def _manifest_op(ctx, draft, resource):
         draft.plan.images = len(items)
 
 
+MISSING_BLOCKERS = {
+    "code": BLOCK_CODE_MISSING,
+    "technique": BLOCK_TECHNIQUE_MISSING,
+    "date": BLOCK_DATE_MISSING,
+}
+
+
+def missing_fields(row):
+    """The ``REQUIRED_FIELDS`` a row to create lacks, in their order; none for a row on a stored Analysis.
+
+    A date counts only when it is a day or a range.
+    """
+    if row.analysis_id:
+        return []
+    return [
+        f
+        for f in REQUIRED_FIELDS
+        if not (present(_cell(row, f)) and (f != "date" or _span(_cell(row, "date"))))
+    ]
+
+
 def _blockers(ctx, row, existing):
     found = []
     if any((cell or {}).get("conflict") for cell in row.cells.values()):
         found.append(BLOCK_CONFLICT)
-    if not existing:
-        date = _span(_cell(row, "date"))
-        if not all(
-            present(_cell(row, f)) and (f != "date" or date) for f in REQUIRED_FIELDS
-        ):
-            found.append(BLOCK_REQUIRED_MISSING)
+    found.extend(MISSING_BLOCKERS[f] for f in missing_fields(row))
     if row.key in ctx.undecided:
         found.append(BLOCK_PAIR_UNDECIDED)
     if any(
@@ -1584,7 +1602,7 @@ def plan_run(run, frames=None):
                 counts[f"{op.model}s"] += 1
         counts["manifests"] += bool(found.images)
         counts["images"] += found.images
-        if found.zone_state in ("placed", "estimated"):
+        if found.zone_state in ("placed", "estimated", "unchecked"):
             counts["zones"] += 1
         if found.zone_state == "estimated":
             counts["zones_estimated"] += 1

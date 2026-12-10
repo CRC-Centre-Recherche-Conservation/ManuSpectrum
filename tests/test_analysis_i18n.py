@@ -103,7 +103,9 @@ class AnalysisLabelTests(SimpleTestCase):
             set(vocab.PLAN_BLOCKERS),
             {
                 "conflict",
-                "required_missing",
+                "code_missing",
+                "technique_missing",
+                "date_missing",
                 "pair_undecided",
                 "technique_undecided",
                 "component_undecided",
