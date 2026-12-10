@@ -38,6 +38,7 @@ from manuspectrum.analysis_batches import plan, rows, settings_store, targets
 from manuspectrum.analysis_batches import previews as batch_previews
 from manuspectrum.analysis_batches import publish as batch_publish
 from manuspectrum.analysis_batches import undo as batch_undo
+from manuspectrum.analysis_batches import workbook as batch_workbook
 from manuspectrum.analysis_batches import writer as batch_writer
 from manuspectrum.analysis_batches.nature import nature_of
 from manuspectrum.analysis_batches.sources import table
@@ -86,6 +87,7 @@ from manuspectrum.utils.public_visibility import readable_nodegroup_ids
 from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
 from manuspectrum.utils.uuids import as_uuid
+from manuspectrum.utils.workflows import viewable_workflow_slugs
 from manuspectrum.views.measurement_files import (
     RunBase,
     _json,
@@ -127,6 +129,7 @@ SHOWN_OPTIONS = OPTION_KEYS + (
     "components",
     "other_object",
     "same_name",
+    "removed_sources",
     "table_headers",
     "ungrouped_images",
     "image_choices",
@@ -707,6 +710,7 @@ def _document(name):
         "added": False,
         "alert": False,
         "kept": False,
+        "removed": False,
         "error": "",
         "error_label": "",
         "converted": False,
@@ -757,7 +761,7 @@ _GROUPED_IMAGE = Q(nature="image", row__isnull=False)
 """An image that belongs to a row (an acquisition, a macro/micro view): the measurement pipeline marks every image ``aside``, the campaign uses it."""
 
 
-def _file(item, names, techniques, added, kept, closeup=None):
+def _file(item, names, techniques, added, kept, closeup=None, removed=()):
     """One file in the review-row shape the measurement front reads (``display``, ``technique``, ``outcome``…).
 
     *names* is ``measurement_views.display_names``, *techniques* the run's
@@ -790,6 +794,7 @@ def _file(item, names, techniques, added, kept, closeup=None):
         "alert": item.nature == "measure"
         and any(t.get("meaning") == ALERT_TOKEN["meaning"] for t in item.tokens),
         "kept": str(item.id) in kept,
+        "removed": str(item.id) in removed,
         "error": item.error,
         "error_label": measurement_views.error_label(item),
         "converted": item.outcome == "csv"
@@ -803,12 +808,21 @@ def _files(run, items):
     techniques = run.options.get("techniques") or {}
     added = {str(i) for i in run.options.get("added_files") or ()}
     kept = {str(i) for i in run.options.get("kept_files") or ()}
+    removed = {str(i) for i in run.options.get("removed_sources") or ()}
     isolated = set(run.options.get("ungrouped_images") or ())
     targets = run.options.get("image_targets") or {}
     with translation.override(run.language):
         names = measurement_views.display_names(found)
         return [
-            _file(i, names, techniques, added, kept, _closeup(i, isolated, targets))
+            _file(
+                i,
+                names,
+                techniques,
+                added,
+                kept,
+                _closeup(i, isolated, targets),
+                removed,
+            )
             for i in found
         ]
 
@@ -885,6 +899,15 @@ class BatchFileDecisionsView(BatchBase):
     ``restore`` forget the items they name. The writer's hand-over reads that
     list, so the answer outlives a row that fails and is retried
     (``writer._hand_files``).
+
+    A table or an Annotate-On export is removed with ``aside`` and brought back
+    with ``restore``, in ``collecting`` or ``review`` (its item is the only one
+    named: a request that mixes sources and measurements is 400). A source set
+    aside is no longer read: the rows it alone made go, the others lose its
+    claims, the header line chosen for it is forgotten. It is recorded in
+    ``options["removed_sources"]``, flagged ``removed`` in ``GET files`` and
+    no longer listed by ``GET tables``. Another state is 409 ``busy``, a source
+    already in the asked state 422 ``nothing_changed``.
     """
 
     def post(self, request, run_id):
@@ -898,6 +921,12 @@ class BatchFileDecisionsView(BatchBase):
         action = FILE_ACTIONS.get(action) if isinstance(action, str) else None
         if action is None:
             return _error("bad_action", 400, run.language)
+        if action in ("set_aside", "restore_proposal"):
+            sources, others = self._split_sources(run, data.get("items"))
+            if sources and others:
+                return _error("bad_request", 400, run.language)
+            if sources:
+                return self._source_decision(run, sources, action)
         if run.state != "review":
             return self.busy(run)
         try:
@@ -913,6 +942,62 @@ class BatchFileDecisionsView(BatchBase):
         except OSError:
             return self.storage_unavailable(run)
         return response
+
+    @staticmethod
+    def _split_sources(run, item_ids):
+        """``(sources, others)``: the named items of this run that are tables or exports, and the other ids named (unknown ones included)."""
+        if not isinstance(item_ids, list):
+            return [], []
+        wanted = {as_uuid(i) for i in item_ids}
+        if None in wanted:
+            return [], []
+        sources = list(
+            MeasurementItem.objects.filter(
+                run=run, pk__in=wanted, nature__in=rows.SOURCE_NATURES
+            )
+        )
+        return sources, wanted - {i.pk for i in sources}
+
+    def _source_decision(self, run, sources, action):
+        """Remove the tables and exports *sources* (``set_aside``) or put them back (``restore_proposal``): ``options["removed_sources"]``, then the rows are rebuilt."""
+        remove = action == "set_aside"
+        named = {str(i.pk) for i in sources}
+        changed = []
+        try:
+            with transaction.atomic():
+                try:
+                    locked = rows.editable_run(run.pk)
+                except ValueError:
+                    return self.busy(run)
+                run.refresh_from_db(fields=["options"])
+                held = {str(i) for i in run.options.get("removed_sources") or ()}
+                changed = sorted(named - held if remove else named & held)
+                if not changed:
+                    return _error("nothing_changed", 422, run.language)
+                shared = set(
+                    run.items.filter(nature="table")
+                    .exclude(pk__in=changed)
+                    .values_list("source_name", flat=True)
+                )
+                names = {
+                    i.source_name
+                    for i in sources
+                    if str(i.pk) in changed and i.source_name not in shared
+                }
+                rows.set_options(
+                    run,
+                    lambda o: {
+                        "removed_sources": sorted(
+                            held | set(changed) if remove else held - set(changed)
+                        ),
+                        "table_headers": _headers_after(o, changed, names, remove),
+                    },
+                )
+                if locked.state == "review":
+                    rows.build_rows(run)
+        except OSError:
+            return self.storage_unavailable(run)
+        return _json({"changed": len(changed), "skipped": []})
 
     def _decide(self, run, data, action):
         """``(response, rebuild)``: the answer, and whether it changed what the rows are made of."""
@@ -1018,6 +1103,17 @@ class BatchFileDecisionsView(BatchBase):
         if not added:
             return _error("nothing_changed", 422, run.language)
         return _json({"changed": len(added), "skipped": _skipped_files(run, skipped)})
+
+
+def _headers_after(options, item_ids, names, removed):
+    """The ``table_headers`` once the tables *item_ids* are *removed* or back: a removed table forgets its header line (*names* are the file names of the earlier shape no other table shares)."""
+    headers = dict(options.get("table_headers") or {})
+    if removed:
+        for key in item_ids:
+            headers.pop(key, None)
+        for name in names:
+            headers.pop(name, None)
+    return headers
 
 
 CLOSEUP_ACTIONS = ("attach", "own")
@@ -1911,7 +2007,15 @@ class BatchPublishView(BatchBase):
         return _json(counts)
 
 
-CREATED_CSV_COLUMNS = ("code", "name", "technique", "folio", "action", "address")
+CREATED_CSV_COLUMNS = (
+    "code",
+    "name",
+    "technique",
+    "folio",
+    "action",
+    "address",
+    "to_translate",
+)
 
 
 def _reader_language(request, run):
@@ -1932,22 +2036,25 @@ def _created_csv(run, user):
     """The Analyses *run* created or completed, one line each, as a ``text/csv`` attachment (``campaign-<run id>.csv``).
 
     Columns ``CREATED_CSV_COLUMNS``; the address is the Arches report of the
-    Analysis on ``PUBLIC_SERVER_ADDRESS``, in the run's language. The writer
+    Analysis on ``PUBLIC_SERVER_ADDRESS``, in the run's language;
+    ``to_translate`` is the number of notes the row stored in the run's
+    language only, empty for none and for an Analysis it completed. The writer
     is the Explorer export's (``export.csv_bytes``: UTF-8 with a byte order
     mark, cells opening a formula neutralised). Never gzipped.
     """
     resources = [
         r for r in plan.journal_resources(run, user) if r["model"] == "analysis"
     ]
-    cells = {
-        str(row.pk): row.cells
+    found_rows = {
+        str(row.pk): row
         for row in run.rows.filter(pk__in=[r["row"] for r in resources])
     }
     base = settings.PUBLIC_SERVER_ADDRESS.rstrip("/")
     lines = []
     with translation.override(run.language):
         for found in resources:
-            cell = cells[found["row"]]
+            row = found_rows[found["row"]]
+            cell = row.cells
             folio = (cell.get("folio") or {}).get("value")
             lines.append(
                 {
@@ -1957,6 +2064,12 @@ def _created_csv(run, user):
                     "folio": batch_names.folio_text(folio) if folio else "",
                     "action": found["action"],
                     "address": base + reverse("resource_report", args=[found["id"]]),
+                    "to_translate": (
+                        (row.written or {}).get("to_translate", 0)
+                        if found["action"] == "created"
+                        else 0
+                    )
+                    or "",
                 }
             )
     response = HttpResponse(
@@ -1999,6 +2112,36 @@ class BatchReportView(BatchBase):
             "resources": plan.journal_resources(run, request.user, language),
         }
         return _json({"state": run.state, "report": report})
+
+
+WORKBOOK_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)
+
+
+class BatchWorkbookView(BatchBase):
+    """``GET``: the workbook of the run to fill in, an ``.xlsx`` attachment (``campaign-<run id>.xlsx``).
+
+    Built by ``analysis_batches.workbook`` in the run's language; 409 ``busy``
+    unless the run is ``collecting`` or ``review``. ``private, no-store``,
+    never gzipped.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        if run.state not in rows.EDITABLE_STATES:
+            return self.busy(run)
+        response = HttpResponse(
+            batch_workbook.build(run),
+            content_type=WORKBOOK_CONTENT_TYPE,
+        )
+        response["Content-Disposition"] = content_disposition_header(
+            True, f"campaign-{run.id}.xlsx"
+        )
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 def _priority_after(field, source):
@@ -2065,22 +2208,38 @@ def _component_entry(run, action, value):
 
 
 def _header_line(run, key, value):
-    """The ``options["table_headers"]`` after choosing sheet line *value* as the header of the table file *key*.
+    """The ``options["table_headers"]`` after choosing sheet line *value* as the header of the table file *key*, stored under the item id.
 
-    ``ValueError("bad_value")`` unless *key* names a table of the run and
+    ``ValueError("bad_value")`` unless *key* names one table of the run (its item id, or a file name no other table has) and
     *value* is a whole line number from 1 to ``TABLE_HEADER_MAX_LINE``.
     """
+    item = _table_item(run, key)
     if (
         not isinstance(value, str)
         or not value.isascii()
         or not value.isdigit()
         or not 1 <= int(value) <= TABLE_HEADER_MAX_LINE
-        or not run.items.filter(nature="table", source_name=key).exists()
+        or item is None
     ):
         raise ValueError("bad_value")
     return {
-        "table_headers": {**(run.options.get("table_headers") or {}), key: int(value)}
+        "table_headers": {
+            **(run.options.get("table_headers") or {}),
+            str(item.pk): int(value),
+        }
     }
+
+
+def _table_item(run, key):
+    """The table file of *run* that *key* names: its item id, or its file name when no other table has it; ``None`` otherwise."""
+    if not isinstance(key, str):
+        return None
+    tables = run.items.filter(nature="table")
+    item_id = as_uuid(key)
+    found = list(
+        (tables.filter(pk=item_id) if item_id else tables.filter(source_name=key))[:2]
+    )
+    return found[0] if len(found) == 1 else None
 
 
 def _genre_value(value):
@@ -2216,7 +2375,8 @@ class BatchDecisionsView(BatchBase):
     files of one name in several folders are one measurement) or ``separate``
     (one per folder), recorded in ``options["same_name"]`` and also needing its
     pending notice;
-    ``table_header``/``set`` (key: a table file name, value: the sheet line,
+    ``table_header``/``set`` (key: a table's item id, or its file name when no other
+    table has it, value: the sheet line,
     1 to ``TABLE_HEADER_MAX_LINE``, that is its header, in
     ``options["table_headers"]``);
     ``unknown_column``/``map`` (a field) or ``ignore``; ``unknown_word``/``map``
@@ -2304,17 +2464,19 @@ class BatchTablesView(BatchBase):
         if run is None:
             return HttpResponseNotFound()
         known = settings_store.load(request.user, "column")
-        headers = run.options.get("table_headers") or {}
         listed = []
+        removed = {str(i) for i in run.options.get("removed_sources") or ()}
         items = run.items.filter(nature="table", state__in=("prepared", "failed"))
         for item in items.order_by("relative_dir", "source_name", "id"):
+            if str(item.pk) in removed:
+                continue
             entry = {"item": str(item.pk), "name": item.source_name}
             try:
                 if item.state == "failed":
                     raise ValueError(item.error)
                 data = staging.read(run.id, item.staged_name)
                 found, mapping = table.read(
-                    data, item.source_name, known, headers.get(item.source_name)
+                    data, item.source_name, known, rows.table_header(run.options, item)
                 )
                 entry.update(table.summary(found, mapping))
             except FileNotFoundError:
@@ -2384,10 +2546,15 @@ class BatchTargetsView(BatchBase):
 
 
 class BatchFieldsView(BatchBase):
-    """``GET``: ``{field: {graphids}}`` for ``project``, ``operators``, ``place``, ``instrument``, ``component`` and ``sample``, the models each picker of the campaign offers (``targets.field_graphs``)."""
+    """``GET``: ``{field: {graphids}}`` for ``project``, ``operators``, ``place``, ``instrument``, ``component`` and ``sample``, the models each picker of the campaign offers (``targets.field_graphs``), and ``workflows``: the slugs of the workflow plugins the caller may view (``utils.workflows.viewable_workflow_slugs``), what the screens may link to."""
 
     def get(self, request):
-        return _json(targets.field_graphs())
+        return _json(
+            {
+                **targets.field_graphs(),
+                "workflows": viewable_workflow_slugs(request.user),
+            }
+        )
 
 
 class BatchSettingsView(BatchBase):

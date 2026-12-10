@@ -1,4 +1,5 @@
 from datetime import timedelta
+import io
 import json
 import re
 import uuid
@@ -16,10 +17,17 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone, translation
 from django.utils.translation import gettext
+from openpyxl import load_workbook
 
-from arches.app.models.models import Node, NodeGroup, ResourceInstance, TileModel
+from arches.app.models.models import (
+    Node,
+    NodeGroup,
+    Plugin,
+    ResourceInstance,
+    TileModel,
+)
 from arches.app.models.resource import Resource
-from arches.app.utils.permission_backend import assign_perm
+from arches.app.utils.permission_backend import assign_perm, remove_perm
 
 from manuspectrum.analysis_batches import closeups, geometry, placement
 from manuspectrum.analysis_batches import rows as batch_rows
@@ -1234,6 +1242,17 @@ class TargetChoiceTests(ApiCase):
         )
         self.assertEqual(set(self.notices(run, "technique")), {"xrd"})
 
+    def test_a_component_choice_gone_stale_is_asked_again_when_the_notices_refresh(
+        self,
+    ):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        self.typed_row(run, "Lettrine")
+        key = "12v|lettrine"
+        stale = {"action": "existing", "component": str(uuid.uuid4())}
+        batch_rows.set_options(run, components={key: stale})
+        batch_rows.refresh_notices(run)
+        self.assertIn(key, self.notices(run))
+
     def test_an_edit_that_cannot_change_the_notices_rebuilds_nothing(self):
         run = self.make_batch(state="review", **CAMPAIGN)
         row = self.typed_row(run, "Lettrine")
@@ -1966,6 +1985,7 @@ class DepositedFilesTests(ApiCase):
                     "added",
                     "alert",
                     "kept",
+                    "removed",
                     "error",
                     "error_label",
                 },
@@ -2868,6 +2888,7 @@ class UndoRouteTests(ApiCase):
                     "failed": 1,
                     "held": 0,
                     "whole_document": 0,
+                    "to_translate": 0,
                     "manifests": 0,
                     "images": 0,
                     "resources": [],
@@ -3393,8 +3414,42 @@ class FieldsTests(ApiCase):
                 "instrument": {"graphids": [graph("sample")]},
                 "component": {"graphids": [graph("component")]},
                 "sample": {"graphids": [graph("sample")]},
+                "workflows": body["workflows"],
             },
         )
+
+    def make_plugin(self, slug, workflow=True, **extra):
+        return Plugin.objects.create(
+            pluginid=uuid.uuid4(),
+            name=slug,
+            icon="fa fa-table",
+            component=f"views/components/plugins/{slug}",
+            componentname=slug,
+            config={"is_workflow": workflow},
+            slug=slug,
+            sortorder=99,
+            **extra,
+        )
+
+    def test_the_workflows_are_the_registered_ones_the_user_may_view(self):
+        seen = self.make_plugin("seen-workflow")
+        self.make_plugin("hidden-workflow")
+        self.make_plugin("not-a-workflow", workflow=False)
+        assign_perm("view_plugin", self.editor, seen)
+        workflows = self.client.get(self.name("fields")).json()["workflows"]
+        self.assertIn("seen-workflow", workflows)
+        self.assertIn("analysis-campaign-workflow", workflows)
+        self.assertNotIn("hidden-workflow", workflows)
+        self.assertNotIn("not-a-workflow", workflows)
+        self.assertEqual(workflows, sorted(workflows))
+
+    def test_a_workflow_the_user_lost_the_right_to_view_is_not_listed(self):
+        campaign = Plugin.objects.get(slug="analysis-campaign-workflow")
+        before = self.client.get(self.name("fields")).json()["workflows"]
+        self.assertIn(campaign.slug, before)
+        remove_perm("view_plugin", Group.objects.get(name="Resource Editor"), campaign)
+        after = self.client.get(self.name("fields")).json()["workflows"]
+        self.assertNotIn(campaign.slug, after)
 
     def test_an_unconfigured_node_gives_an_empty_list(self):
         self.configure(project=[], component=["document"])
@@ -3526,9 +3581,10 @@ class TableRouteTests(ApiCase):
         self.assertEqual(len(after), 1)
         self.assertEqual(after[0]["cells"]["folio"]["value"], "12v")
         run.refresh_from_db()
-        self.assertEqual(run.options["table_headers"], {"points.csv": 3})
+        (item,) = run.items.filter(nature="table")
+        self.assertEqual(run.options["table_headers"], {str(item.pk): 3})
         shown_run = self.client.get(self.name("run", run)).json()["run"]
-        self.assertEqual(shown_run["options"]["table_headers"], {"points.csv": 3})
+        self.assertEqual(shown_run["options"]["table_headers"], {str(item.pk): 3})
 
     def test_the_chosen_line_survives_a_new_read(self):
         run = self.sheeted()
@@ -3599,6 +3655,163 @@ class TableRouteTests(ApiCase):
             body = self.tables(run).json()
         self.assertEqual(len(body["tables"]), 5)
         self.assertEqual(len(five), len(one))
+
+    TWINS = (
+        ("a/points.csv", "Titre;;\nCode;Zone;Autre\nCode2;Folio;Zone\nX3;12v;rouge\n"),
+        ("b/points.csv", "Code;Zone;Autre\nX4;12v;bleu\n"),
+    )
+
+    def twins(self):
+        run = self.make_batch(state="collecting", **CAMPAIGN)
+        self.post_files(run, SimpleUploadedFile("S1_f12v_X03.mca", b"alpha"))
+        files = [SimpleUploadedFile("points.csv", t.encode()) for _, t in self.TWINS]
+        self.client.post(
+            self.name("files", run),
+            {"files": files, "paths": [path for path, _ in self.TWINS]},
+        )
+        return self.prepared_from(run)
+
+    def header_lines(self, run):
+        return {t["item"]: t["header_line"] for t in self.tables(run).json()["tables"]}
+
+    def test_two_tables_of_one_name_keep_each_its_own_header_line(self):
+        run = self.twins()
+        first, second = [
+            str(i.pk) for i in run.items.filter(nature="table").order_by("relative_dir")
+        ]
+        self.assertEqual(self.header_lines(run), {first: 2, second: 1})
+        self.assertEqual(self.decide(run, first, "3").status_code, 200)
+        self.assertEqual(self.header_lines(run), {first: 3, second: 1})
+        run.refresh_from_db()
+        self.assertEqual(run.options["table_headers"], {first: 3})
+
+    def test_a_name_shared_by_two_tables_cannot_be_chosen_by_name(self):
+        run = self.twins()
+        response = self.decide(run, "points.csv", "3")
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (400, "bad_value")
+        )
+
+    def test_a_header_line_stored_under_the_file_name_is_still_read(self):
+        run = self.sheeted()
+        run.options = {**run.options, "table_headers": {"points.csv": 3}}
+        run.save(update_fields=["options"])
+        (shown,) = self.tables(run).json()["tables"]
+        self.assertEqual(shown["header_line"], 3)
+        batch_rows.build_rows(run)
+        self.assertEqual(self.unknown(run), ["Code2"])
+
+
+class TableRemovalTests(ApiCase):
+    SHEET = "Code;Folio;Zone\nX3;12v;rouge\nX7;3r;bleu\n"
+
+    def deposited(self):
+        run = self.reviewed()
+        self.table_upload(run, self.SHEET)
+        run = self.prepared_from(run)
+        return run, run.items.get(nature="table")
+
+    def decide(self, run, item, action):
+        return self.send(
+            "post",
+            self.name("file-decisions", run),
+            {"items": [str(item.pk)], "action": action},
+        )
+
+    def rows(self, run):
+        return self.client.get(self.name("rows", run)).json()["rows"]
+
+    def listed_files(self, run):
+        return self.client.get(self.name("files", run)).json()["files"]
+
+    def codes(self, run):
+        return sorted(
+            (r["cells"].get("code") or {}).get("value") or "" for r in self.rows(run)
+        )
+
+    def test_a_table_set_aside_leaves_the_rows_only_it_made(self):
+        run, item = self.deposited()
+        self.assertEqual(len(self.rows(run)), 3)
+        response = self.decide(run, item, "aside")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["changed"], 1)
+        self.assertEqual(len(self.rows(run)), 2)
+        shown = {f["name"]: f for f in self.listed_files(run)}
+        self.assertTrue(shown["points.csv"]["removed"])
+        self.assertFalse(shown["X3_f12v.mca"]["removed"])
+        run.refresh_from_db()
+        self.assertEqual(run.options["removed_sources"], [str(item.pk)])
+
+    def test_a_row_it_completed_loses_its_claims(self):
+        run, item = self.deposited()
+        word = lambda: [
+            c["value"] for r in self.rows(run) for c in [r["cells"].get("word")] if c
+        ]
+        self.assertIn("rouge", str(word()))
+        self.decide(run, item, "aside")
+        self.assertEqual(word(), [])
+
+    def test_the_header_line_chosen_for_it_is_dropped(self):
+        run, item = self.deposited()
+        rows_module = batch_rows
+        rows_module.set_options(run, table_headers={str(item.pk): 1, "other": 4})
+        self.decide(run, item, "aside")
+        run.refresh_from_db()
+        self.assertEqual(run.options["table_headers"], {"other": 4})
+
+    def test_the_removed_table_leaves_the_tables_list_and_comes_back(self):
+        run, item = self.deposited()
+        self.decide(run, item, "aside")
+        self.assertEqual(
+            self.client.get(self.name("tables", run)).json(), {"tables": []}
+        )
+        response = self.decide(run, item, "restore")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(self.rows(run)), 3)
+        run.refresh_from_db()
+        self.assertEqual(run.options["removed_sources"], [])
+        self.assertFalse(
+            {f["name"]: f for f in self.listed_files(run)}["points.csv"]["removed"]
+        )
+        self.assertEqual(
+            len(self.client.get(self.name("tables", run)).json()["tables"]), 1
+        )
+
+    def test_setting_aside_twice_changes_nothing(self):
+        run, item = self.deposited()
+        self.decide(run, item, "aside")
+        again = self.decide(run, item, "aside")
+        self.assertEqual(again.status_code, 422)
+        self.assertEqual(again.json()["error"], "nothing_changed")
+
+    def test_a_run_that_is_writing_or_written_refuses(self):
+        for state in ("writing", "written"):
+            with self.subTest(state):
+                run, item = self.deposited()
+                MeasurementRun.objects.filter(pk=run.pk).update(state=state)
+                response = self.decide(run, item, "aside")
+                self.assertEqual(
+                    (response.status_code, response.json()["error"]), (409, "busy")
+                )
+                run.refresh_from_db()
+                self.assertNotIn("removed_sources", run.options)
+
+    def test_a_table_and_a_measurement_in_one_request_are_refused(self):
+        run, item = self.deposited()
+        measure = run.items.filter(nature="measure").first()
+        response = self.send(
+            "post",
+            self.name("file-decisions", run),
+            {"items": [str(item.pk), str(measure.pk)], "action": "aside"},
+        )
+        self.assertEqual(response.status_code, 400)
+        run.refresh_from_db()
+        self.assertNotIn("removed_sources", run.options)
+
+    def test_the_table_of_another_run_is_a_404(self):
+        run, _ = self.deposited()
+        _, foreign = self.deposited()
+        self.assertEqual(self.decide(run, foreign, "aside").status_code, 404)
 
 
 class KeepFileTests(ApiCase):
@@ -3886,7 +4099,9 @@ class ReportResourcesTests(ApiCase):
         super().setUp()
         self.run = self.make_batch(state="written", **CAMPAIGN)
 
-    def written(self, position, action, resources, analysis, **cells):
+    def written(
+        self, position, action, resources, analysis, to_translate=None, **cells
+    ):
         values = {
             field: {
                 "value": value,
@@ -3912,6 +4127,7 @@ class ReportResourcesTests(ApiCase):
                     {"id": str(r.pk), "model": m, "key": f"{m}-{position}"}
                     for m, r in resources
                 ],
+                **({} if to_translate is None else {"to_translate": to_translate}),
             },
         )
 
@@ -4032,15 +4248,31 @@ class ReportResourcesTests(ApiCase):
             else response.content.decode("utf-8-sig")
         )
         lines = text.strip().split("\r\n")
-        self.assertEqual(lines[0], "code,name,technique,folio,action,address")
+        self.assertEqual(
+            lines[0], "code,name,technique,folio,action,address,to_translate"
+        )
         self.assertEqual(len(lines), 3)
         base = settings.PUBLIC_SERVER_ADDRESS.rstrip("/")
         self.assertEqual(
             lines[1],
             f"X03,X03 - f12v,xrf,f12v,created,"
-            f"{base}/en/report/{self.made_analysis.pk}",
+            f"{base}/en/report/{self.made_analysis.pk},",
         )
         self.assertTrue(lines[2].startswith("X05,X05 - f12v,,,completed,"))
+
+    def test_the_report_and_its_csv_say_which_notes_wait_for_a_translation(self):
+        self.written(
+            1,
+            "create",
+            [("analysis", self.made_analysis)],
+            self.made_analysis,
+            to_translate=1,
+            code="X03",
+        )
+        self.written(2, "create", [("analysis", self.second)], self.second, code="Y")
+        self.assertEqual(self.report().json()["report"]["to_translate"], 1)
+        lines = self.report("?format=csv").content.decode("utf-8-sig").splitlines()
+        self.assertEqual([line.rsplit(",", 1)[1] for line in lines[1:]], ["1", ""])
 
     def test_the_csv_starts_with_a_byte_order_mark_and_names_the_address_in_the_language_of_the_run(
         self,
@@ -4882,3 +5114,62 @@ class IsolatedImageTests(ApiCase):
         run, near, _ = self.campaign()
         MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
         self.assertEqual(self.decide(run, [near], "own").status_code, 409)
+
+
+class WorkbookRouteTests(ApiCase):
+    XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    def get(self, run):
+        return self.client.get(self.name("workbook", run))
+
+    def test_a_collecting_or_review_run_gets_its_workbook(self):
+        for state in ("collecting", "review"):
+            run = self.make_batch(state=state, **CAMPAIGN)
+            answer = self.get(run)
+            self.assertEqual(answer.status_code, 200, state)
+            self.assertEqual(answer["Content-Type"], self.XLSX)
+            self.assertEqual(
+                answer["Content-Disposition"],
+                f'attachment; filename="campaign-{run.id}.xlsx"',
+            )
+            self.assertTrue(answer.content.startswith(b"PK"))
+
+    def test_the_workbook_is_private_and_never_stored(self):
+        answer = self.get(self.make_batch(**CAMPAIGN))
+        self.assertIn("private", answer["Cache-Control"])
+        self.assertIn("no-store", answer["Cache-Control"])
+        self.assertNotIn("Content-Encoding", answer)
+
+    def test_the_workbook_lists_the_files_of_the_rows(self):
+        run = self.reviewed()
+        answer = self.get(run)
+        sheet = load_workbook(io.BytesIO(answer.content)).worksheets[0]
+        names = [c.value for c in sheet["B"]][1:]
+        self.assertEqual(sorted(names), ["X3_f12v.mca", "X4_f12v.mca"])
+
+    def test_the_workbook_is_busy_in_any_other_state(self):
+        for state in ("preparing", "writing", "written", "undoing"):
+            run = self.make_batch(state=state, **CAMPAIGN)
+            answer = self.get(run)
+            self.assertEqual(
+                (answer.status_code, answer.json()["error"]), (409, "busy"), state
+            )
+
+    def test_the_workbook_of_another_user_is_a_bodyless_404(self):
+        run = self.make_batch(**CAMPAIGN)
+        other = User.objects.create_user("workbook_other", password="x")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        self.client.force_login(other)
+        answer = self.get(run)
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+
+    def test_the_workbook_of_a_measurement_run_is_a_bodyless_404(self):
+        run = self.make_run(kind="files")
+        answer = self.get(run)
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+
+    def test_the_workbook_is_written_in_the_language_of_the_run(self):
+        run = self.make_batch(**CAMPAIGN)
+        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
+        sheet = load_workbook(io.BytesIO(self.get(run).content)).worksheets[0]
+        self.assertIn("Prélèvement", [c.value for c in sheet[1]])

@@ -154,6 +154,7 @@ for _name in (
     "undo",
     "publish",
     "report",
+    "workbook",
     "settings",
     "setting",
     "techniques",
