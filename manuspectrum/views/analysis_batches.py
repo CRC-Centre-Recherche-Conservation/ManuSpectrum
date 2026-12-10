@@ -21,6 +21,7 @@ from django.http import HttpResponse, HttpResponseNotFound
 from django.urls import reverse
 from django.utils import timezone, translation
 from django.utils.cache import patch_cache_control
+from django.utils.text import get_text_list
 from django.utils.http import content_disposition_header
 from django.utils.translation import gettext, gettext_noop
 
@@ -52,6 +53,8 @@ from manuspectrum.constants.analysis_batches import (
     FIELD_PRIORITY,
     FIELDS,
     IMAGES_WAITING,
+    MANIFEST_SUFFIXES,
+    MAX_BULK_ROWS,
     MAX_EXCLUDED_WORDS,
     MAX_PAIRS,
     PLAN_BLOCKERS,
@@ -64,6 +67,7 @@ from manuspectrum.constants.analysis_batches import (
     TABLE_HEADER_MAX_LINE,
     TABLE_MAX_BYTES,
     TO_DECIDE_LABELS,
+    image_suffixes,
 )
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif.facts import names_of
@@ -141,11 +145,20 @@ REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
 SETTING_KEY_MAX = 200
 
 
+def _worded(msgid):
+    """*msgid* in the active language; ``%(formats)s`` is the formats the macro/micro card takes."""
+    text = gettext(msgid)
+    if "%(formats)s" in text:
+        names = closeups.formats(closeups.limits())
+        text = text % {"formats": get_text_list(names, gettext("or"))}
+    return text
+
+
 def _label(reason):
     """The sentence of *reason* in the active language: the analyses tables, then the measurement ones."""
     for table in (ERROR_LABELS, REFUSAL_LABELS):
         if reason in table:
-            return gettext(table[reason])
+            return _worded(table[reason])
     return _refusal_label(reason)
 
 
@@ -727,7 +740,7 @@ def _cause(code):
     return {"code": code, "label": gettext(table[code]) if code in table else ""}
 
 
-def _technique(item, techniques):
+def _technique(item, techniques, listed):
     """``{"family", "preset"}`` of the technique cell of the row holding *item*, or ``None`` without one.
 
     ``preset`` is the preset of the technique item chosen for that family
@@ -738,10 +751,8 @@ def _technique(item, techniques):
     family = family.get("value")
     if not family:
         return None
-    return {
-        "family": family,
-        "preset": TECHNIQUE_PRESETS.get(techniques.get(family)),
-    }
+    chosen = family if family in listed else techniques.get(family)
+    return {"family": family, "preset": TECHNIQUE_PRESETS.get(chosen)}
 
 
 def _closeup(item, isolated, targets):
@@ -763,7 +774,7 @@ _GROUPED_IMAGE = Q(nature="image", row__isnull=False)
 """An image that belongs to a row (an acquisition, a macro/micro view): the measurement pipeline marks every image ``aside``, the campaign uses it."""
 
 
-def _file(item, names, techniques, added, kept, closeup=None, removed=()):
+def _file(item, names, techniques, added, kept, closeup=None, removed=(), listed=()):
     """One file in the review-row shape the measurement front reads (``display``, ``technique``, ``outcome``…).
 
     *names* is ``measurement_views.display_names``, *techniques* the run's
@@ -790,7 +801,7 @@ def _file(item, names, techniques, added, kept, closeup=None, removed=()):
         "decision": "ready" if belongs else item.decision,
         "cause": None if belongs else _cause(item.cause),
         "display": measurement_views.review_display(item, names),
-        "technique": _technique(item, techniques),
+        "technique": _technique(item, techniques, listed),
         "content_family": matching.family_of(item.content_preset),
         "added": str(item.id) in added,
         "alert": item.nature == "measure"
@@ -812,7 +823,8 @@ def _files(run, items):
     kept = {str(i) for i in run.options.get("kept_files") or ()}
     removed = {str(i) for i in run.options.get("removed_sources") or ()}
     isolated = set(run.options.get("ungrouped_images") or ())
-    targets = run.options.get("image_targets") or {}
+    image_targets = run.options.get("image_targets") or {}
+    listed = targets.items_of("technique")
     with translation.override(run.language):
         names = measurement_views.display_names(found)
         return [
@@ -822,8 +834,9 @@ def _files(run, items):
                 techniques,
                 added,
                 kept,
-                _closeup(i, isolated, targets),
+                _closeup(i, isolated, image_targets),
                 removed,
+                listed,
             )
             for i in found
         ]
@@ -1797,7 +1810,7 @@ class BatchPlanView(BatchBase):
         )
         with translation.override(run.language):
             labels = {
-                "blockers": {c: gettext(PLAN_BLOCKERS[c]) for c in blockers},
+                "blockers": {c: _worded(PLAN_BLOCKERS[c]) for c in blockers},
                 "warnings": {c: gettext(PLAN_WARNINGS[c]) for c in warnings},
             }
         return _json(
@@ -2192,7 +2205,7 @@ def _component_entry(run, action, value):
     colour = value.get("colour")
     if (
         not isinstance(name, dict)
-        or set(name) != {"en", "fr"}
+        or set(name) != set(lang.languages())
         or not all(
             isinstance(t, str) and t.strip() and len(t) <= rows.TEXT_MAX
             for t in name.values()
@@ -2203,7 +2216,7 @@ def _component_entry(run, action, value):
         raise ValueError("bad_value")
     return {
         "action": "create",
-        "name": {lang: name[lang].strip() for lang in ("en", "fr")},
+        "name": {code: name[code].strip() for code in lang.languages()},
         "type": value["type"],
         "colour": colour,
     }
@@ -2453,13 +2466,19 @@ class BatchDecisionsView(BatchBase):
 
 
 class TechniquesView(BatchBase):
-    """``GET ?family=``: ``{items: [{id, labels: {en, fr}}]}``, the technique items that family may stand for, main techniques first (``targets.ordered_techniques``, labels sorted in the request language; 400 for an unknown family)."""
+    """``GET ?family=``: ``{items: [{id, labels: {language: label}}]}``, the technique items that family may stand for, main techniques first (``targets.ordered_techniques``, labels sorted in the request language; 400 for an unknown family).
+
+    Without ``family``: every item of the technique list in that order, each
+    with its ``family`` (``null`` when it has no XY preset).
+    """
 
     def get(self, request):
+        language = (translation.get_language() or "en")[:2]
         family = request.GET.get("family")
+        if family is None:
+            return _json({"items": targets.technique_items(language)})
         if family not in decisions.FAMILIES:
             return _error("bad_request", 400)
-        language = (translation.get_language() or "en")[:2]
         return _json({"items": targets.technique_candidates(family, language)})
 
 
@@ -2560,13 +2579,35 @@ class BatchTargetsView(BatchBase):
 
 
 class BatchFieldsView(BatchBase):
-    """``GET``: ``{field: {graphids}}`` for ``project``, ``operators``, ``place``, ``instrument``, ``component`` and ``sample``, the models each picker of the campaign offers (``targets.field_graphs``), and ``workflows``: the slugs of the workflow plugins the caller may view (``utils.workflows.viewable_workflow_slugs``), what the screens may link to."""
+    """``GET``: ``{field: {graphids}}`` for ``project``, ``operators``, ``place``, ``instrument``, ``component`` and ``sample``, the models each picker of the campaign offers (``targets.field_graphs``), and ``workflows``: the slugs of the workflow plugins the caller may view (``utils.workflows.viewable_workflow_slugs``), what the screens may link to.
+
+    It also carries what the screens state about the server's own bounds and
+    vocabularies: ``image_max_bytes`` (a lone image), ``image_suffixes`` and
+    ``manifest_suffixes`` (with the dot), ``closeup`` (``formats``: the
+    upper-case names of the macro/micro card's formats, ``suffixes``,
+    ``max_bytes``), ``bulk_max``, ``decision_key_max``, ``staging_days``,
+    ``families`` (``{family: {language: word}}``) and ``languages``.
+    """
 
     def get(self, request):
+        found = closeups.limits()
         return _json(
             {
                 **targets.field_graphs(),
                 "workflows": viewable_workflow_slugs(request.user),
+                "image_max_bytes": settings.ANALYSIS_IMAGE_MAX_BYTES,
+                "image_suffixes": list(image_suffixes()),
+                "manifest_suffixes": list(MANIFEST_SUFFIXES),
+                "closeup": {
+                    "formats": closeups.formats(found),
+                    "suffixes": list(found.suffixes),
+                    "max_bytes": found.max_bytes,
+                },
+                "bulk_max": MAX_BULK_ROWS,
+                "decision_key_max": DECISION_KEY_MAX,
+                "staging_days": settings.MEASUREMENT_STAGING_DAYS,
+                "families": decisions.family_words(),
+                "languages": lang.languages(),
             }
         )
 

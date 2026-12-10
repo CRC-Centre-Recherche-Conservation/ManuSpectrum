@@ -21,7 +21,8 @@ from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from tests.explorer_fixtures import ExplorerCase
 from tests import test_measurement_prepare as prepared
 from tests.test_analysis_source_annotate_on import IMAGE, export_bytes, line
-from tests.test_analysis_targets import XRF_ITEMS, make_lists
+from tests import matching_fixtures
+from tests.test_analysis_targets import XRF_ITEMS, make_lists, offer
 
 CAMPAIGN = {"date_start": "2026-02-10", "date_end": "2026-02-12"}
 
@@ -35,6 +36,11 @@ class RowsCase(ExplorerCase):
     def setUpTestData(cls):
         super().setUpTestData()
         cls.document = cls.new_resource("document", "Rows manuscript")
+
+    def setUp(self):
+        super().setUp()
+        patched = matching_fixtures.patches()
+        self.addCleanup(matching_fixtures.stop, patched)
 
     def make_run(self, kind="analyses", state="preparing", **options):
         return MeasurementRun.objects.create(
@@ -518,6 +524,9 @@ class TargetBuildTests(RowsCase):
 
     def test_a_build_drops_the_options_that_name_nothing_usable(self):
         gone = str(uuid.uuid4())
+        offer(self, ("analysis", "performed_by_actor"), "person", "group")
+        offer(self, ("analysis", "analysis_took_place_at_place"), "place")
+        offer(self, ("analysis", "instrument"), "instrument")
         run = self.make_run(
             state="review",
             operators=[str(self.operator.pk), gone],

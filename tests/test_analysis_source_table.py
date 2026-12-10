@@ -17,11 +17,21 @@ from manuspectrum.constants.analysis_batches import (
     TABLE_MAX_ROWS,
     TABLE_SCAN_ROWS,
 )
+from tests import matching_fixtures
 
 CODES = {"X": "xrf"}
 SHELFMARK = "AB12"
 HEADERS = ("Code", "Folio", "Zone", "Prélèvement")
 ROWS = (("X03", "12v", "rouge", "oui"), ("X04", "13", "bleu", ""))
+
+
+def setUpModule():
+    global _patches
+    _patches = matching_fixtures.patches()
+
+
+def tearDownModule():
+    matching_fixtures.stop(_patches)
 
 
 def xlsx(rows, headers=HEADERS, formulas=False):

@@ -1,5 +1,6 @@
 """Closed vocabularies of the measurement-files batch workflow."""
 
+from django.conf import settings
 from django.utils.translation import gettext_noop
 
 RUN_KINDS = ("files", "analyses")
@@ -33,55 +34,38 @@ ITEM_STATES = (
     "kept",
 )
 
-# The image and document types of ``FILE_TYPES``: a batch never puts one among
-# the measurement files of an Analysis.
-DOCUMENT_EXTENSIONS = frozenset(
-    {
-        ".bmp",
-        ".gif",
-        ".jpeg",
-        ".jpg",
-        ".png",
-        ".psd",
-        ".tif",
-        ".tiff",
-        ".md",
-        ".pdf",
-        ".rtf",
-        ".xlsx",
-    }
-)
 
-# Codes read in a file name, French and English, for the families that have an
-# XY preset. A code with a hyphen is read as one token ("FT-IR" is "FTIR").
-# "MS" is not here: it is the usual start of a manuscript shelfmark.
-COMMON_CODES = {
+def _dotted(types):
+    return frozenset(f".{kind.lower()}" for kind in types)
+
+
+def document_extensions():
+    """The suffixes (with the dot) of the picture and report blocks of ``settings.FILE_TYPES``: a batch never puts one among the measurement files of an Analysis."""
+    return _dotted([*settings.FILE_TYPE_IMAGES, *settings.FILE_TYPE_DOCUMENTS])
+
+
+LAB_SHORT_FORMS = {
     "F": "fors",
-    "FORS": "fors",
     "IR": "ftir",
     "IRTF": "ftir",
-    "FTIR": "ftir",
-    "FT-IR": "ftir",
     "ATR": "ftir",
     "X": "xrf",
-    "XRF": "xrf",
     "FX": "xrf",
-    "EDXRF": "xrf",
-    "PXRF": "xrf",
     "R": "raman",
     "RAMAN": "raman",
     "SERS": "raman",
-    "DRX": "xrd",
-    "XRD": "xrd",
     "UV": "uv_vis",
-    "UVVIS": "uv_vis",
-    "UV-VIS": "uv_vis",
-    "LIBS": "libs",
     "MALDI": "mass_spec",
     "MASSSPEC": "mass_spec",
 }
+"""Short forms of the laboratory's file names that no item of the technique list
+carries, code to XY family. The other codes read in a name are the labels and
+alternative labels of the technique items that have an XY configuration
+(``matching.common_codes``)."""
 
-ALERT_WORDS = ("test", "essai", "blanc", "ref", "blank")
+CODE_EXCLUSIONS = frozenset({"MS", "SM"})
+"""Codes the technique list holds that a file name never means as a technique:
+« MS » starts a manuscript shelfmark."""
 
 CAUSES = {
     "already_provided": gettext_noop("This file is already provided on the analysis."),

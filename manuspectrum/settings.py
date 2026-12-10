@@ -55,23 +55,16 @@ FILE_TYPE_CHECKING = "lenient"
 # the raw formats the project ingests; XY_TEXT_FILE_FORMATS below names the one
 # the reader parses.
 #
-# This is the ONLY definition. settings_local.py may extend it
-# (FILE_TYPES += [...]) but must never reassign it.
+# This is the ONLY definition. FILE_TYPE_IMAGES and FILE_TYPE_DOCUMENTS name the
+# two blocks the measurement and campaign workflows read to tell a picture or a
+# report from a measurement. settings_local.py may extend FILE_TYPES
+# (FILE_TYPES += [...]) but must never reassign it; a type added to a block
+# follows into both.
+FILE_TYPE_IMAGES = ["bmp", "gif", "jpeg", "jpg", "png", "psd", "tif", "tiff"]
+FILE_TYPE_DOCUMENTS = ["md", "pdf", "rtf", "xlsx"]
 FILE_TYPES = [
-    # images
-    "bmp",
-    "gif",
-    "jpeg",
-    "jpg",
-    "png",
-    "psd",
-    "tif",
-    "tiff",
-    # documents
-    "md",
-    "pdf",
-    "rtf",
-    "xlsx",
+    *FILE_TYPE_IMAGES,
+    *FILE_TYPE_DOCUMENTS,
     # structured text
     "csv",
     "json",
@@ -1060,6 +1053,9 @@ MEASUREMENT_MAX_ZIP_BYTES = 100 * 1024 * 1024
 MEASUREMENT_MAX_RUN_FILES = 500
 MEASUREMENT_MAX_RUN_BYTES = 500 * 1024 * 1024
 MEASUREMENT_STAGING_DAYS = 30
+# Words in a file name that flag a test or a reference measurement (compared
+# folded, as a whole token).
+MEASUREMENT_ALERT_WORDS = ("test", "essai", "blanc", "ref", "blank")
 # Per-image limit of a file deposited into an analyses batch.
 ANALYSIS_IMAGE_MAX_BYTES = 100 * 1024 * 1024
 # The campaign writer inserts the tiles of the resources it creates in bulk

@@ -6,7 +6,7 @@ from datetime import date
 
 from django.conf import settings
 
-from manuspectrum.constants.analysis_batches import DOCUMENT_SUFFIXES, IMAGE_SUFFIXES
+from manuspectrum.constants.analysis_batches import DOCUMENT_SUFFIXES, image_suffixes
 from manuspectrum.measurement_files.catalogue import fold
 
 
@@ -86,7 +86,7 @@ def known_extensions():
         *settings.FILE_TYPES,
         *settings.XY_TEXT_FILE_FORMATS,
         *settings.RAW_INSTRUMENT_EXTENSIONS,
-        *IMAGE_SUFFIXES,
+        *image_suffixes(),
         *DOCUMENT_SUFFIXES,
         *TEXT_SUFFIXES,
     )

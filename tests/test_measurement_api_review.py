@@ -25,6 +25,7 @@ from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.measurement_files import (
     catalogue,
     decisions,
+    matching,
     prepare,
     staging,
     undo,
@@ -838,7 +839,8 @@ class ActionValidationTests(ReviewCase):
         self.assertEqual(MeasurementNameCode.objects.get(code="k1").family, "xrf")
 
     def test_the_common_codes_are_listed_next_to_the_users_own(self):
-        body = self.client.get(reverse("api-measurement-codes")).json()
+        with mock.patch.object(matching, "_list_codes", return_value={"fors": "fors"}):
+            body = self.client.get(reverse("api-measurement-codes")).json()
         self.assertIn({"code": "FORS", "family": "fors"}, body["common"])
         self.assertIn({"code": "X", "family": "xrf"}, body["common"])
         self.assertEqual(
@@ -846,6 +848,10 @@ class ActionValidationTests(ReviewCase):
             sorted(c["code"] for c in body["common"]),
         )
         self.assertEqual(body["codes"], [])
+        self.assertEqual(
+            body["family_words"]["mass_spec"]["fr"], "Spectrométrie de masse"
+        )
+        self.assertEqual(set(body["family_words"]), set(decisions.FAMILIES))
 
     def test_deleting_a_code_needs_its_name(self):
         response = self.client.delete(reverse("api-measurement-codes"))

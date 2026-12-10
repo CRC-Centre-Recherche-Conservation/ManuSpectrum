@@ -26,6 +26,7 @@ from tests import test_measurement_prepare as prepared
 from tests.measurement_fixtures import elio_mca
 from tests.test_analysis_geometry import manifest_of
 from tests.test_analysis_source_annotate_on import export_bytes, line
+from tests.test_analysis_targets import offer
 
 BOUNDS = {
     "5 GET rows": 10,
@@ -173,6 +174,7 @@ class ScaleMeasure(prepared.PrepareCase):
             )
             components[page] = comp
         cls.other_operator = cls.new_resource("person", "Other, A.")
+        offer(cls, ("analysis", "performed_by_actor"), "person", "group")
         cls.analyses = []
         for n in range(ANALYSES):
             page = n // PER_PAGE + 1

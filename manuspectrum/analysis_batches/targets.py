@@ -7,16 +7,20 @@ that names something the person may not use. The lists are found through the
 reference nodes of the roles (``utils/roles.py``): no list id is written here.
 """
 
-import re
 from collections import defaultdict
 
+from django.conf import settings
 from django.db.models import Q
 
 from arches.extensions.controlled_lists.models import ListItem
 
 from manuspectrum.analysis_batches import geometry, placement, settings_store
 from manuspectrum.analysis_batches.merge import ToDecide
-from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS, XY_PRESETS
+from manuspectrum.constants.xy_presets import (
+    MACRO_MICRO_ANCHORS,
+    TECHNIQUE_PRESETS,
+    XY_PRESETS,
+)
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif.facts import names_of
 from manuspectrum.measurement_files import catalogue, matching
@@ -29,10 +33,6 @@ from manuspectrum.utils.uuids import as_uuid
 from manuspectrum.views.summary_service import GraphIndex
 
 CANDIDATES_SHOWN = 20
-MACRO_MICRO_LABEL = re.compile(r"\b(macro|micro)(photograph|scop|graph)")
-"""A technique label (folded) that names a macro or micro photography or a microscopy."""
-LANGUAGES = ("en", "fr")
-OPERATOR_MODELS = ("person", "group")
 FIELD_ROLES = {
     "project": "analysis_by_project",
     "operators": "operators",
@@ -101,6 +101,11 @@ def field_graphs():
     return found
 
 
+def _offered(field):
+    """The graph ids the picker of *field* offers: the models its node allows."""
+    return {str(g) for g in _reached(FIELD_ROLES[field])}
+
+
 def _list_id(role):
     """The controlled list the reference node of *role* points to, or ``None``."""
     slug, alias = ROLES[role]
@@ -109,9 +114,9 @@ def _list_id(role):
 
 
 def items_of(role):
-    """``{item id: {"en", "fr"}}`` of the list of *role*, in label order.
+    """``{item id: {language: label}}`` of the list of *role*, one label per language of ``settings.LANGUAGES``, in label order.
 
-    A language without a preferred label takes the other one's.
+    A language without a preferred label takes another one's.
     """
     list_id = _list_id(role)
     if list_id is None:
@@ -128,9 +133,15 @@ def items_of(role):
     found = {}
     for item, texts in labels.items():
         spare = next(iter(texts.values()), "")
-        found[item] = {lang: texts.get(lang, spare) for lang in LANGUAGES}
+        found[item] = {code: texts.get(code, spare) for code in lang.languages()}
     return dict(
-        sorted(found.items(), key=lambda pair: (pair[1]["en"].casefold(), pair[0]))
+        sorted(
+            found.items(),
+            key=lambda pair: (
+                (pair[1].get(settings.LANGUAGE_CODE) or "").casefold(),
+                pair[0],
+            ),
+        )
     )
 
 
@@ -139,20 +150,60 @@ def labelled(items):
     return [{"id": item, "labels": labels} for item, labels in items.items()]
 
 
+def macro_micro_items():
+    """The ids of the technique items a macro/micro row may stand for: the items of ``MACRO_MICRO_ANCHORS`` and their descendants in the technique list, less the items that have an XY preset."""
+    return matching.memoised("macro_micro", _macro_micro_items)
+
+
+def _macro_micro_items():
+    list_id = _list_id("technique")
+    if list_id is None:
+        return set()
+    children, held = defaultdict(list), set()
+    for item, parent in ListItem.objects.filter(list_id=list_id).values_list(
+        "id", "parent_id"
+    ):
+        held.add(str(item))
+        children[str(parent) if parent else None].append(str(item))
+    found, queue = set(), [i for i in MACRO_MICRO_ANCHORS if i in held]
+    while queue:
+        item = queue.pop()
+        if item not in found:
+            found.add(item)
+            queue.extend(children[item])
+    return {i for i in found if i not in TECHNIQUE_PRESETS}
+
+
+def technique_item(value, options, items):
+    """The technique item a technique cell *value* stands for, else ``None``.
+
+    The value is an item of the technique list (*items*, ``items_of``), or a
+    family whose item the person chose (``options["techniques"]``).
+    """
+    if value in items:
+        return value
+    chosen = (options.get("techniques") or {}).get(value)
+    return chosen if chosen in items else None
+
+
+def technique_family(value):
+    """The family a technique cell *value* stands for: itself when it is one, else the family of the item's XY preset, ``None`` without one."""
+    if value in FAMILIES:
+        return value
+    preset = TECHNIQUE_PRESETS.get(value)
+    return matching.family_of(preset) if preset else None
+
+
 def _candidates(items, family):
     """The items of *items* whose preset is *family*'s; every item when none is.
 
-    The family ``MACRO_MICRO`` has no preset: its items are those whose label,
-    in either language, names a photography or a microscopy of the
-    macroscopic or microscopic scale (``MACRO_MICRO_LABEL``).
+    The family ``MACRO_MICRO`` has no preset: its items are those under the
+    macro and micro anchors of the technique list (``macro_micro_items``).
     """
     if family == MACRO_MICRO:
+        wanted = macro_micro_items()
         return labelled(
-            {
-                item: labels
-                for item, labels in items.items()
-                if any(MACRO_MICRO_LABEL.search(fold(text)) for text in labels.values())
-            }
+            {item: labels for item, labels in items.items() if item in wanted}
         ) or labelled(items)
     wanted = matching.family_of(family)
     chosen = labelled(
@@ -180,7 +231,9 @@ def ordered_techniques(items, language="en"):
 
     def label(pair):
         texts = pair[1]
-        return (texts.get(language) or texts.get("en") or "").casefold(), pair[0]
+        return (
+            texts.get(language) or texts.get(settings.LANGUAGE_CODE) or ""
+        ).casefold(), pair[0]
 
     def rank(pair):
         preset = TECHNIQUE_PRESETS.get(pair[0])
@@ -216,6 +269,14 @@ def technique_labels():
     return {key: pair for key, pair in found.items() if key not in shared}
 
 
+def technique_items(language="en"):
+    """``[{"id", "labels", "family"}]``: every item of the technique list in ``ordered_techniques`` order; ``family`` is the family of its XY preset, ``None`` without one."""
+    return [
+        {**entry, "family": technique_family(entry["id"])}
+        for entry in labelled(ordered_techniques(items_of("technique"), language))
+    ]
+
+
 def technique_candidates(family, language="en"):
     """``[{"id", "labels": {"en", "fr"}}]``: the technique items a family may stand for, in ``ordered_techniques`` order.
 
@@ -242,7 +303,7 @@ def _component_choice(entry, types):
         name = entry.get("name")
         return (
             isinstance(name, dict)
-            and all(_text(name.get(lang)) for lang in LANGUAGES)
+            and all(_text(name.get(code)) for code in lang.languages())
             and entry.get("type") in types
         )
     return False
@@ -423,15 +484,15 @@ def _canonical(value):
     return None if found is None else str(found)
 
 
-def _readable(user, ids, models):
-    """The ids among *ids* of a resource of one of the *models* (slugs) that *user* reads."""
+def _readable(user, ids, graph_ids):
+    """The ids among *ids* of a resource of one of the models *graph_ids* (as ``field_graphs`` lists them) that *user* reads."""
     wanted = [i for i in dict.fromkeys(_canonical(i) for i in ids) if i]
     if not wanted:
         return set()
     return {
         pk
         for pk, row in catalogue.readable_rows(user, wanted).items()
-        if GraphIndex.slug_of(row.graph_id) in models
+        if str(row.graph_id) in graph_ids
     }
 
 
@@ -439,7 +500,7 @@ def usable_instruments(user, instruments):
     """*instruments* (``{family: id}``) without the entries that are no readable Instrument."""
     if not isinstance(instruments, dict):
         return {}
-    usable = _readable(user, instruments.values(), ("instrument",))
+    usable = _readable(user, instruments.values(), _offered("instrument"))
     return {
         family: _canonical(found)
         for family, found in instruments.items()
@@ -460,13 +521,13 @@ def validate(run, pending_pairs=()):
     options = dict(run.options)
     user = run.user
     if "operators" in options:
-        usable = _readable(user, options["operators"] or (), OPERATOR_MODELS)
+        usable = _readable(user, options["operators"] or (), _offered("operators"))
         options["operators"] = [
             i for i in options["operators"] if _canonical(i) in usable
         ]
     if options.get("place"):
         place = _canonical(options["place"])
-        if place not in _readable(user, [place], ("place",)):
+        if place not in _readable(user, [place], _offered("place")):
             options["place"] = None
     if "instruments" in options:
         options["instruments"] = usable_instruments(user, options["instruments"])

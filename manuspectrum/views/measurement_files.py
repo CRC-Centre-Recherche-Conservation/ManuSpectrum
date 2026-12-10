@@ -31,7 +31,6 @@ from arches.app.utils.permission_backend import (
 
 from manuspectrum.constants.measurement_files import (
     CAUSES,
-    COMMON_CODES,
     ERROR_LABELS,
     ITEM_STATES,
     REASON_LABELS,
@@ -1549,9 +1548,13 @@ class CodesView(RunBase):
                     for r in rows
                 ],
                 "families": sorted(decisions.FAMILIES | {matching.IGNORE}),
+                "family_words": decisions.family_words(),
                 "common": [
                     {"code": code, "family": family}
-                    for code, family in sorted(COMMON_CODES.items())
+                    for code, family in sorted(
+                        (key.upper(), value)
+                        for key, value in matching.all_codes().items()
+                    )
                 ],
             }
         )

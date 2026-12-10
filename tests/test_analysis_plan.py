@@ -35,7 +35,7 @@ from manuspectrum.iiif.units import Frame
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
-from tests.test_analysis_targets import XRF_ITEMS, TargetsCase
+from tests.test_analysis_targets import XRF_ITEMS, TargetsCase, offer
 
 SERVICE = "https://h.example/iiif/3/f12v.tif"
 MANIFEST = "https://h.example/manifest/book"
@@ -168,6 +168,7 @@ class PlanCase(TargetsCase):
     def setUpTestData(cls):
         super().setUpTestData()
         add_plan_nodes(cls)
+        offer(cls, ("analysis", "analysis_took_place_at_place"), "place")
         cls.operator_person = cls.new_resource("person", "Ana Lyst")
         cls.lyon = cls.places["lyon"]
         cls.part = cls.new_resource("component", "Lettrine - f12v")

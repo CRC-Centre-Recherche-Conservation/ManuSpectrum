@@ -38,7 +38,7 @@ from django.utils import timezone
 
 
 from manuspectrum.constants.analysis_batches import RUN_KIND
-from manuspectrum.constants.measurement_files import DOCUMENT_EXTENSIONS
+from manuspectrum.constants.measurement_files import document_extensions
 from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.iiif.data import files_readable
 from manuspectrum.measurement_files import catalogue, matching, staging
@@ -320,7 +320,7 @@ def _format_key(name):
 def _is_document(data):
     """Whether the bytes carry the signature of an image or a document type, whatever the file is called."""
     kind = filetype.guess(data)
-    return kind is not None and f".{kind.extension}" in DOCUMENT_EXTENSIONS
+    return kind is not None and f".{kind.extension}" in document_extensions()
 
 
 def _convert(item, data):

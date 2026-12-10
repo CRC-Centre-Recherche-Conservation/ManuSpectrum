@@ -86,7 +86,6 @@ GENRE_PREFIX = "genre:"
 TEXT_MAX = 200
 WORD_MAX = 100
 WORDS_MAX = 20
-_COMMON = matching.common_codes()
 
 
 def set_options(run, update=None, **values):
@@ -126,7 +125,7 @@ def _family_of_word(word, words):
     found = words.get(key)
     if isinstance(found, str) and found:
         return found
-    found = _COMMON.get(key.replace("-", ""))
+    found = matching.common_codes().get(key.replace("-", ""))
     if found:
         return found
     return key if key in FAMILIES else None
@@ -986,7 +985,7 @@ def clean_value(field, value, labels=None):
     digit is stored as the label of the Document's manifest page it names
     (*labels* gives the page labels); ``date`` is an ISO
     day or ``{"start", "end"}`` of ISO days in order; ``sample`` a bool or ``{"resource": id}`` (a stored Sample);
-    ``technique`` a family; ``code``, ``file``, ``note`` and ``point`` short texts;
+    ``technique`` a family or an item of the technique list; ``code``, ``file``, ``note`` and ``point`` short texts;
     ``word`` a short text or a short list of them; ``instrument`` and
     ``position`` the shapes the sources write.
     """
@@ -1006,7 +1005,9 @@ def clean_value(field, value, labels=None):
         ):
             return {"resource": str(as_uuid(value["resource"]))}
     elif field == "technique":
-        if isinstance(value, str) and value in FAMILIES:
+        if isinstance(value, str) and (
+            value in FAMILIES or value in targets.items_of("technique")
+        ):
             return value
     elif field in ("code", "note", "point", "file"):
         if _text(value):

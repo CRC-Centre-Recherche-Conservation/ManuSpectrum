@@ -670,6 +670,9 @@ class EmbargoTests(WriteCase):
     def visible(self):
         return visible_set(anonymous_user())
 
+    @override_settings(
+        SHARED_RECORD_GRAPH_SLUGS=("document", "component", "group", "person", "place")
+    )
     def test_under_embargo_the_visitor_cannot_read_the_analysis_and_can_read_the_component(
         self,
     ):

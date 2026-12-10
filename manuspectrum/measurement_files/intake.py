@@ -30,17 +30,15 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
-from arches.app.models.models import CardXNodeXWidget
-
 from manuspectrum.constants.analysis_batches import (
     IMAGES_WAITING,
     RUN_KIND,
     UNDO_WAITING,
 )
-from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
 from manuspectrum.measurement_files import catalogue, staging
 from manuspectrum.measurement_files.converters.registry import HEAD_SIZE
 from manuspectrum.models import MeasurementItem, MeasurementRun
+from manuspectrum.utils.card_limits import card_limits
 from manuspectrum.utils.spectrum_preview import is_opus_numbered
 
 logger = logging.getLogger(__name__)
@@ -99,26 +97,12 @@ def beat(run_id) -> None:
 
 
 def max_file_bytes() -> int:
-    """Per-file limit: ``maxFilesize`` (MB) of the file widget of the Analysis card.
+    """Per-file limit of the Analysis measurement-file card (``utils/card_limits``): ``maxFilesize`` (MB) of its widget and ``maxFileSize`` of its node, the smaller one.
 
     Read from the database at each call. A missing, non-numeric or non-positive
-    value falls back to ``MEASUREMENT_DEFAULT_MAX_FILE_MB``.
+    widget value falls back to ``MEASUREMENT_DEFAULT_MAX_FILE_MB``.
     """
-    config = (
-        CardXNodeXWidget.objects.filter(node_id=DATA_FILE_NODE_ID)
-        .values_list("config", flat=True)
-        .first()
-    )
-    config = getattr(config, "raw_value", config)
-    megabytes = None
-    if isinstance(config, dict):
-        try:
-            megabytes = float(config.get("maxFilesize"))
-        except (TypeError, ValueError):
-            megabytes = None
-    if megabytes is None or megabytes <= 0 or megabytes != megabytes:
-        megabytes = settings.MEASUREMENT_DEFAULT_MAX_FILE_MB
-    return int(megabytes * 1024 * 1024)
+    return card_limits("files").max_bytes
 
 
 def clean_relative_dir(raw) -> str:

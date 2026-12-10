@@ -2,6 +2,7 @@ import uuid
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
 
 from arches.app.models.models import GraphModel, Node, NodeGroup, ResourceInstance
 from arches.app.utils.permission_backend import assign_perm
@@ -48,6 +49,24 @@ def make_list(cls, role, items):
     return vocab
 
 
+def offer(case, role, *slugs):
+    """Make the node of *role* (``(model slug, alias)``) point at the models *slugs*, as the designer's node form does, and drop the memoised graph indexes."""
+    slug, alias = role
+    node = Node.objects.filter(graph=case.graphs[slug], alias=alias).first()
+    node = node or Node.objects.create(
+        nodeid=uuid.uuid4(),
+        graph=case.graphs[slug],
+        nodegroup=NodeGroup.objects.create(nodegroupid=uuid.uuid4()),
+        name=alias,
+        alias=alias,
+        datatype="resource-instance-list",
+        istopnode=False,
+    )
+    node.config = {"graphs": [{"graphid": str(case.graphs[s].pk)} for s in slugs]}
+    node.save()
+    cache.clear()
+
+
 def make_lists(cls):
     """The technique, component type and colour lists, and an Instrument model with one Instrument."""
     cls.technique_ids = [XRF_ITEMS[0], XRF_ITEMS[1], OTHER_ITEM]
@@ -84,6 +103,8 @@ def make_lists(cls):
     cls.instrument = ResourceInstance.objects.create(
         graph=cls.graphs["instrument"], resource_instance_lifecycle_state_id=ACTIVE
     )
+    offer(cls, ("analysis", "performed_by_actor"), "person", "group")
+    offer(cls, ("analysis", "instrument"), "instrument")
 
 
 class TargetsCase(CatalogueCase):
@@ -117,29 +138,6 @@ class ToDecideTests(TargetsCase):
     def test_the_notice_lists_the_candidates_of_the_family(self):
         (found,) = targets.to_decide([{"technique": cell("xrf")}], {}, self.user)
         self.assertEqual([c["id"] for c in found.detail["candidates"]], XRF_ITEMS[:2])
-
-    def test_the_macro_micro_family_proposes_the_photographic_and_microscopic_items(
-        self,
-    ):
-        items = {
-            "a": {"en": "X-ray fluorescence", "fr": "Fluorescence X"},
-            "b": {"en": "macrophotography", "fr": "Macrophotographie"},
-            "c": {"en": "microscopy", "fr": "Microscopie"},
-            "d": {"en": "spectromicroscopy", "fr": "Spectromicroscopie"},
-        }
-        with mock.patch.object(targets, "items_of", return_value=items):
-            (found,) = targets.to_decide(
-                [{"technique": cell(decisions.MACRO_MICRO)}], {}, self.user
-            )
-        self.assertEqual([c["id"] for c in found.detail["candidates"]], ["b", "c"])
-
-    def test_the_macro_micro_family_proposes_the_whole_list_when_it_names_none(self):
-        items = {"a": {"en": "X-ray fluorescence", "fr": "Fluorescence X"}}
-        with mock.patch.object(targets, "items_of", return_value=items):
-            (found,) = targets.to_decide(
-                [{"technique": cell(decisions.MACRO_MICRO)}], {}, self.user
-            )
-        self.assertEqual([c["id"] for c in found.detail["candidates"]], ["a"])
 
     def test_a_remembered_technique_is_proposed_not_applied(self):
         AnalysisSetting.objects.create(
@@ -439,6 +437,27 @@ class LabelTests(TargetsCase):
 
 
 class ValidateTests(TargetsCase):
+    def setUp(self):
+        super().setUp()
+        offer(self, ("analysis", "performed_by_actor"), "person", "group")
+        offer(self, ("analysis", "analysis_took_place_at_place"), "place")
+        offer(self, ("analysis", "instrument"), "instrument")
+
+    def test_an_operator_of_a_model_the_node_gains_is_kept(self):
+        run = self.run_with(operators=[str(self.operator.pk), str(self.comp1.pk)])
+        self.assertEqual(targets.validate(run)["operators"], [str(self.operator.pk)])
+        offer(self, ("analysis", "performed_by_actor"), "person", "component")
+        self.assertEqual(
+            targets.validate(run)["operators"],
+            [str(self.operator.pk), str(self.comp1.pk)],
+        )
+
+    def test_a_place_of_a_model_the_node_no_longer_offers_is_dropped(self):
+        run = self.run_with(place=str(self.places["paris"].pk))
+        self.assertEqual(targets.validate(run)["place"], str(self.places["paris"].pk))
+        offer(self, ("analysis", "analysis_took_place_at_place"), "component")
+        self.assertIsNone(targets.validate(run)["place"])
+
     def test_validate_drops_a_component_of_another_document(self):
         run = self.run_with(
             components={

@@ -584,6 +584,23 @@ class IdentityTests(BulkCase):
         self.named(merged)
 
 
+class EmbargoScopeTests(BulkCase):
+    def embargoed(self, shared):
+        with override_settings(SHARED_RECORD_GRAPH_SLUGS=shared):
+            snapshot, _, _ = self.written(True, embargo=True)
+        return len(snapshot["embargo"])
+
+    def test_the_embargo_leaves_out_exactly_the_models_that_carry_no_record_permission(
+        self,
+    ):
+        default = ("document", "component", "group", "person", "place")
+        every = self.embargoed(default)
+        fewer = self.embargoed((*default, "sample"))
+        more = self.embargoed(tuple(s for s in default if s != "component"))
+        self.assertLess(fewer, every)
+        self.assertGreater(more, every)
+
+
 class DescriptorTests(BulkCase):
     """A name or a description that reads another record of the row is what ``Tile.save`` leaves, whichever tiles of the record went in bulk."""
 

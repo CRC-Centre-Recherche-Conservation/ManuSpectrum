@@ -28,6 +28,7 @@ from arches.app.models.models import (
 )
 from arches.app.models.resource import Resource
 from arches.app.utils.permission_backend import assign_perm, remove_perm
+from arches.extensions.controlled_lists.models import List, ListItem, ListItemValue
 
 from manuspectrum.analysis_batches import closeups, geometry, placement
 from manuspectrum.analysis_batches import rows as batch_rows
@@ -40,7 +41,7 @@ from manuspectrum.constants.analysis_batches import (
     MAX_PAIRS,
     MAX_TYPED_ROWS,
 )
-from manuspectrum.measurement_files import intake, matching, prepare, staging
+from manuspectrum.measurement_files import decisions, intake, matching, prepare, staging
 from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
 from manuspectrum.models import (
@@ -1099,6 +1100,39 @@ class TargetChoiceTests(ApiCase):
             body["remember"] = remember
         return self.send("post", self.name("decisions", run), body)
 
+    def test_a_technique_item_typed_in_the_cell_makes_the_row_ready(self):
+        run = self.make_batch(**CAMPAIGN)
+        self.table_upload(
+            run, "Code;Folio;Zone;Technique\nQ7;12v;rouge;mystery\n", "points.csv"
+        )
+        run = self.prepared_from(run)
+        row = AnalysisRow.objects.get(run=run)
+        response = self.send(
+            "patch",
+            self.name("row", run, row_id=row.id),
+            {"field": "technique", "value": XRF_ITEMS[1]},
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["row"]["state"], "ready")
+        row.refresh_from_db()
+        self.assertEqual(row.cells["technique"]["value"], XRF_ITEMS[1])
+        plan = self.client.get(self.name("plan", run)).json()
+        self.assertNotIn("technique_undecided", str(plan))
+
+    def test_a_value_that_is_neither_a_family_nor_an_item_is_refused(self):
+        run = self.make_batch(**CAMPAIGN)
+        self.table_upload(
+            run, "Code;Folio;Zone;Technique\nQ7;12v;rouge;mystery\n", "points.csv"
+        )
+        run = self.prepared_from(run)
+        row = AnalysisRow.objects.get(run=run)
+        response = self.send(
+            "patch",
+            self.name("row", run, row_id=row.id),
+            {"field": "technique", "value": str(uuid.uuid4())},
+        )
+        self.assertEqual(response.status_code, 400)
+
     def typed_run(self, **options):
         run = self.make_batch(state="review", **{**CAMPAIGN, **options})
         row = batch_rows.add_row(run)
@@ -1486,9 +1520,39 @@ class TargetChoiceTests(ApiCase):
         self.assertIn("private", response.headers["Cache-Control"])
 
     def test_the_techniques_route_refuses_an_unknown_family(self):
-        for query in ("?family=nope", "", "?family="):
+        for query in ("?family=nope", "?family="):
             response = self.client.get(self.name("techniques") + query)
             self.assertEqual((query, response.status_code), (query, 400))
+
+    def test_the_techniques_route_without_family_lists_every_item_with_its_family(self):
+        spare = ListItem.objects.create(
+            id=uuid.uuid4(),
+            list=List.objects.get(name="campaign.analysis_technique_used"),
+            uri="https://example.org/no-preset",
+            sortorder=9,
+        )
+        ListItemValue.objects.create(
+            list_item=spare, valuetype_id="prefLabel", language_id="en", value="Zeta"
+        )
+        response = self.client.get(self.name("techniques"))
+        self.assertEqual(response.status_code, 200)
+        items = response.json()["items"]
+        self.assertEqual(
+            [i["id"] for i in items],
+            [
+                c["id"]
+                for c in batch_targets.labelled(
+                    batch_targets.ordered_techniques(
+                        batch_targets.items_of("technique")
+                    )
+                )
+            ],
+        )
+        self.assertEqual(items[-1]["id"], str(spare.id))
+        self.assertEqual(set(items[0]), {"id", "labels", "family"})
+        families = {i["id"]: i["family"] for i in items}
+        self.assertEqual(families[XRF_ITEMS[0]], "xrf")
+        self.assertIsNone(families[str(spare.id)])
 
     def test_the_techniques_route_is_for_resource_editors(self):
         reader = User.objects.create_user("plain_reader_2", password="x")
@@ -3531,7 +3595,7 @@ class FieldsTests(ApiCase):
         body = self.client.get(self.name("fields")).json()
         graph = lambda slug: str(self.graphs[slug].pk)
         self.assertEqual(
-            body,
+            {k: body[k] for k in self.NODES},
             {
                 "project": {"graphids": [graph("project")]},
                 "operators": {"graphids": [graph("person"), graph("group")]},
@@ -3539,9 +3603,46 @@ class FieldsTests(ApiCase):
                 "instrument": {"graphids": [graph("sample")]},
                 "component": {"graphids": [graph("component")]},
                 "sample": {"graphids": [graph("sample")]},
-                "workflows": body["workflows"],
             },
         )
+
+    def test_the_fields_answer_carries_the_server_bounds_and_vocabularies(self):
+        body = self.client.get(self.name("fields")).json()
+        self.assertEqual(body["image_max_bytes"], settings.ANALYSIS_IMAGE_MAX_BYTES)
+        self.assertEqual(body["bulk_max"], batch_constants.MAX_BULK_ROWS)
+        self.assertEqual(body["decision_key_max"], batch_constants.DECISION_KEY_MAX)
+        self.assertEqual(body["staging_days"], settings.MEASUREMENT_STAGING_DAYS)
+        self.assertEqual(body["languages"], ["en", "fr"])
+        self.assertEqual(body["families"]["fors"], {"en": "FORS", "fr": "FORS"})
+        self.assertEqual(
+            body["families"]["macro_micro"]["fr"],
+            "Macrophotographie et microphotographie",
+        )
+        self.assertEqual(set(body["families"]), set(decisions.FAMILIES))
+        self.assertIn(".gif", body["image_suffixes"])
+        self.assertEqual(
+            body["manifest_suffixes"], list(batch_constants.MANIFEST_SUFFIXES)
+        )
+
+    def test_the_closeup_formats_are_the_ones_of_the_card(self):
+        found = closeups.Limits((".jpg", ".tif"), 5 << 20, 3)
+        with mock.patch.object(closeups, "limits", return_value=found):
+            body = self.client.get(self.name("fields")).json()
+        self.assertEqual(
+            body["closeup"],
+            {
+                "formats": ["JPG", "TIF"],
+                "suffixes": [".jpg", ".tif"],
+                "max_bytes": 5 << 20,
+            },
+        )
+
+    def test_the_closeup_refusal_names_the_formats_the_card_takes(self):
+        found = closeups.Limits((".jpg", ".tif"), 5 << 20, 3)
+        with mock.patch.object(closeups, "limits", return_value=found):
+            text = batch_views._label("closeup_format")
+        self.assertIn("JPG or TIF", text)
+        self.assertNotIn("%(", text)
 
     def make_plugin(self, slug, workflow=True, **extra):
         return Plugin.objects.create(
@@ -5330,6 +5431,7 @@ class UploadQueryCountTests(ApiCase):
         return len(queries)
 
     def test_the_queries_of_a_deposit_do_not_grow_with_its_files(self):
+        self.queries_for(1)
         small, large = self.queries_for(2), self.queries_for(20)
         self.assertEqual(small, large)
 

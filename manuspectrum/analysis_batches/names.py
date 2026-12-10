@@ -1,12 +1,15 @@
 """Names, statements and spot identifiers of what a campaign creates.
 
-Pure functions: no database, no model. The English and French wordings are
-fixed strings that become part of stored names; they are not translation
-catalogue entries. Parts are joined with ``" - "``; an empty part leaves no
-separator. Language maps are ``{"en": …, "fr": …}``.
+Pure functions: no database, no model. The wordings that become part of a
+stored name are catalogue entries rendered in every language of
+``settings.LANGUAGES`` (``iiif.language.gettext_map``). Parts are joined with
+``" - "``; an empty part leaves no separator. Language maps are
+``{language: text}``.
 """
 
 import re
+
+from manuspectrum.iiif import language as lang
 
 SEPARATOR = " - "
 DOCUMENT_PREFIX = "doc"
@@ -17,13 +20,6 @@ _POINT_IDENTIFIER = re.compile(
     rf"(?:{_POINT_PREFIX.pattern}|{DOCUMENT_PREFIX})-P\d{{2,}}"
 )
 _NUMBER_WIDTH = 2
-_LANGUAGES = ("en", "fr")
-
-_SAMPLE_PREFIX = {"en": "Sample", "fr": "Prélèvement"}
-_SPOT = {"en": "measurement spot", "fr": "point de mesure"}
-_IMAGING = {"en": "imaging", "fr": "imagerie"}
-_ON = {"en": "on", "fr": "sur"}
-_COLON = {"en": ":", "fr": " :"}
 
 
 def _clean(value):
@@ -35,7 +31,12 @@ def _join(*parts):
 
 
 def _each_language(build):
-    return {language: build(language) for language in _LANGUAGES}
+    return {language: build(language) for language in lang.languages()}
+
+
+def _worded(msgid, **params):
+    """*msgid* in every language, ``%(name)s`` filled from *params* (strings or language maps)."""
+    return {code: texts[0] for code, texts in lang.gettext_map(msgid, **params).items()}
 
 
 def folio_text(key):
@@ -68,21 +69,22 @@ def zone_part(component_name, folio, shelfmark):
 
 def analysis_name(code, zone, folio, shelfmark):
     """``"<code> - <zone> - <folio> - <shelfmark>"`` per language."""
-    return _each_language(lambda lang: _join(code, zone.get(lang), folio, shelfmark))
+    return _each_language(
+        lambda language: _join(code, zone.get(language), folio, shelfmark)
+    )
 
 
 def sample_name(code, zone, folio, shelfmark):
     """``"Sample <code> - <zone> - …"`` / ``"Prélèvement <code> - …"``."""
+    prefix = _worded("Sample %(code)s", code=_clean(code))
     return _each_language(
-        lambda lang: _join(
-            f"{_SAMPLE_PREFIX[lang]} {_clean(code)}", zone.get(lang), folio, shelfmark
-        )
+        lambda language: _join(prefix[language], zone.get(language), folio, shelfmark)
     )
 
 
 def component_name(name, folio, shelfmark):
     """``"<Name> - <folio> - <shelfmark>"`` per language."""
-    return _each_language(lambda lang: _join(name.get(lang), folio, shelfmark))
+    return _each_language(lambda language: _join(name.get(language), folio, shelfmark))
 
 
 def _folio_in_statement(folio):
@@ -102,15 +104,23 @@ def statement(technique_label, code, zone, folio, kind):
     without its ``f`` prefix.
     """
     page = _folio_in_statement(folio)
+    spot = _clean(code)
+    head = _worded(
+        (
+            "%(technique)s: imaging %(spot)s"
+            if kind == "imaging"
+            else "%(technique)s: measurement spot %(spot)s"
+        ),
+        technique=lang.from_texts(technique_label),
+        spot=spot,
+    )
+    wheres = {language: _clean(zone.get(language)) for language in lang.languages()}
+    placed = _worded(
+        "%(text)s on %(zone)s", text=lang.from_texts(head), zone=lang.from_texts(wheres)
+    )
 
-    def build(lang):
-        what = _IMAGING[lang] if kind == "imaging" else _SPOT[lang]
-        text = (
-            f"{_clean(technique_label.get(lang))}{_COLON[lang]} {what} {_clean(code)}"
-        )
-        where = _clean(zone.get(lang))
-        if where:
-            text += f" {_ON[lang]} {where}"
+    def build(language):
+        text = placed[language] if wheres[language] else head[language]
         if page:
             text += f", f. {page}"
         return text + "."

@@ -83,10 +83,8 @@ def _technique_word(family, run, items, language):
     """The cell text of a technique: the label of the item chosen for the family (``options["techniques"]``) in *language*, else the family word; none for a photography family."""
     if not isinstance(family, str) or family == MACRO_MICRO:
         return ""
-    chosen = (run.options.get("techniques") or {}).get(family)
-    if isinstance(chosen, str) and chosen in items:
-        return items[chosen][language]
-    return family
+    chosen = targets.technique_item(family, run.options, items)
+    return items[chosen][language] if chosen else family
 
 
 def _shown(row, field):

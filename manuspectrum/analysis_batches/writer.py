@@ -130,7 +130,6 @@ ROW_CHUNK = 5
 IMAGING_ROLE = "imaging"
 VIEW_ROLE = "micro"
 ALREADY_PROVIDED = "already_provided"
-EMBARGOED_MODELS = ("analysis", "sample")
 NOTE_SORTORDER = 1
 _NODE_OF_KEY = {"target": "component_observed"}
 
@@ -580,7 +579,10 @@ def _create_resource(run, ctx, op, journal, key, bulk):
     journal["resources"].append({"id": stored, "model": op.model, "key": key})
     if op.model == "analysis":
         journal["analysis"] = stored
-    if run.options.get("embargo") and op.model in EMBARGOED_MODELS:
+    if (
+        run.options.get("embargo")
+        and op.model not in settings.SHARED_RECORD_GRAPH_SLUGS
+    ):
         transaction.on_commit(lambda: _record_restriction(stored, run.user))
         assign_perm(embargo.NO_ACCESS, anonymous_user(), resource)
         journal["embargo"].append(stored)
@@ -714,7 +716,7 @@ def _spot_of(row, ops):
         if op.kind == "tile" and op.model == "analysis" and op.role == "point":
             return {
                 "key": plan.spot_key(row),
-                "identifier": op.values["an_identifier"]["en"],
+                "identifier": op.values["an_identifier"][settings.LANGUAGE_CODE],
             }
     return None
 

@@ -25,6 +25,7 @@ from manuspectrum.measurement_files import (
 )
 from manuspectrum.models import MeasurementItem, MeasurementNameCode, MeasurementRun
 from manuspectrum.tasks import measurement_prepare_task
+from tests import matching_fixtures
 from tests import test_measurement_catalogue as base
 from tests.explorer_fixtures import DRAFT
 from tests.measurement_fixtures import FIXTURES, elio_mca
@@ -106,6 +107,8 @@ class PrepareCase(base.CatalogueCase):
 
     def setUp(self):
         super().setUp()
+        patched = matching_fixtures.patches()
+        self.addCleanup(matching_fixtures.stop, patched)
         self.run = MeasurementRun.objects.create(
             id=uuid.uuid4(),
             user=self.editor,

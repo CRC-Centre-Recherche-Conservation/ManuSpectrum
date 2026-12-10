@@ -49,9 +49,14 @@ import uuid
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from django.utils.translation import gettext_noop
 
-from manuspectrum.constants.measurement_files import COMMON_CODES, DOCUMENT_EXTENSIONS
-from manuspectrum.constants.xy_presets import XY_PRESETS
+from manuspectrum.constants.measurement_files import (
+    LAB_SHORT_FORMS,
+    document_extensions,
+)
+from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS, XY_PRESETS
+from manuspectrum.iiif import language as lang
 from manuspectrum.measurement_files import matching, prepare
 from manuspectrum.models import (
     MeasurementDecision,
@@ -112,9 +117,39 @@ MACRO_MICRO = "macro_micro"
 """The family of a macro or micro photograph taken as an analysis of its own (the analyses campaign); no file name or preset reads as it."""
 FAMILIES = frozenset(
     {matching.family_of(key) for key in XY_PRESETS}
-    | set(COMMON_CODES.values())
+    | set(LAB_SHORT_FORMS.values())
+    | {matching.family_of(preset) for preset in TECHNIQUE_PRESETS.values()}
     | {MACRO_MICRO}
 )
+FAMILY_LABELS = {
+    "fors": gettext_noop("FORS"),
+    "ftir": gettext_noop("FTIR"),
+    "xrf": gettext_noop("XRF"),
+    "raman": gettext_noop("Raman"),
+    "mass_spec": gettext_noop("Mass spectrometry"),
+    "xrd": gettext_noop("X-ray diffraction"),
+    "uv_vis": gettext_noop("UV-visible spectroscopy"),
+    "libs": gettext_noop("Laser-induced breakdown spectroscopy"),
+    "luminescence": gettext_noop("Luminescence spectroscopy"),
+    "colorimetry": gettext_noop("Colorimetry"),
+    MACRO_MICRO: gettext_noop("Macro and micro photography"),
+}
+"""The words of each family of ``FAMILIES`` (msgids); a family without an entry shows its key."""
+
+
+def family_words():
+    """``{family: {language: word}}`` of every family of ``FAMILIES``, in every site language (``FAMILY_LABELS``); the key itself for a family with no entry."""
+    return {
+        family: {
+            code: texts[0]
+            for code, texts in lang.gettext_map(
+                FAMILY_LABELS.get(family, family)
+            ).items()
+        }
+        for family in sorted(FAMILIES)
+    }
+
+
 MAX_CODES = 500
 CODE_MAX_LENGTH = 32
 
@@ -372,7 +407,7 @@ def keepable(item) -> bool:
     return (
         item.cause == "not_measure"
         and item.reason != "document_content"
-        and extension not in DOCUMENT_EXTENSIONS
+        and extension not in document_extensions()
     )
 
 

@@ -1,5 +1,6 @@
 """Closed vocabularies of the analysis-campaign batch workflow."""
 
+from django.conf import settings
 from django.db.models import Q
 from django.utils.translation import gettext_noop
 
@@ -71,7 +72,19 @@ TO_DECIDE = (
     "technique",
     "component",
 )
-IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
+UNREADABLE_IMAGE_SUFFIXES = (".psd",)
+"""Suffixes of the picture block of ``settings.FILE_TYPES`` that no reader here opens."""
+
+
+def image_suffixes():
+    """The suffixes (with the dot) of the images the campaign takes: the picture block of ``settings.FILE_TYPES`` (``settings.FILE_TYPE_IMAGES``) less ``UNREADABLE_IMAGE_SUFFIXES``."""
+    return tuple(
+        suffix
+        for suffix in (f".{kind.lower()}" for kind in settings.FILE_TYPE_IMAGES)
+        if suffix not in UNREADABLE_IMAGE_SUFFIXES
+    )
+
+
 MANIFEST_SUFFIXES = (".jpg", ".jpeg", ".tif", ".tiff", ".png")
 """The images Arches' Image Service Manager turns into a canvas (it skips the others silently): the acquisition images of an imaging row."""
 DOCUMENT_SUFFIXES = (".pdf", ".ppt", ".pptx", ".doc", ".docx", ".odt", ".odp")
@@ -139,7 +152,7 @@ ERROR_LABELS = {
         "No measurement of this campaign has the code in this image's name."
     ),
     "closeup_format": gettext_noop(
-        "The macro/micro views of an analysis take JPEG, PNG or BMP images "
+        "The macro/micro views of an analysis take %(formats)s images "
         "only, as the analysis card states."
     ),
     "closeup_too_large": gettext_noop(
@@ -247,7 +260,7 @@ PLAN_BLOCKERS = {
     ),
     "view_limits": gettext_noop(
         "An image attached to this measurement does not fit its macro/micro "
-        "views: the card takes JPEG, PNG or BMP images up to a size and a "
+        "views: the card takes %(formats)s images up to a size and a "
         "number it states."
     ),
 }

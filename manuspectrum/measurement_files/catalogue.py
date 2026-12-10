@@ -13,6 +13,7 @@ import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied
 
 from arches.app.models.models import File, NodeGroup, ResourceInstance, TileModel
@@ -32,7 +33,7 @@ from manuspectrum.utils.roles import ROLES
 from manuspectrum.utils.spectrum_preview import is_raw_instrument
 
 EDITABLE_DOCUMENTS_LIMIT = 50
-_PREFERRED = ("en", lang.NONE)
+_PREFERRED = (settings.LANGUAGE_CODE, lang.NONE)
 
 
 @dataclass(frozen=True)

@@ -17,11 +17,18 @@ Document has one, and is read as a shelfmark token otherwise.
 
 import os
 import re
+import threading
 from dataclasses import dataclass, field
 
-from manuspectrum.constants.measurement_files import ALERT_WORDS, COMMON_CODES
-from manuspectrum.constants.xy_presets import ALREADY_COMPUTED_TWIN
+from django.conf import settings
+
+from arches.extensions.controlled_lists.models import ListItemValue
+
+from manuspectrum.constants.measurement_files import CODE_EXCLUSIONS, LAB_SHORT_FORMS
+from manuspectrum.constants.xy_presets import ALREADY_COMPUTED_TWIN, TECHNIQUE_PRESETS
+from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.models import MeasurementNameCode
+from manuspectrum.utils.data_version import data_version
 
 IGNORE = "ignore"
 FOLIO_WORDS = ("f", "fol", "folio")
@@ -50,6 +57,8 @@ COLOURS = (
     "purple",
     "pink",
 )
+"""Colour words of a file name that the colour list may not carry (synonyms); the
+words of the list are added to them (``colour_words``)."""
 _FAMILY_ALIASES = {
     "ftir_reflection": "ftir",
     "xrf_channel": "xrf",
@@ -57,11 +66,6 @@ _FAMILY_ALIASES = {
 }
 _SEPARATORS = re.compile(r"[\s_.\-]+")
 _RUNS = re.compile(r"[^\W\d_]+|\d+")
-_HYPHEN_CODES = re.compile(
-    r"(?<![^\W\d_])(?:%s)(?![^\W\d_])"
-    % "|".join(re.escape(key) for key in COMMON_CODES if "-" in key),
-    re.IGNORECASE,
-)
 _SEQUENCE = re.compile(r"\s*\d{4}-\d{4}(?=[-_.\s]|$)")
 
 
@@ -180,11 +184,104 @@ def _strip_extension(name):
     return name
 
 
-def common_codes():
-    """``{folded code: family}`` of ``COMMON_CODES``, hyphens dropped."""
-    return {
-        key.replace("-", "").casefold(): value for key, value in COMMON_CODES.items()
-    }
+_CODE_SHAPE = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")
+_memo_lock = threading.Lock()
+_memo = {}
+
+
+def memoised(name, build, version=None):
+    """The value of ``build()`` kept per process until the data version moves.
+
+    A write to a controlled list changes ``data_version()``; the value is then
+    built again by the next reader. A caller that asks for several values
+    reads the version once and passes it as *version*.
+    """
+    version = version or data_version()
+    with _memo_lock:
+        held = _memo.get(name)
+        if held is not None and held[0] == version:
+            return held[1]
+    value = build()
+    with _memo_lock:
+        _memo[name] = (version, value)
+    return value
+
+
+def _list_codes(version=None):
+    """``{folded code: family}`` read in the technique list: the preferred and alternative labels, in every language, of the items that have an XY preset.
+
+    Only a label that is one word (hyphens allowed) can be read in a file name.
+    A code that two families claim, and a single letter, is left out.
+    """
+
+    def build():
+        found, shared = {}, set()
+        rows = ListItemValue.objects.filter(
+            list_item_id__in=list(TECHNIQUE_PRESETS),
+            valuetype_id__in=("prefLabel", "altLabel"),
+        ).values_list("list_item_id", "value")
+        for item, value in rows:
+            code = (value or "").strip().casefold()
+            if len(code.replace("-", "")) < 2 or not _CODE_SHAPE.fullmatch(code):
+                continue
+            family = family_of(TECHNIQUE_PRESETS[str(item)])
+            if found.setdefault(code, family) != family:
+                shared.add(code)
+        return {code: family for code, family in found.items() if code not in shared}
+
+    return memoised("codes", build, version)
+
+
+def all_codes(version=None):
+    """``{folded code, hyphens kept: family}``: the list's codes and the laboratory's short forms, less the exclusions."""
+    codes = {key.casefold(): family for key, family in LAB_SHORT_FORMS.items()}
+    codes.update(_list_codes(version))
+    for key in CODE_EXCLUSIONS:
+        codes.pop(key.casefold(), None)
+    return codes
+
+
+def common_codes(version=None):
+    """``{folded code: family}`` of the codes read in every name, hyphens dropped."""
+    return {key.replace("-", ""): family for key, family in all_codes(version).items()}
+
+
+def _hyphen_codes(version=None):
+    """The pattern of the hyphenated codes (``FT-IR``) read as one token, longest first."""
+    keys = sorted((k for k in all_codes(version) if "-" in k), key=len, reverse=True)
+    if not keys:
+        return None
+    return re.compile(
+        r"(?<![^\W\d_])(?:%s)(?![^\W\d_])" % "|".join(re.escape(k) for k in keys),
+        re.IGNORECASE,
+    )
+
+
+def alert_words():
+    """The words that flag a test or a reference file (``settings.MEASUREMENT_ALERT_WORDS``), folded."""
+    return frozenset(word.casefold() for word in settings.MEASUREMENT_ALERT_WORDS)
+
+
+def _list_colours(version=None):
+    """The one-word labels of the colour list of a Component, in every language, as they read in a name (case-folded, with and without accents)."""
+
+    def build():
+        from manuspectrum.analysis_batches import targets
+
+        words = set()
+        for labels in targets.items_of("comp_colour").values():
+            for text in labels.values():
+                for word in ((text or "").strip().casefold(), fold(text)):
+                    if word.isalpha():
+                        words.add(word)
+        return frozenset(words)
+
+    return memoised("colours", build, version)
+
+
+def colour_words(version=None):
+    """The colour words of a file name: ``COLOURS`` and the colour list of a Component (``targets.items_of("comp_colour")``), less the alert words, which keep their meaning."""
+    return (frozenset(COLOURS) | _list_colours(version)) - alert_words()
 
 
 def user_codes(user):
@@ -192,21 +289,31 @@ def user_codes(user):
     return {c.code: c.family for c in MeasurementNameCode.objects.filter(user=user)}
 
 
-def _code_table(codes):
-    table = common_codes()
+def _code_table(codes, version=None):
+    table = common_codes(version)
     table.update({key.casefold(): value for key, value in codes.items()})
     return table
 
 
+@dataclass(frozen=True)
+class _Tables:
+    codes: dict
+    user_keys: frozenset
+    hyphens: object
+    colours: frozenset
+    alerts: frozenset
+
+
 def _scan(text, shelfmark, tables, source, folder_has_folio=False, check_other=True):
     """Classify the pieces of one name or folder part. ``source`` is ``name`` or ``folder``."""
-    table, user_keys = tables
+    table, user_keys = tables.codes, tables.user_keys
     scan = _Scan()
     sequence = _SEQUENCE.match(text) if source == "name" else None
     if sequence:
         scan.tokens.append(Token(sequence.group().strip(), "sequence", source))
         text = text[sequence.end() :]
-    text = _HYPHEN_CODES.sub(lambda found: found.group().replace("-", ""), text)
+    if tables.hyphens:
+        text = tables.hyphens.sub(lambda found: found.group().replace("-", ""), text)
     runs = _runs(text)
     count = len(runs)
     meaning = [None] * count
@@ -313,9 +420,9 @@ def _scan(text, shelfmark, tables, source, folder_has_folio=False, check_other=T
                 i += 1
             continue
         low = run.text.casefold()
-        if low in COLOURS:
+        if low in tables.colours:
             mark(i, i, "colour")
-        elif low in ALERT_WORDS:
+        elif low in tables.alerts:
             mark(i, i, "alert")
             scan.alerts.append(run.text.casefold())
         elif low in INFORMATIVE_WORDS:
@@ -373,7 +480,14 @@ def _scan(text, shelfmark, tables, source, folder_has_folio=False, check_other=T
 
 
 def _build_table(codes):
-    return _code_table(codes), frozenset(key.casefold() for key in codes)
+    version = data_version()
+    return _Tables(
+        _code_table(codes, version),
+        frozenset(key.casefold() for key in codes),
+        _hyphen_codes(version),
+        colour_words(version),
+        alert_words(),
+    )
 
 
 def read_name(name, relative_dir, shelfmark, codes):

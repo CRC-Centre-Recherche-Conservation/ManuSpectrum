@@ -24,6 +24,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Mapping
 
+from django.conf import settings
+
 from arches.app.models.models import NodeGroup, TileModel
 from arches.app.utils.permission_backend import (
     get_createable_resource_models,
@@ -61,7 +63,6 @@ from manuspectrum.utils.values import present
 CLOSE_SPOTS = 0.01
 MAX_CLOSE_PAIRS = 100
 MAX_SHARED_NAMES = 100
-LANGUAGES = ("en", "fr")
 
 BLOCK_CONFLICT = "conflict"
 BLOCK_CODE_MISSING = "code_missing"
@@ -342,6 +343,7 @@ class Context:
     component_names: dict = field(default_factory=dict)
     component_zones: dict = field(default_factory=dict)
     planned_components: set = field(default_factory=set)
+    macro_micro: frozenset = frozenset()
     planned_samples: set = field(default_factory=set)
     planned_spots: dict = field(default_factory=dict)
     resolved: dict = field(default_factory=dict)
@@ -357,7 +359,7 @@ def _text(value):
 
 
 def _both(text):
-    return {language: text for language in LANGUAGES}
+    return {language: text for language in lang.languages()}
 
 
 def _span(value):
@@ -381,7 +383,7 @@ def _per_language(language_map):
         language: (
             language_map.get(language) or language_map.get(lang.NONE) or [spare]
         )[0]
-        for language in LANGUAGES
+        for language in lang.languages()
     }
 
 
@@ -463,6 +465,7 @@ def context(run, frames=None):
         rows=rows,
         nodes=nodes,
         items=targets.items_of("technique"),
+        macro_micro=frozenset(targets.macro_micro_items()),
         cards=cards,
         components={c: _per_language(found.get(c, {})) for c in component_ids},
         component_names=found,
@@ -777,15 +780,21 @@ def _has_zone(ctx, analysis):
     )
 
 
-def _own_photo(row):
-    """Whether *row* is an isolated macro/micro photo taken as an analysis of its own: its image is a view, not a manifest."""
+def _own_photo(ctx, row):
+    """Whether *row* is an isolated macro/micro photo taken as an analysis of its own: its image is a view, not a manifest.
+
+    Its technique is the macro/micro family or an item under the anchors of
+    the technique list (``ctx.macro_micro``).
+    """
     technique = (row.cells.get("technique") or {}).get("value")
-    return row.kind == "imaging" and technique == MACRO_MICRO
+    return row.kind == "imaging" and (
+        technique == MACRO_MICRO or technique in ctx.macro_micro
+    )
 
 
 def _manifest_items(ctx, row):
     """The deposited images the manifest of *row* would be made of: those of an imaging row (an own photo excepted) whose Analysis holds no manifest yet."""
-    if row.kind != "imaging" or _own_photo(row):
+    if row.kind != "imaging" or _own_photo(ctx, row):
         return []
     if row.analysis_id and any(
         present(value) for value in _stored_values(ctx, str(row.analysis_id), "imaging")
@@ -796,7 +805,7 @@ def _manifest_items(ctx, row):
 
 def _view_items(ctx, row):
     """The deposited images that become views of the analysis of *row* (macro/micro): those of a point row or of an own photo."""
-    if row.kind == "point" or _own_photo(row):
+    if row.kind == "point" or _own_photo(ctx, row):
         return ctx.images.get(str(row.id), [])
     return []
 
@@ -886,7 +895,7 @@ def _blockers(ctx, row, existing):
             found.append(BLOCK_OTHER_PROJECT)
         return found
     family = _cell(row, "technique")
-    if family and ctx.options.get("techniques", {}).get(family) not in ctx.items:
+    if family and targets.technique_item(family, ctx.options, ctx.items) is None:
         found.append(BLOCK_TECHNIQUE_UNDECIDED)
     key = targets.component_key(_cell(row, "folio"), _cell(row, "word"))
     if (
@@ -976,10 +985,12 @@ def _component(ctx, draft, folio_text):
     if action == "existing":
         stored = choice["component"]
         return stored, _zones_of(ctx, stored, folio_text)
-    typed = {language: choice["name"][language].strip() for language in LANGUAGES}
+    typed = {
+        language: choice["name"][language].strip() for language in lang.languages()
+    }
     zone = {
         language: names.zone_part(typed[language], folio_text, ctx.shelfmark)
-        for language in LANGUAGES
+        for language in lang.languages()
     }
     if placeholder not in ctx.planned_components:
         draft.components.add(placeholder)
@@ -1039,7 +1050,7 @@ def _zones_of(ctx, component, folio_text):
         return _both("")
     return {
         language: names.zone_part(stored[language], folio_text, ctx.shelfmark)
-        for language in LANGUAGES
+        for language in lang.languages()
     }
 
 
@@ -1097,7 +1108,7 @@ def _build_new(ctx, draft):
     code = _text(_cell(row, "code"))
     folio_text = _folio_text(row)
     span = _span(_cell(row, "date"))
-    item = ctx.options["techniques"][_cell(row, "technique")]
+    item = targets.technique_item(_cell(row, "technique"), ctx.options, ctx.items)
     target, zone = _component(ctx, draft, folio_text)
     spot, identifier = _spot(ctx, draft, folio_text)
     frames = _frames(row)
@@ -1189,7 +1200,9 @@ def _campaign_tiles(ctx, draft, resource, family, missing):
     place = ctx.options.get("place")
     if place and missing("place"):
         draft.op("tile", "analysis", "place", resource, {"an_place": [str(place)]})
-    instrument = (ctx.options.get("instruments") or {}).get(family)
+    instrument = (ctx.options.get("instruments") or {}).get(
+        targets.technique_family(family)
+    )
     if instrument and missing("instrument"):
         draft.op(
             "tile", "analysis", "instrument", resource, {"instrument": str(instrument)}
@@ -1210,13 +1223,14 @@ def _build_existing(ctx, draft):
     assumed = (row.cells.get("date") or {}).get("degree") == "assumed"
 
     observed_target = _stored_target(ctx, row, stored("component_observed"))
+    known = lang.languages()
     for tile, value in _stored(ctx, analysis, "an_name")[:1]:
         texts = {
             language: found[0]
             for language, found in lang.string_map(value).items()
-            if language in LANGUAGES and found
+            if language in known and found
         }
-        if code and texts and len(texts) < len(LANGUAGES):
+        if code and texts and len(texts) < len(known):
             made = names.analysis_name(
                 code,
                 _stored_zone_names(ctx, observed_target, folio_text),
@@ -1228,7 +1242,7 @@ def _build_existing(ctx, draft):
                 "analysis",
                 "name",
                 analysis,
-                {"an_name": {l: made[l] for l in LANGUAGES if l not in texts}},
+                {"an_name": {l: made[l] for l in known if l not in texts}},
                 tile=str(tile.pk),
             )
 
@@ -1570,7 +1584,9 @@ def _shared_names(plans, language):
     by_name = defaultdict(list)
     for found in plans:
         if found.name is not None:
-            text = (found.name.get(language) or found.name["en"]).strip()
+            text = (
+                found.name.get(language) or found.name[settings.LANGUAGE_CODE]
+            ).strip()
             by_name[text].append(found.row_id)
     return [
         {"code": WARN_NAMES_SHARED, "name": text, "rows": ids}

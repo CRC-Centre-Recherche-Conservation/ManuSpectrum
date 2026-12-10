@@ -7,6 +7,7 @@ from manuspectrum.analysis_batches.sources import files
 from manuspectrum.analysis_batches.sources import base
 from manuspectrum.analysis_batches.sources.base import Claim, folio_key, row_key
 from manuspectrum.models import MeasurementItem, MeasurementRun
+from tests import matching_fixtures
 
 CODES = {"X": "xrf"}
 
@@ -78,6 +79,8 @@ class StemTests(SimpleTestCase):
 
 class FilesCase(TestCase):
     def setUp(self):
+        patched = matching_fixtures.patches()
+        self.addCleanup(matching_fixtures.stop, patched)
         user = User.objects.create_user("src", password="x")
         self.run = MeasurementRun.objects.create(
             id=uuid.uuid4(),

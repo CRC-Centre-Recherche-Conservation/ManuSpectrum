@@ -1591,6 +1591,18 @@ class ManifestViewContractTests(unittest.TestCase):
             f"Arches' manifest_manager view changed: {self.RECHECK}.",
         )
 
+    def test_the_suffixes_the_core_view_takes_are_the_ones_the_campaign_sends(self):
+        from manuspectrum.constants.analysis_batches import MANIFEST_SUFFIXES
+
+        source = self.source()
+        listed = source.partition("acceptable_types = [")[2].partition("]")[0]
+        self.assertEqual(
+            sorted(re.findall(r'"(\.[a-z]+)"', listed)),
+            sorted(MANIFEST_SUFFIXES),
+            f"Arches' manifest_manager accepts other image types: {self.RECHECK}, "
+            "and MANIFEST_SUFFIXES.",
+        )
+
     def test_the_credit_is_not_passed_when_a_manifest_is_created(self):
         source = "".join(self.source().split())
         call = source.partition("pres_dict=create_manifest(")[2].partition(")")[0]
