@@ -311,6 +311,22 @@ describe("campaign summary step", () => {
         expect(el.textContent).toContain("2 components");
     });
 
+    it("draws every link as a link and says which ones open a new tab", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        for (const a of el.querySelectorAll("li a.ac-wrap")) {
+            expect(a.classList.contains("btn-link")).toBe(true);
+            expect(a.parentElement.textContent).toContain("(new tab)");
+        }
+        const cta = [...el.querySelectorAll(".bbma-summary-cta")];
+        const external = cta.filter((a) => a.getAttribute("target"));
+        expect(external.length).toBeGreaterThan(0);
+        for (const a of external) expect(a.textContent).toContain("(new tab)");
+        for (const a of cta.filter((a) => !a.getAttribute("target"))) {
+            expect(a.textContent).not.toContain("(new tab)");
+        }
+    });
+
     it("reads the run, the report, the rows and the workflows once each", async () => {
         const mounted = await mount();
         el = mounted.el;

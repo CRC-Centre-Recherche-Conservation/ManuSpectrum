@@ -25,6 +25,7 @@ import {
     DATE_FORMAT,
     formOf,
     loadImageText,
+    imageNone,
     optionsOf,
     saveDocument,
     spanError,
@@ -169,6 +170,8 @@ const viewModel = function (params) {
     });
 
     self.imageApi = host.store.api;
+    self.lacksImage = ko.pureComputed(() => self.imageText() === imageNone());
+    self.photosPending = () => form?.dirty?.(true);
     self.savedRunId = ko.pureComputed(() => {
         const kept = form?.savedData?.();
         return kept && kept.run_id && kept.document_id === self.documentId()
@@ -253,6 +256,7 @@ const viewModel = function (params) {
         self.spanError.dispose();
         self.savedRunId.dispose();
         self.activeNewResourceInstance.dispose();
+        self.lacksImage.dispose();
     };
 };
 

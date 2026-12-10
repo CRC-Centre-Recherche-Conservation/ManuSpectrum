@@ -126,7 +126,7 @@ export const saveDocument = async ({ api, workflowId, draft, options }) => {
     }
 };
 
-const imageNone = () =>
+export const imageNone = () =>
     t(
         "acImageNone",
         "This document has no image: the measurements will be created without a position.",

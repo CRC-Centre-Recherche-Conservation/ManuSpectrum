@@ -119,6 +119,41 @@ export const cellText = (field, cell, context) => {
     return typeof value === "string" ? value : JSON.stringify(value);
 };
 
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+const realDay = (text) => {
+    const found = DAY.exec(text);
+    if (!found) return false;
+    const [year, month, day] = found.slice(1).map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return (
+        date.getUTCFullYear() === year &&
+        date.getUTCMonth() === month - 1 &&
+        date.getUTCDate() === day
+    );
+};
+
+/**
+ * Why a date editor's input cannot be sent, `null` when it can: each day
+ * typed must be a real `YYYY-MM-DD` day (the date picker's lenient reading
+ * can hand back text made of two dates), and the end may not precede the
+ * start.
+ */
+export const dateProblem = (input) => {
+    const start = trimmed(input && input.start);
+    const end = trimmed(input && input.end);
+    if ([start, end].some((day) => day && !realDay(day))) {
+        return t(
+            "acDateInvalid",
+            "Type the date as YYYY-MM-DD, for example 2026-05-01.",
+        );
+    }
+    if (start && end && end < start) {
+        return t("acSpanError", "The end date is before the start date.");
+    }
+    return null;
+};
+
 const trimmed = (input) => (typeof input === "string" ? input.trim() : "");
 
 /**
@@ -219,6 +254,27 @@ const claimDegree = (claim) => {
     return claim.rule ? "deduced" : "read";
 };
 
+const RULES = {
+    day_month_read: [
+        "acRuleDayMonthRead",
+        "day and month order read from the values",
+    ],
+    day_month_unknown: ["acRuleDayMonthUnknown", "day and month order unknown"],
+    family_of_content: ["acRuleContentFamily", "family of the file content"],
+    genre_of_zone: ["acRuleGenreOfZone", "kind of the annotated zone"],
+};
+
+/**
+ * The words of the rule a claim was made by: a stored rule code in the page's
+ * language; a sentence an older server stored as it is; nothing for a code
+ * this page does not know.
+ */
+export const ruleText = (rule) => {
+    if (typeof rule !== "string" || !rule) return "";
+    if (has(RULES, rule)) return t(RULES[rule][0], RULES[rule][1]);
+    return /^[a-z][a-z0-9_]*$/.test(rule) ? "" : rule;
+};
+
 const claimLine = (claim) => {
     const degree = degreeLabel(claimDegree(claim));
     const source = sourceLabel(claim.source);
@@ -231,7 +287,7 @@ const claimLine = (claim) => {
         head,
         place,
         raw: claim.raw === undefined || claim.raw === null ? "" : claim.raw,
-        rule: claim.rule ? ` — ${claim.rule}` : "",
+        rule: ruleText(claim.rule) ? ` — ${ruleText(claim.rule)}` : "",
     });
 };
 

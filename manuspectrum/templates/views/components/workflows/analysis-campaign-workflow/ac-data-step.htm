@@ -43,6 +43,13 @@
 
             <p class="help-block">{% trans "Measurement files, the lab's table, an Annotate-On export, imaging maps: everything goes in the same place." %}</p>
 
+            <!-- ko if: canDownloadTable -->
+            <div class="d-flex flex-wrap align-items-center gap-10">
+                <a class="btn btn-default btn-sm" download data-bind="attr: { href: workbookUrl }"><i class="fa fa-download" aria-hidden="true"></i> {% trans "Download the table to fill in" %}</a>
+                <span class="help-block">{% trans "Complete it, save it as .xlsx and drop it here." %}</span>
+            </div>
+            <!-- /ko -->
+
             <div class="d-flex flex-wrap align-items-center gap-10" data-bind="visible: readButton">
                 <span class="mf-count" role="status" data-bind="visible: view() === 'received', text: receivedText"></span>
                 <span class="mf-count" role="status" data-bind="visible: view() !== 'received', text: newFilesText"></span>
@@ -209,6 +216,7 @@
             <div class="mf-causes-foot d-flex flex-wrap align-items-center gap-8">
                 <button type="button" class="btn btn-link btn-xs" data-bind="click: openSettings"><i class="fa fa-sliders" aria-hidden="true"></i> {% trans "Your settings" %}</button>
                 <button type="button" class="btn btn-link btn-xs" data-bind="click: openDictionary"><i class="fa fa-book" aria-hidden="true"></i> {% trans "Your dictionary" %}</button>
+                <label class="checkbox-inline text-sm" data-bind="visible: pending"><input type="checkbox" data-bind="checked: remember, enable: editable() && !busy()"> {% trans "Remember for my next campaigns" %}</label>
                 <span class="text-muted text-sm" data-bind="text: keptHint"></span>
             </div>
         </div>
@@ -221,12 +229,6 @@
                 <button type="button" class="btn btn-default btn-sm" data-bind="enable: !busy(), click: addMeasurement">{% trans "Add a measurement" %}</button>
                 <span class="help-block">{% trans "Type a measurement by hand: it joins the table." %}</span>
             </div>
-            <!-- ko if: canDownloadTable -->
-            <div class="d-flex flex-wrap align-items-center gap-10">
-                <a class="btn btn-default btn-sm" download data-bind="attr: { href: workbookUrl }"><i class="fa fa-download" aria-hidden="true"></i> {% trans "Download the table to fill in" %}</a>
-                <span class="help-block">{% trans "Complete it, save it as .xlsx and drop it here." %}</span>
-            </div>
-            <!-- /ko -->
         </div>
         <!-- /ko -->
     </div>

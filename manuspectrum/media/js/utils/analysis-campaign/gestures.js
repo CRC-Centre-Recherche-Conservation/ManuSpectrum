@@ -288,6 +288,29 @@ export const noneGesture = ({ row }) => {
 /** Whether a row waits for its page to be validated. */
 const toCheck = (row) => placeable(row) && stateOf(row) === "to_check";
 
+/** The rows of *rows* waiting to be checked whose position is not drawn on their page's own image (`page_by` is not `image`). */
+export const foreignRows = (rows) =>
+    (rows || []).filter((row) => toCheck(row) && row.page_by !== "image");
+
+/** « No position for the N rows drawn on another image »: *n* is the count of `foreignRows`. */
+export const foreignText = (n) =>
+    plural(
+        n,
+        "acImageNoneForeign",
+        "No position for the {n} row drawn on another image",
+        "No position for the {n} rows drawn on another image",
+    );
+
+/** « No position » for every row of *rows* drawn on another image, in one call: `{kind: "none_many", items}` or `{refusal: "nothing_foreign"}`. */
+export const noneForeignGesture = ({ rows }) => {
+    const found = foreignRows(rows);
+    if (!found.length) return refused("nothing_foreign");
+    return {
+        kind: "none_many",
+        items: found.map((row) => ({ row: row.id, position: { ...NONE } })),
+    };
+};
+
 /** The component zones of *page* nobody checked yet, drawn on the page's own image: a zone of another image is never written, so it is never to check. */
 export const zonesToCheck = (zones, page) =>
     page
@@ -310,7 +333,7 @@ export const zonesToCheck = (zones, page) =>
 export const validateGesture = ({ rows, zones, page }) => {
     const waiting = (rows || []).filter(toCheck);
     const marked = zonesToCheck(zones, page);
-    const foreign = waiting.filter((row) => row.page_by !== "image");
+    const foreign = foreignRows(waiting);
     if (foreign.length) {
         return {
             refusal: "foreign_image",
@@ -460,6 +483,10 @@ const REFUSALS = {
         "acImageNoImage",
         "This page has no image to place the measurement on.",
     ],
+    nothing_foreign: [
+        "acImageNothingForeign",
+        "No position on this page is drawn on another image.",
+    ],
     foreign_image: [
         "acImageForeignImage",
         "{names}: drawn on another image than this page's. Place again on this page, then validate.",
@@ -530,6 +557,14 @@ export const liveText = (result, row, page) => {
     }
     if (result.kind === "none") {
         return tv("acImageNoPosition", "{code}: no position.", { code });
+    }
+    if (result.kind === "none_many") {
+        return plural(
+            result.items.length,
+            "acImageNoPositionMany",
+            "{n} row set to no position.",
+            "{n} rows set to no position.",
+        );
     }
     const zones = Object.keys(result.zones || {}).length;
     const positions = plural(

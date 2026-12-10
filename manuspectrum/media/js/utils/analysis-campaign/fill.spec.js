@@ -4,7 +4,13 @@ vi.mock("arches", () => ({
     default: { activeLanguage: "en", translations: {} },
 }));
 
-import { LIKE_FIELDS, fillPlan, fillValue, likeValues } from "./fill";
+import {
+    LIKE_FIELDS,
+    fillChanges,
+    fillPlan,
+    fillValue,
+    likeValues,
+} from "./fill";
 
 const view = (id, cells = {}, extra = {}) => ({
     id,
@@ -110,5 +116,30 @@ describe("likeValues", () => {
             { field: "folio", value: "12r" },
         ]);
         expect(likeValues(view("s", {}))).toEqual([]);
+    });
+});
+
+describe("fillChanges", () => {
+    const typed = (value) => ({ value, degree: "typed", source: "typed" });
+    const E = view("e", { folio: cell("12r") });
+    const F = view("f", { folio: typed("20v") });
+    const G = view("g", {});
+
+    it("lists only the rows whose value would change, with the value to write", () => {
+        const found = fillChanges("folio", A, [E, B, F, G]);
+        expect(found.value).toBe("12r");
+        expect(found.changing.map((v) => v.id)).toEqual(["b", "f", "g"]);
+        expect(found.same).toBe(1);
+    });
+
+    it("counts the values read from files that would be replaced, not typed ones nor empty cells", () => {
+        const found = fillChanges("folio", A, [E, B, F, G]);
+        expect(found.replaced).toBe(1);
+    });
+
+    it("has nothing to write when the source holds no value", () => {
+        const found = fillChanges("folio", G, [A, B]);
+        expect(found.value).toBeNull();
+        expect(found.changing).toEqual([]);
     });
 });

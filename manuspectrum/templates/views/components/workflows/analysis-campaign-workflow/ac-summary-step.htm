@@ -75,7 +75,7 @@
         </header>
         <ul class="bbma-summary-list">
             <!-- ko foreach: items -->
-            <li class="bbma-summary-row p-10"><a class="ac-wrap" target="_blank" rel="noopener" data-bind="attr: { href: href }, text: label"></a></li>
+            <li class="bbma-summary-row p-10"><a class="btn btn-link ac-wrap" target="_blank" rel="noopener" data-bind="attr: { href: href }, text: label"></a> <span class="text-muted text-sm">{% trans "(new tab)" %}</span></li>
             <!-- /ko -->
         </ul>
     </section>
@@ -94,7 +94,7 @@
                 <span data-bind="text: text"></span>
                 <!-- /ko -->
                 <!-- ko if: $data.href -->
-                <a data-bind="attr: { href: href }, text: text"></a>
+                <a class="btn btn-link" data-bind="attr: { href: href }, text: text"></a>
                 <!-- /ko -->
                 <!-- ko if: $data.step -->
                 <button type="button" class="btn btn-link btn-xs" data-bind="click: $component.goToRemaining">{% trans "See them on the image" %}</button>
@@ -114,6 +114,9 @@
         <a class="bbma-summary-cta" data-bind="attr: { href: href, target: external ? '_blank' : null, rel: external ? 'noopener' : null, download: $data.download ? '' : null }">
             <small class="bbma-summary-cta-eyebrow" data-bind="text: eyebrow"></small>
             <span class="bbma-summary-cta-name" data-bind="text: label"></span>
+            <!-- ko if: external -->
+            <small class="ac-new-tab">{% trans "(new tab)" %}</small>
+            <!-- /ko -->
         </a>
         <!-- /ko -->
     </div>

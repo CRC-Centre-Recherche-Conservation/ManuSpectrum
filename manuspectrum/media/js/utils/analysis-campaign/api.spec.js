@@ -519,6 +519,21 @@ describe("the campaign's own routes", () => {
         expect(sent(fetchImpl, 0).url).toBe(`${RUNS}/r1/report?lang=fr`);
     });
 
+    it("decide sends remember only when it is true", async () => {
+        const { api, fetchImpl } = make(
+            json({ items: [] }),
+            json({ items: [] }),
+            json({ items: [] }),
+        );
+        const body = { kind: "conflict", key: "k", action: "keep" };
+        await api.decide("r1", { ...body, remember: true });
+        await api.decide("r1", { ...body, remember: false });
+        await api.decide("r1", body);
+        expect(sent(fetchImpl, 0).body).toEqual({ ...body, remember: true });
+        expect(sent(fetchImpl, 1).body).toEqual(body);
+        expect(sent(fetchImpl, 2).body).toEqual(body);
+    });
+
     it("decide posts kind, key, action and a value only when given", async () => {
         const { api, fetchImpl } = make(
             json({ items: [] }),

@@ -19,7 +19,9 @@
     <!-- /ko -->
     <div class="mf-note" role="status" data-bind="visible: notice, text: notice"></div>
     <div class="mf-note" role="status" data-bind="visible: closedNote, text: closedNote"></div>
-    <p class="mf-empty" role="status" data-bind="visible: noImage">{% trans "This document has no page image to place the measurements on." %}</p>
+    <p class="mf-empty" role="status" data-bind="visible: noImage">{% trans "This document has no page image to place the measurements on." %}
+        <button type="button" class="btn btn-link btn-xs" data-bind="click: goToDocument">{% trans "Go to « Document » to add an image" %}</button>
+    </p>
     <!-- /ko -->
     <p class="mf-empty" role="status" data-bind="visible: !ready()">{% trans "Reading the pages…" %}</p>
 
@@ -87,6 +89,7 @@
         <button type="button" class="btn btn-default btn-sm" data-bind="visible: mapOffered, attr: { 'aria-pressed': tool() === 'map' ? 'true' : 'false' }, css: { active: tool() === 'map' }, enable: editable, click: function() { chooseTool('map'); }"><i class="fa fa-map-o" aria-hidden="true"></i> {% trans "Place the map" %}</button>
     </div>
     <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy(), click: placeNone">{% trans "No position" %} <kbd>N</kbd></button>
+    <button type="button" class="btn btn-default btn-sm" data-bind="visible: foreignCount, text: foreignLabel, enable: editable() && !busy(), click: placeForeignNone"></button>
     <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy() && toValidate() > 0, click: validatePage">{% trans "Validate the page" %} <kbd>V</kbd></button>
     <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy() && undoable(), click: undoLast">{% trans "Undo" %}</button>
     <button type="button" class="btn btn-default btn-sm" data-bind="attr: { 'aria-expanded': preciseOpen() ? 'true' : 'false', 'aria-controls': coordinatesId + '-group' }, css: { active: preciseOpen }, click: togglePrecise"><i class="fa" aria-hidden="true" data-bind="css: preciseOpen() ? 'fa-caret-up' : 'fa-caret-down'"></i> {% trans "Precise placement" %}</button>

@@ -393,6 +393,20 @@ describe("the files panel of the analysis campaign", () => {
             expect(document.activeElement).toBe(eye);
             ko.components.unregister("mf-file-preview");
         });
+
+        it("mounts no preview and asks for none for a file without an id", async () => {
+            ko.components.register("mf-file-preview", {
+                template: "<div class='stub-preview'></div>",
+            });
+            const { el } = await mount({
+                files: [
+                    file({ id: null, name: "doc.pdf", nature: "document" }),
+                ],
+            });
+            expect(el.querySelector(".stub-preview")).toBeNull();
+            expect(calls.filter((c) => c.url.includes("/preview"))).toEqual([]);
+            ko.components.unregister("mf-file-preview");
+        });
     });
 
     describe("opened on one row", () => {

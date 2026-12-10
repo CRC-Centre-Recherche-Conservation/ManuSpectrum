@@ -11,6 +11,11 @@ import template from "templates/views/components/workflows/analysis-campaign-wor
 
 const viewModel = function (params) {
     this.editor = params.editor;
+    // The caret would otherwise open at the end of the old value, and a typed value would be appended to it.
+    this.selectText = (data, event) => {
+        if (event.target && event.target.select) event.target.select();
+        return true;
+    };
 };
 
 ko.components.register("ac-cell-editor", {

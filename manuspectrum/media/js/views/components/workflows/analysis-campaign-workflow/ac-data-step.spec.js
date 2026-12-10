@@ -30,6 +30,20 @@ vi.mock("arches", () => ({
     },
 }));
 vi.mock("js-cookie", () => ({ default: { get: vi.fn() } }));
+const deposit = vi.hoisted(() => ({ options: null }));
+vi.mock(
+    "views/components/workflows/measurement-files-workflow/mf-deposit",
+    async (original) => {
+        const module = await original();
+        return {
+            ...module,
+            createDeposit: (options) => {
+                deposit.options = options;
+                return module.createDeposit(options);
+            },
+        };
+    },
+);
 vi.mock(
     "templates/views/components/workflows/analysis-campaign-workflow/ac-data-step.htm",
     async () => ({
@@ -519,18 +533,64 @@ describe("the Your data step of the analysis campaign", () => {
         expect(calls.filter((c) => c.url.includes("workbook"))).toEqual([]);
     });
 
-    it("hides the table to fill in when no row holds a file or the run is closed", async () => {
-        world.rows = [{ id: "a", kind: "point", files: [] }];
-        const empty = await mount();
-        expect(empty.el.textContent).not.toContain(
-            "Download the table to fill in",
+    it("offers the blank table before any reading, next to the drop zone", async () => {
+        world.run = { ...RUN, state: "collecting" };
+        world.rows = [];
+        world.items = [];
+        world.counts = { ...world.counts, table: 0, measure: 0 };
+        const { el } = await mount();
+        const link = [...el.querySelectorAll("a")].find((a) =>
+            a.textContent.includes("Download the table to fill in"),
         );
+        expect(link).toBeTruthy();
+        expect(
+            link.closest(".mf-block").querySelector(".mf-dropwrap"),
+        ).toBeTruthy();
+    });
+
+    it("hides the table to fill in once the run is closed", async () => {
         world.rows = ROWS;
         world.run = { ...RUN, state: "written" };
         const closed = await mount();
         expect(closed.el.textContent).not.toContain(
             "Download the table to fill in",
         );
+    });
+
+    it("reads by itself when an upload ends and files wait", async () => {
+        world.run = { ...RUN, state: "collecting" };
+        world.rows = [];
+        world.items = [];
+        await mount();
+        calls.length = 0;
+        await deposit.options.onSent();
+        await settle();
+        expect(requests()).toContain("POST runs/r1/prepare");
+    });
+
+    it("does not read when the upload left nothing new to read", async () => {
+        await mount();
+        calls.length = 0;
+        await deposit.options.onSent();
+        await settle();
+        expect(requests()).not.toContain("POST runs/r1/prepare");
+    });
+
+    it("keeps an answer on this campaign unless « Remember » is ticked", async () => {
+        const { el } = await mount();
+        await press(el, "That's right");
+        expect(calls.find((c) => c.method === "POST").body).not.toHaveProperty(
+            "remember",
+        );
+        world.items = NOTICES;
+        const again = await mount();
+        const box = [...again.el.querySelectorAll("label")].find((l) =>
+            l.textContent.includes("Remember for my next campaigns"),
+        );
+        box.querySelector("input").click();
+        calls.length = 0;
+        await press(again.el, "That's right");
+        expect(calls.find((c) => c.method === "POST").body.remember).toBe(true);
     });
 
     it("opens the files panel on the list a line names", async () => {

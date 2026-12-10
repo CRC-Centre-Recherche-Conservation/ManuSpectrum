@@ -177,33 +177,17 @@ describe("exportLine", () => {
 });
 
 describe("canDownloadTable", () => {
-    const withFile = { id: "w1", files: [{ nature: "measure" }] };
-    const noFile = { id: "w2", files: [] };
-
-    it("is true in review when a row holds a file", () => {
-        expect(canDownloadTable(run("review"), [noFile, withFile])).toBe(true);
-    });
-
-    it("does not count the files of imaging rows", () => {
-        const imaging = {
-            id: "w4",
-            kind: "imaging",
-            files: [{ nature: "image" }],
-        };
-        expect(canDownloadTable(run("review"), [imaging])).toBe(false);
-        expect(canDownloadTable(run("review"), [imaging, withFile])).toBe(true);
-    });
-
-    it("is false without a row holding a file, or without rows", () => {
-        expect(canDownloadTable(run("review"), [noFile])).toBe(false);
-        expect(canDownloadTable(run("review"), [{ id: "w3" }])).toBe(false);
-        expect(canDownloadTable(run("review"), [])).toBe(false);
-        expect(canDownloadTable(run("review"), null)).toBe(false);
+    it("is true whenever the run can still change, with or without a row or a file", () => {
+        for (const state of ["collecting", "review"]) {
+            expect(canDownloadTable(run(state), [])).toBe(true);
+            expect(canDownloadTable(run(state), null)).toBe(true);
+            expect(canDownloadTable(run(state))).toBe(true);
+        }
     });
 
     it("is false when the run can no longer change", () => {
-        expect(canDownloadTable(run("written"), [withFile])).toBe(false);
-        expect(canDownloadTable(run("preparing"), [withFile])).toBe(false);
-        expect(canDownloadTable(null, [withFile])).toBe(false);
+        expect(canDownloadTable(run("written"))).toBe(false);
+        expect(canDownloadTable(run("preparing"))).toBe(false);
+        expect(canDownloadTable(null)).toBe(false);
     });
 });

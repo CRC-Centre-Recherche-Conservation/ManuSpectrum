@@ -14,6 +14,7 @@ import {
     blockerGroups,
     canCreate,
     compare,
+    createConfirmText,
     createLabel,
     differenceRows,
     heldQuestion,
@@ -771,5 +772,69 @@ describe("images in the plan", () => {
             percent: "",
             width: "100%",
         });
+    });
+});
+
+describe("« Create » with blocked rows", () => {
+    const counts = { create: 54, complete: 2, blocked: 7 };
+
+    it("keeps the plain label when no row is blocked", () => {
+        expect(createLabel(false, { create: 3, blocked: 0 })).toBe("Create");
+        expect(createLabel(false)).toBe("Create");
+    });
+
+    it("says how many analyses it writes and how many rows stay blocked", () => {
+        expect(createLabel(false, counts)).toBe(
+            "Create 56 analyses — 7 blocked rows will not be written",
+        );
+        expect(createLabel(false, { create: 1, complete: 0, blocked: 1 })).toBe(
+            "Create 1 analysis — 1 blocked row will not be written",
+        );
+    });
+
+    it("keeps « Resume » for a stopped campaign", () => {
+        expect(createLabel(true, counts)).toBe("Resume");
+    });
+
+    it("words the confirmation, null when nothing is blocked or the campaign resumes", () => {
+        expect(createConfirmText(counts)).toContain("7 blocked rows");
+        expect(createConfirmText(counts)).toContain("56");
+        expect(createConfirmText({ create: 3, blocked: 0 })).toBeNull();
+    });
+});
+
+describe("the blockers of a missing field", () => {
+    const labels = {
+        blockers: {
+            code_missing: "No lab code.",
+            technique_missing: "No technique.",
+            date_missing: "No date.",
+        },
+    };
+    const plan = {
+        labels,
+        rows: [
+            { row: "a", blockers: ["date_missing"] },
+            { row: "b", blockers: ["code_missing", "technique_missing"] },
+            { row: "c", blockers: ["required_missing"] },
+        ],
+    };
+    const groups = blockerGroups(plan, []);
+    const step = (code) => groups.find((g) => g.code === code).step;
+
+    it("sends a missing date to the Document step, the other fields to the table", () => {
+        expect(step("date_missing")).toBe("ac-document");
+        expect(step("code_missing")).toBe("ac-table");
+        expect(step("technique_missing")).toBe("ac-table");
+    });
+
+    it("still sends the old combined blocker to the table", () => {
+        expect(step("required_missing")).toBe("ac-table");
+    });
+
+    it("labels the button of the date blocker with the step it goes to", () => {
+        expect(goToLabel(step("date_missing"))).toBe(
+            "Go to the « Document » step",
+        );
     });
 });

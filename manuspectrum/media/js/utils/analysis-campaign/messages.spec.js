@@ -45,6 +45,14 @@ describe("createdCounts", () => {
     });
 });
 
+describe("deleteWarning of a deleted campaign", () => {
+    it("says it is already deleted and what « Delete » then does", () => {
+        expect(deleteWarning({ state: "undone" })).toBe(
+            "This campaign is already deleted: « Delete » removes it from your unfinished workflows.",
+        );
+    });
+});
+
 describe("deleteWarning", () => {
     it("says nothing is written before the first row is written", () => {
         for (const run of [

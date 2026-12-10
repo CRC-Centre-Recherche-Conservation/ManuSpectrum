@@ -130,4 +130,14 @@ describe("statusLine", () => {
             "1 file read · 1 measurement found",
         );
     });
+
+    it("counts the files of the last reading only while new files wait", () => {
+        const waiting = { ...run({ total: 12 }), state: "review" };
+        expect(statusLine(waiting, 11, 11)).toBe(
+            "11 files read · 11 measurements found",
+        );
+        expect(statusLine(waiting, 11, null)).toBe(
+            "12 files read · 11 measurements found",
+        );
+    });
 });

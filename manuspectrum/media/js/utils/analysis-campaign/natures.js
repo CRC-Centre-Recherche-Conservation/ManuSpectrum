@@ -205,11 +205,18 @@ export const natureLines = (run, rows, extra = {}) => {
     return lines;
 };
 
+const filesRead = (run, read) => {
+    const total = count(run && run.counts && run.counts.total);
+    return read === null || read === undefined
+        ? total
+        : Math.min(total, count(Number(read)));
+};
+
 /** « 38 files read · 12 measurements found »: the files the run holds and the rows it built. */
-export const statusLine = (run, rows) =>
+export const statusLine = (run, rows, read = null) =>
     [
         plural(
-            count(run && run.counts && run.counts.total),
+            filesRead(run, read),
             "acFilesRead",
             "{n} file read",
             "{n} files read",

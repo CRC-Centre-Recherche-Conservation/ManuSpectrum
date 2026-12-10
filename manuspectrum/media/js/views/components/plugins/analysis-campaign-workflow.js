@@ -5,6 +5,7 @@ import AlertViewModel from "viewmodels/alert";
 import analysisCampaignWorkflowTemplate from "templates/views/components/plugins/analysis-campaign-workflow.htm";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import { campaignRead } from "utils/analysis-campaign/messages";
+import { resumeStep } from "utils/analysis-campaign/run";
 import { campaignStores } from "utils/analysis-campaign/run-store";
 import { createAlertOf, showUndoReport } from "utils/measurement-files/alerts";
 import { quitSequence } from "utils/measurement-files/quit-workflow";
@@ -117,7 +118,27 @@ const viewModel = function (params) {
         ),
     ];
 
+    // Arches opens a workflow without `workflow-step-id` on its first step.
+    const hadStepInUrl = new URLSearchParams(window.location.search).has(
+        "workflow-step-id",
+    );
+
     Workflow.apply(this, [params]);
+
+    const firstStep = this.activeStep.subscribe((active) => {
+        if (!active) return;
+        firstStep.dispose();
+        if (hadStepInUrl) return;
+        const runId = this.getDataFromComponentPath(DOCUMENT_STEP)?.run_id;
+        if (!runId) return;
+        runStore(runId)
+            .run()
+            .then((run) => {
+                const key = resumeStep(run);
+                if (key) goTo(stepNameOf(key, PREFIX));
+            })
+            .catch(() => {});
+    });
 
     const alertOf = createAlertOf({
         AlertViewModel,

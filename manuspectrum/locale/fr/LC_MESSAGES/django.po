@@ -13720,3 +13720,126 @@ msgstr "Remettre ce tableau"
 #: templates/help/analysis-campaign-workflow-help.htm
 msgid "The lab workflows lead to one another on the same document, when you may open them. At the end of a campaign, « Measurement files that arrive later » opens the measurement files workflow; from that workflow, « Create them in an analysis campaign » opens the campaign, when no analysis is proposed for the document and on its summary."
 msgstr "Les workflows du labo mènent de l'un à l'autre sur le même document, quand vous pouvez les ouvrir. À la fin d'une campagne, « Fichiers de mesure arrivés plus tard » ouvre le workflow des fichiers de mesure ; depuis ce workflow, « Les créer dans une campagne d'analyses » ouvre la campagne, quand aucune analyse n'est proposée pour le document et sur son récapitulatif."
+
+# analysis campaign: step 3 and step 5 (UX wave)
+msgid "Type the date as YYYY-MM-DD, for example 2026-05-01."
+msgstr "Saisissez la date au format AAAA-MM-JJ, par exemple 2026-05-01."
+
+msgid "day and month order read from the values"
+msgstr "ordre du jour et du mois déduit des valeurs"
+
+msgid "day and month order unknown"
+msgstr "ordre du jour et du mois inconnu"
+
+msgid "family of the file content"
+msgstr "famille déduite du contenu du fichier"
+
+msgid "Incomplete: {fields}"
+msgstr "Incomplète : {fields}"
+
+msgid "Create {n} analysis"
+msgstr "Créer {n} analyse"
+
+msgid "Create {n} analyses"
+msgstr "Créer {n} analyses"
+
+msgid "{n} blocked row will not be written"
+msgstr "{n} ligne bloquée ne sera pas écrite"
+
+msgid "{n} blocked rows will not be written"
+msgstr "{n} lignes bloquées ne seront pas écrites"
+
+msgid "{blocked}. Write the {n} others anyway?"
+msgstr "{blocked}. Écrire quand même les {n} autres ?"
+
+msgid "Create the campaign?"
+msgstr "Créer la campagne ?"
+
+msgid "Select all {n} measurements"
+msgstr "Sélectionner les {n} mesures"
+
+msgid "Nothing to change: every row already holds this value."
+msgstr "Rien à changer : chaque ligne porte déjà cette valeur."
+
+msgid "{n} value read from files will be replaced"
+msgstr "{n} valeur lue dans les fichiers sera remplacée"
+
+msgid "{n} values read from files will be replaced"
+msgstr "{n} valeurs lues dans les fichiers seront remplacées"
+
+msgid "Components to choose ({n})"
+msgstr "Composants à choisir ({n})"
+
+msgid "Components (all chosen)"
+msgstr "Composants (tous choisis)"
+
+msgid "(new tab)"
+msgstr "(nouvel onglet)"
+
+
+# analysis campaign: ux wave F2
+msgid "Remember for my next campaigns"
+msgstr "Retenir pour mes prochaines campagnes"
+
+msgid "Your answers apply to this campaign only. Tick « Remember for my next campaigns » to keep them in your settings."
+msgstr "Vos réponses ne valent que pour cette campagne. Cochez « Retenir pour mes prochaines campagnes » pour les garder dans vos réglages."
+
+msgid "A document without an image can be given one, once this step is saved."
+msgstr "Un document sans image pourra en recevoir une, une fois cette étape enregistrée."
+
+msgid "Anyone who knows the address can read them, with or without an embargo. A JPEG loses its GPS position, serial numbers, owner and free-text fields, XMP, IPTC and comments; the author, the copyright, the make and model, the dates and the exposure stay. PNG and TIFF keep all their metadata. The names of the files become the labels of the views."
+msgstr "Toute personne qui connaît l'adresse peut les lire, avec ou sans embargo. Un JPEG perd sa position GPS, ses numéros de série, son propriétaire et ses champs de texte libre, ses données XMP, IPTC et ses commentaires ; l'auteur, le copyright, la marque et le modèle, les dates et l'exposition sont conservés. Les PNG et TIFF gardent toutes leurs métadonnées. Les noms des fichiers deviennent les libellés des vues."
+
+msgid "Go to « Document » to add an image"
+msgstr "Aller à « Document » pour ajouter une image"
+
+msgid "No position for the {n} row drawn on another image"
+msgstr "Aucune position pour la ligne dessinée sur une autre image ({n})"
+
+msgid "No position for the {n} rows drawn on another image"
+msgstr "Aucune position pour les {n} lignes dessinées sur une autre image"
+
+msgid "{n} row set to no position."
+msgstr "{n} ligne sans position."
+
+msgid "{n} rows set to no position."
+msgstr "{n} lignes sans position."
+
+msgid "No position on this page is drawn on another image."
+msgstr "Aucune position de cette page n'est dessinée sur une autre image."
+
+msgid "This campaign is already deleted: « Delete » removes it from your unfinished workflows."
+msgstr "Cette campagne est déjà supprimée : « Supprimer » la retire de vos workflows inachevés."
+
+msgid "{n} photo is not sent yet: « Send the photos » sends it, or it is dropped when you leave this step."
+msgstr "{n} photo n'est pas encore envoyée : « Envoyer les photos » l'envoie, sinon elle est abandonnée quand vous quittez cette étape."
+
+msgid "{n} photos are not sent yet: « Send the photos » sends them, or they are dropped when you leave this step."
+msgstr "{n} photos ne sont pas encore envoyées : « Envoyer les photos » les envoie, sinon elles sont abandonnées quand vous quittez cette étape."
+
+# analysis campaign: server wave S2
+msgid "Technique: choose a technique of the list."
+msgstr "Technique : choisissez une technique de la liste."
+
+msgid "This file is empty."
+msgstr "Ce fichier est vide."
+
+msgid "This file is not a readable image. Nothing was added."
+msgstr "Ce fichier n'est pas une image lisible. Rien n'a été ajouté."
+
+# analysis campaign: ux wave S1
+#: constants/analysis_batches.py
+msgid "The code of this measurement is missing."
+msgstr "Le code de cette mesure manque."
+
+#: constants/analysis_batches.py
+msgid "The technique of this measurement is missing."
+msgstr "La technique de cette mesure manque."
+
+#: constants/analysis_batches.py
+msgid "The date of this measurement is missing: type it in the table, or give the campaign's dates at the « Document » step."
+msgstr "La date de cette mesure manque : saisissez-la dans le tableau, ou donnez les dates de la campagne à l'étape « Document »."
+
+# analysis campaign: rule codes (lead)
+msgid "kind of the annotated zone"
+msgstr "type de la zone annotée"

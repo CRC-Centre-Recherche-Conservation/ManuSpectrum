@@ -21,6 +21,8 @@ import {
     rowView,
     sortRows,
     stateBadge,
+    stateLabel as stateLabelOf,
+    selectAllCount,
     statusText,
     stepNote,
     tableValue,
@@ -542,5 +544,51 @@ describe("the files cell of an imaging row", () => {
         expect(point.cells.find((cell) => cell.column === "files").text).toBe(
             "1",
         );
+    });
+});
+
+describe("the incomplete badge says what is missing", () => {
+    const draft = (missing) => row(1, { state: "draft", missing });
+
+    it("names the fields the server says are missing", () => {
+        expect(stateBadge(draft(["date"])).label).toBe(
+            "Incomplete: measurement date",
+        );
+        expect(stateBadge(draft(["code", "technique"])).label).toBe(
+            "Incomplete: lab code, technique",
+        );
+        expect(stateBadge(draft(["date"])).key).toBe("incomplete");
+    });
+
+    it("says only « Incomplete » when the row carries no list", () => {
+        expect(stateBadge(draft(undefined)).label).toBe("Incomplete");
+        expect(stateBadge(draft([])).label).toBe("Incomplete");
+    });
+
+    it("leaves the filter chip's label alone", () => {
+        expect(stateLabelOf("incomplete")).toBe("Incomplete");
+    });
+});
+
+describe("selectAllCount", () => {
+    const views = (n) => Array.from({ length: n }, (_, i) => ({ id: `r${i}` }));
+    const all = views(146);
+    const page = all.slice(0, 100);
+
+    it("offers every row of the filter once the whole page is selected", () => {
+        expect(selectAllCount(new Set(page.map((v) => v.id)), all, page)).toBe(
+            146,
+        );
+    });
+
+    it("offers nothing for a partial page, a single page or a selection of every row", () => {
+        expect(selectAllCount(new Set(["r0"]), all, page)).toBe(0);
+        expect(selectAllCount(new Set(all.map((v) => v.id)), all, page)).toBe(
+            0,
+        );
+        expect(selectAllCount(new Set(page.map((v) => v.id)), page, page)).toBe(
+            0,
+        );
+        expect(selectAllCount(new Set(), [], [])).toBe(0);
     });
 });

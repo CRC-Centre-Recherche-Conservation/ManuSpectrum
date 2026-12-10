@@ -137,8 +137,8 @@ export const dataValue = (run, rows) => ({
 /** The sentence under the notices of « À trancher »: what is kept for next time. */
 export const keptHint = () =>
     t(
-        "acKeptHint",
-        "These answers are kept in your settings: next time you will only have to read them again.",
+        "acKeptHintCampaign",
+        "Your answers apply to this campaign only. Tick « Remember for my next campaigns » to keep them in your settings.",
     );
 
 /** « N points to decide » or « Nothing to decide ». */
@@ -177,12 +177,7 @@ export const exportLine = (pages) => {
 };
 
 /**
- * Whether « Download the table to fill in » is offered: the run is open to
- * changes and at least one of its rows (`GET rows`) other than an imaging
- * row (the workbook leaves those out) holds a file.
+ * Whether « Download the table to fill in » is offered: while the run is open
+ * to changes, blank before any reading and pre-filled after.
  */
-export const canDownloadTable = (run, rows) =>
-    editable(run) &&
-    (rows || []).some(
-        (row) => row.kind !== "imaging" && row.files && row.files.length > 0,
-    );
+export const canDownloadTable = (run) => editable(run);

@@ -210,12 +210,13 @@ export const createCampaignApi = ({
             }),
 
         toDecide: (runId) => get(run(runId, "/to-decide")),
-        decide: (runId, { kind, key, action, value }) =>
+        decide: (runId, { kind, key, action, value, remember }) =>
             send("POST", run(runId, "/decisions"), {
                 kind,
                 key,
                 action,
                 ...(value === undefined ? {} : { value }),
+                ...(remember === true ? { remember: true } : {}),
             }),
         tables: (runId) => get(run(runId, "/tables")),
         targets: (runId) => get(run(runId, "/targets")),

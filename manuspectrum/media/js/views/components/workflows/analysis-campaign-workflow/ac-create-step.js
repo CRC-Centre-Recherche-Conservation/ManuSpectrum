@@ -21,6 +21,7 @@ import {
     blockerGroups,
     canCreate,
     compare,
+    createConfirmText,
     createLabel,
     createValue,
     differenceRows,
@@ -43,6 +44,8 @@ import {
 } from "utils/analysis-campaign/plan";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { stepComplete, writeProgress } from "utils/analysis-campaign/run";
+import { createAlertOf } from "utils/measurement-files/alerts";
+import { t } from "utils/i18n";
 import { errorText, undoFailedText } from "utils/measurement-files/messages";
 import {
     canRetry,
@@ -150,7 +153,9 @@ const viewModel = function (params) {
     this.refusal = ko.pureComputed(() =>
         self.can().ok && !self.nothing() ? "" : nothingText(),
     );
-    this.createText = ko.pureComputed(() => createLabel(self.stopped()));
+    this.createText = ko.pureComputed(() =>
+        createLabel(self.stopped(), counts()),
+    );
     this.title = ko.pureComputed(() =>
         statusTitle({
             phase: self.phase(),
@@ -386,8 +391,31 @@ const viewModel = function (params) {
     });
     const send = driver.send;
 
-    this.create = () => {
-        if (self.refused()) return undefined;
+    // Without the page's alert (a step shown alone) the write goes ahead.
+    const confirmWrite = (text) => {
+        const pageVm = params.pageVm;
+        if (!pageVm || !pageVm.alert || !form || !form.AlertViewModel) {
+            return Promise.resolve(true);
+        }
+        return createAlertOf({
+            AlertViewModel: form.AlertViewModel,
+            show: (alert) => pageVm.alert(alert),
+            title: t("acCreateConfirmTitle", "Create the campaign?"),
+        })("ep-alert-red", text, true);
+    };
+
+    let confirming = false;
+    this.create = async () => {
+        if (self.refused() || confirming) return undefined;
+        const question = self.stopped() ? null : createConfirmText(counts());
+        if (question) {
+            confirming = true;
+            try {
+                if (!(await confirmWrite(question))) return undefined;
+            } finally {
+                confirming = false;
+            }
+        }
         return send(api.write, { restart: "keep" });
     };
     this.retry = () => send(api.retry, { restart: "new" });

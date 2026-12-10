@@ -615,3 +615,112 @@ $ac-typed: #7b4bb0;
 .ac-map-overlay {
     pointer-events: none;
 }
+
+// ux wave F1
+// Step 3: the grid sizes each of its columns itself (the measurement review's
+// `c-*` widths were tuned for five columns); « Folio or view » is never hidden.
+.ac-grid.table {
+    .ac-c-sel {
+        width: 34px;
+    }
+
+    .ac-c-code {
+        width: 14%;
+    }
+
+    .ac-c-kind {
+        width: 8%;
+    }
+
+    .ac-c-tech {
+        width: 10%;
+    }
+
+    .ac-c-folio {
+        width: 9%;
+    }
+
+    .ac-c-date {
+        width: 12%;
+    }
+
+    .ac-c-files {
+        width: 6%;
+    }
+
+    .ac-c-comp {
+        width: 15%;
+    }
+
+    .ac-c-sample {
+        width: 7%;
+    }
+
+    .ac-c-pos {
+        width: 9%;
+    }
+
+    .ac-c-state {
+        width: 12%;
+    }
+}
+
+// Under 860 px of container « Kind of measurement » and « Files » go first,
+// the other columns share the room; under 700 px the table scrolls sideways
+// and its checkbox and code columns stay in view.
+@container mf-table (max-width: 859px) {
+    .ac-grid.table {
+        min-width: 0;
+
+        .ac-hide-kind,
+        .ac-hide-files {
+            display: none;
+        }
+    }
+}
+
+@container mf-table (max-width: 699px) {
+    .ac-grid.table {
+        min-width: 620px;
+
+        .ac-sticky-sel,
+        td:nth-child(2),
+        th:nth-child(2) {
+            position: sticky;
+            z-index: 2;
+            background: #fff;
+        }
+
+        .ac-sticky-sel {
+            left: 0;
+        }
+
+        td:nth-child(2),
+        th:nth-child(2) {
+            left: 34px;
+        }
+    }
+}
+
+// The component groups fold; opened, they show about four lines.
+.ac-groups {
+    .mf-fold {
+        padding: 6px 10px;
+    }
+
+    .ac-groups-body {
+        max-height: 200px;
+        overflow-y: auto;
+    }
+}
+
+// Summary: a link that opens a new tab says so.
+.ac-new-tab {
+    color: $mf-muted;
+    font-size: 11px;
+}
+
+.bbma-summary-row a.btn-link,
+.bbma-summary-cta-name {
+    text-decoration: underline;
+}

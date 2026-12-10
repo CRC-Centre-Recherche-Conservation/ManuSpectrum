@@ -71,16 +71,22 @@ const fakeApi = ({ state = { state: "none" }, ...over } = {}) => {
     };
 };
 
-const mount = async ({ api = fakeApi(), runId = "r1" } = {}) => {
+const mount = async ({
+    api = fakeApi(),
+    runId = "r1",
+    lacksImage = true,
+} = {}) => {
     const model = {
         api,
         runId: ko.observable(runId),
         documentName: ko.observable("Codex"),
+        lacksImage: ko.observable(lacksImage),
+        onPending: vi.fn(),
         onAttached: vi.fn(),
     };
     const el = document.createElement("div");
     el.innerHTML =
-        '<ac-document-image params="api: api, runId: runId, documentName: documentName, onAttached: onAttached"></ac-document-image>';
+        '<ac-document-image params="api: api, runId: runId, documentName: documentName, lacksImage: lacksImage, onPending: onPending, onAttached: onAttached"></ac-document-image>';
     document.body.appendChild(el);
     ko.applyBindings(model, el);
     await settle();
@@ -125,6 +131,46 @@ describe("the Document image panel", () => {
         expect(el.querySelector(".ac-doc-image")).toBeNull();
         expect(text(el)).toContain("once this step is saved");
         expect(api.documentManifest).not.toHaveBeenCalled();
+    });
+
+    it("keeps the hint to a Document that lacks an image", async () => {
+        const held = await mount({ runId: null, lacksImage: false });
+        expect(held.el.querySelector("p.help-block").style.display).toBe(
+            "none",
+        );
+    });
+
+    it("says what a JPEG keeps and what it loses", async () => {
+        const { el } = await mount();
+        expect(text(el)).toContain("serial numbers");
+        expect(text(el)).toContain("the author, the copyright");
+    });
+
+    it("tells the step when photos are picked, and says they are not sent yet", async () => {
+        const { el, model } = await mount();
+        expect(model.onPending).not.toHaveBeenCalled();
+        pick(el, [{ name: "a.jpg", size: 10 }]);
+        await settle();
+        expect(model.onPending).toHaveBeenCalled();
+        expect(text(el)).toContain("1 photo is not sent yet");
+    });
+
+    it("sets a text file named .jpg aside before listing it", async () => {
+        const { el } = await mount();
+        const fake = {
+            name: "x.jpg",
+            size: 10,
+            slice: () => ({
+                arrayBuffer: async () =>
+                    new Uint8Array([104, 101, 108, 108]).buffer,
+            }),
+        };
+        pick(el, [fake]);
+        await settle();
+        expect(text(el)).toContain(
+            "Only JPEG, PNG and TIFF images are accepted.",
+        );
+        expect(text(el)).not.toContain("1 photo is not sent yet");
     });
 
     it("shows nothing for a Document that already holds a manifest", async () => {

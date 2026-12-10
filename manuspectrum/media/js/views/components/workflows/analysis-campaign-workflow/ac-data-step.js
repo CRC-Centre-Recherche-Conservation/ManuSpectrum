@@ -164,7 +164,7 @@ const viewModel = function (params) {
     self.newFilesText = ko.pureComputed(() => newFilesLine(self.run(), read()));
     self.readButton = ko.pureComputed(() => readButton(self.run(), read()));
     self.statusText = ko.pureComputed(() =>
-        statusLine(self.run(), self.rows().length),
+        statusLine(self.run(), self.rows().length, read()),
     );
     self.lines = ko.pureComputed(() =>
         natureLines(self.run(), self.rows(), {
@@ -175,9 +175,8 @@ const viewModel = function (params) {
     );
     self.noRows = ko.pureComputed(() => self.view() === "nothing");
     self.workbookUrl = api.workbookUrl(runId);
-    self.canDownloadTable = ko.pureComputed(() =>
-        canDownloadTable(self.run(), self.rows()),
-    );
+    self.canDownloadTable = ko.pureComputed(() => canDownloadTable(self.run()));
+    self.remember = ko.observable(false);
 
     const context = () => ({
         families: self.families(),
@@ -420,6 +419,7 @@ const viewModel = function (params) {
         onError: (error) => fail(error),
         onSent: async () => {
             await refreshRun();
+            await self.startRead();
         },
         onStopped: async (reason) => {
             if (reason === "busy") await refreshRun();
@@ -510,9 +510,13 @@ const viewModel = function (params) {
             return;
         }
         const choice = self.choiceFor(view);
-        const done = await perform(button.body(choice()), {
-            tables: TABLE_KINDS.has(view.kind),
-        });
+        const body = button.body(choice());
+        const done = await perform(
+            self.remember() && button.kind === "decide"
+                ? { ...body, remember: true }
+                : body,
+            { tables: TABLE_KINDS.has(view.kind) },
+        );
         if (done) choice(view.control ? view.control.initial : "");
     };
 

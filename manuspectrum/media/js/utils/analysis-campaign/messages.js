@@ -35,6 +35,12 @@ const componentsOf = (n) =>
  * so far (`run.rows.written`).
  */
 export const deleteWarning = (run) => {
+    if (run && run.state === "undone") {
+        return t(
+            "acDeleteUndone",
+            "This campaign is already deleted: « Delete » removes it from your unfinished workflows.",
+        );
+    }
     const written = (run && run.rows && run.rows.written) || 0;
     if (run && run.created) {
         return tv(

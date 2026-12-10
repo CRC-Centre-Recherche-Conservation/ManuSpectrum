@@ -6,11 +6,11 @@
     <select class="form-control input-sm" data-bind="options: options, optionsText: 'label', optionsValue: 'value', value: input, hasFocus: true, attr: { id: inputId, 'aria-label': label }"></select>
     <!-- /ko -->
     <!-- ko if: kind === 'date' -->
-    <input type="text" class="form-control input-sm" autocomplete="off" data-bind="datepicker: { format: dateFormat, viewMode: 'days', minDate: false, maxDate: false }, value: start, hasFocus: true, attr: { id: inputId, 'aria-label': startLabel }" />
+    <input type="text" class="form-control input-sm" autocomplete="off" data-bind="datepicker: { format: dateFormat, viewMode: 'days', minDate: false, maxDate: false }, value: start, hasFocus: true, event: { focus: $component.selectText }, attr: { id: inputId, 'aria-label': startLabel }" />
     <input type="text" class="form-control input-sm" autocomplete="off" data-bind="datepicker: { format: dateFormat, viewMode: 'days', minDate: false, maxDate: false }, value: end, attr: { 'aria-label': endLabel }" />
     <!-- /ko -->
     <!-- ko if: kind === 'text' || kind === 'folio' -->
-    <input type="text" class="form-control input-sm" data-bind="textInput: input, hasFocus: true, attr: { id: inputId, 'aria-label': label }" />
+    <input type="text" class="form-control input-sm" data-bind="textInput: input, hasFocus: true, event: { focus: $component.selectText }, attr: { id: inputId, 'aria-label': label }" />
     <!-- /ko -->
     <span class="text-danger text-sm" role="alert" data-bind="visible: error, text: error"></span>
 </span>

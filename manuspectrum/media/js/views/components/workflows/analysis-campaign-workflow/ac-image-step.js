@@ -30,8 +30,11 @@ import {
     countsText,
     dropGone,
     findLayer,
+    foreignRows,
+    foreignText,
     groupLabel,
     liveText,
+    noneForeignGesture,
     noneGesture,
     placeable,
     pointGesture,
@@ -256,6 +259,12 @@ const viewModel = function (params) {
             lines: group.rows.map(rowLine),
         })),
     );
+    const foreignOfPage = () => {
+        const group = pageGroup();
+        return group ? foreignRows(group.rows) : [];
+    };
+    self.foreignCount = ko.pureComputed(() => foreignOfPage().length);
+    self.foreignLabel = ko.pureComputed(() => foreignText(self.foreignCount()));
     const order = ko.pureComputed(() => rovingOrder(groupViews()));
     self.tabId = ko.pureComputed(() => self.currentId() || order()[0] || null);
     // A row with frames on several pages is listed under each: the id names the page group too.
@@ -555,7 +564,7 @@ const viewModel = function (params) {
         self.undoStack(held.undo);
         toaster.show({ text, undo: true });
         say(text);
-        if (["point", "zone", "same"].includes(result.kind)) {
+        if (["point", "zone", "same", "none"].includes(result.kind)) {
             advance(row ? row.id : null);
         } else {
             focusRow(row ? row.id : self.tabId());
@@ -577,13 +586,9 @@ const viewModel = function (params) {
     /** Sends a gesture's items in one call; a refusal is said, not sent. `true` when the server took it. */
     const apply = async (result, row) => {
         if (result.refusal) {
-            const text = mapRefusalText(
-                result.refusal,
-                result.reason,
-                result.names,
+            errors.action(
+                mapRefusalText(result.refusal, result.reason, result.names),
             );
-            say(text);
-            errors.action(text);
             return false;
         }
         if (!self.editable()) return false;
@@ -685,6 +690,9 @@ const viewModel = function (params) {
     // The handlers return nothing: a truthy value would let the browser act.
     self.placeNone = () => {
         place(noneGesture(context()));
+    };
+    self.placeForeignNone = () => {
+        apply(noneForeignGesture({ rows: foreignOfPage() }), null);
     };
     self.validatePage = () => {
         const group = pageGroup();
@@ -947,6 +955,7 @@ const viewModel = function (params) {
 
     // The step ------------------------------------------------------------
 
+    self.goToDocument = () => params.goToStep?.(stepNameOf("document", "ac"));
     self.goTo = () => {
         const where = self.where();
         if (where && params.goToStep) {

@@ -613,6 +613,14 @@ describe("the step « On the image »", () => {
         );
     });
 
+    it("sends back to the Document step from the empty state", async () => {
+        server({ manifest: null });
+        const goToStep = vi.fn();
+        const { model } = await mount({ goToStep });
+        model.goToDocument();
+        expect(goToStep).toHaveBeenCalledWith("ac-document");
+    });
+
     it("shows the table's note and loads nothing while the files are not read", async () => {
         const { calls } = server({ state: "collecting" });
         const { model } = await mount();
@@ -979,6 +987,68 @@ describe("the step « On the image »", () => {
                 { items: [{ row: "a", position: { shape: "none" } }] },
             ]);
             expect(stateOf(model, "a")).toBe("none");
+        });
+
+        it("moves to the next row to place afterwards", async () => {
+            server({
+                rows: [
+                    makeRow("a", { folio: cell("31v", "read", "name") }),
+                    makeRow("z", { folio: cell("31v", "read", "name") }),
+                ],
+            });
+            const { model } = await mount();
+            model.selectRow("a");
+            model.placeNone();
+            await settle();
+            expect(model.currentId()).toBe("z");
+        });
+    });
+
+    describe("rows drawn on another image", () => {
+        const foreign = (id) =>
+            makeRow(
+                id,
+                {
+                    folio: cell("31v", "read", "name"),
+                    position: cell(
+                        { ...spot(900, 900), image: IMAGE(9) },
+                        "read",
+                        "annotations",
+                    ),
+                },
+                { placement: "to_check" },
+            );
+
+        it("offers one « No position » for all of them and sends one call", async () => {
+            const { calls } = server({ rows: [foreign("x"), foreign("y")] });
+            const { model } = await mount();
+            await giveMap(model);
+            expect(model.foreignCount()).toBe(2);
+            expect(model.foreignLabel()).toBe(
+                "No position for the 2 rows drawn on another image",
+            );
+            model.placeForeignNone();
+            await settle();
+            expect(placementsOf(calls).map((c) => c.body)).toEqual([
+                {
+                    items: [
+                        { row: "x", position: { shape: "none" } },
+                        { row: "y", position: { shape: "none" } },
+                    ],
+                },
+            ]);
+            expect(stateOf(model, "x")).toBe("none");
+            expect(model.foreignCount()).toBe(0);
+        });
+
+        it("says a refusal once, in the banner, not again in the live line", async () => {
+            server({ rows: [foreign("x")] });
+            const { model } = await mount();
+            await giveMap(model);
+            model.validatePage();
+            await settle();
+            expect(model.error()).toContain("drawn on another image");
+            expect(model.live()).toBe("");
         });
     });
 

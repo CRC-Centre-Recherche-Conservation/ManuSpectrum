@@ -191,7 +191,7 @@ const settle = async () => {
     }
 };
 
-const mount = async (savedData = null, shared = null) => {
+const mount = async (savedData = null, shared = null, alerts = null) => {
     const api = createCampaignApi({
         fetchImpl: async (url, init) => answer(url, init),
         csrfToken: () => "t",
@@ -205,16 +205,18 @@ const mount = async (savedData = null, shared = null) => {
         savedData: ko.observable(savedData),
         dirty: ko.observable(false),
         setToWorkflowHistory: vi.fn(),
+        AlertViewModel: alerts ? alerts.AlertViewModel : undefined,
     };
+    const pageVm = { alert: alerts ? alerts.show : vi.fn() };
     form.savedData.subscribe((value) =>
         form.setToWorkflowHistory("value", value),
     );
     const goToStep = vi.fn();
     const el = document.createElement("div");
     el.innerHTML =
-        '<ac-create-step params="form: form, goToStep: goToStep, runStore: runStore"></ac-create-step>';
+        '<ac-create-step params="form: form, goToStep: goToStep, runStore: runStore, pageVm: pageVm"></ac-create-step>';
     document.body.appendChild(el);
-    ko.applyBindings({ form, goToStep, runStore }, el);
+    ko.applyBindings({ form, goToStep, runStore, pageVm }, el);
     await settle();
     return { el, form, goToStep, runStore };
 };
@@ -718,5 +720,65 @@ describe("check and create step", () => {
         await vi.advanceTimersByTimeAsync(6000);
         expect(calls.length).toBe(before);
         el = null;
+    });
+
+    describe("« Create » with blocked rows", () => {
+        const fakeAlerts = () => {
+            const shown = [];
+            return {
+                shown,
+                show: (alert) => shown.push(alert),
+                AlertViewModel: function (type, title, text, cancel, ok) {
+                    Object.assign(this, { type, title, text, cancel, ok });
+                    this.close = () => {};
+                },
+            };
+        };
+
+        it("says the counts on the button and asks before writing", async () => {
+            const alerts = fakeAlerts();
+            ({ el } = await mount(null, null, alerts));
+            const create = button(el, "Create 3 analyses");
+            expect(create.textContent).toContain(
+                "1 blocked row will not be written",
+            );
+            create.click();
+            await settle();
+            expect(posts()).toEqual([]);
+            expect(alerts.shown).toHaveLength(1);
+            alerts.shown[0].ok();
+            await settle();
+            expect(posts()).toEqual(["POST /runs/r1/write"]);
+        });
+
+        it("writes nothing when the question is cancelled", async () => {
+            const alerts = fakeAlerts();
+            ({ el } = await mount(null, null, alerts));
+            button(el, "Create 3 analyses").click();
+            await settle();
+            alerts.shown[0].cancel();
+            await settle();
+            expect(posts()).toEqual([]);
+        });
+
+        it("writes at once, with no question, when no row is blocked", async () => {
+            S.plan.counts = { ...COUNTS, blocked: 0 };
+            const alerts = fakeAlerts();
+            ({ el } = await mount(null, null, alerts));
+            await click(el, "Create");
+            expect(alerts.shown).toHaveLength(0);
+            expect(posts()).toEqual(["POST /runs/r1/write"]);
+        });
+
+        it("sends a missing date to the Document step", async () => {
+            S.plan.rows[3] = planned("d", {
+                action: "blocked",
+                blockers: ["date_missing"],
+            });
+            S.plan.labels.blockers.date_missing = "No date.";
+            ({ el } = await mount());
+            const go = button(el, "Go to the « Document » step");
+            expect(go).toBeDefined();
+        });
     });
 });

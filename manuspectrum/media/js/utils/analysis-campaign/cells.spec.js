@@ -8,6 +8,7 @@ vi.mock("arches", () => mocked);
 import {
     cellText,
     columnLabel,
+    dateProblem,
     degreeOf,
     editorOf,
     familyChoices,
@@ -437,5 +438,66 @@ describe("rowCode", () => {
         expect(rowCode({ cells: { code: cell("FORS1") } })).toBe("FORS1");
         expect(rowCode({ cells: {} })).toBe("");
         expect(rowCode(null)).toBe("");
+    });
+});
+
+describe("dateProblem", () => {
+    it("accepts a day typed as YYYY-MM-DD, a span of two, and nothing", () => {
+        expect(dateProblem({ start: "2026-05-01", end: "" })).toBeNull();
+        expect(
+            dateProblem({ start: "2026-05-01", end: "2026-05-03" }),
+        ).toBeNull();
+        expect(dateProblem({ start: "", end: "" })).toBeNull();
+    });
+
+    it("refuses what the editor produced from a date typed over the old one", () => {
+        expect(dateProblem({ start: "2026-02-212026-05-01", end: "" })).toBe(
+            "Type the date as YYYY-MM-DD, for example 2026-05-01.",
+        );
+        expect(dateProblem({ start: "", end: "05/01/2026" })).toContain(
+            "YYYY-MM-DD",
+        );
+    });
+
+    it("refuses a day the calendar does not have and an end before the start", () => {
+        expect(dateProblem({ start: "2026-02-30", end: "" })).toContain(
+            "YYYY-MM-DD",
+        );
+        expect(dateProblem({ start: "2026-05-03", end: "2026-05-01" })).toBe(
+            "The end date is before the start date.",
+        );
+    });
+});
+
+describe("the rule of a claim in the « why » line", () => {
+    const withRule = (rule) => ({
+        ...cell("2026-02-03"),
+        claims: [
+            { value: "2026-02-03", raw: "03/02/2026", source: "name", rule },
+        ],
+    });
+    const line = (rule) =>
+        whyLines({ cells: { date: withRule(rule) } }, "date")[0].text;
+
+    it("words a rule code, never printing the code", () => {
+        expect(line("day_month_read")).toContain(
+            "day and month order read from the values",
+        );
+        expect(line("day_month_unknown")).toContain(
+            "day and month order unknown",
+        );
+        expect(line("day_month_read")).not.toContain("day_month_read");
+    });
+
+    it("words a rule code in the page's language", () => {
+        mocked.default.translations = { acRuleDayMonthRead: "ordre lu" };
+        expect(line("day_month_read")).toContain("ordre lu");
+    });
+
+    it("keeps a sentence an older server stored, and hides a code it does not know", () => {
+        expect(line("day and month order unknown")).toContain(
+            "day and month order unknown",
+        );
+        expect(line("some_new_code")).not.toContain("some_new_code");
     });
 });

@@ -32,6 +32,9 @@
                     <span class="text-muted text-sm" data-bind="text: chooseLine"></span>
                     <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy(), click: addRow">{% trans "Add a measurement" %}</button>
                     <button type="button" class="btn btn-default btn-sm" data-bind="enable: families().length > 0, click: openInstruments">{% trans "Choose instruments…" %}</button>
+                    <!-- ko if: editable -->
+                    <a class="btn btn-default btn-sm" download data-bind="attr: { href: workbookUrl }"><i class="fa fa-download" aria-hidden="true"></i> {% trans "Download the table to fill in" %}</a>
+                    <!-- /ko -->
                 </div>
 
                 <!-- ko component: { name: 'ac-component-groups', params: groupsParams } --><!-- /ko -->
@@ -79,6 +82,9 @@
                         <!-- ko if: bulk().count -->
                         <div class="mf-bulk d-flex flex-wrap align-items-center gap-8" role="group" aria-label="{% trans 'Selected measurements' %}">
                             <strong data-bind="text: bulkText"></strong>
+                            <!-- ko if: selectAllText -->
+                            <button type="button" class="btn btn-link btn-sm" data-bind="enable: !busy(), click: selectAll, text: selectAllText"></button>
+                            <!-- /ko -->
                             <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().copy, enable: !busy(), click: openCopy">{% trans "Copy a value…" %}</button>
                             <button type="button" class="btn btn-default btn-sm" data-bind="visible: canFill, enable: !busy(), click: openFill">{% trans "Fill down" %}</button>
                             <button type="button" class="btn btn-default btn-sm" data-bind="visible: canLike, enable: !busy(), click: addLike">{% trans "Add a measurement like this one" %}</button>
@@ -99,10 +105,18 @@
                         <!-- ko component: { name: 'ac-cell-editor', params: { editor: editor } } --><!-- /ko -->
                         <!-- /ko -->
                         <!-- ko if: fill -->
+                        <!-- ko if: empty -->
+                        <span class="text-sm text-danger" role="alert">{% trans "The row to copy from has no value in this column." %}</span>
+                        <!-- /ko -->
+                        <!-- ko ifnot: empty -->
                         <span class="text-sm ac-wrap"><span class="text-muted">{% trans "Value to copy:" %}</span> <strong data-bind="text: sourceText"></strong></span>
                         <span class="text-sm text-muted" data-bind="text: changeText"></span>
+                        <!-- ko if: replacedText -->
+                        <span class="text-sm text-warning" role="status" data-bind="text: replacedText"></span>
                         <!-- /ko -->
-                        <button type="submit" class="btn btn-primary btn-sm" data-bind="enable: !$component.busy()">{% trans "Apply" %}</button>
+                        <!-- /ko -->
+                        <!-- /ko -->
+                        <button type="submit" class="btn btn-primary btn-sm" data-bind="enable: !$component.busy() && canApply()">{% trans "Apply" %}</button>
                         <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.cancelCopy">{% trans "Cancel" %}</button>
                     </form>
                     <!-- /ko -->
@@ -111,13 +125,13 @@
                 <div class="mf-table">
                     <table class="table table-condensed mf-review-table ac-grid">
                         <colgroup>
-                            <col class="c-sel" /><col class="c-file" /><col class="c-tech" /><col class="c-tech" /><col /><col class="c-disp" /><col class="c-tech" /><col class="c-ana" /><col /><col /><col class="c-st" />
+                            <col class="ac-c-sel" /><col class="ac-c-code" /><col class="ac-c-kind ac-hide-kind" /><col class="ac-c-tech" /><col class="ac-c-folio" /><col class="ac-c-date" /><col class="ac-c-files ac-hide-files" /><col class="ac-c-comp" /><col class="ac-c-sample" /><col class="ac-c-pos" /><col class="ac-c-state" />
                         </colgroup>
                         <thead>
                             <tr>
-                                <th scope="col"><input type="checkbox" aria-label="{% trans 'Select all the measurements shown' %}" data-bind="mfState: allSelected, event: { change: togglePage }, enable: editable" /></th>
+                                <th scope="col" class="ac-sticky-sel"><input type="checkbox" aria-label="{% trans 'Select all the measurements shown' %}" data-bind="mfState: allSelected, event: { change: togglePage }, enable: editable" /></th>
                                 <!-- ko foreach: columns -->
-                                <th scope="col" data-bind="attr: { 'aria-sort': $component.sortMark($data) }">
+                                <th scope="col" data-bind="class: 'ac-hide-' + key, attr: { 'aria-sort': $component.sortMark($data) }">
                                     <button type="button" class="ac-sort" data-bind="click: $component.sortBy">
                                         <span data-bind="text: label"></span>
                                         <i class="fa" aria-hidden="true" data-bind="css: { 'fa-sort-asc': $component.sortMark($data) === 'ascending', 'fa-sort-desc': $component.sortMark($data) === 'descending' }"></i>
@@ -129,9 +143,9 @@
                         <tbody>
                             <!-- ko foreach: pageViews -->
                             <tr class="mf-row" data-bind="css: { 'mf-row-sel': $component.rowState($data) === 'all' }">
-                                <td><input type="checkbox" data-bind="mfState: $component.rowState($data), event: { change: function(d, e) { $component.toggleRow($data, e.target.checked); } }, attr: { 'aria-label': $component.selectLabel($data) }" /></td>
+                                <td class="ac-sticky-sel"><input type="checkbox" data-bind="mfState: $component.rowState($data), event: { change: function(d, e) { $component.toggleRow($data, e.target.checked); } }, attr: { 'aria-label': $component.selectLabel($data) }" /></td>
                                 <!-- ko foreach: cells -->
-                                <td data-bind="css: { 'ac-cell-conflict': conflict }">
+                                <td data-bind="css: { 'ac-cell-conflict': conflict }, class: 'ac-hide-' + column">
                                     <!-- ko if: $component.isEditing($parent, $data) -->
                                     <form class="ac-editor d-flex align-items-center gap-4" data-bind="submit: $component.submitEditor, event: { keydown: $component.editorKey }">
                                         <!-- ko component: { name: 'ac-cell-editor', params: { editor: $component.editing } } --><!-- /ko -->
@@ -186,7 +200,7 @@
         <!-- ko if: toast -->
         <div class="mf-toast" role="status">
             <span data-bind="text: toast().text"></span>
-            <button type="button" data-bind="visible: toast().undo, enable: !busy(), click: undoLast">{% trans "Cancel" %}</button>
+            <button type="button" data-bind="visible: toast().undo, enable: !busy(), click: undoLast">{% trans "Undo" %}</button>
             <button type="button" class="mf-toast-x" aria-label="{% trans 'Close' %}" data-bind="click: dismissToast"><i class="fa fa-times" aria-hidden="true"></i></button>
         </div>
         <!-- /ko -->

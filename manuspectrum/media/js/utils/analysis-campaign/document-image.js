@@ -68,7 +68,10 @@ export const addItems = (items, files) => {
     for (const file of Array.from(files || [])) {
         const signature = `${file.name}\u0000${file.size}`;
         let label = null;
-        if (!ACCEPTED_EXTENSIONS.includes(extensionOf(file.name))) {
+        if (
+            !ACCEPTED_EXTENSIONS.includes(extensionOf(file.name)) ||
+            !(file.size > 0)
+        ) {
             label = t(
                 "acPhotoRefusedFormat",
                 "Only JPEG, PNG and TIFF images are accepted.",
@@ -97,6 +100,58 @@ export const addItems = (items, files) => {
         });
     }
     return { items: kept, refused };
+};
+
+const SIGNATURES = [
+    [0xff, 0xd8],
+    [0x89, 0x50, 0x4e, 0x47],
+    [0x49, 0x49, 0x2a, 0x00],
+    [0x4d, 0x4d, 0x00, 0x2a],
+];
+
+/** Whether *bytes* start like a JPEG, a PNG or a TIFF. */
+export const hasImageSignature = (bytes) =>
+    SIGNATURES.some(
+        (signature) =>
+            bytes.length >= signature.length &&
+            signature.every((byte, at) => bytes[at] === byte),
+    );
+
+/**
+ * Sets aside the *files* whose first bytes are not those of a JPEG, PNG or
+ * TIFF: `{kept, refused}`, `refused` as in `addItems`. A file that cannot be
+ * read here stays in `kept`; the server judges it.
+ */
+export const checkSignatures = async (files) => {
+    const kept = [];
+    const refused = [];
+    for (const file of Array.from(files || [])) {
+        let known = true;
+        try {
+            if (file && typeof file.slice === "function" && file.size > 0) {
+                const head = file.slice(0, 4);
+                if (typeof head.arrayBuffer === "function") {
+                    known = hasImageSignature(
+                        new Uint8Array(await head.arrayBuffer()),
+                    );
+                }
+            }
+        } catch {
+            known = true;
+        }
+        if (known) {
+            kept.push(file);
+        } else {
+            refused.push({
+                name: file.name,
+                label: t(
+                    "acPhotoRefusedFormat",
+                    "Only JPEG, PNG and TIFF images are accepted.",
+                ),
+            });
+        }
+    }
+    return { kept, refused };
 };
 
 /** *items* with the one at *from* moved to *to*; *items* itself when nothing moves. */

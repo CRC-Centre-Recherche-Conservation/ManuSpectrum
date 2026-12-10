@@ -1,7 +1,7 @@
 {% load i18n %}
 
 <!-- ko ifnot: runId -->
-<p class="help-block" data-bind="visible: documentName">{% trans "A document that lacks an image can be given one once this step is saved." %}</p>
+<p class="help-block" data-bind="visible: documentName() && lacksImage()">{% trans "A document without an image can be given one, once this step is saved." %}</p>
 <!-- /ko -->
 
 <!-- ko if: shown -->
@@ -21,12 +21,13 @@
     <!-- ko if: door() === 'photos' -->
     <div class="alert alert-warning mf-alert" role="note">
         <p><strong>{% trans "These photos become public as soon as they are sent." %}</strong>
-            {% trans "Anyone who knows the address can read them, with or without an embargo. A JPEG loses what can identify a person, a place or a device (GPS position included); PNG and TIFF keep their metadata. The names of the files become the labels of the views." %}</p>
+            {% trans "Anyone who knows the address can read them, with or without an embargo. A JPEG loses its GPS position, serial numbers, owner and free-text fields, XMP, IPTC and comments; the author, the copyright, the make and model, the dates and the exposure stay. PNG and TIFF keep all their metadata. The names of the files become the labels of the views." %}</p>
         <p>{% trans "Sending also attaches the manifest to the document at once: it is saved as a final change in your name, listed in the document's edit log, and « Delete » of this campaign does not remove it." %}</p>
         <p>{% trans "The views follow the order of the list below; it cannot be changed after sending." %}</p>
     </div>
 
     <p class="help-block" role="status" data-bind="visible: startedLine, text: startedLine"></p>
+    <p class="mf-note" role="status" data-bind="visible: pendingText, text: pendingText"></p>
 
     <div>
         <button type="button" class="btn btn-default btn-sm" data-bind="click: pick, disable: busy">{% trans "Choose photos" %}</button>

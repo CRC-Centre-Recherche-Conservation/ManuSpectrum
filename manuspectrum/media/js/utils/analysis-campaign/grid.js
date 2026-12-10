@@ -1,7 +1,7 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { cellText, degreeOf, editorOf } from "./cells";
-import { has } from "./labels";
+import { fieldLabel, has } from "./labels";
 import { foldText } from "../measurement-files/displays";
 import { choiceLabel } from "./components";
 import { rowFilesText } from "./images";
@@ -108,7 +108,22 @@ export const stateBadge = (row) => {
         (cell) => cell && cell.conflict,
     );
     if (conflict) return make("conflict");
-    if (row.state === "draft") return make("incomplete");
+    if (row.state === "draft") {
+        const missing = Array.isArray(row.missing) ? row.missing : [];
+        const badge = make("incomplete");
+        if (missing.length) {
+            badge.label = tv(
+                "acStateIncompleteMissing",
+                "Incomplete: {fields}",
+                {
+                    fields: missing
+                        .map((field) => fieldLabel(field).toLowerCase())
+                        .join(", "),
+                },
+            );
+        }
+        return badge;
+    }
     return make(row.origin === "existing" ? "existing" : "create");
 };
 
@@ -281,6 +296,19 @@ export const pageOf = (list, page, size = PAGE_SIZE) => {
         from: rows.length ? start + 1 : 0,
         to: start + rows.length,
     };
+};
+
+/**
+ * How many measurements « Select all » can offer once the whole page shown is
+ * selected: the rows of the filter (*filtered*) when they outnumber the page
+ * (*page*) and are not all selected already; 0 otherwise.
+ */
+export const selectAllCount = (selected, filtered, page) => {
+    if (!page.length || filtered.length <= page.length) return 0;
+    if (!page.every((view) => selected.has(view.id))) return 0;
+    return filtered.every((view) => selected.has(view.id))
+        ? 0
+        : filtered.length;
 };
 
 /**

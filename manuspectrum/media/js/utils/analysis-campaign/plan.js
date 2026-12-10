@@ -15,6 +15,7 @@ export const ROWS_PAGE = 100;
 
 /** The step that settles each blocker; a code this table does not know goes to the table. */
 const BLOCKER_STEP = {
+    date_missing: "document",
     not_editable: "data",
     not_creatable: "data",
     other_project: "data",
@@ -477,8 +478,42 @@ export const nothingText = () =>
 export const isStopped = (phase, progress) =>
     phase === "review" && progress.done > 0;
 
-export const createLabel = (stopped) =>
-    stopped ? t("acResume", "Resume") : t("acCreate", "Create");
+/**
+ * The label of the write button: « Resume » for a stopped campaign, « Create »,
+ * and with blocked rows (`counts.blocked`) the number of analyses it writes
+ * and of rows that stay out.
+ */
+export const createLabel = (stopped, counts) => {
+    if (stopped) return t("acResume", "Resume");
+    const c = counts || {};
+    if (!(c.blocked > 0)) return t("acCreate", "Create");
+    return `${plural(
+        written(c),
+        "acCreateN",
+        "Create {n} analysis",
+        "Create {n} analyses",
+    )} — ${blockedPhrase(c.blocked)}`;
+};
+
+const written = (c) => (c.create || 0) + (c.complete || 0);
+
+const blockedPhrase = (n) =>
+    plural(
+        n,
+        "acCreateBlocked",
+        "{n} blocked row will not be written",
+        "{n} blocked rows will not be written",
+    );
+
+/** The question asked before writing with blocked rows, null when none is blocked. */
+export const createConfirmText = (counts) => {
+    const c = counts || {};
+    if (!(c.blocked > 0)) return null;
+    return tv("acCreateConfirm", "{blocked}. Write the {n} others anyway?", {
+        blocked: blockedPhrase(c.blocked),
+        n: written(c),
+    });
+};
 
 /** The line of the status bar for the phase, the write phase (`rows`, `images` or `files`) and a pending stop. */
 export const statusTitle = ({

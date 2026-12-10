@@ -12,8 +12,10 @@
  */
 import ko from "knockout";
 import { t, tv } from "utils/i18n";
+import { plural } from "utils/measurement-files/messages";
 import {
     addItems,
+    checkSignatures,
     attachedLine,
     moveItem,
     photoReadiness,
@@ -42,6 +44,7 @@ const viewModel = function (params) {
 
     self.runId = params.runId;
     self.documentName = params.documentName;
+    self.lacksImage = params.lacksImage || ko.observable(true);
     self.inputId = `campaign-photo-input-${instances}`;
     self.creditId = `campaign-photo-credit-${instances}`;
     self.addressId = `campaign-photo-address-${instances}`;
@@ -147,9 +150,11 @@ const viewModel = function (params) {
         input.value = "";
     };
 
-    self.add = (files) => {
+    self.add = async (files) => {
+        const checked = await checkSignatures(files);
+        if (disposed) return;
         const before = self.rows().length;
-        const { items, refused } = addItems(itemsNow(), files);
+        const { items, refused } = addItems(itemsNow(), checked.kept);
         for (const item of items.slice(before)) {
             self.rows.push({
                 key: item.key,
@@ -157,9 +162,19 @@ const viewModel = function (params) {
                 name: ko.observable(item.name),
             });
         }
-        self.refusals(refused);
+        self.refusals([...checked.refused, ...refused]);
         self.hint(null);
     };
+    self.pendingText = ko.pureComputed(() =>
+        self.rows().length && !self.sending()
+            ? plural(
+                  self.rows().length,
+                  "acPhotosPending",
+                  "{n} photo is not sent yet: « Send the photos » sends it, or it is dropped when you leave this step.",
+                  "{n} photos are not sent yet: « Send the photos » sends them, or they are dropped when you leave this step.",
+              )
+            : "",
+    );
 
     self.move = (index, step) => {
         self.rows(moveItem(self.rows(), index, index + step));
@@ -275,6 +290,11 @@ const viewModel = function (params) {
     };
 
     subscriptions.push(self.runId.subscribe(() => read()));
+    subscriptions.push(
+        self.rows.subscribe((rows) => {
+            if (rows.length && params.onPending) params.onPending();
+        }),
+    );
     read();
 
     self.dispose = () => {
@@ -286,6 +306,7 @@ const viewModel = function (params) {
             self.busy,
             self.offered,
             self.shown,
+            self.pendingText,
             self.bytesText,
             self.announcement,
             self.percentNow,

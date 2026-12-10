@@ -22,6 +22,7 @@ import {
     cellText,
     changesDecisions,
     columnLabel,
+    dateProblem,
     degreeLabel,
     familyChoices,
     inputOf,
@@ -34,7 +35,11 @@ import {
 } from "utils/analysis-campaign/cells";
 import { decisionBody, groupRows } from "utils/analysis-campaign/components";
 import { DATE_FORMAT } from "utils/analysis-campaign/document";
-import { fillPlan, likeValues } from "utils/analysis-campaign/fill";
+import {
+    fillChanges,
+    fillPlan,
+    likeValues,
+} from "utils/analysis-campaign/fill";
 import {
     BULK_EDITORS,
     BULK_FIELDS,
@@ -47,6 +52,7 @@ import {
     filterRows,
     pageOf,
     rowView,
+    selectAllCount,
     sortRows,
     stateLabel,
     statusText,
@@ -83,7 +89,7 @@ import "views/components/workflows/measurement-files-workflow/mf-state-binding";
 import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-table-step.htm";
 
-const TOAST_MS = 7000;
+const TOAST_MS = 15000;
 const SHOWN_PHASES = ["review", "writing", "written"];
 const POLLED_PHASES = ["preparing", "writing"];
 const EMPTY_TARGETS = {
@@ -152,6 +158,7 @@ const viewModel = function (params) {
     self.sort = held.sort;
     self.page = held.page;
     self.selected = ko.observable(new Set());
+    self.workbookUrl = api.workbookUrl(runId);
 
     const toaster = createToaster((value) => self.toast(value), TOAST_MS);
     self.dismissToast = toaster.dismiss;
@@ -295,6 +302,12 @@ const viewModel = function (params) {
             ),
         );
     self.clearSelection = () => self.selected(new Set());
+    self.selectAllText = ko.pureComputed(() => {
+        const n = selectAllCount(self.selected(), sorted(), self.pageViews());
+        return n ? tv("acSelectAll", "Select all {n} measurements", { n }) : "";
+    });
+    self.selectAll = () =>
+        self.selected(new Set(sorted().map((view) => view.id)));
     self.selectLabel = (view) =>
         tv("mfSelectFile", "Select {name}", {
             name: view.cells[0].text || "—",
@@ -528,6 +541,16 @@ const viewModel = function (params) {
                 : editor.input(),
         );
 
+    /** Shows why a date the editor holds cannot be sent, and says whether it was refused. */
+    const refused = (editor) => {
+        const problem =
+            editor.kind === "date"
+                ? dateProblem({ start: editor.start(), end: editor.end() })
+                : null;
+        editor.error(problem);
+        return Boolean(problem);
+    };
+
     const focusCell = (id, column) =>
         setTimeout(() => {
             const cell = document.getElementById(
@@ -583,6 +606,7 @@ const viewModel = function (params) {
         return serial.run(async () => {
             const view = byId().get(editor.id);
             if (!view || self.busy()) return;
+            if (refused(editor)) return;
             self.busy(true);
             reset();
             editor.error(null);
@@ -665,22 +689,50 @@ const viewModel = function (params) {
             field: ko.observable(BULK_FIELDS[0]),
             editor: ko.observable(null),
             fill,
-            targetIds: plan ? plan.targets.map((view) => view.id) : [],
+            targetIds: [],
             sourceText: ko.observable(""),
-            changeText: plan
-                ? plural(
-                      plan.targets.length,
-                      "acFillWillChange",
-                      "{n} measurement will change",
-                      "{n} measurements will change",
-                  )
-                : "",
+            changeText: ko.observable(""),
+            replacedText: ko.observable(""),
+            empty: ko.observable(false),
+            canApply: ko.observable(true),
+        };
+        const planFill = (field) => {
+            const found = fillChanges(field, source, plan.targets);
+            model.targetIds = found.changing.map((view) => view.id);
+            model.empty(found.value === null);
+            model.canApply(found.changing.length > 0);
+            model.changeText(
+                found.changing.length
+                    ? plural(
+                          found.changing.length,
+                          "acFillWillChange",
+                          "{n} measurement will change",
+                          "{n} measurements will change",
+                      )
+                    : found.value === null
+                      ? ""
+                      : t(
+                            "acFillNothingToChange",
+                            "Nothing to change: every row already holds this value.",
+                        ),
+            );
+            model.replacedText(
+                found.replaced
+                    ? plural(
+                          found.replaced,
+                          "acFillReplaced",
+                          "{n} value read from files will be replaced",
+                          "{n} values read from files will be replaced",
+                      )
+                    : "",
+            );
         };
         const rebuild = (field) => {
             const cell = source ? source.row.cells[field] : undefined;
             model.sourceText(
                 cellText(field, cell, { samples: context().samples }),
             );
+            if (plan) planFill(field);
             model.editor(
                 createEditor(
                     field,
@@ -737,6 +789,7 @@ const viewModel = function (params) {
                 ? views().filter((view) => planned.has(view.id) && !view.fixed)
                 : selectedViews().filter((view) => !view.fixed);
             if (!targets.length || self.busy()) return;
+            if (!model.fill && refused(editor)) return;
             reset();
             if (model.fill && valueOf(editor) === null) {
                 errors.action(
@@ -1095,7 +1148,25 @@ const viewModel = function (params) {
             });
     }
 
+    // A tab left open shows stale values: the rows are read again when it comes back.
+    const onVisible = () => {
+        if (
+            document.visibilityState !== "visible" ||
+            disposed ||
+            !self.shown() ||
+            self.busy()
+        ) {
+            return;
+        }
+        loadTable({ fresh: true }).catch((error) =>
+            errors.poll(errorText(error)),
+        );
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
     self.dispose = () => {
+        document.removeEventListener("visibilitychange", onVisible);
+        self.selectAllText.dispose();
         disposed = true;
         poller.stop();
         toaster.stop();

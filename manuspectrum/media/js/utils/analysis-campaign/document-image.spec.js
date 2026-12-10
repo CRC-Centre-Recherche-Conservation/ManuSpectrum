@@ -11,6 +11,8 @@ import {
     REQUEST_BYTES,
     addForm,
     addItems,
+    checkSignatures,
+    hasImageSignature,
     attachedLine,
     attributionForm,
     cleanName,
@@ -445,5 +447,44 @@ describe("lines", () => {
             total: 3,
         });
         expect(held).not.toBe(partial);
+    });
+});
+
+describe("fake images", () => {
+    const bytesOf = (...b) => new Uint8Array(b);
+
+    it("refuses an empty file with the format sentence", () => {
+        const { items, refused } = addItems([], [file("a.jpg", 0)]);
+        expect(items).toEqual([]);
+        expect(refused[0].label).toBe(
+            "Only JPEG, PNG and TIFF images are accepted.",
+        );
+    });
+
+    it("knows the signatures of JPEG, PNG and TIFF", () => {
+        expect(hasImageSignature(bytesOf(0xff, 0xd8, 0xff, 0xe0))).toBe(true);
+        expect(hasImageSignature(bytesOf(0x89, 0x50, 0x4e, 0x47))).toBe(true);
+        expect(hasImageSignature(bytesOf(0x49, 0x49, 0x2a, 0x00))).toBe(true);
+        expect(hasImageSignature(bytesOf(0x4d, 0x4d, 0x00, 0x2a))).toBe(true);
+        expect(hasImageSignature(bytesOf(0x68, 0x65, 0x6c, 0x6c))).toBe(false);
+        expect(hasImageSignature(bytesOf(0xff))).toBe(false);
+    });
+
+    it("sets aside a text file named .jpg, keeps a real one", async () => {
+        const make = (name, bytes) => ({
+            name,
+            size: 10,
+            slice: () => ({ arrayBuffer: async () => bytes.buffer }),
+        });
+        const good = make("a.jpg", bytesOf(0xff, 0xd8, 0xff, 0xe0));
+        const fake = make("b.jpg", bytesOf(0x68, 0x65, 0x6c, 0x6c));
+        const { kept, refused } = await checkSignatures([good, fake]);
+        expect(kept).toEqual([good]);
+        expect(refused).toEqual([
+            {
+                name: "b.jpg",
+                label: "Only JPEG, PNG and TIFF images are accepted.",
+            },
+        ]);
     });
 });
