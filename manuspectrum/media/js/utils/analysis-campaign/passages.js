@@ -1,6 +1,7 @@
 import { t } from "../i18n";
 
 export const CAMPAIGN = "analysis-campaign-workflow";
+export const MEASUREMENT_FILES = "measurement-files-workflow";
 export const INTERPRETATIONS = "interpretations-workflow";
 
 /**

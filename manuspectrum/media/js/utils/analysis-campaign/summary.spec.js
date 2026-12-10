@@ -352,6 +352,7 @@ describe("links", () => {
         explorer: "/en/discover",
         plugin: (name) => `/en/plugins/${name}`,
         csv: "/api/analysis-batches/runs/r1/report?format=csv",
+        workflows: ["measurement-files-workflow", "analysis-campaign-workflow"],
     };
 
     it("offers the document, the Data Lab, later files, another campaign and the table", () => {
@@ -362,6 +363,17 @@ describe("links", () => {
             ["again", "/en/plugins/analysis-campaign-workflow"],
             ["csv", urls.csv],
         ]);
+    });
+
+    it("offers later files and another campaign only when the server lists their workflow", () => {
+        const keys = (workflows) =>
+            links("d1", { ...urls, workflows }).map((l) => l.key);
+        expect(keys([])).toEqual(["document", "curves", "csv"]);
+        expect(keys(["analysis-campaign-workflow"])).not.toContain("files");
+        expect(keys(["measurement-files-workflow"])).not.toContain("again");
+        expect(
+            links(null, { ...urls, workflows: undefined }).map((l) => l.key),
+        ).toEqual(["csv"]);
     });
 
     it("adds the interpretations only when the server lists that workflow", () => {

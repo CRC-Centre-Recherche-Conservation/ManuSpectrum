@@ -548,7 +548,7 @@ const viewModel = function (params) {
             filter,
             opener: event && event.currentTarget,
             onClose: () => self.filesPanel(null),
-            onChanged: () => refresh({ tables: false }),
+            onChanged: () => refresh(),
         });
     };
     self.seeLine = (line, event) => self.openFiles(line.action, event);

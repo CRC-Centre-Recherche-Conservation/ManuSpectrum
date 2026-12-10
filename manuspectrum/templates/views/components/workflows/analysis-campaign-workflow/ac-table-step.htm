@@ -100,6 +100,7 @@
                         <!-- /ko -->
                         <!-- ko if: fill -->
                         <span class="text-sm ac-wrap"><span class="text-muted">{% trans "Value to copy:" %}</span> <strong data-bind="text: sourceText"></strong></span>
+                        <span class="text-sm text-muted" data-bind="text: changeText"></span>
                         <!-- /ko -->
                         <button type="submit" class="btn btn-primary btn-sm" data-bind="enable: !$component.busy()">{% trans "Apply" %}</button>
                         <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.cancelCopy">{% trans "Cancel" %}</button>

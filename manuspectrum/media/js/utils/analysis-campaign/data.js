@@ -178,8 +178,11 @@ export const exportLine = (pages) => {
 
 /**
  * Whether « Download the table to fill in » is offered: the run is open to
- * changes and at least one of its rows (`GET rows`) holds a file.
+ * changes and at least one of its rows (`GET rows`) other than an imaging
+ * row (the workbook leaves those out) holds a file.
  */
 export const canDownloadTable = (run, rows) =>
     editable(run) &&
-    (rows || []).some((row) => row.files && row.files.length > 0);
+    (rows || []).some(
+        (row) => row.kind !== "imaging" && row.files && row.files.length > 0,
+    );

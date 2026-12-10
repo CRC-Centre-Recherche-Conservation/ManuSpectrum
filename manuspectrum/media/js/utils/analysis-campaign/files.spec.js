@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
     actionLabel,
     depositLimits,
+    decisionOf,
     depositPhase,
     fileActions,
     fileView,
@@ -35,6 +36,21 @@ const file = (extra = {}) => ({
 });
 
 describe("fileView", () => {
+    it.each(["table", "annotations"])(
+        "says a removed %s is no longer read",
+        (nature) => {
+            const view = fileView(
+                file({ nature, decision: "aside", removed: true }),
+            );
+            expect(view.state).toEqual({
+                key: "removed",
+                text: "Removed: not read",
+                tone: "aside",
+            });
+            expect(fileView(file({ nature })).state.key).not.toBe("removed");
+        },
+    );
+
     it.each([
         [{ converted: true }, "converted", "converted"],
         [{}, "csv", "CSV"],
@@ -119,6 +135,14 @@ describe("fileView", () => {
     });
 });
 
+describe("decisionOf", () => {
+    it("sends the table actions as aside and restore, the others as they are", () => {
+        expect(decisionOf("remove_table")).toBe("aside");
+        expect(decisionOf("restore_table")).toBe("restore");
+        expect(decisionOf("keep")).toBe("keep");
+    });
+});
+
 describe("fileActions", () => {
     it.each(["table", "annotations"])(
         "offers « remove this table » alone on a %s of a run in review",
@@ -132,8 +156,13 @@ describe("fileActions", () => {
     it("offers « put back » alone on a table removed from the run", () => {
         const table = file({ nature: "table", decision: "aside" });
         expect(fileActions({ ...table, removed: true }, REVIEW)).toEqual([
-            "restore",
+            "restore_table",
         ]);
+    });
+
+    it("words that action as the table coming back, not as a proposal", () => {
+        expect(actionLabel("restore_table")).toBe("Put this table back");
+        expect(actionLabel("restore")).toBe("Restore the proposal");
     });
 
     it("offers nothing on a table outside review or without an id", () => {

@@ -4,7 +4,12 @@ import { phase } from "../measurement-files/run-state";
 import { rowCode } from "./cells";
 import { stateOf } from "./image-list";
 import { createdCounts, deleteWarning, undoReportLines } from "./messages";
-import { INTERPRETATIONS, listed } from "./passages";
+import {
+    CAMPAIGN,
+    INTERPRETATIONS,
+    MEASUREMENT_FILES,
+    listed,
+} from "./passages";
 import { whereTo } from "./run";
 
 const NAMES_SHOWN = 4;
@@ -312,8 +317,9 @@ export const publishedLines = (answer) => {
  * arrive later, the interpretations, another campaign and the table of the
  * created analyses. `urls` is `{resourceReport, explorer, plugin, csv,
  * workflows}`; without a document only the campaign and the table are
- * offered, without `csv` no table, and the interpretations only when
- * `workflows` (the `fields` answer's list) holds their plugin.
+ * offered, without `csv` no table. The later files, the interpretations and
+ * another campaign each appear only when `workflows` (the `fields` answer's
+ * list) holds their plugin.
  */
 export const links = (documentId, urls) => {
     const out = [];
@@ -334,17 +340,19 @@ export const links = (documentId, urls) => {
                 href: `${urls.explorer}?doc=${id}`,
                 external: true,
             },
-            {
+        );
+        if (listed(urls.workflows, MEASUREMENT_FILES)) {
+            out.push({
                 key: "files",
                 eyebrow: t("mfSumCtaContinue", "Continue"),
                 label: t(
                     "acSumCtaFiles",
                     "Measurement files that arrive later",
                 ),
-                href: `${urls.plugin("measurement-files-workflow")}?document=${id}`,
+                href: `${urls.plugin(MEASUREMENT_FILES)}?document=${id}`,
                 external: false,
-            },
-        );
+            });
+        }
         if (listed(urls.workflows, INTERPRETATIONS)) {
             out.push({
                 key: "interpretations",
@@ -355,13 +363,15 @@ export const links = (documentId, urls) => {
             });
         }
     }
-    out.push({
-        key: "again",
-        eyebrow: t("mfSumCtaContinue", "Continue"),
-        label: t("acSumCtaAgain", "Another campaign"),
-        href: urls.plugin("analysis-campaign-workflow"),
-        external: false,
-    });
+    if (listed(urls.workflows, CAMPAIGN)) {
+        out.push({
+            key: "again",
+            eyebrow: t("mfSumCtaContinue", "Continue"),
+            label: t("acSumCtaAgain", "Another campaign"),
+            href: urls.plugin(CAMPAIGN),
+            external: false,
+        });
+    }
     if (urls.csv) {
         out.push({
             key: "csv",

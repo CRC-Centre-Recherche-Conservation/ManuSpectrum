@@ -184,6 +184,16 @@ describe("canDownloadTable", () => {
         expect(canDownloadTable(run("review"), [noFile, withFile])).toBe(true);
     });
 
+    it("does not count the files of imaging rows", () => {
+        const imaging = {
+            id: "w4",
+            kind: "imaging",
+            files: [{ nature: "image" }],
+        };
+        expect(canDownloadTable(run("review"), [imaging])).toBe(false);
+        expect(canDownloadTable(run("review"), [imaging, withFile])).toBe(true);
+    });
+
     it("is false without a row holding a file, or without rows", () => {
         expect(canDownloadTable(run("review"), [noFile])).toBe(false);
         expect(canDownloadTable(run("review"), [{ id: "w3" }])).toBe(false);

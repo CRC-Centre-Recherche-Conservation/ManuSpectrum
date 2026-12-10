@@ -13667,8 +13667,8 @@ msgid "In « Your data », « Download the table to fill in » gives a spreadshe
 msgstr "Dans « Vos données », « Télécharger le tableau à remplir » donne un tableur avec une ligne par fichier de mesure de la campagne, déjà rempli avec ce que disent les fichiers et leurs noms. Complétez-le, enregistrez-le en .xlsx et redéposez-le avec vos autres fichiers : il est lu comme n'importe lequel de vos tableaux. Une cellule vide garde ce qui a été lu ; une cellule qui diffère de la lecture du nom du fichier apparaît comme « Deux sources se contredisent », et rien ne change sans vous."
 
 #: templates/help/analysis-campaign-workflow-help.htm
-msgid "A table dropped by mistake leaves the campaign with « Remove this table » in the list of files, and « Restore the proposal » brings it back. A removed table feeds nothing."
-msgstr "Un tableau déposé par erreur sort de la campagne avec « Retirer ce tableau » dans la liste des fichiers, et « Remettre la proposition » le ramène. Un tableau retiré n'alimente rien."
+msgid "A table dropped by mistake leaves the campaign with « Remove this table » in the list of files, and « Put this table back » brings it back. A removed table feeds nothing."
+msgstr "Un tableau déposé par erreur sort de la campagne avec « Retirer ce tableau » dans la liste des fichiers, et « Remettre ce tableau » le ramène. Un tableau retiré n'alimente rien."
 
 #: templates/help/analysis-campaign-workflow-help.htm
 msgid "What you taught the workflow is listed in « Your settings » and applies to your next campaigns; each entry can be forgotten there. What depends on a document (folios, components) is never kept."
@@ -13702,3 +13702,16 @@ msgstr ""
 "Un JPEG perd ce qui peut identifier une personne, un lieu ou un appareil "
 "(position GPS comprise) ; PNG et TIFF gardent leurs métadonnées. Les noms "
 "des fichiers deviennent les libellés des vues."
+
+# analysis campaign: fix wave front
+msgid "{n} measurement will change"
+msgstr "{n} mesure sera modifiée"
+
+msgid "{n} measurements will change"
+msgstr "{n} mesures seront modifiées"
+
+msgid "Removed: not read"
+msgstr "Retiré : non lu"
+
+msgid "Put this table back"
+msgstr "Remettre ce tableau"

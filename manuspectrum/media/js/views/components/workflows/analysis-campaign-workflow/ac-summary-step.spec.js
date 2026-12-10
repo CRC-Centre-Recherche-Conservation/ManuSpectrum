@@ -216,6 +216,12 @@ describe("campaign summary step", () => {
     });
 
     it("shows the hero, the numbers, what remains and the links of a written run", async () => {
+        fieldsAnswer = {
+            workflows: [
+                "measurement-files-workflow",
+                "analysis-campaign-workflow",
+            ],
+        };
         const mounted = await mount();
         el = mounted.el;
         const text = el.textContent;

@@ -844,6 +844,45 @@ describe("the table step of the analysis campaign", () => {
             );
         });
 
+        it("applies the plan made when the form opened, not the selection as it is by then, and says how many rows change", async () => {
+            const { calls } = server({
+                rows: folios("12r", "13v", "14r"),
+                toDecide: [],
+            });
+            const { el } = await mount();
+            await select(el, 2, 3);
+            const form = await fillFolio(el);
+            expect(form.textContent).toContain("1 measurement will change");
+            await select(el, 1);
+            calls.length = 0;
+            await submit(form);
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                rows: ["row-3"],
+                field: "folio",
+                value: "13v",
+            });
+        });
+
+        it("counts the selected rows a search hides, as « Copy a value » writes them", async () => {
+            const { calls } = server({
+                rows: folios("12r", "13v", "14r"),
+                toDecide: [],
+            });
+            const { el, model } = await mount();
+            await select(el, 1, 2, 3);
+            model.search("fors1");
+            await settle();
+            const form = await fillFolio(el);
+            expect(form.textContent).toContain("2 measurements will change");
+            calls.length = 0;
+            await submit(form);
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                rows: ["row-2", "row-3"],
+                field: "folio",
+                value: "12r",
+            });
+        });
+
         it("puts the typed values back on « Cancel », as « Copy a value » does", async () => {
             const { calls } = server({
                 rows: folios("12r", "13v", "14r"),

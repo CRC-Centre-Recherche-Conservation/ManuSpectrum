@@ -247,7 +247,7 @@ class HelpTests(SimpleTestCase):
             "Download the table to fill in",
             "Two sources disagree",
             "Remove this table",
-            "Restore the proposal",
+            "Put this table back",
             "Your settings",
             "Place the map",
             "Measurement files that arrive later",

@@ -23,6 +23,7 @@ import { t, tv } from "utils/i18n";
 import {
     FILTERS,
     actionLabel,
+    decisionOf,
     fileActions,
     fileView,
     filterLabel,
@@ -207,7 +208,7 @@ const viewModel = function (params) {
     self.act = (file, action, event) =>
         action === "display"
             ? display.chooseDisplay([file], event)
-            : decide(action === "remove_table" ? "aside" : action, [file.id]);
+            : decide(decisionOf(action), [file.id]);
     self.thumbnail = (file) =>
         thumbnailOf(file, (id, width) => api.imageUrl(runId, id, width));
     self.thumbnailFailed = (data, event) => {

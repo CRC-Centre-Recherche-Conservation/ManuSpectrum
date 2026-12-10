@@ -16,6 +16,7 @@ const ACTION_LABELS = {
     raw_only: ["mfActionRawOnly", "Keep the raw file only"],
     aside: ["mfChipAside", "Set aside"],
     restore: ["acActionRestore", "Restore the proposal"],
+    restore_table: ["acActionRestoreTable", "Put this table back"],
     add: ["mfActionAddAnyway", "Add anyway"],
     keep: ["acActionKeep", "Put back"],
     attach: ["acActionAttach", "Attach to a measurement"],
@@ -39,7 +40,12 @@ const XLSX_SUFFIX = /\.xlsx$/i;
 /** The label of a files-panel filter. */
 export const filterLabel = (filter) => labelOf(FILTER_LABELS, filter);
 
-/** The label of a file action (`display`, `raw_only`, `aside`, `restore`, `add`, `keep`, `attach`, `own`, `remove_table`). */
+const DECISIONS = { remove_table: "aside", restore_table: "restore" };
+
+/** The decision `POST decisions` takes for a panel *action*: the table actions are `aside` and `restore`. */
+export const decisionOf = (action) => DECISIONS[action] || action;
+
+/** The label of a file action (`display`, `raw_only`, `aside`, `restore`, `add`, `keep`, `attach`, `own`, `remove_table`, `restore_table`). */
 export const actionLabel = (action) => labelOf(ACTION_LABELS, action);
 
 /** `{page, unplaced?, aside?}`, the query of `api.listFiles` for a *filter* and a 1-based *page*. */
@@ -106,6 +112,7 @@ const STATES = {
     unreadable: ["acStateUnreadable", "unreadable"],
     unsupported: ["acStateUnsupported", "not supported"],
     aside: ["mfStatusAside", "Set aside"],
+    removed: ["acStateRemoved", "Removed: not read"],
     alert: ["acStateAlert", "Set aside: its name carries an alert word"],
     kept: ["acStateKept", "put back"],
     failed: ["mfStatusFailed", "Failed"],
@@ -117,6 +124,7 @@ const TONES = {
     csv: "ready",
     kept: "ready",
     aside: "aside",
+    removed: "aside",
     alert: "aside",
     failed: "failed",
 };
@@ -124,6 +132,7 @@ const TONES = {
 const stateKey = (file) => {
     if (file.nature === "document" || !file.id) return "document";
     if (file.state === "failed") return "failed";
+    if (file.removed && TABLE_NATURES.includes(file.nature)) return "removed";
     if (file.alert && file.kept) return "kept";
     if (file.alert && file.decision !== "aside") return "alert";
     if (file.decision === "aside") return "aside";
@@ -177,7 +186,7 @@ export const fileView = (file) => {
  * a measurement set aside for an alert word and not put back; `add`: a file
  * the analysis already holds, not yet added; `display`: a CSV; `raw_only`:
  * a converted file or one whose reading failed; `aside` or `restore`;
- * `remove_table` or `restore`: a table or an Annotate-On export kept or
+ * `remove_table` or `restore_table`: a table or an Annotate-On export kept or
  * removed from the run (`removed`; it leaves through the `aside` decision). A file
  * held back for an alert word has `keep` alone: it is no row until put back.
  */
@@ -185,7 +194,7 @@ export const fileActions = (file, run) => {
     if (!run || run.state !== "review" || !file.id) return [];
     if (file.nature === "image") return closeupActions(file, run);
     if (TABLE_NATURES.includes(file.nature)) {
-        return file.removed ? ["restore"] : ["remove_table"];
+        return file.removed ? ["restore_table"] : ["remove_table"];
     }
     if (file.nature !== "measure") return [];
     if (file.alert && !file.kept) return ["keep"];

@@ -70,10 +70,12 @@ ko.components.register("views/components/simple-switch", {
 ko.components.register("ac-files-panel", {
     viewModel: function (params) {
         this.params = params;
+        panelParams = params;
     },
     template: '<span class="fake-panel"></span>',
 });
 
+let panelParams = null;
 const settle = async () => {
     for (let i = 0; i < 30; i += 1) await new Promise((r) => setTimeout(r, 0));
 };
@@ -536,5 +538,15 @@ describe("the Your data step of the analysis campaign", () => {
         const { el } = await mount();
         await press(el, "Files…");
         expect(el.querySelector(".fake-panel")).toBeTruthy();
+    });
+
+    it("reads the tables again when the files panel removed or restored one", async () => {
+        const { el } = await mount();
+        await press(el, "Files…");
+        calls.length = 0;
+        await panelParams.store.api.decideFiles("r1", "aside", ["t1"]);
+        await panelParams.onChanged();
+        await settle();
+        expect(requests()).toContain("GET runs/r1/tables");
     });
 });

@@ -256,11 +256,15 @@ const viewModel = function (params) {
     self.bulk = ko.pureComputed(() =>
         bulkState(selectedViews(), self.editable()),
     );
-    const selectedInOrder = ko.pureComputed(() =>
-        sorted().filter((view) => self.selected().has(view.id)),
-    );
+    const currentFillPlan = () => {
+        const ordered = sortRows(views(), self.sort());
+        return fillPlan(
+            ordered.filter((view) => self.selected().has(view.id)),
+            ordered,
+        );
+    };
     self.canFill = ko.pureComputed(
-        () => self.editable() && fillPlan(selectedInOrder(), sorted()) !== null,
+        () => self.editable() && currentFillPlan() !== null,
     );
     self.canLike = ko.pureComputed(
         () => self.editable() && selectedViews().length === 1,
@@ -655,14 +659,22 @@ const viewModel = function (params) {
         label: columnLabel(field),
     }));
     const copyModel = ({ fill = false } = {}) => {
-        const source = fill
-            ? fillPlan(selectedInOrder(), sorted())?.source
-            : null;
+        const plan = fill ? currentFillPlan() : null;
+        const source = plan ? plan.source : null;
         const model = {
             field: ko.observable(BULK_FIELDS[0]),
             editor: ko.observable(null),
             fill,
+            targetIds: plan ? plan.targets.map((view) => view.id) : [],
             sourceText: ko.observable(""),
+            changeText: plan
+                ? plural(
+                      plan.targets.length,
+                      "acFillWillChange",
+                      "{n} measurement will change",
+                      "{n} measurements will change",
+                  )
+                : "",
         };
         const rebuild = (field) => {
             const cell = source ? source.row.cells[field] : undefined;
@@ -720,8 +732,9 @@ const viewModel = function (params) {
         if (!model) return Promise.resolve();
         return serial.run(async () => {
             const editor = model.editor();
+            const planned = new Set(model.targetIds);
             const targets = model.fill
-                ? fillPlan(selectedInOrder(), sorted())?.targets ?? []
+                ? views().filter((view) => planned.has(view.id) && !view.fixed)
                 : selectedViews().filter((view) => !view.fixed);
             if (!targets.length || self.busy()) return;
             reset();

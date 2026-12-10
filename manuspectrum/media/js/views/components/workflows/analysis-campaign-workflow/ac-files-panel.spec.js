@@ -190,6 +190,33 @@ describe("the files panel of the analysis campaign", () => {
         expect(el.textContent).toContain("1 file updated");
     });
 
+    it("shows a removed table as removed and puts it back through the restore decision", async () => {
+        const { el, onChanged } = await mount({
+            files: [
+                file({
+                    id: "t1",
+                    name: "t.xlsx",
+                    nature: "table",
+                    decision: "aside",
+                    removed: true,
+                }),
+            ],
+        });
+        expect(el.textContent).toContain("Removed: not read");
+        calls.length = 0;
+        const back = [...el.querySelectorAll("button")].find(
+            (b) => b.textContent.trim() === "Put this table back",
+        );
+        expect(back).toBeTruthy();
+        back.click();
+        await settle();
+        expect(calls[0]).toMatchObject({
+            method: "POST",
+            body: { items: ["t1"], action: "restore" },
+        });
+        expect(onChanged).toHaveBeenCalledTimes(1);
+    });
+
     it("offers no action once the run is no longer in review", async () => {
         const { el } = await mount({ state: "written" });
         const labels = [...el.querySelectorAll(".list-group-item button")].map(
