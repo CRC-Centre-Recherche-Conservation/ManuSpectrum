@@ -134,12 +134,14 @@ export const dataValue = (run, rows) => ({
     rows,
 });
 
-/** The sentence under the notices of « À trancher »: what is kept for next time. */
-export const keptHint = () =>
-    t(
-        "acKeptHintCampaign",
-        "These answers apply to this campaign only. Tick « Remember for my next campaigns » to save them in your settings.",
-    );
+/** The sentence under the checkbox of a question: where its answer will be kept. */
+export const keptHint = (remember = false) =>
+    remember
+        ? t(
+              "acKeptHintRemembered",
+              "This answer applies to this campaign and is also saved in your settings.",
+          )
+        : t("acKeptHintOnly", "This answer applies to this campaign only.");
 
 /** « N points to decide » or « Nothing to decide ». */
 export const toDecideLine = (n) =>

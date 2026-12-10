@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { resetReference, setFields } from "../measurement-files/reference";
-import { settingsView, techniqueFamilies } from "./settings";
+import { answerRows, settingsView, techniqueFamilies } from "./settings";
 
 beforeEach(() => {
     resetReference();
@@ -81,5 +81,32 @@ describe("settingsView", () => {
     it("shows a value it does not know as it was stored, as text", () => {
         const view = settingsView({ column: { x: "<b>y</b>" } });
         expect(view.groups[0].rows[0].value).toBe("<b>y</b>");
+    });
+});
+
+describe("answerRows", () => {
+    it("lists the campaign's answers with the request that removes each", () => {
+        const rows = answerRows(
+            {
+                column: { remarque: "ignore" },
+                word: { "fors-uv": "fors" },
+                priority: { date: ["existing", "typed", "header", "table"] },
+                technique: { fors: "t1" },
+            },
+            { fors: { t1: "Fibre optics" } },
+        );
+        expect(rows.map((row) => row.body)).toEqual([
+            { kind: "unknown_column", key: "remarque", forget: true },
+            { kind: "unknown_word", key: "fors-uv", forget: true },
+            { kind: "conflict", key: "date", forget: true },
+            { kind: "technique", key: "fors", forget: true },
+        ]);
+        expect(rows[3].text).toContain("Fibre optics");
+        expect(rows[1].text).toContain("FORS");
+    });
+
+    it("has nothing for no answer", () => {
+        expect(answerRows(undefined)).toEqual([]);
+        expect(answerRows({})).toEqual([]);
     });
 });

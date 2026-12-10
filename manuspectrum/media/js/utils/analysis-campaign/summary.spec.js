@@ -511,10 +511,9 @@ describe("undoneView", () => {
 });
 
 describe("deleteNotes", () => {
-    it("says what « Delete » removes and that full-record creations stay", () => {
+    it("says what « Delete » removes", () => {
         expect(deleteNotes(REPORT)).toEqual([
             "« Delete » removes what this campaign created and nobody has modified since: 3 analyses, 1 sample, 1 component. Anything modified since is kept and listed.",
-            "Components created with « New component (full form)… » are not part of this campaign: « Delete » does not remove them.",
         ]);
     });
 });
@@ -533,9 +532,9 @@ describe("images in the summary", () => {
 
     it("says what « Delete » does to the published images", () => {
         const notes = deleteNotes({ ...REPORT, manifests: 2, images: 14 });
-        expect(notes).toHaveLength(3);
-        expect(notes[2]).toContain("images");
-        expect(notes[2]).toContain("is kept");
-        expect(deleteNotes(REPORT)).toHaveLength(2);
+        expect(notes).toHaveLength(2);
+        expect(notes[1]).toContain("images");
+        expect(notes[1]).toContain("is kept");
+        expect(deleteNotes(REPORT)).toHaveLength(1);
     });
 });

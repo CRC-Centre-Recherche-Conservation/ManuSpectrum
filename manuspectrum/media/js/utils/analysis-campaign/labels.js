@@ -17,7 +17,7 @@ const FIELDS = {
     folio: ["acColumnFolio", "Folio or view"],
     date: ["acColumnDate", "Measurement date"],
     word: ["acColumnComponent", "Component", ["acLabWord", "Zone"]],
-    sample: ["acColumnSample", "Sampling"],
+    sample: ["acColumnSampling", "Sampling"],
     position: ["acColumnPosition", "Position on the image"],
     point: ["acFieldPoint", "Measurement spot"],
     note: ["acFieldNote", "Note"],

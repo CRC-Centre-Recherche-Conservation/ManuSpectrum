@@ -655,7 +655,7 @@ describe("the step « Location »", () => {
                 },
             ]);
             expect(stateOf(model, "a")).toBe("placed");
-            expect(model.currentId()).toBe("a");
+            expect(model.currentId()).toBe("e");
         });
 
         it("types the folio of a row that has none, and advances to the next row to place", async () => {
@@ -961,8 +961,10 @@ describe("the step « Location »", () => {
             const map = await giveMap(model);
             model.selectRow("a");
             await clickAt(map, 4000, 5000);
+            model.selectRow("b");
+            const back = await giveMap(model);
             model.selectRow("d");
-            await clickAt(map, 4002, 5001);
+            await clickAt(back, 4002, 5001);
             const [, second] = placementsOf(calls).map((c) => c.body);
             expect(second.items).toEqual([
                 {
@@ -1001,6 +1003,64 @@ describe("the step « Location »", () => {
             model.placeNone();
             await settle();
             expect(model.currentId()).toBe("z");
+        });
+
+        it("moves on to the first row of the next page after the last one of a page", async () => {
+            server();
+            const { model } = await mount();
+            model.selectRow("a");
+            model.placeNone();
+            await settle();
+            expect(model.currentId()).toBe("e");
+            expect(model.canvas()).toBe(IMAGE(2));
+        });
+
+        it("sends nothing for a row that already has no position, and moves on", async () => {
+            const { calls } = server();
+            const { model } = await mount();
+            model.selectRow("a");
+            model.placeNone();
+            await settle();
+            model.selectRow("a");
+            model.placeNone();
+            await settle();
+            expect(placementsOf(calls)).toHaveLength(1);
+            expect(model.live()).toBe(
+                "This measurement already has no position.",
+            );
+            expect(model.currentId()).toBe("e");
+        });
+    });
+
+    describe("the validation of a page", () => {
+        it("is offered when a row waits for its check on the page", async () => {
+            server();
+            const { model } = await mount();
+            await giveMap(model);
+            expect(model.canValidate()).toBe(true);
+        });
+
+        it("is not offered when every row waiting is drawn on another image, which it can only refuse", async () => {
+            server({
+                rows: [
+                    makeRow(
+                        "x",
+                        {
+                            folio: cell("31v", "read", "name"),
+                            position: cell(
+                                { ...spot(900, 900), image: IMAGE(9) },
+                                "read",
+                                "annotations",
+                            ),
+                        },
+                        { placement: "to_check" },
+                    ),
+                ],
+            });
+            const { model } = await mount();
+            await giveMap(model);
+            expect(model.toValidate()).toBe(1);
+            expect(model.canValidate()).toBe(false);
         });
     });
 
@@ -1129,8 +1189,10 @@ describe("the step « Location »", () => {
             expect(model.undoable()).toBe(true);
             world.rows = world.rows.filter((row) => row.id !== "a");
             fail.set("POST /runs/r1/placements", 404);
+            model.selectRow("b");
+            const back = await giveMap(model);
             model.selectRow("d");
-            await clickAt(map, 100, 100);
+            await clickAt(back, 100, 100);
             expect(model.undoable()).toBe(false);
         });
     });
@@ -1713,6 +1775,7 @@ describe("the step « Location »", () => {
             model.selectRow("a");
             model.onKey({}, key("n"));
             await settle();
+            model.selectRow("c");
             model.onKey({}, key("v"));
             await settle();
             expect(placementsOf(calls).map((c) => c.body.items[0])).toEqual([
@@ -1940,7 +2003,7 @@ describe("the step « Location »", () => {
                 "tabId",
                 "currentId",
                 "groups",
-                "toValidate",
+                "canValidate",
                 "undoable",
                 "editable",
                 "busy",

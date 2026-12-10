@@ -242,7 +242,7 @@ describe("campaign summary step", () => {
             "1 measurement not recorded: Z (Could not be written)",
         );
         expect(text).toContain("Anything modified since is kept and listed.");
-        expect(text).toContain("does not remove them");
+        expect(text).not.toContain("full form");
         const hrefs = [...el.querySelectorAll(".bbma-summary-cta")].map((a) =>
             a.getAttribute("href"),
         );

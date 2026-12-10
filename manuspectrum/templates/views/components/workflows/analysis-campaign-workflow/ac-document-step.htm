@@ -47,16 +47,16 @@
         <div class="d-flex gap-12">
             <div class="form-group flex-1">
                 <label class="control-label" data-bind="attr: { for: dateStartId }">{% trans "Measured from" %}</label>
-                <input type="text" class="form-control" autocomplete="off"
-                    data-bind="datepicker: { format: dateFormat, viewMode: 'days', minDate: false, maxDate: false }, value: dateStart, disable: optionsLocked, attr: { id: dateStartId }">
+                <input type="date" class="form-control" autocomplete="off"
+                    data-bind="value: dateStart, disable: optionsLocked, attr: { id: dateStartId }, event: { input: noteStart, change: noteStart }">
             </div>
             <div class="form-group flex-1">
                 <label class="control-label" data-bind="attr: { for: dateEndId }">{% trans "Measured until" %}</label>
-                <input type="text" class="form-control" autocomplete="off"
-                    data-bind="datepicker: { format: dateFormat, viewMode: 'days', minDate: false, maxDate: false }, value: dateEnd, disable: optionsLocked, attr: { id: dateEndId }">
+                <input type="date" class="form-control" autocomplete="off"
+                    data-bind="value: dateEnd, disable: optionsLocked, attr: { id: dateEndId }, event: { input: noteEnd, change: noteEnd }">
             </div>
         </div>
-        <p class="help-block text-danger" role="alert" data-bind="visible: spanError, text: spanError"></p>
+        <p class="help-block text-danger" role="alert" data-bind="visible: dateProblem, text: dateProblem"></p>
 
         <div class="form-group" data-bind="component: { name: 'views/components/simple-switch', params: { value: embargo, config: embargoConfig } }"></div>
 

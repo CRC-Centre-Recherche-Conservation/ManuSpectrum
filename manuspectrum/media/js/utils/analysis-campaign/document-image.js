@@ -63,6 +63,12 @@ export const cleanName = (name, fallback) => {
 const nameOf = (item) =>
     cleanName(item.name, cleanName(baseOf(item.file.name), "view"));
 
+const formatRefusal = () =>
+    t("acPhotoRefusedFormat", "Only JPEG, PNG and TIFF images are accepted.");
+
+const unreadableRefusal = () =>
+    t("acPhotoUnreadable", "This file is empty or is not a readable image.");
+
 /**
  * *files* (browser files) appended to *items* (`[{key, file, name}]`, the
  * order they will be sent in): `{items, refused}`, `refused` being
@@ -78,14 +84,10 @@ export const addItems = (items, files) => {
     for (const file of Array.from(files || [])) {
         const signature = `${file.name}\u0000${file.size}`;
         let label = null;
-        if (
-            !ACCEPTED_EXTENSIONS.includes(extensionOf(file.name)) ||
-            !(file.size > 0)
-        ) {
-            label = t(
-                "acPhotoRefusedFormat",
-                "Only JPEG, PNG and TIFF images are accepted.",
-            );
+        if (!ACCEPTED_EXTENSIONS.includes(extensionOf(file.name))) {
+            label = formatRefusal();
+        } else if (!(file.size > 0)) {
+            label = unreadableRefusal();
         } else if (file.size > requestBytes()) {
             label = tv(
                 "acPhotoRefusedSizeMb",
@@ -155,10 +157,9 @@ export const checkSignatures = async (files) => {
         } else {
             refused.push({
                 name: file.name,
-                label: t(
-                    "acPhotoRefusedFormat",
-                    "Only JPEG, PNG and TIFF images are accepted.",
-                ),
+                label: ACCEPTED_EXTENSIONS.includes(extensionOf(file.name))
+                    ? unreadableRefusal()
+                    : formatRefusal(),
             });
         }
     }

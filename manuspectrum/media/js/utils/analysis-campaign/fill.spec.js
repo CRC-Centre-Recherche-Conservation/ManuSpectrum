@@ -7,6 +7,7 @@ vi.mock("arches", () => ({
 import {
     LIKE_FIELDS,
     fillChanges,
+    valueChanges,
     fillPlan,
     fillValue,
     likeValues,
@@ -141,5 +142,21 @@ describe("fillChanges", () => {
         const found = fillChanges("folio", G, [A, B]);
         expect(found.value).toBeNull();
         expect(found.changing).toEqual([]);
+    });
+});
+
+describe("valueChanges", () => {
+    const typed = (value) => ({ value, degree: "typed", source: "typed" });
+
+    it("previews a value typed over rows, as fill-down does for a source", () => {
+        const rows = [
+            view("e", { folio: cell("12r") }),
+            view("f", { folio: typed("20v") }),
+            view("g", {}),
+        ];
+        const found = valueChanges("folio", "12r", rows);
+        expect(found.changing.map((v) => v.id)).toEqual(["f", "g"]);
+        expect(found.same).toBe(1);
+        expect(valueChanges("folio", null, rows).changing).toEqual([]);
     });
 });

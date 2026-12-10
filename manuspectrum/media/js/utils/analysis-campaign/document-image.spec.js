@@ -500,12 +500,16 @@ describe("lines", () => {
 describe("fake images", () => {
     const bytesOf = (...b) => new Uint8Array(b);
 
-    it("refuses an empty file with the format sentence", () => {
-        const { items, refused } = addItems([], [file("a.jpg", 0)]);
-        expect(items).toEqual([]);
-        expect(refused[0].label).toBe(
-            "Only JPEG, PNG and TIFF images are accepted.",
+    it("refuses an empty image as unreadable, a wrong extension as a format", () => {
+        const { items, refused } = addItems(
+            [],
+            [file("a.jpg", 0), file("b.pdf", 5)],
         );
+        expect(items).toEqual([]);
+        expect(refused.map((r) => r.label)).toEqual([
+            "This file is empty or is not a readable image.",
+            "Only JPEG, PNG and TIFF images are accepted.",
+        ]);
     });
 
     it("knows the signatures of JPEG, PNG and TIFF", () => {
@@ -530,8 +534,22 @@ describe("fake images", () => {
         expect(refused).toEqual([
             {
                 name: "b.jpg",
-                label: "Only JPEG, PNG and TIFF images are accepted.",
+                label: "This file is empty or is not a readable image.",
             },
         ]);
+    });
+
+    it("says a wrong extension with the wrong bytes is a format problem", async () => {
+        const fake = {
+            name: "c.pdf",
+            size: 10,
+            slice: () => ({
+                arrayBuffer: async () => bytesOf(0x25, 0x50, 0x44, 0x46).buffer,
+            }),
+        };
+        const { refused } = await checkSignatures([fake]);
+        expect(refused[0].label).toBe(
+            "Only JPEG, PNG and TIFF images are accepted.",
+        );
     });
 });

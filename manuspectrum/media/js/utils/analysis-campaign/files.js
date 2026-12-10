@@ -14,14 +14,16 @@ const FILTER_LABELS = {
 const ACTION_LABELS = {
     display: ["mfActionChooseDisplay", "Choose a display…"],
     raw_only: ["mfActionRawOnly", "Attach the raw file only"],
-    aside: ["mfChipAside", "Excluded"],
-    restore: ["acActionRestore", "Revert to the proposal"],
+    aside: ["acActionExclude", "Exclude"],
+    restore: ["acActionKeep", "Include again"],
     restore_table: ["acActionRestoreTable", "Include this table again"],
     add: ["mfActionAddAnyway", "Attach anyway"],
     keep: ["acActionKeep", "Include again"],
     attach: ["acActionAttach", "Attach to a measurement"],
     own: ["acActionOwn", "Separate analysis"],
     remove_table: ["acActionRemoveTable", "Remove this table"],
+    remove_export: ["acActionRemoveExport", "Remove this export"],
+    restore_export: ["acActionRestoreExport", "Include this export again"],
 };
 const TABLE_NATURES = ["table", "annotations"];
 
@@ -45,8 +47,23 @@ const DECISIONS = { remove_table: "aside", restore_table: "restore" };
 /** The decision `POST decisions` takes for a panel *action*: the table actions are `aside` and `restore`. */
 export const decisionOf = (action) => DECISIONS[action] || action;
 
-/** The label of a file action (`display`, `raw_only`, `aside`, `restore`, `add`, `keep`, `attach`, `own`, `remove_table`, `restore_table`). */
-export const actionLabel = (action) => labelOf(ACTION_LABELS, action);
+const EXPORT_WORDS = {
+    remove_table: "remove_export",
+    restore_table: "restore_export",
+};
+
+/**
+ * The label of a file action (`display`, `raw_only`, `aside`, `restore`, `add`,
+ * `keep`, `attach`, `own`, `remove_table`, `restore_table`); *file* names an
+ * Annotate-On export in the words of an export, not of a table.
+ */
+export const actionLabel = (action, file) =>
+    labelOf(
+        ACTION_LABELS,
+        file && file.nature === "annotations" && EXPORT_WORDS[action]
+            ? EXPORT_WORDS[action]
+            : action,
+    );
 
 /** `{page, unplaced?, aside?}`, the query of `api.listFiles` for a *filter* and a 1-based *page*. */
 export const pageQuery = (filter, page) => {
@@ -163,8 +180,10 @@ export const fileView = (file) => {
     const notes = [];
     const already = file.cause && file.cause.code === "already_provided";
     if (already) notes.push(t("acStateAlready", "already in the analysis"));
+    // The analyses do not exist while the campaign reads its files: "no analysis matches" is never news here.
+    const unmatched = file.cause && file.cause.code === "no_analysis";
     for (const text of [
-        file.cause && file.cause.label,
+        !unmatched && file.cause && file.cause.label,
         file.reason_label,
         key !== "failed" && file.error_label,
     ]) {

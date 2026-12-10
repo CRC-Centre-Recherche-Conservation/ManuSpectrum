@@ -11,24 +11,23 @@
  * A Document without an image gets one through the panel `ac-document-image`
  * once the run exists for the picked Document.
  *
- * Operators and place are Arches' `resource-instance-select`, the dates its
- * `datepicker` binding and the embargo its `simple-switch`.
+ * Operators and place are Arches' `resource-instance-select` and the embargo
+ * its `simple-switch`; the two dates are native `date` inputs, checked by the
+ * campaign's own rule (`datesProblem`).
  */
 import ko from "knockout";
 import arches from "arches";
-import "bindings/datepicker";
 import "bindings/select2-query";
 import "views/components/simple-switch";
 import ResourceInstanceSelectViewModel from "viewmodels/resource-instance-select";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
-    DATE_FORMAT,
+    datesProblem,
     formOf,
     loadImageText,
     imageNone,
     optionsOf,
     saveDocument,
-    spanError,
 } from "utils/analysis-campaign/document";
 import { editable, lockOf } from "utils/analysis-campaign/run";
 import { createLatest } from "utils/measurement-files/document-step";
@@ -83,15 +82,30 @@ const viewModel = function (params) {
     self.operatorsSelectId = `campaign-operators-select-${instances}`;
     self.dateStartId = `campaign-date-start-${instances}`;
     self.dateEndId = `campaign-date-end-${instances}`;
-    self.dateFormat = DATE_FORMAT;
     self.optionsLocked = ko.observable(false);
     self.fieldsReady = ko.observable(false);
     self.imageText = ko.observable(null);
     self.initialFields = { place: null, operators: [] };
     self.placePicker = null;
     self.operatorsPicker = null;
-    self.spanError = ko.pureComputed(() =>
-        spanError(self.dateStart(), self.dateEnd()),
+    // A date input holds "" while its text is not a day, so the browser's own verdict is kept apart.
+    const badStart = ko.observable(false);
+    const badEnd = ko.observable(false);
+    self.noteStart = (data, event) => {
+        badStart(Boolean(event.target.validity?.badInput));
+        return true;
+    };
+    self.noteEnd = (data, event) => {
+        badEnd(Boolean(event.target.validity?.badInput));
+        return true;
+    };
+    self.dateProblem = ko.pureComputed(() =>
+        datesProblem({
+            start: self.dateStart(),
+            end: self.dateEnd(),
+            badStart: badStart(),
+            badEnd: badEnd(),
+        }),
     );
     self.embargoConfig = {
         label: t("acEmbargo", "Create under embargo"),
@@ -158,8 +172,17 @@ const viewModel = function (params) {
             withStatus: false,
             fields: () => readFields(store),
         }),
-        save: ({ api, workflowId, draft }) =>
-            saveDocument({ api, workflowId, draft, options: optionsNow() }),
+        save: ({ api, workflowId, draft }) => {
+            const problem = self.dateProblem();
+            return problem
+                ? { error: problem }
+                : saveDocument({
+                      api,
+                      workflowId,
+                      draft,
+                      options: optionsNow(),
+                  });
+        },
         lockOf: (runOrError) => ({
             locked: lockOf(runOrError).document,
             gone: ["gone", "undone"].includes(phase(runOrError)),
@@ -169,7 +192,13 @@ const viewModel = function (params) {
             self.optionsLocked(!editable(run));
         },
         onLoaded: () => load(),
+        goneText: () =>
+            t(
+                "acDocumentGone",
+                "This campaign no longer exists on the server. Use « Delete » (top right) to close this workflow, then start a new one.",
+            ),
     });
+    self.inCampaign = true;
 
     self.imageApi = host.store.api;
     self.imageMb = ko.observable(imageMegabytes());
@@ -237,7 +266,6 @@ const viewModel = function (params) {
         const text = await loadImageText({
             store: host.store,
             documentId,
-            language: arches.activeLanguage,
             runId: self.savedRunId(),
             api: host.store.api,
         });
@@ -258,7 +286,7 @@ const viewModel = function (params) {
         disposeHost();
         disposed = true;
         subscriptions.forEach((subscription) => subscription.dispose());
-        self.spanError.dispose();
+        self.dateProblem.dispose();
         self.savedRunId.dispose();
         self.activeNewResourceInstance.dispose();
         self.lacksImage.dispose();

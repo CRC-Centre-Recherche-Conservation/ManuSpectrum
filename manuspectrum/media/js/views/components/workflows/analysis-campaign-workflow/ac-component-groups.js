@@ -9,7 +9,7 @@
  * text. Params: `lines` (observable, `groupRows` of
  * `utils/analysis-campaign/components`), `targets` (observable, `GET targets`),
  * `editable`, `busy` (observables), `onDecide(line, choice)` (a promise of
- * whether the decision was taken), `onFiche(line)` (opens the full card).
+ * whether the decision was taken).
  */
 import ko from "knockout";
 import {
@@ -137,8 +137,6 @@ const viewModel = function (params) {
         if (error) return;
         if (await params.onDecide(line, choice)) self.drafting(null);
     };
-
-    self.fiche = (line, event) => params.onFiche(line, event);
 
     self.dispose = () => {
         watch.dispose();

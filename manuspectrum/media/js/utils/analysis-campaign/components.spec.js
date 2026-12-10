@@ -313,10 +313,17 @@ describe("createError", () => {
         setFields({
             languages: [{ code: "en" }, { code: "fr" }, { code: "de" }],
         });
-        expect(createError(draft())).toBe("Both names are required.");
+        expect(createError(draft())).toBe("Every name is required.");
         expect(
             createError(draft({ name: { en: "Red", fr: "Rouge", de: "Rot" } })),
         ).toBeNull();
+    });
+
+    it("words the missing name by the number of languages", () => {
+        setFields({ languages: [{ code: "en" }] });
+        expect(createError(draft({ name: { en: "" } }))).toBe(
+            "The name is required.",
+        );
     });
 
     it("accepts a complete draft", () => {

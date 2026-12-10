@@ -6,6 +6,7 @@ import {
     closedNote,
     dataValue,
     exportLine,
+    keptHint,
     readButton,
     readingLine,
     readingProgress,
@@ -189,5 +190,16 @@ describe("canDownloadTable", () => {
         expect(canDownloadTable(run("written"))).toBe(false);
         expect(canDownloadTable(run("preparing"))).toBe(false);
         expect(canDownloadTable(null)).toBe(false);
+    });
+});
+
+describe("keptHint", () => {
+    it("says where an answer is kept, following the checkbox", () => {
+        expect(keptHint(false)).toBe(
+            "This answer applies to this campaign only.",
+        );
+        expect(keptHint(true)).toBe(
+            "This answer applies to this campaign and is also saved in your settings.",
+        );
     });
 });

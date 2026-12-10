@@ -322,8 +322,9 @@ export const bulkState = (selected, editable) => {
 
 /**
  * « N measurements: X to create, Y already in the database » (the origin of
- * each row), then « written: W » once rows are written: a written row is no
- * longer one to create.
+ * each row), then « written: W » once rows are written. X counts the ready
+ * rows only, as the state chip does: drafts, conflicts and written rows are
+ * not rows to create.
  */
 export const statusText = (views) => {
     const written = views.filter((view) => view.row.state === "written").length;
@@ -336,7 +337,10 @@ export const statusText = (views) => {
         "acTableStatus",
         "{n} measurement: {create} to create, {existing} already recorded",
         "{n} measurements: {create} to create, {existing} already recorded",
-        { create: views.length - existing - written, existing },
+        {
+            create: views.filter((view) => view.badge.key === "create").length,
+            existing,
+        },
     );
     return written
         ? tv("acTableStatusWritten", "{status} · recorded: {n}", {

@@ -103,6 +103,10 @@
                         </label>
                         <!-- ko ifnot: fill -->
                         <!-- ko component: { name: 'ac-cell-editor', params: { editor: editor } } --><!-- /ko -->
+                        <span class="text-sm text-muted" data-bind="text: changeText"></span>
+                        <!-- ko if: replacedText -->
+                        <span class="text-sm text-warning" role="status" data-bind="text: replacedText"></span>
+                        <!-- /ko -->
                         <!-- /ko -->
                         <!-- ko if: fill -->
                         <!-- ko if: empty -->
@@ -155,7 +159,7 @@
                                     <!-- /ko -->
                                     <!-- ko ifnot: $component.isEditing($parent, $data) -->
                                     <!-- ko if: column === 'state' -->
-                                    <span data-bind="css: $parent.badge.css, text: text, attr: { title: $parent.badge.error }"></span>
+                                    <span tabindex="0" data-bind="css: $parent.badge.css, text: text, attr: { title: $parent.badge.error || text }"></span>
                                     <!-- /ko -->
                                     <!-- ko if: column === 'files' -->
                                     <button type="button" class="ac-cell" data-bind="attr: { id: $component.cellId($parent, $data) }, click: function(d, e) { $component.openFiles($parent, e); }, text: text"></button>
@@ -206,16 +210,4 @@
         <!-- /ko -->
     </div>
 
-    <!-- Creation panel of the Arches resource-instance-select picker behind « Full card… » -->
-    <div class="create-resource-instance-card-component rr-table-pop" id="resource-creator-panel" aria-label="{% trans 'New component (full form)…' %}"
-         data-bind="attr: { role: activeNewResourceInstance() ? 'dialog' : null, tabindex: activeNewResourceInstance() ? -1 : null, 'aria-hidden': activeNewResourceInstance() ? null : 'true' }, event: { keydown: onFicheKey }, style: { transform: activeNewResourceInstance() ? 'translate(0,0)' : 'translate(100%,0)' }">
-        <!-- ko if: activeNewResourceInstance -->
-        <!-- ko with: activeNewResourceInstance -->
-        <!-- ko component: {
-            name: 'related-instance-creator',
-            params: { ...$data, graphName: $parent.graphNameOf(graphid) }
-        } --><!-- /ko -->
-        <!-- /ko -->
-        <!-- /ko -->
-    </div>
 </div>

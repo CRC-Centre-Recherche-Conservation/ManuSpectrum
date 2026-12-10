@@ -16117,3 +16117,109 @@ msgstr ""
 "position issue d'un export Annotate-On n'est que proposée : elle n'est "
 "enregistrée qu'une fois confirmée, page par page, et l'étape « Vérification "
 "et création » liste les mesures qui attendent encore cette confirmation."
+
+# analysis campaign: final fix wave F2 (steps 3, 5, 6)
+msgctxt "analysis campaign column"
+msgid "Sampling"
+msgstr "Prélèvement"
+
+msgid "Not written: blocked"
+msgstr "Non enregistrée : bloquée"
+
+msgid "{blocked}. Create the other one anyway?"
+msgstr "{blocked}. Créer quand même l'autre ?"
+
+msgid "The name is required."
+msgstr "Le nom est obligatoire."
+
+msgid "Every name is required."
+msgstr "Tous les noms sont obligatoires."
+
+msgid "Points left to settle after the creation. Each line gives its own number."
+msgstr "Points à régler après la création. Chaque ligne donne son propre nombre."
+
+
+# analysis campaign: final wave F1 (answers, files panel, location, step 1)
+
+msgid "This answer applies to this campaign only."
+msgstr "Cette réponse s'applique à cette campagne seulement."
+
+msgid ""
+"This answer applies to this campaign and is also saved in your "
+"settings."
+msgstr ""
+"Cette réponse s'applique à cette campagne et est aussi enregistrée "
+"dans vos réglages."
+
+msgid "from your settings"
+msgstr "d'après vos réglages"
+
+msgid "Remove this export"
+msgstr "Retirer cet export"
+
+msgid "Include this export again"
+msgstr "Réintégrer cet export"
+
+msgid "This file is empty or is not a readable image."
+msgstr "Ce fichier est vide ou n'est pas une image lisible."
+
+msgid "This measurement already has no position."
+msgstr "Cette mesure est déjà sans position."
+
+msgid ""
+"This campaign no longer exists on the server. Use « Delete » (top "
+"right) to close this workflow, then start a new one."
+msgstr ""
+"Cette campagne n'existe plus sur le serveur. Utilisez « Supprimer » "
+"(en haut à droite) pour fermer ce flux de travail, puis recommencez."
+
+msgid "Remove this answer"
+msgstr "Retirer cette réponse"
+
+msgid ""
+"« no display »: this CSV file has no chart setting yet. It is "
+"attached as it is; open its menu to choose one."
+msgstr ""
+"« aucun » : ce fichier CSV n'a pas encore de réglage de graphique. "
+"Il est joint tel quel ; ouvrez son menu pour en choisir un."
+
+msgid ""
+"An answer to a question of the « Data » step applies to this "
+"campaign only; it is listed under « Show resolved points », where « "
+"Remove this answer » asks the question again. Tick « Remember for my "
+"next campaigns » under a question to save its answer in your "
+"settings as well: « Saved settings » lists those and removes them. "
+"Document-specific information (folios, components) is never saved."
+msgstr ""
+"Une réponse à une question de l'étape « Données » s'applique à cette "
+"campagne seulement ; elle est listée sous « Afficher les points "
+"résolus », où « Retirer cette réponse » repose la question. Cochez « "
+"Retenir pour mes prochaines campagnes » sous une question pour "
+"enregistrer aussi sa réponse dans vos réglages : « Réglages "
+"enregistrés » les liste et les retire. Les informations propres à un "
+"document (folios, composants) ne sont jamais enregistrées."
+
+msgid ""
+"A value you type in the measurement table replaces the one read from "
+"the files; emptying the cell brings the read value back. The "
+"workbook to fill in can be downloaded before any file is read, as a "
+"blank one, and again once the files are read."
+msgstr ""
+"Une valeur saisie dans le tableau des mesures remplace celle lue "
+"dans les fichiers ; vider la cellule rétablit la valeur lue. Le "
+"classeur de saisie peut être téléchargé avant toute lecture, vierge, "
+"puis de nouveau une fois les fichiers lus."
+
+# analysis campaign: server fin wave S2
+msgid "Action"
+msgstr "Action"
+
+msgid "Address"
+msgstr "Adresse"
+
+msgid "Notes to translate"
+msgstr "Notes à traduire"
+
+msgid "This file is not a readable image."
+msgstr "Ce fichier n'est pas une image lisible."
+

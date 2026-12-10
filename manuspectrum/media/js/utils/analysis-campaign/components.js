@@ -166,7 +166,11 @@ const present = (text) => typeof text === "string" && text.trim() !== "";
 export const createError = (draft) => {
     const name = (draft && draft.name) || {};
     if (!languageCodes().every((code) => present(name[code]))) {
-        return t("acCreateNames", "Both names are required.");
+        const n = languageCodes().length;
+        if (n === 1) return t("acCreateNameOne", "The name is required.");
+        return n === 2
+            ? t("acCreateNames", "Both names are required.")
+            : t("acCreateNamesAll", "Every name is required.");
     }
     if (!present(draft.type)) {
         return t("acCreateType", "Choose a type for the new component.");

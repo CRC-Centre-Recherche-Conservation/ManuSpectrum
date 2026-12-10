@@ -124,9 +124,12 @@ const viewModel = function (params) {
         if (hadStepInUrl) return;
         const runId = this.getDataFromComponentPath(DOCUMENT_STEP)?.run_id;
         if (!runId) return;
+        const opened = active;
         runStore(runId)
             .run()
             .then((run) => {
+                // A person who already moved on is not pulled back.
+                if (this.activeStep() !== opened) return;
                 const key = resumeStep(run);
                 if (key) goTo(stepNameOf(key, PREFIX));
             })

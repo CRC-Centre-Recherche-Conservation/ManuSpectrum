@@ -456,9 +456,22 @@ export const noticeView = (item, context = {}) => {
 /** A stable identity for a notice across two reads of the list. */
 export const noticeId = (item) => `${item.kind}\u0000${item.key}`;
 
-/** The notices this step settles: the component ones belong to the table step. */
+/**
+ * The notices this step settles: the component ones belong to the table step,
+ * and an answered one (`answered: {value, from}`) waits for nothing.
+ */
 export const noticesOf = (items) =>
-    (items || []).filter((item) => item.kind !== "component");
+    (items || []).filter((item) => item.kind !== "component" && !item.answered);
+
+/** The notices of the list that carry an answer: `[{id, title, key, from, value}]`. */
+export const answeredOf = (items, context = {}) =>
+    (items || [])
+        .filter((item) => item.kind !== "component" && item.answered)
+        .map((item) => ({
+            ...noticeView(item, context),
+            from: item.answered.from,
+            value: formatValue(item.answered.value),
+        }));
 
 /** How many notices wait for an answer in this step. */
 export const pendingCount = (items) => noticesOf(items).length;

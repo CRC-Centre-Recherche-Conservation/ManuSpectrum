@@ -100,3 +100,25 @@ export const settingsView = (answer, labels = {}) => {
 /** The families the technique choices are about: each needs its list read to be named. */
 export const techniqueFamilies = (answer) =>
     Object.keys((answer && answer.technique) || {});
+
+/** The decision kind each answer kind belongs to: what `POST decisions` names to remove an answer. */
+export const ANSWER_NOTICE = {
+    column: "unknown_column",
+    word: "unknown_word",
+    priority: "conflict",
+    technique: "technique",
+};
+
+/**
+ * The answers this campaign holds (`options.answers`, shaped like
+ * `GET settings`) as lines to read and remove: `[{id, text, body}]`, `body`
+ * the request that removes the answer (`{kind, key, forget}`).
+ */
+export const answerRows = (answers, labels = {}) =>
+    settingsView(answers, labels).groups.flatMap((group) =>
+        group.rows.map((row) => ({
+            id: row.id,
+            text: `${row.name} → ${row.value}`,
+            body: { kind: ANSWER_NOTICE[row.kind], key: row.key, forget: true },
+        })),
+    );

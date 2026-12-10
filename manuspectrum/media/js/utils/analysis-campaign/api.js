@@ -28,7 +28,14 @@ export const campaignUrls = (source = arches.urls) => {
         settings: pick("settings"),
     };
     const { codes, documents } = measurementUrls(source);
-    return { ...own, codes, documents };
+    return {
+        ...own,
+        ...(source.analysis_document_image
+            ? { documentImage: source.analysis_document_image }
+            : {}),
+        codes,
+        documents,
+    };
 };
 
 const sum = (counts) =>
@@ -76,7 +83,9 @@ export const flat = (answer) => {
  * `forgetSetting`, 204). `pages` reads the Document's canvases of the run and
  * `place` writes one position per row (`{row, position, point?, folio?,
  * confirm?}`) and checks Component zones (`zones`, `{key: bool}`), the
- * server's answer unchanged. `documentManifest` reads and
+ * server's answer unchanged. `documentImage` reads the image state of a
+ * Document before any run exists (`{state: "attached" | "none", views}`);
+ * `documentManifest` reads and
  * `attachManifest` writes the Document's manifest (`{url}` or `{manifest}`);
  * `sendManifestForm` posts a form to Arches' Image Service Manager route
  * (`arches.urls.manifest_manager`) and follows its bytes through `onProgress`.
@@ -196,6 +205,14 @@ export const createCampaignApi = ({
             call(run(runId, `/rows/${rowId}`), { method: "DELETE" }),
 
         pages: (runId) => get(run(runId, "/pages")),
+        documentImage: (documentId) => {
+            if (!urls.documentImage) {
+                throw new Error(
+                    "arches.urls.analysis_document_image is missing",
+                );
+            }
+            return get(urls.documentImage(documentId));
+        },
         documentManifest: (runId) => get(run(runId, "/document-manifest")),
         attachManifest: (runId, body) =>
             send("POST", run(runId, "/document-manifest"), body),
@@ -212,13 +229,14 @@ export const createCampaignApi = ({
             }),
 
         toDecide: (runId) => get(run(runId, "/to-decide")),
-        decide: (runId, { kind, key, action, value, remember }) =>
+        decide: (runId, { kind, key, action, value, remember, forget }) =>
             send("POST", run(runId, "/decisions"), {
                 kind,
                 key,
-                action,
+                ...(action === undefined ? {} : { action }),
                 ...(value === undefined ? {} : { value }),
                 ...(remember === true ? { remember: true } : {}),
+                ...(forget === true ? { forget: true } : {}),
             }),
         tables: (runId) => get(run(runId, "/tables")),
         targets: (runId) => get(run(runId, "/targets")),

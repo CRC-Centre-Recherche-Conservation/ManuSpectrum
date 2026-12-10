@@ -143,14 +143,14 @@ const realDay = (text) => {
 
 /**
  * Why a date editor's input cannot be sent, `null` when it can: each day
- * typed must be a real `YYYY-MM-DD` day (the date picker's lenient reading
- * can hand back text made of two dates), and the end may not precede the
- * start.
+ * must be a real `YYYY-MM-DD` day, a native date input left half typed
+ * (`startBad`, `endBad`) is refused, and the end may not precede the start.
  */
 export const dateProblem = (input) => {
     const start = trimmed(input && input.start);
     const end = trimmed(input && input.end);
-    if ([start, end].some((day) => day && !realDay(day))) {
+    const half = Boolean(input && (input.startBad || input.endBad));
+    if (half || [start, end].some((day) => day && !realDay(day))) {
         return t(
             "acDateInvalid",
             "Type the date as YYYY-MM-DD, for example 2026-05-01.",

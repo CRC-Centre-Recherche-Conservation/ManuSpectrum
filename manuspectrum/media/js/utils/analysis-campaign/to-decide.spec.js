@@ -7,6 +7,7 @@ vi.mock("arches", () => ({
 import {
     FIELD_CHOICES,
     genreChoices,
+    answeredOf,
     mergeSettled,
     noticeView,
     noticesOf,
@@ -382,6 +383,27 @@ describe("the list of notices", () => {
         ]);
         expect(settledAfter(before, before)).toEqual([]);
         expect(settledAfter([], after)).toEqual([]);
+    });
+});
+
+describe("an answered notice", () => {
+    const answered = {
+        ...item("conflict", "date", { choices: [] }),
+        answered: { value: ["existing", "typed", "table"], from: "campaign" },
+    };
+
+    it("waits for nothing, and is listed with its answer", () => {
+        const list = [
+            item("unknown_word", "w", { field: "technique" }),
+            answered,
+        ];
+        expect(noticesOf(list).map((n) => n.kind)).toEqual(["unknown_word"]);
+        expect(pendingCount(list)).toBe(1);
+        const [view] = answeredOf(list);
+        expect(view.kind).toBe("conflict");
+        expect(view.key).toBe("date");
+        expect(view.from).toBe("campaign");
+        expect(view.value).toBe("existing, typed, table");
     });
 });
 

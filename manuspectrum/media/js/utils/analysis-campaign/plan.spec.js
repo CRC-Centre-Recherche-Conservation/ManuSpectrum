@@ -178,6 +178,7 @@ describe("blockerGroups", () => {
                 label: "Check the position.",
                 rows: ["a"],
                 count: 1,
+                countText: "1 measurement",
                 codes: [],
                 step: "ac-image",
             },
@@ -191,6 +192,7 @@ describe("blockerGroups", () => {
                 label: "Conflicting values between sources.",
                 rows: ["b", "d"],
                 count: 2,
+                countText: "2 measurements",
                 codes: ["XRF_1", "RAMAN_1"],
                 step: "ac-table",
             },
@@ -199,6 +201,7 @@ describe("blockerGroups", () => {
                 label: "You may not edit.",
                 rows: ["b"],
                 count: 1,
+                countText: "1 measurement",
                 codes: ["XRF_1"],
                 step: "ac-data",
             },
@@ -216,6 +219,7 @@ describe("blockerGroups", () => {
                 label: "brand_new",
                 rows: ["a"],
                 count: 1,
+                countText: "1 measurement",
                 codes: [],
                 step: "ac-table",
             },
@@ -230,7 +234,7 @@ describe("warningLines", () => {
             {
                 code: "zone_differs",
                 label: "Another position is held.",
-                detail: "2 rows",
+                detail: "2 measurements",
             },
             {
                 code: "spots_close",
@@ -333,7 +337,7 @@ describe("rowLines", () => {
             ["FORS_3", "will be created", "FORS 3 - f12r (fr)"],
             ["XRF_1", "blocked", ""],
             ["FORS_4", "will be completed", ""],
-            ["RAMAN_1", "Written", ""],
+            ["RAMAN_1", "Recorded", ""],
             ["", "Error", ""],
         ]);
         expect(lines[4].detail).toBe("Recording failed; try again.");
@@ -414,10 +418,28 @@ describe("rowLines", () => {
             "Waiting",
             "Waiting",
             "Waiting",
-            "Written",
+            "Recorded",
             "Error",
         ]);
         expect(lines[0].badge.css).toBe("mf-badge");
+    });
+
+    it("says « Not written: blocked » for a ready row the write leaves out, not « Waiting »", () => {
+        const skipped = rowLines(null, ROWS, {
+            language: "en",
+            state: "writing",
+            options: { write_skipped: ["b", "a"] },
+        });
+        expect(skipped.map((l) => l.badge.label).slice(0, 3)).toEqual([
+            "Not written: blocked",
+            "Waiting",
+            "Waiting",
+        ]);
+        expect(skipped[0].badge.css).toBe("mf-badge-failed");
+        const over = rowLines(null, ROWS, { language: "en", state: "written" });
+        expect(over[0].badge.label).toBe("Not written: blocked");
+        expect(over[2].badge.label).toBe("Not written: blocked");
+        expect(over[3].badge.label).toBe("Recorded");
     });
 });
 
@@ -806,6 +828,12 @@ describe("« Create » with blocked measurements", () => {
         expect(createConfirmText(counts)).toContain("7 blocked measurements");
         expect(createConfirmText(counts)).toContain("56");
         expect(createConfirmText({ create: 3, blocked: 0 })).toBeNull();
+    });
+
+    it("words the confirmation in the singular for one other analysis", () => {
+        expect(createConfirmText({ create: 1, blocked: 2 })).toBe(
+            "2 blocked measurements will not be recorded. Create the other one anyway?",
+        );
     });
 });
 

@@ -31,7 +31,8 @@ const codesOf = (rows) => {
     return codes;
 };
 
-const rowsOf = (n) => plural(n, "acRowsCount", "{n} row", "{n} rows");
+const measurementsOf = (n) =>
+    plural(n, "acResultMeasures", "{n} measurement", "{n} measurements");
 
 /**
  * The numbers of the dry run, from `counts` of `GET runs/<id>/plan`: the
@@ -129,7 +130,7 @@ export const publicNotice = (plan) => {
 
 /**
  * The blockers of the plan grouped by code, `[{code, label, rows, count,
- * codes, step}]` in order of appearance: `rows` the planned rows' ids,
+ * countText, codes, step}]` in order of appearance: `rows` the planned rows' ids,
  * `codes` the lab codes of the first five (from `rows` of `GET
  * runs/<id>/rows`), `label` the server's sentence (`labels.blockers`),
  * `step` the name of the workflow step that settles it (the data step for
@@ -155,6 +156,7 @@ export const blockerGroups = (plan, rows) => {
     return [...groups.values()].map((group) => ({
         ...group,
         count: group.rows.length,
+        countText: measurementsOf(group.rows.length),
         codes: group.rows
             .slice(0, CODES_SHOWN)
             .map((id) => lab.get(id))
@@ -180,7 +182,7 @@ export const warningLines = (plan) => {
     const lines = [...counts].map(([code, n]) => ({
         code,
         label: label(code),
-        detail: rowsOf(n),
+        detail: measurementsOf(n),
     }));
     const shared = [];
     let close = 0;
@@ -269,6 +271,16 @@ const STATE_CLASS = {
     running: "mf-badge-running",
 };
 
+/**
+ * Whether a `ready` row of a run being written, or written, is one the write
+ * leaves out: the plan blocked it (`options.write_skipped`), or the write is
+ * over and never reached it.
+ */
+const notWritten = (row, run) => {
+    const skipped = (run && run.options && run.options.write_skipped) || [];
+    return skipped.includes(row.id) || Boolean(run && run.state === "written");
+};
+
 const nameOf = (name, language) => (name ? textIn(name, language) : "");
 
 const errorDetail = (row, imagesFailed) => {
@@ -297,7 +309,8 @@ const errorDetail = (row, imagesFailed) => {
  * failed row carries its own state, a failed one its reason in `detail`; a
  * written row that holds an error (its images failed) says so in its badge and
  * `detail`;
- * without a plan (writing, written) a waiting row says so. `name` is the
+ * without a plan (writing, written) a waiting row says so, or « Not written:
+ * blocked » when the write leaves it out (`notWritten`). `name` is the
  * Analysis a row creates, in the run's language.
  */
 export const rowLines = (plan, rows, run) => {
@@ -322,6 +335,12 @@ export const rowLines = (plan, rows, run) => {
                     "Recorded; image publication failed",
                 ),
             };
+        } else if (!found && row.state === "ready" && notWritten(row, run)) {
+            badge = {
+                css: STATE_CLASS.failed,
+                icon: "fa-ban",
+                label: t("acRowNotWritten", "Not written: blocked"),
+            };
         } else if (found && !own) {
             const [key, fallback, css, icon] =
                 INTENTS[found.action] || INTENTS.nothing;
@@ -331,7 +350,10 @@ export const rowLines = (plan, rows, run) => {
             badge = {
                 css: STATE_CLASS[shown.kind] || "mf-badge",
                 icon: shown.icon,
-                label: shown.label,
+                label:
+                    row.state === "written"
+                        ? t("acRowRecorded", "Recorded")
+                        : shown.label,
             };
         }
         return {
@@ -517,10 +539,13 @@ const blockedPhrase = (n) =>
 export const createConfirmText = (counts) => {
     const c = counts || {};
     if (!(c.blocked > 0)) return null;
-    return tv("acCreateConfirm", "{blocked}. Create the {n} others anyway?", {
-        blocked: blockedPhrase(c.blocked),
-        n: written(c),
-    });
+    return plural(
+        written(c),
+        "acCreateConfirm",
+        "{blocked}. Create the other one anyway?",
+        "{blocked}. Create the {n} others anyway?",
+        { blocked: blockedPhrase(c.blocked) },
+    );
 };
 
 /** The line of the status bar for the phase, the write phase (`rows`, `images` or `files`) and a pending stop. */

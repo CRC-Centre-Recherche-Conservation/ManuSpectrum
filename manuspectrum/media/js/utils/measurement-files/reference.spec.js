@@ -1,3 +1,4 @@
+import ko from "knockout";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocked = vi.hoisted(() => ({
@@ -177,5 +178,26 @@ describe("loadReference", () => {
         };
         await expect(loadReference(storeOf(), api)).resolves.toBeUndefined();
         expect(bulkMax()).toBe(500);
+    });
+});
+
+describe("an observable reference", () => {
+    it("evaluates a label again once the reference has loaded", () => {
+        const label = ko.pureComputed(() => techniqueName("t1") || "unknown");
+        const seen = [];
+        const subscription = label.subscribe((text) => seen.push(text));
+        expect(label()).toBe("unknown");
+        setTechniques({ items: [{ id: "t1", labels: { en: "One" } }] });
+        expect(seen).toEqual(["One"]);
+        subscription.dispose();
+        label.dispose();
+    });
+
+    it("evaluates a family word again once the fields have loaded", () => {
+        const word = ko.pureComputed(() => familyName("raman") || "raman");
+        expect(word()).toBe("raman");
+        setFields({ families: { raman: { en: "Raman" } } });
+        expect(word()).toBe("Raman");
+        word.dispose();
     });
 });

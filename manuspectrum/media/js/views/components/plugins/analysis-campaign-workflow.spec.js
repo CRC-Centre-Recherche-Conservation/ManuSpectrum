@@ -101,7 +101,7 @@ const build = (saved) => {
 const configOf = (step) => step.layoutSections[0].componentConfigs[0];
 
 describe("resuming a campaign", () => {
-    const resume = async ({ state, rows = 3, url = "", saved }) => {
+    const resume = async ({ state, rows = 3, url = "", saved, moveTo }) => {
         window.history.replaceState(null, "", url || "/");
         window.fetch = vi.fn(async () => ({
             ok: true,
@@ -115,6 +115,7 @@ describe("resuming a campaign", () => {
         }));
         const { vm } = build(saved === undefined ? { run_id: "r1" } : saved);
         vm.activeStep({ name: "ac-document" });
+        if (moveTo) vm.activeStep({ name: moveTo });
         for (let i = 0; i < 10; i += 1) await Promise.resolve();
         return vm.activeStep().name;
     };
@@ -123,6 +124,12 @@ describe("resuming a campaign", () => {
         expect(await resume({ state: "writing" })).toBe("ac-create");
         expect(await resume({ state: "written" })).toBe("ac-summary");
         expect(await resume({ state: "review" })).toBe("ac-table");
+    });
+
+    it("leaves a person who changed step before the run was read where they went", async () => {
+        expect(await resume({ state: "written", moveTo: "ac-data" })).toBe(
+            "ac-data",
+        );
     });
 
     it("stays on the first step without a saved run, or when the URL names a step", async () => {

@@ -12,6 +12,8 @@ vi.mock("arches", () => ({
             analysis_techniques: "/api/analysis-batches/techniques",
             analysis_settings: "/api/analysis-batches/settings",
             manifest_manager: "/en/image-service-manager",
+            analysis_document_image: (id) =>
+                `/api/analysis-batches/documents/${id}/image`,
         },
     },
 }));
@@ -191,6 +193,7 @@ describe("urls", () => {
             fields: "/api/analysis-batches/fields",
             techniques: "/api/analysis-batches/techniques",
             settings: "/api/analysis-batches/settings",
+            documentImage: expect.any(Function),
             codes: "/api/measurement-files/codes",
             documents: "/api/measurement-files/documents",
         });
@@ -461,6 +464,17 @@ describe("the campaign's own routes", () => {
         });
     });
 
+    it("documentImage reads the image state of a document through the page's address", async () => {
+        const { api, fetchImpl } = make(json({ state: "none", views: null }));
+        expect(await api.documentImage("d1")).toEqual({
+            state: "none",
+            views: null,
+        });
+        expect(fetchImpl.mock.calls[0][0]).toBe(
+            "/api/analysis-batches/documents/d1/image",
+        );
+    });
+
     it("documentManifest reads the state, attachManifest posts the address, sendManifestForm posts a form to Arches' manifest route", async () => {
         const { api, fetchImpl } = make(
             json({ state: "none", manifest: null, views: null }),
@@ -532,6 +546,16 @@ describe("the campaign's own routes", () => {
         expect(sent(fetchImpl, 0).body).toEqual({ ...body, remember: true });
         expect(sent(fetchImpl, 1).body).toEqual(body);
         expect(sent(fetchImpl, 2).body).toEqual(body);
+    });
+
+    it("decide removes an answer with forget and no action", async () => {
+        const { api, fetchImpl } = make(json({ items: [] }));
+        await api.decide("r1", { kind: "conflict", key: "date", forget: true });
+        expect(sent(fetchImpl, 0).body).toEqual({
+            kind: "conflict",
+            key: "date",
+            forget: true,
+        });
     });
 
     it("decide posts kind, key, action and a value only when given", async () => {

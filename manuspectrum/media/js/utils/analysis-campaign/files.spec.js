@@ -175,7 +175,38 @@ describe("fileActions", () => {
 
     it("words that action as the table coming back, not as a proposal", () => {
         expect(actionLabel("restore_table")).toBe("Include this table again");
-        expect(actionLabel("restore")).toBe("Revert to the proposal");
+        expect(actionLabel("restore")).toBe("Include again");
+    });
+
+    it("words the exclusion as an action and the way back as « Include again »", () => {
+        expect(actionLabel("aside")).toBe("Exclude");
+        expect(actionLabel("restore")).toBe(actionLabel("keep"));
+    });
+
+    it("words the table actions of an Annotate-On export as an export's", () => {
+        const exported = { nature: "annotations" };
+        expect(actionLabel("remove_table", exported)).toBe(
+            "Remove this export",
+        );
+        expect(actionLabel("restore_table", exported)).toBe(
+            "Include this export again",
+        );
+        expect(actionLabel("remove_table", { nature: "table" })).toBe(
+            "Remove this table",
+        );
+        expect(actionLabel("remove_table")).toBe("Remove this table");
+    });
+
+    it("does not say « no analysis matches » of a file before any analysis exists", () => {
+        const view = fileView(
+            file({
+                cause: {
+                    code: "no_analysis",
+                    label: "No analysis matches this file.",
+                },
+            }),
+        );
+        expect(view.notes).toEqual([]);
     });
 
     it("offers nothing on a table outside review or without an id", () => {

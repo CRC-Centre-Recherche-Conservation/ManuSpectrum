@@ -1441,79 +1441,6 @@ describe("the table step of the analysis campaign", () => {
         });
     });
 
-    it("opens the full Component card on the graph of fields and decides on the card it creates", async () => {
-        const { calls } = server();
-        const { el } = await mount();
-        const fiche = [...el.querySelectorAll(".ac-groups button")].find((b) =>
-            /New component/.test(b.textContent),
-        );
-        await click(fiche);
-        const picker = pickers.find((p) => p.graphids[0] === "gc");
-        expect(picker.allowInstanceCreation).toBe(true);
-        expect(picker.multiple).toBe(false);
-        expect(picker.onlyManageResourceIds).toBe(true);
-        expect(calls.filter((c) => c.path === "/fields")).toHaveLength(1);
-        calls.length = 0;
-        picker.value("c1");
-        await settle();
-        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-            "GET /runs/r1/targets",
-            "POST /runs/r1/decisions",
-            "GET /runs/r1",
-            "GET /runs/r1/rows",
-        ]);
-        expect(calls[1].body).toMatchObject({
-            action: "existing",
-            value: "c1",
-        });
-    });
-
-    it("closes the full Component card on Escape as its close button does, and gives the focus back", async () => {
-        server();
-        const { el } = await mount();
-        const fiche = [...el.querySelectorAll(".ac-groups button")].find((b) =>
-            /New component/.test(b.textContent),
-        );
-        fiche.focus();
-        await click(fiche);
-        if (!ko.components.isRegistered("related-instance-creator")) {
-            ko.components.register("related-instance-creator", {
-                template: "<i></i>",
-            });
-        }
-        const panel = { graphid: "gc", complete: ko.observable(false) };
-        instances[instances.length - 1].newResourceInstance(panel);
-        await settle();
-        const host = el.querySelector("#resource-creator-panel");
-        expect(host.getAttribute("role")).toBe("dialog");
-        host.dispatchEvent(
-            new KeyboardEvent("keydown", {
-                key: "Escape",
-                bubbles: true,
-                cancelable: true,
-            }),
-        );
-        await settle();
-        expect(panel.complete()).toBe(true);
-        expect(document.activeElement).toBe(fiche);
-    });
-
-    it("stops listening to the Component card picker once the step is unmounted", async () => {
-        const { calls } = server();
-        const { el } = await mount();
-        await click(
-            [...el.querySelectorAll(".ac-groups button")].find((b) =>
-                /New component/.test(b.textContent),
-            ),
-        );
-        const picker = pickers.find((p) => p.graphids[0] === "gc");
-        ko.cleanNode(el);
-        calls.length = 0;
-        picker.value("c1");
-        await settle();
-        expect(calls).toEqual([]);
-    });
-
     describe("the files of a row", () => {
         const panel = (el) => el.querySelector("dialog");
         const filesCell = (el) => cellOf(el, 1, "files");
@@ -1554,7 +1481,7 @@ describe("the table step of the analysis campaign", () => {
             calls.length = 0;
             await click(
                 [...panel(el).querySelectorAll("button")].find(
-                    (b) => b.textContent.trim() === "Excluded",
+                    (b) => b.textContent.trim() === "Exclude",
                 ),
             );
             expect(writes(calls)).toEqual(["POST /runs/r1/files/decisions"]);
@@ -1796,19 +1723,62 @@ describe("the table step of the analysis campaign", () => {
             expect(input.select).toHaveBeenCalled();
         });
 
-        it("refuses a date that is not a day, with a message and no request", async () => {
+        it("edits a date in native date inputs and refuses a half-typed day, with a message and no request", async () => {
             const { calls } = server({ toDecide: [] });
             const { el } = await mount();
             await click(cellOf(el, 1, "date"));
-            const input = el.querySelector(".ac-editor input");
-            input.value = "2026-02-212026-05-01";
-            input.dispatchEvent(new Event("change", { bubbles: true }));
+            const inputs = [...el.querySelectorAll(".ac-editor input")];
+            expect(inputs.map((i) => i.type)).toEqual(["date", "date"]);
+            Object.defineProperty(inputs[0], "validity", {
+                value: { badInput: true },
+            });
+            inputs[0].dispatchEvent(new Event("input", { bubbles: true }));
             calls.length = 0;
             await submit(el.querySelector(".ac-editor"));
             expect(writes(calls)).toEqual([]);
             expect(el.querySelector(".ac-editor").textContent).toContain(
                 "YYYY-MM-DD",
             );
+        });
+
+        it("offers no full Component form: the groups create a component inline", async () => {
+            server();
+            const { el } = await mount();
+            expect(el.querySelector("#resource-creator-panel")).toBeNull();
+            expect(el.querySelector(".ac-groups").textContent).not.toContain(
+                "full form",
+            );
+        });
+
+        it("gives the status badge its full text as a title and a tab stop", async () => {
+            server();
+            const { el } = await mount();
+            const badge = el.querySelector("tr.mf-row .mf-badge");
+            expect(badge.getAttribute("title")).toBe(badge.textContent.trim());
+            expect(badge.getAttribute("tabindex")).toBe("0");
+        });
+
+        it("previews « Copy a value » over the selected rows as fill-down does", async () => {
+            server();
+            const { el } = await mount();
+            const boxes = [
+                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+            ];
+            await check(boxes[0]);
+            await check(boxes[1]);
+            await click(
+                [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+                    /Copy a value/.test(b.textContent),
+                ),
+            );
+            const form = el.querySelector(".ac-copy");
+            await type(
+                form.querySelector("select:not([aria-label])"),
+                "technique",
+            );
+            await type(form.querySelector(".ac-field select"), "it-raman");
+            await settle();
+            expect(form.textContent).toMatch(/\d+ measurements? will change/);
         });
 
         it("gives every column of the grid a width class", async () => {
@@ -1901,6 +1871,45 @@ describe("the table step of the analysis campaign", () => {
             await settle();
             expect(calls.some((c) => c.path === "/runs/r1/rows")).toBe(true);
             expect(rowsShown(el)).toHaveLength(4);
+        });
+
+        it("does not put an old value back when the rows read on returning to the tab arrive after a save", async () => {
+            server({ toDecide: [] });
+            const { el } = await mount();
+            const original = window.fetch;
+            let release;
+            const gate = new Promise((resolve) => {
+                release = resolve;
+            });
+            let held = false;
+            window.fetch = vi.fn(async (url, init = {}) => {
+                const rows =
+                    (init.method || "GET") === "GET" &&
+                    url.split("?")[0].endsWith("/runs/r1/rows");
+                if (rows && !held) {
+                    held = true;
+                    const answer = await original(url, init);
+                    const text = await answer.text();
+                    await gate;
+                    return { ...answer, text: async () => text };
+                }
+                return original(url, init);
+            });
+            Object.defineProperty(document, "visibilityState", {
+                configurable: true,
+                get: () => "visible",
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+            await settle();
+            await click(cellOf(el, 1, "code"));
+            const input = el.querySelector(".ac-editor input");
+            input.value = "NEW";
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            await submit(el.querySelector(".ac-editor"));
+            release();
+            await settle();
+            expect(cellOf(el, 1, "code").textContent).toContain("NEW");
+            window.fetch = original;
         });
 
         it("says what an incomplete row lacks", async () => {

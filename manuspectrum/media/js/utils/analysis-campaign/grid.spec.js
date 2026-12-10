@@ -486,6 +486,21 @@ describe("texts", () => {
         );
     });
 
+    it("counts as to create only the ready rows, not drafts or conflicts", () => {
+        const views = [
+            rowView(row(1), context()),
+            rowView(row(2, { state: "draft", missing: ["code"] }), context()),
+            rowView(
+                row(3, { state: "draft", cells: { code: { conflict: true } } }),
+                context(),
+            ),
+            rowView(row(4, { origin: "existing" }), context()),
+        ];
+        expect(statusText(views)).toBe(
+            "4 measurements: 1 to create, 1 already recorded",
+        );
+    });
+
     it("counts the written rows apart from those still to create", () => {
         const views = [
             rowView(row(1, { state: "written" }), context()),

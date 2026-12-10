@@ -216,7 +216,7 @@ export const foreignPoint = ({
  * A click within the tolerance of the zone point of an Analysis that is not a
  * row of the run is refused (`other_analysis`). The result is `{kind:
  * "point"|"same", items, …}` for `POST placements`, or `{refusal}` (`no_row`,
- * `not_placeable`, `not_ready`, `no_image`, `elsewhere`, `other_page`,
+ * `not_placeable`, `already_none`, `not_ready`, `no_image`, `elsewhere`, `other_page`,
  * `outside`, `no_name`, `other_analysis`, `frames_held`: an imaging row
  * that holds frames takes a zone, never a point). `latlng` is the clicked Leaflet
  * position, `zoom` the map's, `pages` the Document's pages, `features` the
@@ -279,6 +279,7 @@ export const zoneGesture = ({ row, page, pages, frame, a, b }) => {
 export const noneGesture = ({ row }) => {
     if (!row) return refused("no_row");
     if (!placeable(row)) return refused("not_placeable");
+    if (stateOf(row) === "none") return refused("already_none");
     return {
         kind: "none",
         items: [{ row: row.id, position: { ...NONE } }],
@@ -463,6 +464,10 @@ const REFUSALS = {
     ],
     outside: ["acImageOutside", "That place is outside the image."],
     no_area: ["acImageNoArea", "Drag a rectangle that has an area."],
+    already_none: [
+        "acImageAlreadyNone",
+        "This measurement already has no position.",
+    ],
     not_placeable: [
         "acImageNotPlaceable",
         "This measurement cannot be placed: its zone is already recorded or the measurement has been recorded.",

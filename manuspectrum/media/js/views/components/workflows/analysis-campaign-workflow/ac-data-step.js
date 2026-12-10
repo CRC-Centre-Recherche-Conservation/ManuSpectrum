@@ -47,15 +47,18 @@ import {
     tableView,
 } from "utils/analysis-campaign/tables";
 import {
+    answeredOf,
     mergeSettled,
     noticeView,
     noticesOf,
 } from "utils/analysis-campaign/to-decide";
+import { ANSWER_NOTICE, answerRows } from "utils/analysis-campaign/settings";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { t, tv } from "utils/i18n";
 import {
     loadReference,
     shownLanguage,
+    techniqueItems,
 } from "utils/measurement-files/reference";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
 import { createLatest } from "utils/measurement-files/document-step";
@@ -181,7 +184,16 @@ const viewModel = function (params) {
     self.noRows = ko.pureComputed(() => self.view() === "nothing");
     self.workbookUrl = api.workbookUrl(runId);
     self.canDownloadTable = ko.pureComputed(() => canDownloadTable(self.run()));
-    self.remember = ko.observable(false);
+    const rememberable = new Set(Object.values(ANSWER_NOTICE));
+    const remembers = new Map();
+    // One checkbox per question: it governs the answer given right under it.
+    self.rememberFor = (view) => {
+        if (!remembers.has(view.id))
+            remembers.set(view.id, ko.observable(false));
+        return remembers.get(view.id);
+    };
+    self.canRemember = (view) => rememberable.has(view.kind);
+    self.keptText = (view) => keptHint(self.rememberFor(view)());
 
     const context = () => ({
         families: self.families(),
@@ -207,28 +219,80 @@ const viewModel = function (params) {
         ),
     );
     self.showMore = () => self.shown(self.shown() + NOTICES_SHOWN);
-    self.settledViews = ko.pureComputed(() =>
-        settled().map((item) => {
-            const view = noticeView(item, context());
-            return {
-                id: view.id,
-                text:
-                    item.key && item.key !== "files"
-                        ? `${view.title} · ${item.key}`
-                        : view.title,
-            };
-        }),
+    const techniqueLabels = () => {
+        const labels = {};
+        for (const item of techniqueItems()) {
+            if (item.family) {
+                labels[item.family] = {
+                    ...labels[item.family],
+                    [item.id]: item.label,
+                };
+            }
+        }
+        return labels;
+    };
+    const answerKey = (kind, key) =>
+        `${kind}\u0000${String(key)
+            .replace(/^genre:/, "")
+            .trim()
+            .toLowerCase()}`;
+    const answerLines = ko.pureComputed(() =>
+        answerRows(
+            (self.run() && self.run().options && self.run().options.answers) ||
+                {},
+            techniqueLabels(),
+        ),
     );
+    // What the campaign remembers of the person's answers, rebuilt from the run: still there after a reload.
+    self.resolvedViews = ko.pureComputed(() => {
+        const lines = answerLines().map((line) => ({
+            id: line.id,
+            text: line.text,
+            body: line.body,
+        }));
+        const covered = new Set(
+            lines.map((line) => answerKey(line.body.kind, line.body.key)),
+        );
+        const answered = answeredOf(self.items(), context())
+            .filter((view) => !covered.has(answerKey(view.kind, view.key)))
+            .map((view) => ({
+                id: view.id,
+                text: `${view.title} · ${view.key} → ${view.value}${view.from === "settings" ? ` (${t("acFromSettings", "from your settings")})` : ""}`,
+                body:
+                    view.from === "campaign"
+                        ? { kind: view.kind, key: view.key, forget: true }
+                        : null,
+            }));
+        const rest = settled()
+            .filter((item) => !covered.has(answerKey(item.kind, item.key)))
+            .map((item) => {
+                const view = noticeView(item, context());
+                return {
+                    id: view.id,
+                    text:
+                        item.key && item.key !== "files"
+                            ? `${view.title} · ${item.key}`
+                            : view.title,
+                    body: null,
+                };
+            })
+            .filter((line) => !answered.some((a) => a.id === line.id));
+        return [...lines, ...answered, ...rest];
+    });
+    self.removeAnswer = (line) =>
+        line.body ? perform(line.body, { tables: true }) : false;
+    self.canRemoveAnswer = (line) =>
+        Boolean(line.body) && self.editable() && !self.busy();
     self.settledText = ko.pureComputed(() =>
         plural(
-            settled().length,
+            self.resolvedViews().length,
             "mfCausesSettled",
             "{n} point resolved",
             "{n} points resolved",
         ),
     );
     self.toggleSettled = () => self.showSettled(!self.showSettled());
-    self.keptHint = keptHint();
+    self.tablesKept = keptHint(false);
     self.tokenTitle = tokenTitle;
 
     const choices = new Map();
@@ -517,10 +581,13 @@ const viewModel = function (params) {
         }
         const choice = self.choiceFor(view);
         const body = button.body(choice());
+        const remember =
+            button.kind === "decide" &&
+            self.canRemember(view) &&
+            self.rememberFor(view)() &&
+            !["exclude", "set_aside"].includes(body.action);
         const done = await perform(
-            self.remember() && button.kind === "decide"
-                ? { ...body, remember: true }
-                : body,
+            remember ? { ...body, remember: true } : body,
             { tables: TABLE_KINDS.has(view.kind) },
         );
         if (done) choice(view.control ? view.control.initial : "");

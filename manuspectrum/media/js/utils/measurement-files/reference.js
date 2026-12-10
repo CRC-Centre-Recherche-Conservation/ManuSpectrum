@@ -1,4 +1,5 @@
 import arches from "arches";
+import ko from "knockout";
 
 import { t } from "../i18n";
 
@@ -27,9 +28,14 @@ const empty = () => ({
 
 let reference = empty();
 
+// Readers touch it, so a computed that read a label before the reference loaded is evaluated again once it has.
+const version = ko.observable(0);
+const changed = () => version(version.peek() + 1);
+
 /** Forgets everything (specs). */
 export const resetReference = () => {
     reference = empty();
+    changed();
 };
 
 const codeOf = (entry) => {
@@ -70,6 +76,7 @@ export const setFields = (fields) => {
             stagingDays: count(answer.staging_days),
         },
     };
+    changed();
 };
 
 /** Keeps the technique list in the server's order (`GET techniques`, no family). */
@@ -79,6 +86,7 @@ export const setTechniques = (answer) => {
         ...reference,
         techniques: items.filter((item) => item && item.id),
     };
+    changed();
 };
 
 /** The page language's base code (`fr-FR` gives `fr`). */
@@ -86,11 +94,14 @@ export const pageLanguage = () =>
     String(arches.activeLanguage || "en").split("-")[0];
 
 /** The codes of the site's languages, in the server's order. */
-export const languageCodes = () =>
-    (reference.languages || FALLBACK.languages).map(codeOf);
+export const languageCodes = () => {
+    version();
+    return (reference.languages || FALLBACK.languages).map(codeOf);
+};
 
 /** The name the server gave to a language, `null` when it gave none. */
 export const languageName = (code) => {
+    version();
     const found = (reference.languages || []).find(
         (entry) => codeOf(entry) === code,
     );
@@ -132,24 +143,31 @@ export const textIn = (map, first = pageLanguage()) => {
 };
 
 /** The families the server named, in its order. */
-export const familyKeys = () => Object.keys(reference.families);
+export const familyKeys = () => {
+    version();
+    return Object.keys(reference.families);
+};
 
 /** The word of a family in the page language, `null` for a family the server did not name. */
 export const familyName = (key) => {
+    version();
     const entry = reference.families[key];
     return entry && typeof entry === "object" ? textIn(entry) || null : null;
 };
 
 /** The technique list items: `[{id, label, family}]` in the server's order, labelled in the page language. */
-export const techniqueItems = () =>
-    reference.techniques.map((item) => ({
+export const techniqueItems = () => {
+    version();
+    return reference.techniques.map((item) => ({
         id: item.id,
         label: textIn(item.labels) || item.id,
         family: item.family || null,
     }));
+};
 
 /** The label of a technique list item, `null` for an id the list does not hold. */
 export const techniqueName = (id) => {
+    version();
     const found = reference.techniques.find((item) => item.id === id);
     return found ? textIn(found.labels) || found.id : null;
 };

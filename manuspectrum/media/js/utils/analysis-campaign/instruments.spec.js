@@ -44,6 +44,25 @@ describe("familiesOf", () => {
         ).toEqual(["fors", "xrf", "raman"]);
     });
 
+    it("keeps the macro/micro family of a macro or micro item, with its word", () => {
+        setFields({
+            families: {
+                xrf: { en: "XRF" },
+                macro_micro: { en: "Macro and micro photography" },
+            },
+        });
+        setTechniques({
+            items: [
+                { id: "i1", labels: { en: "Macro" }, family: "macro_micro" },
+                { id: "i2", labels: { en: "B" }, family: "xrf" },
+            ],
+        });
+        expect(familiesOf([row("i1"), row("i2")])).toEqual([
+            "xrf",
+            "macro_micro",
+        ]);
+    });
+
     it("takes the family of a technique list item", () => {
         setTechniques({
             items: [

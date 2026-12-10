@@ -27,6 +27,8 @@ vi.mock("arches", () => ({
             measurement_codes: "/api/measurement-files/codes",
             measurement_documents: "/api/measurement-files/documents",
             iiif_manifest_v3: (id) => `/iiif/v3/manifest/${id}`,
+            analysis_document_image: (id) =>
+                `/api/analysis-batches/documents/${id}/image`,
         },
     },
 }));
@@ -52,7 +54,6 @@ vi.mock(
     }),
 );
 vi.mock("bindings/select2-query", () => ({ default: {} }));
-vi.mock("bindings/datepicker", () => ({ default: {} }));
 vi.mock("views/components/simple-switch", () => ({ default: {} }));
 vi.mock("utils/resource", () => ({
     default: {
@@ -112,10 +113,16 @@ const RUN = {
     options: {},
 };
 
+const onceSaved = (el) =>
+    [...el.querySelectorAll("p.help-block")].find((p) =>
+        p.textContent.includes("once this step is saved"),
+    );
+
 /** A fake server: `run` is what GET/POST/PATCH of the run answer. */
 const server = ({
     run = RUN,
     counts = { total: 0 },
+    image = { state: "none", views: null },
     manifest = 404,
     existing = false,
     documentManifest = null,
@@ -133,6 +140,9 @@ const server = ({
                 place: { graphids: ["plg"] },
                 ...fieldsExtra,
             });
+        }
+        if (/documents\/[^/]+\/image$/.test(url)) {
+            return typeof image === "number" ? reply(image) : reply(200, image);
         }
         if (/runs\/r1\/document-manifest$/.test(url) && documentManifest) {
             if (method === "POST") {
@@ -358,6 +368,38 @@ describe("the Document step of the analysis campaign", () => {
         expect(form.complete()).toBe(false);
     });
 
+    it("uses native date inputs, and refuses a day the browser could not read", async () => {
+        const calls = server();
+        const { form, el, pageVm } = await mount();
+        const model = ko.dataFor(el.querySelector(".mf-col"));
+        model.documentId("d1");
+        const [from] = el.querySelectorAll("input[type=date]");
+        expect(from).toBeTruthy();
+        Object.defineProperty(from, "validity", {
+            value: { badInput: true },
+        });
+        from.dispatchEvent(new Event("input", { bubbles: true }));
+        await settle();
+        expect(el.textContent).toContain(
+            "Type the date as YYYY-MM-DD, for example 2026-05-01.",
+        );
+        await form.save();
+        expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+        expect(pageVm.alert).toHaveBeenCalledOnce();
+    });
+
+    it("refuses a day that is not a real one", async () => {
+        const calls = server();
+        const { form, el } = await mount();
+        const model = ko.dataFor(el.querySelector(".mf-col"));
+        model.documentId("d1");
+        model.dateStart("2026-02-30");
+        await settle();
+        expect(el.textContent).toContain("Type the date as YYYY-MM-DD");
+        await form.save();
+        expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+    });
+
     it("shows the lock after a deposit: Document and Project locked, options still open", async () => {
         server({
             run: { ...RUN, options: { place: "pl0" } },
@@ -375,9 +417,14 @@ describe("the Document step of the analysis campaign", () => {
         expect(model.optionsLocked()).toBe(false);
         expect(
             [...el.querySelectorAll(".mf-note")].find((n) =>
-                n.textContent.includes("The document can no longer change"),
+                n.textContent.includes("« Delete » deletes this campaign."),
             ).style.display,
         ).not.toBe("none");
+        expect(
+            [...el.querySelectorAll(".mf-note")].find((n) =>
+                n.textContent.includes("deletes this import"),
+            ).style.display,
+        ).toBe("none");
     });
 
     it("locks the options too once the run is written", async () => {
@@ -394,25 +441,34 @@ describe("the Document step of the analysis campaign", () => {
         expect(el.textContent).toContain(
             "The campaign information can no longer be modified at this stage.",
         );
-        expect(el.querySelector("input[type=text]").disabled).toBe(true);
+        expect(el.querySelector("input[type=date]").disabled).toBe(true);
     });
 
-    it("says there is no image on a 404 manifest, the number of views on a manifest, nothing on another failure", async () => {
-        server({ manifest: 404 });
+    it("says there is no image when the state is none, the number of views or that it holds one when attached, nothing on a failure; never reads the public manifest", async () => {
+        server({ image: { state: "none", views: null } });
         let { el } = await mount({ seed: (f) => (f.value(SAVED), f) });
         expect(el.textContent).toContain(
             "This document has no image: the measurements will be created without a position.",
         );
+        expect(onceSaved(el).style.display).not.toBe("none");
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
-        server({ manifest: 200 });
+        server({ image: { state: "attached", views: null } });
         ({ el } = await mount({ seed: (f) => (f.value(SAVED), f) }));
         expect(el.textContent).toContain("This document has an image.");
+        expect(onceSaved(el).style.display).toBe("none");
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
-        server({ manifest: 500 });
+        server({ image: { state: "attached", views: 4 } });
+        ({ el } = await mount({ seed: (f) => (f.value(SAVED), f) }));
+        expect(el.textContent).toContain("Document image: 4 views");
+        [...document.body.childNodes].forEach((node) => ko.removeNode(node));
+        const calls = server({ image: 500 });
         ({ el } = await mount({ seed: (f) => (f.value(SAVED), f) }));
         expect(el.textContent).not.toContain("Document image");
         expect(el.textContent).not.toContain("has no image");
         expect(ko.dataFor(el.querySelector(".mf-col")).imageText()).toBeNull();
+        expect(calls.some((c) => /\/iiif\/v3\/manifest\//.test(c.url))).toBe(
+            false,
+        );
     });
 
     it("offers the image panel once the run exists for the picked Document, and refreshes the image line after an address is attached", async () => {
@@ -489,7 +545,7 @@ describe("the Document step of the analysis campaign", () => {
             },
         });
         expect(el.querySelector(".mf-alert").textContent).toContain(
-            "This batch no longer exists on the server.",
+            "This campaign no longer exists on the server.",
         );
         expect(form.complete()).toBe(false);
     });
@@ -504,7 +560,7 @@ describe("the Document step of the analysis campaign", () => {
             },
         });
         expect(el.querySelector(".mf-alert").textContent).toContain(
-            "« Delete », top right, erases it",
+            "Use « Delete » (top right) to close this workflow",
         );
         expect(form.complete()).toBe(false);
     });

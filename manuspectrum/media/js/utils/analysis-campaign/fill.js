@@ -52,14 +52,13 @@ export const likeValues = (view) =>
 const REPLACED_DEGREES = ["read", "deduced"];
 
 /**
- * What « Fill down » of *field* would do from *source* to *targets*:
+ * What writing *value* into *field* of *targets* would do:
  * `{value, changing, same, replaced}`. `value` is what is written (`null`
- * when the source holds none), `changing` the targets whose value differs,
- * `same` how many already hold it, `replaced` how many of the changing ones
- * hold a value read from a file (a typed value is the person's own).
+ * when there is none), `changing` the targets whose value differs, `same`
+ * how many already hold it, `replaced` how many of the changing ones hold a
+ * value read from a file (a typed value is the person's own).
  */
-export const fillChanges = (field, source, targets) => {
-    const value = source ? fillValue(field, source) : null;
+export const valueChanges = (field, value, targets) => {
     if (value === null) return { value, changing: [], same: 0, replaced: 0 };
     const key = JSON.stringify(value);
     const changing = [];
@@ -78,3 +77,7 @@ export const fillChanges = (field, source, targets) => {
     }).length;
     return { value, changing, same, replaced };
 };
+
+/** What « Fill down » of *field* would do from *source* to *targets* (`valueChanges` of the source's value). */
+export const fillChanges = (field, source, targets) =>
+    valueChanges(field, source ? fillValue(field, source) : null, targets);

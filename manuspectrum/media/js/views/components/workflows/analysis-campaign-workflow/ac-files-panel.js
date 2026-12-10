@@ -188,6 +188,14 @@ const viewModel = function (params) {
     self.view = fileView;
     self.actionsOf = (file) => fileActions(file, run());
     self.actionLabel = actionLabel;
+    self.anyNoDisplay = ko.pureComputed(() =>
+        self
+            .files()
+            .some(
+                (file) =>
+                    self.canChoose(file) && self.cell(file).kind === "none",
+            ),
+    );
     self.cell = (file) => displayCell(file);
     self.canChoose = (file) =>
         display.displayAvailable() &&

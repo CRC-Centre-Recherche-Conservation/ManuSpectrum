@@ -15,8 +15,6 @@
  */
 import ko from "knockout";
 import arches from "arches";
-import "bindings/datepicker";
-import ResourceInstanceSelectViewModel from "viewmodels/resource-instance-select";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
     cellText,
@@ -34,9 +32,9 @@ import {
     whyLines,
 } from "utils/analysis-campaign/cells";
 import { decisionBody, groupRows } from "utils/analysis-campaign/components";
-import { DATE_FORMAT } from "utils/analysis-campaign/document";
 import {
     fillChanges,
+    valueChanges,
     fillPlan,
     likeValues,
 } from "utils/analysis-campaign/fill";
@@ -144,7 +142,6 @@ const viewModel = function (params) {
     self.editing = ko.observable(null);
     self.copy = ko.observable(null);
     self.instrumentsOpen = ko.observable(false);
-    self.fichePicker = ko.observable(null);
     let instrumentsOpener = null;
 
     // Held on the form: Arches rebuilds the step's component around a save.
@@ -347,6 +344,7 @@ const viewModel = function (params) {
     };
 
     const setRows = (rows) => {
+        nextLoad();
         self.rows(rows);
         store.put(rowsKey, { rows });
     };
@@ -521,8 +519,9 @@ const viewModel = function (params) {
             input: ko.observable(kind === "date" ? "" : initial),
             start: ko.observable(kind === "date" ? initial.start : ""),
             end: ko.observable(kind === "date" ? initial.end : ""),
+            startBad: ko.observable(false),
+            endBad: ko.observable(false),
             error: ko.observable(null),
-            dateFormat: DATE_FORMAT,
             label: columnLabel(field, { cell: !bulk }),
             startLabel: t("acDateFrom", "Measured from"),
             endLabel: t("acDateUntil", "Measured until"),
@@ -547,7 +546,12 @@ const viewModel = function (params) {
     const refused = (editor) => {
         const problem =
             editor.kind === "date"
-                ? dateProblem({ start: editor.start(), end: editor.end() })
+                ? dateProblem({
+                      start: editor.start(),
+                      end: editor.end(),
+                      startBad: editor.startBad(),
+                      endBad: editor.endBad(),
+                  })
                 : null;
         editor.error(problem);
         return Boolean(problem);
@@ -698,11 +702,7 @@ const viewModel = function (params) {
             empty: ko.observable(false),
             canApply: ko.observable(true),
         };
-        const planFill = (field) => {
-            const found = fillChanges(field, source, plan.targets);
-            model.targetIds = found.changing.map((view) => view.id);
-            model.empty(found.value === null);
-            model.canApply(found.changing.length > 0);
+        const describe = (found) => {
             model.changeText(
                 found.changing.length
                     ? plural(
@@ -729,6 +729,34 @@ const viewModel = function (params) {
                     : "",
             );
         };
+        const planFill = (field) => {
+            const found = fillChanges(field, source, plan.targets);
+            model.targetIds = found.changing.map((view) => view.id);
+            model.empty(found.value === null);
+            model.canApply(found.changing.length > 0);
+            describe(found);
+        };
+        // « Copy a value… »: the same preview as « Fill down », over the value typed.
+        model.preview = fill
+            ? null
+            : ko.computed(() => {
+                  const editor = model.editor();
+                  const targets = selectedViews().filter((view) => !view.fixed);
+                  const value =
+                      editor &&
+                      (editor.kind !== "date" ||
+                          !dateProblem({
+                              start: editor.start(),
+                              end: editor.end(),
+                              startBad: editor.startBad(),
+                              endBad: editor.endBad(),
+                          }))
+                          ? valueOf(editor)
+                          : null;
+                  describe(
+                      valueChanges(editor ? editor.field : "", value, targets),
+                  );
+              });
         const rebuild = (field) => {
             const cell = source ? source.row.cells[field] : undefined;
             model.sourceText(
@@ -752,7 +780,10 @@ const viewModel = function (params) {
     let copyOpener = null;
     self.closeCopy = () => {
         const open = self.copy();
-        if (open) open.subscription.dispose();
+        if (open) {
+            open.subscription.dispose();
+            if (open.preview) open.preview.dispose();
+        }
         self.copy(null);
     };
     const openForm = (event, options) => {
@@ -981,100 +1012,12 @@ const viewModel = function (params) {
             }
         });
 
-    // The full Component card is Arches' creation panel on the resource
-    // select, as the Document step mounts it.
-    let ficheKey = null;
-    self.activeNewResourceInstance = ko.pureComputed(() => {
-        const picker = self.fichePicker();
-        return (picker && picker.newResourceInstance?.()) || null;
-    });
-    self.graphNameOf = (graphid) =>
-        self.fichePicker()?.graphLookup?.[graphid]?.name || "";
-
-    let ficheOpener = null;
-    // Escape closes the panel as its own close button does.
-    self.onFicheKey = (data, event) => {
-        const panel = self.activeNewResourceInstance();
-        if (event.key !== "Escape" || !panel || event.defaultPrevented) {
-            return true;
-        }
-        panel.complete(true);
-        const opener = ficheOpener;
-        if (opener && opener.isConnected) opener.focus();
-        return false;
-    };
-
-    const created = async (id) => {
-        const key = ficheKey;
-        ficheKey = null;
-        if (!id || !key || disposed) return;
-        try {
-            await loadTargets({ fresh: true });
-        } catch (error) {
-            errors.action(campaignErrorText(error));
-            return;
-        }
-        const line = self.groupLines().find((entry) => entry.key === key);
-        if (line) {
-            await self.decide(line, { action: "existing", component: id });
-        }
-    };
-
-    const ficheOf = (graphids) => {
-        const picker = {};
-        ResourceInstanceSelectViewModel.apply(picker, [
-            {
-                graphids,
-                value: ko.observable(null),
-                config: ko.observable({}),
-                allowInstanceCreation: true,
-                displayOntologyTable: false,
-                renderContext: "workflow",
-                multiple: false,
-                onlyManageResourceIds: true,
-                form: { locked: ko.observable(false) },
-            },
-        ]);
-        subscriptions.push(
-            picker.value.subscribe((id) => {
-                if (id) created(id).finally(() => picker.value(null));
-            }),
-        );
-        return picker;
-    };
-
-    self.openFiche = async (line, event) => {
-        if (!self.editable() || self.busy()) return;
-        ficheOpener = event ? event.currentTarget : null;
-        reset();
-        try {
-            const fields = await store.memo(keys.fields, () => api.fields());
-            const graphids =
-                (fields.component && fields.component.graphids) || [];
-            if (!graphids.length) {
-                errors.action(
-                    t(
-                        "acFicheUnavailable",
-                        "The component form cannot be opened here.",
-                    ),
-                );
-                return;
-            }
-            if (!self.fichePicker()) self.fichePicker(ficheOf(graphids));
-            ficheKey = line.key;
-            self.fichePicker().select2Config.onSelect({ _id: graphids[0] });
-        } catch (error) {
-            errors.action(campaignErrorText(error));
-        }
-    };
-
     self.groupsParams = {
         lines: self.groupLines,
         targets: self.targets,
         editable: self.editable,
         busy: self.busy,
         onDecide: self.decide,
-        onFiche: self.openFiche,
     };
 
     // « Instruments… » ----------------------------------------------------

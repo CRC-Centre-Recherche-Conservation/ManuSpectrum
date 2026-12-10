@@ -492,16 +492,11 @@ export const undoneView = (report) => ({
 
 /**
  * What « Delete » will do to a written campaign, as sentences: what it
- * removes (`messages.deleteWarning` on the resources created), what stays (the
- * records made through Arches' full record panel) and, when the campaign
+ * removes (`messages.deleteWarning` on the resources created) and, when the campaign
  * published images (`report.manifests`), what happens to them.
  */
 export const deleteNotes = (report) => [
     deleteWarning({ created: createdCounts(report && report.resources) }),
-    t(
-        "acSumKeepsNote",
-        "Components created with « New component (full form)… » are not part of this campaign: « Delete » does not remove them.",
-    ),
     ...(report && report.manifests > 0
         ? [
               t(

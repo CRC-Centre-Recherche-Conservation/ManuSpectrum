@@ -22,7 +22,8 @@
                 <!-- /ko -->
             </select>
             <p class="help-block" role="status" data-bind="visible: moreHint, text: moreHint"></p>
-            <p class="mf-note" data-bind="visible: locked">{% trans "The document can no longer be changed: files have been uploaded. « Delete » deletes this import." %}</p>
+            <p class="mf-note" data-bind="visible: locked() && !$data.inCampaign">{% trans "The document can no longer be changed: files have been uploaded. « Delete » deletes this import." %}</p>
+            <p class="mf-note" data-bind="visible: locked() && $data.inCampaign">{% trans "The document can no longer be changed: files have been uploaded. « Delete » deletes this campaign." %}</p>
         </div>
     </div>
     <!-- /ko -->

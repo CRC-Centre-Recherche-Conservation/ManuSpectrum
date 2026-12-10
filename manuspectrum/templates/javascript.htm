@@ -1039,6 +1039,25 @@
     mf-delete-gone-days='{% trans "This import no longer exists on the server (deleted after {days} days without activity, or from another tab). Only this workflow will be deleted." as mfDeleteGoneDays %} "{{ mfDeleteGoneDays|escapejs }}"'
     mf-stays-in-deposit='{% trans "These files are kept in the upload area for {days} days." as mfStaysInDeposit %} "{{ mfStaysInDeposit|escapejs }}"'
 
+    {% comment %} Final fix wave F2: steps 3, 5 and 6. {% endcomment %}
+    ac-column-sampling='{% trans "Sampling" context "analysis campaign column" as acColumnSampling %} "{{ acColumnSampling|escapejs }}"'
+    ac-row-recorded='{% trans "Recorded" as acRowRecorded %} "{{ acRowRecorded|escapejs }}"'
+    ac-row-not-written='{% trans "Not written: blocked" as acRowNotWritten %} "{{ acRowNotWritten|escapejs }}"'
+    ac-create-confirm-one='{% trans "{blocked}. Create the other one anyway?" as acCreateConfirmOne %} "{{ acCreateConfirmOne|escapejs }}"'
+    ac-create-name-one='{% trans "The name is required." as acCreateNameOne %} "{{ acCreateNameOne|escapejs }}"'
+    ac-create-names-all='{% trans "Every name is required." as acCreateNamesAll %} "{{ acCreateNamesAll|escapejs }}"'
+
+    {% comment %} Final wave F1: answers, files panel, location step, photos. {% endcomment %}
+    ac-kept-hint-only='{% trans "This answer applies to this campaign only." as acKeptHintOnly %} "{{ acKeptHintOnly|escapejs }}"'
+    ac-kept-hint-remembered='{% trans "This answer applies to this campaign and is also saved in your settings." as acKeptHintRemembered %} "{{ acKeptHintRemembered|escapejs }}"'
+    ac-from-settings='{% trans "from your settings" as acFromSettings %} "{{ acFromSettings|escapejs }}"'
+    ac-action-exclude='{% trans "Exclude" as acActionExclude %} "{{ acActionExclude|escapejs }}"'
+    ac-action-remove-export='{% trans "Remove this export" as acActionRemoveExport %} "{{ acActionRemoveExport|escapejs }}"'
+    ac-action-restore-export='{% trans "Include this export again" as acActionRestoreExport %} "{{ acActionRestoreExport|escapejs }}"'
+    ac-photo-unreadable='{% trans "This file is empty or is not a readable image." as acPhotoUnreadable %} "{{ acPhotoUnreadable|escapejs }}"'
+    ac-image-already-none='{% trans "This measurement already has no position." as acImageAlreadyNone %} "{{ acImageAlreadyNone|escapejs }}"'
+    ac-document-gone='{% trans "This campaign no longer exists on the server. Use « Delete » (top right) to close this workflow, then start a new one." as acDocumentGone %} "{{ acDocumentGone|escapejs }}"'
+
     {% comment %} File licences — catalogue of the licence picker and notice (utils/file-license.js). {% endcomment %}
     license-catalogue='{% license_catalogue_json %}'
 ></div>

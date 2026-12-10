@@ -136,7 +136,7 @@ const viewModel = function (params) {
                     refused,
                     "mfNotTaken",
                     "{n} file refused",
-                    "{n} file refused",
+                    "{n} files refused",
                 ),
         ]
             .filter(Boolean)

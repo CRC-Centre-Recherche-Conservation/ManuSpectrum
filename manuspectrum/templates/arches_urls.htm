@@ -13,6 +13,7 @@
     analysis_fields="{% url 'api-analysis-fields' %}"
     analysis_techniques="{% url 'api-analysis-techniques' %}"
     analysis_settings="{% url 'api-analysis-settings' %}"
+    analysis_document_image='(documentid)=>{return "{% url "api-analysis-document-image" "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" %}".replace("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", documentid)}'
     iiif_manifest_v3='(documentid)=>{return "{% url "iiif-v3-manifest" "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" %}".replace("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", documentid)}'
 ></div>
 {% endblock arches_urls %}

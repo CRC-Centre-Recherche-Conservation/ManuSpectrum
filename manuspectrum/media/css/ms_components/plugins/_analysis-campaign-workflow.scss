@@ -724,3 +724,29 @@ $ac-typed: #7b4bb0;
 .bbma-summary-cta-name {
     text-decoration: underline;
 }
+
+// fin wave F2
+.ac-grid.table {
+    .ac-c-code {
+        width: 16%;
+    }
+
+    .ac-c-comp {
+        width: 13%;
+    }
+
+    .ac-c-state {
+        width: 14%;
+    }
+
+    td:nth-child(2) .ac-cell {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    td .mf-badge {
+        display: inline-block;
+        max-width: 100%;
+        white-space: normal;
+    }
+}

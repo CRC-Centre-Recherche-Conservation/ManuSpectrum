@@ -31,6 +31,7 @@ import { createDocumentPicker } from "views/components/workflows/measurement-fil
  * @param {Function} [options.onRun] called with every run read for the lock
  * @param {Function} [options.onSaved] called with a successful save's result, before the step's value is written
  * @param {Function} [options.onLoaded] awaited once the step is loaded, before it settles
+ * @param {Function} [options.goneText] the sentence for a run that no longer exists (the import's by default)
  *
  * Returns `{store, api, picker, draft}`.
  */
@@ -46,6 +47,7 @@ export const createDocumentHost = (
         onRun = () => {},
         onSaved = () => {},
         onLoaded = () => {},
+        goneText = documentGoneText,
     },
 ) => {
     const form = params.form;
@@ -121,7 +123,7 @@ export const createDocumentHost = (
     const goneDocument = () => {
         gone = true;
         self.complete(false);
-        self.runError(documentGoneText());
+        self.runError(goneText());
     };
 
     const readLock = async () => {

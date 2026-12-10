@@ -545,12 +545,20 @@ const viewModel = function (params) {
 
     const say = (text) => self.live(text);
 
+    /** The next row to place after *fromId*: on this page, else on the next page that holds one. */
     const advance = (fromId) => {
         const group = pageGroup();
         if (!group) return;
-        const next = nextToPlace([group], fromId);
+        const groups = groupViews();
+        const next = nextToPlace(groups, fromId);
         if (next) {
             self.currentId(next);
+            if (!group.rows.some((row) => row.id === next)) {
+                const target = groups.find((g) =>
+                    g.rows.some((row) => row.id === next),
+                );
+                if (target) showPage(target.page);
+            }
             focusRow(next);
         } else {
             focusRow(fromId);
@@ -689,21 +697,29 @@ const viewModel = function (params) {
 
     // The handlers return nothing: a truthy value would let the browser act.
     self.placeNone = () => {
-        place(noneGesture(context()));
+        const result = noneGesture(context());
+        if (result.refusal === "already_none") {
+            say(mapRefusalText(result.refusal));
+            advance(self.currentId());
+            return;
+        }
+        place(result);
     };
     self.placeForeignNone = () => {
         apply(noneForeignGesture({ rows: foreignOfPage() }), null);
     };
-    self.validatePage = () => {
+    const validation = () => {
         const group = pageGroup();
-        apply(
-            validateGesture({
-                rows: group ? group.rows : [],
-                zones: self.componentZones(),
-                page: currentPage(),
-            }),
-            null,
-        );
+        return validateGesture({
+            rows: group ? group.rows : [],
+            zones: self.componentZones(),
+            page: currentPage(),
+        });
+    };
+    // Offered only when the click would send something.
+    self.canValidate = ko.pureComputed(() => !validation().refusal);
+    self.validatePage = () => {
+        apply(validation(), null);
     };
     self.placeAtCentre = () => {
         const map = self.map();
