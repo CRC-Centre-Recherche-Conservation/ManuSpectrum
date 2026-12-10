@@ -88,6 +88,34 @@ class ReadTableTests(SimpleTestCase):
         self.assertEqual(t.rows[0], ("X03", "2"))
         self.assertNotIn("=B2+1", t.rows[1])
 
+    def dated(self, value, number_format):
+        book = Workbook()
+        sheet = book.active
+        sheet.append(["Code", "Date"])
+        sheet.append(["X03", value])
+        sheet["B2"].number_format = number_format
+        out = BytesIO()
+        book.save(out)
+        return table.read_table(out.getvalue(), "d.xlsx")
+
+    def test_a_date_cell_formatted_without_a_day_is_read_as_a_month(self):
+        for number_format in ("mm/yyyy", "mmm-yy", 'mmmm "of" yyyy', "m/yy"):
+            with self.subTest(number_format):
+                t = self.dated(datetime.datetime(2026, 2, 1), number_format)
+                self.assertEqual(t.rows[0], ("X03", "02/2026"))
+
+    def test_a_date_cell_formatted_with_a_day_stays_a_day(self):
+        for number_format in ("dd/mm/yyyy", "yyyy-mm-dd", "dddd d mmmm yyyy"):
+            with self.subTest(number_format):
+                t = self.dated(datetime.datetime(2026, 2, 1), number_format)
+                self.assertEqual(t.rows[0], ("X03", "01/02/2026"))
+
+    def test_a_month_cell_gives_the_month_range_as_a_date_claim(self):
+        t = self.dated(datetime.datetime(2026, 2, 1), "mm/yyyy")
+        found, _ = table.partials(t, {"Code": "code", "Date": "date"}, SHELFMARK, CODES)
+        (claim,) = [c for c in found[0].claims if c.field == "date"]
+        self.assertEqual(claim.value, {"start": "2026-02-01", "end": "2026-02-28"})
+
     def test_empty_rows_are_skipped_and_too_many_rows_refused(self):
         t = table.read_table(
             xlsx([("X03", "1", "", ""), (None,) * 4, ("X04",) * 4]), "a.xlsx"
@@ -602,6 +630,14 @@ class FileColumnTests(SimpleTestCase):
         )
         claim = next(c for c in partial.claims if c.field == "file")
         self.assertEqual(claim.value, "asd/Blue_1_spectrum.spx")
+
+    def test_a_file_cell_with_a_folder_gives_the_folded_folder(self):
+        found, _ = run(
+            [("X03", "Run1\\Sub/Blue_1.spx"), ("X04", "Blue_2.spx")],
+            headers=("Code", "File"),
+        )
+        self.assertEqual([p.folder for p in found], ["run1/sub", ""])
+        self.assertEqual([p.stem for p in found], ["blue_1", "blue_2"])
 
     def test_a_line_without_a_file_has_no_stem(self):
         found, _ = run([("X03", "")], headers=("Code", "File"))

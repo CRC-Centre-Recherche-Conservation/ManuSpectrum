@@ -125,6 +125,7 @@ class AnalysisLabelTests(SimpleTestCase):
                 "zone_image_unreadable",
                 "zone_estimated",
                 "zone_differs",
+                "point_in_other_component",
                 "spots_close",
                 "names_shared",
             },

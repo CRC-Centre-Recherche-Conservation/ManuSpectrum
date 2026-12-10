@@ -338,6 +338,15 @@ def _file_key(p, alias):
     return f"{FILE_PREFIX}{folder}{alias.get(p.stem, p.stem)}{part}"
 
 
+def _in_folder(keys, groups, folder):
+    """The file rows of *keys* whose folder is *folder* or ends with it (``sub`` names ``run2/sub``)."""
+    return [
+        k
+        for k in keys
+        if groups[k][0].folder == folder or groups[k][0].folder.endswith(f"/{folder}")
+    ]
+
+
 def _note_ambiguity(ambiguous, found, own, detail=None):
     names = tuple(found + [own] if own else found)
     if len(names) > 1 and names not in [a[0] for a in ambiguous]:
@@ -351,7 +360,8 @@ def _group(partials):
     items) is the row ``file:[<folder>/]<stem>[|<part>]`` (a repeat's other
     stems name the same row). A partial with a stem and no item (a table line,
     a typed row) joins the file row of its stem; when the stem is split in
-    several rows, the only one its family and page agree with; else, like a
+    several rows, the one whose folder it names (a table line carries the folders
+    written in its ``file`` cell), else the only one its family and page agree with; else, like a
     partial without stem, the only file row sharing its family, number and
     page, else it stays alone as ``file:<stem>``.
 
@@ -395,6 +405,8 @@ def _group(partials):
     for p in lines:
         stem = alias.get(p.stem, p.stem)
         carried = by_stem.get(stem, [])
+        if len(carried) > 1 and p.folder:
+            carried = _in_folder(carried, groups, p.folder) or carried
         if len(carried) == 1:
             groups[carried[0]].append(p)
             continue

@@ -68,6 +68,8 @@ logger = logging.getLogger(__name__)
 
 TYPED = "typed"
 EDITABLE_STATES = ("collecting", "review")
+SOURCE_NATURES = ("table", "annotations")
+"""The natures of the deposited files that are read as sources of claims; one in ``options["removed_sources"]`` is not read."""
 FIXED_STATES = ("written", "kept", "undone")
 """Row states that hold a journal: such a row is never edited, deleted, re-keyed or rebuilt."""
 FREE_TEXT_SOURCES = ("table", "annotations")
@@ -337,6 +339,16 @@ def _genre_settings(words):
     }
 
 
+def table_header(options, item):
+    """The sheet line chosen as the header of the table *item*, or ``None``.
+
+    ``options["table_headers"]`` is keyed by item id; an entry keyed by the
+    file name (the earlier shape) is read when no entry names the id.
+    """
+    headers = options.get("table_headers") or {}
+    return headers.get(str(item.pk), headers.get(item.source_name))
+
+
 def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded):
     """``(partials, to_decide, zones, ungrouped images)`` of every source; an unreadable file fails alone.
 
@@ -387,8 +399,13 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
                 },
             )
         )
+    removed = {str(i) for i in run.options.get("removed_sources") or ()}
     for item in items:
-        if item.state != "prepared" or item.nature not in ("table", "annotations"):
+        if (
+            item.state != "prepared"
+            or item.nature not in SOURCE_NATURES
+            or str(item.id) in removed
+        ):
             continue
         try:
             data = staging.read(run.id, item.staged_name)
@@ -397,7 +414,7 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
                     data,
                     item.source_name,
                     known_columns,
-                    (run.options.get("table_headers") or {}).get(item.source_name),
+                    table_header(run.options, item),
                 )
                 partials, unknown = table.partials(grid, mapping, shelfmark, codes)
                 decide.extend(
@@ -756,7 +773,8 @@ def refresh_notices(run):
     """Rebuild the ``technique`` and ``component`` notices of *run* from its rows as they stand, the other notices untouched.
 
     Reads the rows to create (no stored Analysis, none written, undone or
-    kept) and applies the rule ``build_rows`` applies to them; reads no source.
+    kept) and applies the rule ``build_rows`` applies to them, to the options
+    ``targets.validate`` leaves usable; reads no source.
     """
     found = list(
         AnalysisRow.objects.filter(run=run, analysis_id__isnull=True)
@@ -765,7 +783,7 @@ def refresh_notices(run):
     )
     fresh = targets.to_decide(
         [r.cells for r in found],
-        run.options,
+        targets.validate(run),
         run.user,
         keys=[r.key for r in found],
         document_id=run.document_id,

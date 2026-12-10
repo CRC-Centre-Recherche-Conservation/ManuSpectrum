@@ -48,7 +48,7 @@ from manuspectrum.constants.analysis_batches import (
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif import units
 from manuspectrum.iiif.facts import names_of, refs
-from manuspectrum.iiif.frames import same_geometry
+from manuspectrum.iiif.frames import frame_of, same_geometry
 from manuspectrum.measurement_files import catalogue, prepare
 from manuspectrum.measurement_files.decisions import MACRO_MICRO
 from manuspectrum.models import AnalysisRow, MeasurementItem
@@ -85,6 +85,7 @@ WARN_COMPONENT_ZONE_TO_CHECK = "component_zone_to_check"
 WARN_ZONE_IMAGE_UNREADABLE = "zone_image_unreadable"
 WARN_ZONE_ESTIMATED = "zone_estimated"
 WARN_ZONE_DIFFERS = "zone_differs"
+WARN_POINT_IN_OTHER_COMPONENT = "point_in_other_component"
 WARN_SPOTS_CLOSE = "spots_close"
 WARN_NAMES_SHARED = "names_shared"
 
@@ -127,7 +128,7 @@ JOURNALED_STATES = ("written", "kept")
 
 
 def journal_counts(run):
-    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held", "whole_document", "manifests", "images"}``.
+    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held", "whole_document", "to_translate", "manifests", "images"}``.
 
     A ``written`` row counts by the ``action`` of its journal (one whose
     images failed to publish counts failed too), a ``written``
@@ -140,7 +141,9 @@ def journal_counts(run):
     the campaign report; the notice sent to its owner names the first four.
     ``whole_document`` counts the created Analyses whose row targeted the
     Document itself (the journal's ``whole_document``; an older journal
-    without the key counts 0). ``manifests`` and ``images`` count the imaging
+    without the key counts 0). ``to_translate`` counts the notes of the written
+    rows' journals (``to_translate``), each stored in the run's language
+    only. ``manifests`` and ``images`` count the imaging
     manifests a ``written`` row published (journal ``manifest`` with ``done``)
     and the images they hold.
     """
@@ -151,6 +154,7 @@ def journal_counts(run):
         "failed": 0,
         "held": 0,
         "whole_document": 0,
+        "to_translate": 0,
         "manifests": 0,
         "images": 0,
     }
@@ -165,6 +169,7 @@ def journal_counts(run):
                 (written or {}).get("whole_document")
             )
             out["completed"] += action == "complete"
+            out["to_translate"] += (written or {}).get("to_translate", 0)
             manifest = (written or {}).get("manifest") or {}
             if manifest.get("done") and manifest.get("globalid"):
                 out["manifests"] += 1
@@ -333,6 +338,7 @@ class Context:
     limits: object = None
     samples: set = field(default_factory=set)
     component_names: dict = field(default_factory=dict)
+    component_zones: dict = field(default_factory=dict)
     planned_components: set = field(default_factory=set)
     planned_samples: set = field(default_factory=set)
     planned_spots: dict = field(default_factory=dict)
@@ -480,10 +486,26 @@ def context(run, frames=None):
         images=_row_images(run),
         limits=closeups.limits(),
         samples=document_samples(user, document, component_ids, nodes["sample_from"]),
+        component_zones=_component_zones(component_ids, nodes["comp_zone"], readable),
     )
     _seed_spots(ctx)
     _seed_written(ctx)
     return ctx
+
+
+def _component_zones(component_ids, node, readable):
+    """``{component id: [zone feature]}``: the zones the Components *component_ids* store in the node *node* of their location card, none when the reader may not read that nodegroup."""
+    if not component_ids or node is None or str(node.nodegroup_id) not in readable:
+        return {}
+    found = defaultdict(list)
+    tiles = TileModel.objects.filter(
+        resourceinstance_id__in=component_ids, nodegroup_id=node.nodegroup_id
+    ).values_list("resourceinstance_id", "data")
+    for component, data in tiles:
+        value = (data or {}).get(str(node.nodeid))
+        if isinstance(value, Mapping):
+            found[str(component)].extend(value.get("features") or ())
+    return dict(found)
 
 
 def _row_images(run):
@@ -654,6 +676,60 @@ def _zone(ctx, draft, position, role):
         draft.warn(WARN_ZONE_ESTIMATED)
         return feature, "estimated"
     return feature, "placed"
+
+
+def _outline(feature):
+    """``(canvas, [(x, y)])`` of a stamped Point or Polygon feature, its corners in image pixels (``lng * unit``, ``lat * unit``); ``None`` for any other feature or one with no stamp."""
+    frame = frame_of(feature)
+    shape = (feature or {}).get("geometry") or {}
+    if frame is None or shape.get("type") not in ("Point", "Polygon"):
+        return None
+    try:
+        corners = (
+            [shape["coordinates"]]
+            if shape["type"] == "Point"
+            else shape["coordinates"][0]
+        )
+        points = [(float(c[0]) * frame.unit, float(c[1]) * frame.unit) for c in corners]
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    canvas = ((feature or {}).get("properties") or {}).get("canvas")
+    return (canvas, points) if points else None
+
+
+def _inside(point, ring):
+    """Whether *point* lies inside the closed polygon *ring* (even-odd rule)."""
+    x, y = point
+    held = False
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:]):
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            held = not held
+    return held
+
+
+def _in_other_component(ctx, feature, target):
+    """Whether the centre of *feature* (a zone of the row) lies inside the stored zone of a Component other than *target*, on the same page."""
+    mine = _outline(feature) if isinstance(feature, Mapping) else None
+    if mine is None:
+        return False
+    canvas, corners = mine
+    point = (
+        (min(x for x, _ in corners) + max(x for x, _ in corners)) / 2,
+        (min(y for _, y in corners) + max(y for _, y in corners)) / 2,
+    )
+    for component, zones in ctx.component_zones.items():
+        if component == str(target):
+            continue
+        for zone in zones:
+            other = _outline(zone)
+            if (
+                other is not None
+                and other[0] == canvas
+                and len(other[1]) > 3
+                and _inside(point, other[1])
+            ):
+                return True
+    return False
 
 
 def _zones(ctx, draft, frames, role):
@@ -1013,6 +1089,8 @@ def _build_new(ctx, draft):
     elif _no_position(row):
         state = "none"
     draft.plan.zone_state = state
+    if _in_other_component(ctx, feature, target):
+        draft.warn(WARN_POINT_IN_OTHER_COMPONENT)
 
     def feature_of(role):
         if not frames:
@@ -1063,7 +1141,11 @@ def _build_new(ctx, draft):
     note = _text(_cell(row, "note"))
     if note:
         draft.op(
-            "tile", "analysis", "note", analysis, {"statement_content": _both(note)}
+            "tile",
+            "analysis",
+            "note",
+            analysis,
+            {"statement_content": {ctx.run.language: note}},
         )
     _campaign_tiles(ctx, draft, analysis, _cell(row, "technique"), lambda role: True)
     _manifest_op(ctx, draft, analysis)

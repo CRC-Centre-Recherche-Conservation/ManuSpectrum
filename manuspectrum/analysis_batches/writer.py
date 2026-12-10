@@ -37,6 +37,7 @@ row stays ``ready``.
      "digests": {tile id: digest of the data stored after the write},
      "embargo": [resource ids], "spot": {"key", "identifier"} or None,
      "whole_document": the row creates an Analysis observing the Document itself,
+     "to_translate": how many notes the row stored in the run's language only,
      "files": [File ids of the macro/micro views the row stored; present only then]}
 
 ``key`` is what the plan's placeholder ``new:<model>:<key>`` carries, so a
@@ -741,6 +742,9 @@ def _execute(run, ctx, row, fresh):
         "spot": _spot_of(row, fresh.ops) if fresh.action != "nothing" else None,
         "whole_document": fresh.action == "create"
         and plan.WARN_TARGETS_DOCUMENT in fresh.warnings,
+        "to_translate": sum(
+            op.kind == "tile" and op.role == "note" for op in fresh.ops
+        ),
     }
     ops = list(fresh.ops)
     reused = set()

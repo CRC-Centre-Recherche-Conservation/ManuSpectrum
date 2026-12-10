@@ -78,6 +78,7 @@ COMMON_CODES = {
     "UV-VIS": "uv_vis",
     "LIBS": "libs",
     "MALDI": "mass_spec",
+    "MASSSPEC": "mass_spec",
 }
 
 ALERT_WORDS = ("test", "essai", "blanc", "ref", "blank")

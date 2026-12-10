@@ -268,6 +268,10 @@ PLAN_WARNINGS = {
     "zone_differs": gettext_noop(
         "The analysis already holds another position: it is left as it is."
     ),
+    "point_in_other_component": gettext_noop(
+        "The point lies inside the zone of another component than the one "
+        "chosen for this measurement."
+    ),
     "spots_close": gettext_noop(
         "Two measurements on one image are very close but not declared the same spot."
     ),

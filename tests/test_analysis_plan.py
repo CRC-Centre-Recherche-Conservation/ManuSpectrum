@@ -295,7 +295,17 @@ class NewRowTests(PlanCase):
         )
         self.assertEqual(
             found.ops_for("note")[0].values,
-            {"statement_content": {"en": "upper margin", "fr": "upper margin"}},
+            {"statement_content": {"en": "upper margin"}},
+        )
+
+    def test_the_note_is_written_in_the_language_of_the_run_only(self):
+        run = self.run_of()
+        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
+        run.refresh_from_db()
+        found = self.plan_of(self.new_row(run, note="marge haute"))
+        self.assertEqual(
+            found.ops_for("note")[0].values,
+            {"statement_content": {"fr": "marge haute"}},
         )
 
     def test_a_month_is_its_first_and_last_day(self):
@@ -1749,6 +1759,15 @@ class WrittenRowTests(PlanCase):
         self.assertEqual(counts["whole_document"], 2)
         self.assertEqual(counts["created"], 4)
 
+    def test_the_journal_counts_the_notes_written_in_one_language(self):
+        run = self.run_of()
+        self.journal(self.new_row(run), to_translate=1)
+        self.journal(self.new_row(run), to_translate=1)
+        self.journal(self.new_row(run), to_translate=0)
+        self.journal(self.new_row(run))
+        self.journal(self.new_row(run), state="undone", to_translate=1)
+        self.assertEqual(plan.journal_counts(run)["to_translate"], 2)
+
     def test_the_journal_counts_the_manifests_published_and_their_images(self):
         run = self.run_of()
         done = {"globalid": "g1", "items": ["a", "b", "c"], "done": True}
@@ -2119,6 +2138,96 @@ class FramesPlanTests(PlanCase):
         self.assertEqual(
             [w["code"] for w in warnings if w["code"] == "spots_close"], ["spots_close"]
         )
+
+
+class PointInOtherComponentTests(PlanCase):
+    def setUp(self):
+        super().setUp()
+        self.other = self.new_resource("component", "Initiale - f12v")
+        self.tile(
+            self.other, "item_visual_is_part_of_document", self.refs(self.document)
+        )
+
+    def stored_zone(self, component, canvas=CANVAS, frame=FRAME, **box):
+        node = self.nodes[("component", "location_in_document")]
+        feature = plan.geometry.feature(
+            frame_of(**{"x": 50, "y": 100, "w": 200, "h": 300, **box}),
+            canvas,
+            frame,
+            MANIFEST,
+            str(node.nodeid),
+        )
+        self.tile(
+            component,
+            "location_in_document",
+            {"type": "FeatureCollection", "features": [feature]},
+            slug="component",
+        )
+
+    def planned(self, choice=None, at=(100, 200), **cells):
+        run = self.run_of(
+            components=choice
+            or {
+                "12v|lettrine": {
+                    "action": "existing",
+                    "component": str(self.part.pk),
+                }
+            }
+        )
+        if at:
+            cells["position"] = position(*at)
+        row = self.new_row(run, word="lettrine", **cells)
+        return plan.plan_row(
+            plan.context(run, frames={SERVICE: FRAME, SERVICE_B: FRAME_B}), row
+        )
+
+    def test_a_point_inside_the_zone_of_another_component_is_a_warning(self):
+        self.stored_zone(self.other)
+        found = self.planned()
+        self.assertIn("point_in_other_component", found.warnings)
+        self.assertEqual(found.action, "create")
+
+    def test_a_point_inside_the_zone_of_its_own_component_says_nothing(self):
+        self.stored_zone(self.part)
+        self.assertNotIn("point_in_other_component", self.planned().warnings)
+
+    def test_a_point_outside_every_zone_says_nothing(self):
+        self.stored_zone(self.other)
+        found = self.planned(at=(600, 900))
+        self.assertNotIn("point_in_other_component", found.warnings)
+
+    def test_a_component_created_with_the_row_is_another_component(self):
+        self.stored_zone(self.other)
+        found = self.planned(self.create_component())
+        self.assertIn("point_in_other_component", found.warnings)
+
+    def test_a_zone_on_another_page_holds_nothing(self):
+        self.stored_zone(
+            self.other, canvas=CANVAS_B, frame=FRAME_B, width=3000, height=4000
+        )
+        self.assertNotIn("point_in_other_component", self.planned().warnings)
+
+    def test_a_row_without_a_position_has_nothing_to_compare(self):
+        self.stored_zone(self.other)
+        self.assertNotIn("point_in_other_component", self.planned(at=None).warnings)
+
+    def test_a_zone_in_a_nodegroup_the_reader_may_not_read_holds_nothing(self):
+        self.stored_zone(self.other)
+        run = self.run_of(components={})
+        row = self.new_row(run, position=position())
+        with mock.patch.object(
+            plan, "readable_nodegroup_ids", return_value=frozenset()
+        ):
+            ctx = plan.context(run, frames={SERVICE: FRAME})
+        found = plan.plan_row(ctx, row)
+        self.assertNotIn("point_in_other_component", found.warnings)
+
+    def test_the_same_zone_is_a_warning_when_the_reader_may_read_it(self):
+        self.stored_zone(self.other)
+        run = self.run_of(components={})
+        row = self.new_row(run, position=position())
+        ctx = plan.context(run, frames={SERVICE: FRAME})
+        self.assertIn("point_in_other_component", plan.plan_row(ctx, row).warnings)
 
 
 class ComponentZoneTests(PlanCase):

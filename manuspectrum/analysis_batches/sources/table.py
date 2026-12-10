@@ -11,6 +11,7 @@ from datetime import date, datetime
 from manuspectrum.analysis_batches.sources.base import (
     Claim,
     Partial,
+    folder_of,
     folio_key,
     iso_day,
     stem_of,
@@ -94,13 +95,21 @@ class Table:
     preview: tuple = ()
 
 
-def _text(cell):
+_QUOTED_FORMAT = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]|_.|\*.')
+
+
+def _month_format(number_format):
+    """Whether a spreadsheet number format shows a month and a year but no day (``mm/yyyy``, ``mmm-yy``)."""
+    shown = _QUOTED_FORMAT.sub("", number_format or "").lower()
+    return "d" not in shown and "m" in shown and "y" in shown
+
+
+def _text(cell, number_format=None):
+    """The text of a cell value; a date formatted without a day is ``MM/YYYY``, any other date ``DD/MM/YYYY``."""
     if cell is None:
         return ""
-    if isinstance(cell, datetime):
-        return cell.strftime("%d/%m/%Y")
-    if isinstance(cell, date):
-        return cell.strftime("%d/%m/%Y")
+    if isinstance(cell, (datetime, date)):
+        return cell.strftime("%m/%Y" if _month_format(number_format) else "%d/%m/%Y")
     if isinstance(cell, float) and cell.is_integer():
         return str(int(cell))
     return str(cell).strip()
@@ -135,15 +144,13 @@ def _grid_xlsx(data, flags):
     try:
         sheet = book.worksheets[0]
         scanned = 0
-        for scanned, values in enumerate(
-            sheet.iter_rows(
-                max_row=TABLE_SCAN_ROWS,
-                max_col=TABLE_MAX_COLUMNS + 1,
-                values_only=True,
-            ),
+        for scanned, cells in enumerate(
+            sheet.iter_rows(max_row=TABLE_SCAN_ROWS, max_col=TABLE_MAX_COLUMNS + 1),
             start=1,
         ):
-            yield scanned, tuple(_text(c) for c in values)
+            yield scanned, tuple(
+                _text(c.value, getattr(c, "number_format", None)) for c in cells
+            )
         declared = sheet.max_row
         flags["truncated"] = scanned >= TABLE_SCAN_ROWS and (
             declared is None or declared > scanned
@@ -376,7 +383,8 @@ def partials(table, mapping, shelfmark, codes):
     The code cell gives family, number and a folio; a mapped ``folio`` cell
     that names a page wins over the folio read in the code. A ``file`` cell
     holding a letter sets the stem of the partial (``base.stem_of``): the line
-    joins the file of that name; a bare number is no file name, and the cell
+    joins the file of that name, and the folders written before the name
+    (``base.folder_of``) tell apart two files of one name; a bare number is no file name, and the cell
     stays a claim either way. A table gives partials only once one of its columns
     is placed on an ``IDENTIFYING`` field (a code, a file, a page or a point);
     then a row with no code keeps its other values and an empty row is
@@ -423,6 +431,7 @@ def partials(table, mapping, shelfmark, codes):
                 folio=column or folio,
                 claims=tuple(claims),
                 stem=(stem_of(named) or None) if named else None,
+                folder=folder_of(named) if named else "",
                 anchors=(f"line:{number}",),
             )
         )

@@ -745,6 +745,43 @@ class SplitKeyTests(SimpleTestCase):
             sorted(r.key for r in rows), ["file:sub/x", "file:x", "file:x|line"]
         )
 
+    def folder_files(self):
+        return [
+            self.file("x", number=None, folder="run1"),
+            self.file("x", number=None, folder="run2/sub"),
+        ]
+
+    def folder_line(self, folder, **kw):
+        return partial(
+            family=None,
+            number=None,
+            folio=None,
+            stem="x",
+            folder=folder,
+            claims=[claim("note", "n", "table")],
+            **kw,
+        )
+
+    def test_a_line_naming_a_folder_joins_the_file_row_of_that_folder(self):
+        rows, _ = merge.merge([*self.folder_files(), self.folder_line("run2/sub")], {})
+        by_key = {r.key: r for r in rows}
+        self.assertEqual(sorted(by_key), ["file:run1/x", "file:run2/sub/x"])
+        self.assertIn("note", by_key["file:run2/sub/x"].cells)
+        self.assertNotIn("note", by_key["file:run1/x"].cells)
+
+    def test_a_folder_written_as_the_end_of_the_path_joins_that_row(self):
+        rows, _ = merge.merge([*self.folder_files(), self.folder_line("sub")], {})
+        by_key = {r.key: r for r in rows}
+        self.assertIn("note", by_key["file:run2/sub/x"].cells)
+
+    def test_a_line_without_folder_keeps_the_rule_of_two_same_named_files(self):
+        rows, _ = merge.merge([*self.folder_files(), self.folder_line("")], {})
+        self.assertIn("file:x", [r.key for r in rows])
+
+    def test_a_folder_no_file_has_falls_back_to_the_rule_without_folder(self):
+        rows, _ = merge.merge([*self.folder_files(), self.folder_line("elsewhere")], {})
+        self.assertIn("file:x", [r.key for r in rows])
+
 
 class StoredAnalysisTests(SimpleTestCase):
     def file(self, stem, number, folio=None, family="xrf", analysis=None):
