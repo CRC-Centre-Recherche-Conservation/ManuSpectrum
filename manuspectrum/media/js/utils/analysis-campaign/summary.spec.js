@@ -251,6 +251,39 @@ describe("remains", () => {
         }
     });
 
+    it("counts the notes to translate and links them to the report table", () => {
+        const found = remains({
+            rows: [],
+            resources: [],
+            report: { to_translate: 3 },
+            csv: "/r1/report?format=csv",
+        }).find((line) => line.key === "to_translate");
+        expect(found.text).toBe("3 notes to translate");
+        expect(found.href).toBe("/r1/report?format=csv");
+        expect(
+            remains({
+                rows: [],
+                resources: [],
+                report: { to_translate: 1 },
+                csv: "/x",
+            })[0].text,
+        ).toBe("1 note to translate");
+        expect(
+            remains({ rows: [], resources: [], report: { to_translate: 0 } }),
+        ).toEqual([]);
+    });
+
+    it("sends the line without a position to the image step, through whereTo", () => {
+        const input = { rows, resources, report: {} };
+        const line = (run) =>
+            remains({ ...input, run }).find((l) => l.key === "no_position");
+        expect(line({ state: "written", rowTotals: { total: 4 } }).step).toBe(
+            "image",
+        );
+        expect(line({ state: "undone" }).step).toBeUndefined();
+        expect(line(undefined).step).toBeUndefined();
+    });
+
     it("says nothing when nothing remains", () => {
         expect(
             remains({
@@ -329,6 +362,23 @@ describe("links", () => {
             ["again", "/en/plugins/analysis-campaign-workflow"],
             ["csv", urls.csv],
         ]);
+    });
+
+    it("adds the interpretations only when the server lists that workflow", () => {
+        const keys = (extra) =>
+            links("d1", { ...urls, ...extra }).map((l) => l.key);
+        expect(keys({})).not.toContain("interpretations");
+        expect(
+            keys({ workflows: ["analysis-campaign-workflow"] }),
+        ).not.toContain("interpretations");
+        const found = links("d 1", {
+            ...urls,
+            workflows: ["interpretations-workflow"],
+        }).find((l) => l.key === "interpretations");
+        expect(found.href).toBe(
+            "/en/plugins/interpretations-workflow?document=d%201",
+        );
+        expect(found.external).toBe(false);
     });
 
     it("keeps the campaign and the table without a document, and drops the table without a url", () => {

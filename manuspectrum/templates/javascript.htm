@@ -980,6 +980,12 @@
     ac-photo-image-service='{% trans "The image server could not be reached. Nothing was added." as acPhotoImageService %} "{{ acPhotoImageService|escapejs }}"'
     ac-photo-bad-request='{% trans "The server refused these photos. Nothing was added." as acPhotoBadRequest %} "{{ acPhotoBadRequest|escapejs }}"'
     ac-row-undo-failed='{% trans "The removal failed; try again." as acRowUndoFailed %} "{{ acRowUndoFailed|escapejs }}"'
+    ac-action-remove-table='{% trans "Remove this table" as acActionRemoveTable %} "{{ acActionRemoveTable|escapejs }}"'
+    ac-passage-campaign='{% trans "Create them in an analysis campaign" as acPassageCampaign %} "{{ acPassageCampaign|escapejs }}"'
+    ac-sum-cta-interpretations='{% trans "Create interpretations" as acSumCtaInterpretations %} "{{ acSumCtaInterpretations|escapejs }}"'
+    ac-sum-to-translate-one='{% trans "{n} note to translate" as acSumToTranslateOne %} "{{ acSumToTranslateOne|escapejs }}"'
+    ac-sum-to-translate='{% trans "{n} notes to translate" as acSumToTranslate %} "{{ acSumToTranslate|escapejs }}"'
+    ac-fill-nothing='{% trans "The row to copy from has no value in this column." as acFillNothing %} "{{ acFillNothing|escapejs }}"'
 
     {% comment %} File licences — catalogue of the licence picker and notice (utils/file-license.js). {% endcomment %}
     license-catalogue='{% license_catalogue_json %}'

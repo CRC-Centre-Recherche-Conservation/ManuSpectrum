@@ -560,6 +560,12 @@ describe("the campaign's own routes", () => {
         expect(fetchImpl).toHaveBeenCalledTimes(1);
     });
 
+    it("workbookUrl only builds the URL of the table to fill in", () => {
+        const { api, fetchImpl } = make(json({}));
+        expect(api.workbookUrl("r1")).toBe(`${RUNS}/r1/workbook`);
+        expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
     it("techniques asks for a family, settings reads, forgetSetting deletes by kind and key", async () => {
         const { api, fetchImpl } = make(
             json({ items: [] }),

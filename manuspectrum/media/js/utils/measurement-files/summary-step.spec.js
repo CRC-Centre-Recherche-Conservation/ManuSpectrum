@@ -186,6 +186,21 @@ describe("ctaLinks", () => {
         ]);
     });
 
+    it("offers the campaign, with the document, only when the server lists it", () => {
+        const keys = (workflows) =>
+            ctaLinks("d1", { ...urls, workflows }).map((c) => c.key);
+        expect(keys(undefined)).not.toContain("campaign");
+        expect(keys([])).not.toContain("campaign");
+        expect(keys(["analysis-campaign-workflow"])).toContain("campaign");
+        const found = ctaLinks("d 1", {
+            ...urls,
+            workflows: ["analysis-campaign-workflow"],
+        }).find((c) => c.key === "campaign");
+        expect(found.href).toBe(
+            "/en/plugins/analysis-campaign-workflow?document=d%201",
+        );
+    });
+
     it("keeps only the new batch when the document is unknown", () => {
         expect(ctaLinks(null, urls).map((c) => c.key)).toEqual(["again"]);
     });

@@ -1,4 +1,5 @@
 import { t, tv } from "../i18n";
+import { campaignLink } from "../analysis-campaign/passages";
 import { pathOf } from "./paths";
 import { plural } from "./messages";
 
@@ -154,9 +155,11 @@ export const phaseNote = (phase) => {
 };
 
 /**
- * The three links at the foot: the document sheet, its curves in the Data
- * Lab and another batch. `urls` is `{resourceReport, explorer, plugin}`
- * (`arches.urls`); without a document only the new batch is offered.
+ * The links at the foot: the document sheet, its curves in the Data Lab, the
+ * analysis campaign of the document (only when `urls.workflows`, the `fields`
+ * answer's list, holds its plugin) and another batch. `urls` is
+ * `{resourceReport, explorer, plugin, workflows}`; without a document only
+ * the new batch is offered.
  */
 export const ctaLinks = (documentId, urls) => {
     const again = {
@@ -182,6 +185,7 @@ export const ctaLinks = (documentId, urls) => {
             href: `${urls.explorer}?doc=${encodeURIComponent(documentId)}`,
             external: true,
         },
+        ...[campaignLink(documentId, urls)].filter(Boolean),
         again,
     ];
 };

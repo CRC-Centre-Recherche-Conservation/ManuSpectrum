@@ -10,6 +10,7 @@ import ko from "knockout";
 import "bindings/clipboard";
 import arches from "arches";
 import { t } from "utils/i18n";
+import { workflowsOf } from "utils/analysis-campaign/passages";
 import { afterLine } from "utils/measurement-files/analyses-view";
 import { createApi } from "utils/measurement-files/api";
 import { errorText, notWrittenGroups } from "utils/measurement-files/messages";
@@ -55,6 +56,7 @@ const viewModel = function (params) {
     this.totals = ko.observable(null);
     this.document = ko.observable({ id: null, name: "" });
     this.copyMessage = ko.observable("");
+    this.workflows = ko.observableArray([]);
 
     this.note = ko.pureComputed(() => phaseNote(self.phase()));
     this.final = ko.pureComputed(() => READ_PHASES.includes(self.phase()));
@@ -89,6 +91,7 @@ const viewModel = function (params) {
             resourceReport: arches.urls.resource_report,
             explorer: arches.urls.analysis_explorer,
             plugin: arches.urls.plugin,
+            workflows: self.workflows(),
         }),
     );
     this.noAnalysisHint = t(
@@ -130,13 +133,15 @@ const viewModel = function (params) {
             self.summary(run.summary || {});
             self.counts(run.counts || {});
             if (self.final()) {
-                const [rows, analyses] = await Promise.all([
+                const [rows, analyses, fields] = await Promise.all([
                     store.memo(KEYS.allItems, () => api.allItems(runId)),
                     store
                         .memo(KEYS.analyses, () => api.analyses(runId))
                         .catch(() => null),
+                    store.memo("fields", () => api.fields()).catch(() => null),
                 ]);
                 if (disposed) return;
+                self.workflows(workflowsOf(fields));
                 self.rows(rows);
                 self.totals(analyses && analyses.totals);
             }

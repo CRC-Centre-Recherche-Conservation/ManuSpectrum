@@ -13586,3 +13586,76 @@ msgstr "Le serveur a refusé ces photos. Rien n'a été ajouté."
 
 msgid "Draw the frame of the map on the page, or type it under « Precise placement »."
 msgstr "Tracez le cadre de la carte sur la page, ou saisissez-le sous « Placement précis »."
+
+# analysis campaign: workbook
+msgid "Lists"
+msgstr "Listes"
+
+msgid "Notice"
+msgstr "Notice"
+
+msgid "Fill in what the files do not say."
+msgstr "Renseignez ce que les fichiers ne disent pas."
+
+msgid "One line per measurement file. Keep the headers on the first line."
+msgstr "Une ligne par fichier de mesure. Gardez les en-têtes sur la première ligne."
+
+msgid "Leave a cell empty to keep what was read from the files and the names."
+msgstr "Laissez une cellule vide pour garder ce qui a été lu dans les fichiers et leurs noms."
+
+msgid "Technique: choose a family. The precise technique is chosen on screen."
+msgstr "Technique : choisissez une famille. La technique précise se choisit à l'écran."
+
+msgid "A value that differs from what a file name says is shown as « Two sources disagree »."
+msgstr "Une valeur qui diffère de ce que dit le nom d'un fichier est signalée comme « Deux sources se contredisent »."
+
+msgid "Drop this workbook back with your other files: it is read like any table of yours."
+msgstr "Redéposez ce classeur avec vos autres fichiers : il est lu comme n'importe quel tableau à vous."
+
+# analysis campaign: finishing, server
+msgid ""
+"The point lies inside the zone of another component than the one chosen for "
+"this measurement."
+msgstr ""
+"Le point se trouve dans la zone d'un autre composant que celui choisi pour "
+"cette mesure."
+
+# analysis campaign: finishing, front (download, passages, quick fill)
+msgid "Remove this table"
+msgstr "Retirer ce tableau"
+
+msgid "Create them in an analysis campaign"
+msgstr "Les créer dans une campagne d'analyses"
+
+msgid "Create interpretations"
+msgstr "Créer des interprétations"
+
+msgid "{n} note to translate"
+msgstr "{n} note à traduire"
+
+msgid "{n} notes to translate"
+msgstr "{n} notes à traduire"
+
+msgid "The row to copy from has no value in this column."
+msgstr "La ligne à recopier n'a pas de valeur dans cette colonne."
+
+msgid "Download the table to fill in"
+msgstr "Télécharger le tableau à remplir"
+
+msgid "Complete it, save it as .xlsx and drop it here."
+msgstr "Complétez-le, enregistrez-le en .xlsx et déposez-le ici."
+
+msgid "See them on the image"
+msgstr "Les voir sur l'image"
+
+msgid "Fill down"
+msgstr "Recopier vers le bas"
+
+msgid "Add a measurement like this one"
+msgstr "Ajouter une mesure comme celle-ci"
+
+msgid "Fill down the column"
+msgstr "Recopier vers le bas dans la colonne"
+
+msgid "Value to copy:"
+msgstr "Valeur à recopier :"

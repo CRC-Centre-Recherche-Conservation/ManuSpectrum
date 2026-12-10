@@ -20,7 +20,9 @@ const ACTION_LABELS = {
     keep: ["acActionKeep", "Put back"],
     attach: ["acActionAttach", "Attach to a measurement"],
     own: ["acActionOwn", "Own analysis"],
+    remove_table: ["acActionRemoveTable", "Remove this table"],
 };
+const TABLE_NATURES = ["table", "annotations"];
 
 const NATURE_LABELS = {
     measure: ["acNatureMeasure", "Measurement"],
@@ -37,7 +39,7 @@ const XLSX_SUFFIX = /\.xlsx$/i;
 /** The label of a files-panel filter. */
 export const filterLabel = (filter) => labelOf(FILTER_LABELS, filter);
 
-/** The label of a file action (`display`, `raw_only`, `aside`, `restore`, `add`, `keep`, `attach`, `own`). */
+/** The label of a file action (`display`, `raw_only`, `aside`, `restore`, `add`, `keep`, `attach`, `own`, `remove_table`). */
 export const actionLabel = (action) => labelOf(ACTION_LABELS, action);
 
 /** `{page, unplaced?, aside?}`, the query of `api.listFiles` for a *filter* and a 1-based *page*. */
@@ -174,12 +176,17 @@ export const fileView = (file) => {
  * isolated image (`attach` or `own`, see `closeupActions`). `keep`:
  * a measurement set aside for an alert word and not put back; `add`: a file
  * the analysis already holds, not yet added; `display`: a CSV; `raw_only`:
- * a converted file or one whose reading failed; `aside` or `restore`. A file
+ * a converted file or one whose reading failed; `aside` or `restore`;
+ * `remove_table` or `restore`: a table or an Annotate-On export kept or
+ * removed from the run (`removed`; it leaves through the `aside` decision). A file
  * held back for an alert word has `keep` alone: it is no row until put back.
  */
 export const fileActions = (file, run) => {
     if (!run || run.state !== "review" || !file.id) return [];
     if (file.nature === "image") return closeupActions(file, run);
+    if (TABLE_NATURES.includes(file.nature)) {
+        return file.removed ? ["restore"] : ["remove_table"];
+    }
     if (file.nature !== "measure") return [];
     if (file.alert && !file.kept) return ["keep"];
     const actions = [];

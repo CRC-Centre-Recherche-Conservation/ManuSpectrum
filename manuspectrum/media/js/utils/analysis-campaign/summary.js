@@ -4,6 +4,7 @@ import { phase } from "../measurement-files/run-state";
 import { rowCode } from "./cells";
 import { stateOf } from "./image-list";
 import { createdCounts, deleteWarning, undoReportLines } from "./messages";
+import { INTERPRETATIONS, listed } from "./passages";
 import { whereTo } from "./run";
 
 const NAMES_SHOWN = 4;
@@ -172,10 +173,13 @@ const failedName = (row) => {
  * What is left to complete, `{key, text}` lines: the analyses the campaign
  * created that hold no position (`rows` of `GET rows`, `resources` and `report`
  * of `GET report`), the analyses created on the whole document
- * (`whole_document`), the rows that failed, named with their reason, and the
- * files held back. A line is absent when its count is zero.
+ * (`whole_document`), the rows that failed, named with their reason, the
+ * files held back and the notes written in the run's language only
+ * (`to_translate`, linked to the table `csv`). A line is absent when its count
+ * is zero. The line without a position carries `step: "image"` when
+ * `whereTo(run, "image")` does not send the image step elsewhere.
  */
-export const remains = ({ rows, resources, report }) => {
+export const remains = ({ rows, resources, report, csv, run }) => {
     const byId = new Map((rows || []).map((row) => [row.id, row]));
     const unplaced = (resources || []).filter(
         (found) =>
@@ -197,6 +201,7 @@ export const remains = ({ rows, resources, report }) => {
                 "{n} analysis without a position",
                 "{n} analyses without a position",
             ),
+            ...(run && whereTo(run, "image") === null ? { step: "image" } : {}),
         });
     }
     if (wholeDocument > 0) {
@@ -231,6 +236,19 @@ export const remains = ({ rows, resources, report }) => {
                 "{n} file left out: its analysis already holds one",
                 "{n} files left out: their analysis already holds one",
             ),
+        });
+    }
+    const toTranslate = (report && report.to_translate) || 0;
+    if (toTranslate > 0) {
+        lines.push({
+            key: "to_translate",
+            text: plural(
+                toTranslate,
+                "acSumToTranslate",
+                "{n} note to translate",
+                "{n} notes to translate",
+            ),
+            ...(csv ? { href: csv } : {}),
         });
     }
     return lines;
@@ -291,9 +309,11 @@ export const publishedLines = (answer) => {
 /**
  * The links of the summary, `{key, eyebrow, label, href, external, download}`:
  * the document sheet, its curves in the Data Lab, the measurement files that
- * arrive later, another campaign and the table of the created analyses.
- * `urls` is `{resourceReport, explorer, plugin, csv}`; without a document only
- * the campaign and the table are offered, without `csv` no table.
+ * arrive later, the interpretations, another campaign and the table of the
+ * created analyses. `urls` is `{resourceReport, explorer, plugin, csv,
+ * workflows}`; without a document only the campaign and the table are
+ * offered, without `csv` no table, and the interpretations only when
+ * `workflows` (the `fields` answer's list) holds their plugin.
  */
 export const links = (documentId, urls) => {
     const out = [];
@@ -325,6 +345,15 @@ export const links = (documentId, urls) => {
                 external: false,
             },
         );
+        if (listed(urls.workflows, INTERPRETATIONS)) {
+            out.push({
+                key: "interpretations",
+                eyebrow: t("mfSumCtaContinue", "Continue"),
+                label: t("acSumCtaInterpretations", "Create interpretations"),
+                href: `${urls.plugin(INTERPRETATIONS)}?document=${id}`,
+                external: false,
+            });
+        }
     }
     out.push({
         key: "again",

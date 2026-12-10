@@ -207,7 +207,7 @@ const viewModel = function (params) {
     self.act = (file, action, event) =>
         action === "display"
             ? display.chooseDisplay([file], event)
-            : decide(action, [file.id]);
+            : decide(action === "remove_table" ? "aside" : action, [file.id]);
     self.thumbnail = (file) =>
         thumbnailOf(file, (id, width) => api.imageUrl(runId, id, width));
     self.thumbnailFailed = (data, event) => {

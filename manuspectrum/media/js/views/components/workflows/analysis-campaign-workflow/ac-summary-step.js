@@ -10,6 +10,7 @@
 import ko from "knockout";
 import arches from "arches";
 import { createCampaignApi } from "utils/analysis-campaign/api";
+import { workflowsOf } from "utils/analysis-campaign/passages";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import {
     deleteNotes,
@@ -55,6 +56,7 @@ const viewModel = function (params) {
     this.publishing = ko.observable(false);
     this.refused = ko.observable(false);
     this.published = ko.observableArray([]);
+    this.workflows = ko.observableArray([]);
 
     this.note = ko.pureComputed(() => phaseNote(self.failure() || self.run()));
     this.written = ko.pureComputed(
@@ -80,6 +82,8 @@ const viewModel = function (params) {
             rows: self.rows(),
             resources: self.resources(),
             report: self.report(),
+            run: self.run(),
+            csv: api.reportCsvUrl(runId),
         }),
     );
     this.publish = ko.pureComputed(() =>
@@ -92,6 +96,7 @@ const viewModel = function (params) {
             explorer: arches.urls.analysis_explorer,
             plugin: arches.urls.plugin,
             csv: api.reportCsvUrl(runId),
+            workflows: self.workflows(),
         }),
     );
     this.undoneView = ko.pureComputed(() => undoneView(self.report()));
@@ -141,15 +146,21 @@ const viewModel = function (params) {
             const run = await store.run();
             const state = phaseOf(run);
             if (state === "written" || state === "undone") {
-                const [answer, rows] = await Promise.all([
+                const [answer, rows, fields] = await Promise.all([
                     store.memo(store.keys.report, () => api.report(runId)),
                     state === "written"
                         ? store.memo(store.keys.rows("all"), () =>
                               api.rows(runId),
                           )
                         : { rows: [] },
+                    state === "written"
+                        ? store
+                              .memo(store.keys.fields, () => api.fields())
+                              .catch(() => null)
+                        : null,
                 ]);
                 if (disposed) return;
+                self.workflows(workflowsOf(fields));
                 self.report((answer && answer.report) || null);
                 self.rows((rows && rows.rows) || []);
             }

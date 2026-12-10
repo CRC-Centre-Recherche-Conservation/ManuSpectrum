@@ -80,10 +80,10 @@ export const tableView = (table) => {
     };
 };
 
-/** The decision that takes sheet line *line* as the header of the table *name*. */
-export const headerBody = (name, line) => ({
+/** The decision that takes sheet line *line* as the header of *table*, named by its item (its file name when it has none). */
+export const headerBody = (table, line) => ({
     kind: "table_header",
-    key: name,
+    key: table.item ?? table.name,
     action: "set",
     value: String(line),
 });

@@ -19,6 +19,7 @@ import "bindings/datepicker";
 import ResourceInstanceSelectViewModel from "viewmodels/resource-instance-select";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
+    cellText,
     changesDecisions,
     columnLabel,
     degreeLabel,
@@ -33,6 +34,7 @@ import {
 } from "utils/analysis-campaign/cells";
 import { decisionBody, groupRows } from "utils/analysis-campaign/components";
 import { DATE_FORMAT } from "utils/analysis-campaign/document";
+import { fillPlan, likeValues } from "utils/analysis-campaign/fill";
 import {
     BULK_EDITORS,
     BULK_FIELDS,
@@ -253,6 +255,15 @@ const viewModel = function (params) {
     );
     self.bulk = ko.pureComputed(() =>
         bulkState(selectedViews(), self.editable()),
+    );
+    const selectedInOrder = ko.pureComputed(() =>
+        sorted().filter((view) => self.selected().has(view.id)),
+    );
+    self.canFill = ko.pureComputed(
+        () => self.editable() && fillPlan(selectedInOrder(), sorted()) !== null,
+    );
+    self.canLike = ko.pureComputed(
+        () => self.editable() && selectedViews().length === 1,
     );
     self.bulkText = ko.pureComputed(() =>
         plural(
@@ -643,21 +654,31 @@ const viewModel = function (params) {
         value: field,
         label: columnLabel(field),
     }));
-    const copyModel = () => {
+    const copyModel = ({ fill = false } = {}) => {
+        const source = fill
+            ? fillPlan(selectedInOrder(), sorted())?.source
+            : null;
         const model = {
             field: ko.observable(BULK_FIELDS[0]),
             editor: ko.observable(null),
+            fill,
+            sourceText: ko.observable(""),
         };
-        const rebuild = (field) =>
+        const rebuild = (field) => {
+            const cell = source ? source.row.cells[field] : undefined;
+            model.sourceText(
+                cellText(field, cell, { samples: context().samples }),
+            );
             model.editor(
                 createEditor(
                     field,
                     BULK_EDITORS[field],
-                    undefined,
+                    cell,
                     {},
                     { bulk: true },
                 ),
             );
+        };
         model.subscription = model.field.subscribe(rebuild);
         rebuild(model.field());
         return model;
@@ -668,11 +689,11 @@ const viewModel = function (params) {
         if (open) open.subscription.dispose();
         self.copy(null);
     };
-    self.openCopy = (data, event) => {
+    const openForm = (event, options) => {
         copyOpener = event ? event.currentTarget : null;
         self.editing(null);
         self.closeCopy();
-        self.copy(copyModel());
+        self.copy(copyModel(options));
         ko.tasks.schedule(() =>
             copyOpener
                 ?.closest(".mf-tools")
@@ -680,6 +701,8 @@ const viewModel = function (params) {
                 ?.focus(),
         );
     };
+    self.openCopy = (data, event) => openForm(event);
+    self.openFill = (data, event) => openForm(event, { fill: true });
     self.cancelCopy = () => {
         const opener = copyOpener;
         self.closeCopy();
@@ -697,9 +720,20 @@ const viewModel = function (params) {
         if (!model) return Promise.resolve();
         return serial.run(async () => {
             const editor = model.editor();
-            const targets = selectedViews().filter((view) => !view.fixed);
+            const targets = model.fill
+                ? fillPlan(selectedInOrder(), sorted())?.targets ?? []
+                : selectedViews().filter((view) => !view.fixed);
             if (!targets.length || self.busy()) return;
             reset();
+            if (model.fill && valueOf(editor) === null) {
+                errors.action(
+                    t(
+                        "acFillNothing",
+                        "The row to copy from has no value in this column.",
+                    ),
+                );
+                return;
+            }
             if (targets.length > BULK_MAX) {
                 errors.action(
                     tv(
@@ -779,31 +813,50 @@ const viewModel = function (params) {
             }
         });
 
-    self.addRow = () =>
+    const addTyped = ({ kind, values = [] } = {}) =>
         serial.run(async () => {
             if (self.busy() || !self.editable()) return;
             self.busy(true);
             reset();
+            let added = null;
+            let complete = false;
             try {
-                const answer = await api.addRow(runId);
-                self.chip("all");
-                self.search("");
-                self.sort(null);
-                setRows([...self.rows(), answer.row]);
-                self.page(self.pageInfo().pages);
-                notify(t("acToastAdded", "Measurement added"));
-                self.editing(
-                    createEditor("code", "text", undefined, {
-                        id: answer.row.id,
-                        column: "code",
-                    }),
-                );
+                added = (await api.addRow(runId, kind)).row;
+                for (const { field, value } of values) {
+                    added = (await api.setCell(runId, added.id, field, value))
+                        .row;
+                }
+                complete = true;
             } catch (error) {
                 await failure(error);
             } finally {
                 self.busy(false);
             }
+            if (!added) return;
+            self.chip("all");
+            self.search("");
+            self.sort(null);
+            if (!self.rows().some((row) => row.id === added.id)) {
+                setRows([...self.rows(), added]);
+            }
+            self.page(self.pageInfo().pages);
+            if (!complete) return;
+            notify(t("acToastAdded", "Measurement added"));
+            self.editing(
+                createEditor("code", "text", undefined, {
+                    id: added.id,
+                    column: "code",
+                }),
+            );
         });
+
+    self.addRow = () => addTyped();
+    self.addLike = () => {
+        const [view] = selectedViews();
+        return view
+            ? addTyped({ kind: view.row.kind, values: likeValues(view) })
+            : Promise.resolve();
+    };
 
     // Files ---------------------------------------------------------------
 

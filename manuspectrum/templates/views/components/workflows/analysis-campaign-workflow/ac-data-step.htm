@@ -221,6 +221,12 @@
                 <button type="button" class="btn btn-default btn-sm" data-bind="enable: !busy(), click: addMeasurement">{% trans "Add a measurement" %}</button>
                 <span class="help-block">{% trans "Type a measurement by hand: it joins the table." %}</span>
             </div>
+            <!-- ko if: canDownloadTable -->
+            <div class="d-flex flex-wrap align-items-center gap-10">
+                <a class="btn btn-default btn-sm" download data-bind="attr: { href: workbookUrl }"><i class="fa fa-download" aria-hidden="true"></i> {% trans "Download the table to fill in" %}</a>
+                <span class="help-block">{% trans "Complete it, save it as .xlsx and drop it here." %}</span>
+            </div>
+            <!-- /ko -->
         </div>
         <!-- /ko -->
     </div>

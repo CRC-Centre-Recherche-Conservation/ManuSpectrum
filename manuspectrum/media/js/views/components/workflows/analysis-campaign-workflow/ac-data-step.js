@@ -15,6 +15,7 @@ import "views/components/simple-switch";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
     buildFailure,
+    canDownloadTable,
     closedNote,
     dataValue,
     exportLine,
@@ -173,6 +174,10 @@ const viewModel = function (params) {
         }),
     );
     self.noRows = ko.pureComputed(() => self.view() === "nothing");
+    self.workbookUrl = api.workbookUrl(runId);
+    self.canDownloadTable = ko.pureComputed(() =>
+        canDownloadTable(self.run(), self.rows()),
+    );
 
     const context = () => ({
         families: self.families(),
@@ -521,7 +526,7 @@ const viewModel = function (params) {
 
     self.setHeader = (table, line) =>
         self.editable() && !self.busy()
-            ? perform(headerBody(table.name, line.number), { tables: true })
+            ? perform(headerBody(table, line.number), { tables: true })
             : false;
     self.columnOptions = columnChoices();
     self.columnCaption = t("acColumnCaption", "Not recognised: place on…");

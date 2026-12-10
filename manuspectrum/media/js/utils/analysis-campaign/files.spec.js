@@ -120,6 +120,28 @@ describe("fileView", () => {
 });
 
 describe("fileActions", () => {
+    it.each(["table", "annotations"])(
+        "offers « remove this table » alone on a %s of a run in review",
+        (nature) => {
+            expect(
+                fileActions(file({ nature, decision: "aside" }), REVIEW),
+            ).toEqual(["remove_table"]);
+        },
+    );
+
+    it("offers « put back » alone on a table removed from the run", () => {
+        const table = file({ nature: "table", decision: "aside" });
+        expect(fileActions({ ...table, removed: true }, REVIEW)).toEqual([
+            "restore",
+        ]);
+    });
+
+    it("offers nothing on a table outside review or without an id", () => {
+        const table = file({ nature: "table", decision: "aside" });
+        expect(fileActions(table, { state: "written" })).toEqual([]);
+        expect(fileActions({ ...table, id: null }, REVIEW)).toEqual([]);
+    });
+
     it("offers a display and set aside on a readable measurement", () => {
         expect(fileActions(file(), REVIEW)).toEqual(["display", "aside"]);
     });

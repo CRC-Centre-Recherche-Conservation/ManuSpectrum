@@ -501,6 +501,36 @@ describe("the Your data step of the analysis campaign", () => {
         expect(goToStep).toHaveBeenCalledWith("ac-table");
     });
 
+    it("offers the table to fill in as a download of the workbook route, with its help sentence", async () => {
+        const { el } = await mount();
+        const link = [...el.querySelectorAll("a")].find((a) =>
+            a.textContent.includes("Download the table to fill in"),
+        );
+        expect(link).toBeTruthy();
+        expect(link.getAttribute("href")).toBe(
+            "/api/analysis-batches/runs/r1/workbook",
+        );
+        expect(link.hasAttribute("download")).toBe(true);
+        expect(el.textContent).toContain(
+            "Complete it, save it as .xlsx and drop it here.",
+        );
+        expect(calls.filter((c) => c.url.includes("workbook"))).toEqual([]);
+    });
+
+    it("hides the table to fill in when no row holds a file or the run is closed", async () => {
+        world.rows = [{ id: "a", kind: "point", files: [] }];
+        const empty = await mount();
+        expect(empty.el.textContent).not.toContain(
+            "Download the table to fill in",
+        );
+        world.rows = ROWS;
+        world.run = { ...RUN, state: "written" };
+        const closed = await mount();
+        expect(closed.el.textContent).not.toContain(
+            "Download the table to fill in",
+        );
+    });
+
     it("opens the files panel on the list a line names", async () => {
         world.counts = { ...world.counts, set_aside: 0 };
         const { el } = await mount();

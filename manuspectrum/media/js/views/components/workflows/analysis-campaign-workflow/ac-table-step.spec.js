@@ -792,6 +792,191 @@ describe("the table step of the analysis campaign", () => {
         );
     });
 
+    describe("quick fill", () => {
+        const folios = (...values) =>
+            values.map((folio, i) => {
+                const row = makeRow(i + 1);
+                if (folio) row.cells.folio = cell(folio);
+                else delete row.cells.folio;
+                return row;
+            });
+        const bar = (el) => el.querySelector(".mf-bulk");
+        const button = (el, label) =>
+            [...bar(el).querySelectorAll("button")].find(
+                (b) =>
+                    b.textContent.trim() === label &&
+                    b.style.display !== "none",
+            );
+        const select = async (el, ...numbers) => {
+            const boxes = [
+                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+            ];
+            for (const n of numbers) await check(boxes[n - 1]);
+        };
+        const fillFolio = async (el) => {
+            await click(button(el, "Fill down"));
+            const form = el.querySelector(".ac-copy");
+            await type(form.querySelector("select:not([aria-label])"), "folio");
+            return form;
+        };
+
+        it("fills the selected rows from the first one with one request and shows the value copied", async () => {
+            const { calls, world } = server({
+                rows: folios("12r", "13v", "14r"),
+                toDecide: [],
+            });
+            const { el } = await mount();
+            await select(el, 1, 2, 3);
+            const form = await fillFolio(el);
+            expect(form.textContent).toContain("12r");
+            expect(form.querySelector(".ac-field")).toBeNull();
+            calls.length = 0;
+            await submit(form);
+            expect(writes(calls)).toEqual(["PATCH /runs/r1/rows"]);
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                rows: ["row-2", "row-3"],
+                field: "folio",
+                value: "12r",
+            });
+            expect(world.rows[2].cells.folio.value).toBe("12r");
+            expect(el.querySelector(".mf-toast").textContent).toContain(
+                "2 measurements updated",
+            );
+        });
+
+        it("puts the typed values back on « Cancel », as « Copy a value » does", async () => {
+            const { calls } = server({
+                rows: folios("12r", "13v", "14r"),
+                toDecide: [],
+            });
+            const { el } = await mount();
+            await select(el, 1, 2, 3);
+            await submit(await fillFolio(el));
+            calls.length = 0;
+            await click(
+                [...el.querySelectorAll(".mf-toast button")].find(
+                    (b) => b.textContent.trim() === "Cancel",
+                ),
+            );
+            expect(writes(calls)).toEqual(["PATCH /runs/r1/rows"]);
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                rows: ["row-2", "row-3"],
+                field: "folio",
+                value: null,
+            });
+        });
+
+        it("fills a single selected row from the row above it", async () => {
+            const { calls } = server({
+                rows: folios("12r", "13v", "14r"),
+                toDecide: [],
+            });
+            const { el } = await mount();
+            await select(el, 3);
+            const form = await fillFolio(el);
+            expect(form.textContent).toContain("13v");
+            calls.length = 0;
+            await submit(form);
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                rows: ["row-3"],
+                field: "folio",
+                value: "13v",
+            });
+        });
+
+        it("offers no fill for the first row alone, nor on a closed run", async () => {
+            server({ rows: folios("12r", "13v"), toDecide: [] });
+            const { el } = await mount();
+            await select(el, 1);
+            expect(button(el, "Fill down")).toBeUndefined();
+            ko.removeNode(el);
+            server({
+                rows: folios("12r", "13v"),
+                toDecide: [],
+                state: "written",
+            });
+            const closed = await mount();
+            await select(closed.el, 2);
+            expect(closed.el.querySelector(".mf-bulk")).not.toBeNull();
+            expect(button(closed.el, "Fill down")).toBeUndefined();
+        });
+
+        it("never writes into a row already written", async () => {
+            const rows = folios("12r", "13v", "14r");
+            rows[1].state = "written";
+            const { calls } = server({ rows, toDecide: [] });
+            const { el } = await mount();
+            await select(el, 1, 2, 3);
+            calls.length = 0;
+            await submit(await fillFolio(el));
+            expect(calls.find((c) => c.method === "PATCH").body.rows).toEqual([
+                "row-3",
+            ]);
+        });
+
+        it("refuses, writing nothing, when the row to copy holds no value", async () => {
+            const { calls } = server({
+                rows: folios(null, "13v"),
+                toDecide: [],
+            });
+            const { el } = await mount();
+            await select(el, 1, 2);
+            const form = await fillFolio(el);
+            calls.length = 0;
+            await submit(form);
+            expect(writes(calls)).toEqual([]);
+            expect(el.textContent).toContain(
+                "The row to copy from has no value in this column.",
+            );
+        });
+
+        it("adds a measurement like the selected row, with its values and neither its code nor its files", async () => {
+            const { calls, world } = server({ toDecide: [] });
+            const { el } = await mount();
+            await select(el, 1);
+            calls.length = 0;
+            await click(button(el, "Add a measurement like this one"));
+            const sent = calls.filter((c) => c.method !== "GET");
+            expect(sent.map((c) => `${c.method} ${c.path}`)).toEqual([
+                "POST /runs/r1/rows",
+                "PATCH /runs/r1/rows/row-4",
+                "PATCH /runs/r1/rows/row-4",
+                "PATCH /runs/r1/rows/row-4",
+                "PATCH /runs/r1/rows/row-4",
+            ]);
+            expect(sent[0].body).toEqual({ kind: "point" });
+            expect(sent.slice(1).map((c) => c.body)).toEqual([
+                { field: "date", value: "2026-02-03" },
+                { field: "folio", value: "12r" },
+                { field: "word", value: "Red" },
+                { field: "technique", value: "fors" },
+            ]);
+            expect(world.rows[3].cells.code).toBeUndefined();
+            expect(world.rows[3].files).toEqual([]);
+            expect(rowsShown(el)).toHaveLength(4);
+            expect(el.querySelector(".ac-editor input")).not.toBeNull();
+        });
+
+        it("offers « like this one » for one selected row only", async () => {
+            server({ toDecide: [] });
+            const { el } = await mount();
+            await select(el, 1, 2);
+            expect(
+                button(el, "Add a measurement like this one"),
+            ).toBeUndefined();
+        });
+
+        it("keeps the new row and says why when one of its values is refused", async () => {
+            const { fail } = server({ toDecide: [] });
+            const { el } = await mount();
+            await select(el, 1);
+            fail.set("PATCH /runs/r1/rows/row-4", 400);
+            await click(button(el, "Add a measurement like this one"));
+            expect(rowsShown(el)).toHaveLength(4);
+            expect(el.querySelector("[role=alert]")).not.toBeNull();
+        });
+    });
+
     it(
         "reloads the rows and the decisions on a 404, keeps the page, drops the selection of a row that is gone and says so",
         { timeout: 20000 },

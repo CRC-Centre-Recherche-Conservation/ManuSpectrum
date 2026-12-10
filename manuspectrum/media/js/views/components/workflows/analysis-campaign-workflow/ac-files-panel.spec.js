@@ -171,6 +171,25 @@ describe("the files panel of the analysis campaign", () => {
         expect(el.textContent).toContain("1 file updated");
     });
 
+    it("removes a table through the aside decision and says so", async () => {
+        const { el, onChanged } = await mount({
+            files: [file({ id: "t1", name: "t.xlsx", nature: "table" })],
+        });
+        calls.length = 0;
+        const remove = [...el.querySelectorAll("button")].find(
+            (b) => b.textContent.trim() === "Remove this table",
+        );
+        expect(remove).toBeTruthy();
+        remove.click();
+        await settle();
+        expect(calls[0]).toMatchObject({
+            method: "POST",
+            body: { items: ["t1"], action: "aside" },
+        });
+        expect(onChanged).toHaveBeenCalledTimes(1);
+        expect(el.textContent).toContain("1 file updated");
+    });
+
     it("offers no action once the run is no longer in review", async () => {
         const { el } = await mount({ state: "written" });
         const labels = [...el.querySelectorAll(".list-group-item button")].map(

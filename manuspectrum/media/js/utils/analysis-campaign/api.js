@@ -78,6 +78,8 @@ export const flat = (answer) => {
  * `attachManifest` writes the Document's manifest (`{url}` or `{manifest}`);
  * `sendManifestForm` posts a form to Arches' Image Service Manager route
  * (`arches.urls.manifest_manager`) and follows its bytes through `onProgress`.
+ * `reportCsvUrl` and `workbookUrl` (the table to fill in, `.xlsx`) are
+ * addresses for an `<a download>`: nothing is fetched.
  * `imageUrl` is the address of the private JPEG preview of a deposited image
  * (`?w=256|1024`), for an `<img>`: nothing is fetched.
  * Errors are `ApiError` as in the measurement client.
@@ -228,6 +230,7 @@ export const createCampaignApi = ({
                 ),
             ),
         reportCsvUrl: (runId) => run(runId, "/report?format=csv"),
+        workbookUrl: (runId) => run(runId, "/workbook"),
 
         techniques: (family) => get(`${urls.techniques}${query({ family })}`),
         settings: () => get(urls.settings),

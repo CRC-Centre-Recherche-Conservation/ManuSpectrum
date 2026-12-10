@@ -2,6 +2,7 @@ import { t, tv } from "../i18n";
 import { plural, readProgressLine } from "../measurement-files/messages";
 import { prepareProgress } from "../measurement-files/run-state";
 import { newFiles } from "./files";
+import { editable } from "./run";
 
 const total = (run) => (run && run.counts && run.counts.total) || 0;
 
@@ -174,3 +175,11 @@ export const exportLine = (pages) => {
               },
           );
 };
+
+/**
+ * Whether « Download the table to fill in » is offered: the run is open to
+ * changes and at least one of its rows (`GET rows`) holds a file.
+ */
+export const canDownloadTable = (run, rows) =>
+    editable(run) &&
+    (rows || []).some((row) => row.files && row.files.length > 0);

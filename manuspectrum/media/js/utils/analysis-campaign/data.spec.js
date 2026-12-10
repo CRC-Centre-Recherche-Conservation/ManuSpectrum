@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
     buildFailure,
+    canDownloadTable,
     closedNote,
     dataValue,
     exportLine,
@@ -172,5 +173,27 @@ describe("exportLine", () => {
         expect(exportLine({ export: { zones: 0, matched: 0 } })).toBeNull();
         expect(exportLine({})).toBeNull();
         expect(exportLine(null)).toBeNull();
+    });
+});
+
+describe("canDownloadTable", () => {
+    const withFile = { id: "w1", files: [{ nature: "measure" }] };
+    const noFile = { id: "w2", files: [] };
+
+    it("is true in review when a row holds a file", () => {
+        expect(canDownloadTable(run("review"), [noFile, withFile])).toBe(true);
+    });
+
+    it("is false without a row holding a file, or without rows", () => {
+        expect(canDownloadTable(run("review"), [noFile])).toBe(false);
+        expect(canDownloadTable(run("review"), [{ id: "w3" }])).toBe(false);
+        expect(canDownloadTable(run("review"), [])).toBe(false);
+        expect(canDownloadTable(run("review"), null)).toBe(false);
+    });
+
+    it("is false when the run can no longer change", () => {
+        expect(canDownloadTable(run("written"), [withFile])).toBe(false);
+        expect(canDownloadTable(run("preparing"), [withFile])).toBe(false);
+        expect(canDownloadTable(null, [withFile])).toBe(false);
     });
 });

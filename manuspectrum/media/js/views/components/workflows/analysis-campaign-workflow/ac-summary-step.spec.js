@@ -142,6 +142,7 @@ const UNDO_REPORT = {
 let run;
 let report;
 let publishAnswer;
+let fieldsAnswer;
 let requests;
 
 const respond = (url, init = {}) => {
@@ -163,6 +164,7 @@ const respond = (url, init = {}) => {
             return { state: run.state, report };
         }
         if (/\/runs\/r1\/rows$/.test(url)) return { rows: ROWS };
+        if (/\/fields$/.test(url)) return fieldsAnswer;
         throw new Error("unexpected " + method + " " + url);
     })();
     if (body && body.status) {
@@ -206,6 +208,7 @@ describe("campaign summary step", () => {
         run = JSON.parse(JSON.stringify(RUN));
         report = JSON.parse(JSON.stringify(REPORT));
         publishAnswer = { body: { published: 4, left: 0 } };
+        fieldsAnswer = {};
     });
     afterEach(() => {
         if (el) ko.removeNode(el);
@@ -246,15 +249,45 @@ describe("campaign summary step", () => {
         expect(csv).not.toBeNull();
     });
 
-    it("names the analyses without a position but links nothing: the image step of a written campaign is closed", async () => {
+    it("sends the analyses without a position to the image step", async () => {
         const mounted = await mount();
         el = mounted.el;
-        expect(el.textContent).toContain("without a position");
         const button = [...el.querySelectorAll("button")].find((b) =>
-            b.textContent.includes("Place them on the image"),
+            b.textContent.includes("See them on the image"),
         );
-        expect(button).toBeUndefined();
-        expect(mounted.goToStep).not.toHaveBeenCalled();
+        expect(button).toBeTruthy();
+        button.click();
+        expect(mounted.goToStep).toHaveBeenCalledWith("ac-image");
+    });
+
+    it("counts the notes to translate and links them to the report table", async () => {
+        report.to_translate = 2;
+        const mounted = await mount();
+        el = mounted.el;
+        const anchor = [...el.querySelectorAll("a")].find((a) =>
+            a.textContent.includes("2 notes to translate"),
+        );
+        expect(anchor).toBeTruthy();
+        expect(anchor.getAttribute("href")).toBe(
+            "/api/analysis-batches/runs/r1/report?format=csv",
+        );
+    });
+
+    it("links the interpretations only when the server lists their workflow", async () => {
+        const hrefs = (mounted) =>
+            [...mounted.el.querySelectorAll(".bbma-summary-cta")].map((a) =>
+                a.getAttribute("href"),
+            );
+        const without = await mount();
+        el = without.el;
+        expect(hrefs(without).join()).not.toContain("interpretations");
+        ko.removeNode(el);
+        fieldsAnswer = { workflows: ["interpretations-workflow"] };
+        const mounted = await mount();
+        el = mounted.el;
+        expect(hrefs(mounted)).toContain(
+            "/en/plugins/interpretations-workflow?document=d1",
+        );
     });
 
     it("lists the created components and samples as text, with the model's word for a hidden name", async () => {
@@ -273,13 +306,14 @@ describe("campaign summary step", () => {
         expect(el.textContent).toContain("2 components");
     });
 
-    it("reads the run, the report and the rows once each", async () => {
+    it("reads the run, the report, the rows and the workflows once each", async () => {
         const mounted = await mount();
         el = mounted.el;
         expect(requests).toEqual([
             "GET /api/analysis-batches/runs/r1",
             "GET /api/analysis-batches/runs/r1/report?lang=en",
             "GET /api/analysis-batches/runs/r1/rows",
+            "GET /api/analysis-batches/fields",
         ]);
     });
 

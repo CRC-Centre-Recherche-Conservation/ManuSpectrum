@@ -84,13 +84,19 @@ describe("tableView", () => {
 });
 
 describe("decision bodies", () => {
-    it("headerBody names the table by its name and the line as a string", () => {
-        expect(headerBody("t.xlsx", 3)).toEqual({
+    it("headerBody names the table by its item and the line as a string", () => {
+        expect(headerBody({ item: 41, name: "t.xlsx" }, 3)).toEqual({
             kind: "table_header",
-            key: "t.xlsx",
+            key: 41,
             action: "set",
             value: "3",
         });
+    });
+
+    it("headerBody tells apart two tables of one name", () => {
+        const one = headerBody({ item: 41, name: "t.xlsx" }, 2).key;
+        const other = headerBody({ item: 42, name: "t.xlsx" }, 2).key;
+        expect(one).not.toEqual(other);
     });
 
     it("columnBody maps through the key, ignores, or sends nothing", () => {

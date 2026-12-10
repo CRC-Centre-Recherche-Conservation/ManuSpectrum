@@ -80,6 +80,8 @@
                         <div class="mf-bulk d-flex flex-wrap align-items-center gap-8" role="group" aria-label="{% trans 'Selected measurements' %}">
                             <strong data-bind="text: bulkText"></strong>
                             <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().copy, enable: !busy(), click: openCopy">{% trans "Copy a value…" %}</button>
+                            <button type="button" class="btn btn-default btn-sm" data-bind="visible: canFill, enable: !busy(), click: openFill">{% trans "Fill down" %}</button>
+                            <button type="button" class="btn btn-default btn-sm" data-bind="visible: canLike, enable: !busy(), click: addLike">{% trans "Add a measurement like this one" %}</button>
                             <button type="button" class="btn btn-default btn-sm" data-bind="visible: bulk().removable > 0, enable: !busy(), click: removeSelected">{% trans "Delete" %}</button>
                             <button type="button" class="mf-bulk-x" aria-label="{% trans 'Clear the selection' %}" data-bind="click: clearSelection"><i class="fa fa-times" aria-hidden="true"></i></button>
                         </div>
@@ -89,10 +91,16 @@
                     <!-- ko with: copy -->
                     <form class="ac-copy d-flex flex-wrap align-items-center gap-8" data-bind="submit: $component.submitCopy, event: { keydown: $component.copyKey }">
                         <label class="d-inline-flex align-items-center gap-6 text-sm">
-                            <span>{% trans "Copy into the column" %}</span>
+                            <span data-bind="visible: !fill">{% trans "Copy into the column" %}</span>
+                            <span data-bind="visible: fill">{% trans "Fill down the column" %}</span>
                             <select class="form-control input-sm" data-bind="options: $component.bulkFields, optionsText: 'label', optionsValue: 'value', value: field"></select>
                         </label>
+                        <!-- ko ifnot: fill -->
                         <!-- ko component: { name: 'ac-cell-editor', params: { editor: editor } } --><!-- /ko -->
+                        <!-- /ko -->
+                        <!-- ko if: fill -->
+                        <span class="text-sm ac-wrap"><span class="text-muted">{% trans "Value to copy:" %}</span> <strong data-bind="text: sourceText"></strong></span>
+                        <!-- /ko -->
                         <button type="submit" class="btn btn-primary btn-sm" data-bind="enable: !$component.busy()">{% trans "Apply" %}</button>
                         <button type="button" class="btn btn-default btn-sm" data-bind="click: $component.cancelCopy">{% trans "Cancel" %}</button>
                     </form>
