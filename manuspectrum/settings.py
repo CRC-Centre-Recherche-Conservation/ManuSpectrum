@@ -19,7 +19,7 @@ except ImportError:
     pass
 
 APP_NAME = "manuspectrum"
-APP_VERSION = semantic_version.Version(major=1, minor=0, patch=6)
+APP_VERSION = semantic_version.Version(major=1, minor=0, patch=7)
 APP_ROOT = os.path.dirname(os.path.abspath(inspect.getfile(inspect.currentframe())))
 
 WEBPACK_LOADER = {
@@ -79,6 +79,8 @@ FILE_TYPES = [
     "h5",
     "hdf5",
     "mca",
+    "mzxml",
+    "mzXML",
     # archives
     "zip",
 ]
@@ -991,7 +993,7 @@ SPECTRUM_PREVIEW_MAX_BYTES = 20 * 1024 * 1024
 SPECTRUM_PREVIEW_TIERS = (200, 4096)
 
 # Explorer (spec v3). Raw instrument formats are downloads only, never parsed.
-RAW_INSTRUMENT_EXTENSIONS = (".mca", ".asd", ".spc", ".spa")
+RAW_INSTRUMENT_EXTENSIONS = (".mca", ".asd", ".spc", ".spa", ".mzxml")
 # A stored URL whose host is one of these is rewritten to PUBLIC_SERVER_ADDRESS.
 EXPLORER_LEGACY_HOSTS = ()
 EXPLORER_ITEMS_MAX = 30
