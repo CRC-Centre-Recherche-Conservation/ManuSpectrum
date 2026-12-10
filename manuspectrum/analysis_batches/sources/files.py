@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from manuspectrum.analysis_batches.sources.base import (
     Claim,
     Partial,
+    folder_of,
     folio_key,
     iso_day,
     plain_stem_of,
@@ -252,10 +253,6 @@ def _names_other(reading):
     )
 
 
-def _folder_of(item):
-    return "/".join(p for p in re.split(r"[\\/]+", fold(item.relative_dir or "")) if p)
-
-
 def _extension_of(item):
     return item.source_name.rpartition(".")[2].lower()
 
@@ -281,7 +278,9 @@ def _shared_names(group):
     """
     folders = {}
     for item in group.items:
-        folders.setdefault(_extension_of(item), set()).add(_folder_of(item))
+        folders.setdefault(_extension_of(item), set()).add(
+            folder_of(f"{item.relative_dir or ''}/")
+        )
     if not any(len(found) > 1 for found in folders.values()):
         return []
     return [
@@ -350,7 +349,9 @@ def read_files(
         folio = folio_key(reading.folio)
         plain = plain_stem_of(item.source_name)
         stem = stem_of(item.source_name) or str(item.id)
-        folder = _folder_of(item) if same_name == "separate" else ""
+        folder = (
+            folder_of(f"{item.relative_dir or ''}/") if same_name == "separate" else ""
+        )
         parts = groups.setdefault((folder, stem), [])
         group = next((g for g in parts if _compatible(g, family, folio)), None)
         if group is None:

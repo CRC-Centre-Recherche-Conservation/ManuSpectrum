@@ -182,6 +182,27 @@ class LinesTests(WorkbookCase):
         )
         self.assertEqual(workbook.lines(run), [])
 
+    def test_a_row_in_a_fixed_state_is_never_a_line(self):
+        run = self.run_with()
+        self.make_row(run, 0, name="a.mca", code="A")
+        for position, state in enumerate(rows.FIXED_STATES, start=1):
+            row = self.make_row(run, position, name=f"f{position}.mca", code="W")
+            AnalysisRow.objects.filter(pk=row.pk).update(
+                state=state, key=f"file:run1/f{position}|xrf@31v"
+            )
+        self.assertEqual([l["code"] for l in workbook.lines(run)], ["A"])
+
+    def test_two_files_of_one_stem_in_two_folders_both_carry_their_folder(self):
+        run = self.run_with(same_name="separate")
+        for position, (folder, name) in enumerate(
+            (("run1", "a.spx"), ("run2", "a.csv")), start=1
+        ):
+            row = self.make_row(run, position, name="", code=f"X{position}")
+            self.measure(run, name, row=row, relative_dir=folder)
+        self.assertEqual(
+            sorted(l["file"] for l in workbook.lines(run)), ["run1/a.spx", "run2/a.csv"]
+        )
+
     def test_lines_follow_the_order_of_the_rows(self):
         run = self.run_with()
         self.make_row(run, 5, name="b.mca", code="B")
@@ -292,6 +313,17 @@ class BuildTests(WorkbookCase):
             [c.value for c in book.worksheets[1]["C"] if c.value][1:],
             ["1r", "1v", "f. 2r", "Garde 3"],
         )
+
+    def test_the_canvases_of_the_document_are_read_once(self):
+        run = self.run_with()
+        self.make_row(run, 0, code="X1", folio="1r")
+        with mock.patch.object(
+            geometry,
+            "document_canvases",
+            return_value=("https://h/m", canvases(LABELS)),
+        ) as read:
+            workbook.build(run)
+        self.assertEqual(read.call_count, 1)
 
     def test_a_document_without_a_manifest_has_no_folio_list(self):
         run = self.run_with()

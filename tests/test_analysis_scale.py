@@ -709,6 +709,10 @@ class ScaleMeasure(prepared.PrepareCase):
         self.assertEqual(len(after["rows"]), len(before["rows"]))
         self.assertEqual(after["to_decide"], before["to_decide"])
         self.assertEqual(set(after["rows"]), set(before["rows"]))
+        checkbox = any(
+            cells.get("sample", (None,))[0] is True
+            for _, cells in before["rows"].values()
+        )
         for key, (kind, cells) in after["rows"].items():
             was = before["rows"][key]
             self.assertEqual(kind, was[0], key)
@@ -716,7 +720,9 @@ class ScaleMeasure(prepared.PrepareCase):
                 if field in was[1]:
                     self.assertEqual(cell, was[1][field], (key, field))
                 else:
-                    added = (field == "file") or (field, cell[0]) == ("sample", False)
+                    added = field == "file" or (
+                        (field, cell[0]) == ("sample", False) and checkbox
+                    )
                     self.assertTrue(added, (key, field, cell))
             self.assertEqual(set(was[1]) - set(cells), set(), key)
         written = {

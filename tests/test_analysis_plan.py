@@ -2164,16 +2164,11 @@ class PointInOtherComponentTests(PlanCase):
             slug="component",
         )
 
+    def chosen(self):
+        return {"12v|lettrine": {"action": "existing", "component": str(self.part.pk)}}
+
     def planned(self, choice=None, at=(100, 200), **cells):
-        run = self.run_of(
-            components=choice
-            or {
-                "12v|lettrine": {
-                    "action": "existing",
-                    "component": str(self.part.pk),
-                }
-            }
-        )
+        run = self.run_of(components=choice or self.chosen())
         if at:
             cells["position"] = position(*at)
         row = self.new_row(run, word="lettrine", **cells)
@@ -2211,10 +2206,16 @@ class PointInOtherComponentTests(PlanCase):
         self.stored_zone(self.other)
         self.assertNotIn("point_in_other_component", self.planned(at=None).warnings)
 
+    def test_a_row_on_the_whole_document_is_never_in_another_component(self):
+        self.stored_zone(self.other)
+        found = self.planned({"12v|lettrine": {"action": "document"}})
+        self.assertIn("targets_document", found.warnings)
+        self.assertNotIn("point_in_other_component", found.warnings)
+
     def test_a_zone_in_a_nodegroup_the_reader_may_not_read_holds_nothing(self):
         self.stored_zone(self.other)
-        run = self.run_of(components={})
-        row = self.new_row(run, position=position())
+        run = self.run_of(components=self.chosen())
+        row = self.new_row(run, word="lettrine", position=position())
         with mock.patch.object(
             plan, "readable_nodegroup_ids", return_value=frozenset()
         ):
@@ -2224,8 +2225,8 @@ class PointInOtherComponentTests(PlanCase):
 
     def test_the_same_zone_is_a_warning_when_the_reader_may_read_it(self):
         self.stored_zone(self.other)
-        run = self.run_of(components={})
-        row = self.new_row(run, position=position())
+        run = self.run_of(components=self.chosen())
+        row = self.new_row(run, word="lettrine", position=position())
         ctx = plan.context(run, frames={SERVICE: FRAME})
         self.assertIn("point_in_other_component", plan.plan_row(ctx, row).warnings)
 

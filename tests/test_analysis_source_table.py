@@ -510,6 +510,24 @@ class PartialsTests(SimpleTestCase):
             Claim("sample", False, "", "table", "points.xlsx!D3"), second.claims
         )
 
+    def test_an_empty_sample_cell_claims_nothing_when_no_line_says_yes(self):
+        found, _ = run([("X03", "12v", "", ""), ("X04", "13", "", "")])
+        for partial in found:
+            self.assertNotIn("sample", {c.field for c in partial.claims})
+
+    def test_an_explicit_no_is_a_claim_even_when_no_line_says_yes(self):
+        found, _ = run([("X03", "12v", "", "non"), ("X04", "13", "", "")])
+        self.assertIn(
+            Claim("sample", False, "non", "table", "points.xlsx!D2"), found[0].claims
+        )
+        self.assertNotIn("sample", {c.field for c in found[1].claims})
+
+    def test_an_empty_sample_cell_is_a_no_when_a_line_of_the_column_says_yes(self):
+        found, _ = run([("X03", "12v", "", "x"), ("X04", "13", "", "")])
+        self.assertIn(
+            Claim("sample", False, "", "table", "points.xlsx!D3"), found[1].claims
+        )
+
     def test_the_folio_column_wins_over_the_code(self):
         found, _ = run([("X03f5v", "12v", "", "")])
         self.assertEqual(found[0].folio, "12v")

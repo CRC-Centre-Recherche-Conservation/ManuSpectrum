@@ -403,6 +403,20 @@ class SplitStemTests(FilesCase):
         self.assertEqual(sorted(p.family for p in found), ["fors", "xrf"])
         self.assertEqual(len({p.part for p in found}), 2)
 
+    def test_a_folder_is_folded_and_stripped_as_the_table_side_does(self):
+        from manuspectrum.analysis_batches.sources.base import folder_of
+
+        found = self.read(
+            self.item("a.spx", relative_dir="Run 1 /Sub "),
+            self.item("a.spx", relative_dir="run2"),
+            same_name="separate",
+        ).partials
+        self.assertEqual(
+            sorted(p.folder for p in found),
+            sorted([folder_of("Run 1 /Sub /a.spx"), "run2"]),
+        )
+        self.assertIn("run 1/sub", {p.folder for p in found})
+
     def test_a_stem_that_does_not_split_has_no_part(self):
         (partial,) = self.read(self.item("blue_1.spx", relative_dir="f12v")).partials
         self.assertEqual((partial.part, partial.folder), ("", ""))

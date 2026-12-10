@@ -24,7 +24,8 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 from manuspectrum.analysis_batches import geometry
 from manuspectrum.analysis_batches import names as batch_names
-from manuspectrum.analysis_batches.sources.base import folio_key
+from manuspectrum.analysis_batches.rows import FIXED_STATES
+from manuspectrum.analysis_batches.sources.base import folio_key, stem_of
 from manuspectrum.models import AnalysisRow, MeasurementItem
 from manuspectrum.utils.dates import valid_day
 from manuspectrum.utils.values import present
@@ -80,9 +81,10 @@ def technique_words():
     return dict(TECHNIQUE_WORDS)
 
 
-def folio_choices(document_id):
-    """The canvas labels of the Document's stored manifest that name a page, one per page (the first label of a page key), in the manifest's order; none without a registered manifest."""
-    _, canvases = geometry.document_canvases(document_id)
+def folio_choices(document_id, canvases=None):
+    """The canvas labels of the Document's stored manifest that name a page, one per page (the first label of a page key), in the manifest's order; none without a registered manifest. *canvases* spares reading them again."""
+    if canvases is None:
+        _, canvases = geometry.document_canvases(document_id)
     seen, choices = set(), []
     for canvas in canvases:
         label = str(canvas.get("label") or "").strip()
@@ -105,21 +107,23 @@ def _file_names(items):
     """``{item id: cell text}``: the file name, with its folder when another file of the run bears the same name in another folder."""
     folders = {}
     for item in items:
-        folders.setdefault(item.source_name, set()).add(item.relative_dir)
+        folders.setdefault(stem_of(item.source_name), set()).add(item.relative_dir)
     return {
         item.id: (
             f"{item.relative_dir.strip('/')}/{item.source_name}"
-            if len(folders[item.source_name]) > 1 and item.relative_dir.strip("/")
+            if len(folders[stem_of(item.source_name)]) > 1
+            and item.relative_dir.strip("/")
             else item.source_name
         )
         for item in items
     }
 
 
-def lines(run):
+def lines(run, choices=None):
     """One ``{field: text}`` per row of *run* holding a measurement file, in the order of the rows.
 
-    Imaging rows are left out. A cell is written only when its value was read
+    Imaging rows and rows in a fixed state (``rows.FIXED_STATES``) are left out;
+    *choices* is ``folio_choices`` when the caller holds it. A cell is written only when its value was read
     or typed; the instrument, the position and a range of dates are never
     written, a zone only when the row has exactly one. The file is the first
     one of the row by name. An empty cell is the empty string.
@@ -127,7 +131,7 @@ def lines(run):
     found = [
         r
         for r in AnalysisRow.objects.filter(run=run).order_by("position", "id")
-        if r.kind != "imaging"
+        if r.kind != "imaging" and r.state not in FIXED_STATES
     ]
     items = list(
         MeasurementItem.objects.filter(
@@ -138,9 +142,9 @@ def lines(run):
     for item in items:
         first.setdefault(item.row_id, item)
     names = _file_names(list(first.values()))
-    pages = {
-        folio_key(label): label for label in reversed(folio_choices(run.document_id))
-    }
+    if choices is None:
+        choices = folio_choices(run.document_id)
+    pages = {folio_key(label): label for label in reversed(choices)}
     language = run.language if run.language in SAMPLE_WORDS else DEFAULT_LANGUAGE
     yes, no = SAMPLE_WORDS[language]
     words = technique_words()
@@ -230,7 +234,9 @@ def build(run):
         _put(data, 1, column, header, bold=True)
         data.column_dimensions[get_column_letter(column)].width = WIDTHS.get(field, 16)
         data.column_dimensions[get_column_letter(column)].number_format = TEXT
-    for number, line in enumerate(lines(run), start=2):
+    _, canvases = geometry.document_canvases(run.document_id)
+    folios = folio_choices(run.document_id, canvases)
+    for number, line in enumerate(lines(run, folios), start=2):
         for column, (field, _) in enumerate(headers, start=1):
             _put(data, number, column, line[field])
     data.freeze_panes = "A2"
@@ -238,7 +244,7 @@ def build(run):
     choices = {
         "technique": list(technique_words().values()),
         "sample": list(SAMPLE_WORDS[language]),
-        "folio": folio_choices(run.document_id),
+        "folio": folios,
     }
     lists = book.create_sheet(titles[1])
     for field, values in choices.items():

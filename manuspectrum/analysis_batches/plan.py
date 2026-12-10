@@ -1089,7 +1089,7 @@ def _build_new(ctx, draft):
     elif _no_position(row):
         state = "none"
     draft.plan.zone_state = state
-    if _in_other_component(ctx, feature, target):
+    if target != ctx.document_id and _in_other_component(ctx, feature, target):
         draft.warn(WARN_POINT_IN_OTHER_COMPONENT)
 
     def feature_of(role):

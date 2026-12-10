@@ -377,6 +377,21 @@ def _claim(field, cell, locator):
     return Claim(field, value, cell, "table", locator)
 
 
+def _says_yes(fields, rows):
+    """Whether a Sample column of the table holds a true word on some line.
+
+    Only then is an empty cell of that column a « no »; a column that never
+    says yes is not a checkbox column, and its empty cells claim nothing.
+    """
+    columns = [i for i, f in enumerate(fields) if f == "sample"]
+    return any(
+        fold(row[i].strip()) in SAMPLE_TRUE
+        for row in rows
+        for i in columns
+        if i < len(row)
+    )
+
+
 def partials(table, mapping, shelfmark, codes):
     """``(partials, unknown headers)``: one ``Partial`` per data row.
 
@@ -388,7 +403,8 @@ def partials(table, mapping, shelfmark, codes):
     stays a claim either way. A table gives partials only once one of its columns
     is placed on an ``IDENTIFYING`` field (a code, a file, a page or a point);
     then a row with no code keeps its other values and an empty row is
-    skipped. An ignored header is neither a field nor unknown. Locators and
+    skipped. An empty Sample cell is a claim only in a column that holds a
+    true word somewhere (``_says_yes``). An ignored header is neither a field nor unknown. Locators and
     the ``line:<n>`` anchor use the sheet line of the row.
     """
     from openpyxl.utils import get_column_letter
@@ -401,6 +417,7 @@ def partials(table, mapping, shelfmark, codes):
     if not any(f in IDENTIFYING for f in fields):
         return found, unknown
     lines = table.lines or tuple(range(2, len(table.rows) + 2))
+    checked = _says_yes(fields, table.rows)
     for number, row in zip(lines, table.rows):
         cells = [(i, f, c) for i, (f, c) in enumerate(zip(fields, row)) if f]
         if not any(c for _, _, c in cells):
@@ -408,7 +425,7 @@ def partials(table, mapping, shelfmark, codes):
         claims = [
             _claim(f, c, f"{table.name}!{get_column_letter(i + 1)}{number}")
             for i, f, c in cells
-            if c or f == "sample"
+            if c or (f == "sample" and checked)
         ]
         code = next((c for _, f, c in cells if f == "code" and c), None)
         family = num = folio = None
