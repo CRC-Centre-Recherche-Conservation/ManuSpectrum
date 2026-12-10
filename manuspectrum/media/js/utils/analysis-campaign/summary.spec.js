@@ -251,21 +251,19 @@ describe("remains", () => {
         }
     });
 
-    it("counts the notes to translate and links them to the report table", () => {
+    it("counts the notes to translate, with no link of their own", () => {
         const found = remains({
             rows: [],
             resources: [],
             report: { to_translate: 3 },
-            csv: "/r1/report?format=csv",
         }).find((line) => line.key === "to_translate");
         expect(found.text).toBe("3 notes to translate");
-        expect(found.href).toBe("/r1/report?format=csv");
+        expect(found.href).toBeUndefined();
         expect(
             remains({
                 rows: [],
                 resources: [],
                 report: { to_translate: 1 },
-                csv: "/x",
             })[0].text,
         ).toBe("1 note to translate");
         expect(

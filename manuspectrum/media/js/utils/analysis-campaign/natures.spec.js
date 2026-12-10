@@ -79,6 +79,16 @@ describe("natureLines", () => {
         expect(by.unplaced.action).toBe("unplaced");
     });
 
+    it("counts the tables the tables route lists, so a removed table leaves the line", () => {
+        const kept = natureLines(run({ table: 2 }), [], {
+            tables: [{ recognised: 3, total: 4 }],
+        });
+        expect(kept[0].label).toBe("1 table");
+        expect(kept[0].result).toBe("3 columns recognised out of 4");
+        const none = natureLines(run({ table: 1 }), [], { tables: [] });
+        expect(none.map((l) => l.key)).toEqual([]);
+    });
+
     it("leaves a nature out when none arrived and names no result it cannot count", () => {
         const lines = natureLines(run({ image: 2 }), [], {
             unplaced: 0,

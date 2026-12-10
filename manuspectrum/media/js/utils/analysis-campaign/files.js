@@ -132,7 +132,8 @@ const TONES = {
 const stateKey = (file) => {
     if (file.nature === "document" || !file.id) return "document";
     if (file.state === "failed") return "failed";
-    if (file.removed && TABLE_NATURES.includes(file.nature)) return "removed";
+    if (TABLE_NATURES.includes(file.nature))
+        return file.removed ? "removed" : "none";
     if (file.alert && file.kept) return "kept";
     if (file.alert && file.decision !== "aside") return "alert";
     if (file.decision === "aside") return "aside";

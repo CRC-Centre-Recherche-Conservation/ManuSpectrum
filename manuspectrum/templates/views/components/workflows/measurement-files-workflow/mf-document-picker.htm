@@ -53,7 +53,7 @@
         <p class="mf-state-summary" data-bind="text: summary"></p>
         <!-- /ko -->
         <!-- ko if: !total && $parent.campaignLink() -->
-        <p><a data-bind="attr: { href: $parent.campaignLink().href }, text: $parent.campaignLink().label"></a></p>
+        <p><a class="mf-linkbtn btn btn-link btn-xs" data-bind="attr: { href: $parent.campaignLink().href }, text: $parent.campaignLink().label"></a></p>
         <!-- /ko -->
         <!-- ko if: parts.length -->
         <p class="mf-state-summary mf-state-parts d-flex flex-wrap" data-bind="foreach: parts"><span><i class="mf-key" aria-hidden="true" data-bind="css: 'mf-key-' + tone"></i><span data-bind="text: text"></span></span></p>

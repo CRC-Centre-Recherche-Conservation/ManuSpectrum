@@ -629,7 +629,8 @@ class BatchFilesView(BatchBase):
         ``?row=<id>``: the files of that row, in one page, without the
         documents (a bodyless 404 for a row that is not this run's).
         ``?unplaced=1``: the measurements of no row (not the tables or the exports), without the documents.
-        ``?aside=1``: the files set aside (``decision`` ``aside``, the images that belong to a row excepted), the
+        ``?aside=1``: the files set aside (``decision`` ``aside``, the images that belong to a row and the tables and
+        exports not removed excepted: the campaign reads them), the
         measurements whose name carries an alert word and that were not put
         back (``options["kept_files"]``), then the documents.
         """
@@ -649,8 +650,11 @@ class BatchFilesView(BatchBase):
         documents = list(run.options.get("set_aside", []))
         if request.GET.get("aside") == "1":
             kept_back = {str(i) for i in run.options.get("kept_files") or ()}
+            removed = {str(i) for i in run.options.get("removed_sources") or ()}
             found = found.filter(
-                Q(decision="aside") & ~_GROUPED_IMAGE
+                Q(decision="aside")
+                & ~_GROUPED_IMAGE
+                & ~(Q(nature__in=rows.SOURCE_NATURES) & ~Q(pk__in=removed))
                 | Q(nature="measure", tokens__contains=[ALERT_TOKEN])
                 & ~Q(pk__in=kept_back)
             )

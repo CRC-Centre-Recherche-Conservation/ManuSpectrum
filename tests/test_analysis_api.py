@@ -3742,6 +3742,21 @@ class TableRemovalTests(ApiCase):
         run.refresh_from_db()
         self.assertEqual(run.options["removed_sources"], [str(item.pk)])
 
+    def test_the_aside_list_holds_a_table_only_once_it_is_removed(self):
+        run, item = self.deposited()
+        item.refresh_from_db()
+        self.assertEqual(item.decision, "aside")
+
+        def aside():
+            answer = self.client.get(self.name("files", run) + "?aside=1").json()
+            return [f["name"] for f in answer["files"]], answer["total"]
+
+        self.assertEqual(aside(), ([], 0))
+        self.decide(run, item, "aside")
+        self.assertEqual(aside(), (["points.csv"], 1))
+        self.decide(run, item, "restore")
+        self.assertEqual(aside(), ([], 0))
+
     def test_a_row_it_completed_loses_its_claims(self):
         run, item = self.deposited()
         word = lambda: [

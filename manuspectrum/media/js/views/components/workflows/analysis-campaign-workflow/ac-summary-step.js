@@ -83,7 +83,6 @@ const viewModel = function (params) {
             resources: self.resources(),
             report: self.report(),
             run: self.run(),
-            csv: api.reportCsvUrl(runId),
         }),
     );
     this.publish = ko.pureComputed(() =>

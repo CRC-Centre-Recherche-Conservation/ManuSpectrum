@@ -13715,3 +13715,8 @@ msgstr "Retiré : non lu"
 
 msgid "Put this table back"
 msgstr "Remettre ce tableau"
+
+# analysis campaign: screen fixes
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "The lab workflows lead to one another on the same document, when you may open them. At the end of a campaign, « Measurement files that arrive later » opens the measurement files workflow; from that workflow, « Create them in an analysis campaign » opens the campaign, when no analysis is proposed for the document and on its summary."
+msgstr "Les workflows du labo mènent de l'un à l'autre sur le même document, quand vous pouvez les ouvrir. À la fin d'une campagne, « Fichiers de mesure arrivés plus tard » ouvre le workflow des fichiers de mesure ; depuis ce workflow, « Les créer dans une campagne d'analyses » ouvre la campagne, quand aucune analyse n'est proposée pour le document et sur son récapitulatif."

@@ -258,6 +258,15 @@ class HelpTests(SimpleTestCase):
             self.assertIn(label, text)
             self.assertIn(label, screen)
 
+    def test_the_campaign_help_says_when_the_measurement_workflow_offers_the_campaign(
+        self,
+    ):
+        text = " ".join(
+            render_to_string("help/analysis-campaign-workflow-help.htm").split()
+        )
+        self.assertIn("when no analysis is proposed for the document", text)
+        self.assertNotIn("holds no analysis yet", text)
+
     def test_the_campaign_help_says_what_photos_lose(self):
         text = render_to_string("help/analysis-campaign-workflow-help.htm")
         self.assertIn("GPS position", text)

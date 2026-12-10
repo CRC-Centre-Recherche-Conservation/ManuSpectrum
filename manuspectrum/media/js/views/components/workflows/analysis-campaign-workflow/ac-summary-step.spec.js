@@ -266,17 +266,16 @@ describe("campaign summary step", () => {
         expect(mounted.goToStep).toHaveBeenCalledWith("ac-image");
     });
 
-    it("counts the notes to translate and links them to the report table", async () => {
+    it("counts the notes to translate as plain text, the table being the footer's download", async () => {
         report.to_translate = 2;
         const mounted = await mount();
         el = mounted.el;
-        const anchor = [...el.querySelectorAll("a")].find((a) =>
-            a.textContent.includes("2 notes to translate"),
+        const row = [...el.querySelectorAll(".bbma-summary-row")].find((r) =>
+            r.textContent.includes("2 notes to translate"),
         );
-        expect(anchor).toBeTruthy();
-        expect(anchor.getAttribute("href")).toBe(
-            "/api/analysis-batches/runs/r1/report?format=csv",
-        );
+        expect(row).toBeTruthy();
+        expect(row.querySelector("a")).toBeNull();
+        expect(el.querySelector(".bbma-summary-cta[download]")).not.toBeNull();
     });
 
     it("links the interpretations only when the server lists their workflow", async () => {

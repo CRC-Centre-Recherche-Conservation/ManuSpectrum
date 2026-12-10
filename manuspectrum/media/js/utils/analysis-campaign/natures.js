@@ -45,7 +45,8 @@ const line = (key, n, label, result = "", action = null) => ({
  * run (`GET rows`, `null` before the first reading) and what the files and
  * tables routes counted: `extra.unplaced` (files of no row), `extra.aside`
  * (the server's set-aside list, the documents set aside included) and
- * `extra.tables` (`GET tables`). A nature with no file has no line. Each
+ * `extra.tables` (`GET tables`, which leaves out a removed table: the table line counts
+ * those). A nature with no file has no line. Each
  * line is `{key, count, label, result, action}`; `action` (`aside`,
  * `unplaced`) names the files-panel filter that lists the files.
  */
@@ -57,6 +58,9 @@ export const natureLines = (run, rows, extra = {}) => {
     const documents = count(counts.set_aside);
     const aside = Math.max(count(extra.aside) - documents, 0);
     const tables = extra.tables || [];
+    const tableCount = Array.isArray(extra.tables)
+        ? tables.length
+        : count(counts.table);
     const recognised = tables.reduce((sum, x) => sum + count(x.recognised), 0);
     const columns = tables.reduce((sum, x) => sum + count(x.total), 0);
     const acquisitions = placed.filter((row) => row.kind === "imaging").length;
@@ -118,12 +122,12 @@ export const natureLines = (run, rows, extra = {}) => {
             ),
         );
     }
-    if (count(counts.table)) {
+    if (tableCount) {
         lines.push(
             line(
                 "table",
-                counts.table,
-                plural(counts.table, "acLineTable", "{n} table", "{n} tables"),
+                tableCount,
+                plural(tableCount, "acLineTable", "{n} table", "{n} tables"),
                 columns
                     ? tv(
                           "acResultColumns",

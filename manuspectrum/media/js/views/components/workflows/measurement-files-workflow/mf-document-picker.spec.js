@@ -197,6 +197,7 @@ describe("mf-document-picker mounted alone on a model of the factory", () => {
             expect(el.textContent).toContain(
                 "No analysis is proposed for this document.",
             );
+            expect(link(el).classList.contains("btn-link")).toBe(true);
             expect(link(el).getAttribute("href")).toBe(
                 "/en/plugins/analysis-campaign-workflow?document=d%201",
             );

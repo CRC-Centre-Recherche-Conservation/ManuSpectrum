@@ -51,6 +51,15 @@ describe("fileView", () => {
         },
     );
 
+    it.each(["table", "annotations"])(
+        "says nothing of a %s the campaign reads, whatever the pipeline stored",
+        (nature) => {
+            const view = fileView(file({ nature, decision: "aside" }));
+            expect(view.state.key).toBe("none");
+            expect(view.state.tone).toBe("none");
+        },
+    );
+
     it.each([
         [{ converted: true }, "converted", "converted"],
         [{}, "csv", "CSV"],

@@ -180,11 +180,11 @@ const failedName = (row) => {
  * of `GET report`), the analyses created on the whole document
  * (`whole_document`), the rows that failed, named with their reason, the
  * files held back and the notes written in the run's language only
- * (`to_translate`, linked to the table `csv`). A line is absent when its count
+ * (`to_translate`, plain text: the summary's footer offers the table). A line is absent when its count
  * is zero. The line without a position carries `step: "image"` when
  * `whereTo(run, "image")` does not send the image step elsewhere.
  */
-export const remains = ({ rows, resources, report, csv, run }) => {
+export const remains = ({ rows, resources, report, run }) => {
     const byId = new Map((rows || []).map((row) => [row.id, row]));
     const unplaced = (resources || []).filter(
         (found) =>
@@ -253,7 +253,6 @@ export const remains = ({ rows, resources, report, csv, run }) => {
                 "{n} note to translate",
                 "{n} notes to translate",
             ),
-            ...(csv ? { href: csv } : {}),
         });
     }
     return lines;
