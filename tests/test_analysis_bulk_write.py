@@ -223,10 +223,13 @@ def document_of(resource_id):
     document["root_ontology_class"] = resource.get_root_ontology()
     doc = JSONSerializer().serializeToPython(document)
     doc = {k: v for k, v in doc.items() if k not in ALLOWED["document"]}
-    doc["tiles"] = [
-        {k: v for k, v in t.items() if k not in ALLOWED["document_tiles"]}
-        for t in doc.get("tiles", [])
-    ]
+    doc["tiles"] = sorted(
+        (
+            {k: v for k, v in t.items() if k not in ALLOWED["document_tiles"]}
+            for t in doc.get("tiles", [])
+        ),
+        key=lambda t: UUID.sub(EPHEMERAL, json.dumps(t, sort_keys=True, default=str)),
+    )
     return json.loads(
         json.dumps(
             {
