@@ -1,13 +1,16 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { cellText, rowCode, typedOf } from "./cells";
-import { stateOf } from "./image-list";
+import { framesOnPage, pagesOfRow, stateOf } from "./image-list";
 import {
+    framesOf,
     hitSpot,
     parseCoordinates,
+    imagesOf,
     pixelOf,
     positionOf,
     rectOf,
+    withFrame,
 } from "./place";
 
 const FIXED_STATES = new Set(["written", "kept", "undone"]);
@@ -53,37 +56,58 @@ export const readOnlyZone = (feature, layer) => {
 const item = (row, page, fields) => {
     const folio = cellOf(row, "folio");
     const typedFolio = !folio || folio.value === null || folio.value === "";
+    const onePage = imagesOf(fields.position).length < 2;
     return {
         row: row.id,
         ...fields,
-        ...(typedFolio && page && page.folio && !("folio" in fields)
+        ...(typedFolio && onePage && page && page.folio && !("folio" in fields)
             ? { folio: page.folio }
             : {}),
     };
 };
 
+const isImaging = (row) => Boolean(row) && row.kind === "imaging";
+
+/**
+ * The `position` a rectangle becomes on *row*: an imaging row keeps one
+ * rectangle per page (`withFrame` on what it holds), any other row the
+ * rectangle alone.
+ */
+const rectFor = (row, rect) =>
+    isImaging(row)
+        ? withFrame(cellOf(row, "position") && row.cells.position.value, rect)
+        : rect;
+
 const refused = (refusal) => ({ refusal });
 
-/** The page of *pages* a row sits on (the server's `row.page`), `null` when it sits on none. */
-const homeOf = (row, pages) =>
-    row && row.page
-        ? (pages || []).find((page) => page.canvas === row.page) || null
-        : null;
+/** Whether *row* is an imaging row that already holds rectangles: a point would replace them all. */
+const holdsFrames = (row) =>
+    isImaging(row) && framesOf(cellOf(row, "position")?.value).length > 0;
+
+/** The pages of *pages* a row sits on (`pagesOfRow`), in the order of the row's own frames. */
+const homesOf = (row, pages) =>
+    pagesOfRow(row)
+        .map((canvas) => (pages || []).find((page) => page.canvas === canvas))
+        .filter(Boolean);
 
 /**
  * The refusal common to every gesture on *row* in *frame* with *page* shown,
  * or `null`. A row whose page has no image service is never placed; a row
- * that sits on a page is placed or moved only on that page.
+ * that sits on a page is placed or moved only on that page; a rectangle
+ * (*adds*) of an imaging row is added on any page.
  */
-const checked = (row, frame, page, pages) => {
+const checked = (row, frame, page, pages, adds = false) => {
     if (!row) return refused("no_row");
     if (!placeable(row)) return refused("not_placeable");
     if (!frame) return refused("not_ready");
-    const home = homeOf(row, pages);
+    if (adds && isImaging(row)) return null;
+    const homes = homesOf(row, pages);
+    const here = homes.find((home) => page && home.canvas === page.canvas);
+    const home = here || homes[0];
     if (home && !home.placeable) {
         return { refusal: "no_image", reason: home.reason || null };
     }
-    if (home && page && home.canvas !== page.canvas) {
+    if (home && page && !here) {
         return refused(stateOf(row) === "placed" ? "elsewhere" : "other_page");
     }
     return null;
@@ -101,17 +125,16 @@ const spotsOf = (rows, current, page, frame) =>
             (other) =>
                 other.id !== current &&
                 page &&
-                other.page === page.canvas &&
+                pagesOfRow(other).includes(page.canvas) &&
                 (stateOf(other) === "placed" ||
                     (stateOf(other) === "stored" && other.page_by === "image")),
         )
-        .map((other) => ({
-            id: other.id,
-            position:
-                stateOf(other) === "stored"
-                    ? other.stored_position
-                    : cellOf(other, "position").value,
-        }))
+        .flatMap((other) =>
+            (stateOf(other) === "stored"
+                ? [other.stored_position]
+                : framesOnPage(other, page.canvas)
+            ).map((position) => ({ id: other.id, position })),
+        )
         .filter(({ position }) => position && typeof position === "object")
         .map(({ id, position }) => ({
             id,
@@ -138,7 +161,7 @@ const sameSpot = ({ row, target, page }) => {
             item(row, page, {
                 position: stored
                     ? target.stored_position
-                    : cellOf(target, "position").value,
+                    : framesOnPage(target, page.canvas)[0],
                 point: name,
                 ...(typeof folio === "string" && folio ? { folio } : {}),
             }),
@@ -194,7 +217,8 @@ export const foreignPoint = ({
  * row of the run is refused (`other_analysis`). The result is `{kind:
  * "point"|"same", items, …}` for `POST placements`, or `{refusal}` (`no_row`,
  * `not_placeable`, `not_ready`, `no_image`, `elsewhere`, `other_page`,
- * `outside`, `no_name`, `other_analysis`). `latlng` is the clicked Leaflet
+ * `outside`, `no_name`, `other_analysis`, `frames_held`: an imaging row
+ * that holds frames takes a zone, never a point). `latlng` is the clicked Leaflet
  * position, `zoom` the map's, `pages` the Document's pages, `features` the
  * points the viewer draws and `zoneNode` the node of an Analysis's zone.
  */
@@ -211,6 +235,7 @@ export const pointGesture = ({
 }) => {
     const refusal = checked(row, frame, page, pages);
     if (refusal) return refusal;
+    if (holdsFrames(row)) return refused("frames_held");
     const pixel = pixelOf(latlng, frame);
     if (!pixel) return refused("outside");
     const where = positionOf(frame, pixel);
@@ -231,11 +256,12 @@ export const pointGesture = ({
 
 /**
  * A rectangle dragged between the Leaflet positions *a* and *b*: the zone of
- * *row*, clamped to the image. `{kind: "zone", items}` or `{refusal}`
+ * *row*, clamped to the image. An imaging row adds it as the frame of the page
+ * shown, or replaces the one it has there. `{kind: "zone", items}` or `{refusal}`
  * (`no_area` for a click).
  */
 export const zoneGesture = ({ row, page, pages, frame, a, b }) => {
-    const refusal = checked(row, frame, page, pages);
+    const refusal = checked(row, frame, page, pages, true);
     if (refusal) return refusal;
     const position = rectOf(
         frame,
@@ -243,7 +269,10 @@ export const zoneGesture = ({ row, page, pages, frame, a, b }) => {
         pixelOf(b, frame, { clamp: true }),
     );
     if (!position) return refused("no_area");
-    return { kind: "zone", items: [item(row, page, { position })] };
+    return {
+        kind: "zone",
+        items: [item(row, page, { position: rectFor(row, position) })],
+    };
 };
 
 /** « No position »: decided for *row*, which then needs no zone. */
@@ -310,11 +339,12 @@ export const validateGesture = ({ rows, zones, page }) => {
  * (`bad_coordinates`, `outside`).
  */
 export const coordinateGesture = ({ row, page, pages, frame, text }) => {
-    const refusal = checked(row, frame, page, pages);
+    const refusal = checked(row, frame, page, pages, true);
     if (refusal) return refusal;
     const parsed = parseCoordinates(text);
     if (!parsed) return refused("bad_coordinates");
     const { x, y, w, h } = parsed;
+    if (w === undefined && holdsFrames(row)) return refused("frames_held");
     const right = w === undefined ? x : x + w;
     const bottom = h === undefined ? y : y + h;
     if (right > frame.width || bottom > frame.height) {
@@ -326,7 +356,11 @@ export const coordinateGesture = ({ row, page, pages, frame, text }) => {
             : rectOf(frame, { x, y }, { x: right, y: bottom });
     return {
         kind: w === undefined ? "point" : "zone",
-        items: [item(row, page, { position })],
+        items: [
+            item(row, page, {
+                position: w === undefined ? position : rectFor(row, position),
+            }),
+        ],
     };
 };
 
@@ -441,6 +475,10 @@ const REFUSALS = {
     busy: [
         "acImageBusy",
         "The previous change is still being saved: try again in a moment.",
+    ],
+    frames_held: [
+        "acImageFramesHeld",
+        "This measurement already holds frames on the pages: a point would replace them all. Draw a zone to add or move a frame, or choose « No position » first.",
     ],
     bad_coordinates: [
         "acImageBadCoordinates",

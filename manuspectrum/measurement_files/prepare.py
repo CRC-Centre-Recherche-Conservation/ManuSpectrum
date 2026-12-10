@@ -672,6 +672,10 @@ def finish_run(run, cards=None):
     """
     if cards is None:
         cards, _ = load_snapshot(run)
+    if run.kind == RUN_KIND and not _remaining(run):
+        from manuspectrum.analysis_batches import previews
+
+        previews.build_all(run)
     by_id = {c.id: c for c in cards}
     with transaction.atomic():
         locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)

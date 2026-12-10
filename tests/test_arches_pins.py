@@ -1531,3 +1531,99 @@ class ImageStepViewerContractTests(unittest.TestCase):
                 workbench,
             )
         )
+
+
+MANIFEST_VIEW_SNIPPETS = {
+    "reads the files": 'request.FILES.getlist("files")',
+    "reads the title": 'request.POST.get("manifest_title")',
+    "reads the operation": 'request.POST.get("operation")',
+    "reads the manifest url": 'request.POST.get("manifest")',
+    "reads the transaction id": 'request.POST.get("transaction_id", uuid.uuid4())',
+    "keeps the transaction id": "transactionid=transaction_id",
+    "takes the scheme from the request": "request.scheme",
+    "takes the host from the request": "request.get_host()",
+    "builds the manifest id from them": 'pres_dict["@id"] = f"{request.scheme}://{request.get_host()}{json_url}"',
+    "reads info.json through fetch": "image_json = self.fetch(file_json_url)",
+    "canvas label is the file stem": "os.path.splitext(f.name)[0]",
+    "canvas id embeds the File id": 'f"{self.cantaloupe_uri}/manifest/canvas/{image_id}.json"',
+    "skips other extensions": 'logger.warning("filetype unacceptable: " + f.name)',
+    "indexes the first canvas": 'file_url=canvases[0]["thumbnail"]["service"]["@id"]',
+    "extensions": '".jpg",".jpeg",".tiff",".tif",".png",',
+}
+"""What ``analysis_batches/manifests.py`` relies on in Arches' ``manifest_manager``
+view (whitespace removed before the comparison)."""
+
+
+def missing_manifest_view_snippets(source):
+    squeezed = "".join(source.split())
+    return sorted(
+        label
+        for label, snippet in MANIFEST_VIEW_SNIPPETS.items()
+        if "".join(snippet.split()) not in squeezed
+    )
+
+
+class ManifestViewContractTests(unittest.TestCase):
+    """The analyses campaign calls the Image Service Manager view from a task.
+
+    ``analysis_batches/manifests.py`` builds the request the view reads (files,
+    title, operation, transaction id, scheme and host), counts on the file stem
+    as canvas label, on the ``File`` id in the canvas id, on the silent skip of
+    other extensions, on the ``IndexError`` of a create without an accepted file,
+    on the manifest being created without its credit, and on ``IIIFManifest.delete``
+    leaving ``File`` rows and bytes alone.
+    """
+
+    RECHECK = (
+        "re-read analysis_batches/manifests.py and views/manifest_manager.py "
+        "against the new view, then update MANIFEST_VIEW_SNIPPETS"
+    )
+
+    def source(self):
+        from arches.app.views import manifest_manager
+
+        return inspect.getsource(manifest_manager)
+
+    def test_the_view_still_reads_and_does_what_the_campaign_relies_on(self):
+        self.assertEqual(
+            missing_manifest_view_snippets(self.source()),
+            [],
+            f"Arches' manifest_manager view changed: {self.RECHECK}.",
+        )
+
+    def test_the_credit_is_not_passed_when_a_manifest_is_created(self):
+        source = "".join(self.source().split())
+        call = source.partition("pres_dict=create_manifest(")[2].partition(")")[0]
+        self.assertIn("name=name", call, self.RECHECK)
+        self.assertNotIn("attribution", call, self.RECHECK)
+
+    def test_the_core_fetch_has_no_timeout_so_the_project_view_adds_one(self):
+        from arches.app.views.manifest_manager import ManifestManagerView as Core
+
+        from manuspectrum.views.manifest_manager import ManifestManagerView
+
+        self.assertNotIn("timeout", inspect.getsource(Core.fetch), self.RECHECK)
+        self.assertIn("fetch", ManifestManagerView.__dict__)
+
+    def test_deleting_a_manifest_leaves_its_file_rows_and_bytes(self):
+        from arches.app.models.models import IIIFManifest
+
+        body = inspect.getsource(IIIFManifest.delete)
+
+        for name in ("File", "storage", "unlink", "os.remove"):
+            self.assertNotIn(name, body, self.RECHECK)
+
+    def test_a_bare_request_exposes_the_attributes_the_view_reads(self):
+        from django.http import HttpRequest
+
+        request = HttpRequest()
+
+        for name in ("POST", "FILES", "META"):
+            self.assertTrue(hasattr(request, name), name)
+
+    def test_a_missing_snippet_is_named(self):
+        source = self.source().replace("self.fetch(file_json_url)", "fetch_it(url)")
+
+        self.assertEqual(
+            missing_manifest_view_snippets(source), ["reads info.json through fetch"]
+        )

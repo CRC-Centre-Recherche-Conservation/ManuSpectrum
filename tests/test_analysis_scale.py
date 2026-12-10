@@ -52,6 +52,7 @@ ROUTE_BOUNDS = {
     "GET tables": 7,
     "GET targets": 14,
     "GET files (page 1)": 9,
+    "GET document-manifest": 7,
     "GET files?row=": 7,
     "GET rows?row=&claims=1": 7,
     "PATCH rows (note, 100 rows)": 17,
@@ -478,6 +479,7 @@ class ScaleMeasure(prepared.PrepareCase):
             ("GET tables", self.url("tables", run), ""),
             ("GET targets", self.url("targets", run), ""),
             ("GET files (page 1)", self.url("files", run), ""),
+            ("GET document-manifest", self.url("document-manifest", run), ""),
         ):
             self.counted(found, name, lambda: get(path + query))
         listing = get(self.url("rows", run)).json()["rows"]

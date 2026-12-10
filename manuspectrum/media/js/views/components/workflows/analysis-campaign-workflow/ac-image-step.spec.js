@@ -36,6 +36,7 @@ const fakes = vi.hoisted(() => ({
     viewers: [],
     rectangles: [],
     groups: [],
+    overlays: [],
     cached: {},
     lateWake: false,
 }));
@@ -175,6 +176,26 @@ vi.mock("leaflet", () => {
                 remove: vi.fn(),
             }),
             divIcon: (options) => options,
+            imageOverlay: (url, bounds, options) => {
+                const overlay = {
+                    url,
+                    bounds,
+                    options,
+                    opacity: options.opacity,
+                    removed: false,
+                    addTo() {
+                        return this;
+                    },
+                    remove() {
+                        this.removed = true;
+                    },
+                    setOpacity(value) {
+                        this.opacity = value;
+                    },
+                };
+                fakes.overlays.push(overlay);
+                return overlay;
+            },
             Draw: { Rectangle },
         },
     };
@@ -723,6 +744,184 @@ describe("the step « On the image »", () => {
             expect(tool.enabled).toBe(true);
             model.chooseTool("point");
             expect(tool.enabled).toBe(false);
+        });
+    });
+
+    describe("place the map", () => {
+        const PREVIEW = (id) =>
+            `/api/analysis-batches/runs/r1/files/${id}/image?w=1024`;
+        const imagingRow = (id, cells = {}, extra = {}) =>
+            makeRow(
+                id,
+                { folio: cell("31v", "read", "name"), ...cells },
+                {
+                    kind: "imaging",
+                    files: [
+                        { id: "f1", name: "map-a.png", nature: "image" },
+                        { id: "f2", name: "map-b.png", nature: "image" },
+                        { id: "t1", name: "list.csv", nature: "table" },
+                    ],
+                    ...extra,
+                },
+            );
+        const frameOn = (image, x, y, w, h) => ({
+            image: IMAGE(image),
+            width: FRAME.width,
+            height: FRAME.height,
+            shape: "rect",
+            x,
+            y,
+            w,
+            h,
+        });
+        const drag = async (map, x1, y1, x2, y2) => {
+            map.handlers["draw:created"]({
+                layer: {
+                    getBounds: () => ({
+                        getSouthWest: () => ({
+                            lat: -y2 / UNIT,
+                            lng: x1 / UNIT,
+                        }),
+                        getNorthEast: () => ({
+                            lat: -y1 / UNIT,
+                            lng: x2 / UNIT,
+                        }),
+                    }),
+                },
+            });
+            await settle();
+        };
+        const open = async (rows) => {
+            const fake = server({ rows });
+            fakes.overlays.length = 0;
+            const mounted = await mount();
+            const map = await giveMap(mounted.model);
+            mounted.model.selectRow("m");
+            mounted.model.chooseTool("map");
+            return { ...fake, ...mounted, map };
+        };
+
+        it("is offered for an imaging row with an image only", async () => {
+            server({ rows: [imagingRow("m"), makeRow("p", {})] });
+            const { model } = await mount();
+            await giveMap(model);
+            model.selectRow("m");
+            expect(model.mapOffered()).toBe(true);
+            model.selectRow("p");
+            expect(model.mapOffered()).toBe(false);
+        });
+
+        it("falls back to the point tool when the row no longer offers it", async () => {
+            const { model } = await open([imagingRow("m"), makeRow("p", {})]);
+            expect(model.tool()).toBe("map");
+            model.selectRow("p");
+            expect(model.tool()).toBe("point");
+        });
+
+        it("arms the rectangle and sends the drawn frame as the page's frame", async () => {
+            const { calls, map, model } = await open([imagingRow("m")]);
+            const [tool] = fakes.rectangles.slice(-1);
+            expect(tool.enabled).toBe(true);
+            await drag(map, 300, 400, 500, 900);
+            expect(placementsOf(calls).map((c) => c.body)).toEqual([
+                {
+                    items: [
+                        {
+                            row: "m",
+                            position: {
+                                frames: [frameOn(1, 300, 400, 200, 500)],
+                            },
+                        },
+                    ],
+                },
+            ]);
+            expect(model.rows().find((r) => r.id === "m").placement).toBe(
+                "placed",
+            );
+        });
+
+        it("keeps one frame per page: a second drag on the page replaces its frame", async () => {
+            const { calls, map } = await open([imagingRow("m")]);
+            await drag(map, 300, 400, 500, 900);
+            await drag(map, 100, 100, 200, 300);
+            const sent = placementsOf(calls).map(
+                (c) => c.body.items[0].position.frames,
+            );
+            expect(sent[0]).toEqual([frameOn(1, 300, 400, 200, 500)]);
+            expect(sent[1]).toEqual([frameOn(1, 100, 100, 100, 200)]);
+        });
+
+        it("lays the chosen image from the private preview in the frame, never from the image service", async () => {
+            const { calls, map, model } = await open([imagingRow("m")]);
+            expect(fakes.overlays).toEqual([]);
+            await drag(map, 300, 400, 500, 900);
+            const [overlay] = fakes.overlays.filter((o) => !o.removed);
+            expect(overlay.url).toBe(PREVIEW("f1"));
+            expect(overlay.bounds).toEqual([
+                [-900 / UNIT, 300 / UNIT],
+                [-400 / UNIT, 500 / UNIT],
+            ]);
+            expect(overlay.options.interactive).toBe(false);
+            model.imageChoice("f2");
+            await settle();
+            const live = fakes.overlays.filter((o) => !o.removed);
+            expect(live.map((o) => o.url)).toEqual([PREVIEW("f2")]);
+            for (const created of fakes.overlays) {
+                expect(created.url).toMatch(
+                    /^\/api\/analysis-batches\/runs\/r1\/files\/f\d\/image\?w=1024$/,
+                );
+            }
+            for (const call of calls) {
+                expect(call.url).not.toContain("iiif.test/image");
+                expect(call.url).not.toContain("iiifserver");
+            }
+        });
+
+        it("changes the opacity without laying the image again", async () => {
+            const { map, model } = await open([imagingRow("m")]);
+            await drag(map, 300, 400, 500, 900);
+            const before = fakes.overlays.length;
+            model.opacity("0.25");
+            await settle();
+            expect(fakes.overlays.length).toBe(before);
+            expect(fakes.overlays.at(-1).opacity).toBe(0.25);
+            model.opacity("9");
+            await settle();
+            expect(fakes.overlays.at(-1).opacity).toBe(1);
+        });
+
+        it("lays the image of a row already framed on this page, and takes it off with the tool", async () => {
+            const { model } = await open([
+                imagingRow("m", {
+                    position: cell({
+                        frames: [frameOn(1, 300, 400, 200, 500)],
+                    }),
+                }),
+            ]);
+            expect(fakes.overlays.filter((o) => !o.removed)).toHaveLength(1);
+            model.chooseTool("zone");
+            await settle();
+            expect(fakes.overlays.filter((o) => !o.removed)).toEqual([]);
+        });
+
+        it("sends a typed frame, and refuses a typed point", async () => {
+            const { calls, model } = await open([imagingRow("m")]);
+            model.coordinates("300 400");
+            model.placeTyped();
+            await settle();
+            expect(placementsOf(calls)).toEqual([]);
+            expect(model.error()).toBe(
+                "Type x and y, or x y width height, in pixels of the image.",
+            );
+            model.coordinates("300 400 200 500");
+            model.placeTyped();
+            await settle();
+            expect(placementsOf(calls).map((c) => c.body.items[0])).toEqual([
+                {
+                    row: "m",
+                    position: { frames: [frameOn(1, 300, 400, 200, 500)] },
+                },
+            ]);
         });
     });
 
@@ -1617,6 +1816,24 @@ describe("the step « On the image »", () => {
         });
     });
 
+    describe("the toolbar", () => {
+        it("keeps the placement by centre and by typed pixels behind one toggle, closed at first, bound by the template", async () => {
+            server();
+            const { model } = await mount();
+            const text = await source();
+            expect(model.preciseOpen()).toBe(false);
+            model.togglePrecise();
+            expect(model.preciseOpen()).toBe(true);
+            model.togglePrecise();
+            expect(model.preciseOpen()).toBe(false);
+            expect(text).toMatch(
+                /class="ac-image-precise[^"]*" data-bind="[^"]*visible: preciseOpen"/,
+            );
+            expect(text).toMatch(/click: togglePrecise/);
+            expect(text).toMatch(/aria-expanded/);
+        });
+    });
+
     describe("the template", () => {
         it("extends the viewer's template through its blocks and binds what the step holds", async () => {
             const text = await source();
@@ -1661,6 +1878,8 @@ describe("the step « On the image »", () => {
                 "busy",
                 "aim",
                 "coordinates",
+                "preciseOpen",
+                "togglePrecise",
                 "coordinatesId",
                 "coordinatesHint",
                 "live",
@@ -1674,6 +1893,10 @@ describe("the step « On the image »", () => {
                 "canDismiss",
                 "ready",
                 "tool",
+                "mapOffered",
+                "mapImages",
+                "imageChoice",
+                "opacity",
             ]) {
                 expect(text, name).toContain(name);
                 expect(model[name], name).toBeDefined();

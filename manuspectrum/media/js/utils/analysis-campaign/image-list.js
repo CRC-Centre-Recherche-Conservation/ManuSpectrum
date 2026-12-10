@@ -1,3 +1,5 @@
+import { framesOf } from "./place";
+
 const STATES = ["to_place", "placed", "to_check", "none", "stored"];
 
 /** The key of the group of the rows that sit on no page. */
@@ -15,8 +17,8 @@ export const stateOf = (row) => {
     if (row && STATES.includes(row.placement)) return row.placement;
     const cell = cellOf(row, "position");
     const value = cell ? cell.value : null;
-    if (!value || typeof value !== "object") return "to_place";
-    if (value.shape === "none") return "none";
+    if (value && value.shape === "none") return "none";
+    if (!framesOf(value).length) return "to_place";
     return cell.source === "annotations" ? "to_check" : "placed";
 };
 
@@ -32,13 +34,33 @@ export const counts = (group) => {
     return out;
 };
 
+/** The canvases of the pages a row sits on: those of its frames (`frame_pages`, the server's `page_of` of each), else the one page the server says (`row.page`). */
+export const pagesOfRow = (row) => {
+    const own = [
+        ...new Set(((row && row.frame_pages) || []).filter((canvas) => canvas)),
+    ];
+    if (own.length) return own;
+    return row && row.page ? [row.page] : [];
+};
+
+/** The positions (points or rectangles) of *row* drawn on the page whose canvas is *canvas*: each frame on the page the server lays it on, a frame it lays on none on the row's own page. */
+export const framesOnPage = (row, canvas) => {
+    const held = cellOf(row, "position");
+    return framesOf(held && held.value).filter(
+        (_, at) =>
+            ((row.frame_pages && row.frame_pages[at]) || row.page) === canvas,
+    );
+};
+
 /**
  * The rows laid under the pages of the Document (`GET pages`), as
  * `[{key, page, label, rows, counts}]`: a page that holds a row, in the order
  * of the manifest, then one group (`WITHOUT_FOLIO`) for the rows that sit on
  * no page. A row sits on the page the server says (`row.page`, the canvas:
  * `geometry.page_of`, the one rule of the step, the server's); the front never
- * compares image addresses. Rows keep their order inside a group.
+ * compares image addresses. A row with frames on several pages (an imaging
+ * row) sits in the group of each (`row.frame_pages`). Rows keep their order
+ * inside a group.
  */
 export const groupsOf = (rows, pages) => {
     const list = Array.isArray(pages) ? pages : [];
@@ -46,13 +68,16 @@ export const groupsOf = (rows, pages) => {
     const members = new Map();
     const loose = [];
     for (const row of rows || []) {
-        const page = (row && row.page && byCanvas.get(row.page)) || null;
-        if (!page) {
-            loose.push(row);
-        } else if (members.has(page)) {
-            members.get(page).push(row);
-        } else {
-            members.set(page, [row]);
+        const there = pagesOfRow(row)
+            .map((canvas) => byCanvas.get(canvas))
+            .filter(Boolean);
+        if (!there.length) loose.push(row);
+        for (const page of there) {
+            if (members.has(page)) {
+                members.get(page).push(row);
+            } else {
+                members.set(page, [row]);
+            }
         }
     }
     const groups = list
@@ -73,6 +98,13 @@ export const groupsOf = (rows, pages) => {
     }
     return groups.map((group) => ({ ...group, counts: counts(group) }));
 };
+
+/** The ids of the rows in the order of the screen: the keyboard's, a row shown on several pages once, at its first. */
+export const rovingOrder = (groups) => [
+    ...new Set(
+        (groups || []).flatMap((group) => group.rows.map((row) => row.id)),
+    ),
+];
 
 const bare = (service) =>
     typeof service === "string"
@@ -115,10 +147,6 @@ export const pageOfCanvas = (pages, canvases, service) => {
         at >= 0 && canvases.length === list.length ? list[at] : null;
     return ordered && ordered.placeable ? ordered : null;
 };
-
-/** The ids of the rows in the order of the screen: the keyboard's. */
-export const rovingOrder = (groups) =>
-    (groups || []).flatMap((group) => group.rows.map((row) => row.id));
 
 /**
  * The id of the next row to place after *current*: on the same page first,

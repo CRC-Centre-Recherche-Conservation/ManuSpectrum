@@ -108,6 +108,62 @@ describe("toleranceOf", () => {
     });
 });
 
+describe("a point on an imaging row that holds frames", () => {
+    const frame = (x) => ({
+        image: FRAME.image,
+        width: FRAME.width,
+        height: FRAME.height,
+        shape: "rect",
+        x,
+        y: 10,
+        w: 100,
+        h: 100,
+    });
+    const imaging = row(
+        "i",
+        { position: cell({ frames: [frame(5), frame(500)] }) },
+        { kind: "imaging", placement: "placed" },
+    );
+
+    it("is refused with a sentence, by click and by typed coordinates, and keeps the frames", () => {
+        const click = pointGesture({
+            rows: [imaging],
+            row: imaging,
+            page: PAGE,
+            pages: PAGES,
+            frame: FRAME,
+            latlng: latlng(320, 640),
+            zoom: 5,
+        });
+        expect(click).toEqual({ refusal: "frames_held" });
+        expect(
+            coordinateGesture({
+                row: imaging,
+                page: PAGE,
+                pages: PAGES,
+                frame: FRAME,
+                text: "320 640",
+            }),
+        ).toEqual({ refusal: "frames_held" });
+        expect(refusalText("frames_held")).toMatch(/frames/);
+    });
+
+    it("still takes a zone, and a point on an imaging row without frame", () => {
+        const bare = row("b", {}, { kind: "imaging" });
+        expect(
+            pointGesture({
+                rows: [bare],
+                row: bare,
+                page: PAGE,
+                pages: PAGES,
+                frame: FRAME,
+                latlng: latlng(320, 640),
+                zoom: 5,
+            }).kind,
+        ).toBe("point");
+    });
+});
+
 describe("pointGesture", () => {
     const ask = (rows, at, extra = {}) =>
         pointGesture({
@@ -932,5 +988,154 @@ describe("the list", () => {
         );
         expect(countsText({ to_place: 0, to_check: 2 })).toBe("2 to check");
         expect(countsText({ to_place: 0, to_check: 0 })).toBe("");
+    });
+});
+
+describe("an imaging row", () => {
+    const rect = (image, extra = {}) => ({
+        image,
+        width: FRAME.width,
+        height: FRAME.height,
+        shape: "rect",
+        x: 1,
+        y: 2,
+        w: 3,
+        h: 4,
+        ...extra,
+    });
+    const OTHER = "https://iiif.test/image/2";
+    const CANVAS_OF = {
+        [FRAME.image]: PAGE.canvas,
+        [OTHER]: OTHER_PAGE.canvas,
+    };
+    const imaging = (value, extra = {}) => {
+        const frames = value && value.frames ? value.frames : [];
+        const pages = frames.map((frame) => CANVAS_OF[frame.image] || null);
+        return row("i", value ? { position: cell(value) } : {}, {
+            kind: "imaging",
+            placement: value ? "placed" : "to_place",
+            page: pages.find(Boolean) || PAGE.canvas,
+            frame_pages: pages,
+            ...extra,
+        });
+    };
+    const draw = (target, frame = FRAME, page = PAGE) =>
+        zoneGesture({
+            row: target,
+            page,
+            pages: PAGES,
+            frame,
+            a: latlng(300, 400),
+            b: latlng(500, 900),
+        });
+
+    it("sends its first rectangle as a list of one frame, with the folio of the page", () => {
+        const result = draw(imaging(null));
+        expect(result.items[0].position.frames).toHaveLength(1);
+        expect(result.items[0].position.frames[0]).toMatchObject({
+            image: FRAME.image,
+            shape: "rect",
+            x: 300,
+        });
+        expect(result.items[0].folio).toBe("31v");
+    });
+
+    it("adds a frame when the page shown holds none, keeping the others, and types no folio then", () => {
+        const held = { frames: [rect(OTHER)] };
+        const result = draw(imaging(held));
+        expect(result.refusal).toBeUndefined();
+        const frames = result.items[0].position.frames;
+        expect(frames.map((f) => f.image)).toEqual([OTHER, FRAME.image]);
+        expect(result.items[0].folio).toBeUndefined();
+    });
+
+    it("replaces the frame of the page shown", () => {
+        const held = { frames: [rect(FRAME.image), rect(OTHER)] };
+        const frames = draw(imaging(held)).items[0].position.frames;
+        expect(frames.map((f) => f.image)).toEqual([FRAME.image, OTHER]);
+        expect(frames[0].x).toBe(300);
+    });
+
+    it("adds typed pixels as a frame too", () => {
+        const result = coordinateGesture({
+            row: imaging({ frames: [rect(OTHER)] }),
+            page: PAGE,
+            pages: PAGES,
+            frame: FRAME,
+            text: "10 20 30 40",
+        });
+        expect(result.kind).toBe("zone");
+        expect(result.items[0].position.frames).toHaveLength(2);
+    });
+
+    const click = (target, others = [], at = latlng(50, 50)) =>
+        pointGesture({
+            rows: [target, ...others],
+            row: target,
+            page: PAGE,
+            pages: PAGES,
+            frame: FRAME,
+            latlng: at,
+            zoom: 5,
+        });
+
+    it("keeps a point as a point and refuses it on another page than its frames", () => {
+        const held = imaging({ frames: [rect(OTHER)] });
+        expect(click(held).refusal).toBe("elsewhere");
+    });
+
+    it("refuses a point on a page that holds one of its frames: it would replace them all", () => {
+        const held = imaging({ frames: [rect(OTHER), rect(FRAME.image)] });
+        expect(click(held).refusal).toBe("frames_held");
+    });
+
+    it("undoes by putting the typed value back", () => {
+        const held = imaging({ frames: [rect(OTHER)] });
+        const result = draw(held);
+        const entry = snapshot([held], result.items, "x");
+        expect(entry.items[0].position).toEqual({ frames: [rect(OTHER)] });
+    });
+
+    it("leaves a point row's rectangle a single shape", () => {
+        const result = zoneGesture({
+            row: row("a"),
+            page: PAGE,
+            pages: PAGES,
+            frame: FRAME,
+            a: latlng(300, 400),
+            b: latlng(500, 900),
+        });
+        expect(result.items[0].position.shape).toBe("rect");
+        expect(result.items[0].position.frames).toBeUndefined();
+    });
+
+    it("sees the points of the other rows", () => {
+        const result = click(
+            imaging(null),
+            [placed("o", 100, 100)],
+            latlng(102, 100),
+        );
+        expect(result.kind).toBe("same");
+    });
+
+    it("sees a point of another row through the frame the server lays on the page shown, not through one laid elsewhere", () => {
+        const spot = (image, x) => ({ ...point(x, 100), image });
+        const other = row(
+            "o",
+            {
+                position: cell({
+                    frames: [spot(OTHER, 100), spot(FRAME.image, 900)],
+                }),
+            },
+            {
+                placement: "placed",
+                frame_pages: [OTHER_PAGE.canvas, PAGE.canvas],
+            },
+        );
+        const target = imaging(null);
+        const near = (x) => click(target, [other], latlng(x, 100));
+        expect(near(900).kind).toBe("same");
+        expect(near(900).items[0].position.x).toBe(900);
+        expect(near(100).kind).toBe("point");
     });
 });

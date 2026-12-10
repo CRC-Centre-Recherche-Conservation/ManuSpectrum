@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { stateOf } from "./image-list";
+import { framesOnPage, stateOf } from "./image-list";
 import { boundsOf, latLngOf } from "./place";
 
 const cellOf = (row, field) => (row && row.cells && row.cells[field]) || null;
@@ -11,8 +11,8 @@ const labelOf = (row) => {
 
 /**
  * What to draw on the page *page* (its canvas id) shown in *frame* for *rows*:
- * one mark per row the server lays on that page (`row.page`) whose position is
- * a point or a rectangle, `{id, shape, state, current, label, latlng |
+ * one mark per point or rectangle of a row the server lays on that page (one
+ * per frame of an imaging row, `framesOnPage`), `{id, shape, state, current, label, latlng |
  * bounds}` with the Leaflet geometry of `place.latLngOf` / `boundsOf`. A
  * position is read in the frame it carries (`width`, `height`) and scaled to
  * the served one; a row decided « no position », one without a place and one
@@ -23,27 +23,25 @@ export const marksOf = (rows, frame, { current, page } = {}) => {
     if (!frame || !page) return [];
     const marks = [];
     for (const row of rows || []) {
-        if (row.page !== page) continue;
-        const position = cellOf(row, "position") && row.cells.position.value;
-        if (
-            !position ||
-            (position.shape !== "point" && position.shape !== "rect")
-        ) {
-            continue;
-        }
-        const base = {
-            id: row.id,
-            shape: position.shape,
-            state: stateOf(row),
-            current: row.id === current,
-            label: labelOf(row),
-        };
-        if (position.shape === "point") {
-            const at = latLngOf(position, frame);
-            if (at) marks.push({ ...base, latlng: [at.lat, at.lng] });
-        } else {
-            const bounds = boundsOf(position, frame);
-            if (bounds) marks.push({ ...base, bounds });
+        const state = stateOf(row);
+        for (const position of framesOnPage(row, page)) {
+            if (position.shape !== "point" && position.shape !== "rect") {
+                continue;
+            }
+            const base = {
+                id: row.id,
+                shape: position.shape,
+                state,
+                current: row.id === current,
+                label: labelOf(row),
+            };
+            if (position.shape === "point") {
+                const at = latLngOf(position, frame);
+                if (at) marks.push({ ...base, latlng: [at.lat, at.lng] });
+            } else {
+                const bounds = boundsOf(position, frame);
+                if (bounds) marks.push({ ...base, bounds });
+            }
         }
     }
     return marks;

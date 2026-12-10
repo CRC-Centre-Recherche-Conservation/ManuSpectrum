@@ -7,6 +7,8 @@ Usage:
 import uuid
 from unittest import mock
 
+import requests
+
 from django.contrib.auth.models import Group
 from django.core.cache import caches
 from django.core.exceptions import PermissionDenied
@@ -14,7 +16,7 @@ from django.db import transaction
 from django.test import SimpleTestCase
 from prometheus_client import REGISTRY
 
-from arches.app.models.models import TileModel
+from arches.app.models.models import TileModel, VwAnnotation
 
 from manuspectrum.analysis_batches import undo, writer
 from manuspectrum.models import AnalysisRow, MeasurementRun
@@ -22,13 +24,20 @@ from manuspectrum.observability import metrics
 from tests.observability_helpers import delta, sample
 from tests.test_analysis_plan import position
 from tests.test_analysis_undo import UndoCase
-from tests.test_analysis_write_run import WriteRunCase
+from tests.test_analysis_write_run import ImagesPhaseCase, WriteRunCase
 
 NAME = "manuspectrum_analysis_rows_total"
 
 
+IMAGES = "manuspectrum_analysis_images_total"
+
+
 def moved(outcome):
     return delta(NAME, outcome=outcome)
+
+
+def moved_image(outcome):
+    return delta(IMAGES, outcome=outcome)
 
 
 class HelperTests(SimpleTestCase):
@@ -43,6 +52,18 @@ class HelperTests(SimpleTestCase):
         ):
             with self.assertLogs("manuspectrum.observability.metrics", "WARNING"):
                 metrics.analysis_row("created")
+
+    def test_an_unknown_image_outcome_is_folded(self):
+        with moved_image("other") as other:
+            metrics.analysis_image("exploded")
+        self.assertEqual(other.value, 1)
+
+    def test_a_failing_image_counter_never_raises(self):
+        with mock.patch.object(
+            metrics.ANALYSIS_IMAGES, "labels", side_effect=RuntimeError
+        ):
+            with self.assertLogs("manuspectrum.observability.metrics", "WARNING"):
+                metrics.analysis_image("published")
 
     def test_the_two_tasks_are_in_the_task_failure_vocabulary(self):
         from manuspectrum import tasks  # noqa: F401  (registers the tasks)
@@ -202,3 +223,75 @@ class UndoCountTests(UndoCase):
                 undo.undo_run(self.run, chunk=3)
         self.assertEqual(AnalysisRow.objects.filter(error="undo_failed").count(), 3)
         self.assertEqual((removed.value, kept.value), (0, 0))
+
+
+class ImagesCountTests(ImagesPhaseCase):
+    def test_each_published_image_counts_published(self):
+        run = self.writing()
+        self.imaging(run, "X05-2 Ca K.tif", "X05-2 Fe K.tif", point="a")
+        with (
+            moved_image("published") as published,
+            moved_image("failed") as failed,
+            moved_image("removed") as removed,
+        ):
+            self.drive(run)
+        self.assertEqual((published.value, failed.value, removed.value), (2, 0, 0))
+
+    def test_a_failed_images_phase_counts_failed_once_and_the_partial_manifest_removed(
+        self,
+    ):
+        run = self.writing()
+        self.imaging(run, "X05-2 Ca K.tif", "X05-2 Fe K.tif", point="a")
+        self.get.side_effect = [
+            self.get.return_value,
+            requests.ConnectionError("down"),
+        ]
+        with (
+            moved_image("published") as published,
+            moved_image("failed") as failed,
+            moved_image("removed") as removed,
+        ):
+            self.drive(run)
+        self.assertEqual((published.value, failed.value, removed.value), (1, 1, 1))
+
+    def test_a_counter_that_fails_does_not_fail_the_images(self):
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", point="a")
+        with mock.patch.object(
+            metrics.ANALYSIS_IMAGES, "labels", side_effect=RuntimeError
+        ):
+            with self.assertLogs("manuspectrum.observability.metrics", "WARNING"):
+                self.drive(run)
+        self.assertEqual(self.row_now(row).error, "")
+        self.assertTrue(self.row_now(row).written["manifest"]["done"])
+
+
+class ImagesUndoCountTests(ImagesPhaseCase, UndoCase):
+    def imaged(self):
+        self.with_layers()
+        self.run = self.writing()
+        row = self.imaging(self.run, "X05-2 Ca K.tif", point="a")
+        self.drive()
+        self.assertEqual(self.row_now(row).error, "")
+        return row
+
+    def test_an_undo_counts_the_manifest_it_removed(self):
+        self.imaged()
+        with moved_image("removed") as removed, moved_image("kept") as kept:
+            self.undo()
+        self.assertEqual((removed.value, kept.value), (1, 0))
+
+    def test_an_undo_counts_the_manifest_it_kept(self):
+        row = self.imaged()
+        service = self.canvases(self.manifest_of(row))[0]["images"][0]["resource"][
+            "service"
+        ]["@id"]
+        with (
+            mock.patch.object(
+                VwAnnotation.objects, "all", return_value=[mock.Mock(canvas=service)]
+            ),
+            moved_image("removed") as removed,
+            moved_image("kept") as kept,
+        ):
+            self.undo()
+        self.assertEqual((removed.value, kept.value), (0, 1))

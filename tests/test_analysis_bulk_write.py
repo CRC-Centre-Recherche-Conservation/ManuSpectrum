@@ -41,6 +41,7 @@ from arches.app.utils.betterJSONSerializer import JSONSerializer
 from manuspectrum.analysis_batches import publish, undo, writer
 from manuspectrum.measurement_files.writer import digest
 from manuspectrum.models import AnalysisRow, Embargo, EmbargoEvent, MeasurementRun
+from tests import test_analysis_write_run as write_run
 from tests.test_analysis_plan import position
 from tests.test_analysis_undo import UndoCase
 
@@ -1007,3 +1008,60 @@ class MidRowFailureTests(Spied):
         )
         self.assertEqual(ctx.resolved, {})
         self.assertEqual(self.write(run, row, ctx).state, "written")
+
+
+class ViewUndoTests(write_run.MicroViewWriteCase, UndoCase):
+    """The undo takes the macro/micro views back through the tile journal."""
+
+    def stored_with_view(self):
+        stored = self.new_resource("analysis", "X07 - f12v")
+        self.tile(stored, "component_observed", self.refs(self.document))
+        run = self.writing()
+        self.run = run
+        row = self.row(
+            run,
+            analysis_id=stored.pk,
+            technique="xrf",
+            code="X07",
+            folio="12v",
+            date="2026-02-12",
+        )
+        self.view(row, "S1_f12v_X07_loupe.jpg", self.JPEG)
+        self.drive(run)
+        self.assertEqual(self.states(run), ["written"])
+        return stored, row
+
+    JPEG = b"\xff\xd8\xff\xe0jpeg-bytes"
+
+    def test_the_undo_removes_the_view_tile_and_the_parent_the_row_made(self):
+        stored, row = self.stored_with_view()
+        written = self.written(row)
+        roles = [t["role"] for t in written["tiles"]]
+        self.assertIn("micro", roles)
+        self.assertIn("parent", roles)
+        self.undo()
+        self.assertEqual(self.row_states(), ["undone"])
+        self.assertEqual(self.micro_tiles(str(stored.pk)), [])
+        self.assertFalse(
+            TileModel.objects.filter(
+                resourceinstance_id=stored.pk, nodegroup_id=self.wrapper.nodegroup_id
+            ).exists()
+        )
+        self.assertTrue(
+            TileModel.objects.filter(
+                resourceinstance_id=stored.pk,
+                nodegroup_id=self.nodes[
+                    ("analysis", "component_observed")
+                ].nodegroup_id,
+            ).exists()
+        )
+
+    def test_a_view_edited_since_is_kept(self):
+        stored, row = self.stored_with_view()
+        (tile,) = self.micro_tiles(str(stored.pk))
+        node = str(self.nodes[("analysis", "micro_macro_imaging")].nodeid)
+        tile.data[node][0]["name"] = "renamed.jpg"
+        tile.save()
+        self.undo()
+        self.assertEqual(self.row_states(), ["kept"])
+        self.assertEqual(len(self.micro_tiles(str(stored.pk))), 1)

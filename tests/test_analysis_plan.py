@@ -25,7 +25,7 @@ from arches.app.models.models import (
 )
 from arches.app.utils.permission_backend import assign_perm
 
-from manuspectrum.analysis_batches import placement, plan, targets
+from manuspectrum.analysis_batches import closeups, placement, plan, targets
 from manuspectrum.constants.analysis_batches import (
     IDENTIFIER_INTERNAL_ITEM,
     NAME_TYPE_PREFERRED_ITEM,
@@ -45,6 +45,13 @@ CANVAS = {
     "image": {"service": SERVICE, "url": None, "width": 4429, "height": 6074},
 }
 FRAME = Frame(32, 4429, 6074, "read")
+SERVICE_B = "https://h.example/iiif/3/f13r.tif"
+CANVAS_B = {
+    "id": "https://h.example/canvas/13r",
+    "label": "f13r",
+    "image": {"service": SERVICE_B, "url": None, "width": 3000, "height": 4000},
+}
+FRAME_B = Frame(16, 3000, 4000, "read")
 NEW_ROLES = (
     "an_name_type",
     "an_identifier_type",
@@ -92,6 +99,19 @@ def position(x=100, y=200, image=SERVICE, width=729, height=1000):
         "shape": "point",
         "x": x,
         "y": y,
+    }
+
+
+def frame_of(image=SERVICE, x=10, y=20, w=50, h=60, width=729, height=1000):
+    return {
+        "image": image,
+        "width": width,
+        "height": height,
+        "shape": "rect",
+        "x": x,
+        "y": y,
+        "w": w,
+        "h": h,
     }
 
 
@@ -1729,6 +1749,27 @@ class WrittenRowTests(PlanCase):
         self.assertEqual(counts["whole_document"], 2)
         self.assertEqual(counts["created"], 4)
 
+    def test_the_journal_counts_the_manifests_published_and_their_images(self):
+        run = self.run_of()
+        done = {"globalid": "g1", "items": ["a", "b", "c"], "done": True}
+        self.journal(self.new_row(run), manifest=done)
+        self.journal(
+            self.new_row(run),
+            manifest={"globalid": "g2", "items": ["d"], "done": False},
+        )
+        self.journal(self.new_row(run), state="undone", manifest=done)
+        self.journal(self.new_row(run))
+        counts = plan.journal_counts(run)
+        self.assertEqual((counts["manifests"], counts["images"]), (1, 3))
+
+    def test_the_journal_does_not_count_an_undo_failure_as_a_failed_write(self):
+        run = self.run_of()
+        for error in ("undo_failed", "image_service"):
+            row = self.journal(self.new_row(run))
+            row.error = error
+            row.save()
+        self.assertEqual(plan.journal_counts(run)["failed"], 1)
+
     def test_the_journal_counts_a_written_file_once_whatever_it_stored(self):
         run = self.run_of()
         row = self.journal(self.new_row(run))
@@ -1755,6 +1796,328 @@ class WrittenRowTests(PlanCase):
         counts = plan.plan_run(run).counts
         self.assertEqual(
             (counts["written"], counts["nothing"], counts["create"]), (1, 2, 1)
+        )
+
+
+class ImagingPlanTests(PlanCase):
+    def imaging_row(self, run, images=("Ca K.tif", "Fe K.tif"), **cells):
+        row = self.new_row(run, **cells)
+        AnalysisRow.objects.filter(pk=row.pk).update(kind="imaging")
+        row.refresh_from_db()
+        for name in images:
+            self.image(run, row, name)
+        return row
+
+    def image(self, run, row, name):
+        return MeasurementItem.objects.create(
+            run=run,
+            origin="upload",
+            source_name=name,
+            sha256=uuid.uuid4().hex * 2,
+            size=1,
+            nature="image",
+            state="prepared",
+            outcome="not_measure",
+            decision="aside",
+            row=row,
+            touched_at=timezone.now(),
+        )
+
+    def test_an_imaging_row_plans_its_manifest_tile_after_the_others(self):
+        run = self.run_of()
+        found = self.plan_of(self.imaging_row(run))
+        self.assertEqual(found.action, "create")
+        (op,) = found.ops_for("imaging")
+        self.assertEqual(op.kind, "tile")
+        self.assertEqual(
+            op.values, {"imaging": f"new:manifest:{op.resource.split(':', 2)[2]}"}
+        )
+        self.assertGreater(
+            found.ops.index(op), found.ops.index(found.ops_for("statement")[0])
+        )
+
+    def test_the_row_says_its_images_become_public_at_creation(self):
+        run = self.run_of(embargo=True)
+        found = self.plan_of(self.imaging_row(run))
+        self.assertEqual((found.images, found.public_at_creation), (2, True))
+
+    def test_an_imaging_row_without_image_plans_no_manifest(self):
+        run = self.run_of()
+        found = self.plan_of(self.imaging_row(run, images=()))
+        self.assertEqual(found.ops_for("imaging"), [])
+        self.assertEqual((found.images, found.public_at_creation), (0, False))
+
+    def test_a_point_row_plans_no_manifest_whatever_its_images(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        self.image(run, row, "close-up.jpg")
+        found = self.plan_of(row)
+        self.assertEqual(found.ops_for("imaging"), [])
+
+    def test_the_counts_name_manifests_images_and_photos(self):
+        run = self.run_of()
+        self.imaging_row(run, point="a")
+        self.imaging_row(run, point="b", images=("Cu K.png",))
+        photo = self.new_row(run, point="c")
+        self.image(run, photo, "close-up.jpg")
+        counts = plan.plan_run(run).counts
+        self.assertEqual(
+            (counts["manifests"], counts["images"], counts["photos"]), (2, 3, 1)
+        )
+
+    def test_the_images_are_not_counted_among_the_files(self):
+        run = self.run_of()
+        self.imaging_row(run)
+        self.assertEqual(plan.plan_run(run).counts["files"], 0)
+
+    def test_a_format_the_manifest_view_skips_blocks_the_row(self):
+        run = self.run_of()
+        found = self.plan_of(self.imaging_row(run, images=("Ca K.tif", "map.bmp")))
+        self.assertEqual(found.action, "blocked")
+        self.assertIn("image_format", found.blockers)
+
+    def test_a_float_image_out_of_range_blocks_the_row_that_would_publish_it(self):
+        run = self.run_of()
+        row = self.imaging_row(run, images=("Ca K.tif", "Fe K.tif"))
+        MeasurementItem.objects.filter(row=row, source_name="Fe K.tif").update(
+            cause="image_float_range"
+        )
+        found = self.plan_of(row)
+        self.assertEqual(found.action, "blocked")
+        self.assertIn("image_range", found.blockers)
+
+    def test_a_readable_image_adds_no_range_blocker(self):
+        run = self.run_of()
+        found = self.plan_of(self.imaging_row(run, images=("Ca K.tif",)))
+        self.assertNotIn("image_range", found.blockers)
+
+    def test_a_blocked_row_counts_no_manifest_and_no_image(self):
+        run = self.run_of()
+        self.imaging_row(run, images=("map.bmp",))
+        counts = plan.plan_run(run).counts
+        self.assertEqual((counts["manifests"], counts["images"]), (0, 0))
+
+    def test_a_bmp_is_no_blocker_of_a_point_row(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        self.image(run, row, "close-up.bmp")
+        self.assertNotEqual(self.plan_of(row).action, "blocked")
+
+    def test_an_analysis_that_holds_a_manifest_plans_no_second_one(self):
+        self.tile(
+            self.stored, "chemical_imaging_manifest", "/manifest/" + str(uuid.uuid4())
+        )
+        run = self.run_of()
+        row = self.imaging_row(run, analysis_id=self.stored.pk, images=("map.bmp",))
+        found = self.plan_of(row)
+        self.assertEqual(found.ops_for("imaging"), [])
+        self.assertNotIn("image_format", found.blockers)
+
+    def test_an_analysis_without_manifest_gets_one(self):
+        run = self.run_of()
+        row = self.imaging_row(run, analysis_id=self.stored.pk)
+        found = self.plan_of(row)
+        self.assertEqual(found.action, "complete")
+        self.assertEqual(len(found.ops_for("imaging")), 1)
+
+    def test_the_manifest_tile_needs_the_nodegroup_to_be_writable(self):
+        run = self.run_of()
+        row = self.imaging_row(run)
+        ctx = plan.context(run)
+        node = ctx.nodes["imaging"]
+        ctx.writable.discard(str(node.nodegroup_id))
+        self.assertEqual(plan.plan_row(ctx, row).action, "blocked")
+
+    def test_the_images_are_read_once_for_the_whole_plan(self):
+        run = self.run_of()
+        for n in range(3):
+            self.imaging_row(run, point=f"p{n}")
+        plan.plan_run(run)
+        with CaptureQueriesContext(connection) as three:
+            plan.plan_run(run)
+        for n in range(4):
+            self.imaging_row(run, point=f"q{n}")
+        with CaptureQueriesContext(connection) as seven:
+            plan.plan_run(run)
+        self.assertEqual(len(three), len(seven))
+
+
+class MicroViewPlanTests(PlanCase):
+    """An image attached to a point row is a view of its analysis: a tile of the micro-imaging card."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        node = cls.nodes[("analysis", "micro_macro_imaging")]
+        top = NodeGroup.objects.create(nodegroupid=uuid.uuid4(), cardinality="1")
+        middle = NodeGroup.objects.create(
+            nodegroupid=uuid.uuid4(), cardinality="1", parentnodegroup=top
+        )
+        NodeGroup.objects.filter(pk=node.nodegroup_id).update(parentnodegroup=middle)
+        cls.micro_chain = (str(top.pk), str(middle.pk))
+
+    image = ImagingPlanTests.image
+    imaging_row = ImagingPlanTests.imaging_row
+
+    def photo(self, run, name="close-up.jpg", **fields):
+        row = self.new_row(run)
+        item = self.image(run, row, name)
+        for key, value in fields.items():
+            setattr(item, key, value)
+        item.save()
+        return row, item
+
+    def test_a_point_row_plans_the_views_of_its_images_in_one_micro_tile(self):
+        run = self.run_of()
+        row, first = self.photo(run, "a.jpg")
+        second = self.image(run, row, "b.png")
+        found = self.plan_of(row)
+        (op,) = found.ops_for("micro")
+        self.assertEqual(op.kind, "tile")
+        self.assertEqual(op.values, {"micro": [str(first.id), str(second.id)]})
+        self.assertGreater(
+            found.ops.index(op), found.ops.index(found.ops_for("statement")[0])
+        )
+
+    def test_the_tile_hangs_under_two_blank_parents_written_first(self):
+        run = self.run_of()
+        row, _ = self.photo(run)
+        found = self.plan_of(row)
+        ops = found.ops
+        micro = ops.index(found.ops_for("micro")[0])
+        parents = [o for o in ops if o.role == "parent" and o.group in self.micro_chain]
+        self.assertEqual([o.group for o in parents], list(self.micro_chain))
+        self.assertTrue(all(ops.index(o) < micro for o in parents))
+
+    def test_a_row_without_image_plans_no_micro_tile(self):
+        run = self.run_of()
+        found = self.plan_of(self.new_row(run))
+        self.assertEqual(found.ops_for("micro"), [])
+
+    def test_the_images_of_an_imaging_row_are_its_manifest_not_its_views(self):
+        run = self.run_of()
+        found = self.plan_of(self.imaging_row(run))
+        self.assertEqual(found.ops_for("micro"), [])
+
+    def test_an_existing_analysis_is_given_the_views(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        AnalysisRow.objects.filter(pk=row.pk).update(analysis_id=self.stored.pk)
+        row.refresh_from_db()
+        self.image(run, row, "close-up.jpg")
+        found = self.plan_of(row)
+        self.assertEqual(found.action, "complete")
+        self.assertEqual(len(found.ops_for("micro")), 1)
+
+    def test_a_format_the_card_does_not_take_blocks_the_row(self):
+        run = self.run_of()
+        row, _ = self.photo(run, "close-up.tif")
+        found = self.plan_of(row)
+        self.assertEqual(found.action, "blocked")
+        self.assertIn("view_limits", found.blockers)
+
+    def test_a_size_over_the_card_limit_blocks_the_row(self):
+        run = self.run_of()
+        row, _ = self.photo(run, size=10 * 1024 * 1024 + 1)
+        self.assertIn("view_limits", self.plan_of(row).blockers)
+
+    def test_more_views_than_the_card_takes_block_the_row(self):
+        run = self.run_of()
+        row, _ = self.photo(run)
+        self.image(run, row, "b.jpg")
+        with mock.patch.object(
+            plan.closeups,
+            "limits",
+            return_value=closeups.Limits((".jpg",), None, 1),
+        ):
+            found = self.plan_of(row)
+        self.assertIn("view_limits", found.blockers)
+
+    def test_the_micro_tile_needs_the_nodegroup_to_be_writable(self):
+        run = self.run_of()
+        row, _ = self.photo(run)
+        ctx = plan.context(run)
+        ctx.writable.discard(str(ctx.nodes["micro"].nodegroup_id))
+        self.assertEqual(plan.plan_row(ctx, row).action, "blocked")
+
+    def test_a_row_already_written_plans_nothing(self):
+        run = self.run_of()
+        row, _ = self.photo(run)
+        AnalysisRow.objects.filter(pk=row.pk).update(state="written")
+        row.refresh_from_db()
+        self.assertEqual(self.plan_of(row).ops, [])
+
+
+class FramesPlanTests(PlanCase):
+    def setUp(self):
+        super().setUp()
+        both = mock.patch.object(
+            plan.geometry,
+            "document_canvases",
+            return_value=(MANIFEST, [CANVAS, CANVAS_B]),
+        )
+        both.start()
+        self.addCleanup(both.stop)
+
+    def plan_frames(self, frames, **cells):
+        run = self.run_of()
+        row = self.new_row(run, position={"frames": frames}, **cells)
+        known = {SERVICE: FRAME, SERVICE_B: FRAME_B}
+        return plan.plan_row(plan.context(run, frames=known), row)
+
+    def test_two_frames_on_two_pages_make_two_features_in_one_zone_stamped_per_canvas(
+        self,
+    ):
+        found = self.plan_frames(
+            [frame_of(), frame_of(SERVICE_B, width=750, height=1000)]
+        )
+        (observed,) = found.ops_for("observed")
+        first, second = observed.values["zone"]
+        self.assertEqual(
+            (first["properties"]["canvas"], second["properties"]["canvas"]),
+            (SERVICE, SERVICE_B),
+        )
+        self.assertEqual(
+            (first["properties"]["msUnit"], second["properties"]["msUnit"]), (32, 16)
+        )
+        self.assertEqual(found.zone_state, "placed")
+        self.assertNotEqual(first["id"], second["id"])
+
+    def test_the_names_of_a_row_on_several_pages_carry_no_folio(self):
+        found = self.plan_frames(
+            [frame_of(), frame_of(SERVICE_B, width=750, height=1000)]
+        )
+        name = found.ops_for("name")[0].values["an_name"]["en"]
+        self.assertNotIn("12v", name)
+
+    def test_a_row_with_one_frame_keeps_the_folio_in_its_name(self):
+        found = self.plan_frames([frame_of()])
+        self.assertIn("12v", found.ops_for("name")[0].values["an_name"]["en"])
+
+    def test_a_frame_that_cannot_be_placed_leaves_the_whole_zone_unwritten(self):
+        found = self.plan_frames(
+            [frame_of(), frame_of("https://h.example/iiif/3/other.tif")]
+        )
+        self.assertIsNone(found.ops_for("observed")[0].values["zone"])
+        self.assertEqual(found.zone_state, "unplaced")
+        self.assertIn("zone_not_in_document", found.warnings)
+
+    def test_a_single_shape_is_still_read_as_before(self):
+        run = self.run_of()
+        row = self.new_row(run, position=position())
+        found = plan.plan_row(plan.context(run, frames={SERVICE: FRAME}), row)
+        zone = found.ops_for("observed")[0].values["zone"]
+        self.assertEqual(zone["properties"]["canvas"], SERVICE)
+        self.assertEqual(found.zone_state, "placed")
+
+    def test_close_spots_read_every_frame(self):
+        run = self.run_of()
+        self.new_row(run, position={"frames": [frame_of()]}, point="a")
+        self.new_row(run, position=position(x=40, y=50), point="b")
+        with mock.patch.object(units, "known_info", return_value=None):
+            warnings = plan.plan_run(run).warnings
+        self.assertEqual(
+            [w["code"] for w in warnings if w["code"] == "spots_close"], ["spots_close"]
         )
 
 

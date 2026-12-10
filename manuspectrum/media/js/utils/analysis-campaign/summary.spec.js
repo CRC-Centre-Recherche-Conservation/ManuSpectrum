@@ -458,3 +458,24 @@ describe("deleteNotes", () => {
         ]);
     });
 });
+
+describe("images in the summary", () => {
+    const byKey = (list) => Object.fromEntries(list.map((m) => [m.key, m]));
+
+    it("adds the manifests and images the report counts, only when some", () => {
+        expect(byKey(metrics(REPORT)).images).toBeUndefined();
+        const found = byKey(metrics({ ...REPORT, manifests: 2, images: 14 }));
+        expect(found.manifests.value).toBe(2);
+        expect(found.manifests.label).toBe("image manifests created");
+        expect(found.images.value).toBe(14);
+        expect(found.images.label).toBe("images published");
+    });
+
+    it("says what « Delete » does to the published images", () => {
+        const notes = deleteNotes({ ...REPORT, manifests: 2, images: 14 });
+        expect(notes).toHaveLength(3);
+        expect(notes[2]).toContain("images");
+        expect(notes[2]).toContain("stay");
+        expect(deleteNotes(REPORT)).toHaveLength(2);
+    });
+});

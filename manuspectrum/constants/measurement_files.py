@@ -114,6 +114,11 @@ CAUSES = {
         "The CSV does not follow the format the viewer reads."
     ),
     "too_large": gettext_noop("The converted CSV is too large to be stored."),
+    "image_unreadable": gettext_noop("This image cannot be read or is too large."),
+    "image_float_range": gettext_noop(
+        "This image stores 32-bit floating-point values outside 0 to 1, which "
+        "the image server cannot show: export it as 8 or 16 bits."
+    ),
 }
 
 REASON_LABELS = {

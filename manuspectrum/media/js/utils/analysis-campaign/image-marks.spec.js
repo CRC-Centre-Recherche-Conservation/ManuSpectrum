@@ -205,6 +205,47 @@ describe("drawMarks", () => {
     });
 });
 
+describe("marksOf for an imaging row", () => {
+    const CANVAS_2 = "https://iiif.test/canvas/2";
+    const rect = (image, extra = {}) => ({
+        ...at("rect", { w: 100, h: 50 }),
+        image,
+        ...extra,
+    });
+    const imaging = {
+        ...row(
+            "img",
+            {
+                frames: [
+                    rect(FRAME.image),
+                    rect("https://iiif.test/image/2", { x: 10, y: 20 }),
+                ],
+            },
+            "placed",
+        ),
+        frame_pages: [CANVAS_1, CANVAS_2],
+    };
+
+    it("draws only the frame the server lays on the page shown", () => {
+        const marks = marksOf([imaging], FRAME, { page: CANVAS_1 });
+        expect(marks).toHaveLength(1);
+        expect(marks[0]).toMatchObject({ id: "img", shape: "rect" });
+        expect(marks[0].bounds).toEqual([
+            [-(640 + 50) / UNIT, 320 / UNIT],
+            [-640 / UNIT, (320 + 100) / UNIT],
+        ]);
+        const second = marksOf([imaging], FRAME, { page: CANVAS_2 });
+        expect(second).toHaveLength(1);
+        expect(second[0].bounds[1]).toEqual([-20 / UNIT, (10 + 100) / UNIT]);
+    });
+
+    it("draws nothing where it has no frame", () => {
+        expect(
+            marksOf([imaging], FRAME, { page: "https://iiif.test/canvas/3" }),
+        ).toEqual([]);
+    });
+});
+
 describe("zonesOf", () => {
     const PAGE = { canvas: "https://iiif.test/canvas/1" };
     const zone = (label, canvas, position) => ({ label, canvas, position });

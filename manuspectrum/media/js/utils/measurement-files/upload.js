@@ -5,6 +5,7 @@
  */
 import { ApiError } from "./api";
 import { tooLargeText } from "./messages";
+import { byteProgress } from "./upload-progress";
 
 const KIB = 1024;
 export const FILE_MARGIN = KIB;
@@ -151,12 +152,17 @@ const splitReadable = async (chunk) => {
  * bytes, not the server): the first byte of each file of that chunk is read
  * once, the files that cannot be read are listed in `unreadable` and left out,
  * and the rest of the chunk is sent once more.
+ *
+ * `onBytes({sentBytes, totalBytes})`, when given, follows the bytes: at the
+ * start, as each request's body is sent and when each chunk ends (the file
+ * bytes of the chunks, the packet in flight counted by the share of its
+ * request already sent).
  */
 export const sendChunks = async (
     api,
     runId,
     chunks,
-    { onProgress, shouldStop = () => false } = {},
+    { onProgress, onBytes, shouldStop = () => false } = {},
 ) => {
     const plan = [...chunks];
     const totalFiles = plan.reduce((n, chunk) => n + chunk.length, 0);
@@ -167,9 +173,18 @@ export const sendChunks = async (
     let stopped = null;
     let stoppedError = null;
     let done = 0;
+    const reportBytes = (fraction = 0, finished = done) => {
+        if (!onBytes) return;
+        const sizes = plan.map((c) => c.reduce((n, e) => n + e.file.size, 0));
+        onBytes(byteProgress(sizes, finished, fraction));
+    };
     const attempt = async (chunk) => {
         const zip = chunk.length === 1 && isZip(chunk[0]);
         const options = chunk.alone ? { zip, alone: true } : { zip };
+        if (onBytes) {
+            options.onProgress = ({ loaded, total }) =>
+                reportBytes(total ? loaded / total : 0);
+        }
         try {
             return {
                 answer: await api.uploadFiles(
@@ -186,6 +201,7 @@ export const sendChunks = async (
             return { error };
         }
     };
+    reportBytes();
     for (; done < plan.length; done += 1) {
         if (shouldStop()) {
             stopped = "step_left";
@@ -224,6 +240,7 @@ export const sendChunks = async (
             rejected.push(...(outcome.answer.rejected || []));
         }
         sentFiles += planned;
+        reportBytes(0, done + 1);
         if (onProgress) {
             onProgress({
                 sentFiles,

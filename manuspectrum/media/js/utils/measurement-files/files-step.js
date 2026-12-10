@@ -146,20 +146,6 @@ export const zipLine = (n) =>
         "ZIP · {n} files extracted",
     );
 
-/**
- * What a screen reader hears of a send: its progress at the start, each 25 %
- * and the end; the same text in between, so the live region stays silent.
- */
-export const sendAnnouncement = (progress) => {
-    if (!progress || !progress.totalFiles) return "";
-    const percent = Math.floor(
-        (progress.sentFiles * 100) / progress.totalFiles,
-    );
-    return tv("mfSendAnnounce", "Sending: {pct} percent", {
-        pct: percent >= 100 ? 100 : Math.floor(percent / 25) * 25,
-    });
-};
-
 /** Refused rows added to the ones already known, one per (name, reason). */
 export const mergeRefusals = (known, added) => {
     const seen = new Set(known.map((r) => `${r.reason}\u0000${r.name}`));
@@ -259,15 +245,26 @@ export const storedTotals = (groups) => ({
 export const readable = ({ phase, received, selected, sending, busy }) =>
     phase === "collecting" && !sending && !busy && received + selected > 0;
 
-/** « Jusqu'à N fichiers, M Mo par fichier… » from the run's limits; empty without them. */
-export const limitsLine = (limits) =>
-    limits && limits.run_files
-        ? tv(
-              "mfLimitsLine",
-              "Up to {files} files, {size} MB per file; subfolders are kept.",
-              {
-                  files: limits.run_files,
-                  size: Math.round(limits.file_bytes / (1024 * 1024)),
-              },
-          )
-        : "";
+const MB = 1024 * 1024;
+
+/**
+ * « Jusqu'à N fichiers, M Mo par fichier… » from the run's limits; empty
+ * without them. A run whose limits carry another cap for images
+ * (`image_bytes`) says it after the first sentence.
+ */
+export const limitsLine = (limits) => {
+    if (!limits || !limits.run_files) return "";
+    const line = tv(
+        "mfLimitsLine",
+        "Up to {files} files, {size} MB per file; subfolders are kept.",
+        {
+            files: limits.run_files,
+            size: Math.round(limits.file_bytes / MB),
+        },
+    );
+    return limits.image_bytes && limits.image_bytes !== limits.file_bytes
+        ? `${line} ${tv("acLimitsImages", "Images: {size} MB each.", {
+              size: Math.round(limits.image_bytes / MB),
+          })}`
+        : line;
+};

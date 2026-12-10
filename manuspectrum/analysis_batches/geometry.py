@@ -10,10 +10,11 @@ placed. Nothing here writes a tile: a zone written in bulk carries no stamp.
 
 import re
 import uuid
-from typing import Mapping
+from collections.abc import Mapping
 
 from arches.app.models.models import TileModel
 
+from manuspectrum.analysis_batches import placement
 from manuspectrum.analysis_batches.sources.base import folio_key
 from manuspectrum.iiif import ids
 from manuspectrum.iiif.frame_writes import frame_for_service
@@ -164,13 +165,16 @@ def page_of(position, folio, index):
 
     The one rule that lays rows and zones under the pages of the step « On
     the image »: a point or rectangle sits on the page whose image service or
-    canvas it names, else on the page whose folio is the row's *folio*.
+    canvas it names, else on the page whose folio is the row's *folio*. A
+    position holding frames (``{"frames": [...]}``, an imaging row) sits on
+    the page of its first frame that names one.
     """
     by_image, by_folio = index
-    if isinstance(position, Mapping) and position.get("shape") in ("point", "rect"):
-        canvas = by_image.get(service_of(position.get("image")))
-        if canvas:
-            return canvas, "image"
+    for frame in placement.frames_of(position):
+        if frame.get("shape") in ("point", "rect"):
+            canvas = by_image.get(service_of(frame.get("image")))
+            if canvas:
+                return canvas, "image"
     if isinstance(folio, (str, int)) and not isinstance(folio, bool):
         canvas = by_folio.get(str(folio).strip().lower())
         if canvas:
@@ -186,9 +190,9 @@ def export_counts(entries, pages):
     """
     index = page_index(pages)
     zones = [
-        (position, folio)
+        (frame, folio)
         for position, folio in entries
-        if isinstance(position, Mapping) and position.get("shape") in ("point", "rect")
+        for frame in placement.frames_of(position)
     ]
     matched = [1 for position, folio in zones if page_of(position, folio, index)[0]]
     return {"zones": len(zones), "matched": len(matched)}
@@ -278,7 +282,13 @@ def canvas_for(position, canvases):
 def services_of(rows, canvases, extra=()):
     """The distinct image services the *rows*' positions and the positions *extra* name, in that order; a position no canvas matches names none."""
     found = {}
-    positions = [(row.cells.get("position") or {}).get("value") for row in rows]
+    positions = [
+        position
+        for row in rows
+        for position in placement.frames_of(
+            (row.cells.get("position") or {}).get("value")
+        )
+    ]
     for position in [*positions, *extra]:
         if not isinstance(position, Mapping):
             continue

@@ -32,7 +32,11 @@ from django.utils import timezone
 
 from arches.app.models.models import CardXNodeXWidget
 
-from manuspectrum.constants.analysis_batches import RUN_KIND
+from manuspectrum.constants.analysis_batches import (
+    IMAGES_WAITING,
+    RUN_KIND,
+    UNDO_WAITING,
+)
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
 from manuspectrum.measurement_files import catalogue, staging
 from manuspectrum.measurement_files.converters.registry import HEAD_SIZE
@@ -692,8 +696,9 @@ def task_for(run):
 def work_remains(run):
     """Whether the run's current phase still has items for a worker (free, or claimed).
 
-    An analyses run in ``writing`` also has work while a row is ``ready``, one
-    in ``undoing`` while a row is ``written`` and has not failed its undo.
+    An analyses run in ``writing`` also has work while a row is ``ready`` or
+    waits for its images (``IMAGES_WAITING``), one
+    in ``undoing`` while a row is ``written`` and has not failed its undo (``UNDO_WAITING``).
     """
     phase = PHASES.get(run.state)
     if phase is None:
@@ -701,8 +706,10 @@ def work_remains(run):
     if run.kind == RUN_KIND and run.state == "writing":
         if run.rows.filter(state="ready").exists():
             return True
+        if run.rows.filter(IMAGES_WAITING).exists():
+            return True
     if run.kind == RUN_KIND and run.state == "undoing":
-        if run.rows.filter(state="written", error="").exists():
+        if run.rows.filter(UNDO_WAITING).exists():
             return True
     return run.items.filter(phase[1] | Q(state="claimed")).exists()
 

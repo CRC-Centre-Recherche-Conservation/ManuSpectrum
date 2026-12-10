@@ -80,6 +80,7 @@ PREFIXED = [
     ("snippets/edge-rules.conf", "api/explorer/events", "explorer-events"),
     ("snippets/edge-rules.conf", f"mvt/{UUID}/5/16/11.pbf", "mvt"),
     ("snippets/edge-rules.conf", "iiifannotations", "iiifannotations"),
+    ("snippets/edge-rules.conf", "image-service-manager", "manifest_manager"),
     ("snippets/media.conf", f"files/{UUID}", "file_access"),
 ]
 # Arches routes the edge answers with a bare 404: (path below the language
@@ -397,6 +398,45 @@ class EdgeContractTests(SimpleTestCase):
             int(limit.group(1)) * 1024 * 1024,
             "the body limit must fit the largest ZIP",
         )
+
+    def test_the_image_service_manager_streams_an_image_of_the_deposit_size(self):
+        for code, _ in settings.LANGUAGES:
+            body = self.location_body(
+                "snippets/edge-rules.conf", f"/{code}/image-service-manager"
+            )
+            self.assertIn("proxy_request_buffering off;", body)
+            self.assertIn("proxy_read_timeout 120s;", body)
+            self.assertIn("proxy_next_upstream off;", body)
+            self.assertRegex(body, r"limit_req zone=api burst=\d+ nodelay;")
+            self.assertIn("limit_conn perip", body)
+            limit = re.search(r"client_max_body_size (\d+)m;", body)
+            self.assertIsNotNone(limit)
+            self.assertLessEqual(
+                settings.ANALYSIS_IMAGE_MAX_BYTES,
+                int(limit.group(1)) * 1024 * 1024,
+                "the body limit must fit the largest image",
+            )
+
+    def test_the_analysis_deposit_fits_the_largest_image(self):
+        body = self.location_body(
+            "snippets/edge-rules.conf", f"/api/analysis-batches/runs/{UUID}/files"
+        )
+        limit = re.search(r"client_max_body_size (\d+)m;", body)
+        self.assertIsNotNone(limit)
+        self.assertLessEqual(
+            settings.ANALYSIS_IMAGE_MAX_BYTES,
+            int(limit.group(1)) * 1024 * 1024,
+            "the body limit must fit the largest image",
+        )
+
+    def test_the_image_service_manager_location_is_the_deposit_one(self):
+        deposit = self.location_body(
+            "snippets/edge-rules.conf", f"/api/analysis-batches/runs/{UUID}/files"
+        )
+        body = self.location_body(
+            "snippets/edge-rules.conf", "/en/image-service-manager"
+        )
+        self.assertEqual(body, deposit)
 
     def test_module_scripts_are_served_as_javascript(self):
         text = (NGINX_DIR / "nginx.conf").read_text()

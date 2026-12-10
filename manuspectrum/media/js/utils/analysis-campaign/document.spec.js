@@ -360,9 +360,56 @@ describe("loadImageText", () => {
         );
         expect(
             await loadImageText({ store, documentId: "d1", fetchImpl }),
-        ).toBe("Document image: 1 view");
+        ).toBe("This document has an image.");
         expect(fetchImpl.mock.calls[0][0]).toBe("/iiif/v3/manifest/d1");
         expect(store.memo.mock.calls.at(-1)[0]).toBe("document:manifest:d1");
+    });
+
+    it("counts the canvases the run's document-manifest answer holds and never reads the public manifest", async () => {
+        const fetchImpl = vi.fn();
+        const api = {
+            documentManifest: vi.fn(async () => ({
+                state: "attached",
+                views: 527,
+            })),
+        };
+        expect(
+            await loadImageText({
+                store,
+                documentId: "d1",
+                runId: "r1",
+                api,
+                fetchImpl,
+            }),
+        ).toBe("Document image: 527 views");
+        expect(api.documentManifest).toHaveBeenCalledWith("r1");
+        expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("says there is no image, without a request, when the run's answer says none", async () => {
+        const fetchImpl = vi.fn();
+        const api = { documentManifest: async () => ({ state: "none" }) };
+        expect(
+            await loadImageText({
+                store,
+                documentId: "d1",
+                runId: "r1",
+                api,
+                fetchImpl,
+            }),
+        ).toMatch(/has no image/);
+        expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("says nothing when the run's answer fails", async () => {
+        const api = {
+            documentManifest: async () => {
+                throw new Error("down");
+            },
+        };
+        expect(
+            await loadImageText({ store, documentId: "d1", runId: "r1", api }),
+        ).toBeNull();
     });
 
     it("says there is no image on a 404", async () => {

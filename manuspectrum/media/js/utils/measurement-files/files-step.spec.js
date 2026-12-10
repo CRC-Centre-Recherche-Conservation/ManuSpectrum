@@ -20,7 +20,6 @@ import {
     foldersOf,
     folderState,
     refusalSummary,
-    sendAnnouncement,
     mergeRefusals,
     limitsLine,
     sourcesFor,
@@ -122,19 +121,6 @@ describe("sendLine and zipLine", () => {
         ).toBe("Sending: 0 / 1 file · package 1 / 1");
         expect(zipLine(1)).toBe("ZIP · 1 file extracted");
         expect(zipLine(150)).toBe("ZIP · 150 files extracted");
-    });
-});
-
-describe("sendAnnouncement", () => {
-    const at = (sent) => ({ sentFiles: sent, totalFiles: 100 });
-
-    it("changes only at the start, each 25 % and the end", () => {
-        expect(sendAnnouncement(null)).toBe("");
-        expect(sendAnnouncement(at(0))).toBe("Sending: 0 percent");
-        expect(sendAnnouncement(at(24))).toBe("Sending: 0 percent");
-        expect(sendAnnouncement(at(25))).toBe("Sending: 25 percent");
-        expect(sendAnnouncement(at(74))).toBe("Sending: 50 percent");
-        expect(sendAnnouncement(at(100))).toBe("Sending: 100 percent");
     });
 });
 
@@ -269,6 +255,20 @@ describe("mergeRefusals", () => {
 describe("limitsLine", () => {
     it("reads the run's file count and the per-file size in MB", () => {
         expect(limitsLine({ run_files: 500, file_bytes: 26214400 })).toBe(
+            "Up to 500 files, 25 MB per file; subfolders are kept.",
+        );
+    });
+
+    it("adds the cap of an image when the run's limits carry a different one", () => {
+        const limits = {
+            run_files: 500,
+            file_bytes: 26214400,
+            image_bytes: 524288000,
+        };
+        expect(limitsLine(limits)).toBe(
+            "Up to 500 files, 25 MB per file; subfolders are kept. Images: 500 MB each.",
+        );
+        expect(limitsLine({ ...limits, image_bytes: 26214400 })).toBe(
             "Up to 500 files, 25 MB per file; subfolders are kept.",
         );
     });

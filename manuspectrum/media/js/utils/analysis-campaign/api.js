@@ -74,7 +74,13 @@ export const flat = (answer) => {
  * `forgetSetting`, 204). `pages` reads the Document's canvases of the run and
  * `place` writes one position per row (`{row, position, point?, folio?,
  * confirm?}`) and checks Component zones (`zones`, `{key: bool}`), the
- * server's answer unchanged. Errors are `ApiError` as in the measurement client.
+ * server's answer unchanged. `documentManifest` reads and
+ * `attachManifest` writes the Document's manifest (`{url}` or `{manifest}`);
+ * `sendManifestForm` posts a form to Arches' Image Service Manager route
+ * (`arches.urls.manifest_manager`) and follows its bytes through `onProgress`.
+ * `imageUrl` is the address of the private JPEG preview of a deposited image
+ * (`?w=256|1024`), for an `<img>`: nothing is fetched.
+ * Errors are `ApiError` as in the measurement client.
  * Rows and decisions answer the server's body unchanged; no rule lives here.
  */
 export const createCampaignApi = ({
@@ -170,6 +176,8 @@ export const createCampaignApi = ({
                 ...(config === undefined ? {} : { config }),
             }),
         preview: (runId, itemId) => get(run(runId, `/files/${itemId}/preview`)),
+        imageUrl: (runId, itemId, width = 256) =>
+            run(runId, `/files/${itemId}/image${query({ w: width })}`),
 
         rows: (runId) => get(run(runId, "/rows")),
         row: (runId, rowId) =>
@@ -184,6 +192,15 @@ export const createCampaignApi = ({
             call(run(runId, `/rows/${rowId}`), { method: "DELETE" }),
 
         pages: (runId) => get(run(runId, "/pages")),
+        documentManifest: (runId) => get(run(runId, "/document-manifest")),
+        attachManifest: (runId, body) =>
+            send("POST", run(runId, "/document-manifest"), body),
+        sendManifestForm: (form, { onProgress } = {}) => {
+            const url = urls.manifestManager || arches.urls.manifest_manager;
+            if (!url)
+                throw new Error("arches.urls.manifest_manager is missing");
+            return call(url, { method: "POST", form, onProgress });
+        },
         place: (runId, items, zones) =>
             send("POST", run(runId, "/placements"), {
                 items,

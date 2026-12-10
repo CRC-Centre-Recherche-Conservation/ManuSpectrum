@@ -523,3 +523,24 @@ describe("tableValue", () => {
         });
     });
 });
+
+describe("the files cell of an imaging row", () => {
+    it("counts its images and frames, and keeps the plain count of a point", () => {
+        const imaging = rowView(
+            row(2, {
+                kind: "imaging",
+                files: [{ id: "a", name: "a.tif", nature: "image" }],
+                cells: { position: { value: { frames: [{}, {}] } } },
+            }),
+            context(),
+        );
+        expect(imaging.cells.find((cell) => cell.column === "files").text).toBe(
+            "1 image, 2 frames",
+        );
+        expect(imaging.files).toBe(1);
+        const point = rowView(row(1), context());
+        expect(point.cells.find((cell) => cell.column === "files").text).toBe(
+            "1",
+        );
+    });
+});

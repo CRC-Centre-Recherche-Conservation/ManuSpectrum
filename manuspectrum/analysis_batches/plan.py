@@ -19,6 +19,7 @@ resources as ids or placeholders, dates as ISO days, a zone as the feature
 ``geometry.feature`` returns. Turning them into tile data is the writer's.
 """
 
+import os
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Mapping
@@ -29,17 +30,27 @@ from arches.app.utils.permission_backend import (
     get_nodegroups_by_perm,
 )
 
-from manuspectrum.analysis_batches import geometry, names, placement, targets
+from manuspectrum.analysis_batches import (
+    closeups,
+    geometry,
+    names,
+    placement,
+    previews,
+    targets,
+)
 from manuspectrum.constants.analysis_batches import (
+    MANIFEST_SUFFIXES,
     IDENTIFIER_INTERNAL_ITEM,
     NAME_TYPE_PREFERRED_ITEM,
     REQUIRED_FIELDS,
+    UNDO_FAILED,
 )
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif import units
 from manuspectrum.iiif.facts import names_of, refs
 from manuspectrum.iiif.frames import same_geometry
 from manuspectrum.measurement_files import catalogue, prepare
+from manuspectrum.measurement_files.decisions import MACRO_MICRO
 from manuspectrum.models import AnalysisRow, MeasurementItem
 from manuspectrum.permissions.memo import resource_permission_memo
 from manuspectrum.utils.public_visibility import readable_nodegroup_ids
@@ -62,6 +73,9 @@ BLOCK_NOT_CREATABLE = "not_creatable"
 BLOCK_OTHER_PROJECT = "other_project"
 BLOCK_SAMPLE_UNKNOWN = "sample_unknown"
 BLOCK_POSITION_UNCHECKED = "position_unchecked"
+BLOCK_IMAGE_FORMAT = "image_format"
+BLOCK_IMAGE_RANGE = "image_range"
+BLOCK_VIEW_LIMITS = "view_limits"
 
 WARN_TARGETS_DOCUMENT = "targets_document"
 WARN_ZONE_NOT_IN_DOCUMENT = "zone_not_in_document"
@@ -101,6 +115,8 @@ WRITTEN_ROLES = (
     "comp_type",
     "item_visual_is_part_of_document",
     "comp_colour",
+    "imaging",
+    "micro",
     "comp_zone",
 )
 MODELS = ("analysis", "sample", "component")
@@ -111,9 +127,10 @@ JOURNALED_STATES = ("written", "kept")
 
 
 def journal_counts(run):
-    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held", "whole_document"}``.
+    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held", "whole_document", "manifests", "images"}``.
 
-    A ``written`` row counts by the ``action`` of its journal, a ``written``
+    A ``written`` row counts by the ``action`` of its journal (one whose
+    images failed to publish counts failed too), a ``written``
     file as one file whatever it stored (the unit of the plan's ``files``), a
     ``failed`` row or file as failed. ``held``
     counts the files left out because the Analysis already holds one: a
@@ -123,7 +140,9 @@ def journal_counts(run):
     the campaign report; the notice sent to its owner names the first four.
     ``whole_document`` counts the created Analyses whose row targeted the
     Document itself (the journal's ``whole_document``; an older journal
-    without the key counts 0).
+    without the key counts 0). ``manifests`` and ``images`` count the imaging
+    manifests a ``written`` row published (journal ``manifest`` with ``done``)
+    and the images they hold.
     """
     out = {
         "created": 0,
@@ -132,9 +151,13 @@ def journal_counts(run):
         "failed": 0,
         "held": 0,
         "whole_document": 0,
+        "manifests": 0,
+        "images": 0,
     }
-    for state, written in run.rows.values_list("state", "written"):
-        out["failed"] += state == "failed"
+    for state, written, error in run.rows.values_list("state", "written", "error"):
+        out["failed"] += state == "failed" or (
+            state == "written" and bool(error) and error != UNDO_FAILED
+        )
         if state == "written":
             action = (written or {}).get("action")
             out["created"] += action == "create"
@@ -142,6 +165,10 @@ def journal_counts(run):
                 (written or {}).get("whole_document")
             )
             out["completed"] += action == "complete"
+            manifest = (written or {}).get("manifest") or {}
+            if manifest.get("done") and manifest.get("globalid"):
+                out["manifests"] += 1
+                out["images"] += len(manifest.get("items") or ())
     for state in run.items.values_list("state", flat=True):
         out["failed"] += state == "failed"
         out["files"] += state == "written"
@@ -227,6 +254,12 @@ class RowPlan:
     warnings: list = field(default_factory=list)
     analysis_id: str | None = None
     zone_state: str = ""
+    images: int = 0
+
+    @property
+    def public_at_creation(self):
+        """Whether writing this row publishes images: they are online (Cantaloupe has no access control) as soon as the manifest is made, embargo or not."""
+        return self.images > 0
 
     def ops_for(self, role):
         """The ops of the card *role*, in order."""
@@ -296,6 +329,8 @@ class Context:
     undecided: set
     parents: dict
     readable: frozenset
+    images: dict = field(default_factory=dict)
+    limits: object = None
     samples: set = field(default_factory=set)
     component_names: dict = field(default_factory=dict)
     planned_components: set = field(default_factory=set)
@@ -442,11 +477,23 @@ def context(run, frames=None):
         undecided=_undecided(options),
         parents=parents,
         readable=readable,
+        images=_row_images(run),
+        limits=closeups.limits(),
         samples=document_samples(user, document, component_ids, nodes["sample_from"]),
     )
     _seed_spots(ctx)
     _seed_written(ctx)
     return ctx
+
+
+def _row_images(run):
+    """``{row id: [image item]}``: the deposited images each row of *run* holds, in name order, one query."""
+    found = defaultdict(list)
+    for item in MeasurementItem.objects.filter(
+        run=run, nature="image", state="prepared", row__isnull=False
+    ).order_by("relative_dir", "source_name", "id"):
+        found[str(item.row_id)].append(item)
+    return found
 
 
 def read_tiles(analyses, groups):
@@ -609,6 +656,22 @@ def _zone(ctx, draft, position, role):
     return feature, "placed"
 
 
+def _zones(ctx, draft, frames, role):
+    """``(zone, state)`` of the *frames* of a row: the feature of one frame, the list of features of several (one per canvas, each stamped for its own), ``None`` unless every frame is placed.
+
+    The state is the worst of the frames: ``unplaced``, else ``unchecked``,
+    else ``estimated``, else ``placed``.
+    """
+    found = [_zone(ctx, draft, frame, role) for frame in frames]
+    states = [state for _, state in found]
+    for state in ("unplaced", "unchecked"):
+        if state in states:
+            return None, state
+    state = "estimated" if "estimated" in states else "placed"
+    features = [feature for feature, _ in found]
+    return (features[0] if len(features) == 1 else features), state
+
+
 _ZONE_WARNINGS = {
     "zone_not_in_document": WARN_ZONE_NOT_IN_DOCUMENT,
     "zone_without_service": WARN_ZONE_WITHOUT_SERVICE,
@@ -616,8 +679,16 @@ _ZONE_WARNINGS = {
 }
 
 
+def _frames(row):
+    return placement.frames_of(_cell(row, "position"))
+
+
 def _folio_text(row):
+    """The folio of *row* as it names things; none for a row with frames on several pages."""
     folio = _cell(row, "folio")
+    pages = {geometry.service_of(frame.get("image")) for frame in _frames(row)}
+    if len(pages) > 1:
+        return ""
     return names.folio_text(folio) if _text(folio) else ""
 
 
@@ -626,6 +697,57 @@ def _has_zone(ctx, analysis):
     return any(
         placement.holds_zone(value) for value in _stored_values(ctx, analysis, "zone")
     )
+
+
+def _own_photo(row):
+    """Whether *row* is an isolated macro/micro photo taken as an analysis of its own: its image is a view, not a manifest."""
+    technique = (row.cells.get("technique") or {}).get("value")
+    return row.kind == "imaging" and technique == MACRO_MICRO
+
+
+def _manifest_items(ctx, row):
+    """The deposited images the manifest of *row* would be made of: those of an imaging row (an own photo excepted) whose Analysis holds no manifest yet."""
+    if row.kind != "imaging" or _own_photo(row):
+        return []
+    if row.analysis_id and any(
+        present(value) for value in _stored_values(ctx, str(row.analysis_id), "imaging")
+    ):
+        return []
+    return ctx.images.get(str(row.id), [])
+
+
+def _view_items(ctx, row):
+    """The deposited images that become views of the analysis of *row* (macro/micro): those of a point row or of an own photo."""
+    if row.kind == "point" or _own_photo(row):
+        return ctx.images.get(str(row.id), [])
+    return []
+
+
+def _view_op(ctx, draft, resource):
+    """The tile that holds the views of the row's images, one entry per image."""
+    items = _view_items(ctx, draft.row)
+    if items:
+        draft.op(
+            "tile",
+            "analysis",
+            "micro",
+            resource,
+            {"micro": [str(item.id) for item in items]},
+        )
+
+
+def _manifest_op(ctx, draft, resource):
+    """The tile that names the manifest the row's images make, written once they are made; ``images`` counts them."""
+    items = _manifest_items(ctx, draft.row)
+    if items:
+        draft.op(
+            "tile",
+            "analysis",
+            "imaging",
+            resource,
+            {"imaging": f"new:manifest:{draft.row.key}"},
+        )
+        draft.plan.images = len(items)
 
 
 def _blockers(ctx, row, existing):
@@ -640,6 +762,18 @@ def _blockers(ctx, row, existing):
             found.append(BLOCK_REQUIRED_MISSING)
     if row.key in ctx.undecided:
         found.append(BLOCK_PAIR_UNDECIDED)
+    if any(
+        os.path.splitext(item.source_name)[1].lower() not in MANIFEST_SUFFIXES
+        for item in _manifest_items(ctx, row)
+    ):
+        found.append(BLOCK_IMAGE_FORMAT)
+    if any(item.cause == previews.FLOAT_CAUSE for item in _manifest_items(ctx, row)):
+        found.append(BLOCK_IMAGE_RANGE)
+    if any(
+        closeups.refusal(ctx.limits, item, held)
+        for held, item in enumerate(_view_items(ctx, row))
+    ):
+        found.append(BLOCK_VIEW_LIMITS)
     ask = _cell(row, "sample")
     if isinstance(ask, Mapping) and ask.get("resource") not in ctx.samples:
         found.append(BLOCK_SAMPLE_UNKNOWN)
@@ -860,12 +994,6 @@ def _sample(ctx, draft, spot, code, zone, folio_text, target, feature_of, date):
     return placeholder
 
 
-def _position_cell(row):
-    """The position of *row*, ``None`` for a row without one or decided to have none."""
-    position = _cell(row, "position")
-    return position if placement.is_position(position) else None
-
-
 def _no_position(row):
     return placement.is_none(_cell(row, "position"))
 
@@ -878,18 +1006,18 @@ def _build_new(ctx, draft):
     item = ctx.options["techniques"][_cell(row, "technique")]
     target, zone = _component(ctx, draft, folio_text)
     spot, identifier = _spot(ctx, draft, folio_text)
-    position = _position_cell(row)
+    frames = _frames(row)
     feature, state = (None, "")
-    if position is not None:
-        feature, state = _zone(ctx, draft, position, "zone")
+    if frames:
+        feature, state = _zones(ctx, draft, frames, "zone")
     elif _no_position(row):
         state = "none"
     draft.plan.zone_state = state
 
     def feature_of(role):
-        if position is None:
+        if not frames:
             return None
-        return _zone(ctx, _Draft(ctx, row), position, role)[0]
+        return _zone(ctx, _Draft(ctx, row), frames[0], role)[0]
 
     analysis = f"new:analysis:{row.key}"
     sample = _sample(ctx, draft, spot, code, zone, folio_text, target, feature_of, span)
@@ -938,6 +1066,8 @@ def _build_new(ctx, draft):
             "tile", "analysis", "note", analysis, {"statement_content": _both(note)}
         )
     _campaign_tiles(ctx, draft, analysis, _cell(row, "technique"), lambda role: True)
+    _manifest_op(ctx, draft, analysis)
+    _view_op(ctx, draft, analysis)
     if sample:
         draft.op("tile", "analysis", "sample_used", analysis, {"sample_used": sample})
     draft.plan.action = "create"
@@ -1002,12 +1132,12 @@ def _build_existing(ctx, draft):
                 tile=str(tile.pk),
             )
 
-    position = _position_cell(row)
+    frames = _frames(row)
     observed = _stored(ctx, analysis, "component_observed")
     if _no_position(row):
         plan.zone_state = "none"
-    if position is not None:
-        feature, state = _zone(ctx, draft, position, "zone")
+    if frames:
+        feature, state = _zones(ctx, draft, frames, "zone")
         features = [
             f
             for value in stored("zone")
@@ -1015,8 +1145,13 @@ def _build_existing(ctx, draft):
             for f in value.get("features") or ()
         ]
         if features:
-            if feature is not None and not any(
-                same_geometry(f.get("geometry"), feature["geometry"]) for f in features
+            drawn = feature if isinstance(feature, list) else [feature]
+            if any(
+                new is not None
+                and not any(
+                    same_geometry(f.get("geometry"), new["geometry"]) for f in features
+                )
+                for new in drawn
             ):
                 draft.warn(WARN_ZONE_DIFFERS)
         elif observed:
@@ -1066,6 +1201,8 @@ def _build_existing(ctx, draft):
         return not stored(key)
 
     _campaign_tiles(ctx, draft, analysis, _cell(row, "technique"), missing)
+    _manifest_op(ctx, draft, analysis)
+    _view_op(ctx, draft, analysis)
     _differences(ctx, plan, analysis)
     _target_difference(ctx, plan, row, [r for v in observed for r in refs(v[1])])
 
@@ -1087,9 +1224,7 @@ def _build_existing(ctx, draft):
             folio_text,
             target,
             lambda role: (
-                _zone(ctx, _Draft(ctx, row), position, role)[0]
-                if position is not None
-                else None
+                _zone(ctx, _Draft(ctx, row), frames[0], role)[0] if frames else None
             ),
             span,
         )
@@ -1291,22 +1426,22 @@ def _close_spots(ctx):
     """The pairs of rows on one image whose points are closer than ``CLOSE_SPOTS`` of its width and share no spot."""
     cells = defaultdict(list)
     for row in ctx.rows:
-        position = _position_cell(row)
-        try:
-            width = float(position["width"])
-            x, y = float(position["x"]), float(position["y"])
-            if position["shape"] == "rect":
-                x, y = x + float(position["w"]) / 2, y + float(position["h"]) / 2
-            image = geometry.service_of(position["image"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if width <= 0:
-            continue
-        point = (x / width, y / width)
-        spot = spot_key(row)
-        cells[
-            (image, int(point[0] // CLOSE_SPOTS), int(point[1] // CLOSE_SPOTS))
-        ].append((row, point, spot))
+        for position in _frames(row):
+            try:
+                width = float(position["width"])
+                x, y = float(position["x"]), float(position["y"])
+                if position["shape"] == "rect":
+                    x, y = x + float(position["w"]) / 2, y + float(position["h"]) / 2
+                image = geometry.service_of(position["image"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if width <= 0:
+                continue
+            point = (x / width, y / width)
+            spot = spot_key(row)
+            cells[
+                (image, int(point[0] // CLOSE_SPOTS), int(point[1] // CLOSE_SPOTS))
+            ].append((row, point, spot))
     order = {id(row): n for n, row in enumerate(ctx.rows)}
     found = []
     for (image, cx, cy), members in cells.items():
@@ -1323,7 +1458,7 @@ def _close_spots(ctx):
                         ) ** 0.5 < CLOSE_SPOTS
                         if near and not (spot and spot == other_spot):
                             found.append((order[id(row)], order[id(other)], row, other))
-    found.sort(key=lambda pair: pair[:2])
+    found = sorted({pair[:2]: pair for pair in found}.values(), key=lambda p: p[:2])
     return [
         {"code": WARN_SPOTS_CLOSE, "rows": [str(a.id), str(b.id)]}
         for _, _, a, b in found[:MAX_CLOSE_PAIRS]
@@ -1356,12 +1491,17 @@ def plan_run(run, frames=None):
         zones_estimated=0,
         zones_unchecked=0,
         zones_to_check=0,
+        manifests=0,
+        images=0,
+        photos=0,
     )
     for found in plans:
         counts[found.action] += 1
         for op in found.ops:
             if op.kind == "resource" and op.model in ("component", "sample"):
                 counts[f"{op.model}s"] += 1
+        counts["manifests"] += bool(found.images)
+        counts["images"] += found.images
         if found.zone_state in ("placed", "estimated"):
             counts["zones"] += 1
         if found.zone_state == "estimated":
@@ -1372,10 +1512,10 @@ def plan_run(run, frames=None):
             counts["zones_to_check"] += 1
     counts["written"] = sum(1 for row in ctx.rows if row.state == "written")
     result = RunPlan(plans, counts, [])
-    counts["files"] = (
-        MeasurementItem.objects.filter(run=run, row__isnull=False)
-        .exclude(row_id__in=blocked_ids(result))
-        .count()
+    attached = MeasurementItem.objects.filter(run=run, row__isnull=False).exclude(
+        row_id__in=blocked_ids(result)
     )
+    counts["files"] = attached.exclude(nature="image").count()
+    counts["photos"] = attached.filter(nature="image", row__kind="point").count()
     result.warnings = _close_spots(ctx) + _shared_names(plans, run.language)
     return result

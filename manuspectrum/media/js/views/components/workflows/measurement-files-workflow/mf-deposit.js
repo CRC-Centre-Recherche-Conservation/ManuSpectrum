@@ -22,7 +22,6 @@ import {
     limitsLine,
     mergeRefusals,
     refusalSummary,
-    sendAnnouncement,
     sendLine,
     stepState,
     uploadPercent,
@@ -33,6 +32,11 @@ import {
     plural,
     unreadableText,
 } from "utils/measurement-files/messages";
+import {
+    bytesAnnouncement,
+    bytesLine,
+    percentOf,
+} from "utils/measurement-files/upload-progress";
 import { createDropCollector } from "utils/measurement-files/drop-collector";
 import { dropOwnership, hostedModel } from "utils/measurement-files/step-state";
 import {
@@ -45,6 +49,7 @@ import "bindings/dropzone";
 import depositTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-deposit.htm";
 
 const UNSENT_SHOWN = 5;
+const CLOCK_MS = 1000;
 
 /**
  * @param {object} options
@@ -69,7 +74,9 @@ const UNSENT_SHOWN = 5;
  * `refusalNamesId`, `unsent`, `unsentLines`, `zipText`, `limitsText`,
  * `folderInputId`, `zipInputId`, `dropOptions`, `pickFolder`, `pickZip`,
  * `onPicked`), plus `readOnly`, `announcement`, `readingText`, `sendText`,
- * `uploadPercent`, `uploadNow`, `send(entries)`, `setLimits(limits)` and
+ * `bytesText`, `bytesAnnouncement`, `uploadPercent`, `uploadNow` (the bar:
+ * bytes sent, the files sent while the bytes are not known yet),
+ * `send(entries)`, `setLimits(limits)` and
  * `dispose()`. The markup also reads `canRead`,
  * `ready` and `hasStored`, which the host adds to the model.
  */
@@ -99,6 +106,14 @@ export const createDeposit = ({
     self.collecting = ko.observable(false);
     self.sending = ko.observable(false);
     self.progress = ko.observable(null);
+    const bytes = ko.observable(null);
+    const clock = ko.observable(0);
+    let startedAt = 0;
+    let ticker = null;
+    const stopClock = () => {
+        if (ticker !== null) clearInterval(ticker);
+        ticker = null;
+    };
     self.refusals = ko.observableArray([]);
     self.refusalsOpen = ko.observable(false);
     self.zipText = ko.observable("");
@@ -130,9 +145,11 @@ export const createDeposit = ({
     );
     self.readingText = t("mfReadingDropped", "Reading the dropped files…");
     self.announcement = ko.pureComputed(() =>
-        self.collecting() && !self.sending()
-            ? self.readingText
-            : sendAnnouncement(self.progress()),
+        self.collecting() && !self.sending() ? self.readingText : "",
+    );
+    self.bytesAnnouncement = ko.pureComputed(() => bytesAnnouncement(bytes()));
+    self.bytesText = ko.pureComputed(() =>
+        bytes() ? bytesLine(bytes(), Math.max(0, clock() - startedAt)) : "",
     );
     self.sendText = ko.pureComputed(() =>
         self.progress() ? sendLine(self.progress()) : "",
@@ -151,10 +168,12 @@ export const createDeposit = ({
             };
         }),
     );
-    self.uploadPercent = ko.pureComputed(() => uploadPercent(self.progress()));
     self.uploadNow = ko.pureComputed(() =>
-        parseInt(uploadPercent(self.progress()), 10),
+        bytes()
+            ? percentOf(bytes())
+            : parseInt(uploadPercent(self.progress()), 10),
     );
+    self.uploadPercent = ko.pureComputed(() => `${self.uploadNow()}%`);
     self.partText = (part) => `${part.label} (${part.count})`;
     self.toggleRefusalNames = () => self.refusalsOpen(!self.refusalsOpen());
 
@@ -201,6 +220,10 @@ export const createDeposit = ({
             chunksDone: 0,
             chunks: 0,
         });
+        startedAt = Date.now();
+        clock(startedAt);
+        bytes(null);
+        ticker = setInterval(() => clock(Date.now()), CLOCK_MS);
         self.sending(true);
         try {
             const plan = planChunks(entries, planLimits());
@@ -216,6 +239,7 @@ export const createDeposit = ({
             if (chunks.length) {
                 const result = await sendChunks(api, runId, chunks, {
                     onProgress: (p) => self.progress(p),
+                    onBytes: (b) => bytes(b),
                     shouldStop: () => disposed,
                 });
                 refused.push(...result.rejected);
@@ -240,6 +264,8 @@ export const createDeposit = ({
         } catch (failure) {
             onError(failure);
         } finally {
+            stopClock();
+            bytes(null);
             self.progress(null);
             // Last: a batch held back starts its own send from here.
             self.sending(false);
@@ -360,6 +386,7 @@ export const createDeposit = ({
 
     self.dispose = () => {
         disposed = true;
+        stopClock();
         watchers.forEach((watcher) => watcher.dispose());
         guardWatch.dispose();
         if (held.length) notSent(held, "step_left", true);

@@ -5,28 +5,54 @@ Usage:
 """
 
 import hashlib
+import os
+import shutil
+import tempfile
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, nullcontext
 from unittest import mock
 
+import requests
 from celery.exceptions import SoftTimeLimitExceeded
 from django.contrib.auth.models import Group, User
 from django.core.cache import caches
 from django.db import connection
-from django.test import TransactionTestCase
+from django.test.utils import CaptureQueriesContext
+from django.test import TransactionTestCase, override_settings
 
-from arches.app.models.models import File, ResourceInstance, TileModel
+from arches.app.models.models import (
+    CardModel,
+    File,
+    IIIFManifest,
+    Node,
+    NodeGroup,
+    ResourceInstance,
+    TileModel,
+    Widget,
+)
 from arches.app.models.resource import Resource
+from arches.app.models.tile import Tile
 
 from manuspectrum import tasks
-from manuspectrum.analysis_batches import geometry, plan, writer
+from manuspectrum.analysis_batches import geometry, manifests, plan, writer
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import writer as files_writer
+from manuspectrum.measurement_files.writer import digest
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
-from tests.test_analysis_plan import FRAME, MANIFEST, SERVICE, export_zone, position
+from manuspectrum.views import manifest_manager
+from tests.test_analysis_manifests import HOST, INFO, PNG, PUBLIC, answer
+from tests.test_analysis_plan import (
+    FRAME,
+    MANIFEST,
+    SERVICE,
+    export_zone,
+    position,
+)
+from tests.test_analysis_targets import XRF_ITEMS
 from tests.test_analysis_writer import WriteCase
+from tests.test_measurement_writer import publish_graph
 
 CSV = b"energy,counts\n1,2\n2,3\n"
 
@@ -936,3 +962,669 @@ class OneDocumentTests(TransactionTestCase):
             {r.state for r in AnalysisRow.objects.filter(run__in=[first, second])},
             {"written"},
         )
+
+
+class ImagesPhaseCase(WriteRunCase):
+    def setUp(self):
+        super().setUp()
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, ignore_errors=True)
+        override = override_settings(
+            MEDIA_ROOT=self.media,
+            PUBLIC_SERVER_ADDRESS=PUBLIC,
+            ALLOWED_HOSTS=[HOST],
+            SECURE_PROXY_SSL_HEADER=None,
+        )
+        override.enable()
+        self.addCleanup(override.disable)
+        patcher = mock.patch.object(
+            manifest_manager.requests, "get", return_value=answer(INFO)
+        )
+        self.get = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.files_before = File.objects.count()
+        Widget.objects.get_or_create(
+            name="manifest-widget",
+            defaults={
+                "component": "views/components/widgets/manifest-widget",
+                "datatype": "manifest",
+                "defaultconfig": {},
+            },
+        )
+
+    def imaging(self, run, *names, **cells):
+        """A ready imaging row holding one staged image per name."""
+        row = self.new_row(run, **cells)
+        AnalysisRow.objects.filter(pk=row.pk).update(kind="imaging")
+        row.refresh_from_db()
+        for name in names:
+            item_id = uuid.uuid4()
+            MeasurementItem.objects.create(
+                id=item_id,
+                run=run,
+                origin="upload",
+                source_name=name,
+                sha256=item_id.hex * 2,
+                size=len(PNG),
+                staged_name=staging.store(run.id, item_id, PNG, name),
+                nature="image",
+                state="prepared",
+                outcome="not_measure",
+                decision="aside",
+                row=row,
+            )
+        return row
+
+    def manifest_of(self, row):
+        journal = self.row_now(row).written["manifest"]
+        return IIIFManifest.objects.get(globalid=journal["globalid"])
+
+    def canvases(self, manifest):
+        return manifest.manifest["sequences"][0]["canvases"]
+
+    def uploaded(self):
+        folder = os.path.join(self.media, "uploadedfiles")
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def with_layers(self, count=2):
+        """Make ``Tile.save`` of a manifest tile leave *count* layer tiles under it, as the imaging-layers function does."""
+        real = writer.save_tile
+        group = str(self.nodes[("analysis", "chemical_imaging_manifest")].nodegroup_id)
+        layer = self.nodes[("analysis", "imaging_layer_canvas")]
+
+        def saving(tile, tx, user, edit_type, trusted=False):
+            found = real(tile, tx, user, edit_type, trusted=trusted)
+            if str(tile.nodegroup_id) == group and edit_type == "tile create":
+                for n in range(count):
+                    TileModel.objects.create(
+                        resourceinstance_id=tile.resourceinstance_id,
+                        nodegroup_id=layer.nodegroup_id,
+                        parenttile_id=tile.tileid,
+                        data={str(layer.nodeid): f"canvas-{n}"},
+                    )
+            return found
+
+        patcher = mock.patch.object(writer, "save_tile", saving)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class ImagesWriteTests(ImagesPhaseCase):
+    def test_each_imaging_analysis_gets_one_manifest_of_its_images_and_the_tile_that_names_it(
+        self,
+    ):
+        run = self.writing()
+        first = self.imaging(run, "X05-2 Ca K.tif", "X05-2 Fe K.tif", point="a")
+        second = self.imaging(run, "X06-1 Cu K.png", point="b")
+        self.drive(run)
+        self.assertEqual(IIIFManifest.objects.count(), 2)
+        self.assertEqual(self.states(run), ["written", "written"])
+        for row, labels in (
+            (first, ["X05-2 Ca K", "X05-2 Fe K"]),
+            (second, ["X06-1 Cu K"]),
+        ):
+            found = self.row_now(row)
+            manifest = self.manifest_of(row)
+            self.assertEqual(manifest.transactionid, run.transaction_id)
+            self.assertEqual([c["label"] for c in self.canvases(manifest)], labels)
+            self.assertEqual(found.error, "")
+            (tile,) = self.tiles_of(
+                found.written["analysis"], "chemical_imaging_manifest"
+            )
+            node = self.nodes[("analysis", "chemical_imaging_manifest")]
+            self.assertEqual(
+                tile.data[str(node.nodeid)], f"/manifest/{manifest.globalid}"
+            )
+            journal = found.written["manifest"]
+            self.assertTrue(journal["done"])
+            self.assertEqual(len(journal["files"]), len(labels))
+            self.assertEqual(len(journal["items"]), len(labels))
+            self.assertEqual(journal["todo"], [])
+            self.assertIn(
+                {
+                    "id": str(tile.tileid),
+                    "resource": found.written["analysis"],
+                    "role": "imaging",
+                },
+                found.written["tiles"],
+            )
+            self.assertEqual(
+                found.written["digests"][str(tile.tileid)],
+                files_writer.digest(tile.data),
+            )
+
+    def test_the_images_come_after_every_row_and_before_the_files(self):
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", point="a")
+        self.new_row(run, code="X09", point="z")
+        self.deposit(row)
+        seen = []
+        real = files_writer.write_run
+
+        def files(found, chunk=None):
+            seen.append((self.states(run), IIIFManifest.objects.count()))
+            return real(found, chunk=chunk)
+
+        with mock.patch.object(files_writer, "write_run", files):
+            self.drive(run)
+        self.assertEqual(seen[0], (["written", "written"], 1))
+
+    def test_the_layer_tiles_are_journalled_with_their_digests_and_not_doubled(self):
+        self.with_layers(2)
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", "X05-2 Fe K.tif", point="a")
+        self.drive(run)
+        found = self.row_now(row)
+        layers = [t for t in found.written["tiles"] if t["role"] == "layer"]
+        self.assertEqual(len(layers), 2)
+        ids = [t["id"] for t in found.written["tiles"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        for tile in layers:
+            data = TileModel.objects.get(pk=tile["id"]).data
+            self.assertEqual(
+                found.written["digests"][tile["id"]], files_writer.digest(data)
+            )
+            self.assertEqual(tile["resource"], found.written["analysis"])
+
+    def test_a_row_without_image_and_a_point_row_make_no_manifest(self):
+        run = self.writing()
+        self.imaging(run, point="a")
+        point = self.new_row(run, code="X09", point="z")
+        MeasurementItem.objects.create(
+            run=run,
+            origin="upload",
+            source_name="close-up.jpg",
+            sha256="c" * 64,
+            size=1,
+            nature="image",
+            state="prepared",
+            row=point,
+        )
+        self.drive(run)
+        self.assertFalse(IIIFManifest.objects.exists())
+        self.assertEqual(self.get.call_count, 0)
+
+    def test_an_analysis_that_already_holds_a_manifest_gets_no_second_one(self):
+        held = IIIFManifest.objects.create(
+            label="held", url=f"/manifest/{uuid.uuid4()}", manifest={}
+        )
+        self.tile(
+            self.stored, "chemical_imaging_manifest", f"/manifest/{held.globalid}"
+        )
+        run = self.writing()
+        self.imaging(run, "X05-2 Ca K.tif", analysis_id=self.stored.pk)
+        self.drive(run)
+        self.assertEqual(IIIFManifest.objects.count(), 1)
+        self.assertEqual(self.get.call_count, 0)
+
+    def test_the_imaged_analysis_is_indexed_again_after_its_tile(self):
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", point="a")
+        self.drive(run)
+        analysis = self.row_now(row).written["analysis"]
+        self.assertIn("indexed", self.row_now(row).written)
+        self.assertIn(analysis, self.batched()[1:])
+
+    def test_the_run_is_work_while_an_image_is_waiting(self):
+        run = self.writing()
+        self.imaging(run, "X05-2 Ca K.tif", point="a")
+        with self.commit_at_once():
+            self.assertTrue(writer.write_run(run))
+        MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
+        run.refresh_from_db()
+        self.assertEqual(self.states(run), ["written"])
+        self.assertTrue(intake.work_remains(run))
+        self.drive(run)
+        MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
+        run.refresh_from_db()
+        self.assertFalse(intake.work_remains(run))
+
+
+class ImagesInterruptedTests(ImagesPhaseCase):
+    def test_a_chunk_killed_after_the_view_call_and_replayed_makes_no_second_manifest_and_removes_the_leftover(
+        self,
+    ):
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", point="a")
+        real = manifests.create
+        killed = []
+
+        def killing(*args, **kwargs):
+            found = real(*args, **kwargs)
+            if not killed:
+                killed.append(found.globalid)
+                raise SoftTimeLimitExceeded()
+            return found
+
+        with mock.patch.object(manifests, "create", killing):
+            with self.commit_at_once(), self.assertRaises(SoftTimeLimitExceeded):
+                while writer.write_run(run):
+                    pass
+            self.assertEqual(IIIFManifest.objects.count(), 1)
+            self.drive(run)
+        self.assertEqual(IIIFManifest.objects.count(), 1)
+        manifest = self.manifest_of(row)
+        self.assertNotEqual(manifest.globalid, killed[0])
+        self.assertEqual(len(self.canvases(manifest)), 1)
+        self.assertEqual(File.objects.count(), self.files_before + 1)
+        self.assertEqual(len(self.uploaded()), 1)
+
+    def test_a_chunk_killed_after_an_added_image_rebuilds_the_row_without_orphan(self):
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", "X05-2 Fe K.tif", point="a")
+        real = manifests.add
+        killed = []
+
+        def killing(*args, **kwargs):
+            found = real(*args, **kwargs)
+            if not killed:
+                killed.append(1)
+                raise SoftTimeLimitExceeded()
+            return found
+
+        with mock.patch.object(manifests, "add", killing):
+            with self.commit_at_once(), self.assertRaises(SoftTimeLimitExceeded):
+                while writer.write_run(run):
+                    pass
+            self.drive(run)
+        self.assertEqual(IIIFManifest.objects.count(), 1)
+        self.assertEqual(File.objects.count(), self.files_before + 2)
+        self.assertEqual(len(self.canvases(self.manifest_of(row))), 2)
+        self.assertTrue(self.row_now(row).written["manifest"]["done"])
+
+    def test_the_soft_time_limit_inside_the_view_call_is_a_pause_not_a_failure(self):
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", "X05-2 Fe K.tif", point="a")
+        self.get.side_effect = SoftTimeLimitExceeded()
+        with self.commit_at_once(), self.assertRaises(SoftTimeLimitExceeded):
+            while writer.write_run(run):
+                pass
+        found = self.row_now(row)
+        self.assertEqual((found.state, found.error), ("written", ""))
+        self.assertEqual(len(found.written["manifest"]["todo"]), 2)
+        self.assertNotIn("inflight", found.written["manifest"])
+        self.assertEqual(File.objects.count(), self.files_before)
+        self.assertEqual(self.uploaded(), [])
+        self.get.side_effect = None
+        self.get.return_value = answer(INFO)
+        self.drive(run)
+        self.assertEqual(self.row_now(row).error, "")
+        self.assertEqual(len(self.canvases(self.manifest_of(row))), 2)
+
+    def test_a_call_killed_in_the_view_leaves_a_file_the_next_chunk_removes(self):
+        class Killed(BaseException):
+            pass
+
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", point="a")
+        self.get.side_effect = Killed()
+        with self.commit_at_once(), self.assertRaises(Killed):
+            while writer.write_run(run):
+                pass
+        orphan = File.objects.get(tile__isnull=True, path__endswith="X05-2_Ca_K.tif")
+        self.assertEqual(
+            self.row_now(row).written["manifest"]["inflight"], "X05-2_Ca_K.tif"
+        )
+        self.get.side_effect = None
+        self.get.return_value = answer(INFO)
+        self.drive(run)
+        self.assertFalse(File.objects.filter(pk=orphan.pk).exists())
+        self.assertEqual(File.objects.count(), self.files_before + 1)
+        self.assertEqual(self.uploaded(), ["X05-2_Ca_K.tif"])
+        self.assertNotIn("inflight", self.row_now(row).written["manifest"])
+
+    def test_a_reset_removes_the_file_a_killed_call_left_and_forgets_its_name(self):
+        class Killed(BaseException):
+            pass
+
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", point="a")
+        self.get.side_effect = Killed()
+        with self.commit_at_once(), self.assertRaises(Killed):
+            while writer.write_run(run):
+                pass
+        orphan = File.objects.get(tile__isnull=True, path__endswith="X05-2_Ca_K.tif")
+        self.assertEqual(self.uploaded(), ["X05-2_Ca_K.tif"])
+
+        with self.commit_at_once():
+            writer._reset_manifest(run, self.row_now(row))
+
+        self.assertFalse(File.objects.filter(pk=orphan.pk).exists())
+        self.assertEqual(self.uploaded(), [])
+        self.assertNotIn("inflight", self.row_now(row).written["manifest"])
+
+    def test_a_stop_between_two_images_resumes_with_the_same_manifest(self):
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", "X05-2 Fe K.tif", point="a")
+        real = manifests.create
+        made = []
+
+        def stopping(*args, **kwargs):
+            found = real(*args, **kwargs)
+            made.append(found.globalid)
+            MeasurementRun.objects.filter(pk=run.pk).update(stop_requested=True)
+            return found
+
+        with mock.patch.object(manifests, "create", stopping):
+            with self.commit_at_once():
+                while writer.write_run(run):
+                    pass
+        run.refresh_from_db()
+        self.assertEqual(run.state, "review")
+        self.assertEqual(
+            self.row_now(row).written["manifest"]["globalid"], str(made[0])
+        )
+        self.assertFalse(self.row_now(row).written["manifest"]["done"])
+        MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
+        self.drive(run)
+        self.assertEqual(IIIFManifest.objects.count(), 1)
+        self.assertEqual(str(self.manifest_of(row).globalid), str(made[0]))
+        self.assertEqual(len(self.canvases(self.manifest_of(row))), 2)
+        self.assertTrue(self.row_now(row).written["manifest"]["done"])
+
+
+class ImagesFailureTests(ImagesPhaseCase):
+    def test_a_failed_image_removes_the_partial_manifest_and_keeps_the_analysis(self):
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", "X05-2 Fe K.tif", point="a")
+        self.get.side_effect = [answer(INFO), requests.ConnectionError("down")]
+        self.drive(run)
+        found = self.row_now(row)
+        self.assertEqual((found.state, found.error), ("written", "image_service"))
+        self.assertTrue(
+            ResourceInstance.objects.filter(pk=found.written["analysis"]).exists()
+        )
+        self.assertFalse(IIIFManifest.objects.exists())
+        self.assertEqual(File.objects.count(), self.files_before)
+        self.assertEqual(self.uploaded(), [])
+        self.assertEqual(
+            self.tiles_of(found.written["analysis"], "chemical_imaging_manifest"), []
+        )
+        self.assertEqual(run.state, "written")
+        self.assertEqual(plan.journal_counts(run)["failed"], 1)
+
+    def test_a_retry_puts_the_row_back_and_publishes_the_images(self):
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", point="a")
+        self.get.side_effect = requests.ConnectionError("down")
+        self.drive(run)
+        self.assertEqual(self.row_now(row).error, "image_service")
+        self.get.side_effect = None
+        self.get.return_value = answer(INFO)
+        self.assertEqual(writer.reset_image_failures(run), 1)
+        self.assertEqual(writer.reset_image_failures(run), 0)
+        MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
+        self.drive(run)
+        found = self.row_now(row)
+        self.assertEqual(found.error, "")
+        self.assertEqual(IIIFManifest.objects.count(), 1)
+        self.assertTrue(found.written["manifest"]["done"])
+        self.assertEqual(
+            len(self.tiles_of(found.written["analysis"], "chemical_imaging_manifest")),
+            1,
+        )
+
+    def test_a_user_who_left_the_groups_between_rows_and_images_publishes_nothing(self):
+        run = self.writing()
+        row = self.imaging(run, "X05-2 Ca K.tif", point="a")
+        real = manifests.create
+
+        def leaving(*args, **kwargs):
+            self.user.groups.clear()
+            return real(*args, **kwargs)
+
+        with mock.patch.object(manifests, "create", leaving):
+            self.drive(run)
+        found = self.row_now(row)
+        self.assertEqual(found.error, "not_permitted")
+        self.assertFalse(IIIFManifest.objects.exists())
+        self.assertEqual(File.objects.count(), self.files_before)
+
+
+class ImagesScaleTests(ImagesPhaseCase):
+    def steps(self, rows):
+        """The SQL count of each call of ``write_run`` after the rows, for *rows* imaging rows of three images."""
+        run = self.writing()
+        for n in range(rows):
+            self.imaging(
+                run, f"a{n} Ca K.tif", f"a{n} Fe K.tif", f"a{n} Cu K.tif", point=f"p{n}"
+            )
+        with self.commit_at_once():
+            while self.states(run).count("ready"):
+                writer.write_run(run)
+            counts = []
+            while True:
+                with CaptureQueriesContext(connection) as captured:
+                    more = writer.write_run(run)
+                counts.append(len(captured))
+                if not more:
+                    return counts
+
+    def test_the_sql_of_an_image_does_not_grow_with_the_rows_of_the_run(self):
+        self.steps(1)
+        small, large = self.steps(2), self.steps(8)
+        self.assertEqual(small[:3], large[:3])
+        self.assertEqual(large[3:6], small[3:6])
+        self.assertEqual(large[-4:-1], small[-4:-1])
+
+
+class MicroViewWriteCase(WriteRunCase):
+    """The macro/micro views of a point row: its attached images stored in the micro-imaging card, two cards deep."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        group = NodeGroup.objects.create(nodegroupid=uuid.uuid4(), cardinality="1")
+        cls.wrapper = Node.objects.create(
+            nodeid=uuid.uuid4(),
+            graph=cls.graphs["analysis"],
+            nodegroup=group,
+            name="imagery",
+            alias="imagery",
+            datatype="string",
+            istopnode=False,
+        )
+        CardModel.objects.create(
+            cardid=uuid.uuid4(),
+            name="imagery",
+            graph=cls.graphs["analysis"],
+            nodegroup=group,
+            active=True,
+            visible=True,
+        )
+        NodeGroup.objects.filter(
+            pk=cls.nodes[("analysis", "micro_macro_imaging")].nodegroup_id
+        ).update(parentnodegroup_id=group.pk)
+        publish_graph(cls.graphs["analysis"])
+
+    def setUp(self):
+        super().setUp()
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=self.media)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.files_before = File.objects.count()
+
+    def view(self, row, name, data):
+        item_id = uuid.uuid4()
+        return MeasurementItem.objects.create(
+            id=item_id,
+            run=row.run,
+            origin="upload",
+            source_name=name,
+            sha256=item_id.hex * 2,
+            size=len(data),
+            staged_name=staging.store(row.run.id, item_id, data, name),
+            nature="image",
+            state="prepared",
+            outcome="not_measure",
+            decision="aside",
+            row=row,
+        )
+
+    def uploaded(self):
+        folder = os.path.join(self.media, "uploadedfiles")
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def micro_tiles(self, analysis):
+        return list(self.tiles_of(analysis, "micro_macro_imaging"))
+
+    def written(self, row):
+        return self.row_now(row).written
+
+
+class MicroViewTests(MicroViewWriteCase):
+    JPEG = b"\xff\xd8\xff\xe0jpeg-bytes"
+    PNGBYTES = PNG
+
+    def write_two_views(self, bulk):
+        run = self.writing()
+        self.run = run
+        row = self.new_row(run)
+        first = self.view(row, "S1_f12v_X03_loupe.jpg", self.JPEG)
+        second = self.view(row, "S1_f12v_X03_wide.png", self.PNGBYTES)
+        with override_settings(ANALYSIS_BATCH_BULK_WRITE=bulk):
+            self.drive(run)
+        self.assertEqual(self.states(run), ["written"])
+        return row, first, second
+
+    def check_views(self, row, first, second):
+        written = self.written(row)
+        (tile,) = self.micro_tiles(written["analysis"])
+        node = str(self.nodes[("analysis", "micro_macro_imaging")].nodeid)
+        entries = tile.data[node]
+        self.assertEqual(
+            [e["name"] for e in entries], [first.source_name, second.source_name]
+        )
+        stored = [File.objects.get(pk=e["file_id"]) for e in entries]
+        self.assertEqual([f.path.read() for f in stored], [self.JPEG, self.PNGBYTES])
+        self.assertEqual(
+            [e["url"] for e in entries], [f"/files/{e['file_id']}" for e in entries]
+        )
+        self.assertEqual(entries[0]["type"], "image/jpeg")
+        self.assertEqual(sorted(written["files"]), sorted(str(f.pk) for f in stored))
+        self.assertEqual(
+            [t for t in written["tiles"] if t["id"] == str(tile.pk)],
+            [
+                {
+                    "id": str(tile.pk),
+                    "resource": written["analysis"],
+                    "role": "micro",
+                }
+            ],
+        )
+        self.assertEqual(written["digests"][str(tile.pk)], digest(tile.data))
+        (wrapper,) = TileModel.objects.filter(
+            resourceinstance_id=written["analysis"],
+            nodegroup_id=self.wrapper.nodegroup_id,
+        )
+        self.assertEqual(str(tile.parenttile_id), str(wrapper.pk))
+
+    def test_the_views_of_a_new_analysis_are_one_micro_tile_with_tile_save(self):
+        self.check_views(*self.write_two_views(bulk=False))
+
+    def test_the_views_of_a_new_analysis_are_one_micro_tile_with_the_bulk_switch_on(
+        self,
+    ):
+        self.check_views(*self.write_two_views(bulk=True))
+
+    def test_a_file_tile_never_goes_in_bulk(self):
+        saved = []
+        real = Tile.save
+
+        def save(tile, **kwargs):
+            saved.append(str(tile.nodegroup_id))
+            return real(tile, **kwargs)
+
+        with mock.patch.object(Tile, "save", autospec=True, side_effect=save):
+            self.write_two_views(bulk=True)
+        self.assertIn(
+            str(self.nodes[("analysis", "micro_macro_imaging")].nodegroup_id), saved
+        )
+
+    def test_an_isolated_photo_of_its_own_is_a_micro_view_and_no_manifest(self):
+        run = self.writing(techniques={"macro_micro": XRF_ITEMS[0]})
+        self.run = run
+        row = self.new_row(run, technique="macro_micro", code="loupe")
+        AnalysisRow.objects.filter(pk=row.pk).update(kind="imaging")
+        row.refresh_from_db()
+        self.view(row, "Loupe_f3r.jpg", self.JPEG)
+        self.drive(run)
+        self.assertEqual(self.states(run), ["written"])
+        written = self.written(row)
+        self.assertNotIn("manifest", written)
+        (tile,) = self.micro_tiles(written["analysis"])
+        self.assertEqual(
+            len(tile.data[str(self.nodes[("analysis", "micro_macro_imaging")].nodeid)]),
+            1,
+        )
+        self.assertEqual(
+            self.tiles_of(written["analysis"], "chemical_imaging_manifest"), []
+        )
+        self.assertFalse(IIIFManifest.objects.exists())
+
+    def test_the_views_are_added_to_a_stored_analysis(self):
+        stored = self.new_resource("analysis", "X07 - f12v")
+        self.tile(stored, "component_observed", self.refs(self.document))
+        run = self.writing()
+        self.run = run
+        row = self.row(
+            run,
+            analysis_id=stored.pk,
+            technique="xrf",
+            code="X07",
+            folio="12v",
+            date="2026-02-12",
+        )
+        self.view(row, "S1_f12v_X07_loupe.jpg", self.JPEG)
+        self.drive(run)
+        self.assertEqual(self.states(run), ["written"])
+        (tile,) = self.micro_tiles(str(stored.pk))
+        self.assertEqual(len(self.written(row)["files"]), 1)
+        self.assertEqual(self.written(row)["action"], "complete")
+
+    def test_a_row_without_view_stores_no_file(self):
+        run = self.writing()
+        self.run = run
+        row = self.new_row(run)
+        self.drive(run)
+        self.assertNotIn("files", self.written(row))
+        self.assertEqual(File.objects.count(), self.files_before)
+
+    def test_a_failed_write_leaves_no_file_and_no_bytes(self):
+        run = self.writing()
+        self.run = run
+        row = self.new_row(run)
+        self.view(row, "S1_f12v_X03_loupe.jpg", self.JPEG)
+        self.view(row, "S1_f12v_X03_wide.png", self.PNGBYTES)
+        micro = str(self.nodes[("analysis", "micro_macro_imaging")].nodegroup_id)
+        real = writer._persist
+
+        def persist(run, tile, edit_type):
+            if str(tile.nodegroup_id) == micro:
+                raise RuntimeError("boom")
+            return real(run, tile, edit_type)
+
+        with (
+            mock.patch.object(writer, "_persist", persist),
+            self.assertLogs("manuspectrum.analysis_batches.writer", "ERROR"),
+        ):
+            self.drive(run)
+        found = AnalysisRow.objects.get(pk=row.pk)
+        self.assertEqual((found.state, found.error), ("failed", "write_failed"))
+        self.assertEqual(File.objects.count(), self.files_before)
+        self.assertEqual(self.uploaded(), [])
+
+    def test_a_staged_image_that_is_gone_fails_the_row_and_leaves_nothing(self):
+        run = self.writing()
+        self.run = run
+        row = self.new_row(run)
+        self.view(row, "S1_f12v_X03_loupe.jpg", self.JPEG)
+        gone = self.view(row, "S1_f12v_X03_wide.png", self.PNGBYTES)
+        staging.remove_item(run.id, gone.id)
+        self.drive(run)
+        found = AnalysisRow.objects.get(pk=row.pk)
+        self.assertEqual((found.state, found.error), ("failed", "write_failed"))
+        self.assertEqual(File.objects.count(), self.files_before)
+        self.assertEqual(self.uploaded(), [])

@@ -16,6 +16,7 @@ import math
 import uuid
 from collections import Counter
 from collections.abc import Mapping
+from functools import partial
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.db import transaction
@@ -24,6 +25,7 @@ from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
 from manuspectrum.analysis_batches import (
+    closeups,
     geometry,
     merge,
     placement,
@@ -626,6 +628,24 @@ def _link_items(items, drafts, row_ids):
         MeasurementItem.objects.bulk_update(changed, ["row"])
 
 
+def _set_aside_refused(items, refused):
+    """Set aside, with their reason as the cause, the isolated photos the micro-imaging card refuses (*refused*, ``{item id: reason}``); drop that cause from a photo the card takes now. Another cause stays."""
+    reasons = {closeups.REASON_FORMAT, closeups.REASON_SIZE}
+    changed = []
+    for item in items:
+        reason = refused.get(str(item.id), "")
+        if item.cause not in ("", *reasons) or (
+            item.cause == reason and (item.decision == "aside" or not reason)
+        ):
+            continue
+        item.cause = reason
+        if reason:
+            item.decision = "aside"
+        changed.append(item)
+    if changed:
+        MeasurementItem.objects.bulk_update(changed, ["decision", "cause"])
+
+
 def build_rows(run, cards=None):
     """Read the run's sources, merge them and write the run's rows.
 
@@ -662,6 +682,15 @@ def build_rows(run, cards=None):
             excluded,
         )
         partials.extend(existing.partials(cards, shelfmark, codes))
+        isolated = set(ungrouped)
+        partials, image_targets, refused = images.place_isolated(
+            partials,
+            [i for i in items if str(i.id) in isolated],
+            run.options.get("image_choices") or {},
+            closeups.limits(),
+            shelfmark,
+            codes,
+        )
         unknown = {}
         partials = _translate_techniques(partials, words, excluded, unknown)
 
@@ -699,6 +728,7 @@ def build_rows(run, cards=None):
 
         ids = _write_rows(run, drafts, old_rows, successors)
         _link_items(items, drafts, ids)
+        _set_aside_refused(items, refused)
 
         set_options(
             run,
@@ -708,6 +738,7 @@ def build_rows(run, cards=None):
             ],
             component_zones=zones,
             ungrouped_images=ungrouped,
+            image_targets=image_targets,
             build_failed="",
             **{
                 k: cleaned[k]
@@ -811,25 +842,56 @@ def _clean_date(value):
     raise ValueError("bad_value")
 
 
-def _clean_position(value):
+MAX_FRAMES = 500
+frames_of = placement.frames_of
+
+
+def _clean_shape(value, shapes):
     if not isinstance(value, dict):
         raise ValueError("bad_value")
     shape = value.get("shape")
-    if shape == placement.NONE_SHAPE:
-        if set(value) != {"shape"}:
-            raise ValueError("bad_value")
-        return value
     keys = {"image", "width", "height", "shape", "x", "y"}
     if shape == "rect":
         keys |= {"w", "h"}
     if (
-        shape not in ("point", "rect")
+        shape not in shapes
         or set(value) != keys
         or not _text(value["image"], 2000)
         or not all(_number(value[k]) for k in keys - {"image", "shape"})
     ):
         raise ValueError("bad_value")
     return value
+
+
+def _clean_position(value):
+    """A point, a rectangle, ``{"shape": "none"}`` or ``{"frames": [rect, ...]}``; a frame on a canvas an earlier one names replaces it (one per canvas)."""
+    if not isinstance(value, dict):
+        raise ValueError("bad_value")
+    if value.get("shape") == placement.NONE_SHAPE:
+        if set(value) != {"shape"}:
+            raise ValueError("bad_value")
+        return value
+    if placement.FRAMES_KEY in value:
+        held = value[placement.FRAMES_KEY]
+        if (
+            set(value) != {placement.FRAMES_KEY}
+            or not isinstance(held, list)
+            or not 0 < len(held) <= MAX_FRAMES
+        ):
+            raise ValueError("bad_value")
+        per_canvas = {}
+        for frame in held:
+            per_canvas[geometry.service_of(_clean_shape(frame, ("rect",))["image"])] = (
+                frame
+            )
+        return {placement.FRAMES_KEY: list(per_canvas.values())}
+    return _clean_shape(value, ("point", "rect"))
+
+
+def _frames_only_on_imaging(value, kinds):
+    """``ValueError("bad_value")`` when *value* is a list of frames and one of *kinds* is not an imaging row."""
+    if placement.is_frames(value) and any(kind != "imaging" for kind in kinds):
+        raise ValueError("bad_value")
 
 
 def _clean_instrument(value):
@@ -854,10 +916,34 @@ def _clean_word(value):
     raise ValueError("bad_value")
 
 
-def clean_value(field, value):
+def _page_labels(run_id):
+    """The labels of the pages of the run's Document manifest (read only when asked)."""
+    document_id = (
+        MeasurementRun.objects.filter(pk=run_id).values_list("document_id", flat=True)
+    ).first()
+    _url, canvases = geometry.document_canvases(document_id)
+    return [canvas["label"] for canvas in canvases]
+
+
+def _page_label(value, labels):
+    """The label of the manifest page *value* names (same folded words), else ``ValueError("bad_value")``."""
+
+    def words(text):
+        return " ".join(fold(text).split())
+
+    wanted = words(value) if _text(value) else ""
+    for label in labels() if wanted and labels else ():
+        if words(label) == wanted:
+            return label
+    raise ValueError("bad_value")
+
+
+def clean_value(field, value, labels=None):
     """*value* as the cell *field* stores it, or ``ValueError("bad_value")``.
 
-    ``folio`` is stored as the page key ``folio_key`` reads; ``date`` is an ISO
+    ``folio`` is stored as the page key ``folio_key`` reads; a text without a
+    digit is stored as the label of the Document's manifest page it names
+    (*labels* gives the page labels); ``date`` is an ISO
     day or ``{"start", "end"}`` of ISO days in order; ``sample`` a bool or ``{"resource": id}`` (a stored Sample);
     ``technique`` a family; ``code``, ``file``, ``note`` and ``point`` short texts;
     ``word`` a short text or a short list of them; ``instrument`` and
@@ -865,9 +951,7 @@ def clean_value(field, value):
     """
     if field == "folio":
         key = folio_key(value) if _text(value) else None
-        if key is None:
-            raise ValueError("bad_value")
-        return key
+        return key if key is not None else _page_label(value, labels)
     if field == "date":
         return _clean_date(value)
     if field == "sample":
@@ -926,10 +1010,12 @@ def _typed(current, field, value, options, priority):
     return cells, state
 
 
-def _checked(field, value):
+def _checked(field, value, run_id):
     if field not in FIELDS:
         raise ValueError("unknown_field")
-    return value if value is None else clean_value(field, value)
+    if value is None:
+        return value
+    return clean_value(field, value, partial(_page_labels, run_id))
 
 
 def set_cell(row, field, value):
@@ -969,7 +1055,7 @@ def _set_cells(run_id, row_ids, field, value):
     ):
         raise ValueError("bad_request")
     ids = list(dict.fromkeys(ids))
-    value = _checked(field, value)
+    value = _checked(field, value, run_id)
     with transaction.atomic():
         locked = editable_run(run_id)
         found = list(
@@ -981,6 +1067,7 @@ def _set_cells(run_id, row_ids, field, value):
             raise AnalysisRow.DoesNotExist
         if any(r.state in FIXED_STATES for r in found):
             raise ValueError("busy")
+        _frames_only_on_imaging(value, [r.kind for r in found])
         priority = settings_store.load(locked.user, "priority")
         now = timezone.now()
         for row in found:
@@ -994,7 +1081,7 @@ def _set_cells(run_id, row_ids, field, value):
 PLACE_KEYS = {"row", "position", "point", "folio", "confirm"}
 
 
-def _place_entries(items, floor=1):
+def _place_entries(items, run_id, floor=1):
     """``[(row id, {field: value or None}, confirm)]`` of the *items* of ``place`` (at least *floor*), each value checked; ``ValueError("bad_request")`` for a malformed call, ``ValueError("bad_value")`` for a value a field does not take."""
     if (
         not isinstance(items, (list, tuple))
@@ -1015,7 +1102,7 @@ def _place_entries(items, floor=1):
         ):
             raise ValueError("bad_request")
         entries.append(
-            (row_id, {f: _checked(f, v) for f, v in fields.items()}, confirm)
+            (row_id, {f: _checked(f, v, run_id) for f, v in fields.items()}, confirm)
         )
     if len({e[0] for e in entries}) != len(entries):
         raise ValueError("bad_request")
@@ -1094,7 +1181,7 @@ def place(run, items, zones=None):
     or a row holds a journal (``FIXED_STATES``);
     ``AnalysisRow.DoesNotExist`` when a row is gone or of another run.
     """
-    entries = _place_entries(items, floor=0 if zones else 1)
+    entries = _place_entries(items, run.pk, floor=0 if zones else 1)
     ids = [e[0] for e in entries]
     with transaction.atomic():
         locked = editable_run(run.pk)
@@ -1117,6 +1204,8 @@ def place(run, items, zones=None):
                     raise ValueError("bad_value")
                 fields = {**fields, "position": held}
             resolved.append((row_id, fields))
+        for row_id, fields in resolved:
+            _frames_only_on_imaging(fields.get("position"), [by_id[row_id].kind])
         positions = _zone_positions(locked)
         _on_document(
             locked,
@@ -1140,7 +1229,7 @@ def place(run, items, zones=None):
 
 def _on_document(run, positions):
     """``ValueError`` with the code of ``geometry.Unplaced`` unless every real position of *positions* names an image of the Document's manifest."""
-    real = [p for p in positions if placement.is_position(p)]
+    real = [frame for p in positions for frame in frames_of(p)]
     if not real:
         return
     _, canvases = geometry.document_canvases(run.document_id)

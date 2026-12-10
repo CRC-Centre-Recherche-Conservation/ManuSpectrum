@@ -10,6 +10,7 @@ Nothing here writes an Arches resource.
 
 import logging
 import uuid
+from collections import Counter
 from functools import partial
 
 from django.conf import settings
@@ -19,15 +20,22 @@ from django.db.models import Count, Q
 from django.http import HttpResponse, HttpResponseNotFound
 from django.urls import reverse
 from django.utils import timezone, translation
+from django.utils.cache import patch_cache_control
 from django.utils.http import content_disposition_header
-from django.utils.translation import gettext
+from django.utils.translation import gettext, gettext_noop
 
-from arches.app.utils.permission_backend import user_is_resource_reviewer
+from arches.app.models.models import IIIFManifest, ResourceInstance, TileModel
+from arches.app.models.tile import Tile
+from arches.app.utils.permission_backend import (
+    user_can_edit_resource,
+    user_is_resource_reviewer,
+)
 
-from manuspectrum.analysis_batches import geometry, placement
+from manuspectrum.analysis_batches import closeups, geometry, manifests, placement
 from manuspectrum.analysis_batches import intake as batch_intake
 from manuspectrum.analysis_batches import names as batch_names
 from manuspectrum.analysis_batches import plan, rows, settings_store, targets
+from manuspectrum.analysis_batches import previews as batch_previews
 from manuspectrum.analysis_batches import publish as batch_publish
 from manuspectrum.analysis_batches import undo as batch_undo
 from manuspectrum.analysis_batches import writer as batch_writer
@@ -42,6 +50,7 @@ from manuspectrum.constants.analysis_batches import (
     ERROR_LABELS,
     FIELD_PRIORITY,
     FIELDS,
+    IMAGES_WAITING,
     MAX_EXCLUDED_WORDS,
     MAX_PAIRS,
     PLAN_BLOCKERS,
@@ -57,6 +66,7 @@ from manuspectrum.constants.analysis_batches import (
 )
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif.facts import names_of
+from manuspectrum.iiif.sources import canvases_of
 from manuspectrum.measurement_files import (
     catalogue,
     decisions,
@@ -70,6 +80,7 @@ from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.views import measurement_files as measurement_views
 from manuspectrum.views.explorer import export
 from manuspectrum.permissions.memo import resource_permission_memo
+from manuspectrum.utils import manifest_registry
 from manuspectrum.utils.dates import valid_day
 from manuspectrum.utils.public_visibility import readable_nodegroup_ids
 from manuspectrum.utils.role_links import role_node
@@ -96,6 +107,8 @@ FILE_ACTIONS = {
     "restore": "restore_proposal",
     "add": "add_anyway",
     "keep": "keep",
+    "attach": "attach",
+    "own": "own",
 }
 OPTION_KEYS = (
     "date_start",
@@ -115,6 +128,9 @@ SHOWN_OPTIONS = OPTION_KEYS + (
     "other_object",
     "same_name",
     "table_headers",
+    "ungrouped_images",
+    "image_choices",
+    "image_targets",
 )
 ALERT_TOKEN = {"meaning": "alert"}
 REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
@@ -191,7 +207,7 @@ def _build_failure(run):
 
 
 def _write_progress(run):
-    """``(rows: {state: count}, phase)`` of the write: ``"rows"`` while a row is ready, ``"files"`` once none is, ``None`` unless the run is ``writing``.
+    """``(rows: {state: count}, phase)`` of the write: ``"rows"`` while a row is ready, ``"images"`` while a written row waits for its images, ``"files"`` once none does, ``None`` unless the run is ``writing``.
 
     The rows the plan blocks (``options["write_skipped"]``) are not counted
     ``ready`` in any state: the write does not attempt them.
@@ -210,7 +226,11 @@ def _write_progress(run):
         )
     if run.state != "writing":
         return counts, None
-    return counts, "rows" if counts.get("ready") else "files"
+    if counts.get("ready"):
+        return counts, "rows"
+    if AnalysisRow.objects.filter(run=run).filter(IMAGES_WAITING).exists():
+        return counts, "images"
+    return counts, "files"
 
 
 def _publishable(run):
@@ -265,19 +285,27 @@ def _row(row, items, stored, claims=False, language=None, index=None):
     ``page`` is the canvas of the page the row sits on and ``page_by`` what
     says so, ``"image"`` (its position, or the zone a stored Analysis holds,
     names that page's image) or ``"folio"``, both ``null`` when it sits on
-    none (``geometry.page_of``); ``stored_position`` is the centre of the
+    none (``geometry.page_of``); ``frame_pages`` is, for a row holding
+    frames (an imaging row), the canvas of the page of each frame in order
+    (``null`` for one that sits on none), else empty; ``stored_position`` is the centre of the
     zone a stored Analysis holds, a position in the pixels of its frame,
     else ``null``.
     """
     centre = stored.get(str(row.analysis_id)) if isinstance(stored, dict) else None
+    held = (row.cells.get("position") or {}).get("value")
     page, page_by = (
         geometry.page_of(
-            centre or (row.cells.get("position") or {}).get("value"),
+            centre or held,
             (row.cells.get("folio") or {}).get("value"),
             index,
         )
         if index
         else (None, None)
+    )
+    frame_pages = (
+        [geometry.page_of(frame, None, index)[0] for frame in placement.frames_of(held)]
+        if index and placement.is_frames(held)
+        else []
     )
     return {
         "id": str(row.id),
@@ -293,6 +321,7 @@ def _row(row, items, stored, claims=False, language=None, index=None):
         "placement": placement.state_of(row.cells, row.analysis_id, stored),
         "page": page,
         "page_by": page_by,
+        "frame_pages": frame_pages,
         "stored_position": centre,
         "files": [
             {
@@ -597,7 +626,7 @@ class BatchFilesView(BatchBase):
         ``?row=<id>``: the files of that row, in one page, without the
         documents (a bodyless 404 for a row that is not this run's).
         ``?unplaced=1``: the measurements of no row (not the tables or the exports), without the documents.
-        ``?aside=1``: the files set aside (``decision`` ``aside``), the
+        ``?aside=1``: the files set aside (``decision`` ``aside``, the images that belong to a row excepted), the
         measurements whose name carries an alert word and that were not put
         back (``options["kept_files"]``), then the documents.
         """
@@ -618,7 +647,7 @@ class BatchFilesView(BatchBase):
         if request.GET.get("aside") == "1":
             kept_back = {str(i) for i in run.options.get("kept_files") or ()}
             found = found.filter(
-                Q(decision="aside")
+                Q(decision="aside") & ~_GROUPED_IMAGE
                 | Q(nature="measure", tokens__contains=[ALERT_TOKEN])
                 & ~Q(pk__in=kept_back)
             )
@@ -661,6 +690,7 @@ class BatchFilesView(BatchBase):
 def _document(name):
     return {
         "id": None,
+        "closeup": None,
         "name": name,
         "folder": "",
         "nature": "document",
@@ -687,7 +717,7 @@ def _cause(code):
     """``{"code", "label"}`` of the cause that holds a file back (the label in the active language), or ``None``."""
     if not code:
         return None
-    table = measurement_constants.CAUSES
+    table = {**ERROR_LABELS, **measurement_constants.CAUSES}
     return {"code": code, "label": gettext(table[code]) if code in table else ""}
 
 
@@ -708,7 +738,26 @@ def _technique(item, techniques):
     }
 
 
-def _file(item, names, techniques, added, kept):
+def _closeup(item, isolated, targets):
+    """``{"mode": "attach" | "own", "target"}`` of an isolated image (one of the run's ``ungrouped_images``), else ``None``.
+
+    ``attach``: the image is a macro/micro view of the measurement its name
+    codes (it belongs to a row of kind ``point``); ``own``: it is the macro/micro
+    imaging analysis of a row of its own. ``target`` is the code of the
+    measurement its name codes, ``None`` when it codes none.
+    """
+    key = str(item.id)
+    if key not in isolated:
+        return None
+    attached = item.row_id is not None and item.row.kind == "point"
+    return {"mode": "attach" if attached else "own", "target": targets.get(key)}
+
+
+_GROUPED_IMAGE = Q(nature="image", row__isnull=False)
+"""An image that belongs to a row (an acquisition, a macro/micro view): the measurement pipeline marks every image ``aside``, the campaign uses it."""
+
+
+def _file(item, names, techniques, added, kept, closeup=None):
     """One file in the review-row shape the measurement front reads (``display``, ``technique``, ``outcome``…).
 
     *names* is ``measurement_views.display_names``, *techniques* the run's
@@ -716,10 +765,14 @@ def _file(item, names, techniques, added, kept):
     ``options["added_files"]`` and ``options["kept_files"]``; call under
     ``translation.override(run.language)``. ``alert`` is true for a
     measurement whose name carries an alert word (the build leaves it out
-    unless ``kept``).
+    unless ``kept``). *closeup* is ``_closeup``'s answer. An image that belongs
+    to a row is ``ready``, never set aside, whatever the measurement pipeline
+    stored.
     """
+    belongs = item.nature == "image" and item.row_id is not None
     return {
         "id": str(item.id),
+        "closeup": closeup,
         "name": item.source_name,
         "folder": item.relative_dir,
         "nature": item.nature,
@@ -728,8 +781,8 @@ def _file(item, names, techniques, added, kept):
         "reason_label": measurement_views.reason_label(item),
         "row": str(item.row_id) if item.row_id else None,
         "state": item.state,
-        "decision": item.decision,
-        "cause": _cause(item.cause),
+        "decision": "ready" if belongs else item.decision,
+        "cause": None if belongs else _cause(item.cause),
         "display": measurement_views.review_display(item, names),
         "technique": _technique(item, techniques),
         "content_family": matching.family_of(item.content_preset),
@@ -750,9 +803,14 @@ def _files(run, items):
     techniques = run.options.get("techniques") or {}
     added = {str(i) for i in run.options.get("added_files") or ()}
     kept = {str(i) for i in run.options.get("kept_files") or ()}
+    isolated = set(run.options.get("ungrouped_images") or ())
+    targets = run.options.get("image_targets") or {}
     with translation.override(run.language):
         names = measurement_views.display_names(found)
-        return [_file(i, names, techniques, added, kept) for i in found]
+        return [
+            _file(i, names, techniques, added, kept, _closeup(i, isolated, targets))
+            for i in found
+        ]
 
 
 class BatchFilePreviewView(BatchBase):
@@ -770,6 +828,36 @@ class BatchFilePreviewView(BatchBase):
         if payload is None:
             return HttpResponseNotFound()
         return _json(payload)
+
+
+class BatchImageView(BatchBase):
+    """``GET ?w=256|1024``: the JPEG preview of one deposited image, ``private, no-store``.
+
+    Built once when the run is prepared (``analysis_batches.previews``) from
+    the staged file, which is never served. A bodyless 404 for another size,
+    an unknown file, a file of another run or user or that is not an image,
+    and an image that has no preview (``image_unreadable``). Allowed in any
+    state.
+    """
+
+    def get(self, request, run_id, item_id):
+        run = self.own_run(request, run_id)
+        size = request.GET.get("w", "")
+        if run is None or size not in map(str, batch_previews.SIZES):
+            return HttpResponseNotFound()
+        item = run.items.filter(pk=item_id, nature="image").first()
+        if item is None:
+            return HttpResponseNotFound()
+        try:
+            with staging.open_stream(
+                run.id, batch_previews.name_of(item.id, int(size))
+            ) as handle:
+                body = handle.read()
+        except OSError:
+            return HttpResponseNotFound()
+        response = HttpResponse(body, content_type="image/jpeg")
+        patch_cache_control(response, private=True, no_store=True)
+        return response
 
 
 class BatchFileDecisionsView(BatchBase):
@@ -831,6 +919,9 @@ class BatchFileDecisionsView(BatchBase):
         if action == "keep":
             response = self._keep(run, data.get("items"))
             return response, response.status_code == 200
+        if action in CLOSEUP_ACTIONS:
+            response, changed = self._closeup(run, data.get("items"), action)
+            return response, changed
         params = {"config_id": data.get("config")} if action == "apply_display" else {}
         kept = {str(i) for i in run.options.get("kept_files") or ()}
         try:
@@ -853,6 +944,46 @@ class BatchFileDecisionsView(BatchBase):
                 }
             ),
             rebuild,
+        )
+
+    def _closeup(self, run, item_ids, action):
+        """``(response, changed)``: ``attach`` makes isolated images macro/micro views of the measurement their name codes, ``own`` makes each the macro/micro imaging analysis of its own row.
+
+        The answer is kept in ``options["image_choices"]`` (``{item id: action}``,
+        read again at every rebuild). Every image is judged alone: one that cannot
+        take the answer is in ``skipped`` with its reason (``closeups.refusal`` for
+        the card's limits, ``closeup_no_row`` when its name codes no measurement,
+        ``closeup_written`` once its row or the measurement's is written,
+        ``closeup_not_isolated`` for any other file) and nothing is changed for it.
+        """
+        if (
+            not isinstance(item_ids, list)
+            or not item_ids
+            or any(as_uuid(i) is None for i in item_ids)
+        ):
+            return _error("bad_request", 400, run.language), False
+        wanted = {as_uuid(i) for i in item_ids}
+        found = list(
+            MeasurementItem.objects.filter(run=run, pk__in=wanted).select_related("row")
+        )
+        if len(found) != len(wanted):
+            return HttpResponseNotFound(), False
+        refusals = _closeup_refusals(run, found, action)
+        accepted = [str(i.pk) for i in found if str(i.pk) not in refusals]
+        if accepted:
+            rows.set_options(
+                run,
+                lambda options: {
+                    "image_choices": {
+                        **(options.get("image_choices") or {}),
+                        **{i: action for i in accepted},
+                    }
+                },
+            )
+        skipped = [{"id": i, "reason": r} for i, r in refusals.items()]
+        return (
+            _json({"changed": len(accepted), "skipped": _skipped_files(run, skipped)}),
+            bool(accepted),
         )
 
     def _keep(self, run, item_ids):
@@ -887,6 +1018,49 @@ class BatchFileDecisionsView(BatchBase):
         if not added:
             return _error("nothing_changed", 422, run.language)
         return _json({"changed": len(added), "skipped": _skipped_files(run, skipped)})
+
+
+CLOSEUP_ACTIONS = ("attach", "own")
+
+
+def _closeup_refusals(run, items, action):
+    """``{item id: reason}`` of the *items* that cannot take *action* (``attach`` or ``own``), in file-name order."""
+    isolated = set(run.options.get("ungrouped_images") or ())
+    targets = run.options.get("image_targets") or {}
+    settled = {
+        (row.cells.get("code") or {}).get("value")
+        for row in AnalysisRow.objects.filter(run=run, state__in=plan.SETTLED_STATES)
+    }
+    limits = closeups.limits()
+    held = Counter(
+        targets[str(i.pk)]
+        for i in MeasurementItem.objects.filter(
+            run=run, pk__in=isolated
+        ).select_related("row")
+        if i.row_id and i.row.kind == "point" and targets.get(str(i.pk))
+    )
+    refused = {}
+    for item in sorted(items, key=lambda i: (i.relative_dir, i.source_name, str(i.pk))):
+        key, target = str(item.pk), targets.get(str(item.pk))
+        if item.nature != "image" or key not in isolated:
+            reason = "closeup_not_isolated"
+        elif item.state != "prepared":
+            reason = "not_prepared"
+        elif (item.row_id and item.row.state in plan.SETTLED_STATES) or (
+            action == "attach" and target is not None and target in settled
+        ):
+            reason = "closeup_written"
+        elif action == "attach" and target is None:
+            reason = "closeup_no_row"
+        elif action == "attach":
+            reason = closeups.refusal(limits, item, held[target])
+        else:
+            reason = closeups.refusal(limits, item)
+        if reason:
+            refused[key] = reason
+        elif action == "attach":
+            held[target] += 1
+    return refused
 
 
 def _remember_added(run, action, item_ids):
@@ -1210,6 +1384,227 @@ class BatchPagesView(BatchBase):
         return _json(found)
 
 
+DOCUMENT_MANIFEST_LABELS = {
+    "has_manifest": gettext_noop("This document already has a manifest."),
+    "not_editable": gettext_noop(
+        "You cannot add a manifest to this document: its record or its "
+        "facsimile field is closed to you."
+    ),
+    "unknown_manifest": gettext_noop("This manifest was not started by this campaign."),
+    "empty_manifest": gettext_noop("This manifest has no image."),
+    "invalid_url": gettext_noop("This is not a valid manifest address."),
+    "rejected": gettext_noop("This address cannot be used."),
+    "unreachable": gettext_noop("This address could not be reached: try again later."),
+    "not_iiif": gettext_noop("This address does not give a IIIF manifest."),
+    "canvas_mismatch": gettext_noop("This manifest does not hold the expected images."),
+}
+"""Wording of the refusals of ``document-manifest``; the other codes are the campaign's and the measurement ones."""
+MANIFEST_ADDRESS_MAX = 2000
+REGISTRATION_STATUS = {manifest_registry.UNREACHABLE: 502}
+"""The status of a registry failure; the others are a 400."""
+
+
+def _manifest_label(reason):
+    if reason in DOCUMENT_MANIFEST_LABELS:
+        return gettext(DOCUMENT_MANIFEST_LABELS[reason])
+    return _label(reason)
+
+
+_manifest_error = partial(measurement_views._error, label=_manifest_label)
+
+
+document_manifest_transaction = manifests.document_transaction
+
+
+def _facsimile_tiles(document_id):
+    """``(node, [tile rows])``: the Document's facsimile node and its tiles, in stored order."""
+    node = role_node(*ROLES["doc_manifest"])
+    tiles = TileModel.objects.filter(
+        resourceinstance_id=document_id, nodegroup_id=node.nodegroup_id
+    ).order_by("sortorder", "tileid")
+    return node, list(tiles)
+
+
+def _holds_facsimile(node, tiles):
+    return any((tile.data or {}).get(str(node.nodeid)) for tile in tiles)
+
+
+def _manifest_state(run):
+    """``{state, manifest, views, transaction_id}`` of the run's Document: ``attached`` (it holds a facsimile), ``started`` (this run created a manifest nothing names yet) or ``none``."""
+    transaction_id = document_manifest_transaction(run)
+    node, tiles = _facsimile_tiles(run.document_id)
+    found = {
+        "state": "none",
+        "manifest": None,
+        "views": None,
+        "transaction_id": str(transaction_id),
+    }
+    if _holds_facsimile(node, tiles):
+        url, canvases = geometry.document_canvases(run.document_id)
+        found.update(
+            state="attached", manifest=url or None, views=len(canvases) if url else None
+        )
+        return found
+    started = IIIFManifest.objects.filter(transactionid=transaction_id).last()
+    if started is not None:
+        found.update(
+            state="started",
+            manifest=started.url,
+            views=len(canvases_of(started.manifest)),
+        )
+    return found
+
+
+class BatchDocumentManifestView(BatchBase):
+    """``GET``: ``{state, manifest, views, transaction_id}`` of the Document's manifest, in any state of the run.
+
+    ``state`` is ``attached`` (the Document holds a facsimile; ``manifest`` is
+    its stored address and ``views`` its image count, both ``null`` when the
+    facsimile is not a manifest), ``started`` (this run created a manifest
+    through the core route under ``transaction_id`` and nothing names it yet)
+    or ``none``. ``transaction_id`` is the one the core route is posted with.
+
+    ``POST``: attach a manifest to the Document, ``{"url": <address>}`` (read
+    and registered through ``manifest_registry.register_remote_manifest``) or
+    ``{"manifest": <stored address>}`` (a manifest this run started). Answers
+    ``{state: "attached", manifest, views, placeable, transaction_id}``
+    (``placeable``: the views with an image service). 400 ``bad_request``, the
+    registry's ``invalid_url``, ``rejected``, ``not_iiif``, ``canvas_mismatch``
+    (502 for ``unreachable``), ``unknown_manifest``; 422 ``empty_manifest``; 403
+    ``not_editable`` unless the user may edit the Document and write its
+    facsimile nodegroup; 404 ``document_unavailable``; 409 ``has_manifest``
+    (checked before any network read) and ``busy`` (the run is neither
+    ``collecting`` nor ``review``). The tile is final (not a provisional edit),
+    saved under its own transaction id and attributed to the user in the edit
+    log; the Document is indexed after the commit.
+    """
+
+    def get(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        return _json(_manifest_state(run))
+
+    def post(self, request, run_id):
+        run = self.own_run(request, run_id)
+        if run is None:
+            return HttpResponseNotFound()
+        data = json_body(request)
+        address = self._address(data)
+        if address is None:
+            return _manifest_error("bad_request", 400, run.language)
+        if run.state not in EDITABLE_STATES:
+            return self.busy(run)
+        refusal = self._refusal(run)
+        if refusal is not None:
+            return refusal
+        row = self._manifest(run, address, "url" in data)
+        if not isinstance(row, IIIFManifest):
+            return row
+        views = canvases_of(row.manifest)
+        if not views:
+            return _manifest_error("empty_manifest", 422, run.language)
+        with transaction.atomic():
+            try:
+                rows.editable_run(run.pk)
+            except ValueError:
+                return self.busy(run)
+            ResourceInstance.objects.select_for_update().get(pk=run.document_id)
+            node, tiles = _facsimile_tiles(run.document_id)
+            if _holds_facsimile(node, tiles):
+                return _manifest_error("has_manifest", 409, run.language)
+            self._save(run, node, tiles, row)
+            manifests.remove_unattached(run)
+        transaction.on_commit(
+            lambda: files_writer.index_touched([str(run.document_id)])
+        )
+        return _json(
+            {
+                "state": "attached",
+                "manifest": row.url,
+                "views": len(views),
+                "placeable": sum(1 for v in views if v["image"]["service"]),
+                "transaction_id": str(document_manifest_transaction(run)),
+            }
+        )
+
+    @staticmethod
+    def _address(data):
+        """The one address of the body (``url`` or ``manifest``), or ``None``."""
+        if data is None or len(data) != 1 or set(data) - {"url", "manifest"}:
+            return None
+        (value,) = data.values()
+        if (
+            not isinstance(value, str)
+            or not 0 < len(value.strip()) <= MANIFEST_ADDRESS_MAX
+        ):
+            return None
+        return value.strip()
+
+    def _refusal(self, run):
+        """The answer that stops the call before any network read, or ``None``: an unreadable Document, one the user may not edit, one that already holds a facsimile."""
+        try:
+            catalogue.document_name(run.document_id, run.user)
+        except PermissionDenied:
+            return _manifest_error("document_unavailable", 404, run.language)
+        node, tiles = _facsimile_tiles(run.document_id)
+        document = ResourceInstance.objects.filter(pk=run.document_id).first()
+        if (
+            document is None
+            or not user_can_edit_resource(run.user, resource=document)
+            or str(node.nodegroup_id)
+            not in files_writer.permitted_nodegroups(run, "models.write_nodegroup")
+        ):
+            return _manifest_error("not_editable", 403, run.language)
+        if _holds_facsimile(node, tiles):
+            return _manifest_error("has_manifest", 409, run.language)
+        return None
+
+    def _manifest(self, run, address, remote):
+        """The registered ``IIIFManifest`` *address* names, or the refusal to answer.
+
+        A remote *address* is read outside any transaction; a stored one must
+        be a manifest created under the run's Document transaction.
+        """
+        if remote:
+            try:
+                row, _outcome = manifest_registry.register_remote_manifest(address)
+            except manifest_registry.ManifestRegistrationError as refused:
+                return _manifest_error(
+                    refused.reason,
+                    REGISTRATION_STATUS.get(refused.reason, 400),
+                    run.language,
+                )
+        else:
+            _local, row = manifest_registry.local_row(address)
+            if row is not None and row.transactionid != document_manifest_transaction(
+                run
+            ):
+                row = None
+        if row is None:
+            return _manifest_error("unknown_manifest", 400, run.language)
+        return row
+
+    @staticmethod
+    def _save(run, node, tiles, row):
+        """Write the facsimile value into the Document's empty tile, or a new one."""
+        value = f"/manifest/{row.globalid}"
+        if tiles:
+            tile = Tile.objects.get(pk=tiles[0].pk)
+            tile.data[str(node.nodeid)] = value
+            edit = "tile edit"
+        else:
+            tile = Tile(
+                tileid=uuid.uuid4(),
+                resourceinstance_id=run.document_id,
+                nodegroup_id=node.nodegroup_id,
+                data={str(node.nodeid): value},
+                sortorder=0,
+            )
+            edit = "tile create"
+        files_writer.save_tile(tile, uuid.uuid4(), run.user, edit)
+
+
 def _unique(found):
     return list(dict.fromkeys(found))
 
@@ -1246,6 +1641,8 @@ def _planned_row(found, names):
         "zone_state": found.zone_state,
         "creates": _unique(op.model for op in found.ops if op.kind == "resource"),
         "tiles": _unique(op.role for op in found.ops if op.kind != "resource"),
+        "images": found.images,
+        "public_at_creation": found.public_at_creation,
     }
 
 
@@ -1265,8 +1662,11 @@ class BatchPlanView(BatchBase):
     """``GET``: the dry run, what the campaign would create, complete, leave alone or refuse.
 
     ``{counts, warnings, rows: [{row, analysis_id, name, action, blockers,
-    differences, warnings, zone_state, creates, tiles}], labels: {blockers,
-    warnings}}``; ``zone_state`` is what became of the row's position
+    differences, warnings, zone_state, creates, tiles, images,
+    public_at_creation}], labels: {blockers, warnings}}``; ``images`` is the
+    number of images the row publishes and ``public_at_creation`` says they are
+    online (served by the image server, embargo or not) once the row is
+    written; ``zone_state`` is what became of the row's position
     (``placed``, ``estimated``, ``unchecked``, ``unplaced``, ``to_check``,
     ``none`` or empty) and ``counts.zones_to_check`` the rows blocked by an
     export position nobody confirmed; a
@@ -1384,7 +1784,8 @@ class BatchStopView(BatchBase, measurement_views.RunStopView):
 class BatchRetryView(BatchBase):
     """``POST``: put the rows and files the writer failed back and write again.
 
-    Rows ``failed`` with a writer error go back to ``ready``, files as the
+    Rows ``failed`` with a writer error go back to ``ready``, written rows whose
+    images could not be published go back to waiting for them, files as the
     measurement retry puts them back; allowed from ``review`` and ``written``
     (409 ``run_not_retryable``), 409 ``nothing_to_retry`` when nothing failed.
     The answer is the run and the numbers put back.
@@ -1402,6 +1803,7 @@ class BatchRetryView(BatchBase):
             rows_back = AnalysisRow.objects.filter(
                 run=locked, state="failed", error__in=batch_writer.ROW_ERRORS
             ).update(state="ready", error="", updated_at=now)
+            rows_back += batch_writer.reset_image_failures(locked)
             files_back = files_writer.reset_write_failures(locked, now)
             if not (rows_back or files_back):
                 return _error("nothing_to_retry", 409, run.language)
@@ -1470,8 +1872,9 @@ class BatchUndoView(BatchBase):
         """A run in ``collecting`` or ``review`` that wrote nothing: ``discard_run`` with its rows; no task is sent.
 
         Locks in the order of the write and the undo: the run, then its items,
-        then its rows.
+        then its rows. The Document manifest the run started and nothing names goes too.
         """
+        manifests.remove_unattached(locked)
         discard_run(locked, locked.rows)
         return _json({"state": "undone"})
 

@@ -33,6 +33,13 @@ A doubt keeps. Three rules, each outcome recorded in the journal of the row
 - a field filled in a stored tile is put back (``Tile.save`` of the data
   recorded before the fill) while the tile still has the digest recorded after
   it, else kept (``kept_modified``).
+- the manifest of an imaging row, its ``File`` rows and their bytes go once no
+  tile of the row names it (``_undo_manifest``): the campaign removes them
+  itself (``manifests.remove``). A manifest whose canvases changed since is
+  kept (``kept_modified``), one another tile names ``kept_linked``, one with an
+  annotated canvas ``manifest_annotated``. Manifests of the run that no journal
+  names are removed once the rows are done. The Document's own manifest is
+  never the run's to remove.
 
 The grants of the visitor on an embargoed resource are removed
 (``embargo.remove_visitor_grants``) in the savepoint of its delete; its ``Embargo`` row follows the resource (cascade).
@@ -61,6 +68,7 @@ from django.utils import timezone, translation
 from django.utils.translation import gettext
 
 from arches.app.models.models import (
+    IIIFManifest,
     Node,
     ResourceInstance,
     ResourceXResource,
@@ -74,10 +82,14 @@ from arches.app.utils.permission_backend import (
 )
 
 from manuspectrum.accounts import creation, embargo
-from manuspectrum.analysis_batches import plan, writer
+from manuspectrum.analysis_batches import manifests, plan, writer
 from manuspectrum.analysis_batches.rows import set_options
 from manuspectrum.analysis_batches.intake import check_kind
-from manuspectrum.constants.analysis_batches import UNDO_REASONS
+from manuspectrum.constants.analysis_batches import (
+    UNDO_FAILED,
+    UNDO_REASONS,
+    UNDO_WAITING,
+)
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import undo as files_undo
 from manuspectrum.measurement_files import writer as files_writer
@@ -97,7 +109,6 @@ from manuspectrum.utils.public_visibility import (
 
 logger = logging.getLogger(__name__)
 
-UNDO_FAILED = "undo_failed"
 UNDO_CHUNK = writer.ROW_CHUNK
 UNDONE_STATES = ("undone", "kept")
 """Row states the undo has dealt with (removed, or kept after a doubt)."""
@@ -107,6 +118,7 @@ KEPT_PUBLISHED = "kept_published"
 KEPT_MODIFIED = "kept_modified"
 KEPT_LINKED = "kept_linked"
 NOT_EDITABLE = "not_editable"
+MANIFEST_ANNOTATED = "manifest_annotated"
 
 
 @dataclass
@@ -320,6 +332,45 @@ def _kept(kind, reason, **ids):
     return {"kind": kind, "reason": reason, **ids}
 
 
+def _undo_manifest(journal, removed, kept):
+    """Remove the manifest the journal of a row names, with its ``File`` rows and bytes, once no tile of the row names it.
+
+    It stays while the row's manifest tile does (that tile or its Analysis is
+    kept), and is kept, with a reason, when its canvases are no longer the
+    journaled ones (``kept_modified``), another tile names it (``kept_linked``)
+    or a canvas carries an annotation (``manifest_annotated``). A manifest the
+    journal names without a tile (the images were not finished) goes the same
+    way.
+    """
+    state = journal.get("manifest") or {}
+    held = [t["id"] for t in journal.get("tiles", []) if t.get("role") == "imaging"]
+    if not state.get("globalid") or TileModel.objects.filter(pk__in=held).exists():
+        return
+    manifest = IIIFManifest.objects.filter(globalid=state["globalid"]).first()
+    if manifest is None:
+        return
+    if manifests.canvas_count(manifest) != len(state["items"]) or {
+        str(found.pk) for found in manifests.files_of(manifest)
+    } != set(state["files"]):
+        reason = KEPT_MODIFIED
+    elif manifests.named_elsewhere(manifest.globalid):
+        reason = KEPT_LINKED
+    elif manifests.remove(manifest) == "in_use":
+        reason = MANIFEST_ANNOTATED
+    else:
+        removed["manifests"] += 1
+        return
+    transaction.on_commit(lambda: metrics.analysis_image("kept"))
+    kept.append(
+        _kept(
+            "manifest",
+            reason,
+            manifest=str(manifest.globalid),
+            resource=journal.get("analysis"),
+        )
+    )
+
+
 def _row_undo(run, row, facts, drafts, tx, attempted, touched):
     """Undo what the written *row* holds (filled fields, added tiles, its Analysis); returns nothing, the row is updated.
 
@@ -336,7 +387,7 @@ def _row_undo(run, row, facts, drafts, tx, attempted, touched):
     fills, tiles = journal.get("fills", []), journal.get("tiles", [])
     wanted = own | {t["resource"] for t in tiles} | {f["resource"] for f in fills}
     held = writer.lock_resources(wanted)
-    removed = {"resources": [], "tiles": 0, "fills": 0}
+    removed = {"resources": [], "tiles": 0, "fills": 0, "manifests": 0}
     kept = []
     for fill in reversed(fills):
         tile = _locked_tile(fill["tile"])
@@ -386,6 +437,7 @@ def _row_undo(run, row, facts, drafts, tx, attempted, touched):
             kept.append(_kept("analysis", reason, resource=entry["id"]))
         else:
             removed["resources"].append(entry["id"])
+    _undo_manifest(journal, removed, kept)
     journal["undone"] = {
         "outcome": "kept" if kept else "removed",
         "kept": kept,
@@ -445,7 +497,9 @@ def _settled(journal):
 def _pending(run, model):
     """``[(row id, resource id)]`` of the resources of *model* a settled row created that still exist and are undecided, last row first."""
     found = []
-    rows = AnalysisRow.objects.filter(run=run, state__in=UNDONE_STATES, error="")
+    rows = AnalysisRow.objects.filter(run=run, state__in=UNDONE_STATES).exclude(
+        error=UNDO_FAILED
+    )
     for row_id, journal in rows.order_by("-position").values_list("pk", "written"):
         settled = _settled(journal)
         found.extend(
@@ -571,7 +625,8 @@ def _undo_rows(run, chunk):
     state and get ``undo_failed``, for a later retry.
     """
     ids = list(
-        AnalysisRow.objects.filter(run=run, state="written", error="")
+        AnalysisRow.objects.filter(run=run)
+        .filter(UNDO_WAITING)
         .order_by("-position", "-id")
         .values_list("pk", flat=True)[: chunk or UNDO_CHUNK]
     )
@@ -614,6 +669,14 @@ def _undo_resources(run, chunk):
     return False
 
 
+def _undo_leftovers(run):
+    """Remove the manifests the run made that no journal names (a write killed between the view's answer and the journal), the file of a call killed in the view and the Document manifest the run started that no tile names."""
+    for manifest in manifests.leftovers(run):
+        manifests.remove(manifest)
+    manifests.forget_inflight(run)
+    manifests.remove_unattached(run)
+
+
 def _step(run, chunk):
     if run.options.get(INDEX_FAILED):
         set_options(run, **{INDEX_FAILED: False})
@@ -634,6 +697,7 @@ def _step(run, chunk):
         return False
     if failed_rows(run).exists():
         return False
+    _undo_leftovers(run)
     if _undo_resources(run, chunk):
         return True
     if not _finish(run) and run.options.get(INDEX_PENDING):
@@ -701,7 +765,8 @@ def report(run):
     failure (``INDEX_FAILED``): another call retries them.
     """
     removed = dict.fromkeys(
-        ("analyses", "samples", "components", "tiles", "fills", "files"), 0
+        ("analyses", "samples", "components", "tiles", "fills", "files", "manifests"),
+        0,
     )
     entries, models, failed = [], {}, 0
     rows = AnalysisRow.objects.filter(run=run).order_by("position", "id")
@@ -717,11 +782,12 @@ def report(run):
             removed[PLURALS[models[resource_id]]] += 1
         removed["tiles"] += undone["removed"]["tiles"]
         removed["fills"] += undone["removed"]["fills"]
+        removed["manifests"] += undone["removed"].get("manifests", 0)
         for kept in undone["kept"]:
             entries.append(
                 {
                     "kind": kept["kind"],
-                    "id": kept["tile" if "tile" in kept else "resource"],
+                    "id": kept.get("tile") or kept.get("manifest") or kept["resource"],
                     "of": kept.get("resource"),
                     "reason": kept["reason"],
                 }

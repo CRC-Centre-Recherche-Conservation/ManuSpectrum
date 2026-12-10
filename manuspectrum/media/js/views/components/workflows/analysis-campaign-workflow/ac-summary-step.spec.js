@@ -385,6 +385,44 @@ describe("campaign summary step", () => {
         expect(mounted.form.complete()).toBe(false);
     });
 
+    it("counts the manifests and images a written run published and says what « Delete » does to them", async () => {
+        report.manifests = 2;
+        report.images = 14;
+        const mounted = await mount();
+        el = mounted.el;
+        const metrics = [...el.querySelectorAll(".bbma-summary-metric")].map(
+            (m) => m.textContent.replace(/\s+/g, " ").trim(),
+        );
+        expect(metrics).toContain("14 images published");
+        expect(metrics).toContain("2 image manifests created");
+        expect(el.textContent).toContain(
+            "The image server may keep a cached copy",
+        );
+    });
+
+    it("shows the manifests a deleted campaign removed and the ones it kept, with why", async () => {
+        run.state = "undone";
+        report = {
+            removed: { analyses: 1, manifests: 2 },
+            kept: [
+                {
+                    kind: "manifest",
+                    name: "<b>XRF</b>",
+                    label: "A view carries an annotation.",
+                },
+            ],
+            failed: 0,
+        };
+        const mounted = await mount();
+        el = mounted.el;
+        const text = el.textContent;
+        expect(text).toContain("2 image manifests removed");
+        expect(text).toContain(
+            "Images of <b>XRF</b> (A view carries an annotation.)",
+        );
+        expect(el.querySelector("b")).toBeNull();
+    });
+
     it("says an undo left a failure", async () => {
         run.state = "undone";
         report = { removed: { analyses: 1 }, kept: [], failed: 2 };

@@ -393,6 +393,14 @@ mf-review-step,
     margin: 6px 0 4px;
 }
 
+.mf-bytes {
+    margin: 10px 0 4px;
+}
+
+.mf-bytes-line {
+    font-variant-numeric: tabular-nums;
+}
+
 .mf-drop {
     display: grid;
     justify-items: center;
@@ -2179,9 +2187,14 @@ button.mf-fchip {
     color: #b87a16;
 }
 
-// ---- « Delete » report: the page's alert, scrolling when long ----
+// ---- « Delete » report: the page's alert, as tall as its lines, scrolling when long ----
 
-#card-alert-panel.mf-alert-report .ep-form-alert-text {
-    max-height: 50vh;
+#card-alert-panel.mf-alert-report {
+    height: auto;
+    max-height: 70vh;
     overflow-y: auto;
+
+    .ep-form-alert-text {
+        flex: none;
+    }
 }

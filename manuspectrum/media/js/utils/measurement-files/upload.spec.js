@@ -380,6 +380,39 @@ describe("sendChunks", () => {
     });
 });
 
+describe("sendChunks byte progress", () => {
+    it("asks the client for packet progress only when bytes are followed", async () => {
+        const api = { uploadFiles: vi.fn().mockResolvedValue(answer([])) };
+        await sendChunks(api, "r", chunksOf(1));
+        expect(api.uploadFiles.mock.calls[0][2].onProgress).toBeUndefined();
+        await sendChunks(api, "r", chunksOf(1), { onBytes: vi.fn() });
+        expect(api.uploadFiles.mock.calls[1][2].onProgress).toBeTypeOf(
+            "function",
+        );
+    });
+
+    it("reports the bytes of the packets done and of the packet in flight", async () => {
+        const api = {
+            uploadFiles: vi.fn(async (runId, entries, options) => {
+                options.onProgress({ loaded: 50, total: 100 });
+                return answer([]);
+            }),
+        };
+        const seen = [];
+        const chunks = [[entry("a.0", 100)], [entry("b.0", 300)]];
+        await sendChunks(api, "r", chunks, {
+            onBytes: (b) => seen.push([b.sentBytes, b.totalBytes]),
+        });
+        expect(seen).toEqual([
+            [0, 400],
+            [50, 400],
+            [100, 400],
+            [250, 400],
+            [400, 400],
+        ]);
+    });
+});
+
 describe("planChunks alone and per-entry limits", () => {
     const MB = 1048576;
     const image = (name, mb) => entry(name, mb * MB);

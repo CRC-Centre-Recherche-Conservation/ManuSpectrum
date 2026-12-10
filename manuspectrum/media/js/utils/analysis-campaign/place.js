@@ -35,6 +35,48 @@ export const frameOf = (layer) => {
 
 const unit = (frame) => 2 ** frame.zoom;
 
+const single = (value) =>
+    Boolean(value) &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    value.shape !== "none";
+
+/**
+ * The positions a `position` cell value holds, as a list: `[value]` for a
+ * point or a rectangle, its frames for `{frames: [...]}` (the rectangles of an
+ * imaging row, one per page), `[]` for the decision « no position », for
+ * nothing and for a value that is no object. The one reader of the two shapes (the twin of
+ * the server's `placement.frames_of`).
+ */
+export const framesOf = (value) => {
+    if (!value || typeof value !== "object") return [];
+    if ("frames" in value) {
+        return Array.isArray(value.frames)
+            ? value.frames.filter(
+                  (frame) => single(frame) && !("frames" in frame),
+              )
+            : [];
+    }
+    return single(value) ? [value] : [];
+};
+
+/**
+ * The `position` an imaging row sends once *rect* is drawn on its page:
+ * `{frames}` holding the rectangles of *value* (a point is dropped) with the
+ * one on the same image replaced, else *rect* added at the end.
+ */
+export const withFrame = (value, rect) => {
+    const kept = framesOf(value).filter((frame) => frame.shape === "rect");
+    const at = kept.findIndex((frame) => frame.image === rect.image);
+    if (at < 0) return { frames: [...kept, rect] };
+    return { frames: kept.map((frame, n) => (n === at ? rect : frame)) };
+};
+
+/** The distinct images the frames of *value* sit on. */
+export const imagesOf = (value) => [
+    ...new Set(framesOf(value).map((frame) => frame.image)),
+];
+
 /**
  * The pixel of the served image under a Leaflet position, origin top left
  * (`x = lng * 2^zoom`, `y = -lat * 2^zoom`), or `null` outside the image.

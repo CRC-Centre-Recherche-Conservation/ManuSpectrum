@@ -67,7 +67,57 @@ export const planMetrics = (counts) => {
             c.zones_to_check > 0 ? "alert" : "plain",
         ),
         line("files", t("acMetricFiles", "files to attach")),
+        ...(c.manifests > 0
+            ? [
+                  line(
+                      "manifests",
+                      t("acMetricManifests", "image manifests to create"),
+                  ),
+              ]
+            : []),
+        ...(c.images > 0
+            ? [line("images", t("acMetricImages", "images to publish"))]
+            : []),
+        ...(c.photos > 0
+            ? [line("photos", t("acMetricPhotos", "close-up photos to attach"))]
+            : []),
     ];
+};
+
+/**
+ * The line that says what goes online when the campaign is written, from the
+ * dry run (`rows[].images`, `public_at_creation`): `{rows, images, text}`, null
+ * when no row publishes an image. The images are served by the image server as
+ * soon as their manifest is made, embargo or not.
+ */
+export const publicNotice = (plan) => {
+    const publishing = ((plan && plan.rows) || []).filter(
+        (row) => row.public_at_creation,
+    );
+    if (publishing.length === 0) return null;
+    const images = publishing.reduce((sum, row) => sum + (row.images || 0), 0);
+    return {
+        rows: publishing.length,
+        images,
+        text: tv(
+            "acPublicNotice",
+            "Online as soon as the campaign is written, with or without an embargo: {images} of {analyses}. The image server has no access control, the original files and their metadata are served, and the file names become the labels of the views.",
+            {
+                images: plural(
+                    images,
+                    "acImagesCount",
+                    "{n} image",
+                    "{n} images",
+                ),
+                analyses: plural(
+                    publishing.length,
+                    "mfAnalyses",
+                    "{n} analysis",
+                    "{n} analyses",
+                ),
+            },
+        ),
+    };
 };
 
 /**
@@ -215,11 +265,32 @@ const STATE_CLASS = {
 const nameOf = (name, language) =>
     name ? name[language] || name.en || "" : "";
 
+const errorDetail = (row, imagesFailed) => {
+    if (row.error && row.error.code === "undo_failed") {
+        return (
+            row.error.label ||
+            t("acRowUndoFailed", "The removal failed; try again.")
+        );
+    }
+    if (imagesFailed) {
+        return (
+            row.error.label ||
+            t(
+                "acRowImagesFailedReason",
+                "The images of this row could not be published.",
+            )
+        );
+    }
+    return row.state === "failed" && row.error ? row.error.label : "";
+};
+
 /**
  * One line per row, by position: `{id, code, name, state, badge: {css, icon,
  * label}, detail}`. Before the write a ready row carries the plan's
  * `action` (will be created, completed, unchanged, blocked); a written or
- * failed row carries its own state, a failed one its reason in `detail`;
+ * failed row carries its own state, a failed one its reason in `detail`; a
+ * written row that holds an error (its images failed) says so in its badge and
+ * `detail`;
  * without a plan (writing, written) a waiting row says so. `name` is the
  * Analysis a row creates, in the run's language.
  */
@@ -231,8 +302,18 @@ export const rowLines = (plan, rows, run) => {
     return (rows || []).map((row) => {
         const found = planned.get(row.id);
         const own = row.state === "written" || row.state === "failed";
+        const imagesFailed =
+            row.state === "written" &&
+            Boolean(row.error) &&
+            row.error.code !== "undo_failed";
         let badge;
-        if (found && !own) {
+        if (imagesFailed) {
+            badge = {
+                css: STATE_CLASS.failed,
+                icon: "fa-exclamation-triangle",
+                label: t("acRowImagesFailed", "Written, images failed"),
+            };
+        } else if (found && !own) {
             const [key, fallback, css, icon] =
                 INTENTS[found.action] || INTENTS.nothing;
             badge = { css, icon, label: t(key, fallback) };
@@ -250,7 +331,7 @@ export const rowLines = (plan, rows, run) => {
             name: nameOf(found && found.name, language),
             state: row.state,
             badge,
-            detail: row.state === "failed" && row.error ? row.error.label : "",
+            detail: errorDetail(row, imagesFailed),
         };
     });
 };
@@ -399,7 +480,7 @@ export const isStopped = (phase, progress) =>
 export const createLabel = (stopped) =>
     stopped ? t("acResume", "Resume") : t("acCreate", "Create");
 
-/** The line of the status bar for the phase, the write phase (`rows` or `files`) and a pending stop. */
+/** The line of the status bar for the phase, the write phase (`rows`, `images` or `files`) and a pending stop. */
 export const statusTitle = ({
     phase,
     stopped,
@@ -410,6 +491,9 @@ export const statusTitle = ({
     if (phase === "writing") {
         if (stopRequested) {
             return t("acCreateStopping", "Stopping after the current row…");
+        }
+        if (writing === "images") {
+            return t("acCreateWritingImages", "Publishing the images…");
         }
         return writing === "files"
             ? t("acCreateWritingFiles", "Writing the files…")
@@ -437,21 +521,27 @@ export const progressLine = (progress) =>
 
 /**
  * `{line, percent, width}` of the write's bar: the analyses count while rows
- * are written, then, with every row written and the files still going
- * (`phase` `files`), the phase named instead of a full count and no percent.
+ * are written, then, with every row written and the images or the files still
+ * going (`phase` `images` or `files`), the phase named instead of a full count
+ * and no percent.
  */
-export const barOf = (progress) =>
-    progress.phase === "files"
-        ? {
-              line: t("acCreateWritingFiles", "Writing the files…"),
-              percent: "",
-              width: "100%",
-          }
-        : {
-              line: progressLine(progress),
-              percent: `${progress.percent}%`,
-              width: `${progress.percent}%`,
-          };
+export const barOf = (progress) => {
+    if (progress.phase === "images" || progress.phase === "files") {
+        return {
+            line:
+                progress.phase === "images"
+                    ? t("acCreateWritingImages", "Publishing the images…")
+                    : t("acCreateWritingFiles", "Writing the files…"),
+            percent: "",
+            width: "100%",
+        };
+    }
+    return {
+        line: progressLine(progress),
+        percent: `${progress.percent}%`,
+        width: `${progress.percent}%`,
+    };
+};
 
 /** The sentence of a stopped campaign for the shared `stoppedNote`: how many rows are written of those to write. */
 export const STOPPED_SENTENCE = [

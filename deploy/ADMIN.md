@@ -543,6 +543,32 @@ added to it, it was published, or another record refers to it; a tile it added t
 is removed if unchanged; a field it filled is emptied if it still holds the written value. What is kept
 is listed with its reason.
 
+#### Images of a campaign
+
+- **What is public, and when.** The images of the Document and of the analyses are published on the image
+  server (Arches' Image Service Manager, one manifest per analysis) while the campaign is written, and are public from
+  then on: the embargo of an analysis does not cover its manifest. A row whose images fail stays written without
+  them, with the error shown; the workflow's retry action publishes them again.
+- **Staging disk.** The uploaded images sit in `MEDIA_ROOT/measurement-staging/` until the campaign is written and
+  for 30 days after (`MEASUREMENT_STAGING_DAYS`, daily purge above). The purge keeps the rows of a run that holds written
+  or kept rows, so the summary and « Delete » still work; only the bytes go. Size the disk for the deposit cap, 500 MB
+  per campaign, times the campaigns of a month.
+- **Per-image cap.** `ANALYSIS_IMAGE_MAX_BYTES` (100 MB, in `settings.py`) refuses a larger image with
+  `image_too_large`; nginx's `client_max_body_size 100m` on the upload routes is the same figure, so raising one
+  without the other changes nothing.
+- **What « Delete » removes.** For each analysis it created, the manifest, its `File` rows and the stored bytes under
+  `uploadedfiles/`. It keeps a manifest whose canvas carries an annotation (`manifest_annotated`), that another tile
+  names (`kept_linked`) or whose canvases changed since (`kept_modified`), and lists it. The Document's own manifest,
+  made at the Document step, is removed only when no tile names it.
+- **Cantaloupe's cache.** Cantaloupe keeps derivative tiles for 30 days
+  (`CANTALOUPE_CACHE_SERVER_DERIVATIVE_TTL_SECONDS`) in the `ms_cantaloupe_cache` volume, so a removed image can still
+  be served from it until it expires. The admin API is disabled in `compose.yaml`
+  (`CANTALOUPE_ENDPOINT_ADMIN_ENABLED=false`), so there is no purge call and a restart does not empty the cache. To
+  clear it by hand, as the restore does: `docker compose run --rm --no-deps -T --entrypoint sh cantaloupe -c 'find
+  /var/cache/cantaloupe -mindepth 1 -delete'` from the compose directory, then `make -C deploy restart`.
+- **Monitoring.** `manuspectrum_analysis_images_total{outcome}` (`published`, `failed`, `removed`, `kept`); no alert
+  reads it yet.
+
 ## Annotation zone frames
 
 A zone of an annotation (IIIF viewer, Data Lab) is stored in the units of the image

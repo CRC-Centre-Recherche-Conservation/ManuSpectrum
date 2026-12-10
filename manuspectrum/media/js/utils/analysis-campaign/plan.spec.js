@@ -21,6 +21,7 @@ import {
     isStopped,
     moreText,
     planMetrics,
+    publicNotice,
     progressLine,
     rowLines,
     statusTitle,
@@ -338,6 +339,53 @@ describe("rowLines", () => {
         expect(lines[3].badge.css).toBe("mf-badge-written");
         expect(lines[4].badge.css).toBe("mf-badge-failed");
         expect(lines[0].badge.css).toBe("mf-b-ready");
+    });
+
+    it("never shows a written row whose images failed as Written alone: its badge says so and its reason shows", () => {
+        const rows = [
+            {
+                id: "w",
+                state: "written",
+                error: {
+                    code: "image_service",
+                    label: "The image server refused the images.",
+                },
+                cells: { code: { value: "XRF_9" } },
+            },
+            {
+                id: "x",
+                state: "written",
+                error: { code: "image_format", label: "" },
+                cells: {},
+            },
+        ];
+        const lines = rowLines(null, rows, { language: "en" });
+        expect(lines[0].badge.label).toBe("Written, images failed");
+        expect(lines[0].badge.css).toBe("mf-badge-failed");
+        expect(lines[0].detail).toBe("The image server refused the images.");
+        expect(lines[1].detail).toBe(
+            "The images of this row could not be published.",
+        );
+    });
+
+    it("a written row whose removal failed says so in its reason and is not badged as an image failure", () => {
+        const rows = [
+            {
+                id: "u",
+                state: "written",
+                error: {
+                    code: "undo_failed",
+                    label: "The removal failed; try again.",
+                },
+                cells: {},
+            },
+            { id: "v", state: "written", error: { code: "undo_failed" } },
+        ];
+        const lines = rowLines(null, rows, { language: "en" });
+        expect(lines[0].badge.label).not.toBe("Written, images failed");
+        expect(lines[0].detail).toBe("The removal failed; try again.");
+        expect(lines[1].badge.label).not.toBe("Written, images failed");
+        expect(lines[1].detail).toBe("The removal failed; try again.");
     });
 
     it("falls back to English when the language has no name, and says unchanged", () => {
@@ -670,5 +718,58 @@ describe("the short lines", () => {
         const [group] = blockerGroups(many, rows);
         expect(group.count).toBe(7);
         expect(group.codes).toEqual(["C1", "C2", "C3", "C4", "C5"]);
+    });
+});
+
+describe("images in the plan", () => {
+    it("adds the manifests, images and photos lines only when there are some", () => {
+        const keys = (counts) => planMetrics(counts).map((l) => l.key);
+        expect(keys({ create: 1 })).not.toContain("images");
+        expect(
+            planMetrics({ manifests: 2, images: 14, photos: 3 })
+                .filter((l) =>
+                    ["manifests", "images", "photos"].includes(l.key),
+                )
+                .map((l) => [l.key, l.value, l.label]),
+        ).toEqual([
+            ["manifests", 2, "image manifests to create"],
+            ["images", 14, "images to publish"],
+            ["photos", 3, "close-up photos to attach"],
+        ]);
+    });
+
+    it("words the public-at-creation line from the rows that publish images", () => {
+        const rows = [
+            { row: "a", images: 14, public_at_creation: true },
+            { row: "b", images: 0, public_at_creation: false },
+            { row: "c", images: 3, public_at_creation: true },
+        ];
+        const notice = publicNotice({ rows });
+        expect(notice).toMatchObject({ rows: 2, images: 17 });
+        expect(notice.text).toContain("17 images");
+        expect(notice.text).toContain("2 analyses");
+        expect(notice.text).toContain("embargo");
+        expect(
+            publicNotice({ rows: [{ images: 1, public_at_creation: true }] })
+                .text,
+        ).toContain("1 analysis");
+    });
+
+    it("says nothing when no row publishes an image", () => {
+        expect(publicNotice({ rows: [{ images: 0 }] })).toBeNull();
+        expect(publicNotice(null)).toBeNull();
+    });
+
+    it("names the images phase in the title and on the bar", () => {
+        expect(statusTitle({ phase: "writing", writing: "images" })).toBe(
+            "Publishing the images…",
+        );
+        expect(
+            barOf({ done: 5, total: 5, percent: 100, phase: "images" }),
+        ).toEqual({
+            line: "Publishing the images…",
+            percent: "",
+            width: "100%",
+        });
     });
 });

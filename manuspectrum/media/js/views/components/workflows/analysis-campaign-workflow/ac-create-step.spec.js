@@ -321,6 +321,43 @@ describe("check and create step", () => {
         expect(el.textContent).not.toContain("drafts");
     });
 
+    it("says before the write that the images go online at once, embargo or not", async () => {
+        S.options = { embargo: true };
+        S.plan.counts.manifests = 1;
+        S.plan.counts.images = 14;
+        S.plan.rows[0].images = 14;
+        S.plan.rows[0].public_at_creation = true;
+        ({ el } = await mount());
+        expect(el.textContent).toContain(
+            "Online as soon as the campaign is written, with or without an embargo: 14 images of 1 analysis.",
+        );
+        const metrics = [...el.querySelectorAll(".bbma-summary-metric")].map(
+            (m) => m.textContent.replace(/\s+/g, " ").trim(),
+        );
+        expect(metrics).toContain("1 image manifests to create");
+        expect(metrics).toContain("14 images to publish");
+    });
+
+    it("keeps the line off when no row publishes an image", async () => {
+        ({ el } = await mount());
+        expect(el.textContent).not.toContain("Online as soon as");
+    });
+
+    it("names the images phase while the written rows wait for their images", async () => {
+        vi.useFakeTimers();
+        fakeTimers = true;
+        S.state = "writing";
+        S.phase = "images";
+        S.counts = { written: 5 };
+        ({ el } = await mount({
+            run_id: "r1",
+            announced: null,
+            started_at: null,
+        }));
+        expect(el.textContent).toContain("Publishing the images…");
+        expect(el.textContent).not.toContain("5 of 5 analyses");
+    });
+
     it("asks about the files an analysis already holds, answers by add, and asks the plan again", async () => {
         S.plan.counts.files = 2;
         S.files = [

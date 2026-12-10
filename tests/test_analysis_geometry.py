@@ -411,6 +411,20 @@ class PageOfTests(SimpleTestCase):
         self.assertEqual(self.found({"shape": "none"}, "1r"), ("c1", "folio"))
         self.assertEqual(self.found(None, "3r"), ("c3", "folio"))
 
+    def test_a_row_of_frames_sits_on_the_page_of_its_first_frame_that_names_one(self):
+        elsewhere = rect(1, 2, 3, 4, 10, 20, "https://h/elsewhere")
+        on_b = rect(1, 2, 3, 4, 10, 20, "https://h/iiif/3/b")
+        on_a = rect(1, 2, 3, 4, 10, 20, "https://h/iiif/3/a")
+        self.assertEqual(
+            self.found({"frames": [elsewhere, on_b, on_a]}, "1r"), ("c2", "image")
+        )
+        self.assertEqual(self.found({"frames": [on_a, on_b]}), ("c1", "image"))
+
+    def test_a_row_of_frames_that_names_no_page_follows_its_folio(self):
+        elsewhere = rect(1, 2, 3, 4, 10, 20, "https://h/elsewhere")
+        self.assertEqual(self.found({"frames": [elsewhere]}, "3r"), ("c3", "folio"))
+        self.assertEqual(self.found({"frames": []}, "2r"), ("c2", "folio"))
+
     def test_the_export_counts_and_zones_follow_the_same_rule(self):
         spot = point(1, 2, 10, 20, "https://h/iiif/3/a/info.json")
         counts = geometry.export_counts([(spot, None), (spot, "9z")], self.PAGES)

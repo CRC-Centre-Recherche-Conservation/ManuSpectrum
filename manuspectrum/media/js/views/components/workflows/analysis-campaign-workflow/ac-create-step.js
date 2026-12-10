@@ -31,6 +31,7 @@ import {
     moreText,
     nothingText,
     planMetrics,
+    publicNotice,
     barOf,
     rowLines,
     stateNote,
@@ -140,6 +141,10 @@ const viewModel = function (params) {
     this.visibility = ko.pureComputed(() =>
         visibilityText(self.run() && self.run().options),
     );
+    this.publicLine = ko.pureComputed(() => {
+        const notice = publicNotice(self.plan());
+        return notice ? notice.text : "";
+    });
     this.can = ko.pureComputed(() => canCreate(counts()));
     this.refused = ko.pureComputed(() => !self.can().ok || self.nothing());
     this.refusal = ko.pureComputed(() =>

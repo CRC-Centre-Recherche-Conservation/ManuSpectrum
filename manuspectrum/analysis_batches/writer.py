@@ -36,7 +36,8 @@ row stays ``ready``.
      "fills": [{"tile", "resource", "old": tile data before}],
      "digests": {tile id: digest of the data stored after the write},
      "embargo": [resource ids], "spot": {"key", "identifier"} or None,
-     "whole_document": the row creates an Analysis observing the Document itself}
+     "whole_document": the row creates an Analysis observing the Document itself,
+     "files": [File ids of the macro/micro views the row stored; present only then]}
 
 ``key`` is what the plan's placeholder ``new:<model>:<key>`` carries, so a
 later chunk, a retry or another context finds the resource again
@@ -48,15 +49,18 @@ later chunk, a retry or another context finds the resource again
 
 import copy
 import logging
+import mimetypes
+import time
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction
 from django.db.models import F, Func, JSONField, Value
+from django.utils import timezone
 from elasticsearch import ConnectionError as SearchConnectionError
 from elasticsearch import ConnectionTimeout
 
@@ -65,6 +69,7 @@ from arches.app.models.models import (
     ConstraintModel,
     Function,
     FunctionXGraph,
+    IIIFManifest,
     Node,
     NodeGroup,
     ResourceInstance,
@@ -76,12 +81,13 @@ from arches.app.utils.permission_backend import assign_perm, user_can_edit_resou
 from arches.extensions.controlled_lists.models import ListItem
 
 from manuspectrum.accounts import embargo
-from manuspectrum.analysis_batches import geometry, plan
+from manuspectrum.analysis_batches import geometry, manifests, plan
 from manuspectrum.analysis_batches import rows as batch_rows
 from manuspectrum.analysis_batches.intake import check_kind
 from manuspectrum.analysis_batches.sources.files import READABLE_OUTCOMES
+from manuspectrum.constants.analysis_batches import IMAGES_WAITING
 from manuspectrum.iiif import frame_writes
-from manuspectrum.measurement_files import intake
+from manuspectrum.measurement_files import intake, staging
 from manuspectrum.measurement_files import writer as files_writer
 from manuspectrum.measurement_files.writer import (
     Refused,
@@ -93,7 +99,10 @@ from manuspectrum.measurement_files.writer import (
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
 from manuspectrum.utils import bulk_tiles
+from manuspectrum.utils.file_entries import build_file_entry
 from manuspectrum.utils.public_visibility import anonymous_user
+from manuspectrum.utils.role_links import role_node
+from manuspectrum.utils.roles import ROLES
 from manuspectrum.utils.values import present
 
 logger = logging.getLogger(__name__)
@@ -109,10 +118,16 @@ ROW_ERRORS = (
     "target_missing",
     "list_item_missing",
     "write_failed",
+    "not_permitted",
+    "image_service",
+    "image_format",
 )
-"""``error`` codes of a row the writer refused or could not write."""
+"""``error`` codes of a row the writer refused or could not write. The last three
+are those of a written row whose images could not be published (``_write_images``)."""
 
 ROW_CHUNK = 5
+IMAGING_ROLE = "imaging"
+VIEW_ROLE = "micro"
 ALREADY_PROVIDED = "already_provided"
 EMBARGOED_MODELS = ("analysis", "sample")
 NOTE_SORTORDER = 1
@@ -221,7 +236,10 @@ def _node_value(ctx, node, value, resolve):
         memo.factory = memo.factory or DataTypeFactory()
         return memo.factory.get_instance("date").transform_value_for_tile(value)
     if datatype in ("annotation", "geojson-feature-collection"):
-        return {"type": "FeatureCollection", "features": [value]}
+        features = value if isinstance(value, list) else [value]
+        return {"type": "FeatureCollection", "features": features}
+    if datatype == "file-list":
+        return list(value)
     raise ValueError(f"no writer for the datatype {datatype}")
 
 
@@ -644,6 +662,52 @@ def _fill_tile(run, ctx, op, journal, resolve):
     )
 
 
+def _view_entries(run, op, journal, created):
+    """The ``file-list`` entries of the views *op* names: each staged image stored as a ``File`` (listed in *created* and in ``journal["files"]``) and described the way the file widget does.
+
+    ``Refused("write_failed")`` when a staged image is gone.
+    """
+    wanted = op.values[VIEW_ROLE]
+    found = {
+        str(item.pk): item
+        for item in MeasurementItem.objects.filter(run=run, pk__in=wanted)
+    }
+    entries = []
+    for item_id in wanted:
+        item = found.get(item_id)
+        if item is None:
+            raise Refused("write_failed")
+        try:
+            data = staging.read(run.id, item.staged_name)
+        except FileNotFoundError:
+            raise Refused("write_failed")
+        stored = files_writer._stored(
+            created,
+            f"{item.id}-{staging.bounded_name(staging.safe_name(item.source_name))}",
+            data,
+        )
+        journal.setdefault("files", []).append(str(stored.fileid))
+        entries.append(
+            build_file_entry(
+                file_id=stored.fileid,
+                name=item.source_name,
+                path=stored.path.name,
+                size=len(data),
+                content_type=mimetypes.guess_type(item.source_name)[0]
+                or "application/octet-stream",
+                last_modified=int(time.time() * 1000),
+            )
+        )
+    return entries
+
+
+def _drop_bytes(stored):
+    """Remove the bytes of the ``File`` rows in *stored* (their rows go with the rolled-back transaction)."""
+    for row in stored:
+        if row.path and row.path.name:
+            row.path.storage.delete(row.path.name)
+
+
 def _spot_of(row, ops):
     for op in ops:
         if op.kind == "tile" and op.model == "analysis" and op.role == "point":
@@ -687,19 +751,40 @@ def _execute(run, ctx, row, fresh):
                 ctx.resolved[op.resource] = found
                 reused.add(op.resource)
     ops = [op for op in ops if op.resource not in reused]
+    pending = [op for op in ops if op.kind == "tile" and op.role == IMAGING_ROLE]
+    ops = [op for op in ops if op not in pending]
+    if pending:
+        journal["manifest"] = {
+            "globalid": None,
+            "files": [],
+            "items": [],
+            "todo": [str(item.id) for item in ctx.images.get(str(row.id), ())],
+            "done": False,
+        }
 
     def resolve(reference):
         return ctx.resolved[reference] if _placeholder(reference) else reference
 
-    placed, bulk = {}, _Bulk()
-    for op in sorted(ops, key=lambda op: _depth(ctx, op)):
-        if op.kind == "resource":
-            _create_resource(run, ctx, op, journal, op.resource.split(":", 2)[2], bulk)
-        elif op.kind == "tile":
-            _add_tile(run, ctx, op, journal, resolve, placed, bulk)
-        else:
-            _fill_tile(run, ctx, op, journal, resolve)
-    _finish_bulk(run, ctx, bulk, journal)
+    placed, bulk, kept_files = {}, _Bulk(), []
+    try:
+        for op in sorted(ops, key=lambda op: _depth(ctx, op)):
+            if op.kind == "resource":
+                _create_resource(
+                    run, ctx, op, journal, op.resource.split(":", 2)[2], bulk
+                )
+            elif op.kind == "tile":
+                if op.role == VIEW_ROLE:
+                    op = replace(
+                        op,
+                        values={VIEW_ROLE: _view_entries(run, op, journal, kept_files)},
+                    )
+                _add_tile(run, ctx, op, journal, resolve, placed, bulk)
+            else:
+                _fill_tile(run, ctx, op, journal, resolve)
+        _finish_bulk(run, ctx, bulk, journal)
+    except BaseException:
+        _drop_bytes(kept_files)
+        raise
     return journal
 
 
@@ -1049,8 +1134,212 @@ def _fail_rows(rows, error):
         transaction.on_commit(lambda: metrics.analysis_row("failed"))
 
 
+def _images_waiting(run):
+    return AnalysisRow.objects.filter(run=run).filter(IMAGES_WAITING)
+
+
+def reset_image_failures(run) -> int:
+    """Put the written rows whose images failed to publish back to waiting; returns how many.
+
+    The row keeps its Analysis and its journal; the next write publishes its
+    images again from the first.
+    """
+    return (
+        AnalysisRow.objects.filter(
+            run=run, state="written", written__manifest__done=False
+        )
+        .exclude(error="")
+        .update(error="", updated_at=timezone.now())
+    )
+
+
+def _reset_manifest(run, row):
+    """Remove the manifest the journal of *row* names (and any the run made that no journal names) and put its images back to do, in their order."""
+    journal = row.written
+    state = journal["manifest"]
+    named = (
+        list(IIIFManifest.objects.filter(globalid=state["globalid"]))
+        if state["globalid"]
+        else []
+    )
+    for manifest in [*named, *manifests.leftovers(run)]:
+        manifests.remove(manifest)
+    manifests.forget_inflight(run, [row])
+    state.update(
+        globalid=None, files=[], items=[], todo=[*state["items"], *state["todo"]]
+    )
+    row.save(update_fields=["written", "updated_at"])
+
+
+def _fail_images(run, row, code):
+    """Leave *row* written without its images: no manifest stays online, the error says why."""
+    row.refresh_from_db()
+    _reset_manifest(run, row)
+    row.error = code
+    row.save(update_fields=["error", "updated_at"])
+    transaction.on_commit(lambda: metrics.analysis_image("failed"))
+
+
+def _layer_tiles(tile):
+    """The tiles below *tile*, nearest first: what the imaging-layers function added under the manifest tile."""
+    found, frontier = [], [tile.tileid]
+    while frontier:
+        level = list(
+            TileModel.objects.filter(parenttile_id__in=frontier).order_by(
+                "sortorder", "tileid"
+            )
+        )
+        found.extend(level)
+        frontier = [child.tileid for child in level]
+    return found
+
+
+def _attach_manifest(run, row, manifest):
+    """Write the tile that names *manifest* on the row's Analysis, journal it and the layer tiles Arches' function proposed, and end the row's images, in one transaction.
+
+    The Analysis is locked and its rights read again; the tile hangs under the
+    stored tile of its parent card. The journal loses ``indexed`` so the next
+    chunk indexes the Analysis again.
+    """
+    node = role_node(*ROLES[IMAGING_ROLE])
+    group = str(node.nodegroup_id)
+    with transaction.atomic():
+        row = AnalysisRow.objects.select_for_update().get(pk=row.pk)
+        analysis = str(row.analysis_id)
+        held = lock_resources({analysis})
+        if analysis not in held:
+            raise Refused("analysis_missing")
+        if not user_can_edit_resource(run.user, resource=held[analysis]):
+            raise Refused("not_editable")
+        _refuse_hidden(run, row, {analysis})
+        if TileModel.objects.filter(
+            resourceinstance_id=analysis, nodegroup_id=group
+        ).exists():
+            raise Refused("write_failed")
+        parent = (
+            NodeGroup.objects.filter(pk=group)
+            .values_list("parentnodegroup_id", flat=True)
+            .first()
+        )
+        parent_tile = (
+            TileModel.objects.filter(resourceinstance_id=analysis, nodegroup_id=parent)
+            .order_by("sortorder", "tileid")
+            .values_list("tileid", flat=True)
+            .first()
+            if parent
+            else None
+        )
+        data = {
+            str(pk): None
+            for pk in Node.objects.filter(nodegroup_id=group)
+            .exclude(datatype="semantic")
+            .values_list("nodeid", flat=True)
+        }
+        data[str(node.nodeid)] = f"/manifest/{manifest.globalid}"
+        tile = Tile(
+            tileid=uuid.uuid4(),
+            resourceinstance_id=analysis,
+            nodegroup_id=group,
+            parenttile_id=parent_tile,
+            data=data,
+            sortorder=0,
+        )
+        journal = row.written
+        _save_tile(run, tile, journal, IMAGING_ROLE)
+        for layer in _layer_tiles(tile):
+            journal["digests"][str(layer.tileid)] = digest(layer.data)
+            journal["tiles"].append(
+                {
+                    "id": str(layer.tileid),
+                    "resource": analysis,
+                    "role": "layer",
+                }
+            )
+        journal.pop("indexed", None)
+        journal["manifest"]["done"] = True
+        row.written = journal
+        row.save(update_fields=["written", "updated_at"])
+
+
+def _publish_next(run, row):
+    """Make the next image of *row* public: one view call, then the journal; the last image also ends the row (``_attach_manifest``)."""
+    state = row.written["manifest"]
+    manifest = None
+    if state["globalid"] is None:
+        for leftover in manifests.leftovers(run):
+            manifests.remove(leftover)
+    else:
+        manifest = IIIFManifest.objects.filter(globalid=state["globalid"]).first()
+        if manifest is None or manifests.canvas_count(manifest) != len(state["items"]):
+            _reset_manifest(run, row)
+            state, manifest = row.written["manifest"], None
+    if state.get("inflight"):
+        manifests.forget_inflight(run, [row])
+    if state["todo"]:
+        item = MeasurementItem.objects.filter(run=run, pk=state["todo"][0]).first()
+        if item is None:
+            raise Refused("image_service")
+
+        def journal_stored(name):
+            state["inflight"] = name
+            row.save(update_fields=["written", "updated_at"])
+
+        manifest = (
+            manifests.create(run, "", item, journal_stored)
+            if manifest is None
+            else manifests.add(run, manifest, item, journal_stored)
+        )
+        state.pop("inflight", None)
+        state.update(
+            globalid=str(manifest.globalid),
+            files=[str(found.pk) for found in manifests.files_of(manifest)],
+            items=[*state["items"], str(item.id)],
+            todo=state["todo"][1:],
+        )
+        row.save(update_fields=["written", "updated_at"])
+        transaction.on_commit(lambda: metrics.analysis_image("published"))
+    if not state["todo"]:
+        _attach_manifest(run, row, manifest)
+
+
+def _forget_cut_call(row):
+    """Drop ``manifest.inflight`` from *row*'s journal: the view removed the file of a call the time limit cut."""
+    state = (row.written or {}).get("manifest") or {}
+    if state.pop("inflight", None):
+        row.save(update_fields=["written", "updated_at"])
+
+
+def _write_images(run):
+    """Publish one image of the first written row that waits for its images; returns whether there was one.
+
+    One image per call (the view's own bound is the task's 45 s). A failure
+    removes the row's manifest and leaves the row ``written`` with the error
+    (``reset_image_failures`` takes it up again); the time limit is a pause,
+    not a failure: it is raised, the journal telling the next call where to go
+    on. The stored name of the image the view is reading is journaled
+    (``manifest.inflight``) so a call killed there is cleaned by the next one,
+    by the undo or by the leftover sweep.
+    """
+    row = _images_waiting(run).order_by("position", "id").first()
+    if row is None:
+        return False
+    try:
+        if not files_writer.user_may_work(run):
+            raise Refused("not_permitted")
+        _publish_next(run, row)
+    except SoftTimeLimitExceeded:
+        _forget_cut_call(row)
+        raise
+    except Refused as refused:
+        _fail_images(run, row, refused.code)
+    except Exception:
+        logger.exception("analysis write: publishing the images of a row failed")
+        _fail_images(run, row, "image_service")
+    return True
+
+
 def _write_phase(run, chunk):
-    """One call of the write phase: rows while some are ``ready`` and not blocked by the plan (``_skipped``), else the hand-over and the files.
+    """One call of the write phase: rows while some are ``ready`` and not blocked by the plan (``_skipped``), then the images of the written rows (``_write_images``), then the hand-over and the files.
 
     A stop request always puts the run back to ``review`` (``pause``),
     whatever rows or files are left; writing it again takes up what remains.
@@ -1066,6 +1355,8 @@ def _write_phase(run, chunk):
         _fail_rows(AnalysisRow.objects.filter(run=run, state="ready"), "not_editable")
     rows = _ready_rows(run, chunk or ROW_CHUNK, _skipped(run))
     if not rows:
+        if _write_images(run):
+            return True
         _hand_files(run)
         return files_writer.write_run(run, chunk=chunk)
     try:

@@ -1,5 +1,6 @@
 """Closed vocabularies of the analysis-campaign batch workflow."""
 
+from django.db.models import Q
 from django.utils.translation import gettext_noop
 
 RUN_KIND = "analyses"
@@ -63,6 +64,8 @@ TO_DECIDE = (
     "component",
 )
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
+MANIFEST_SUFFIXES = (".jpg", ".jpeg", ".tif", ".tiff", ".png")
+"""The images Arches' Image Service Manager turns into a canvas (it skips the others silently): the acquisition images of an imaging row."""
 DOCUMENT_SUFFIXES = (".pdf", ".ppt", ".pptx", ".doc", ".docx", ".odt", ".odp")
 TABLE_MAX_BYTES = 20 * 1024 * 1024
 TABLE_MAX_ROWS = 5000
@@ -122,6 +125,23 @@ ERROR_LABELS = {
     "staged_missing": gettext_noop("This file is no longer held: deposit it again."),
     "storage_unavailable": gettext_noop(
         "The deposited files cannot be read now: try again in a moment."
+    ),
+    "closeup_not_isolated": gettext_noop("This file is not an image set apart."),
+    "closeup_no_row": gettext_noop(
+        "No measurement of this campaign has the code in this image's name."
+    ),
+    "closeup_format": gettext_noop(
+        "The macro/micro views of an analysis take JPEG, PNG or BMP images "
+        "only, as the analysis card states."
+    ),
+    "closeup_too_large": gettext_noop(
+        "This image is larger than the macro/micro views of an analysis accept."
+    ),
+    "closeup_too_many": gettext_noop(
+        "This analysis already holds as many macro/micro views as it can."
+    ),
+    "closeup_written": gettext_noop(
+        "The analysis is already written: its images can no longer change."
     ),
     "build_time_limit": gettext_noop(
         "The table could not be rebuilt in time: remove the largest table or "
@@ -205,6 +225,20 @@ PLAN_BLOCKERS = {
     "sample_unknown": gettext_noop(
         "The sample named is not a sample of this document you can read."
     ),
+    "image_format": gettext_noop(
+        "An image of this acquisition is in a format the image viewer does not "
+        "take: use JPEG, TIFF or PNG."
+    ),
+    "image_range": gettext_noop(
+        "An image of this acquisition stores 32-bit floating-point values "
+        "outside 0 to 1, which the image server cannot show: export it as 8 or "
+        "16 bits."
+    ),
+    "view_limits": gettext_noop(
+        "An image attached to this measurement does not fit its macro/micro "
+        "views: the card takes JPEG, PNG or BMP images up to a size and a "
+        "number it states."
+    ),
 }
 PLAN_WARNINGS = {
     "targets_document": gettext_noop(
@@ -252,6 +286,16 @@ ROW_ERROR_LABELS = {
     ),
     "list_item_missing": gettext_noop("A term of a list no longer exists."),
     "write_failed": gettext_noop("The write failed; try again."),
+    "not_permitted": gettext_noop(
+        "You may no longer publish images: the analysis is written without them."
+    ),
+    "image_service": gettext_noop(
+        "The images could not be published; the analysis is written without "
+        "them: try again."
+    ),
+    "image_format": gettext_noop(
+        "An image is in a format the image viewer does not take."
+    ),
     "undo_failed": gettext_noop("The removal failed; try again."),
 }
 """Sentence of each ``AnalysisRow.error`` code, ``ROW_ERRORS`` of the writer and
@@ -262,6 +306,16 @@ UNDO_REASONS = {
     "kept_modified": gettext_noop("Changed since: kept."),
     "kept_linked": gettext_noop("Another record refers to it: kept."),
     "not_editable": gettext_noop("You may no longer remove it."),
+    "manifest_annotated": gettext_noop("An annotation uses its image: kept."),
 }
 """Why « Remove this batch » kept something, by reason code (msgids, French in the
 catalogue)."""
+
+IMAGES_WAITING = Q(state="written", error="", written__manifest__done=False)
+"""The rows of an analyses run that are written but whose images are not published yet and have not failed."""
+
+UNDO_FAILED = "undo_failed"
+"""``AnalysisRow.error`` of a row whose undo failed."""
+
+UNDO_WAITING = Q(state="written") & ~Q(error=UNDO_FAILED)
+"""The written rows an undo still has to take: those whose image phase failed are rows to undo, not undo failures."""

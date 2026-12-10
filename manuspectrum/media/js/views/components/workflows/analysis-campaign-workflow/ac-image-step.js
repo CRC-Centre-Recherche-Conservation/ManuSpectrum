@@ -37,7 +37,6 @@ import {
     pointGesture,
     pushUndo,
     readOnlyZone,
-    refusalText,
     rowLine,
     shortcutOf,
     snapshot,
@@ -59,6 +58,17 @@ import {
     marksOf,
     zonesOf,
 } from "utils/analysis-campaign/image-marks";
+import {
+    DEFAULT_OPACITY,
+    chosenImage,
+    clampOpacity,
+    frameCoordinateGesture,
+    frameGesture,
+    imagesOfRow,
+    mapOffered,
+    mapRefusalText,
+    overlayOf,
+} from "utils/analysis-campaign/map-overlay";
 import { imageNote, imageValue } from "utils/analysis-campaign/image-step";
 import { frameOf } from "utils/analysis-campaign/place";
 import { editable, stepComplete, whereTo } from "utils/analysis-campaign/run";
@@ -118,6 +128,8 @@ const viewModel = function (params) {
     let zoneGroup = null;
     let zonesEffect = null;
     let marksEffect = null;
+    let overlay = null;
+    let overlayEffect = null;
     let frameToken = 0;
 
     // Held on the form: Arches rebuilds the step's component around a save.
@@ -193,11 +205,15 @@ const viewModel = function (params) {
     self.live = ko.observable("");
     self.aim = ko.observable(false);
     self.coordinates = ko.observable("");
+    self.preciseOpen = ko.observable(false);
+    self.togglePrecise = () => self.preciseOpen(!self.preciseOpen());
     self.frame = ko.observable(null);
     self.tool = held.tool;
     self.currentId = held.currentId;
     self.undoStack = ko.observable(held.undo);
     self.coordinatesId = `campaign-image-coordinates-${instances}`;
+    self.mapImageId = `campaign-image-map-${instances}`;
+    self.opacityId = `campaign-image-opacity-${instances}`;
     self.coordinatesHint = t("acImageCoordinatesHint", "x y   or   x y w h");
 
     const toaster = createToaster((value) => self.toast(value), TOAST_MS);
@@ -224,6 +240,8 @@ const viewModel = function (params) {
         () => self.ready() && self.shown() && self.pages().length > 0,
     );
     self.undoable = ko.pureComputed(() => self.undoStack().length > 0);
+    self.opacity = ko.observable(DEFAULT_OPACITY);
+    const imageChoice = ko.observable(null);
 
     const groupViews = ko.pureComputed(() =>
         groupsOf(self.rows(), self.pages()),
@@ -240,12 +258,19 @@ const viewModel = function (params) {
     );
     const order = ko.pureComputed(() => rovingOrder(groupViews()));
     self.tabId = ko.pureComputed(() => self.currentId() || order()[0] || null);
-    self.rowId = (id) => `ac-image-row-${instances}-${id}`;
+    // A row with frames on several pages is listed under each: the id names the page group too.
+    self.rowId = (id, group = 0) => `ac-image-row-${instances}-${group}-${id}`;
 
     const currentRow = () =>
         self.rows().find((row) => row.id === self.currentId()) || null;
     const currentPage = () =>
         pageOfCanvas(self.pages(), self.canvases(), self.canvas());
+    self.mapOffered = ko.pureComputed(() => mapOffered(currentRow()));
+    self.mapImages = ko.pureComputed(() => imagesOfRow(currentRow()));
+    self.imageChoice = ko.pureComputed({
+        read: () => chosenImage(currentRow(), imageChoice()),
+        write: (id) => imageChoice(id),
+    });
     const pageGroup = () => {
         const page = currentPage();
         return page
@@ -500,7 +525,12 @@ const viewModel = function (params) {
 
     const focusRow = (id) =>
         setTimeout(() => {
-            const button = document.getElementById(self.rowId(id));
+            const group = Math.max(self.groups().indexOf(pageGroup()), 0);
+            const button =
+                document.getElementById(self.rowId(id, group)) ||
+                document.querySelector(
+                    `[id^="ac-image-row-${instances}-"][id$="-${id}"]`,
+                );
             if (button) button.focus();
         }, 0);
 
@@ -547,7 +577,7 @@ const viewModel = function (params) {
     /** Sends a gesture's items in one call; a refusal is said, not sent. `true` when the server took it. */
     const apply = async (result, row) => {
         if (result.refusal) {
-            const text = refusalText(
+            const text = mapRefusalText(
                 result.refusal,
                 result.reason,
                 result.names,
@@ -558,7 +588,7 @@ const viewModel = function (params) {
         }
         if (!self.editable()) return false;
         if (self.busy()) {
-            const text = refusalText("busy");
+            const text = mapRefusalText("busy");
             say(text);
             errors.action(text);
             return false;
@@ -617,7 +647,11 @@ const viewModel = function (params) {
 
     const armZone = () => {
         if (!rectangle) return;
-        if (self.tool() === "zone" && self.editable() && !disposed) {
+        if (
+            ["zone", "map"].includes(self.tool()) &&
+            self.editable() &&
+            !disposed
+        ) {
             rectangle.enable();
         } else {
             rectangle.disable();
@@ -626,8 +660,9 @@ const viewModel = function (params) {
 
     const zoneDrawn = (event) => {
         const bounds = event.layer.getBounds();
+        const draw = self.tool() === "map" ? frameGesture : zoneGesture;
         place(
-            zoneGesture({
+            draw({
                 ...context(),
                 a: bounds.getSouthWest(),
                 b: bounds.getNorthEast(),
@@ -641,6 +676,11 @@ const viewModel = function (params) {
         armZone();
     };
     subscriptions.push(self.editable.subscribe(armZone));
+    subscriptions.push(
+        self.mapOffered.subscribe((offered) => {
+            if (!offered && self.tool() === "map") self.chooseTool("point");
+        }),
+    );
 
     // The handlers return nothing: a truthy value would let the browser act.
     self.placeNone = () => {
@@ -672,7 +712,9 @@ const viewModel = function (params) {
     };
     self.placeTyped = () => {
         const text = self.coordinates();
-        place(coordinateGesture({ ...context(), text })).then((done) => {
+        const type =
+            self.tool() === "map" ? frameCoordinateGesture : coordinateGesture;
+        place(type({ ...context(), text })).then((done) => {
             if (done) self.coordinates("");
         });
     };
@@ -771,6 +813,39 @@ const viewModel = function (params) {
         }
     };
 
+    const removeOverlay = () => {
+        if (overlay) overlay.remove();
+        overlay = null;
+    };
+
+    /** The chosen image of the current row, laid in its frame on the page shown while the map tool is on. */
+    const redrawOverlay = () => {
+        removeOverlay();
+        const map = self.map();
+        const page = currentPage();
+        const found =
+            map && self.tool() === "map"
+                ? overlayOf({
+                      row: currentRow(),
+                      frame: self.frame(),
+                      page: page ? page.canvas : null,
+                      choice: self.imageChoice(),
+                      urlOf: (id, width) => api.imageUrl(runId, id, width),
+                  })
+                : null;
+        if (!found) return;
+        overlay = L.imageOverlay(found.url, found.bounds, {
+            opacity: clampOpacity(self.opacity.peek()),
+            interactive: false,
+            className: "ac-map-overlay",
+        }).addTo(map);
+    };
+    subscriptions.push(
+        self.opacity.subscribe((value) => {
+            if (overlay) overlay.setOpacity(clampOpacity(value));
+        }),
+    );
+
     const redrawZones = () => {
         if (zoneGroup) {
             drawZones(
@@ -785,8 +860,11 @@ const viewModel = function (params) {
     const unwireMap = () => {
         if (marksEffect) marksEffect.dispose();
         if (zonesEffect) zonesEffect.dispose();
+        if (overlayEffect) overlayEffect.dispose();
+        removeOverlay();
         marksEffect = null;
         zonesEffect = null;
+        overlayEffect = null;
         if (wiredMap && mapHandlers) {
             for (const [name, handler] of Object.entries(mapHandlers)) {
                 wiredMap.off(name, handler);
@@ -813,6 +891,7 @@ const viewModel = function (params) {
         zonesEffect = ko.computed(redrawZones);
         markGroup = L.featureGroup().addTo(map);
         marksEffect = ko.computed(redrawMarks);
+        overlayEffect = ko.computed(redrawOverlay);
         mapHandlers = {
             click: mapClick,
             "draw:created": zoneDrawn,
