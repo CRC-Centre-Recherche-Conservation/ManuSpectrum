@@ -83,6 +83,7 @@ from manuspectrum.views.explorer.events_export import (
 from manuspectrum.views.analysis_batches import (
     BatchCreateView,
     BatchDecisionsView,
+    BatchDocumentImageView,
     BatchDocumentManifestView,
     BatchFileDecisionsView,
     BatchFilePreviewView,
@@ -925,6 +926,11 @@ for _route, _view, _name in [
         "runs/<uuid:run_id>/document-manifest",
         BatchDocumentManifestView,
         "api-analysis-document-manifest",
+    ),
+    (
+        "documents/<uuid:document_id>/image",
+        BatchDocumentImageView,
+        "api-analysis-document-image",
     ),
     (
         "runs/<uuid:run_id>/placements",

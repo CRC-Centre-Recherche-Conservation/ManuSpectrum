@@ -58,8 +58,9 @@ FILE_TYPE_CHECKING = "lenient"
 # This is the ONLY definition. FILE_TYPE_IMAGES and FILE_TYPE_DOCUMENTS name the
 # two blocks the measurement and campaign workflows read to tell a picture or a
 # report from a measurement. settings_local.py may extend FILE_TYPES
-# (FILE_TYPES += [...]) but must never reassign it; a type added to a block
-# follows into both.
+# (FILE_TYPES += [...]) but must never reassign it. FILE_TYPES is built from
+# the two blocks when this file runs: a new picture or report type goes into
+# its block here, not into a later FILE_TYPES +=.
 FILE_TYPE_IMAGES = ["bmp", "gif", "jpeg", "jpg", "png", "psd", "tif", "tiff"]
 FILE_TYPE_DOCUMENTS = ["md", "pdf", "rtf", "xlsx"]
 FILE_TYPES = [

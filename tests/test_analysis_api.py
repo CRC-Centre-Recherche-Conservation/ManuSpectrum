@@ -36,6 +36,7 @@ from manuspectrum.analysis_batches import undo as batch_undo
 from manuspectrum.analysis_batches import settings_store, writer
 from manuspectrum.analysis_batches import targets as batch_targets
 from manuspectrum.constants import analysis_batches as batch_constants
+from manuspectrum.constants import measurement_files as measurement_constants
 from manuspectrum.constants.analysis_batches import (
     MAX_EXCLUDED_WORDS,
     MAX_PAIRS,
@@ -358,7 +359,7 @@ class FilesTests(ApiCase):
             run,
             [
                 SimpleUploadedFile("S1_f12v_X03.mca", b"alpha"),
-                SimpleUploadedFile("S1_f12v_map2-Fe.png", b"\x89PNG-fe"),
+                SimpleUploadedFile("S1_f12v_map2-Fe.png", b"\x89PNG\r\n\x1a\n-fe"),
                 SimpleUploadedFile("rapport.pdf", b"%PDF-1.4"),
             ],
         )
@@ -2266,6 +2267,24 @@ class DepositedFilesTests(ApiCase):
         self.assertEqual(entry["decision"], "ready")
         self.assertEqual(entry["cause"]["code"], "already_provided")
 
+    def test_the_cause_of_a_file_follows_the_requests_language_not_the_runs(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            cause="already_provided", decision="pending"
+        )
+        MeasurementRun.objects.filter(pk=run.pk).update(language="en")
+        french = self.client.get(self.name("files", run), HTTP_ACCEPT_LANGUAGE="fr")
+        self.assertEqual(
+            french.json()["files"][0]["cause"]["label"],
+            "Ce fichier est déjà joint à l'analyse.",
+        )
+        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
+        english = self.client.get(self.name("files", run), HTTP_ACCEPT_LANGUAGE="en")
+        self.assertEqual(
+            english.json()["files"][0]["cause"]["label"],
+            "This file is already attached to the analysis.",
+        )
+
     @staticmethod
     def card(held):
         return SimpleNamespace(
@@ -2646,6 +2665,9 @@ class WriteRouteTests(ApiCase):
         self.assertEqual((body["rows"]["ready"], body["phase"]), (1, "rows"))
         run.refresh_from_db()
         self.assertEqual(run.options["write_skipped"], [str(other.pk)])
+        shown = self.client.get(self.name("run", run)).json()
+        shown = shown.get("run", shown)
+        self.assertEqual(shown["options"]["write_skipped"], [str(other.pk)])
 
     def test_a_second_write_is_busy(self):
         run = self.typed_run()
@@ -3393,7 +3415,13 @@ class LoneImageTests(ApiCase):
     def upload(self, run, name, size, query="alone=1"):
         return self.client.post(
             self.name("files", run) + (f"?{query}" if query else ""),
-            {"files": SimpleUploadedFile(name, b"x" * size)},
+            {
+                "files": SimpleUploadedFile(
+                    name,
+                    (b"\x89PNG\r\n\x1a\n" if name.endswith(".png") else b"")
+                    + b"x" * size,
+                )
+            },
         )
 
     def test_a_lone_image_over_the_request_cap_is_accepted(self):
@@ -3696,7 +3724,68 @@ class FieldsTests(ApiCase):
 
 
 class LabelTests(ApiCase):
+    def test_no_label_the_api_words_keeps_a_placeholder(self):
+        found = closeups.Limits((".jpg", ".png", ".bmp"), 5 << 20, 3)
+        tables = (
+            batch_constants.PLAN_BLOCKERS,
+            batch_constants.PLAN_WARNINGS,
+            batch_constants.ERROR_LABELS,
+            batch_constants.REFUSAL_LABELS,
+            batch_constants.ROW_ERROR_LABELS,
+            measurement_constants.CAUSES,
+        )
+        with mock.patch.object(closeups, "limits", return_value=found):
+            for language in ("en", "fr"):
+                with translation.override(language):
+                    for table in tables:
+                        for code, msgid in table.items():
+                            self.assertNotIn(
+                                "%(", batch_views._worded(msgid), (language, code)
+                            )
+                    for code in batch_constants.ERROR_LABELS:
+                        self.assertNotIn("%(", batch_views._label(code), code)
+
+    def test_the_files_list_words_a_closeup_cause_and_error_with_the_formats(self):
+        run = self.make_batch(state="review")
+        self.measure(
+            run, "F1_f1r_macro.jpeg", cause="closeup_format", error="closeup_format"
+        )
+        run.language = "fr"
+        run.save(update_fields=["language"])
+        found = closeups.Limits((".jpg", ".png"), 5 << 20, 3)
+        with mock.patch.object(closeups, "limits", return_value=found):
+            body = self.client.get(self.name("files", run)).json()
+        (entry,) = body["files"]
+        for text in (entry["cause"]["label"], entry["error_label"]):
+            self.assertIn("JPG", text)
+            self.assertNotIn("%(", text)
+
+    def test_the_plan_words_every_blocker_and_warning_without_a_placeholder(self):
+        run = self.make_batch(state="review")
+        run.language = "fr"
+        run.save(update_fields=["language"])
+        found = closeups.Limits((".jpg", ".png"), 5 << 20, 3)
+        planned = {
+            "blockers": list(batch_constants.PLAN_BLOCKERS),
+            "warnings": list(batch_constants.PLAN_WARNINGS),
+        }
+        result = SimpleNamespace(counts={}, warnings=[], rows=[object()])
+        with (
+            mock.patch.object(closeups, "limits", return_value=found),
+            mock.patch.object(batch_views.plan, "plan_run", return_value=result),
+            mock.patch.object(batch_views, "_difference_names", return_value={}),
+            mock.patch.object(batch_views, "_planned_row", return_value=planned),
+        ):
+            labels = self.client.get(self.name("plan", run)).json()["labels"]
+        self.assertEqual(set(labels["blockers"]), set(batch_constants.PLAN_BLOCKERS))
+        self.assertEqual(set(labels["warnings"]), set(batch_constants.PLAN_WARNINGS))
+        for group in labels.values():
+            for code, text in group.items():
+                self.assertNotIn("%(", text, code)
+        self.assertIn("JPG", labels["blockers"]["view_limits"])
+
     def listed(self, language):
+        """The run's items as the request reads them: *language* is the one the request asks for."""
         run = self.make_batch(
             state="review",
             to_decide=[
@@ -3704,11 +3793,14 @@ class LabelTests(ApiCase):
                 for kind in batch_constants.TO_DECIDE
             ],
         )
-        run.language = language
-        run.save(update_fields=["language"])
-        return run, self.client.get(self.name("to-decide", run)).json()["items"]
+        return (
+            run,
+            self.client.get(
+                self.name("to-decide", run), HTTP_ACCEPT_LANGUAGE=language
+            ).json()["items"],
+        )
 
-    def test_every_item_to_decide_carries_its_sentence_in_the_runs_language(self):
+    def test_every_item_to_decide_carries_its_sentence_in_the_requests_language(self):
         run, items = self.listed("fr")
         self.assertEqual(len(items), len(batch_constants.TO_DECIDE))
         with translation.override("fr"):
@@ -3717,7 +3809,7 @@ class LabelTests(ApiCase):
                 self.assertEqual(item["label"], gettext(msgid), item["kind"])
                 self.assertNotEqual(item["label"], msgid, item["kind"])
 
-    def test_the_sentence_is_english_for_an_english_run(self):
+    def test_the_sentence_is_english_for_an_english_request(self):
         _, items = self.listed("en")
         for item in items:
             self.assertEqual(
@@ -3731,16 +3823,15 @@ class LabelTests(ApiCase):
                 {"kind": "naming_rule", "key": "files", "rows": [], "detail": {}}
             ],
         )
-        run.language = "fr"
-        run.save(update_fields=["language"])
         other = {"kind": "same_name", "key": "files", "rows": [], "detail": {}}
         MeasurementRun.objects.filter(pk=run.pk).update(
             options={**run.options, "to_decide": [*run.options["to_decide"], other]}
         )
-        response = self.send(
-            "post",
+        response = self.client.post(
             self.name("decisions", run),
-            {"kind": "same_name", "key": "files", "action": "join"},
+            json.dumps({"kind": "same_name", "key": "files", "action": "join"}),
+            content_type="application/json",
+            HTTP_ACCEPT_LANGUAGE="fr",
         )
         self.assertEqual(response.status_code, 200)
         for item in response.json()["items"]:
@@ -4136,6 +4227,8 @@ class KeepFileTests(ApiCase):
         answer, count = self.builds(run, [other], "aside")
         self.assertEqual(count, 0)
         answer, count = self.builds(run, [other], "raw_only")
+        self.assertEqual(count, 1)
+        answer, count = self.builds(run, [other], "raw_only")
         self.assertEqual(count, 0)
         answer, count = self.builds(run, [other], "display")
         self.assertEqual((answer.status_code, count), (400, 0))
@@ -4492,7 +4585,7 @@ class ReportResourcesTests(ApiCase):
         )
         lines = text.strip().split("\r\n")
         self.assertEqual(
-            lines[0], "code,name,technique,folio,action,address,to_translate"
+            lines[0], "Code,Name,Technique,Folio,Action,Address,Notes to translate"
         )
         self.assertEqual(len(lines), 3)
         base = settings.PUBLIC_SERVER_ADDRESS.rstrip("/")
@@ -4516,6 +4609,26 @@ class ReportResourcesTests(ApiCase):
         self.assertEqual(self.report().json()["report"]["to_translate"], 1)
         lines = self.report("?format=csv").content.decode("utf-8-sig").splitlines()
         self.assertEqual([line.rsplit(",", 1)[1] for line in lines[1:]], ["1", ""])
+
+    def test_the_csv_header_is_in_the_language_of_the_run_in_a_stable_column_order(
+        self,
+    ):
+        self.campaign()
+        header = (
+            lambda: self.report("?format=csv")
+            .content.decode("utf-8-sig")
+            .splitlines()[0]
+        )
+        self.assertEqual(
+            header(), "Code,Name,Technique,Folio,Action,Address,Notes to translate"
+        )
+        MeasurementRun.objects.filter(pk=self.run.pk).update(language="fr")
+        fr = header()
+        self.assertEqual(fr.count(","), 6)
+        self.assertNotEqual(
+            fr, "Code,Name,Technique,Folio,Action,Address,Notes to translate"
+        )
+        self.assertTrue(fr.startswith("Code,Nom,Technique,Folio,"), fr)
 
     def test_the_csv_starts_with_a_byte_order_mark_and_names_the_address_in_the_language_of_the_run(
         self,

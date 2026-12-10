@@ -9,6 +9,8 @@ stored name are catalogue entries rendered in every language of
 
 import re
 
+from django.utils.translation import gettext_noop
+
 from manuspectrum.iiif import language as lang
 
 SEPARATOR = " - "
@@ -76,7 +78,7 @@ def analysis_name(code, zone, folio, shelfmark):
 
 def sample_name(code, zone, folio, shelfmark):
     """``"Sample <code> - <zone> - …"`` / ``"Prélèvement <code> - …"``."""
-    prefix = _worded("Sample %(code)s", code=_clean(code))
+    prefix = _worded(gettext_noop("Sample %(code)s"), code=_clean(code))
     return _each_language(
         lambda language: _join(prefix[language], zone.get(language), folio, shelfmark)
     )
@@ -107,16 +109,18 @@ def statement(technique_label, code, zone, folio, kind):
     spot = _clean(code)
     head = _worded(
         (
-            "%(technique)s: imaging %(spot)s"
+            gettext_noop("%(technique)s: imaging %(spot)s")
             if kind == "imaging"
-            else "%(technique)s: measurement spot %(spot)s"
+            else gettext_noop("%(technique)s: measurement spot %(spot)s")
         ),
         technique=lang.from_texts(technique_label),
         spot=spot,
     )
     wheres = {language: _clean(zone.get(language)) for language in lang.languages()}
     placed = _worded(
-        "%(text)s on %(zone)s", text=lang.from_texts(head), zone=lang.from_texts(wheres)
+        gettext_noop("%(text)s on %(zone)s"),
+        text=lang.from_texts(head),
+        zone=lang.from_texts(wheres),
     )
 
     def build(language):

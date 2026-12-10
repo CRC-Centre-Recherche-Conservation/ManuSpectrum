@@ -7,6 +7,8 @@ from manuspectrum.analysis_batches import intake as analysis_intake
 from manuspectrum.measurement_files import intake, staging
 from tests.test_measurement_api_intake import IntakeCase, zip_bytes
 
+PNG = b"\x89PNG\r\n\x1a\n"
+
 
 class AnalysisIntakeTests(IntakeCase):
     def analyses_run(self):
@@ -23,7 +25,7 @@ class AnalysisIntakeTests(IntakeCase):
 
     def test_an_image_is_staged_aside_with_its_nature(self):
         run = self.analyses_run()
-        item = self.deposit(run, "S1_f12v_map2-Fe.png", b"\x89PNG-fe")
+        item = self.deposit(run, "S1_f12v_map2-Fe.png", PNG + b"-fe")
         self.assertEqual(item.nature, "image")
         self.assertEqual(
             (item.state, item.outcome, item.decision),
@@ -39,11 +41,32 @@ class AnalysisIntakeTests(IntakeCase):
         self.assertEqual(list(staging.run_dir(run.pk).iterdir()), [])
         self.assertEqual(analysis_intake.counts(run)["set_aside"], 1)
 
+    def test_an_empty_file_is_refused_as_empty_before_the_duplicate_rule(self):
+        run = self.analyses_run()
+        first = self.deposit(run, "empty.txt", b"")
+        second = self.deposit(run, "other.txt", b"")
+        self.assertEqual(first, intake.Rejection("empty.txt", "empty"))
+        self.assertEqual(second, intake.Rejection("other.txt", "empty"))
+        self.assertEqual(run.items.count(), 0)
+
+    def test_a_picture_that_is_not_one_is_refused_as_not_an_image(self):
+        run = self.analyses_run()
+        for name, data in (
+            ("fake.jpg", b"not a picture"),
+            ("empty.jpg", b""),
+            ("fake.tiff", b"<html>"),
+        ):
+            result = self.deposit(run, name, data)
+            self.assertEqual(result.name, name)
+            self.assertEqual(result.reason, "empty" if not data else "not_an_image")
+        good = self.deposit(run, "ok.jpg", b"\xff\xd8\xff\xe0rest")
+        self.assertEqual(good.nature, "image")
+
     def test_an_image_over_the_limit_is_refused(self):
         run = self.analyses_run()
         with override_settings(ANALYSIS_IMAGE_MAX_BYTES=10):
-            result = self.deposit(run, "big.png", b"x" * 11)
-            small = self.deposit(run, "small.png", b"x" * 10)
+            result = self.deposit(run, "big.png", PNG + b"x" * 3)
+            small = self.deposit(run, "small.png", PNG + b"x" * 2)
         self.assertEqual(result, intake.Rejection("big.png", "image_too_large"))
         self.assertEqual(small.nature, "image")
 
@@ -58,7 +81,7 @@ class AnalysisIntakeTests(IntakeCase):
         members = [
             ("S1_f1v_X01.mca", b"one"),
             ("S1_f1v_X02.mca", b"two"),
-            *[(f"cartes/S1_f1v_map2-{i}.png", b"png%d" % i) for i in range(14)],
+            *[(f"cartes/S1_f1v_map2-{i}.png", PNG + b"%d" % i) for i in range(14)],
             ("points.xlsx", b"PK-table"),
             ("rapport.pdf", b"%PDF"),
             ("__MACOSX/._S1_f1v_X01.mca", b"junk"),

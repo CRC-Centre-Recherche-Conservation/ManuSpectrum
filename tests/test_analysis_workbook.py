@@ -156,16 +156,20 @@ class TechniqueListTests(WorkbookCase):
         (line,) = self.lines_of(data)
         self.assertEqual(line["technique"], "Portable XRF")
 
-    def test_a_family_without_a_chosen_item_is_written_as_the_family_word(self):
+    def test_a_family_without_a_chosen_item_leaves_the_cell_empty(self):
         run = self.run_with(techniques={"xrf": str(uuid.uuid4())})
         self.make_row(run, 0, technique="xrf")
         self.make_row(run, 1, name="B.mca", technique="uv_vis")
         found = workbook.lines(run)
-        self.assertEqual([line["technique"] for line in found], ["xrf", "uv_vis"])
-        for line in found:
-            self.assertIn(
-                rows._family_of_word(line["technique"], {}), {"xrf", "uv_vis"}
-            )
+        self.assertEqual([line["technique"] for line in found], ["", ""])
+
+    def test_an_item_that_has_no_xy_preset_is_written_as_a_label_the_list_offers(self):
+        run = self.run_with()
+        self.make_row(run, 0, technique=OTHER_ITEM)
+        run.language = "fr"
+        (line,) = workbook.lines(run)
+        self.assertEqual(line["technique"], "Autre technique")
+        self.assertIn(line["technique"], self.column(run))
 
     def test_the_chosen_item_follows_the_label_language(self):
         run = self.run_with(techniques={"xrf": XRF_ITEMS[0]})
@@ -229,7 +233,7 @@ class LinesTests(WorkbookCase):
             {
                 "code": "X1",
                 "file": "X1_f1r.mca",
-                "technique": "xrf",
+                "technique": "",
                 "folio": "f12v",
                 "date": "2026-02-11",
                 "word": "Lettrine",
@@ -262,7 +266,7 @@ class LinesTests(WorkbookCase):
     def test_a_typed_value_is_written_even_when_its_row_has_other_degrees(self):
         run = self.run_with()
         self.make_row(run, 0, code="X1", technique=cell("raman", "typed"))
-        self.assertEqual(workbook.lines(run)[0]["technique"], "raman")
+        self.assertEqual(workbook.lines(run)[0]["technique"], "")
 
     def test_an_imaging_row_and_a_row_without_a_file_are_never_written(self):
         run = self.run_with()

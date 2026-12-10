@@ -32,7 +32,9 @@ from arches.app.utils.permission_backend import (
     user_is_resource_reviewer,
 )
 
-from manuspectrum.analysis_batches import closeups, geometry, manifests, placement
+from manuspectrum.analysis_batches import closeups, geometry, manifests
+from manuspectrum.analysis_batches import merge as merge_module
+from manuspectrum.analysis_batches import placement
 from manuspectrum.analysis_batches import intake as batch_intake
 from manuspectrum.analysis_batches import names as batch_names
 from manuspectrum.analysis_batches import plan, rows, settings_store, targets
@@ -139,18 +141,23 @@ SHOWN_OPTIONS = OPTION_KEYS + (
     "image_choices",
     "image_targets",
     "answers",
+    "write_skipped",
 )
 ALERT_TOKEN = {"meaning": "alert"}
 REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
 SETTING_KEY_MAX = 200
 
 
-def _worded(msgid):
-    """*msgid* in the active language; ``%(formats)s`` is the formats the macro/micro card takes."""
+def _formats_text():
+    """The formats the macro/micro card takes, in the active language (« JPG, PNG or BMP »); reads the card's limits."""
+    return get_text_list(closeups.formats(closeups.limits()), gettext("or"))
+
+
+def _worded(msgid, formats=None):
+    """*msgid* in the active language; ``%(formats)s`` is the formats the macro/micro card takes (*formats*, ``_formats_text``, spares reading them again)."""
     text = gettext(msgid)
     if "%(formats)s" in text:
-        names = closeups.formats(closeups.limits())
-        text = text % {"formats": get_text_list(names, gettext("or"))}
+        text = text % {"formats": formats if formats is not None else _formats_text()}
     return text
 
 
@@ -293,7 +300,7 @@ def _row_error(row, language):
     if msgid is None:
         return {"code": row.error, "label": ""}
     with translation.override(language):
-        return {"code": row.error, "label": gettext(msgid)}
+        return {"code": row.error, "label": _worded(msgid)}
 
 
 def _row(row, items, stored, claims=False, language=None, index=None):
@@ -388,19 +395,48 @@ def _items_by_row(run, row_ids=None):
     return found
 
 
+def _pair_name(name):
+    """The row key *name* of an ``ambiguous_pair`` notice as a person reads it: a file row by its folder and stem, a line by its technique, number and page."""
+    if name.startswith(merge_module.FILE_PREFIX):
+        return name[len(merge_module.FILE_PREFIX) :].split("|")[0]
+    family, _, rest = name.partition(":")
+    number, _, folio = rest.partition("@")
+    if family in decisions.FAMILIES and number and folio:
+        label = gettext(decisions.FAMILY_LABELS.get(family, family))
+        found = f"{label} {number}" if number != "?" else label
+        return found if folio == "?" else f"{found}, {batch_names.folio_text(folio)}"
+    return name
+
+
+def _detail(item):
+    """The ``detail`` of a to-decide *item* as shown: the row keys of an ``ambiguous_pair`` worded."""
+    detail = item.detail
+    if item.kind != "ambiguous_pair" or "names" not in detail:
+        return detail
+    return {**detail, "names": [_pair_name(n) for n in detail["names"]]}
+
+
 def _to_decide(run):
-    """The items the last build left to decide, each with ``label``, the sentence of its kind in the run's language."""
-    with translation.override(run.language):
-        return [
-            {
-                "kind": d.kind,
-                "key": d.key,
-                "rows": list(d.rows),
-                "detail": d.detail,
-                "label": gettext(TO_DECIDE_LABELS[d.kind]),
-            }
-            for d in rows.to_decide(run)
-        ]
+    """The items the last build left to decide, each with ``label``, the sentence of its kind in the request's language, and ``answered`` (``{value, from}``) when the person already answered it.
+
+    ``answered`` is left out of an item nobody answered.
+    """
+    answered = _answered(run)
+    return [
+        {
+            "kind": d.kind,
+            "key": d.key,
+            "rows": list(d.rows),
+            "detail": _detail(d),
+            "label": gettext(TO_DECIDE_LABELS[d.kind]),
+            **(
+                {"answered": answered[(d.kind, d.key)]}
+                if (d.kind, d.key) in answered
+                else {}
+            ),
+        }
+        for d in rows.to_decide(run)
+    ]
 
 
 class BatchBase(RunBase):
@@ -732,12 +768,22 @@ def _document(name):
     }
 
 
-def _cause(code):
-    """``{"code", "label"}`` of the cause that holds a file back (the label in the active language), or ``None``."""
+def _cause(code, formats=None):
+    """``{"code", "label"}`` of the cause that holds a file back (the label in the active language, ``_worded``), or ``None``."""
     if not code:
         return None
     table = {**ERROR_LABELS, **measurement_constants.CAUSES}
-    return {"code": code, "label": gettext(table[code]) if code in table else ""}
+    return {
+        "code": code,
+        "label": _worded(table[code], formats) if code in table else "",
+    }
+
+
+def _error_label(item, formats=None):
+    """The sentence of an item's ``error`` in the active language, or empty: the analyses tables first, then the measurement ones."""
+    if item.error in ERROR_LABELS:
+        return _worded(ERROR_LABELS[item.error], formats)
+    return measurement_views.error_label(item)
 
 
 def _technique(item, techniques, listed):
@@ -774,17 +820,28 @@ _GROUPED_IMAGE = Q(nature="image", row__isnull=False)
 """An image that belongs to a row (an acquisition, a macro/micro view): the measurement pipeline marks every image ``aside``, the campaign uses it."""
 
 
-def _file(item, names, techniques, added, kept, closeup=None, removed=(), listed=()):
+def _file(
+    item,
+    names,
+    techniques,
+    added,
+    kept,
+    closeup=None,
+    removed=(),
+    listed=(),
+    formats=None,
+):
     """One file in the review-row shape the measurement front reads (``display``, ``technique``, ``outcome``…).
 
     *names* is ``measurement_views.display_names``, *techniques* the run's
     ``options["techniques"]``, *added* and *kept* the ids of
-    ``options["added_files"]`` and ``options["kept_files"]``; call under
-    ``translation.override(run.language)``. ``alert`` is true for a
+    ``options["added_files"]`` and ``options["kept_files"]``; the labels follow the
+    active language. ``alert`` is true for a
     measurement whose name carries an alert word (the build leaves it out
     unless ``kept``). *closeup* is ``_closeup``'s answer. An image that belongs
     to a row is ``ready``, never set aside, whatever the measurement pipeline
     stored.
+    *formats* is ``_formats_text``, read once by the caller for a list.
     """
     belongs = item.nature == "image" and item.row_id is not None
     return {
@@ -799,7 +856,7 @@ def _file(item, names, techniques, added, kept, closeup=None, removed=(), listed
         "row": str(item.row_id) if item.row_id else None,
         "state": item.state,
         "decision": "ready" if belongs else item.decision,
-        "cause": None if belongs else _cause(item.cause),
+        "cause": None if belongs else _cause(item.cause, formats),
         "display": measurement_views.review_display(item, names),
         "technique": _technique(item, techniques, listed),
         "content_family": matching.family_of(item.content_preset),
@@ -809,14 +866,14 @@ def _file(item, names, techniques, added, kept, closeup=None, removed=(), listed
         "kept": str(item.id) in kept,
         "removed": str(item.id) in removed,
         "error": item.error,
-        "error_label": measurement_views.error_label(item),
+        "error_label": _error_label(item, formats),
         "converted": item.outcome == "csv"
         and not item.source_name.lower().endswith(".csv"),
     }
 
 
 def _files(run, items):
-    """The files of *items* (a query of this run's items) in the shape of ``_file``."""
+    """The files of *items* (a query of this run's items) in the shape of ``_file``, worded in the request's language."""
     found = list(items.select_related("row"))
     techniques = run.options.get("techniques") or {}
     added = {str(i) for i in run.options.get("added_files") or ()}
@@ -825,21 +882,22 @@ def _files(run, items):
     isolated = set(run.options.get("ungrouped_images") or ())
     image_targets = run.options.get("image_targets") or {}
     listed = targets.items_of("technique")
-    with translation.override(run.language):
-        names = measurement_views.display_names(found)
-        return [
-            _file(
-                i,
-                names,
-                techniques,
-                added,
-                kept,
-                _closeup(i, isolated, image_targets),
-                removed,
-                listed,
-            )
-            for i in found
-        ]
+    names = measurement_views.display_names(found)
+    formats = _formats_text()
+    return [
+        _file(
+            i,
+            names,
+            techniques,
+            added,
+            kept,
+            _closeup(i, isolated, image_targets),
+            removed,
+            listed,
+            formats,
+        )
+        for i in found
+    ]
 
 
 class BatchFilePreviewView(BatchBase):
@@ -1025,6 +1083,7 @@ class BatchFileDecisionsView(BatchBase):
             response, changed = self._closeup(run, data.get("items"), action)
             return response, changed
         params = {"config_id": data.get("config")} if action == "apply_display" else {}
+        asides = _asides(run, data.get("items"))
         try:
             result = decisions.apply_action(run.pk, action, data.get("items"), params)
         except decisions.ActionError as refused:
@@ -1032,9 +1091,9 @@ class BatchFileDecisionsView(BatchBase):
                 return HttpResponseNotFound(), False
             return _error(refused.reason, refused.status, run.language), False
         _remember_added(run, action, data["items"])
-        rebuild = bool(result["changed"]) and action in (
-            "restore_proposal",
-            "set_aside",
+        rebuild = bool(result["changed"]) and (
+            action in ("restore_proposal", "set_aside")
+            or asides != _asides(run, data.get("items"))
         )
         return (
             _json(
@@ -1132,6 +1191,16 @@ def _headers_after(options, item_ids, names, removed):
 
 
 CLOSEUP_ACTIONS = ("attach", "own")
+
+
+def _asides(run, item_ids):
+    """The ids among *item_ids* of the run's files that are set aside: what an action moves in or out of the rows."""
+    wanted = {as_uuid(i) for i in item_ids} if isinstance(item_ids, list) else set()
+    return set(
+        MeasurementItem.objects.filter(
+            run=run, pk__in=wanted - {None}, decision="aside"
+        ).values_list("pk", flat=True)
+    )
 
 
 def _closeup_refusals(run, items, action):
@@ -1566,6 +1635,29 @@ def _manifest_state(run):
     return found
 
 
+class BatchDocumentImageView(BatchBase):
+    """``GET``: ``{state, views}`` of a Document's image, before any run exists.
+
+    ``state`` is ``attached`` when the Document holds a facsimile (``views``:
+    the canvases of its stored manifest, ``null`` when the facsimile is not a
+    manifest) and ``none`` otherwise. It reads the Document's own tiles, not
+    the public manifest route, which answers 404 for a Document that holds
+    photographs but no placed analysis. 404 ``document_unavailable`` for a
+    Document the user cannot read.
+    """
+
+    def get(self, request, document_id):
+        try:
+            catalogue.document_name(document_id, request.user)
+        except PermissionDenied:
+            return _error("document_unavailable", 404)
+        node, tiles = _facsimile_tiles(document_id)
+        if not _holds_facsimile(node, tiles):
+            return _json({"state": "none", "views": None})
+        url, canvases = geometry.document_canvases(document_id)
+        return _json({"state": "attached", "views": len(canvases) if url else None})
+
+
 class BatchDocumentManifestView(BatchBase):
     """``GET``: ``{state, manifest, views, transaction_id}`` of the Document's manifest, in any state of the run.
 
@@ -1809,9 +1901,10 @@ class BatchPlanView(BatchBase):
             + [w["code"] for w in result.warnings]
         )
         with translation.override(run.language):
+            formats = _formats_text()
             labels = {
-                "blockers": {c: _worded(PLAN_BLOCKERS[c]) for c in blockers},
-                "warnings": {c: gettext(PLAN_WARNINGS[c]) for c in warnings},
+                "blockers": {c: _worded(PLAN_BLOCKERS[c], formats) for c in blockers},
+                "warnings": {c: _worded(PLAN_WARNINGS[c], formats) for c in warnings},
             }
         return _json(
             {
@@ -2031,6 +2124,17 @@ CREATED_CSV_COLUMNS = (
     "address",
     "to_translate",
 )
+"""The keys of a created-Analyses line, in the order of the CSV columns."""
+CREATED_CSV_HEADERS = {
+    "code": gettext_noop("Code"),
+    "name": gettext_noop("Name"),
+    "technique": gettext_noop("Technique"),
+    "folio": gettext_noop("Folio"),
+    "action": gettext_noop("Action"),
+    "address": gettext_noop("Address"),
+    "to_translate": gettext_noop("Notes to translate"),
+}
+"""The header of each column, a msgid worded in the run's language."""
 
 
 def _reader_language(request, run):
@@ -2050,7 +2154,8 @@ def _reader_language(request, run):
 def _created_csv(run, user):
     """The Analyses *run* created or completed, one line each, as a ``text/csv`` attachment (``campaign-<run id>.csv``).
 
-    Columns ``CREATED_CSV_COLUMNS``; the address is the Arches report of the
+    Columns ``CREATED_CSV_COLUMNS`` in that order, headed by
+    ``CREATED_CSV_HEADERS`` in the run's language; the address is the Arches report of the
     Analysis on ``PUBLIC_SERVER_ADDRESS``, in the run's language;
     ``to_translate`` is the number of notes the row stored in the run's
     language only, empty for none and for an Analysis it completed. The writer
@@ -2087,8 +2192,16 @@ def _created_csv(run, user):
                     or "",
                 }
             )
+    with translation.override(run.language):
+        headers = [gettext(CREATED_CSV_HEADERS[key]) for key in CREATED_CSV_COLUMNS]
     response = HttpResponse(
-        export.csv_bytes(CREATED_CSV_COLUMNS, lines),
+        export.csv_bytes(
+            headers,
+            [
+                dict(zip(headers, (line[key] for key in CREATED_CSV_COLUMNS)))
+                for line in lines
+            ],
+        ),
         content_type="text/csv; charset=utf-8",
     )
     response["Content-Disposition"] = content_disposition_header(
@@ -2188,7 +2301,7 @@ def _component_entry(run, action, value):
     """The ``options["components"]`` entry of a component decision, or ``ValueError("bad_value")``.
 
     ``existing`` takes the id of a Component of the run's Document, ``create`` a
-    ``{"name": {"en", "fr"}, "type", "colour"}`` with both languages, a type of
+    ``{"name": {language: text}, "type", "colour"}`` with every language, a type of
     the component type list and a colour of the colour list or ``None``.
     """
     if action == "document":
@@ -2270,13 +2383,77 @@ def _genre_value(value):
 
 
 def _answer(run, user, kind, key, value, remember):
-    """Keep an answer on the run, and in the person's settings when *remember*; ``False`` when its folded key would not fit the column."""
+    """Keep an answer: on the run, or in the person's settings alone when *remember*; ``False`` when its folded key would not fit the column.
+
+    A remembered answer replaces the run's own answer for that key, so the
+    setting is what applies and its removal takes effect on this campaign.
+    """
     if len(fold(str(key).strip())) > SETTING_KEY_MAX:
         return False
-    rows.set_options(run, lambda o: settings_store.answered(o, kind, key, value))
     if remember:
         settings_store.remember(user, kind, key, value)
+        rows.set_options(run, lambda o: settings_store.dropped(o, kind, key))
+    else:
+        rows.set_options(run, lambda o: settings_store.answered(o, kind, key, value))
     return True
+
+
+ANSWER_SETTINGS = {
+    "unknown_column": "column",
+    "unknown_word": "word",
+    "conflict": "priority",
+}
+"""The setting kind that holds the answer to each kind of notice."""
+
+
+def _answer_keys(kind, key):
+    """The folded setting keys an answer to the notice *kind*/*key* may sit under."""
+    if kind == "unknown_word":
+        return (key, f"{rows.GENRE_PREFIX}{key}")
+    return (key,)
+
+
+def _forget(run, kind, key):
+    """Remove this campaign's answer to the notice *kind*/*key*; ``False`` for a kind that has none.
+
+    ``kind`` is the notice's (``unknown_column``, ``unknown_word``,
+    ``conflict``) or the setting's (``column``, ``word``, ``priority``); a
+    ``technique`` choice is removed from ``options["techniques"]``. What the
+    person's settings hold is left to « Your settings ».
+    """
+    if kind == "technique":
+        rows.set_options(
+            run,
+            lambda o: {
+                "techniques": {
+                    k: v for k, v in (o.get("techniques") or {}).items() if k != key
+                }
+            },
+        )
+        return True
+    if kind in ANSWER_SETTINGS:
+        setting, keys = ANSWER_SETTINGS[kind], _answer_keys(kind, key)
+    elif kind in ANSWER_SETTINGS.values():
+        setting, keys = kind, (key,)
+    else:
+        return False
+    rows.set_options(run, lambda o: settings_store.dropped(o, setting, *keys))
+    return True
+
+
+def _answered(run):
+    """``{(kind, key): {"value", "from"}}`` of the notices of the last build the person already answered: ``from`` is ``campaign`` or ``settings``."""
+    found = {}
+    for item in run.options.get("to_decide", ()):
+        setting = ANSWER_SETTINGS.get(item["kind"])
+        if setting is None:
+            continue
+        for key in _answer_keys(item["kind"], item["key"]):
+            value, origin = settings_store.origin(run, setting, key)
+            if origin:
+                found[(item["kind"], item["key"])] = {"value": value, "from": origin}
+                break
+    return found
 
 
 def _is_genre(run, key):
@@ -2385,6 +2562,12 @@ def _decide(run, user, kind, key, action, value, remember=False):
 class BatchDecisionsView(BatchBase):
     """``POST {kind, key, action, value?, remember?}``: one decision, then the new to-decide list.
 
+    ``POST {kind, key, forget: true}`` removes this campaign's answer to that
+    notice (``unknown_column``, ``unknown_word``, ``conflict``, or the setting
+    kind ``column``, ``word``, ``priority``; a ``technique`` choice too) and
+    rebuilds the rows; the person's settings are not touched (400 for a kind
+    that holds no answer).
+
     ``naming_rule``/``confirm``; ``other_object``/``keep`` (the files the
     pending notice lists are read as rows) or ``set_aside`` (they stay out):
     each needs the pending notice and records its files in
@@ -2410,12 +2593,15 @@ class BatchDecisionsView(BatchBase):
     each needing its pending notice or, to change it, a decided group (a row to
     create names it) none of whose rows is written (409 ``busy`` otherwise);
     in ``options["components"]``. ``map``,
-    ``ignore``, ``keep`` and ``choose`` answer for this campaign only (the
+    ``ignore``, ``keep`` and ``choose`` answer for this campaign (the
     answer is kept in ``options["answers"]``, ``{kind: {folded key: value}}``,
     ``technique`` in ``options["techniques"]``); with ``remember: true`` (a
-    bool, ``false`` by default) the answer is also stored in the person's
-    settings, for the next campaigns. A run in ``review`` rebuilds its rows
-    after the decision.
+    bool, ``false`` by default) a column, word or priority answer is stored in
+    the person's settings only, and replaces this campaign's own answer for
+    that key (a ``technique`` choice, which has no setting that applies, is
+    kept on the campaign and also remembered). A run in ``review`` rebuilds
+    its rows after the decision. Each item of the answer that the person
+    answered carries ``answered: {value, from: "campaign" | "settings"}``.
     """
 
     def post(self, request, run_id):
@@ -2430,11 +2616,14 @@ class BatchDecisionsView(BatchBase):
         )
         value = (data or {}).get("value")
         remember = (data or {}).get("remember", False)
+        forget = (data or {}).get("forget", False)
         if (
-            not all(isinstance(v, str) and v for v in (kind, key, action))
+            not all(isinstance(v, str) and v for v in (kind, key))
+            or not (isinstance(action, str) and action or forget is True)
             or len(key) > DECISION_KEY_MAX
             or (value is not None and not isinstance(value, (str, dict)))
             or not isinstance(remember, bool)
+            or not isinstance(forget, bool)
         ):
             return _error("bad_request", 400, run.language)
         try:
@@ -2445,8 +2634,12 @@ class BatchDecisionsView(BatchBase):
                     return self.busy(run)
                 run.options = locked.options
                 try:
-                    decided = _decide(
-                        run, request.user, kind, key, action, value, remember
+                    decided = (
+                        _forget(run, kind, key)
+                        if forget
+                        else _decide(
+                            run, request.user, kind, key, action, value, remember
+                        )
                     )
                 except ValueError as refused:
                     if str(refused) == "busy":
@@ -2473,7 +2666,7 @@ class TechniquesView(BatchBase):
     """
 
     def get(self, request):
-        language = (translation.get_language() or "en")[:2]
+        language = translation.get_language() or settings.LANGUAGE_CODE
         family = request.GET.get("family")
         if family is None:
             return _json({"items": targets.technique_items(language)})

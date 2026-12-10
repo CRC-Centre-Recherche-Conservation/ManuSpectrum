@@ -290,16 +290,19 @@ def _shared_names(group):
 
 
 def _stem_duplicate_codes(groups):
-    """Give the code claims of every group whose code another group also reads the stem of the group's first file, as written.
+    """Give the code claims of every group whose code another group of the same family also reads the stem of the group's first file, as written.
 
-    Codes are compared folded. A group already coded by its stem keeps it.
+    Codes are compared folded. One spot measured by two techniques (``A12_XRF``,
+    ``A12_Raman``) keeps its code. A group already coded by its stem keeps it.
     """
     held = {}
     for group in groups:
         for _rank, claims, _item in group.entries:
             for claim in claims:
                 if claim.field == "code":
-                    held.setdefault(fold(str(claim.value)), set()).add(id(group))
+                    held.setdefault((fold(str(claim.value)), group.family), set()).add(
+                        id(group)
+                    )
     for group in groups:
         stem = group.plain or group.stems[0]
         group.entries = [
@@ -308,7 +311,8 @@ def _stem_duplicate_codes(groups):
                 [
                     (
                         dataclasses.replace(c, value=stem, raw=stem)
-                        if c.field == "code" and len(held[fold(str(c.value))]) > 1
+                        if c.field == "code"
+                        and len(held[(fold(str(c.value)), group.family)]) > 1
                         else c
                     )
                     for c in claims

@@ -593,6 +593,11 @@ def prepare_run(run, *, chunk=None):
 
 
 def _prepare_chunk(run, chunk):
+    with matching.one_version():
+        return _prepare_chunk_read(run, chunk)
+
+
+def _prepare_chunk_read(run, chunk):
     cards, shelfmark = load_snapshot(run)
     may_read = stored_guard(run)
     codes = matching.user_codes(run.user)

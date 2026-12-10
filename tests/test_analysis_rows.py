@@ -22,7 +22,7 @@ from tests.explorer_fixtures import ExplorerCase
 from tests import test_measurement_prepare as prepared
 from tests.test_analysis_source_annotate_on import IMAGE, export_bytes, line
 from tests import matching_fixtures
-from tests.test_analysis_targets import XRF_ITEMS, make_lists, offer
+from tests.test_analysis_targets import OTHER_ITEM, XRF_ITEMS, make_lists, offer
 
 CAMPAIGN = {"date_start": "2026-02-10", "date_end": "2026-02-12"}
 
@@ -464,11 +464,21 @@ class TargetBuildTests(RowsCase):
         rows.build_rows(run)
         (row,) = self.rows_of(run)
         cell = row.cells["technique"]
-        self.assertEqual((cell["value"], cell["degree"]), ("xrf", "read"))
+        self.assertEqual((cell["value"], cell["degree"]), (XRF_ITEMS[1], "read"))
         self.assertEqual(self.of_kind(run, "unknown_word"), [])
         self.assertEqual(self.of_kind(run, "technique"), [])
         run.refresh_from_db()
-        self.assertEqual(run.options["techniques"], {"xrf": XRF_ITEMS[1]})
+        self.assertNotIn("techniques", run.options)
+
+    def test_a_label_of_an_item_without_a_preset_is_read_as_that_item(self):
+        run = self.make_run(state="review")
+        self.lab_table(run, "Other technique", "autre TECHNIQUE")
+        rows.build_rows(run)
+        self.assertEqual(self.of_kind(run, "unknown_word"), [])
+        self.assertEqual(
+            [r.cells["technique"]["value"] for r in self.rows_of(run)],
+            [OTHER_ITEM, OTHER_ITEM],
+        )
 
     def test_the_label_is_matched_whatever_the_case_accents_and_spaces(self):
         run = self.make_run(state="review")
@@ -477,18 +487,21 @@ class TargetBuildTests(RowsCase):
         self.assertEqual(self.of_kind(run, "unknown_word"), [])
         self.assertEqual(
             sorted(r.cells["technique"]["value"] for r in self.rows_of(run)),
-            ["xrf", "xrf"],
+            sorted(XRF_ITEMS[:2]),
         )
 
-    def test_two_items_of_one_family_are_not_chosen_for_the_person(self):
+    def test_two_items_of_one_family_stay_two_items(self):
         run = self.make_run(state="review")
         self.lab_table(run, "Portable XRF", "Handheld XRF")
         rows.build_rows(run)
         self.assertEqual(self.of_kind(run, "unknown_word"), [])
-        (technique,) = self.of_kind(run, "technique")
-        self.assertEqual(technique.key, "xrf")
+        self.assertEqual(self.of_kind(run, "technique"), [])
+        self.assertEqual(
+            [r.cells["technique"]["value"] for r in self.rows_of(run)],
+            [XRF_ITEMS[1], XRF_ITEMS[0]],
+        )
         run.refresh_from_db()
-        self.assertNotIn("xrf", run.options.get("techniques", {}))
+        self.assertNotIn("techniques", run.options)
 
     def test_a_choice_of_the_person_wins_over_the_label(self):
         run = self.make_run(state="review", techniques={"xrf": XRF_ITEMS[0]})

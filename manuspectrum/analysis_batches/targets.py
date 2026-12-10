@@ -146,7 +146,7 @@ def items_of(role):
 
 
 def labelled(items):
-    """``[{"id", "labels": {"en", "fr"}}]`` of an ``items_of`` mapping, in its order."""
+    """``[{"id", "labels": {language: label}}]`` of an ``items_of`` mapping, in its order."""
     return [{"id": item, "labels": labels} for item, labels in items.items()]
 
 
@@ -187,11 +187,13 @@ def technique_item(value, options, items):
 
 
 def technique_family(value):
-    """The family a technique cell *value* stands for: itself when it is one, else the family of the item's XY preset, ``None`` without one."""
+    """The family a technique cell *value* stands for: itself when it is one, else the family of the item's XY preset, ``MACRO_MICRO`` for an item under the macro and micro anchors, ``None`` without one."""
     if value in FAMILIES:
         return value
     preset = TECHNIQUE_PRESETS.get(value)
-    return matching.family_of(preset) if preset else None
+    if preset:
+        return matching.family_of(preset)
+    return MACRO_MICRO if value in macro_micro_items() else None
 
 
 def _candidates(items, family):
@@ -217,14 +219,16 @@ def _candidates(items, family):
     return chosen or labelled(items)
 
 
-def ordered_techniques(items, language="en"):
-    """*items* (``{item id: {"en", "fr"}}``) with the main techniques first.
+def ordered_techniques(items, language=None):
+    """*items* (``{item id: {language: label}}``) with the main techniques first.
 
     The items whose ``TECHNIQUE_PRESETS`` family has an XY configuration come
     first, grouped by family in the order the families appear in
-    ``XY_PRESETS``, each group by label in *language*; every other item
-    follows, by label. A language without labels sorts on English.
+    ``XY_PRESETS``, each group by label in *language* (default
+    ``settings.LANGUAGE_CODE``); every other item follows, by label. A language
+    without labels sorts on the default language.
     """
+    language = language or settings.LANGUAGE_CODE
     families = {}
     for preset in XY_PRESETS:
         families.setdefault(matching.family_of(preset), len(families))
@@ -252,24 +256,20 @@ def label_key(text):
 
 
 def technique_labels():
-    """``{label_key: (item id, family)}``: the labels, in either language, of the technique items that stand for one family (``TECHNIQUE_PRESETS``).
+    """``{label_key: item id}``: the labels, in either language, of the items of the technique list.
 
     A label two items share names none.
     """
     found, shared = {}, set()
     for item, labels in items_of("technique").items():
-        preset = TECHNIQUE_PRESETS.get(item)
-        family = matching.family_of(preset) if preset else None
-        if family is None:
-            continue
         for key in {label_key(text) for text in labels.values() if text}:
-            if key in found and found[key][0] != item:
+            if key in found and found[key] != item:
                 shared.add(key)
-            found[key] = (item, family)
-    return {key: pair for key, pair in found.items() if key not in shared}
+            found[key] = item
+    return {key: item for key, item in found.items() if key not in shared}
 
 
-def technique_items(language="en"):
+def technique_items(language=None):
     """``[{"id", "labels", "family"}]``: every item of the technique list in ``ordered_techniques`` order; ``family`` is the family of its XY preset, ``None`` without one."""
     return [
         {**entry, "family": technique_family(entry["id"])}
@@ -277,8 +277,8 @@ def technique_items(language="en"):
     ]
 
 
-def technique_candidates(family, language="en"):
-    """``[{"id", "labels": {"en", "fr"}}]``: the technique items a family may stand for, in ``ordered_techniques`` order.
+def technique_candidates(family, language=None):
+    """``[{"id", "labels": {language: label}}]``: the technique items a family may stand for, in ``ordered_techniques`` order.
 
     The items of the technique list whose ``TECHNIQUE_PRESETS`` family is the
     family; every item of the list when none is.

@@ -17,6 +17,7 @@ import uuid
 from collections import Counter
 from collections.abc import Mapping
 from functools import partial
+from types import SimpleNamespace
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.db import transaction
@@ -114,35 +115,35 @@ def _fail(item, reason=UNREADABLE):
     item.state, item.error = "failed", reason
 
 
-def _family_of_word(word, words):
+def _family_of_word(word, words, common):
     """The family a free-text technique word stands for, or ``None``.
 
-    The person's ``word`` settings first, then the common codes, then a family
-    name itself.
+    The person's ``word`` settings first, then the common codes (*common*,
+    ``matching.common_codes()``), then a family name itself.
     """
     text = str(word).strip()
     key = fold(text)
     found = words.get(key)
     if isinstance(found, str) and found:
         return found
-    found = matching.common_codes().get(key.replace("-", ""))
+    found = common.get(key.replace("-", ""))
     if found:
         return found
     return key if key in FAMILIES else None
 
 
-def _translate_techniques(partials, words, excluded, unknown, labels=None, read=None):
-    """The partials with each free-text technique claim turned into a family.
+def _translate_techniques(partials, words, excluded, unknown, labels=None):
+    """The partials with each free-text technique claim turned into a family or an item.
 
     A word the person mapped comes first, then a label of a technique item
-    (*labels*, ``targets.technique_labels``): the claim takes that item's family
-    and the item is added to *read* (``{family: {item ids}}``). Then the common
-    codes and the family names. A word nobody recognises keeps its raw text,
-    loses its value and is added to *unknown* (``{folded word: word as
-    written}``), unless the person excluded it (*excluded*, folded words): it
-    then keeps an empty value only.
+    (*labels*, ``targets.technique_labels``): the claim takes that item's id,
+    which says more than its family. Then the common codes and the family
+    names. A word nobody recognises keeps its raw text, loses its value and is
+    added to *unknown* (``{folded word: word as written}``), unless the person
+    excluded it (*excluded*, folded words): it then keeps an empty value only.
     """
     labels = labels or {}
+    common = matching.common_codes()
     result = []
     for partial in partials:
         claims = []
@@ -152,26 +153,14 @@ def _translate_techniques(partials, words, excluded, unknown, labels=None, read=
                 key = fold(str(word).strip())
                 family = None
                 if not (isinstance(words.get(key), str) and words.get(key)):
-                    item, family = labels.get(targets.label_key(word), (None, None))
-                    if item and read is not None:
-                        read.setdefault(family, set()).add(item)
-                family = family or _family_of_word(word, words)
+                    family = labels.get(targets.label_key(word))
+                family = family or _family_of_word(word, words, common)
                 if family is None and key not in excluded:
                     unknown.setdefault(key, str(word).strip())
                 claim = dataclasses.replace(claim, value=family)
             claims.append(claim)
         result.append(dataclasses.replace(partial, claims=tuple(claims)))
     return result
-
-
-def _take_read_items(options, read):
-    """Settle, in *options*, the technique of each family the table named by one item's label and the person has not chosen: ``options["techniques"]`` holds that item."""
-    chosen = dict(options.get("techniques") or {})
-    for family, items in read.items():
-        if len(items) == 1 and family not in chosen:
-            chosen[family] = next(iter(items))
-    if chosen != (options.get("techniques") or {}):
-        options["techniques"] = chosen
 
 
 def _typed_claims(row):
@@ -279,6 +268,34 @@ def _with_typed_rows(partials, old_rows, codes, shelfmark):
         carried = tuple(c for by_value in fields.values() for c in by_value.values())
         result[at[id(head)]] = dataclasses.replace(head, claims=head.claims + carried)
     return result, successors
+
+
+def _unplace_moved(drafts, old_rows, successors, options, priority):
+    """*drafts* with the position a person typed or placed dropped from a row whose page changed: it was of the other page."""
+    by_key = {d.key: d for d in drafts}
+    moved = set()
+    for row in old_rows:
+        key = successors.get(row.id)
+        draft = by_key.get(merge.stored_key(key)) if key is not None else None
+        before = _value_of(row, "folio")
+        if (
+            draft is not None
+            and row.state not in FIXED_STATES
+            and before is not None
+            and before != _value_of(draft, "folio")
+        ):
+            moved.add(draft.key)
+    result = []
+    for draft in drafts:
+        if draft.key in moved:
+            cells, _state = _unplaced(
+                SimpleNamespace(cells=draft.cells, state="draft", analysis_id=None),
+                options,
+                priority,
+            )
+            draft = dataclasses.replace(draft, cells=cells)
+        result.append(draft)
+    return result
 
 
 def _naming_rule(items, shelfmark, codes):
@@ -696,7 +713,7 @@ def build_rows(run, cards=None):
     sources are gone stays as a typed row; the others go. Sets
     ``options["build_failed"]`` to ``""``.
     """
-    with transaction.atomic():
+    with transaction.atomic(), matching.one_version():
         locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
         run.options = locked.options
         snapshot, shelfmark = prepare.load_snapshot(run)
@@ -727,9 +744,9 @@ def build_rows(run, cards=None):
             shelfmark,
             codes,
         )
-        unknown, read_items = {}, {}
+        unknown = {}
         partials = _translate_techniques(
-            partials, words, excluded, unknown, targets.technique_labels(), read_items
+            partials, words, excluded, unknown, targets.technique_labels()
         )
 
         old_rows = list(AnalysisRow.objects.filter(run=run).order_by("position"))
@@ -740,11 +757,11 @@ def build_rows(run, cards=None):
             priority,
             keep_unreferenced=bool(run.options.get("include_existing")),
         )
+        drafts = _unplace_moved(drafts, old_rows, successors, run.options, priority)
 
         cleaned = targets.validate(
             run, pending_pairs=[d.key for d in merged if d.kind == "ambiguous_pair"]
         )
-        _take_read_items(cleaned, read_items)
         pending = []
         if not run.options.get("naming_rule_confirmed") and any(
             i.nature == "measure" for i in items
@@ -752,7 +769,10 @@ def build_rows(run, cards=None):
             pending.append(_naming_rule(items, shelfmark, codes))
         pending.extend(_distinct(decide))
         pending.extend(_unknown_words_to_decide(unknown, drafts))
-        pending.extend(merged)
+        answered = set(cleaned.get("pairs") or {})
+        pending.extend(
+            d for d in merged if not (d.kind == "ambiguous_pair" and d.key in answered)
+        )
         created = [d for d in drafts if not d.analysis_id]
         pending.extend(
             targets.to_decide(

@@ -186,6 +186,31 @@ class StateTests(DocumentManifestCase):
         self.assertEqual(counts[0], counts[1])
 
 
+class DocumentImageTests(DocumentManifestCase):
+    def image(self, document=None):
+        return self.client.get(
+            self.name("document-image", document_id=(document or self.document).pk)
+        )
+
+    def test_a_document_without_a_facsimile_has_none(self):
+        self.assertEqual(self.image().json(), {"state": "none", "views": None})
+
+    def test_a_document_holding_photographs_is_attached_whatever_the_public_manifest_says(
+        self,
+    ):
+        row = stored_manifest(3, self.tx)
+        self.attach_existing(row.url)
+        self.assertEqual(self.image().json(), {"state": "attached", "views": 3})
+
+    def test_a_facsimile_that_is_not_a_manifest_is_attached_without_a_count(self):
+        self.attach_existing("https://example.org/scan")
+        self.assertEqual(self.image().json(), {"state": "attached", "views": None})
+
+    def test_an_unreadable_document_is_a_404(self):
+        answer = self.image(SimpleNamespace(pk=uuid.uuid4()))
+        self.assertEqual(answer.status_code, 404)
+
+
 class RegisterTests(DocumentManifestCase):
     def register(self, row=None, outcome="registered", error=None):
         patched = mock.patch.object(

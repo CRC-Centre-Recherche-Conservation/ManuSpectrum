@@ -131,9 +131,7 @@ class MergeTests(SimpleTestCase):
         self.assertIs(rows[0].cells["note"]["conflict"], False)
         self.assertEqual(decide, [])
 
-    def test_a_decided_source_order_leaves_two_values_of_the_winning_source_in_conflict(
-        self,
-    ):
+    def test_a_decided_source_order_settles_two_values_of_the_winning_source(self):
         rows, decide = self.merged(
             [
                 partial(
@@ -146,8 +144,25 @@ class MergeTests(SimpleTestCase):
             ],
             priority={"note": ["existing", "typed", "table", "name"]},
         )
-        self.assertIs(rows[0].cells["note"]["conflict"], True)
-        self.assertEqual([d.kind for d in decide], ["conflict"])
+        self.assertEqual(rows[0].cells["note"]["value"], "first")
+        self.assertIs(rows[0].cells["note"]["conflict"], False)
+        self.assertEqual(decide, [])
+
+    def test_a_choice_counts_the_value_the_row_takes_from_that_source(self):
+        _, decide = self.merged(
+            [
+                partial(
+                    claims=[
+                        claim("note", "first", "table"),
+                        claim("note", "second", "table"),
+                        claim("note", "other", "name"),
+                    ]
+                )
+            ]
+        )
+        (conflict,) = decide
+        table = next(c for c in conflict.detail["choices"] if c["source"] == "table")
+        self.assertEqual((table["value"], table["rows"]), ("first", 1))
 
     def test_two_different_values_of_one_source_are_a_conflict_that_names_both(self):
         rows, decide = self.merged(

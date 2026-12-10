@@ -97,7 +97,7 @@ PLURAL_KEY = re.compile(
     rf"""\bplural\(\s*[^,()]+,\s*["']((?:{PREFIXES})[A-Z][A-Za-z0-9]*)["']"""
 )
 ATTRIBUTE = re.compile(
-    rf"""\b((?:{PREFIXES})(?:-[a-z0-9]+)+)\s*=\s*'\{{%\s*trans\s+"((?:[^"\\]|\\.)*)"\s+as\b"""
+    rf"""\b((?:{PREFIXES})(?:-[a-z0-9]+)+)\s*=\s*'\{{%\s*trans\s+"((?:[^"\\]|\\.)*)"(?:\s+context\s+"[^"]*")?\s+as\b"""
 )
 TRANS = re.compile(r"""\{%\s*trans\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')""")
 

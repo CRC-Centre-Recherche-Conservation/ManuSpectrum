@@ -80,11 +80,11 @@ def folio_choices(document_id, canvases=None):
 
 
 def _technique_word(family, run, items, language):
-    """The cell text of a technique: the label of the item chosen for the family (``options["techniques"]``) in *language*, else the family word; none for a photography family."""
+    """The cell text of a technique: the label, in *language*, of the item the cell holds or of the item chosen for its family (``options["techniques"]``); empty when only a family is known."""
     if not isinstance(family, str) or family == MACRO_MICRO:
         return ""
     chosen = targets.technique_item(family, run.options, items)
-    return items[chosen][language] if chosen else family
+    return items[chosen][language] if chosen else ""
 
 
 def _shown(row, field):

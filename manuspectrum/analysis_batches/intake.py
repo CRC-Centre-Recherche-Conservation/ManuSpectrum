@@ -15,9 +15,14 @@ from django.db.models import Count
 
 from manuspectrum.analysis_batches import rows
 from manuspectrum.analysis_batches.nature import nature_of
-from manuspectrum.constants.analysis_batches import RUN_KIND, TABLE_MAX_BYTES
+from manuspectrum.constants.analysis_batches import (
+    MANIFEST_SUFFIXES,
+    RUN_KIND,
+    TABLE_MAX_BYTES,
+)
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.models import MeasurementItem
+from manuspectrum.utils.image_head import readable_head
 
 SET_ASIDE_MAX = 200
 COUNTED_NATURES = ("measure", "image", "table", "annotations")
@@ -31,13 +36,23 @@ def admit(name, relative_dir, head, size, *, measure_limit=None):
     table or an annotation export to ``TABLE_MAX_BYTES`` (``table_too_large``);
     a measurement keeps the measurement rule (``type_not_allowed``, limit
     *measure_limit*, else ``max_file_bytes()``; a caller that admits several
-    files reads that limit once and passes it).
+    files reads that limit once and passes it). A file with no byte is ``empty``
+    (before the duplicate rule sees it); a ``.jpg``, ``.jpeg``, ``.png``,
+    ``.tif`` or ``.tiff`` whose first bytes are not a picture is ``not_an_image``.
     """
     nature = nature_of(name, relative_dir, head)
     if nature == "ignored":
         return intake.Rejection(name, "not_measure")
     if nature == "document":
         return intake.Rejection(name, "document_set_aside")
+    if not head:
+        return intake.Rejection(name, "empty")
+    if (
+        nature == "image"
+        and name.lower().endswith(MANIFEST_SUFFIXES)
+        and not readable_head(head)
+    ):
+        return intake.Rejection(name, "not_an_image")
     if nature == "measure":
         if not intake.type_allowed(name):
             return intake.Rejection(name, "type_not_allowed")

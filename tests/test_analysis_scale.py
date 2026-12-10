@@ -55,7 +55,7 @@ ROUTE_BOUNDS = {
     "GET files (page 1)": 9,
     "GET document-manifest": 7,
     "GET workbook": 9,
-    "GET files?row=": 7,
+    "GET files?row=": 8,
     "GET rows?row=&claims=1": 7,
     "PATCH rows (note, 100 rows)": 17,
     "PATCH rows (word, 100 rows)": 28,
@@ -234,7 +234,7 @@ class ScaleMeasure(prepared.PrepareCase):
             self.assertIsInstance(result, MeasurementItem, result)
         for count, (folder, name) in enumerate(images[skip:], skip):
             result = batch_intake.accept(
-                run, name, folder, io.BytesIO(b"\x89PNG-%d" % count)
+                run, name, folder, io.BytesIO(b"\x89PNG\r\n\x1a\n-%d" % count)
             )
             self.assertIsInstance(result, MeasurementItem, result)
         for name, data in (
@@ -291,7 +291,9 @@ class ScaleMeasure(prepared.PrepareCase):
             lambda: self.client.post(
                 self.url("files", run),
                 {
-                    "files": SimpleUploadedFile(name, b"\x89PNG-0", "image/png"),
+                    "files": SimpleUploadedFile(
+                        name, b"\x89PNG\r\n\x1a\n-0", "image/png"
+                    ),
                     "paths": folder,
                 },
             ),

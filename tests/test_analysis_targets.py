@@ -413,15 +413,15 @@ class OrderedTechniqueTests(TargetsCase):
 
 
 class LabelTests(TargetsCase):
-    def test_a_label_in_either_language_names_its_item_and_family(self):
+    def test_a_label_in_either_language_names_its_item(self):
         found = targets.technique_labels()
-        self.assertEqual(found["handheld xrf"], (XRF_ITEMS[0], "xrf"))
-        self.assertEqual(found["fluorescence x portable"], (XRF_ITEMS[1], "xrf"))
+        self.assertEqual(found["handheld xrf"], XRF_ITEMS[0])
+        self.assertEqual(found["fluorescence x portable"], XRF_ITEMS[1])
 
-    def test_an_item_without_a_family_names_nothing(self):
-        items = {str(uuid.uuid4()): {"en": "Unmapped", "fr": "Non reliée"}}
-        with mock.patch.object(targets, "items_of", return_value=items):
-            self.assertEqual(targets.technique_labels(), {})
+    def test_an_item_without_a_family_names_itself(self):
+        found = targets.technique_labels()
+        self.assertEqual(found["other technique"], OTHER_ITEM)
+        self.assertEqual(found["autre technique"], OTHER_ITEM)
 
     def test_a_label_two_items_share_names_none(self):
         items = {

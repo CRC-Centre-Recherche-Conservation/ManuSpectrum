@@ -53,8 +53,9 @@ from arches.app.views.manifest_manager import (
     ManifestManagerView as CoreManifestManagerView,
 )
 
+from manuspectrum.constants.analysis_batches import MANIFEST_SUFFIXES
 from manuspectrum.utils import jpeg_metadata
-from manuspectrum.utils.search_thumbnail_fetchers import _sniff_image_type
+from manuspectrum.utils.image_head import readable_head
 
 logger = logging.getLogger(__name__)
 
@@ -63,10 +64,8 @@ INFO_TIMEOUT = (5, 30)
 to answer, and a task that creates one view per call has 45 s."""
 
 
-ACCEPTED_EXTENSIONS = (".jpg", ".jpeg", ".tif", ".tiff", ".png")
+ACCEPTED_EXTENSIONS = MANIFEST_SUFFIXES
 """The extensions Arches' ``create`` stores; any other file it skips."""
-ACCEPTED_SIGNATURES = {"image/jpeg", "image/png", "image/tiff"}
-BIGTIFF = (b"II+\x00", b"MM\x00+")
 
 
 def readable_image(upload):
@@ -76,7 +75,7 @@ def readable_image(upload):
         head = upload.read(12)
     finally:
         upload.seek(position)
-    return _sniff_image_type(head) in ACCEPTED_SIGNATURES or head.startswith(BIGTIFF)
+    return readable_head(head)
 
 
 def forget_stored(names):

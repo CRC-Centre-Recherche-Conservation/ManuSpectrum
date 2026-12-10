@@ -13,6 +13,7 @@ from django.conf import settings
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase, override_settings
 from django.utils import translation
+from django.utils.functional import Promise
 from django.utils.translation import gettext
 from django.utils.translation.template import templatize
 
@@ -98,6 +99,15 @@ class AnalysisLabelTests(SimpleTestCase):
         ):
             self.assertEqual(set(table), set(values))
 
+    def test_the_sample_column_is_the_act_of_sampling_in_french(self):
+        with translation.override("fr"):
+            self.assertEqual(str(vocab.FIELD_LABELS["sample"]), "Prélèvement")
+        with translation.override("en"):
+            self.assertEqual(str(vocab.FIELD_LABELS["sample"]), "Sampling")
+            self.assertEqual(gettext("Sampling"), "Sampling")
+        with translation.override("fr"):
+            self.assertEqual(gettext("Sampling"), "Échantillonnage")
+
     def test_the_dry_run_blockers_and_warnings_are_labelled(self):
         self.assertEqual(
             set(vocab.PLAN_BLOCKERS),
@@ -155,7 +165,13 @@ class AnalysisLabelTests(SimpleTestCase):
     def test_every_refusal_the_analyses_intake_adds_has_a_label(self):
         self.assertEqual(
             set(vocab.REFUSAL_LABELS),
-            {"document_set_aside", "image_too_large", "table_too_large"},
+            {
+                "document_set_aside",
+                "image_too_large",
+                "table_too_large",
+                "empty",
+                "not_an_image",
+            },
         )
 
     def test_every_reason_the_analyses_code_emits_has_a_label(self):
@@ -202,7 +218,9 @@ class AnalysisLabelTests(SimpleTestCase):
                 msgid
                 for table in all_tables()
                 for msgid in table.values()
-                if gettext(msgid) == msgid and msgid not in SAME_IN_FRENCH
+                if not isinstance(msgid, Promise)
+                and gettext(msgid) == msgid
+                and msgid not in SAME_IN_FRENCH
             ]
         self.assertEqual(same, [])
 

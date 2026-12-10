@@ -2,7 +2,7 @@
 
 from django.conf import settings
 from django.db.models import Q
-from django.utils.translation import gettext_noop
+from django.utils.translation import gettext_noop, pgettext_lazy
 
 RUN_KIND = "analyses"
 NATURES = ("measure", "table", "annotations", "image", "document", "ignored")
@@ -121,6 +121,8 @@ REFUSAL_LABELS = {
     ),
     "image_too_large": gettext_noop("This image is too large to be deposited."),
     "table_too_large": gettext_noop("This table is too large to be read."),
+    "empty": gettext_noop("This file is empty."),
+    "not_an_image": gettext_noop("This file is not a readable image."),
 }
 """Wording of the refusals the analyses intake adds to the measurement ones."""
 
@@ -212,7 +214,7 @@ FIELD_LABELS = {
     "folio": gettext_noop("Folio"),
     "date": gettext_noop("Date"),
     "word": gettext_noop("Zone"),
-    "sample": gettext_noop("Sampling"),
+    "sample": pgettext_lazy("analysis campaign column", "Sampling"),
     "point": gettext_noop("Measurement spot"),
     "note": gettext_noop("Note"),
     "position": gettext_noop("Position"),
@@ -220,7 +222,8 @@ FIELD_LABELS = {
     "file": gettext_noop("File"),
 }
 """English short nouns for the table's columns and badges (msgids, French in
-the catalogue)."""
+the catalogue). ``sample`` is the act of sampling, in the context of the
+campaign's columns (French « Prélèvement »), not the technique of that name."""
 
 PLAN_BLOCKERS = {
     "conflict": gettext_noop(

@@ -15,6 +15,8 @@ the shelfmark of the Document nor a known code is another shelfmark when the
 Document has one, and is read as a shelfmark token otherwise.
 """
 
+import contextlib
+import contextvars
 import os
 import re
 import threading
@@ -189,14 +191,45 @@ _memo_lock = threading.Lock()
 _memo = {}
 
 
+_pass = contextvars.ContextVar("matching_pass", default=None)
+
+
+@dataclass
+class _Pass:
+    version: object
+    tables: dict = field(default_factory=dict)
+
+
+@contextlib.contextmanager
+def one_version():
+    """Read ``data_version()`` once for every reading made inside the block, and build the name tables of each dictionary once.
+
+    Nested blocks share the outer one. The scope is the calling thread's.
+    """
+    if _pass.get() is not None:
+        yield
+        return
+    token = _pass.set(_Pass(data_version()))
+    try:
+        yield
+    finally:
+        _pass.reset(token)
+
+
+def _current_version():
+    held = _pass.get()
+    return held.version if held is not None else data_version()
+
+
 def memoised(name, build, version=None):
     """The value of ``build()`` kept per process until the data version moves.
 
     A write to a controlled list changes ``data_version()``; the value is then
     built again by the next reader. A caller that asks for several values
-    reads the version once and passes it as *version*.
+    reads the version once and passes it as *version*; inside ``one_version``
+    the version is the block's.
     """
-    version = version or data_version()
+    version = version or _current_version()
     with _memo_lock:
         held = _memo.get(name)
         if held is not None and held[0] == version:
@@ -480,14 +513,21 @@ def _scan(text, shelfmark, tables, source, folder_has_folio=False, check_other=T
 
 
 def _build_table(codes):
-    version = data_version()
-    return _Tables(
+    held = _pass.get()
+    version = _current_version()
+    wanted = frozenset(codes.items()) if held is not None else None
+    if wanted is not None and wanted in held.tables:
+        return held.tables[wanted]
+    built = _Tables(
         _code_table(codes, version),
         frozenset(key.casefold() for key in codes),
         _hyphen_codes(version),
         colour_words(version),
         alert_words(),
     )
+    if wanted is not None:
+        held.tables[wanted] = built
+    return built
 
 
 def read_name(name, relative_dir, shelfmark, codes):
@@ -551,7 +591,8 @@ def analysis_keys(card, codes, shelfmark=""):
 
 def keyed_cards(cards, codes, shelfmark=""):
     """``[(card, analysis_keys)]`` of the editable *cards*: compute once per batch and pass to ``propose``."""
-    return [(c, analysis_keys(c, codes, shelfmark)) for c in cards if c.editable]
+    with one_version():
+        return [(c, analysis_keys(c, codes, shelfmark)) for c in cards if c.editable]
 
 
 def propose(reading, content_family, cards, codes, shelfmark="", keyed=None):
