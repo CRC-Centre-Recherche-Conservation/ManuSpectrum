@@ -541,7 +541,20 @@ daily purge. The cleanup of abandoned workflows and the monthly report know it b
 acts on what the write journalled: a resource the campaign created is deleted unless something was
 added to it, it was published, or another record refers to it; a tile it added to an existing record
 is removed if unchanged; a field it filled is emptied if it still holds the written value. What is kept
-is listed with its reason.
+is listed with its reason. A reviewer (`Resource Reviewer`) can publish what a run created from its summary.
+
+- **Who.** `Resource Editor` opens the workflow and calls the API (`view_plugin` through migration 0025; every
+  view of `api/analysis-batches/` is limited to a run's creator). The table to fill in is
+  `GET /api/analysis-batches/runs/<run uuid>/workbook`, an `.xlsx` attachment served `private, no-store` while the run is collecting or
+  in review (409 otherwise).
+- **Staging purge.** The same daily pass (05:15, `purge_measurement_staging [--apply]`, `MEASUREMENT_STAGING_DAYS`)
+  covers campaign runs; it also removes the Document manifest a purged run started and no tile names.
+- **Settings** (`settings.py`, no environment variable):
+  - `ANALYSIS_IMAGE_MAX_BYTES` (100 MB): largest image accepted, see below.
+  - `ANALYSIS_BATCH_BULK_WRITE` (`True`): the writer inserts the tiles of the resources it creates in bulk; `False`
+    saves each with `Tile.save`, the slower reference path.
+  - `MEASUREMENT_*` (file size, files and bytes per request and per run, ZIP size, staging days) bound the
+    deposit of files, as for measurement files; a campaign takes at most 500 files and 500 MB per run.
 
 #### Images of a campaign
 

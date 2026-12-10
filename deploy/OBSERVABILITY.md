@@ -313,7 +313,7 @@ runs `written`, `undone` and `purged`, the runs of an analysis campaign included
 rows in `manuspectrum_analysis_rows_total{outcome}` (`created`, `completed`, `failed` by the write; `removed`, `kept`
 by an undo) and the images phase in `manuspectrum_analysis_images_total{outcome}` (`published` per image on the image
 server, `failed` once per row whose images phase failed, `removed` per manifest deleted by an undo or a cleanup, `kept`
-per manifest an undo left in place). No panel or alert reads them yet; the lab-workflow panel will take both. The daily staging purge (05:15) is
+per manifest an undo left in place). No panel or alert reads them: a campaign is run by hand by a few editors and its failures are shown to its creator, so the counters are read in Prometheus when a run is investigated. The daily staging purge (05:15) is
 watched by `manuspectrum_measurement_purge_timestamp_seconds` (`MeasurementPurgeStale`) and `CeleryTaskFailures`.
 **Active accounts** read `manuspectrum_active_accounts`: one number, no label, the
 active accounts (staff and superusers included, the `anonymous` visitor not) whose last
