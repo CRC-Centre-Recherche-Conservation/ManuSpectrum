@@ -73,6 +73,7 @@ vi.mock(
 import ko from "knockout";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import { campaignStores } from "utils/analysis-campaign/run-store";
+import { resetReference } from "utils/measurement-files/reference";
 import "./ac-data-step";
 
 ko.components.register("views/components/simple-switch", {
@@ -211,6 +212,7 @@ const respond = (url, init = {}) => {
         return reply(200, { items: world.items });
     }
     if (path === "fields") return reply(200, world.fields || {});
+    if (path === "techniques") return reply(200, world.techniques || {});
     if (path === "runs/r1/prepare") {
         world.run = { ...world.run, state: "preparing" };
         world.afterPrepare?.();
@@ -395,6 +397,57 @@ describe("the Data step of the analysis campaign", () => {
         expect(calls[0].body).toEqual({
             kind: "same_name",
             key: "files",
+            forget: true,
+        });
+    });
+
+    it("names the technique of a resolved answer by its label on the first load, with nothing left to decide", async () => {
+        resetReference();
+        world.items = [];
+        world.fields = { families: { xrf: { en: "XRF" } } };
+        world.techniques = {
+            items: [
+                {
+                    id: "t-xrf",
+                    family: "xrf",
+                    labels: { en: "X-ray fluorescence" },
+                },
+            ],
+        };
+        world.run = { ...RUN, options: { techniques: { xrf: "t-xrf" } } };
+        const { el } = await mount();
+        [...el.querySelectorAll("button")]
+            .find((b) => b.textContent.trim() === "Show resolved points")
+            .click();
+        await settle();
+        expect(el.textContent).toContain("XRF → X-ray fluorescence");
+        expect(el.textContent).not.toContain("t-xrf");
+    });
+
+    it("lists the answer given to a same-measurement question and withdraws it", async () => {
+        world.items = [];
+        world.run = {
+            ...RUN,
+            options: {
+                pairs: { "a.txt | b.txt": { action: "separate", value: null } },
+            },
+        };
+        const { el } = await mount();
+        [...el.querySelectorAll("button")]
+            .find((b) => b.textContent.trim() === "Show resolved points")
+            .click();
+        await settle();
+        expect(el.textContent).toContain(
+            "a.txt, b.txt → Different measurements",
+        );
+        calls.length = 0;
+        [...el.querySelectorAll("button")]
+            .find((b) => b.textContent.includes("Remove this answer"))
+            .click();
+        await settle();
+        expect(calls[0].body).toEqual({
+            kind: "ambiguous_pair",
+            key: "a.txt | b.txt",
             forget: true,
         });
     });

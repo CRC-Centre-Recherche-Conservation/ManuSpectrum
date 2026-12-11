@@ -175,9 +175,16 @@ export const createDocumentHost = (
         form.save = () => whileSaving(form, saveNow);
     }
 
-    /** The run the workflow already holds, when Arches kept no value for the step (a page opened again). */
+    /**
+     * The run the workflow already holds, when Arches kept no value for the
+     * step (a page opened again). A page whose address names no workflow
+     * (`workflow-id`) is a new workflow: it holds no run to read.
+     */
     const resumed = async () => {
         if (!resume || form?.value?.() || isSaving(form)) return null;
+        if (!new URLSearchParams(window.location.search).has("workflow-id")) {
+            return null;
+        }
         if (initialSelection(null, window.location.search).documentId) {
             return null;
         }

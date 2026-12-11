@@ -151,3 +151,18 @@ describe("optionAnswers", () => {
         expect(optionAnswers({ techniques: {}, same_name: null })).toEqual([]);
     });
 });
+
+describe("optionAnswers pair lines", () => {
+    it("names the measurements of a pair as a person reads them, never by their row keys", () => {
+        const lines = optionAnswers({
+            pairs: {
+                "file:lot10/raman_f10r_01 | file:raman_f10r_01": {
+                    action: "separate",
+                },
+            },
+        });
+        expect(lines[0].text).toBe(
+            "lot10/raman_f10r_01, raman_f10r_01 → Different measurements",
+        );
+    });
+});

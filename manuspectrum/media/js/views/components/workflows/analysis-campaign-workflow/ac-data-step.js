@@ -438,6 +438,7 @@ const viewModel = function (params) {
         loadExport();
         self.unplaced(unplaced.total || 0);
         self.aside(aside.total || 0);
+        if (answerLines().length) await loadReference(store, api);
         if (
             noticesOf(self.items()).some((item) =>
                 ["unknown_word", "technique"].includes(item.kind),

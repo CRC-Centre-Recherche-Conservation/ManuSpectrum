@@ -2419,7 +2419,8 @@ def _forget(run, kind, key):
     ``kind`` is the notice's (``unknown_column``, ``unknown_word``,
     ``conflict``) or the setting's (``column``, ``word``, ``priority``); a
     ``technique`` choice is removed from ``options["techniques"]``, the
-    ``same_name`` choice and the confirmed ``naming_rule`` are cleared, and a
+    ``same_name`` choice and the confirmed ``naming_rule`` are cleared, an
+    ``ambiguous_pair`` answer is removed from ``options["pairs"]``, and a
     word excluded for the campaign is let back in (``unknown_word``). What the
     person's settings hold is left to « Your settings ».
     """
@@ -2428,6 +2429,14 @@ def _forget(run, kind, key):
         return True
     if kind == "naming_rule" and key == "files":
         rows.set_options(run, naming_rule_confirmed=False)
+        return True
+    if kind == "ambiguous_pair":
+        rows.set_options(
+            run,
+            lambda o: {
+                "pairs": {k: v for k, v in (o.get("pairs") or {}).items() if k != key}
+            },
+        )
         return True
     if kind == "technique":
         rows.set_options(

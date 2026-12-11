@@ -1831,6 +1831,25 @@ describe("the table step of the analysis campaign", () => {
             for (const col of cols) expect(col).toMatch(/class="ac-c-/);
         });
 
+        it("hides no column of the grid and keeps the checkbox and code columns sticky", async () => {
+            const html = await read(
+                "analysis-campaign-workflow/ac-table-step.htm",
+            );
+            expect(html).not.toMatch(/<col\b[^>]*ac-hide-/);
+            expect(html).toContain("ac-sticky-sel");
+            expect(html).toMatch(/\? ' ac-sticky-code'/);
+            server();
+            const { el } = await mount();
+            const heads = [...el.querySelectorAll(".ac-grid thead th")];
+            expect(heads[0].classList.contains("ac-sticky-sel")).toBe(true);
+            expect(heads[1].classList.contains("ac-sticky-code")).toBe(true);
+            const cells = el.querySelectorAll(".ac-grid tbody tr.mf-row");
+            expect(cells.length).toBeGreaterThan(0);
+            expect(
+                cells[0].children[1].classList.contains("ac-sticky-code"),
+            ).toBe(true);
+        });
+
         it("folds the component groups, open while a group waits for a choice", async () => {
             server();
             const { el } = await mount();

@@ -83,8 +83,10 @@ $ac-typed: #7b4bb0;
     margin-left: auto;
 }
 
+// The table never shrinks below its columns: the box (`.mf-table`) scrolls
+// sideways instead, the checkbox and code columns staying in view.
 .ac-grid.table {
-    min-width: 980px;
+    min-width: 1340px;
 
     .ac-sort {
         padding: 0;
@@ -204,7 +206,6 @@ $ac-typed: #7b4bb0;
 
     td {
         vertical-align: middle;
-        overflow-wrap: anywhere;
     }
 }
 
@@ -233,11 +234,8 @@ $ac-typed: #7b4bb0;
     }
 }
 
-.ac-groups-table.table {
-    th,
-    td:last-child {
-        white-space: nowrap;
-    }
+.ac-groups-table.table th {
+    white-space: nowrap;
 }
 
 .ac-grid.table .c-tech {
@@ -276,23 +274,6 @@ $ac-typed: #7b4bb0;
     td.text-muted {
         min-width: 140px;
         overflow-wrap: break-word;
-    }
-}
-
-// playwright fixes D
-// Under 1000 px the group table fits its box: the measurements are cut with an
-// ellipsis (their full list is the cell's title) and « Why » wraps within a
-// narrower column, the Component select keeping its minimum width.
-@media (max-width: 1000px) {
-    .ac-groups-table.table {
-        td.text-ellipsis {
-            max-width: 150px;
-        }
-
-        td.text-muted {
-            min-width: 90px;
-            max-width: 160px;
-        }
     }
 }
 
@@ -618,24 +599,25 @@ $ac-typed: #7b4bb0;
 
 // ux wave F1
 // Step 3: the grid sizes each of its columns itself (the measurement review's
-// `c-*` widths were tuned for five columns); « Folio or view » is never hidden.
-// The narrow columns keep a fixed width that holds their longest value (a full
-// day, a folio); the code, technique, component and status columns share the rest.
+// `c-*` widths were tuned for five columns), each at the width that holds its
+// longest value whole (a date range, a code, a folio); no column is hidden.
+// Under the sum of the widths the box scrolls sideways; the checkbox and code
+// columns are sticky.
 .ac-grid.table {
     .ac-c-sel {
         width: 34px;
     }
 
     .ac-c-code {
-        width: 15%;
+        width: 170px;
     }
 
     .ac-c-kind {
-        width: 8%;
+        width: 140px;
     }
 
     .ac-c-tech {
-        width: 13%;
+        width: 170px;
     }
 
     .ac-c-folio {
@@ -643,7 +625,7 @@ $ac-typed: #7b4bb0;
     }
 
     .ac-c-date {
-        width: 106px;
+        width: 200px;
     }
 
     .ac-c-files {
@@ -651,7 +633,7 @@ $ac-typed: #7b4bb0;
     }
 
     .ac-c-comp {
-        width: 13%;
+        width: 140px;
     }
 
     .ac-c-sample {
@@ -663,44 +645,32 @@ $ac-typed: #7b4bb0;
     }
 
     .ac-c-state {
-        width: 13%;
+        width: 140px;
     }
-}
 
-// Under 860 px of container « Kind of measurement » and « Files » go first,
-// the other columns share the room; under 700 px the table scrolls sideways
-// and its checkbox and code columns stay in view.
-@container mf-table (max-width: 859px) {
-    .ac-grid.table {
-        min-width: 0;
-
-        .ac-hide-kind,
-        .ac-hide-files {
-            display: none;
-        }
+    .ac-sticky-sel,
+    .ac-sticky-code {
+        position: sticky;
+        z-index: 2;
+        background: #fff;
     }
-}
 
-@container mf-table (max-width: 699px) {
-    .ac-grid.table {
-        min-width: 620px;
+    th.ac-sticky-sel,
+    th.ac-sticky-code {
+        z-index: 3;
+    }
 
-        .ac-sticky-sel,
-        td:nth-child(2),
-        th:nth-child(2) {
-            position: sticky;
-            z-index: 2;
-            background: #fff;
-        }
+    .ac-sticky-sel {
+        left: 0;
+    }
 
-        .ac-sticky-sel {
-            left: 0;
-        }
+    .ac-sticky-code {
+        left: 34px;
+    }
 
-        td:nth-child(2),
-        th:nth-child(2) {
-            left: 34px;
-        }
+    tr.mf-row-sel .ac-sticky-sel,
+    tr.mf-row-sel .ac-sticky-code {
+        background: $mf-selected;
     }
 }
 
@@ -712,7 +682,7 @@ $ac-typed: #7b4bb0;
 
     .ac-groups-body {
         max-height: 200px;
-        overflow-y: auto;
+        overflow: auto;
     }
 }
 
@@ -729,9 +699,8 @@ $ac-typed: #7b4bb0;
 
 // fin wave F2
 .ac-grid.table {
-    td:nth-child(2) .ac-cell {
-        white-space: normal;
-        overflow-wrap: anywhere;
+    td.ac-sticky-code .ac-cell {
+        overflow-wrap: normal;
     }
 
     td .mf-badge {
@@ -757,16 +726,23 @@ $ac-typed: #7b4bb0;
     td.ac-hide-date .ac-cell {
         overflow: visible;
         text-overflow: clip;
+        white-space: nowrap;
     }
 }
 
-// The word column of the groups table keeps whole words.
+// The groups table keeps whole words and its minimum width: its box scrolls.
 .ac-groups-table.table {
+    min-width: 720px;
+
     td {
         overflow-wrap: break-word;
     }
 
     td:nth-child(2) {
-        min-width: 80px;
+        min-width: 100px;
+    }
+
+    td:nth-child(3) {
+        min-width: 200px;
     }
 }

@@ -1809,6 +1809,35 @@ describe("the step « Location »", () => {
             ]);
         });
 
+        it("places the selected measure, not the first, when the « No position » button is clicked", async () => {
+            const folio = () => ({ folio: cell("31v", "read", "name") });
+            const { calls } = server({
+                rows: ["p", "q", "r", "s", "t"].map((id) =>
+                    makeRow(id, folio()),
+                ),
+            });
+            const { model } = await mount();
+            await giveMap(model);
+            const html = (await source()).match(
+                /<button[^>]*click: placeNone[^>]*>/,
+            )[0];
+            const holder = document.createElement("div");
+            holder.innerHTML = `${html}</button>`;
+            ko.applyBindings(model, holder);
+            model.selectRow("p");
+            holder.querySelector("button").click();
+            await settle();
+            model.selectRow("r");
+            holder.querySelector("button").click();
+            await settle();
+            expect(placementsOf(calls).map((c) => c.body.items[0])).toEqual([
+                { row: "p", position: { shape: "none" } },
+                { row: "r", position: { shape: "none" } },
+            ]);
+            expect(stateOf(model, "r")).toBe("none");
+            expect(model.currentId()).toBe("s");
+        });
+
         it("leaves a key typed in a field alone", async () => {
             server();
             const { model } = await mount();

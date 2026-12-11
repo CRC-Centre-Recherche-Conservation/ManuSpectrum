@@ -129,13 +129,13 @@
                 <div class="mf-table">
                     <table class="table table-condensed mf-review-table ac-grid">
                         <colgroup>
-                            <col class="ac-c-sel" /><col class="ac-c-code" /><col class="ac-c-kind ac-hide-kind" /><col class="ac-c-tech" /><col class="ac-c-folio" /><col class="ac-c-date" /><col class="ac-c-files ac-hide-files" /><col class="ac-c-comp" /><col class="ac-c-sample" /><col class="ac-c-pos" /><col class="ac-c-state" />
+                            <col class="ac-c-sel" /><col class="ac-c-code" /><col class="ac-c-kind" /><col class="ac-c-tech" /><col class="ac-c-folio" /><col class="ac-c-date" /><col class="ac-c-files" /><col class="ac-c-comp" /><col class="ac-c-sample" /><col class="ac-c-pos" /><col class="ac-c-state" />
                         </colgroup>
                         <thead>
                             <tr>
                                 <th scope="col" class="ac-sticky-sel"><input type="checkbox" aria-label="{% trans 'Select all the measurements shown' %}" data-bind="mfState: allSelected, event: { change: togglePage }, enable: editable" /></th>
                                 <!-- ko foreach: columns -->
-                                <th scope="col" data-bind="class: 'ac-hide-' + key, attr: { 'aria-sort': $component.sortMark($data) }">
+                                <th scope="col" data-bind="class: 'ac-hide-' + key + (key === 'code' ? ' ac-sticky-code' : ''), attr: { 'aria-sort': $component.sortMark($data) }">
                                     <button type="button" class="ac-sort" data-bind="click: $component.sortBy, attr: { title: label }">
                                         <span data-bind="text: label"></span>
                                         <i class="fa" aria-hidden="true" data-bind="css: { 'fa-sort-asc': $component.sortMark($data) === 'ascending', 'fa-sort-desc': $component.sortMark($data) === 'descending' }"></i>
@@ -149,7 +149,7 @@
                             <tr class="mf-row" data-bind="css: { 'mf-row-sel': $component.rowState($data) === 'all' }">
                                 <td class="ac-sticky-sel"><input type="checkbox" data-bind="mfState: $component.rowState($data), event: { change: function(d, e) { $component.toggleRow($data, e.target.checked); } }, attr: { 'aria-label': $component.selectLabel($data) }" /></td>
                                 <!-- ko foreach: cells -->
-                                <td data-bind="css: { 'ac-cell-conflict': conflict }, class: 'ac-hide-' + column">
+                                <td data-bind="css: { 'ac-cell-conflict': conflict }, class: 'ac-hide-' + column + (column === 'code' ? ' ac-sticky-code' : '')">
                                     <!-- ko if: $component.isEditing($parent, $data) -->
                                     <form class="ac-editor d-flex align-items-center gap-4" data-bind="submit: $component.submitEditor, event: { keydown: $component.editorKey }">
                                         <!-- ko component: { name: 'ac-cell-editor', params: { editor: $component.editing } } --><!-- /ko -->

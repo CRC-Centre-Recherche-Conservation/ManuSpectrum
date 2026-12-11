@@ -16,6 +16,13 @@ const GENRE_PREFIX = "genre:";
 const textOf = (value) =>
     typeof value === "string" ? value : JSON.stringify(value);
 
+/** A row key of the server (`file:<folder>/<stem>`, `<family>:<n>@<folio>`) as a person reads it. */
+const rowKeyText = (key) => {
+    if (key.startsWith("file:")) return key.slice("file:".length);
+    const spot = /^([a-z_]+):(\d+)@(.+)$/.exec(key);
+    return spot ? `${familyLabel(spot[1])} ${spot[2]}, ${spot[3]}` : key;
+};
+
 const genreText = (value) => {
     const wanted = `${value.kind}:${value.family || ""}`;
     const families = value.family
@@ -140,7 +147,7 @@ const forgetBody = (kind, key) => ({ kind, key, forget: true });
  * The answers the campaign keeps in its own options, outside
  * `options.answers`, as lines to read and remove (`[{id, text, body}]`): the
  * technique mappings, the choice for a name found in several folders, the
- * confirmed naming rule and the terms left out. *labels* is
+ * answers to the same-measurement questions, the confirmed naming rule and the terms left out. *labels* is
  * `{family: {item id: label}}`.
  */
 export const optionAnswers = (options, labels = {}) => {
@@ -161,6 +168,18 @@ export const optionAnswers = (options, labels = {}) => {
             id: "same_name:files",
             text: `${t("acAnswerSameName", "Name found in several folders")} → ${sameName}`,
             body: forgetBody("same_name", "files"),
+        });
+    }
+    for (const [key, entry] of Object.entries(held.pairs || {})) {
+        const answer = {
+            join: t("acSameMeasurement", "Same measurement"),
+            separate: t("acDifferentMeasurements", "Different measurements"),
+        }[entry && entry.action];
+        if (!answer) continue;
+        lines.push({
+            id: `ambiguous_pair:${key}`,
+            text: `${key.split(" | ").map(rowKeyText).join(", ")} → ${answer}`,
+            body: forgetBody("ambiguous_pair", key),
         });
     }
     if (held.naming_rule_confirmed) {

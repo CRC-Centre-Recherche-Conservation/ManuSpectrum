@@ -267,7 +267,7 @@ class AnswerScopeTests(AnswerCase):
     def test_forget_of_a_kind_that_holds_no_answer_is_refused(self):
         run = self.tabled()
         self.assertEqual(
-            self.decide(run, "ambiguous_pair", "files", forget=True).status_code, 400
+            self.decide(run, "component", "files", forget=True).status_code, 400
         )
         self.assertEqual(
             self.decide(run, "unknown_column", "x", forget="yes").status_code, 400
@@ -339,6 +339,16 @@ class AnswerWithdrawalTests(AnswerCase):
         self.assertIn(("naming_rule", "files"), self.pending(response))
         run.refresh_from_db()
         self.assertFalse(run.options.get("naming_rule_confirmed"))
+
+    def test_a_same_measurement_answer_is_withdrawn(self):
+        run = self.twins()
+        rows.set_options(
+            run, pairs={"a.txt | b.txt": {"action": "separate", "value": None}}
+        )
+        response = self.decide(run, "ambiguous_pair", "a.txt | b.txt", forget=True)
+        self.assertEqual(response.status_code, 200)
+        run.refresh_from_db()
+        self.assertFalse(run.options.get("pairs"))
 
     def test_an_excluded_word_is_withdrawn_whatever_its_case(self):
         run = self.twins()
