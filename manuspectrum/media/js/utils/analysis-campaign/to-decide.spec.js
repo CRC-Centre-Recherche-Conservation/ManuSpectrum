@@ -1,9 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("arches", () => ({
+    default: { activeLanguage: "en", translations: {} },
+}));
 
 import {
-    DECISION_KEY_MAX,
     FIELD_CHOICES,
     genreChoices,
+    answeredOf,
     mergeSettled,
     noticeView,
     noticesOf,
@@ -11,6 +15,15 @@ import {
     requestText,
     settledAfter,
 } from "./to-decide";
+import {
+    decisionKeyMax,
+    resetReference,
+    setFields,
+} from "../measurement-files/reference";
+
+beforeEach(() => {
+    resetReference();
+});
 
 const families = [
     { value: "fors", label: "FORS" },
@@ -28,7 +41,7 @@ const view = (it, ctx = context) => noticeView(it, ctx);
 const buttonOf = (v, id) => v.buttons.find((b) => b.id === id);
 
 describe("noticeView", () => {
-    it("naming_rule: shows each example cut into pieces; « That's right » confirms, « Correct » opens the dictionary", () => {
+    it("naming_rule: shows each example cut into pieces; « Confirm » confirms, « Correct » opens the dictionary", () => {
         const v = view(
             item("naming_rule", "files", {
                 examples: [
@@ -53,8 +66,8 @@ describe("noticeView", () => {
             },
         ]);
         expect(v.buttons.map((b) => [b.id, b.label, b.kind])).toEqual([
-            ["confirm", "That's right", "decide"],
-            ["correct", "Correct", "dictionary"],
+            ["confirm", "Confirm", "decide"],
+            ["correct", "Correct the rule", "dictionary"],
         ]);
         expect(buttonOf(v, "confirm").primary).toBe(true);
         expect(buttonOf(v, "confirm").body()).toEqual({
@@ -81,7 +94,7 @@ describe("noticeView", () => {
             }),
         );
         expect(v.lines[0]).toBe(
-            "7 files seem to belong to another object: a.mca, b.mca, c.mca, d.mca, e.mca and 2 more",
+            "7 files appear to concern another object: a.mca, b.mca, c.mca, d.mca, e.mca and 2 more",
         );
         expect(buttonOf(v, "keep").body()).toEqual({
             kind: "other_object",
@@ -118,7 +131,7 @@ describe("noticeView", () => {
         const v = view(
             item("unknown_column", "Couleur du fond", { table: "t.xlsx" }),
         );
-        expect(v.lines).toEqual(["Column « Couleur du fond » of t.xlsx"]);
+        expect(v.lines).toEqual(["Column « Couleur du fond » of table t.xlsx"]);
         expect(v.control.options.map((o) => o.value)).toEqual(FIELD_CHOICES);
         expect(v.control.options.map((o) => o.value)).not.toContain("position");
         expect(buttonOf(v, "map").body("")).toBeNull();
@@ -137,12 +150,24 @@ describe("noticeView", () => {
 
     it("unknown_column: a header too long for a decision shows without action", () => {
         const v = view(
-            item("unknown_column", "x".repeat(DECISION_KEY_MAX + 1), {
+            item("unknown_column", "x".repeat(decisionKeyMax() + 1), {
                 table: "t.xlsx",
             }),
         );
         expect(v.buttons).toEqual([]);
         expect(v.control).toBeNull();
+    });
+
+    it("a key longer than the server's limit shows without action, a shorter one keeps its buttons", () => {
+        setFields({ decision_key_max: 20 });
+        const long = view(
+            item("unknown_column", "x".repeat(21), { table: "t.xlsx" }),
+        );
+        expect(long.buttons).toEqual([]);
+        const short = view(
+            item("unknown_column", "x".repeat(20), { table: "t.xlsx" }),
+        );
+        expect(short.buttons.length).toBeGreaterThan(0);
     });
 
     it("unknown_word (technique): family select, associate, set the rows aside, ask for its addition", () => {
@@ -154,7 +179,7 @@ describe("noticeView", () => {
                 "r4",
             ]),
         );
-        expect(v.lines).toEqual(["« FORS-UV » · 4 rows"]);
+        expect(v.lines).toEqual(["« FORS-UV » · 4 measurements"]);
         expect(v.control.options).toEqual([
             { value: "fors", text: "FORS" },
             { value: "xrf", text: "XRF" },
@@ -174,7 +199,7 @@ describe("noticeView", () => {
         expect(buttonOf(v, "request").kind).toBe("request");
         expect(buttonOf(v, "request").body).toBeUndefined();
         expect(v.request).toBe(
-            "Please add the word « FORS-UV » to the technique lists of the site: it appears in our campaign data and matches no term of the existing lists.",
+            "Request to add a term: « FORS-UV » appears in our campaign data as an analytical technique and matches no term of the site's reference lists. Could it be added?",
         );
     });
 
@@ -182,7 +207,7 @@ describe("noticeView", () => {
         const v = view(item("unknown_word", "MA-XRF", { field: "genre" }));
         expect(v.control.options[0]).toEqual({
             value: "point:",
-            text: "Single point",
+            text: "Point measurement",
         });
         expect(v.control.options[1]).toEqual({
             value: "imaging:",
@@ -200,10 +225,10 @@ describe("noticeView", () => {
             action: "map",
             value: { kind: "point", family: null },
         });
-        expect(v.request).toContain("genre lists");
+        expect(v.request).toContain("Annotate-On genre");
     });
 
-    it("conflict: one button per source, « Keep <source> (<value>) »", () => {
+    it("conflict: one button per source, « Use <source> (<value>) »", () => {
         const v = view(
             item(
                 "conflict",
@@ -222,10 +247,12 @@ describe("noticeView", () => {
                 ["a", "b", "c"],
             ),
         );
-        expect(v.lines).toEqual(["3 rows disagree on Measurement date"]);
+        expect(v.lines).toEqual([
+            "3 measurements disagree on Measurement date",
+        ]);
         expect(v.buttons.map((b) => b.label)).toEqual([
-            "Keep the file headers (2026-02-12)",
-            "Keep the table (2026-02-01 → 2026-02-28)",
+            "Use the file headers (2026-02-12)",
+            "Use the table (2026-02-01 → 2026-02-28)",
         ]);
         expect(v.buttons[0].body()).toEqual({
             kind: "conflict",
@@ -242,7 +269,7 @@ describe("noticeView", () => {
                 choices: [{ source: "table", value: true, rows: 1 }],
             }),
         );
-        expect(v.buttons[0].label).toBe("Keep the table (yes)");
+        expect(v.buttons[0].label).toBe("Use the table (yes)");
         expect(view(item("conflict", "sample", {})).buttons).toEqual([]);
     });
 
@@ -250,7 +277,9 @@ describe("noticeView", () => {
         const names = view(
             item("ambiguous_pair", "a | b", { names: ["a", "b"] }),
         );
-        expect(names.lines).toEqual(["Could be one measurement: a, b"]);
+        expect(names.lines).toEqual([
+            "May belong to the same measurement: a, b",
+        ]);
         expect(buttonOf(names, "join").body()).toEqual({
             kind: "ambiguous_pair",
             key: "a | b",
@@ -260,9 +289,7 @@ describe("noticeView", () => {
         const stored = view(
             item("ambiguous_pair", "g", { analyses: ["x", "y"] }),
         );
-        expect(stored.lines).toEqual([
-            "2 analyses already stored have this name",
-        ]);
+        expect(stored.lines).toEqual(["2 existing analyses have this name"]);
     });
 
     it("technique: the candidates in the page language, the remembered one chosen", () => {
@@ -302,7 +329,7 @@ describe("noticeView", () => {
         );
         expect(unplaced.buttons).toEqual([]);
         expect(unplaced.lines).toEqual([
-            "« t.xlsx » has no column that names a measurement: expected one of Lab code, File, Folio or view, Spot",
+            "« t.xlsx » has no column that names a measurement: expected one of Laboratory code, File, Folio or view, Measurement spot",
         ]);
         const cut = view(
             item("table_truncated", "t.xlsx", {
@@ -359,6 +386,27 @@ describe("the list of notices", () => {
     });
 });
 
+describe("an answered notice", () => {
+    const answered = {
+        ...item("conflict", "date", { choices: [] }),
+        answered: { value: ["existing", "typed", "table"], from: "campaign" },
+    };
+
+    it("waits for nothing, and is listed with its answer", () => {
+        const list = [
+            item("unknown_word", "w", { field: "technique" }),
+            answered,
+        ];
+        expect(noticesOf(list).map((n) => n.kind)).toEqual(["unknown_word"]);
+        expect(pendingCount(list)).toBe(1);
+        const [view] = answeredOf(list);
+        expect(view.kind).toBe("conflict");
+        expect(view.key).toBe("date");
+        expect(view.from).toBe("campaign");
+        expect(view.value).toBe("the table");
+    });
+});
+
 describe("mergeSettled", () => {
     const a = item("conflict", "date");
     const b = item("unknown_word", "w", { field: "technique" });
@@ -397,6 +445,6 @@ describe("requestText and genreChoices", () => {
             "imaging:fors",
             "imaging:xrf",
         ]);
-        expect(choices[2].text).toBe("Single point, FORS");
+        expect(choices[2].text).toBe("Point measurement, FORS");
     });
 });

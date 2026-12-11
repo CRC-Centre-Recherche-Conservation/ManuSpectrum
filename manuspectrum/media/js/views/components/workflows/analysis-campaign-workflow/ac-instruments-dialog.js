@@ -20,7 +20,8 @@ import {
     instrumentsOf,
 } from "utils/analysis-campaign/instruments";
 import { t } from "utils/i18n";
-import { errorText } from "utils/measurement-files/messages";
+import { campaignErrorText } from "utils/analysis-campaign/messages";
+import { loadReference } from "utils/measurement-files/reference";
 import { familyLabel } from "utils/measurement-files/review-step";
 import "views/components/workflows/measurement-files-workflow/mf-modal-binding";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-instruments-dialog.htm";
@@ -64,12 +65,13 @@ const viewModel = function (params) {
     const load = async () => {
         let fields = {};
         try {
+            await loadReference(params.store, params.api);
             fields =
                 (await params.store.memo(params.store.keys.fields, () =>
                     params.api.fields(),
                 )) || {};
         } catch (error) {
-            self.error(errorText(error));
+            self.error(campaignErrorText(error));
         }
         const graphids =
             (fields.instrument && fields.instrument.graphids) || [];
@@ -131,7 +133,7 @@ const viewModel = function (params) {
             if (dropped) self.notice(dropped);
             else self.close();
         } catch (error) {
-            self.error(errorText(error));
+            self.error(campaignErrorText(error));
         } finally {
             self.busy(false);
         }
@@ -139,7 +141,7 @@ const viewModel = function (params) {
 
     self.intro = t(
         "acInstrumentsIntro",
-        "Choose the instrument used for each technique of your table.",
+        "Choose the instrument used for each technique of the table.",
     );
 
     self.dispose = () => self.locked.dispose();

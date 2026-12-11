@@ -1,6 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import { settingsView, techniqueFamilies } from "./settings";
+import { resetReference, setFields } from "../measurement-files/reference";
+import {
+    answerRows,
+    optionAnswers,
+    settingsView,
+    techniqueFamilies,
+} from "./settings";
+
+beforeEach(() => {
+    resetReference();
+    setFields({ families: { fors: { en: "FORS" }, xrf: { en: "XRF" } } });
+});
 
 const answer = {
     column: { "couleur du fond": "word", remarque: "ignore" },
@@ -31,17 +42,17 @@ describe("settingsView", () => {
         );
         expect(lines.column).toEqual([
             ["couleur du fond", "Component"],
-            ["remarque", "left out"],
+            ["remarque", "excluded"],
         ]);
         expect(lines.word).toEqual([
             ["fors-uv", "FORS"],
-            ["Genre: « ma-xrf »", "Imaging, XRF"],
-            ["Genre: « spot »", "Single point"],
+            ["Annotate-On genre: « ma-xrf »", "Imaging, XRF"],
+            ["Annotate-On genre: « spot »", "Point measurement"],
         ]);
         expect(lines.priority).toEqual([
             [
                 "Measurement date",
-                "the stored analysis › what you typed › the file headers › the table",
+                "the existing analysis › manual entry › the file headers › the table",
             ],
         ]);
         expect(lines.technique).toEqual([
@@ -75,5 +86,83 @@ describe("settingsView", () => {
     it("shows a value it does not know as it was stored, as text", () => {
         const view = settingsView({ column: { x: "<b>y</b>" } });
         expect(view.groups[0].rows[0].value).toBe("<b>y</b>");
+    });
+});
+
+describe("answerRows", () => {
+    it("lists the campaign's answers with the request that removes each", () => {
+        const rows = answerRows(
+            {
+                column: { remarque: "ignore" },
+                word: { "fors-uv": "fors" },
+                priority: { date: ["existing", "typed", "header", "table"] },
+                technique: { fors: "t1" },
+            },
+            { fors: { t1: "Fibre optics" } },
+        );
+        expect(rows.map((row) => row.body)).toEqual([
+            { kind: "unknown_column", key: "remarque", forget: true },
+            { kind: "unknown_word", key: "fors-uv", forget: true },
+            { kind: "conflict", key: "date", forget: true },
+            { kind: "technique", key: "fors", forget: true },
+        ]);
+        expect(rows[3].text).toContain("Fibre optics");
+        expect(rows[1].text).toContain("FORS");
+    });
+
+    it("has nothing for no answer", () => {
+        expect(answerRows(undefined)).toEqual([]);
+        expect(answerRows({})).toEqual([]);
+    });
+});
+
+describe("answerRows (priority)", () => {
+    it("says the source chosen, not the whole chain", () => {
+        const [row] = answerRows({
+            priority: { date: ["existing", "typed", "table", "header"] },
+        });
+        expect(row.text).toBe("Measurement date → the table");
+    });
+});
+
+describe("optionAnswers", () => {
+    const options = {
+        techniques: { fors: "t1" },
+        same_name: "join",
+        naming_rule_confirmed: true,
+        excluded_words: ["Lettrine"],
+    };
+
+    it("lists every answer the campaign keeps outside options.answers, each with its removal", () => {
+        const rows = optionAnswers(options, { fors: { t1: "Fibre optics" } });
+        expect(rows.map((row) => row.body)).toEqual([
+            { kind: "technique", key: "fors", forget: true },
+            { kind: "same_name", key: "files", forget: true },
+            { kind: "naming_rule", key: "files", forget: true },
+            { kind: "unknown_word", key: "Lettrine", forget: true },
+        ]);
+        expect(rows[0].text).toContain("Fibre optics");
+        expect(rows[1].text).toContain("Single measurement");
+        expect(rows[3].text).toContain("Lettrine");
+    });
+
+    it("has nothing for a campaign that answered nothing", () => {
+        expect(optionAnswers(undefined)).toEqual([]);
+        expect(optionAnswers({ techniques: {}, same_name: null })).toEqual([]);
+    });
+});
+
+describe("optionAnswers pair lines", () => {
+    it("names the measurements of a pair as a person reads them, never by their row keys", () => {
+        const lines = optionAnswers({
+            pairs: {
+                "file:lot10/raman_f10r_01 | file:raman_f10r_01": {
+                    action: "separate",
+                },
+            },
+        });
+        expect(lines[0].text).toBe(
+            "lot10/raman_f10r_01, raman_f10r_01 → Different measurements",
+        );
     });
 });

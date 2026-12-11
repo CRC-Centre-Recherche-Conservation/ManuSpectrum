@@ -4,8 +4,8 @@
     <div class="d-flex align-items-center gap-12">
         <div class="mf-head-icon"><i class="fa fa-table" aria-hidden="true"></i></div>
         <div>
-            <h3 class="mf-head-title">{% trans "The document and the campaign" %}</h3>
-            <p class="mf-head-sub">{% trans "What applies to every measurement is said here, once." %}</p>
+            <h3 class="mf-head-title">{% trans "Document and campaign" %}</h3>
+            <p class="mf-head-sub">{% trans "Information common to all measurements of the campaign is entered here, once." %}</p>
         </div>
     </div>
 
@@ -15,13 +15,13 @@
 
     <p class="help-block" role="status" data-bind="visible: imageText, text: imageText"></p>
 
-    <!-- ko component: { name: 'ac-document-image', params: { api: imageApi, runId: savedRunId, documentName: documentName, onAttached: imageAttached } } --><!-- /ko -->
+    <!-- ko component: { name: 'ac-document-image', params: { api: imageApi, runId: savedRunId, documentName: documentName, imageMb: imageMb, lacksImage: lacksImage, onPending: photosPending, onAttached: imageAttached } } --><!-- /ko -->
 
     <!-- ko if: fieldsReady -->
     <div>
         <div class="mf-section-head d-flex align-items-center gap-12">
             <h4>{% trans "The campaign" %}</h4>
-            <span class="mf-count">{% trans "optional: what is missing will be read from your files" %}</span>
+            <span class="mf-count">{% trans "optional; a value stated in a file takes precedence" %}</span>
         </div>
 
         <div class="form-group">
@@ -47,21 +47,21 @@
         <div class="d-flex gap-12">
             <div class="form-group flex-1">
                 <label class="control-label" data-bind="attr: { for: dateStartId }">{% trans "Measured from" %}</label>
-                <input type="text" class="form-control" autocomplete="off"
-                    data-bind="datepicker: { format: dateFormat, viewMode: 'days', minDate: false, maxDate: false }, value: dateStart, disable: optionsLocked, attr: { id: dateStartId }">
+                <input type="date" class="form-control" autocomplete="off"
+                    data-bind="value: dateStart, disable: optionsLocked, attr: { id: dateStartId }, event: { input: noteStart, change: noteStart }">
             </div>
             <div class="form-group flex-1">
                 <label class="control-label" data-bind="attr: { for: dateEndId }">{% trans "Measured until" %}</label>
-                <input type="text" class="form-control" autocomplete="off"
-                    data-bind="datepicker: { format: dateFormat, viewMode: 'days', minDate: false, maxDate: false }, value: dateEnd, disable: optionsLocked, attr: { id: dateEndId }">
+                <input type="date" class="form-control" autocomplete="off"
+                    data-bind="value: dateEnd, disable: optionsLocked, attr: { id: dateEndId }, event: { input: noteEnd, change: noteEnd }">
             </div>
         </div>
-        <p class="help-block text-danger" role="alert" data-bind="visible: spanError, text: spanError"></p>
+        <p class="help-block text-danger" role="alert" data-bind="visible: dateProblem, text: dateProblem"></p>
 
         <div class="form-group" data-bind="component: { name: 'views/components/simple-switch', params: { value: embargo, config: embargoConfig } }"></div>
 
         <p class="help-block">{% trans "The date of each measurement is read from its file when it holds one; otherwise it is the campaign's." %}</p>
-        <p class="mf-note" data-bind="visible: optionsLocked">{% trans "The campaign details can no longer change at this stage." %}</p>
+        <p class="mf-note" data-bind="visible: optionsLocked">{% trans "The campaign information can no longer be modified at this stage." %}</p>
     </div>
     <!-- /ko -->
 </div>

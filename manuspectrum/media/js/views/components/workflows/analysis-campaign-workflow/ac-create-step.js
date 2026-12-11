@@ -1,5 +1,5 @@
 /**
- * Analysis campaign workflow, step 4 (Check and create).
+ * Analysis campaign workflow, step 5 (Review and create).
  *
  * The dry run of what the campaign would create, « Create », the progress of
  * the write with stop, resume and retry, then what was announced against what
@@ -21,6 +21,7 @@ import {
     blockerGroups,
     canCreate,
     compare,
+    createConfirmText,
     createLabel,
     createValue,
     differenceRows,
@@ -43,7 +44,12 @@ import {
 } from "utils/analysis-campaign/plan";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { stepComplete, writeProgress } from "utils/analysis-campaign/run";
-import { errorText, undoFailedText } from "utils/measurement-files/messages";
+import { createAlertOf } from "utils/measurement-files/alerts";
+import { t } from "utils/i18n";
+import {
+    campaignErrorText,
+    undoFailedText,
+} from "utils/analysis-campaign/messages";
 import {
     canRetry,
     clockText,
@@ -150,7 +156,9 @@ const viewModel = function (params) {
     this.refusal = ko.pureComputed(() =>
         self.can().ok && !self.nothing() ? "" : nothingText(),
     );
-    this.createText = ko.pureComputed(() => createLabel(self.stopped()));
+    this.createText = ko.pureComputed(() =>
+        createLabel(self.stopped(), counts()),
+    );
     this.title = ko.pureComputed(() =>
         statusTitle({
             phase: self.phase(),
@@ -242,7 +250,7 @@ const viewModel = function (params) {
         } catch {
             /* the refusal below is shown whatever the re-read says */
         }
-        setError(errorText(error));
+        setError(campaignErrorText(error));
     };
 
     const loadReview = async () => {
@@ -269,7 +277,7 @@ const viewModel = function (params) {
             const rows = await readRows();
             if (!disposed) self.rows(rows);
         } catch (error) {
-            if (!disposed) pollError(errorText(error));
+            if (!disposed) pollError(campaignErrorText(error));
         }
     };
 
@@ -280,7 +288,7 @@ const viewModel = function (params) {
             );
             if (!disposed) self.report((answer && answer.report) || null);
         } catch (error) {
-            if (!disposed) pollError(errorText(error));
+            if (!disposed) pollError(campaignErrorText(error));
         }
     };
 
@@ -365,7 +373,7 @@ const viewModel = function (params) {
             if (error && error.reason === "nothing_to_write") {
                 self.nothing(true);
             }
-            return { text: errorText(error), step: null };
+            return { text: campaignErrorText(error), step: null };
         },
         fail,
         pollError,
@@ -386,8 +394,31 @@ const viewModel = function (params) {
     });
     const send = driver.send;
 
-    this.create = () => {
-        if (self.refused()) return undefined;
+    // Without the page's alert (a step shown alone) the write goes ahead.
+    const confirmWrite = (text) => {
+        const pageVm = params.pageVm;
+        if (!pageVm || !pageVm.alert || !form || !form.AlertViewModel) {
+            return Promise.resolve(true);
+        }
+        return createAlertOf({
+            AlertViewModel: form.AlertViewModel,
+            show: (alert) => pageVm.alert(alert),
+            title: t("acCreateConfirmTitle", "Create the campaign?"),
+        })("ep-alert-red", text, true);
+    };
+
+    let confirming = false;
+    this.create = async () => {
+        if (self.refused() || confirming) return undefined;
+        const question = self.stopped() ? null : createConfirmText(counts());
+        if (question) {
+            confirming = true;
+            try {
+                if (!(await confirmWrite(question))) return undefined;
+            } finally {
+                confirming = false;
+            }
+        }
         return send(api.write, { restart: "keep" });
     };
     this.retry = () => send(api.retry, { restart: "new" });
@@ -420,7 +451,7 @@ const viewModel = function (params) {
 
     const initialise = async () => {
         if (!runId) {
-            setError(errorText("gone"));
+            setError(campaignErrorText("gone"));
             return;
         }
         try {

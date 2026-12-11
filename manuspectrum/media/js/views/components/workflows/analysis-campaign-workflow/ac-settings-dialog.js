@@ -9,7 +9,12 @@
  */
 import ko from "knockout";
 import { tv } from "utils/i18n";
-import { errorText } from "utils/measurement-files/messages";
+import { campaignErrorText } from "utils/analysis-campaign/messages";
+import {
+    loadReference,
+    techniqueItems,
+    textIn,
+} from "utils/measurement-files/reference";
 import {
     settingsView,
     techniqueFamilies,
@@ -30,19 +35,25 @@ const viewModel = function (params) {
     self.opener = params.opener;
     self.locked = ko.pureComputed(() => self.busy());
     self.forgetLabel = (row) =>
-        tv("acForget", "Forget {name}", { name: row.name });
+        tv("acForget", "Remove {name}", { name: row.name });
 
     const labelsOf = async (answer) => {
+        await loadReference(store, api);
+        const listed = techniqueItems();
         const labels = {};
         await Promise.all(
             techniqueFamilies(answer).map(async (family) => {
-                const found = await api.techniques(family);
                 labels[family] = Object.fromEntries(
-                    (found.items || []).map((item) => [
-                        item.id,
-                        (item.labels && (item.labels.en || item.labels.fr)) ||
-                            item.id,
-                    ]),
+                    listed.length
+                        ? listed
+                              .filter((item) => item.family === family)
+                              .map((item) => [item.id, item.label])
+                        : ((await api.techniques(family)).items || []).map(
+                              (item) => [
+                                  item.id,
+                                  textIn(item.labels) || item.id,
+                              ],
+                          ),
                 );
             }),
         );
@@ -65,7 +76,7 @@ const viewModel = function (params) {
                 self.error(null);
             }
         } catch (error) {
-            if (!disposed) self.error(errorText(error));
+            if (!disposed) self.error(campaignErrorText(error));
         } finally {
             if (!disposed) self.loading(false);
         }
@@ -78,7 +89,7 @@ const viewModel = function (params) {
         try {
             await api.forgetSetting(row.kind, row.key);
         } catch (error) {
-            self.error(errorText(error));
+            self.error(campaignErrorText(error));
         }
         await load();
         self.busy(false);

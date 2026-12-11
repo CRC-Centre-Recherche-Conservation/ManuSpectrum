@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("arches", () => ({
     default: { activeLanguage: "en", translations: {}, urls: {} },
@@ -6,11 +6,13 @@ vi.mock("arches", () => ({
 vi.mock("js-cookie", () => ({ default: { get: vi.fn() } }));
 
 import { ApiError } from "../measurement-files/api";
+import { resetReference, setFields } from "../measurement-files/reference";
 import {
     PACKET_BYTES,
-    REQUEST_BYTES,
     addForm,
     addItems,
+    checkSignatures,
+    hasImageSignature,
     attachedLine,
     attributionForm,
     cleanName,
@@ -20,7 +22,9 @@ import {
     namesProblem,
     packetsOf,
     photoFileOf,
+    packetBytes,
     photoReadiness,
+    requestBytes,
     sendErrorText,
     sendPhotos,
     startedLine,
@@ -28,6 +32,7 @@ import {
 } from "./document-image";
 
 const MIB = 1024 * 1024;
+beforeEach(() => resetReference());
 const file = (name, size = 10) => ({ name, size, type: "image/jpeg" });
 const itemsOf = (...names) =>
     addItems(
@@ -59,7 +64,7 @@ describe("addItems", () => {
         const first = addItems([], [file("a.jpg", 5)]).items;
         const { items, refused } = addItems(first, [
             file("a.jpg", 5),
-            file("big.jpg", REQUEST_BYTES + 1),
+            file("big.jpg", requestBytes() + 1),
             file("b.jpg", 6),
         ]);
         expect(items.map((i) => i.file.name)).toEqual(["a.jpg", "b.jpg"]);
@@ -124,7 +129,7 @@ describe("packetsOf", () => {
             ["a", "b"],
             ["c", "d"],
         ]);
-        expect(PACKET_BYTES).toBeLessThan(REQUEST_BYTES);
+        expect(PACKET_BYTES).toBeLessThan(requestBytes());
     });
 
     it("sends an image above the target alone", () => {
@@ -377,7 +382,51 @@ describe("sendPhotos", () => {
     });
 });
 
+describe("the image limit the server states", () => {
+    it("holds the 100 MB the edge allows until the server says another", () => {
+        expect(requestBytes()).toBe(100 * MIB - 256 * 1024);
+        setFields({ image_max_bytes: 40 * MIB });
+        expect(requestBytes()).toBe(40 * MIB - 256 * 1024);
+    });
+
+    it("refuses an image above it and names the limit in megabytes", () => {
+        setFields({ image_max_bytes: 40 * MIB });
+        const { items, refused } = addItems(
+            [],
+            [file("a.jpg", 41 * MIB), file("b.jpg", 39 * MIB)],
+        );
+        expect(items.map((i) => i.file.name)).toEqual(["b.jpg"]);
+        expect(refused).toEqual([
+            {
+                name: "a.jpg",
+                label: "This image is too large to be sent (40 MB at most).",
+            },
+        ]);
+    });
+
+    it("accepts what the old limit refused when the server raises it", () => {
+        setFields({ image_max_bytes: 200 * MIB });
+        expect(addItems([], [file("big.tif", 150 * MIB)]).refused).toEqual([]);
+    });
+
+    it("never fills a packet above what one request carries", () => {
+        setFields({ image_max_bytes: 30 * MIB });
+        expect(packetBytes()).toBe(30 * MIB - 256 * 1024);
+        resetReference();
+        expect(packetBytes()).toBe(PACKET_BYTES);
+    });
+});
+
 describe("sendErrorText", () => {
+    it("words the image manager's refusal of a file that is not an image", () => {
+        expect(sendErrorText(new ApiError(400, "not_an_image"))).toBe(
+            "This file is not a readable image. Nothing was added.",
+        );
+        expect(
+            sendErrorText(new ApiError(400, "not_an_image", "Not an image.")),
+        ).toBe("Not an image.");
+    });
+
     it("keeps the server's wording and words a bare 500 as a failed read of the image", () => {
         expect(sendErrorText(new ApiError(409, "has_manifest", "Held."))).toBe(
             "Held.",
@@ -445,5 +494,62 @@ describe("lines", () => {
             total: 3,
         });
         expect(held).not.toBe(partial);
+    });
+});
+
+describe("fake images", () => {
+    const bytesOf = (...b) => new Uint8Array(b);
+
+    it("refuses an empty image as unreadable, a wrong extension as a format", () => {
+        const { items, refused } = addItems(
+            [],
+            [file("a.jpg", 0), file("b.pdf", 5)],
+        );
+        expect(items).toEqual([]);
+        expect(refused.map((r) => r.label)).toEqual([
+            "This file is empty or is not a readable image.",
+            "Only JPEG, PNG and TIFF images are accepted.",
+        ]);
+    });
+
+    it("knows the signatures of JPEG, PNG and TIFF", () => {
+        expect(hasImageSignature(bytesOf(0xff, 0xd8, 0xff, 0xe0))).toBe(true);
+        expect(hasImageSignature(bytesOf(0x89, 0x50, 0x4e, 0x47))).toBe(true);
+        expect(hasImageSignature(bytesOf(0x49, 0x49, 0x2a, 0x00))).toBe(true);
+        expect(hasImageSignature(bytesOf(0x4d, 0x4d, 0x00, 0x2a))).toBe(true);
+        expect(hasImageSignature(bytesOf(0x68, 0x65, 0x6c, 0x6c))).toBe(false);
+        expect(hasImageSignature(bytesOf(0xff))).toBe(false);
+    });
+
+    it("sets aside a text file named .jpg, keeps a real one", async () => {
+        const make = (name, bytes) => ({
+            name,
+            size: 10,
+            slice: () => ({ arrayBuffer: async () => bytes.buffer }),
+        });
+        const good = make("a.jpg", bytesOf(0xff, 0xd8, 0xff, 0xe0));
+        const fake = make("b.jpg", bytesOf(0x68, 0x65, 0x6c, 0x6c));
+        const { kept, refused } = await checkSignatures([good, fake]);
+        expect(kept).toEqual([good]);
+        expect(refused).toEqual([
+            {
+                name: "b.jpg",
+                label: "This file is empty or is not a readable image.",
+            },
+        ]);
+    });
+
+    it("says a wrong extension with the wrong bytes is a format problem", async () => {
+        const fake = {
+            name: "c.pdf",
+            size: 10,
+            slice: () => ({
+                arrayBuffer: async () => bytesOf(0x25, 0x50, 0x44, 0x46).buffer,
+            }),
+        };
+        const { refused } = await checkSignatures([fake]);
+        expect(refused[0].label).toBe(
+            "Only JPEG, PNG and TIFF images are accepted.",
+        );
     });
 });

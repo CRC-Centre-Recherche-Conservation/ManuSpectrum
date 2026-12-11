@@ -1,5 +1,6 @@
 import { t, tv } from "../i18n";
-import { plural } from "../measurement-files/messages";
+import { errorText, plural } from "../measurement-files/messages";
+import { stagingDays } from "../measurement-files/reference";
 import { undoProgress } from "../measurement-files/run-state";
 
 const MODELS = {
@@ -35,11 +36,17 @@ const componentsOf = (n) =>
  * so far (`run.rows.written`).
  */
 export const deleteWarning = (run) => {
+    if (run && run.state === "undone") {
+        return t(
+            "acDeleteUndone",
+            "This campaign is already deleted: « Delete » removes it from your unfinished workflows.",
+        );
+    }
     const written = (run && run.rows && run.rows.written) || 0;
     if (run && run.created) {
         return tv(
             "acDeleteWritten",
-            "« Delete » removes what this campaign created and nobody changed since: {analyses}, {samples}, {components}. What changed is kept and listed.",
+            "« Delete » removes what this campaign created and nobody has modified since: {analyses}, {samples}, {components}. Anything modified since is kept and listed.",
             {
                 analyses: analysesOf(run.created.analyses),
                 samples: samplesOf(run.created.samples),
@@ -50,13 +57,13 @@ export const deleteWarning = (run) => {
     if (written > 0) {
         return tv(
             "acDeleteWrittenRows",
-            "« Delete » removes what this campaign created and nobody changed since: {analyses} written so far, with their samples and components. What changed is kept and listed.",
+            "« Delete » removes what this campaign created and nobody has modified since: {analyses} recorded so far, with their samples and components. Anything modified since is kept and listed.",
             { analyses: analysesOf(written) },
         );
     }
     return t(
         "acDeleteNothingWritten",
-        "Nothing is written yet: « Delete » abandons this campaign and empties its deposit.",
+        "Nothing has been recorded yet: « Delete » abandons this campaign and empties its upload area.",
     );
 };
 
@@ -180,6 +187,74 @@ const reportOf = async (api, runId) => {
 };
 
 /**
+ * The text of a refusal, the measurement files' one except for the client
+ * code `gone`, which names the campaign.
+ */
+export const campaignErrorText = (errorOrRow) => {
+    const source =
+        errorOrRow && typeof errorOrRow === "object"
+            ? errorOrRow
+            : { reason: errorOrRow };
+    if (source.reason === "gone" && !source.message && !source.label) {
+        return t(
+            "acReasonGone",
+            "This campaign no longer exists on the server.",
+        );
+    }
+    return errorText(errorOrRow);
+};
+
+/** « Delete » failed to remove everything: the campaign is kept. */
+export const undoFailedText = () =>
+    t(
+        "acDeleteFailed",
+        "Some items could not be removed. The campaign is kept: use « Delete » again to retry.",
+    );
+
+/** The sentences of the « Delete » sequence, worded for a campaign (`read.texts`). */
+const deleteTexts = {
+    gone: () =>
+        tv(
+            "acDeleteGoneDays",
+            "This campaign no longer exists on the server (deleted after {days} days without activity, or from another tab). Only this workflow will be deleted.",
+            { days: stagingDays() },
+        ),
+    noBatch: () =>
+        t(
+            "acDeleteNoCampaign",
+            "This workflow has not started a campaign yet. Only this workflow will be deleted.",
+        ),
+    busy: (phase) =>
+        phase === "writing"
+            ? t(
+                  "acBusyWriting",
+                  "The campaign is being created: wait for the end or stop it first.",
+              )
+            : t(
+                  "acBusyPreparing",
+                  "The files are being read: wait for the end.",
+              ),
+    undoing: () => t("acDeleteUndoing", "Removing what this campaign created…"),
+    undoingProgress: (progress) =>
+        tv(
+            "acDeleteProgress",
+            "Removing what this campaign created… {done} / {n} ({percent} %)",
+            {
+                done: progress.done,
+                n: progress.total,
+                percent: progress.percent,
+            },
+        ),
+    undoSlow: () =>
+        t(
+            "acDeleteSlow",
+            "The removal is taking longer than expected. The campaign is kept: use « Delete » again later to check it.",
+        ),
+    undoFailed: undoFailedText,
+    error: campaignErrorText,
+};
+
+/**
  * How the shared « Delete » sequence (`measurement-files/delete-batch`) reads
  * a campaign: the run carries `created` once it is written; the report is
  * fetched while the run is `undoing` or `undone` (the `undo` answer holds the
@@ -205,6 +280,7 @@ export const campaignRead = {
         answer && (answer.state === "undoing" || answer.state === "undone")
             ? reportOf(api, runId)
             : null,
+    texts: deleteTexts,
     warning: deleteWarning,
     lines: (report) =>
         report && report.kept && report.kept.length > 0
@@ -213,3 +289,16 @@ export const campaignRead = {
     failed: (report) => Boolean(report && report.failed > 0),
     progress: (run) => undoProgress(run && run.rows, ["undone", "kept"]),
 };
+
+/** « {recognised} columns recognised out of {total} »; a table none of whose columns is known says what that means. */
+export const columnsSentence = (recognised, total) =>
+    recognised === 0 && total > 0
+        ? t(
+              "acResultNoColumn",
+              "No known column: this file is not a table of measurements or the campaign's table to fill in",
+          )
+        : tv(
+              "acResultColumns",
+              "{recognised} columns recognised out of {total}",
+              { recognised, total },
+          );

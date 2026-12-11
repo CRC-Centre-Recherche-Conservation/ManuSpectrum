@@ -154,19 +154,19 @@ describe("sentences", () => {
     });
 
     it("explains what « Delete » removes", () => {
-        expect(deleteNotice(7)).toContain("the 7 tiles");
-        expect(deleteNotice(1)).toContain("the 1 tile ");
+        expect(deleteNotice(7)).toContain("the 7 file entries");
+        expect(deleteNotice(1)).toContain("the 1 file entry ");
     });
 
     it("titles the hero with the document", () => {
-        expect(heroTitle("Codex 1")).toBe("Batch finished: Codex 1");
-        expect(heroTitle("")).toBe("Batch finished");
+        expect(heroTitle("Codex 1")).toBe("Import completed: Codex 1");
+        expect(heroTitle("")).toBe("Import completed");
     });
 
     it("says why the summary is not final", () => {
         expect(phaseNote("writing").step).toBe("run");
         expect(phaseNote("undone").step).toBeNull();
-        expect(phaseNote("undone").text).toBe("This batch has been deleted.");
+        expect(phaseNote("undone").text).toBe("This import has been deleted.");
         expect(phaseNote("written")).toBeNull();
     });
 });
@@ -184,6 +184,21 @@ describe("ctaLinks", () => {
             "/en/discover?doc=d1",
             "/en/plugins/measurement-files-workflow",
         ]);
+    });
+
+    it("offers the campaign, with the document, only when the server lists it", () => {
+        const keys = (workflows) =>
+            ctaLinks("d1", { ...urls, workflows }).map((c) => c.key);
+        expect(keys(undefined)).not.toContain("campaign");
+        expect(keys([])).not.toContain("campaign");
+        expect(keys(["analysis-campaign-workflow"])).toContain("campaign");
+        const found = ctaLinks("d 1", {
+            ...urls,
+            workflows: ["analysis-campaign-workflow"],
+        }).find((c) => c.key === "campaign");
+        expect(found.href).toBe(
+            "/en/plugins/analysis-campaign-workflow?document=d%201",
+        );
     });
 
     it("keeps only the new batch when the document is unknown", () => {

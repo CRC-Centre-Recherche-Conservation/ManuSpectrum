@@ -37,6 +37,7 @@ row stays ``ready``.
      "digests": {tile id: digest of the data stored after the write},
      "embargo": [resource ids], "spot": {"key", "identifier"} or None,
      "whole_document": the row creates an Analysis observing the Document itself,
+     "to_translate": how many notes the row stored in the run's language only,
      "files": [File ids of the macro/micro views the row stored; present only then]}
 
 ``key`` is what the plan's placeholder ``new:<model>:<key>`` carries, so a
@@ -129,7 +130,6 @@ ROW_CHUNK = 5
 IMAGING_ROLE = "imaging"
 VIEW_ROLE = "micro"
 ALREADY_PROVIDED = "already_provided"
-EMBARGOED_MODELS = ("analysis", "sample")
 NOTE_SORTORDER = 1
 _NODE_OF_KEY = {"target": "component_observed"}
 
@@ -579,7 +579,10 @@ def _create_resource(run, ctx, op, journal, key, bulk):
     journal["resources"].append({"id": stored, "model": op.model, "key": key})
     if op.model == "analysis":
         journal["analysis"] = stored
-    if run.options.get("embargo") and op.model in EMBARGOED_MODELS:
+    if (
+        run.options.get("embargo")
+        and op.model not in settings.SHARED_RECORD_GRAPH_SLUGS
+    ):
         transaction.on_commit(lambda: _record_restriction(stored, run.user))
         assign_perm(embargo.NO_ACCESS, anonymous_user(), resource)
         journal["embargo"].append(stored)
@@ -713,7 +716,7 @@ def _spot_of(row, ops):
         if op.kind == "tile" and op.model == "analysis" and op.role == "point":
             return {
                 "key": plan.spot_key(row),
-                "identifier": op.values["an_identifier"]["en"],
+                "identifier": op.values["an_identifier"][settings.LANGUAGE_CODE],
             }
     return None
 
@@ -741,6 +744,9 @@ def _execute(run, ctx, row, fresh):
         "spot": _spot_of(row, fresh.ops) if fresh.action != "nothing" else None,
         "whole_document": fresh.action == "create"
         and plan.WARN_TARGETS_DOCUMENT in fresh.warnings,
+        "to_translate": sum(
+            op.kind == "tile" and op.role == "note" for op in fresh.ops
+        ),
     }
     ops = list(fresh.ops)
     reused = set()

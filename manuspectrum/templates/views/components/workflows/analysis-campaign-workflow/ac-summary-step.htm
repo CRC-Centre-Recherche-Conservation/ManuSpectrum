@@ -61,6 +61,9 @@
         <p class="mf-note" data-bind="text: publish().text"></p>
         <!-- /ko -->
         <!-- /ko -->
+        <!-- ko if: draftsText -->
+        <p class="text-muted text-sm" data-bind="text: draftsText"></p>
+        <!-- /ko -->
         <!-- ko foreach: published -->
         <p class="text-muted" data-bind="text: $data"></p>
         <!-- /ko -->
@@ -75,7 +78,7 @@
         </header>
         <ul class="bbma-summary-list">
             <!-- ko foreach: items -->
-            <li class="bbma-summary-row p-10"><a class="ac-wrap" target="_blank" rel="noopener" data-bind="attr: { href: href }, text: label"></a></li>
+            <li class="bbma-summary-row p-10"><a class="btn btn-link ac-wrap" target="_blank" rel="noopener" data-bind="attr: { href: href }, text: label"></a> <span class="text-muted text-sm">{% trans "(new tab)" %}</span></li>
             <!-- /ko -->
         </ul>
     </section>
@@ -84,15 +87,20 @@
     <!-- ko if: remains().length -->
     <section class="bbma-summary-section">
         <header class="bbma-summary-section-head">
-            <h3 class="bbma-summary-section-title">{% trans "Still to complete" %}</h3>
-            <span class="bbma-summary-section-count" data-bind="text: remains().length"></span>
+            <h3 class="bbma-summary-section-title">{% trans "Remaining to complete" %}</h3>
         </header>
+        <p class="help-block">{% trans "Points left to settle after the creation. Each line gives its own number." %}</p>
         <ul class="bbma-summary-list">
             <!-- ko foreach: remains -->
             <li class="bbma-summary-row p-10">
+                <!-- ko ifnot: $data.href -->
                 <span data-bind="text: text"></span>
+                <!-- /ko -->
+                <!-- ko if: $data.href -->
+                <a class="btn btn-link" data-bind="attr: { href: href }, text: text"></a>
+                <!-- /ko -->
                 <!-- ko if: $data.step -->
-                <button type="button" class="btn btn-link btn-xs" data-bind="click: $component.goToRemaining">{% trans "Place them on the image" %}</button>
+                <button type="button" class="btn btn-link btn-xs" data-bind="click: $component.goToRemaining">{% trans "See them on the image" %}</button>
                 <!-- /ko -->
             </li>
             <!-- /ko -->
@@ -109,6 +117,9 @@
         <a class="bbma-summary-cta" data-bind="attr: { href: href, target: external ? '_blank' : null, rel: external ? 'noopener' : null, download: $data.download ? '' : null }">
             <small class="bbma-summary-cta-eyebrow" data-bind="text: eyebrow"></small>
             <span class="bbma-summary-cta-name" data-bind="text: label"></span>
+            <!-- ko if: external -->
+            <small class="ac-new-tab">{% trans "(new tab)" %}</small>
+            <!-- /ko -->
         </a>
         <!-- /ko -->
     </div>

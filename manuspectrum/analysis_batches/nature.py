@@ -3,7 +3,7 @@
 from manuspectrum.constants.analysis_batches import (
     DELIMITERS,
     DOCUMENT_SUFFIXES,
-    IMAGE_SUFFIXES,
+    image_suffixes,
 )
 from manuspectrum.measurement_files import intake
 from manuspectrum.measurement_files.converters import registry
@@ -31,7 +31,7 @@ def nature_of(name: str, relative_dir: str, head: bytes) -> str:
     suffix = _suffix(name)
     if suffix in DOCUMENT_SUFFIXES:
         return "document"
-    if suffix in IMAGE_SUFFIXES:
+    if suffix in image_suffixes():
         return "image"
     if suffix == ".xlsx":
         return "table"

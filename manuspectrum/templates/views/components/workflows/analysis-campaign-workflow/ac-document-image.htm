@@ -1,7 +1,7 @@
 {% load i18n %}
 
 <!-- ko ifnot: runId -->
-<p class="help-block" data-bind="visible: documentName">{% trans "A document that lacks an image can be given one once this step is saved." %}</p>
+<p class="help-block" data-bind="visible: documentName() && lacksImage()">{% trans "A document without an image can be given one, once this step is saved." %}</p>
 <!-- /ko -->
 
 <!-- ko if: shown -->
@@ -15,22 +15,23 @@
     <!-- ko if: offered -->
     <div class="btn-group" role="group" aria-label="{% trans "How to give the document an image" %}">
         <button type="button" class="btn btn-sm" data-bind="css: door() === 'photos' ? 'btn-primary' : 'btn-default', attr: { 'aria-pressed': door() === 'photos' ? 'true' : 'false' }, click: showPhotos, disable: busy">{% trans "Upload photos" %}</button>
-        <button type="button" class="btn btn-sm" data-bind="css: door() === 'address' ? 'btn-primary' : 'btn-default', attr: { 'aria-pressed': door() === 'address' ? 'true' : 'false' }, click: showAddress, disable: busy">{% trans "Use a manifest address" %}</button>
+        <button type="button" class="btn btn-sm" data-bind="css: door() === 'address' ? 'btn-primary' : 'btn-default', attr: { 'aria-pressed': door() === 'address' ? 'true' : 'false' }, click: showAddress, disable: busy">{% trans "Use a IIIF manifest URL" %}</button>
     </div>
 
     <!-- ko if: door() === 'photos' -->
     <div class="alert alert-warning mf-alert" role="note">
         <p><strong>{% trans "These photos become public as soon as they are sent." %}</strong>
-            {% trans "Anyone who knows the address can read them, with or without an embargo. The files keep their metadata, GPS position included, and their names become the labels of the views." %}</p>
-        <p>{% trans "Sending also attaches the manifest to the document at once: it is saved as a final change in your name, listed in the document's edit log, and « Delete » of this campaign does not remove it." %}</p>
+            {% trans "Anyone who knows their address can view them, with or without an embargo. From a JPEG, the GPS position, descriptions, owner and serial numbers, XMP, IPTC and comments are removed; author, copyright, camera make and model, dates and exposure settings are kept. PNG and TIFF files keep all their metadata. File names become the labels of the views." %}</p>
+        <p>{% trans "Sending also attaches the manifest to the document immediately. This is a permanent change recorded under your name in the document's edit history; « Delete » on this campaign does not remove it." %}</p>
         <p>{% trans "The views follow the order of the list below; it cannot be changed after sending." %}</p>
     </div>
 
     <p class="help-block" role="status" data-bind="visible: startedLine, text: startedLine"></p>
+    <p class="mf-note" role="status" data-bind="visible: pendingText, text: pendingText"></p>
 
     <div>
         <button type="button" class="btn btn-default btn-sm" data-bind="click: pick, disable: busy">{% trans "Choose photos" %}</button>
-        <span class="help-block">{% trans "JPEG, PNG or TIFF, 100 MB at most each." %}</span>
+        <span class="help-block" data-bind="text: limitText"></span>
         <input type="file" class="hidden" multiple accept=".jpg,.jpeg,.tif,.tiff,.png,image/jpeg,image/png,image/tiff" data-bind="attr: { id: inputId }, event: { change: onPicked }" />
     </div>
 
@@ -67,7 +68,7 @@
     <div class="checkbox">
         <label>
             <input type="checkbox" data-bind="checked: rights, disable: busy" />
-            {% trans "I may publish these photos, and I know they become public as soon as they are sent." %}
+            {% trans "I hold the right to publish these photographs and acknowledge that they become public as soon as they are sent." %}
         </label>
     </div>
 
@@ -91,12 +92,12 @@
     <!-- /ko -->
 
     <!-- ko if: door() === 'address' -->
-    <p class="help-block">{% trans "Paste the address of a IIIF manifest. It is read and checked, then saved as the document's image: a final change in your name, listed in the document's edit log, that « Delete » of this campaign does not remove." %}</p>
+    <p class="help-block">{% trans "Paste the URL of a IIIF manifest. It is read and validated, then recorded as the document's image: a permanent change under your name in the document's edit history, which « Delete » on this campaign does not remove." %}</p>
     <div class="form-group">
-        <label class="control-label" data-bind="attr: { for: addressId }">{% trans "Manifest address" %}</label>
+        <label class="control-label" data-bind="attr: { for: addressId }">{% trans "Manifest URL" %}</label>
         <input type="url" class="form-control" autocomplete="off" data-bind="textInput: address, disable: busy, attr: { id: addressId }" />
     </div>
-    <button type="button" class="btn btn-primary btn-sm" data-bind="click: useAddress, disable: busy() || !address().trim()">{% trans "Check and use this manifest" %}</button>
+    <button type="button" class="btn btn-primary btn-sm" data-bind="click: useAddress, disable: busy() || !address().trim()">{% trans "Validate and use this manifest" %}</button>
     <!-- ko if: errorText -->
     <div class="alert alert-danger mf-alert" role="alert" data-bind="text: errorText"></div>
     <!-- /ko -->

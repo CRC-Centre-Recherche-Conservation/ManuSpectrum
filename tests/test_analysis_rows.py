@@ -21,7 +21,8 @@ from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from tests.explorer_fixtures import ExplorerCase
 from tests import test_measurement_prepare as prepared
 from tests.test_analysis_source_annotate_on import IMAGE, export_bytes, line
-from tests.test_analysis_targets import XRF_ITEMS, make_lists
+from tests import matching_fixtures
+from tests.test_analysis_targets import OTHER_ITEM, XRF_ITEMS, make_lists, offer
 
 CAMPAIGN = {"date_start": "2026-02-10", "date_end": "2026-02-12"}
 
@@ -35,6 +36,11 @@ class RowsCase(ExplorerCase):
     def setUpTestData(cls):
         super().setUpTestData()
         cls.document = cls.new_resource("document", "Rows manuscript")
+
+    def setUp(self):
+        super().setUp()
+        patched = matching_fixtures.patches()
+        self.addCleanup(matching_fixtures.stop, patched)
 
     def make_run(self, kind="analyses", state="preparing", **options):
         return MeasurementRun.objects.create(
@@ -223,6 +229,14 @@ class BuildTests(RowsCase):
         self.assertEqual(
             [d for d in rows.to_decide(run) if d.kind == "naming_rule"], []
         )
+
+    def test_a_folder_word_is_never_a_token_of_the_naming_rule(self):
+        run = self.make_run()
+        self.measure(run, "FORS_f10v_01.txt", relative_dir="drop1")
+        rows.build_rows(run)
+        (found,) = [d for d in rows.to_decide(run) if d.kind == "naming_rule"]
+        pieces = [t["piece"] for t in found.detail["examples"][0]["tokens"]]
+        self.assertEqual(pieces, ["FORS", "f10v", "01"])
 
     def test_an_unknown_column_is_to_decide(self):
         run = self.make_run()
@@ -437,6 +451,80 @@ class TargetBuildTests(RowsCase):
         self.assertEqual(self.of_kind(run, "technique"), [])
         self.assertEqual(self.of_kind(run, "component"), [])
 
+    def lab_table(self, run, *words):
+        self.table(
+            run,
+            [f"X{n};12v;rouge;{word}" for n, word in enumerate(words, 3)],
+            headers="Code;Folio;Zone;Technique",
+        )
+
+    def test_a_label_of_the_technique_list_is_read_as_that_item(self):
+        run = self.make_run(state="review")
+        self.lab_table(run, "Fluorescence X portable")
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        cell = row.cells["technique"]
+        self.assertEqual((cell["value"], cell["degree"]), (XRF_ITEMS[1], "read"))
+        self.assertEqual(self.of_kind(run, "unknown_word"), [])
+        self.assertEqual(self.of_kind(run, "technique"), [])
+        run.refresh_from_db()
+        self.assertNotIn("techniques", run.options)
+
+    def test_a_label_of_an_item_without_a_preset_is_read_as_that_item(self):
+        run = self.make_run(state="review")
+        self.lab_table(run, "Other technique", "autre TECHNIQUE")
+        rows.build_rows(run)
+        self.assertEqual(self.of_kind(run, "unknown_word"), [])
+        self.assertEqual(
+            [r.cells["technique"]["value"] for r in self.rows_of(run)],
+            [OTHER_ITEM, OTHER_ITEM],
+        )
+
+    def test_the_label_is_matched_whatever_the_case_accents_and_spaces(self):
+        run = self.make_run(state="review")
+        self.lab_table(run, "  PORTABLE   xrf ", "fluorescence x de POCHE")
+        rows.build_rows(run)
+        self.assertEqual(self.of_kind(run, "unknown_word"), [])
+        self.assertEqual(
+            sorted(r.cells["technique"]["value"] for r in self.rows_of(run)),
+            sorted(XRF_ITEMS[:2]),
+        )
+
+    def test_two_items_of_one_family_stay_two_items(self):
+        run = self.make_run(state="review")
+        self.lab_table(run, "Portable XRF", "Handheld XRF")
+        rows.build_rows(run)
+        self.assertEqual(self.of_kind(run, "unknown_word"), [])
+        self.assertEqual(self.of_kind(run, "technique"), [])
+        self.assertEqual(
+            [r.cells["technique"]["value"] for r in self.rows_of(run)],
+            [XRF_ITEMS[1], XRF_ITEMS[0]],
+        )
+        run.refresh_from_db()
+        self.assertNotIn("techniques", run.options)
+
+    def test_a_choice_of_the_person_wins_over_the_label(self):
+        run = self.make_run(state="review", techniques={"xrf": XRF_ITEMS[0]})
+        self.lab_table(run, "Portable XRF")
+        rows.build_rows(run)
+        run.refresh_from_db()
+        self.assertEqual(run.options["techniques"], {"xrf": XRF_ITEMS[0]})
+
+    def test_a_word_that_is_no_label_is_still_asked(self):
+        run = self.make_run(state="review")
+        self.lab_table(run, "Zorglub")
+        rows.build_rows(run)
+        (word,) = self.of_kind(run, "unknown_word")
+        self.assertEqual(word.key, "Zorglub")
+
+    def test_a_family_word_keeps_its_behaviour(self):
+        run = self.make_run(state="review")
+        self.lab_table(run, "xrf")
+        rows.build_rows(run)
+        self.assertEqual(self.of_kind(run, "unknown_word"), [])
+        (technique,) = self.of_kind(run, "technique")
+        self.assertEqual(technique.key, "xrf")
+
     def test_a_setting_alone_never_answers(self):
         settings_store.remember(self.editor, "technique", "xrf", XRF_ITEMS[0])
         run = self.make_run(state="review")
@@ -449,6 +537,9 @@ class TargetBuildTests(RowsCase):
 
     def test_a_build_drops_the_options_that_name_nothing_usable(self):
         gone = str(uuid.uuid4())
+        offer(self, ("analysis", "performed_by_actor"), "person", "group")
+        offer(self, ("analysis", "analysis_took_place_at_place"), "place")
+        offer(self, ("analysis", "instrument"), "instrument")
         run = self.make_run(
             state="review",
             operators=[str(self.operator.pk), gone],
@@ -1841,6 +1932,34 @@ class PlaceTests(RowsCase):
         rows.build_rows(self.run)
         self.assertEqual(self.cell(self.second)["value"], POINT)
         self.assertEqual(self.cell(self.second)["source"], "typed")
+
+    def test_a_new_folio_sends_a_placed_row_back_to_be_placed(self):
+        rows.place(self.run, [{"row": str(self.second.id), "position": POINT}])
+        rows.set_cell(self.second, "folio", "3r")
+        self.assertEqual(self.cell(self.second, "folio")["value"], "3r")
+        self.assertEqual(self.state(self.second), "to_place")
+        rows.build_rows(self.run)
+        self.assertEqual(self.state(self.second), "to_place")
+
+    def test_the_same_folio_typed_again_keeps_the_position(self):
+        rows.place(self.run, [{"row": str(self.second.id), "position": POINT}])
+        rows.set_cell(self.second, "folio", "12v")
+        self.assertEqual(self.state(self.second), "placed")
+
+    def test_a_new_folio_keeps_an_export_position_to_check_and_the_decision_none(self):
+        rows.set_cell(self.first, "folio", "3r")
+        self.assertEqual(self.state(self.first), "to_check")
+        rows.place(
+            self.run, [{"row": str(self.second.id), "position": {"shape": "none"}}]
+        )
+        rows.set_cell(self.second, "folio", "3r")
+        self.assertEqual(self.state(self.second), "none")
+
+    def test_a_bulk_folio_change_sends_every_changed_row_back(self):
+        rows.place(self.run, [{"row": str(self.second.id), "position": POINT}])
+        rows.set_cells(self.run, [self.first.id, self.second.id], "folio", "3r")
+        self.assertEqual(self.state(self.second), "to_place")
+        self.assertEqual(self.state(self.first), "to_check")
 
     def test_confirming_copies_the_export_value_into_a_typed_claim(self):
         exported = self.cell(self.first)["value"]

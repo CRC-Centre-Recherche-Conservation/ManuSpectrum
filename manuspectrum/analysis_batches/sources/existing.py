@@ -2,6 +2,7 @@
 
 from manuspectrum.analysis_batches import names
 from manuspectrum.analysis_batches.sources.base import Claim, Partial, folio_key
+from manuspectrum.iiif import language as lang
 from manuspectrum.measurement_files import catalogue, matching
 from manuspectrum.permissions.memo import resource_permission_memo
 
@@ -29,7 +30,7 @@ def candidates(run, user):
 def _label(card):
     labels = card.technique_label
     return next(
-        (labels[k] for k in ("en", "fr", "none") if labels.get(k)), None
+        (labels[k] for k in (*lang.languages(), "none") if labels.get(k)), None
     ) or next(iter(labels.values()), "")
 
 

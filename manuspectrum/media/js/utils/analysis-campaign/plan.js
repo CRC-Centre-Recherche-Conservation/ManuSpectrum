@@ -1,5 +1,6 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
+import { textIn } from "../measurement-files/reference";
 import { badgeOf } from "../measurement-files/run-step";
 import { rowCode } from "./cells";
 import { fieldLabel } from "./labels";
@@ -15,6 +16,7 @@ export const ROWS_PAGE = 100;
 
 /** The step that settles each blocker; a code this table does not know goes to the table. */
 const BLOCKER_STEP = {
+    date_missing: "document",
     not_editable: "data",
     not_creatable: "data",
     other_project: "data",
@@ -29,7 +31,8 @@ const codesOf = (rows) => {
     return codes;
 };
 
-const rowsOf = (n) => plural(n, "acRowsCount", "{n} row", "{n} rows");
+const measurementsOf = (n) =>
+    plural(n, "acResultMeasures", "{n} measurement", "{n} measurements");
 
 /**
  * The numbers of the dry run, from `counts` of `GET runs/<id>/plan`: the
@@ -52,15 +55,15 @@ export const planMetrics = (counts) => {
             t("acMetricComplete", "analyses to complete"),
             "primary",
         ),
-        line("nothing", t("acMetricNothing", "unchanged rows")),
+        line("nothing", t("acMetricNothing", "unchanged measurements")),
         line(
             "blocked",
-            t("acMetricBlocked", "blocked rows"),
+            t("acMetricBlocked", "blocked measurements"),
             c.blocked > 0 ? "alert" : "plain",
         ),
         line("components", t("acMetricComponents", "components to create")),
         line("samples", t("acMetricSamples", "samples to create")),
-        line("zones", t("acMetricZones", "positions to write")),
+        line("zones", t("acMetricZones", "positions to record")),
         line(
             "zones_to_check",
             t("acMetricZonesToCheck", "positions to check"),
@@ -79,7 +82,12 @@ export const planMetrics = (counts) => {
             ? [line("images", t("acMetricImages", "images to publish"))]
             : []),
         ...(c.photos > 0
-            ? [line("photos", t("acMetricPhotos", "close-up photos to attach"))]
+            ? [
+                  line(
+                      "photos",
+                      t("acMetricPhotos", "macro/micro views to attach"),
+                  ),
+              ]
             : []),
     ];
 };
@@ -101,7 +109,7 @@ export const publicNotice = (plan) => {
         images,
         text: tv(
             "acPublicNotice",
-            "Online as soon as the campaign is written, with or without an embargo: {images} of {analyses}. The image server has no access control, the original files and their metadata are served, and the file names become the labels of the views.",
+            "Published online when the campaign is created, with or without an embargo: {images} of {analyses}. The image server has no access control, the original files and their metadata are served, and file names become the labels of the views.",
             {
                 images: plural(
                     images,
@@ -122,7 +130,7 @@ export const publicNotice = (plan) => {
 
 /**
  * The blockers of the plan grouped by code, `[{code, label, rows, count,
- * codes, step}]` in order of appearance: `rows` the planned rows' ids,
+ * countText, codes, step}]` in order of appearance: `rows` the planned rows' ids,
  * `codes` the lab codes of the first five (from `rows` of `GET
  * runs/<id>/rows`), `label` the server's sentence (`labels.blockers`),
  * `step` the name of the workflow step that settles it (the data step for
@@ -148,6 +156,7 @@ export const blockerGroups = (plan, rows) => {
     return [...groups.values()].map((group) => ({
         ...group,
         count: group.rows.length,
+        countText: measurementsOf(group.rows.length),
         codes: group.rows
             .slice(0, CODES_SHOWN)
             .map((id) => lab.get(id))
@@ -173,7 +182,7 @@ export const warningLines = (plan) => {
     const lines = [...counts].map(([code, n]) => ({
         code,
         label: label(code),
-        detail: rowsOf(n),
+        detail: measurementsOf(n),
     }));
     const shared = [];
     let close = 0;
@@ -262,8 +271,17 @@ const STATE_CLASS = {
     running: "mf-badge-running",
 };
 
-const nameOf = (name, language) =>
-    name ? name[language] || name.en || "" : "";
+/**
+ * Whether a `ready` row of a run being written, or written, is one the write
+ * leaves out: the plan blocked it (`options.write_skipped`), or the write is
+ * over and never reached it.
+ */
+const notWritten = (row, run) => {
+    const skipped = (run && run.options && run.options.write_skipped) || [];
+    return skipped.includes(row.id) || Boolean(run && run.state === "written");
+};
+
+const nameOf = (name, language) => (name ? textIn(name, language) : "");
 
 const errorDetail = (row, imagesFailed) => {
     if (row.error && row.error.code === "undo_failed") {
@@ -277,7 +295,7 @@ const errorDetail = (row, imagesFailed) => {
             row.error.label ||
             t(
                 "acRowImagesFailedReason",
-                "The images of this row could not be published.",
+                "The images of this measurement could not be published.",
             )
         );
     }
@@ -291,7 +309,8 @@ const errorDetail = (row, imagesFailed) => {
  * failed row carries its own state, a failed one its reason in `detail`; a
  * written row that holds an error (its images failed) says so in its badge and
  * `detail`;
- * without a plan (writing, written) a waiting row says so. `name` is the
+ * without a plan (writing, written) a waiting row says so, or « Not written:
+ * blocked » when the write leaves it out (`notWritten`). `name` is the
  * Analysis a row creates, in the run's language.
  */
 export const rowLines = (plan, rows, run) => {
@@ -311,7 +330,16 @@ export const rowLines = (plan, rows, run) => {
             badge = {
                 css: STATE_CLASS.failed,
                 icon: "fa-exclamation-triangle",
-                label: t("acRowImagesFailed", "Written, images failed"),
+                label: t(
+                    "acRowImagesFailed",
+                    "Recorded; image publication failed",
+                ),
+            };
+        } else if (!found && row.state === "ready" && notWritten(row, run)) {
+            badge = {
+                css: STATE_CLASS.failed,
+                icon: "fa-ban",
+                label: t("acRowNotWritten", "Not written: blocked"),
             };
         } else if (found && !own) {
             const [key, fallback, css, icon] =
@@ -322,7 +350,10 @@ export const rowLines = (plan, rows, run) => {
             badge = {
                 css: STATE_CLASS[shown.kind] || "mf-badge",
                 icon: shown.icon,
-                label: shown.label,
+                label:
+                    row.state === "written"
+                        ? t("acRowRecorded", "Recorded")
+                        : shown.label,
             };
         }
         return {
@@ -365,8 +396,8 @@ export const heldText = (n) =>
     plural(
         n,
         "acHeldQuestion",
-        "{n} file is already on its analysis. Add it anyway, or leave it?",
-        "{n} files are already on their analysis. Add them anyway, or leave them?",
+        "{n} file is already attached to its analysis. Attach it again or skip it?",
+        "{n} files are already attached to their analysis. Attach them again or skip them?",
     );
 
 /** The light record kept in the workflow history when the write is accepted. */
@@ -417,7 +448,7 @@ export const compare = (before, report) => {
             same: was === now,
             text: tv(
                 "acCompareLine",
-                "{announced} announced, {written} written",
+                "{announced} planned, {written} recorded",
                 {
                     announced: was,
                     written: now,
@@ -444,7 +475,7 @@ export const compare = (before, report) => {
             "held",
             (report && report.held) || 0,
             "acCompareHeld",
-            "files left out (already on their analysis)",
+            "files not attached (already on their analysis)",
         ),
         ...extra(
             "failed",
@@ -470,15 +501,52 @@ export const canCreate = (counts) => {
 export const nothingText = () =>
     t(
         "acCreateNothing",
-        "Nothing to create: no ready row would create or complete an analysis.",
+        "Nothing to create: no measurement is ready to create or complete an analysis.",
     );
 
 /** A run back in `review` that already holds written rows: a stopped one, finished by `write` again. */
 export const isStopped = (phase, progress) =>
     phase === "review" && progress.done > 0;
 
-export const createLabel = (stopped) =>
-    stopped ? t("acResume", "Resume") : t("acCreate", "Create");
+/**
+ * The label of the write button: « Resume » for a stopped campaign, « Create »,
+ * and with blocked rows (`counts.blocked`) the number of analyses it writes
+ * and of rows that stay out.
+ */
+export const createLabel = (stopped, counts) => {
+    if (stopped) return t("acResume", "Resume");
+    const c = counts || {};
+    if (!(c.blocked > 0)) return t("acCreate", "Create");
+    return `${plural(
+        written(c),
+        "acCreateN",
+        "Create {n} analysis",
+        "Create {n} analyses",
+    )} — ${blockedPhrase(c.blocked)}`;
+};
+
+const written = (c) => (c.create || 0) + (c.complete || 0);
+
+const blockedPhrase = (n) =>
+    plural(
+        n,
+        "acCreateBlocked",
+        "{n} blocked measurement will not be recorded",
+        "{n} blocked measurements will not be recorded",
+    );
+
+/** The question asked before writing with blocked rows, null when none is blocked. */
+export const createConfirmText = (counts) => {
+    const c = counts || {};
+    if (!(c.blocked > 0)) return null;
+    return plural(
+        written(c),
+        "acCreateConfirm",
+        "{blocked}. Create the other one anyway?",
+        "{blocked}. Create the {n} others anyway?",
+        { blocked: blockedPhrase(c.blocked) },
+    );
+};
 
 /** The line of the status bar for the phase, the write phase (`rows`, `images` or `files`) and a pending stop. */
 export const statusTitle = ({
@@ -490,23 +558,26 @@ export const statusTitle = ({
 }) => {
     if (phase === "writing") {
         if (stopRequested) {
-            return t("acCreateStopping", "Stopping after the current row…");
+            return t(
+                "acCreateStopping",
+                "Stopping after the current measurement…",
+            );
         }
         if (writing === "images") {
             return t("acCreateWritingImages", "Publishing the images…");
         }
         return writing === "files"
-            ? t("acCreateWritingFiles", "Writing the files…")
-            : t("acCreateWritingRows", "Writing the analyses…");
+            ? t("acCreateWritingFiles", "Attaching the files…")
+            : t("acCreateWritingRows", "Recording the analyses…");
     }
     if (phase === "written") {
         return failed
-            ? t("acCreateWrittenFailed", "Writing ended with failures")
-            : t("acCreateWritten", "Everything is written");
+            ? t("acCreateWrittenFailed", "Recording completed with errors")
+            : t("acCreateWritten", "All measurements recorded");
     }
     return stopped
-        ? t("acCreateStopped", "Writing stopped")
-        : t("acCreateDryRun", "Dry run: nothing is written yet");
+        ? t("acCreateStopped", "Recording stopped")
+        : t("acCreateDryRun", "Preview: nothing has been recorded yet");
 };
 
 /** « N of M analyses » for the bar, from `writeProgress`. */
@@ -531,7 +602,7 @@ export const barOf = (progress) => {
             line:
                 progress.phase === "images"
                     ? t("acCreateWritingImages", "Publishing the images…")
-                    : t("acCreateWritingFiles", "Writing the files…"),
+                    : t("acCreateWritingFiles", "Attaching the files…"),
             percent: "",
             width: "100%",
         };
@@ -546,7 +617,7 @@ export const barOf = (progress) => {
 /** The sentence of a stopped campaign for the shared `stoppedNote`: how many rows are written of those to write. */
 export const STOPPED_SENTENCE = [
     "acStoppedNote",
-    "The campaign was stopped: {done} of {total} rows written.",
+    "Creation was stopped: {done} of {total} measurements recorded.",
 ];
 
 /** The fixed sentence on who sees the analyses once created, by `options.embargo`. */
@@ -554,7 +625,7 @@ export const visibilityText = (options) =>
     options && options.embargo
         ? t(
               "acVisibilityEmbargo",
-              "The analyses and samples created are hidden from visitors while under embargo: they do not appear in the Data Lab. The components created are not restricted. Limit: the images of chemical imaging have no access control, so their address stays readable by anyone who knows it.",
+              "The analyses and samples created are hidden from visitors while under embargo: they do not appear in the Data Lab. The components created are not restricted. Limitation: chemical imaging maps are not access-controlled; anyone who knows their address can view them.",
           )
         : t(
               "acVisibilityDraft",
@@ -564,7 +635,7 @@ export const visibilityText = (options) =>
 const STATE_SENTENCES = {
     collecting: ["acStateCollecting", "No file is read yet."],
     preparing: ["acStatePreparing", "The files are being read."],
-    no_rows: ["acStateNoRows", "The campaign holds no row yet."],
+    no_rows: ["acStateNoRows", "The campaign holds no measurement yet."],
     undoing: ["acStateUndoing", "This campaign is being deleted."],
     undone: ["acStateUndone", "This campaign has been deleted."],
 };
@@ -589,16 +660,16 @@ export const stateNote = (run) => {
     };
 };
 
-/** « Go to the « Your data » step », the label of a button that moves to *title*. */
+/** « Go to the « Data » step », the label of a button that moves to *title*. */
 export const goToText = (title) =>
     tv("acGoTo", "Go to the « {step} » step", { step: title });
 
 const STEP_TITLES = {
     document: ["mfStepDocument", "Document"],
-    data: ["acStepData", "Your data"],
-    table: ["acStepTable", "The table"],
-    image: ["acStepImage", "On the image"],
-    create: ["acStepCreate", "Check and create"],
+    data: ["acStepData", "Data"],
+    table: ["acStepTable", "Measurement table"],
+    image: ["acStepImage", "Location"],
+    create: ["acStepCreate", "Review and create"],
     summary: ["mfStepSummary", "Summary"],
 };
 
@@ -623,8 +694,8 @@ export const uncheckedText = (n) =>
     plural(
         n,
         "acZonesUnchecked",
-        "{n} position is checked on its image only when the campaign is written.",
-        "{n} positions are checked on their image only when the campaign is written.",
+        "{n} position is verified against its image only when the campaign is created.",
+        "{n} positions are verified against their image only when the campaign is created.",
     );
 
 /** « and N more », the button that lists the next rows. */

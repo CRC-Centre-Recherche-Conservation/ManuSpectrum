@@ -117,7 +117,7 @@ def pages_of(canvases):
 
 
 def document_pages(document_id):
-    """``{"manifest", "viewer_manifest", "pages"}`` of the Document: what the step « On the image » lists.
+    """``{"manifest", "viewer_manifest", "pages"}`` of the Document: what the step « Positions » lists.
 
     ``pages`` has one entry per canvas (``pages_of``; ``folio`` the page key
     of the label, ``reason`` ``"no_service"`` for a canvas without image

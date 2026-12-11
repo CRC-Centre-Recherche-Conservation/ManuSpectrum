@@ -10,6 +10,7 @@
 import ko from "knockout";
 import arches from "arches";
 import { createCampaignApi } from "utils/analysis-campaign/api";
+import { workflowsOf } from "utils/analysis-campaign/passages";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import {
     deleteNotes,
@@ -17,13 +18,14 @@ import {
     links,
     metrics,
     phaseNote,
+    draftsBreakdown,
     publishView,
     publishedLines,
     remains,
     resourceLinks,
     undoneView,
 } from "utils/analysis-campaign/summary";
-import { errorText } from "utils/measurement-files/messages";
+import { campaignErrorText } from "utils/analysis-campaign/messages";
 import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
 import { stepNameOf } from "utils/measurement-files/steps";
@@ -55,6 +57,7 @@ const viewModel = function (params) {
     this.publishing = ko.observable(false);
     this.refused = ko.observable(false);
     this.published = ko.observableArray([]);
+    this.workflows = ko.observableArray([]);
 
     this.note = ko.pureComputed(() => phaseNote(self.failure() || self.run()));
     this.written = ko.pureComputed(
@@ -80,10 +83,14 @@ const viewModel = function (params) {
             rows: self.rows(),
             resources: self.resources(),
             report: self.report(),
+            run: self.run(),
         }),
     );
     this.publish = ko.pureComputed(() =>
         publishView(self.run(), self.refused()),
+    );
+    this.draftsText = ko.pureComputed(() =>
+        self.publish() ? draftsBreakdown(self.resources()) : "",
     );
     this.deleteNotes = ko.pureComputed(() => deleteNotes(self.report()));
     this.links = ko.pureComputed(() =>
@@ -92,6 +99,7 @@ const viewModel = function (params) {
             explorer: arches.urls.analysis_explorer,
             plugin: arches.urls.plugin,
             csv: api.reportCsvUrl(runId),
+            workflows: self.workflows(),
         }),
     );
     this.undoneView = ko.pureComputed(() => undoneView(self.report()));
@@ -119,7 +127,7 @@ const viewModel = function (params) {
             if (error && error.reason === "not_reviewer") {
                 self.refused(true);
             } else {
-                errors.action(errorText(error));
+                errors.action(campaignErrorText(error));
             }
         }
         self.publishing(false);
@@ -141,15 +149,21 @@ const viewModel = function (params) {
             const run = await store.run();
             const state = phaseOf(run);
             if (state === "written" || state === "undone") {
-                const [answer, rows] = await Promise.all([
+                const [answer, rows, fields] = await Promise.all([
                     store.memo(store.keys.report, () => api.report(runId)),
                     state === "written"
                         ? store.memo(store.keys.rows("all"), () =>
                               api.rows(runId),
                           )
                         : { rows: [] },
+                    state === "written"
+                        ? store
+                              .memo(store.keys.fields, () => api.fields())
+                              .catch(() => null)
+                        : null,
                 ]);
                 if (disposed) return;
+                self.workflows(workflowsOf(fields));
                 self.report((answer && answer.report) || null);
                 self.rows((rows && rows.rows) || []);
             }
@@ -159,7 +173,7 @@ const viewModel = function (params) {
             if (phaseOf(error) === "gone") {
                 self.failure(error);
             } else {
-                errors.poll(errorText(error));
+                errors.poll(campaignErrorText(error));
             }
         }
         self.ready(true);

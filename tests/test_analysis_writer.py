@@ -212,6 +212,21 @@ class NewRowTests(WriteCase):
             len(self.row_now(row).written["tiles"]),
         )
 
+    def test_a_note_is_stored_in_the_run_language_and_counted_to_translate(self):
+        run = self.writing()
+        row = self.new_row(run, note="upper margin")
+        bare = self.new_row(run, code="X04", folio="13r")
+        self.write(run, row)
+        self.write(run, bare)
+        self.assertEqual(self.row_now(row).written["to_translate"], 1)
+        self.assertEqual(self.row_now(bare).written["to_translate"], 0)
+        analysis = self.row_now(row).written["analysis"]
+        stored = [
+            {language: found["value"] for language, found in value.items()}
+            for value in self.values_of(analysis, "content_of_statement")
+        ]
+        self.assertIn({"en": "upper margin"}, stored)
+
     def test_the_tiles_hold_the_values_of_the_plan_in_their_stored_form(self):
         run = self.writing()
         row = self.new_row(run, note="upper margin")
@@ -655,6 +670,9 @@ class EmbargoTests(WriteCase):
     def visible(self):
         return visible_set(anonymous_user())
 
+    @override_settings(
+        SHARED_RECORD_GRAPH_SLUGS=("document", "component", "group", "person", "place")
+    )
     def test_under_embargo_the_visitor_cannot_read_the_analysis_and_can_read_the_component(
         self,
     ):

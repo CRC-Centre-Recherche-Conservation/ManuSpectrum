@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../measurement-files/api";
-import { editable, lockOf, stepComplete, whereTo, writeProgress } from "./run";
+import {
+    editable,
+    lockOf,
+    resumeStep,
+    stepComplete,
+    whereTo,
+    writeProgress,
+} from "./run";
 
 const STATES = [
     "collecting",
@@ -365,5 +372,24 @@ describe("writeProgress", () => {
     it("a missing run or one without rows reads as empty", () => {
         expect(writeProgress(null).total).toBe(0);
         expect(writeProgress({ state: "writing" }).percent).toBe(0);
+    });
+});
+
+describe("resumeStep", () => {
+    it("opens the step a run had reached", () => {
+        expect(resumeStep(run("writing"))).toBe("create");
+        expect(resumeStep(run("undoing"))).toBe("create");
+        expect(resumeStep(run("written"))).toBe("summary");
+        expect(resumeStep({ ...run("review"), rowTotals: { total: 3 } })).toBe(
+            "table",
+        );
+    });
+
+    it("stays on the first step for a run that has nothing further to show", () => {
+        expect(resumeStep(run("collecting"))).toBeNull();
+        expect(resumeStep(run("preparing"))).toBeNull();
+        expect(resumeStep(run("review"))).toBeNull();
+        expect(resumeStep(run("undone"))).toBeNull();
+        expect(resumeStep(null)).toBeNull();
     });
 });

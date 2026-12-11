@@ -7,6 +7,7 @@ from manuspectrum.analysis_batches.sources import files
 from manuspectrum.analysis_batches.sources import base
 from manuspectrum.analysis_batches.sources.base import Claim, folio_key, row_key
 from manuspectrum.models import MeasurementItem, MeasurementRun
+from tests import matching_fixtures
 
 CODES = {"X": "xrf"}
 
@@ -78,6 +79,8 @@ class StemTests(SimpleTestCase):
 
 class FilesCase(TestCase):
     def setUp(self):
+        patched = matching_fixtures.patches()
+        self.addCleanup(matching_fixtures.stop, patched)
         user = User.objects.create_user("src", password="x")
         self.run = MeasurementRun.objects.create(
             id=uuid.uuid4(),
@@ -137,13 +140,13 @@ class FilesSourceTests(FilesCase):
     def test_header_date_unambiguous_order(self):
         claim = self.date_claim("13/02/2026 14:32")
         self.assertEqual(claim.value, "2026-02-13")
-        self.assertEqual(claim.rule, "day and month order read from the values")
+        self.assertEqual(claim.rule, "day_month_read")
         self.assertEqual(claim.raw, "13/02/2026 14:32")
 
     def test_header_date_ambiguous_order_keeps_both_candidates(self):
         claim = self.date_claim("12/02/2026 14:32:05")
         self.assertEqual(claim.value, {"candidates": ["2026-02-12", "2026-12-02"]})
-        self.assertEqual(claim.rule, "day and month order unknown")
+        self.assertEqual(claim.rule, "day_month_unknown")
 
     def test_header_date_same_day_and_month(self):
         claim = self.date_claim("02.02.2026")
@@ -193,7 +196,7 @@ class FilesSourceTests(FilesCase):
         claim = next(c for c in partial.claims if c.field == "technique")
         self.assertEqual(
             (claim.value, claim.source, claim.rule),
-            ("xrf", "header", "family of the file content"),
+            ("xrf", "header", "family_of_content"),
         )
 
     def test_technique_comes_from_the_name_without_content(self):
@@ -403,6 +406,20 @@ class SplitStemTests(FilesCase):
         self.assertEqual(sorted(p.family for p in found), ["fors", "xrf"])
         self.assertEqual(len({p.part for p in found}), 2)
 
+    def test_a_folder_is_folded_and_stripped_as_the_table_side_does(self):
+        from manuspectrum.analysis_batches.sources.base import folder_of
+
+        found = self.read(
+            self.item("a.spx", relative_dir="Run 1 /Sub "),
+            self.item("a.spx", relative_dir="run2"),
+            same_name="separate",
+        ).partials
+        self.assertEqual(
+            sorted(p.folder for p in found),
+            sorted([folder_of("Run 1 /Sub /a.spx"), "run2"]),
+        )
+        self.assertIn("run 1/sub", {p.folder for p in found})
+
     def test_a_stem_that_does_not_split_has_no_part(self):
         (partial,) = self.read(self.item("blue_1.spx", relative_dir="f12v")).partials
         self.assertEqual((partial.part, partial.folder), ("", ""))
@@ -464,3 +481,62 @@ class SameNameTests(FilesCase):
         b = self.item("x.asd.txt", relative_dir="sample_1")
         read = self.read(a, b, same_name="separate")
         self.assertEqual(len(read.partials), 1)
+
+
+class ClaimRuleCodeTests(FilesCase):
+    def test_every_rule_a_claim_names_is_a_code_the_front_words(self):
+        from manuspectrum.constants.analysis_batches import CLAIM_RULES
+
+        facts = [{"key": "acquired_at", "value": "13/02/2026", "unit": None}]
+        (partial,) = self.partials(
+            self.item("S1_f12v_X03.mca", facts=facts, content_preset="xrf_channel")
+        )
+        rules = {c.rule for c in partial.claims if c.rule}
+        self.assertEqual(rules, {"family_of_content", "day_month_read"})
+        self.assertLessEqual(rules, set(CLAIM_RULES))
+
+
+class SetAsideMeasurementTests(FilesCase):
+    def test_a_file_set_aside_gives_no_partial(self):
+        kept = self.item("S1_f12v_X03.mca")
+        aside = self.item("S1_f13r_X04.mca", decision="aside")
+        (partial,) = self.partials(kept, aside)
+        self.assertEqual(partial.item_ids, (str(kept.id),))
+
+    def test_a_measurement_whose_files_are_all_set_aside_goes_away(self):
+        a = self.item("S1_f12v_X03.mca", decision="aside")
+        b = self.item("S1_f12v_X03b.mca", decision="aside")
+        self.assertEqual(self.partials(a, b), [])
+
+    def test_a_measurement_keeps_the_file_not_set_aside(self):
+        a = self.item("S1_f12v_X03.mca", decision="aside")
+        b = self.item("S1_f12v_X03b.mca")
+        (partial,) = self.partials(a, b)
+        self.assertEqual(partial.item_ids, (str(b.id),))
+
+
+class DuplicateCodeTests(FilesCase):
+    def codes(self, *items):
+        return sorted(p.code for p in self.partials(*items))
+
+    def test_two_rows_with_one_code_take_their_file_stem(self):
+        a = self.item("FORS_f10v_01.txt", relative_dir="drop1")
+        b = self.item("FORS_f10v_02.txt", relative_dir="drop1")
+        self.assertEqual(self.codes(a, b), ["FORS_f10v_01", "FORS_f10v_02"])
+        claims = {
+            c.value for p in self.partials(a, b) for c in p.claims if c.field == "code"
+        }
+        self.assertEqual(claims, {"FORS_f10v_01", "FORS_f10v_02"})
+
+    def test_a_code_no_other_row_has_stays_the_code(self):
+        a = self.item("FORS_f10v_01.txt", relative_dir="drop1")
+        self.assertEqual(self.codes(a), ["FORS"])
+
+    def test_the_comparison_ignores_case(self):
+        a = self.item("fors_f10v_01.txt")
+        b = self.item("FORS_f10v_02.txt")
+        self.assertEqual(self.codes(a, b), ["FORS_f10v_02", "fors_f10v_01"])
+
+    def test_a_name_with_spaces_keeps_them_in_the_code(self):
+        (partial,) = self.partials(self.item("scan 7.txt"))
+        self.assertEqual(partial.code, "scan 7")

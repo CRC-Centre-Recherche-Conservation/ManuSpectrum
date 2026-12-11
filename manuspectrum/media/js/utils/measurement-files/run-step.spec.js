@@ -60,7 +60,7 @@ describe("recapMetrics", () => {
             ["aside", 3],
         ]);
         expect(metrics.find((m) => m.key === "analyses").label).toBe(
-            "analyses touched",
+            "analyses updated",
         );
     });
 
@@ -78,17 +78,17 @@ describe("recapMetrics", () => {
 describe("railText", () => {
     it("counts tiles and analyses with their plurals", () => {
         expect(railText({ tiles: 1, analyses: 1 })).toBe(
-            "1 tile to write on 1 analysis",
+            "1 file entry to attach on 1 analysis",
         );
         expect(railText({ tiles: 290, analyses: 145 })).toBe(
-            "290 tiles to write on 145 analyses",
+            "290 file entries to attach on 145 analyses",
         );
-        expect(railText({})).toBe("0 tiles to write on 0 analyses");
+        expect(railText({})).toBe("0 file entries to attach on 0 analyses");
     });
 });
 
 describe("blockedNotice", () => {
-    it("names the files to decide and sends back to the review", () => {
+    it("names the files pending decision and sends back to the review", () => {
         const notice = blockedNotice({ ok: false, reason: "pending", n: 2 });
         expect(notice.step).toBe("review");
         expect(notice.text).toContain("2 files");
@@ -100,7 +100,7 @@ describe("blockedNotice", () => {
     it("says there is nothing to write", () => {
         const notice = blockedNotice({ ok: false, reason: "nothing" });
         expect(notice.step).toBe("review");
-        expect(notice.text).toContain("Nothing to write");
+        expect(notice.text).toContain("Nothing to attach");
     });
 
     it("has no notice when the run may start or is past the review", () => {
@@ -112,20 +112,20 @@ describe("blockedNotice", () => {
 describe("progress", () => {
     it("writes tiles and the percentage", () => {
         const view = progressView({ done: 3, total: 8, percent: 37 });
-        expect(view.line).toBe("3 / 8 tiles");
+        expect(view.line).toBe("3 / 8 file entries");
         expect(view.percent).toBe("37%");
         expect(view.width).toBe("37%");
     });
 
     it("uses the singular for one tile", () => {
         expect(progressView({ done: 0, total: 1, percent: 0 }).line).toBe(
-            "0 / 1 tile",
+            "0 / 1 file entry",
         );
     });
 
     it("says how many were written and how many failed, only when some failed", () => {
         expect(failureLine({ done: 5, failed: 2 })).toBe(
-            "5 written · 2 failed",
+            "5 attached · 2 failed",
         );
         expect(failureLine({ done: 5, failed: 0 })).toBe("");
     });
@@ -156,13 +156,13 @@ describe("clockText", () => {
 describe("statusTitle", () => {
     it("tells writing, stopping and done apart", () => {
         expect(statusTitle({ phase: "writing", stopRequested: false })).toBe(
-            "Writing the tiles…",
+            "Attaching the files…",
         );
         expect(statusTitle({ phase: "writing", stopRequested: true })).toBe(
             "Stopping after the current analysis…",
         );
         expect(statusTitle({ phase: "written", stopRequested: false })).toBe(
-            "Batch processed",
+            "Import completed",
         );
     });
 });
@@ -171,7 +171,7 @@ describe("badges and recent files", () => {
     it("maps an item state to a badge", () => {
         expect(badgeOf("written")).toMatchObject({
             kind: "written",
-            label: "Written",
+            label: "Attached",
         });
         expect(badgeOf("claimed")).toMatchObject({
             kind: "running",
@@ -187,7 +187,7 @@ describe("badges and recent files", () => {
         });
     });
 
-    it("lists the files being written with the reason of a failure", () => {
+    it("lists the files in progress with the reason of a failure", () => {
         const rows = recentView([
             { id: "1", name: "a.asd", state: "written", error_label: "" },
             {
@@ -213,8 +213,8 @@ describe("resuming a stopped run", () => {
     });
 
     it("labels the button for the rest", () => {
-        expect(executeLabel(true)).toBe("Write the rest");
-        expect(executeLabel(false)).toBe("Run the batch");
+        expect(executeLabel(true)).toBe("Import the remaining files");
+        expect(executeLabel(false)).toBe("Start the import");
     });
 });
 

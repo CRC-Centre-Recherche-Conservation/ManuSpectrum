@@ -7,6 +7,7 @@ import ko from "knockout";
 import { tv } from "utils/i18n";
 import { errorText } from "utils/measurement-files/messages";
 import { KEYS } from "utils/measurement-files/run-store";
+import { loadReference } from "utils/measurement-files/reference";
 import { codesView } from "utils/measurement-files/review-step";
 import "views/components/workflows/measurement-files-workflow/mf-modal-binding";
 import mfDialogTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-codes-dialog.htm";
@@ -26,6 +27,7 @@ const viewModel = function (params) {
 
     const load = async () => {
         try {
+            await loadReference(params.store, params.api);
             self.view(
                 codesView(
                     await params.store.memo(KEYS.codes, () =>

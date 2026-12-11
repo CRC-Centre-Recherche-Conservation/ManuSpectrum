@@ -38,7 +38,7 @@ from django.utils import timezone
 
 
 from manuspectrum.constants.analysis_batches import RUN_KIND
-from manuspectrum.constants.measurement_files import DOCUMENT_EXTENSIONS
+from manuspectrum.constants.measurement_files import document_extensions
 from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.iiif.data import files_readable
 from manuspectrum.measurement_files import catalogue, matching, staging
@@ -320,7 +320,7 @@ def _format_key(name):
 def _is_document(data):
     """Whether the bytes carry the signature of an image or a document type, whatever the file is called."""
     kind = filetype.guess(data)
-    return kind is not None and f".{kind.extension}" in DOCUMENT_EXTENSIONS
+    return kind is not None and f".{kind.extension}" in document_extensions()
 
 
 def _convert(item, data):
@@ -330,7 +330,9 @@ def _convert(item, data):
     except UnsupportedFormat as error:
         if error.format is None:
             item.outcome, item.reason = "not_measure", (
-                "document_content" if _is_document(data) else "no_reader"
+                "empty"
+                if not data.strip()
+                else "document_content" if _is_document(data) else "no_reader"
             )
         else:
             item.outcome, item.reason = "unsupported", "no_reader"
@@ -591,6 +593,11 @@ def prepare_run(run, *, chunk=None):
 
 
 def _prepare_chunk(run, chunk):
+    with matching.one_version():
+        return _prepare_chunk_read(run, chunk)
+
+
+def _prepare_chunk_read(run, chunk):
     cards, shelfmark = load_snapshot(run)
     may_read = stored_guard(run)
     codes = matching.user_codes(run.user)

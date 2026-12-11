@@ -31,7 +31,6 @@ from arches.app.utils.permission_backend import (
 
 from manuspectrum.constants.measurement_files import (
     CAUSES,
-    COMMON_CODES,
     ERROR_LABELS,
     ITEM_STATES,
     REASON_LABELS,
@@ -1215,7 +1214,7 @@ class RunAnalysesView(RunBase):
         out, hidden = [], 0
         totals = _totals_of(cards, incoming)
         changeable = technique_rules.editable_ids(run, cards)
-        with translation.override(run.language):
+        with translation.override(run.language), matching.one_version():
             for card in cards:
                 if needle and needle not in catalogue.fold(
                     " ".join(
@@ -1549,9 +1548,13 @@ class CodesView(RunBase):
                     for r in rows
                 ],
                 "families": sorted(decisions.FAMILIES | {matching.IGNORE}),
+                "family_words": decisions.family_words(),
                 "common": [
                     {"code": code, "family": family}
-                    for code, family in sorted(COMMON_CODES.items())
+                    for code, family in sorted(
+                        (key.upper(), value)
+                        for key, value in matching.all_codes().items()
+                    )
                 ],
             }
         )

@@ -2,16 +2,21 @@
 
 <!-- ko if: lines().length -->
 <section class="ac-groups">
-    <h4 class="ac-groups-title">{% trans "Which component for each group?" %}</h4>
+    <button type="button" class="mf-fold" data-bind="click: toggle, attr: { 'aria-expanded': open() ? 'true' : 'false', 'aria-controls': bodyId }">
+        <i class="fa" data-bind="css: open() ? 'fa-chevron-down' : 'fa-chevron-right'" aria-hidden="true"></i>
+        <span data-bind="text: title"></span>
+    </button>
+    <div class="ac-groups-body" data-bind="attr: { id: bodyId }">
+    <!-- ko if: open -->
+    <h4 class="ac-groups-title">{% trans "Component of each group of measurements" %}</h4>
     <table class="table table-condensed ac-groups-table">
         <thead>
             <tr>
                 <th scope="col">{% trans "Folio or view" %}</th>
-                <th scope="col">{% trans "Lab word" %}</th>
+                <th scope="col">{% trans "Zone" %}</th>
                 <th scope="col">{% trans "Measurements" %}</th>
                 <th scope="col">{% trans "Component" %}</th>
-                <th scope="col">{% trans "Why" %}</th>
-                <th scope="col"><span class="sr-only">{% trans "Full card…" %}</span></th>
+                <th scope="col">{% trans "Basis" %}</th>
             </tr>
         </thead>
         <tbody>
@@ -29,22 +34,17 @@
                     <!-- /ko -->
                 </td>
                 <td class="text-muted" data-bind="text: why"></td>
-                <td>
-                    <button type="button" class="btn btn-link btn-xs" data-bind="visible: !decided || changeable, enable: $component.editable() && !$component.busy(), click: $component.fiche">{% trans "Full card…" %}</button>
-                </td>
             </tr>
             <!-- ko if: $component.isDrafting($data) -->
             <tr>
-                <td colspan="6">
+                <td colspan="5">
                     <form class="ac-draft d-flex flex-wrap align-items-center gap-8" data-bind="submit: function() { $component.createGroup($data); }">
+                        <!-- ko foreach: $component.drafting().names -->
                         <label class="d-inline-flex align-items-center gap-6 text-sm">
-                            <span>{% trans "Name (English)" %}</span>
-                            <input type="text" class="form-control input-sm" data-bind="textInput: $component.drafting().en" />
+                            <span data-bind="text: label"></span>
+                            <input type="text" class="form-control input-sm" data-bind="textInput: value" />
                         </label>
-                        <label class="d-inline-flex align-items-center gap-6 text-sm">
-                            <span>{% trans "Name (French)" %}</span>
-                            <input type="text" class="form-control input-sm" data-bind="textInput: $component.drafting().fr" />
-                        </label>
+                        <!-- /ko -->
                         <label class="d-inline-flex align-items-center gap-6 text-sm">
                             <span>{% trans "Component type" %}</span>
                             <select class="form-control input-sm" data-bind="options: $component.typeOptions, optionsText: 'label', optionsValue: 'value', value: $component.drafting().type"></select>
@@ -63,5 +63,7 @@
             <!-- /ko -->
         </tbody>
     </table>
+    <!-- /ko -->
+    </div>
 </section>
 <!-- /ko -->

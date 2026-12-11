@@ -223,10 +223,13 @@ def document_of(resource_id):
     document["root_ontology_class"] = resource.get_root_ontology()
     doc = JSONSerializer().serializeToPython(document)
     doc = {k: v for k, v in doc.items() if k not in ALLOWED["document"]}
-    doc["tiles"] = [
-        {k: v for k, v in t.items() if k not in ALLOWED["document_tiles"]}
-        for t in doc.get("tiles", [])
-    ]
+    doc["tiles"] = sorted(
+        (
+            {k: v for k, v in t.items() if k not in ALLOWED["document_tiles"]}
+            for t in doc.get("tiles", [])
+        ),
+        key=lambda t: UUID.sub(EPHEMERAL, json.dumps(t, sort_keys=True, default=str)),
+    )
     return json.loads(
         json.dumps(
             {
@@ -579,6 +582,23 @@ class IdentityTests(BulkCase):
         merged = self.same(reference, bulk)
         self.assertTrue(merged["grants"] and merged["embargo"])
         self.named(merged)
+
+
+class EmbargoScopeTests(BulkCase):
+    def embargoed(self, shared):
+        with override_settings(SHARED_RECORD_GRAPH_SLUGS=shared):
+            snapshot, _, _ = self.written(True, embargo=True)
+        return len(snapshot["embargo"])
+
+    def test_the_embargo_leaves_out_exactly_the_models_that_carry_no_record_permission(
+        self,
+    ):
+        default = ("document", "component", "group", "person", "place")
+        every = self.embargoed(default)
+        fewer = self.embargoed((*default, "sample"))
+        more = self.embargoed(tuple(s for s in default if s != "component"))
+        self.assertLess(fewer, every)
+        self.assertGreater(more, every)
 
 
 class DescriptorTests(BulkCase):

@@ -25,6 +25,7 @@ from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.measurement_files import (
     catalogue,
     decisions,
+    matching,
     prepare,
     staging,
     undo,
@@ -838,7 +839,8 @@ class ActionValidationTests(ReviewCase):
         self.assertEqual(MeasurementNameCode.objects.get(code="k1").family, "xrf")
 
     def test_the_common_codes_are_listed_next_to_the_users_own(self):
-        body = self.client.get(reverse("api-measurement-codes")).json()
+        with mock.patch.object(matching, "_list_codes", return_value={"fors": "fors"}):
+            body = self.client.get(reverse("api-measurement-codes")).json()
         self.assertIn({"code": "FORS", "family": "fors"}, body["common"])
         self.assertIn({"code": "X", "family": "xrf"}, body["common"])
         self.assertEqual(
@@ -846,6 +848,10 @@ class ActionValidationTests(ReviewCase):
             sorted(c["code"] for c in body["common"]),
         )
         self.assertEqual(body["codes"], [])
+        self.assertEqual(
+            body["family_words"]["mass_spec"]["fr"], "Spectrométrie de masse"
+        )
+        self.assertEqual(set(body["family_words"]), set(decisions.FAMILIES))
 
     def test_deleting_a_code_needs_its_name(self):
         response = self.client.delete(reverse("api-measurement-codes"))
@@ -1619,7 +1625,8 @@ class ReadingTests(ReviewCase):
         self.assertEqual((rows[0]["pending"], rows[0]["settled"]), (2, 0))
         self.assertIn("keep_replicas", rows[0]["actions"])
         self.assertEqual(
-            rows[0]["label"], "Several files target the same analysis and role."
+            rows[0]["label"],
+            "Several files are assigned to the same analysis and role.",
         )
         pending = [r["pending"] for r in rows]
         self.assertEqual(pending, sorted(pending, reverse=True))
@@ -1677,7 +1684,7 @@ class ReadingTests(ReviewCase):
         rows = self.client.get(self.url("causes")).json()
         self.assertEqual(
             rows[0]["label"],
-            "Plusieurs fichiers visent la même analyse et le même rôle.",
+            "Plusieurs fichiers sont affectés à la même analyse pour le même rôle.",
         )
 
     def test_ready_to_write_when_nothing_is_pending(self):
@@ -2804,7 +2811,7 @@ class ToConfirmTests(FileMakers, ChoicesCase):
         )
         self.assertEqual(
             rows["to_confirm"]["label"],
-            "The name is close to one analysis: to be confirmed.",
+            "The file name closely matches one analysis: confirmation required.",
         )
 
     def test_a_validation_is_replayed_after_an_earlier_removal(self):

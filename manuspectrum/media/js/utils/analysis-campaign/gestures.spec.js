@@ -10,8 +10,11 @@ import {
     countsText,
     dropGone,
     findLayer,
+    foreignRows,
+    foreignText,
     groupLabel,
     liveText,
+    noneForeignGesture,
     noneGesture,
     placeable,
     pointGesture,
@@ -979,7 +982,7 @@ describe("the list", () => {
 
     it("titles a group by its page, or says the rows sit on none", () => {
         expect(groupLabel({ page: PAGE, label: "f. 31v" })).toBe("f. 31v");
-        expect(groupLabel({ page: null, label: "" })).toBe("Without a page");
+        expect(groupLabel({ page: null, label: "" })).toBe("No folio");
     });
 
     it("counts what is left to place and to check, saying nothing for zero", () => {
@@ -1137,5 +1140,44 @@ describe("an imaging row", () => {
         expect(near(900).kind).toBe("same");
         expect(near(900).items[0].position.x).toBe(900);
         expect(near(100).kind).toBe("point");
+    });
+});
+
+describe("rows drawn on another image", () => {
+    const far = (id) =>
+        row(id, {}, { placement: "to_check", page_by: "folio" });
+    const near = row("n", {}, { placement: "to_check" });
+
+    it("lists the to-check rows whose position is not on the page's own image, the others never", () => {
+        const rows = [far("a"), near, row("c"), far("d")];
+        expect(foreignRows(rows).map((r) => r.id)).toEqual(["a", "d"]);
+        expect(foreignRows(null)).toEqual([]);
+    });
+
+    it("sets them all to « No position » in one gesture", () => {
+        const result = noneForeignGesture({ rows: [far("a"), near, far("d")] });
+        expect(result.kind).toBe("none_many");
+        expect(result.items).toEqual([
+            { row: "a", position: { shape: "none" } },
+            { row: "d", position: { shape: "none" } },
+        ]);
+        expect(liveText(result, null, PAGE)).toBe(
+            "2 measurements set to no position.",
+        );
+    });
+
+    it("refuses when no row is drawn on another image", () => {
+        expect(noneForeignGesture({ rows: [near] }).refusal).toBe(
+            "nothing_foreign",
+        );
+    });
+
+    it("words the button with the count", () => {
+        expect(foreignText(1)).toBe(
+            "No position for the 1 measurement drawn on another image",
+        );
+        expect(foreignText(86)).toBe(
+            "No position for the 86 measurements drawn on another image",
+        );
     });
 });

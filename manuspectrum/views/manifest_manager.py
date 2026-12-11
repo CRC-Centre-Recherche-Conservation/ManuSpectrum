@@ -22,6 +22,10 @@ JSON, a ``create`` with no file it accepts) is a 400 with ``reason``
 an answer. ``on_stored``, set through ``as_view(on_stored=...)``, is called
 with each stored name before the read.
 
+A file the core view would store (``ACCEPTED_EXTENSIONS``) whose first bytes
+are not a JPEG, PNG or TIFF signature (an empty file included) is a 400 with
+``reason`` ``not_an_image`` before anything is stored.
+
 A JPEG is handed to the core view without its metadata (EXIF, GPS, XMP,
 comments; ``utils.jpeg_metadata``): the stored file, which Cantaloupe serves
 whole at ``full/max``, carries none. The pixels and the colour profile are
@@ -49,13 +53,29 @@ from arches.app.views.manifest_manager import (
     ManifestManagerView as CoreManifestManagerView,
 )
 
+from manuspectrum.constants.analysis_batches import MANIFEST_SUFFIXES
 from manuspectrum.utils import jpeg_metadata
+from manuspectrum.utils.image_head import readable_head
 
 logger = logging.getLogger(__name__)
 
 INFO_TIMEOUT = (5, 30)
 """(connect, read) seconds for one ``info.json``: Cantaloupe opens the stored image
 to answer, and a task that creates one view per call has 45 s."""
+
+
+ACCEPTED_EXTENSIONS = MANIFEST_SUFFIXES
+"""The extensions Arches' ``create`` stores; any other file it skips."""
+
+
+def readable_image(upload):
+    """Whether *upload* starts like a JPEG, PNG or TIFF (BigTIFF included); its position is restored."""
+    position = upload.tell()
+    try:
+        head = upload.read(12)
+    finally:
+        upload.seek(position)
+    return readable_head(head)
 
 
 def forget_stored(names):
@@ -96,6 +116,16 @@ class ManifestManagerView(CoreManifestManagerView):
         self.image_server_failed = False
         sent = request.FILES.getlist("files")
         converted = []
+        if any(
+            f.name.lower().endswith(ACCEPTED_EXTENSIONS) and not readable_image(f)
+            for f in sent
+        ):
+            return JSONErrorResponse(
+                _("Image"),
+                _("This file is not a readable image. Nothing was added."),
+                content={"reason": "not_an_image"},
+                status=400,
+            )
         try:
             converted = [jpeg_metadata.stripped(upload) for upload in sent]
         except ValueError:

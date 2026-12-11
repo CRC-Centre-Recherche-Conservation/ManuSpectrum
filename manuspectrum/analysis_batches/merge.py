@@ -13,6 +13,8 @@ from manuspectrum.constants.analysis_batches import (
     FIELDS,
     REQUIRED_FIELDS,
 )
+from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
+from manuspectrum.measurement_files import matching
 from manuspectrum.measurement_files.catalogue import fold
 from manuspectrum.utils.dates import valid_day
 from manuspectrum.utils.values import present
@@ -134,12 +136,17 @@ def _rivals(others, winner, field, priority):
     """The ``(claim, resolved)`` pairs of *others* that can still contradict *winner*.
 
     A field whose source order the person decided (*priority* names it) is
-    settled between sources: only a claim of the winner's own source can still
-    contradict it.
+    settled: the first claim of the first source that has one wins, and no
+    other claim contradicts it, whatever its source.
     """
-    if not (priority or {}).get(field):
-        return others
-    return [pair for pair in others if pair[0].source == winner.source]
+    return [] if (priority or {}).get(field) else others
+
+
+def _unanswered(rivals, winner):
+    """The *rivals* that can still contradict *winner*: a typed winner is the person's answer to every other source, and only another typed claim contradicts it."""
+    if winner.source != "typed":
+        return rivals
+    return [pair for pair in rivals if pair[0].source == "typed"]
 
 
 def _cell(winner_claim, value, degree, conflict, claims):
@@ -161,6 +168,7 @@ def _date_cell(claims, campaign, priority):
     winner, (span, deduced) = usable[0]
     value = span[0] if deduced else winner.value
     rivals = _rivals(usable[1:], winner, field="date", priority=priority)
+    rivals = _unanswered(rivals, winner)
     conflict = any(
         other[0] > span[1] or other[1] < span[0] for _, (other, _d) in rivals
     )
@@ -181,6 +189,25 @@ def _word_cell(claims, priority):
     return _cell(first, values, degree_of(first), False, ordered)
 
 
+def _family(value):
+    """The family of a technique *value*: its own when it is an item with an XY preset, else the value."""
+    preset = TECHNIQUE_PRESETS.get(value) if isinstance(value, str) else None
+    return matching.family_of(preset) if preset else value
+
+
+def _differ(field, first, second):
+    """Whether two claim values of *field* contradict each other.
+
+    A technique that names an item and one that names a family agree when the
+    item belongs to that family; two items agree only when they are the same.
+    """
+    if field == "technique" and isinstance(first, str) and isinstance(second, str):
+        if first in TECHNIQUE_PRESETS and second in TECHNIQUE_PRESETS:
+            return first != second
+        return normal(_family(first)) != normal(_family(second))
+    return normal(first) != normal(second)
+
+
 def _plain_cell(field, claims, priority):
     ordered = _ordered(claims, field, priority)
     valued = [c for c in ordered if present(c.value)]
@@ -188,8 +215,9 @@ def _plain_cell(field, claims, priority):
         return _cell(None, None, None, False, ordered)
     winner = valued[0]
     rivals = _rivals([(c, None) for c in valued[1:]], winner, field, priority)
+    rivals = _unanswered(rivals, winner)
     conflict = field not in NEVER_CONFLICTING and any(
-        normal(c.value) != normal(winner.value) for c, _ in rivals
+        _differ(field, c.value, winner.value) for c, _ in rivals
     )
     return _cell(winner, winner.value, degree_of(winner), conflict, ordered)
 
@@ -338,6 +366,15 @@ def _file_key(p, alias):
     return f"{FILE_PREFIX}{folder}{alias.get(p.stem, p.stem)}{part}"
 
 
+def _in_folder(keys, groups, folder):
+    """The file rows of *keys* whose folder is *folder* or ends with it (``sub`` names ``run2/sub``)."""
+    return [
+        k
+        for k in keys
+        if groups[k][0].folder == folder or groups[k][0].folder.endswith(f"/{folder}")
+    ]
+
+
 def _note_ambiguity(ambiguous, found, own, detail=None):
     names = tuple(found + [own] if own else found)
     if len(names) > 1 and names not in [a[0] for a in ambiguous]:
@@ -351,7 +388,8 @@ def _group(partials):
     items) is the row ``file:[<folder>/]<stem>[|<part>]`` (a repeat's other
     stems name the same row). A partial with a stem and no item (a table line,
     a typed row) joins the file row of its stem; when the stem is split in
-    several rows, the only one its family and page agree with; else, like a
+    several rows, the one whose folder it names (a table line carries the folders
+    written in its ``file`` cell), else the only one its family and page agree with; else, like a
     partial without stem, the only file row sharing its family, number and
     page, else it stays alone as ``file:<stem>``.
 
@@ -395,6 +433,8 @@ def _group(partials):
     for p in lines:
         stem = alias.get(p.stem, p.stem)
         carried = by_stem.get(stem, [])
+        if len(carried) > 1 and p.folder:
+            carried = _in_folder(carried, groups, p.folder) or carried
         if len(carried) == 1:
             groups[carried[0]].append(p)
             continue
@@ -496,6 +536,9 @@ def anchors_of(members) -> tuple:
 def _choices(sources):
     """``[{"source", "value", "rows"}]``: per source, its most frequent value and the number of rows it speaks for.
 
+    A row counts the first value its source gives it, the one it takes when
+    the source is chosen.
+
     *sources* is ``{source: ({normal value: [count, value]}, {row keys})}`` in
     claim order; a tie keeps the value met first.
     """
@@ -507,6 +550,18 @@ def _choices(sources):
         }
         for source, (values, rows) in sources.items()
     ]
+
+
+def _joined(groups, names, decision):
+    """Gather the groups *names* into one when the person's *decision* is ``join``: into the one it names, else the first that exists."""
+    if not isinstance(decision, Mapping) or decision.get("action") != "join":
+        return
+    held = [n for n in names if n in groups]
+    target = decision.get("value")
+    target = target if target in held else (held[0] if held else None)
+    for name in held:
+        if name != target:
+            groups[target].extend(groups.pop(name))
 
 
 def merge(
@@ -528,7 +583,8 @@ def merge(
     ``row_key``, which other stem-less partials with that key share. With
     several candidates a partial stays its own row and an ``ambiguous_pair``
     names them, its key bounded by ``stored_key`` and the full names in
-    ``detail["names"]``. A partial lacking family or number is always its own
+    ``detail["names"]``; when ``campaign["pairs"]`` holds ``join`` for that key
+    the candidates are one row. A partial lacking family or number is always its own
     row, keyed by its first anchor (``typed:<id>`` for a typed row), else by a
     running counter. A row made only of stored analyses nothing else refers
     to is dropped unless *keep_unreferenced* or an ``ambiguous_pair`` names it.
@@ -542,10 +598,12 @@ def merge(
     """
     campaign = campaign or {}
     groups, ambiguous = _group(partials)
+    pairs = campaign.get("pairs") if isinstance(campaign.get("pairs"), Mapping) else {}
     to_decide = []
     named = set()
     for names, detail in ambiguous:
         named.update(names)
+        _joined(groups, names, (pairs or {}).get(stored_key(" | ".join(names))))
         detail = detail or {
             "candidates": [stored_key(n) for n in names[:-1]],
             "names": list(names),
@@ -607,13 +665,16 @@ def merge(
         sources = {}
         for r in involved:
             cell = r.cells[field]
+            first = set()
             for c in cell["claims"]:
                 if not present(c["value"]):
                     continue
                 held = sources.setdefault(c["source"], ({}, set()))
                 held[1].add(r.key)
-                counted = held[0].setdefault(normal(c["value"]), [0, c["value"]])
-                counted[0] += 1
+                if c["source"] not in first:
+                    first.add(c["source"])
+                    counted = held[0].setdefault(normal(c["value"]), [0, c["value"]])
+                    counted[0] += 1
                 if c["source"] != cell["source"] or normal(c["value"]) != normal(
                     cell["value"]
                 ):

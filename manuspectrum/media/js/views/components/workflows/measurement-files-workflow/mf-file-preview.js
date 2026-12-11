@@ -22,6 +22,10 @@ import {
     warningText,
 } from "utils/measurement-files/preview-view";
 import { csvExcerpt } from "utils/measurement-files/preview";
+import {
+    languageCodes,
+    languageLabel,
+} from "utils/measurement-files/reference";
 import "bindings/plotly";
 import mfPreviewTemplate from "templates/views/components/workflows/measurement-files-workflow/mf-file-preview.htm";
 
@@ -46,7 +50,7 @@ const viewModel = function (params) {
     this.loading = ko.observable(true);
     this.error = ko.observable(null);
     this.csv = ko.observable("");
-    this.csvHeading = t("mfPreviewCsv", "CSV written (new tile)");
+    this.csvHeading = t("mfPreviewCsv", "CSV attached (new file entry)");
     this.description = ko.observable(null);
     this.language = ko.observable("en");
     this.facts = ko.observable([]);
@@ -64,10 +68,10 @@ const viewModel = function (params) {
     this.hasDescription = ko.pureComputed(() =>
         Boolean(self.descriptionText()),
     );
-    this.languages = [
-        { key: "fr", label: t("mfLangFrench", "French") },
-        { key: "en", label: t("mfLangEnglish", "English") },
-    ];
+    this.languages = languageCodes().map((code) => ({
+        key: code,
+        label: languageLabel(code),
+    }));
     this.setLanguage = (language) => self.language(language.key);
     this.choose = (data, event) => params.onChoose(event);
     this.create = (data, event) => params.onCreate(event);

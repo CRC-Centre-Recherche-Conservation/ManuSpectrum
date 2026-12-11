@@ -30,6 +30,20 @@ vi.mock("arches", () => ({
     },
 }));
 vi.mock("js-cookie", () => ({ default: { get: vi.fn() } }));
+const deposit = vi.hoisted(() => ({ options: null }));
+vi.mock(
+    "views/components/workflows/measurement-files-workflow/mf-deposit",
+    async (original) => {
+        const module = await original();
+        return {
+            ...module,
+            createDeposit: (options) => {
+                deposit.options = options;
+                return module.createDeposit(options);
+            },
+        };
+    },
+);
 vi.mock(
     "templates/views/components/workflows/analysis-campaign-workflow/ac-data-step.htm",
     async () => ({
@@ -59,6 +73,7 @@ vi.mock(
 import ko from "knockout";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import { campaignStores } from "utils/analysis-campaign/run-store";
+import { resetReference } from "utils/measurement-files/reference";
 import "./ac-data-step";
 
 ko.components.register("views/components/simple-switch", {
@@ -70,10 +85,12 @@ ko.components.register("views/components/simple-switch", {
 ko.components.register("ac-files-panel", {
     viewModel: function (params) {
         this.params = params;
+        panelParams = params;
     },
     template: '<span class="fake-panel"></span>',
 });
 
+let panelParams = null;
 const settle = async () => {
     for (let i = 0; i < 30; i += 1) await new Promise((r) => setTimeout(r, 0));
 };
@@ -115,7 +132,7 @@ const NOTICES = [
         kind: "naming_rule",
         key: "files",
         rows: [],
-        label: "How your files are named",
+        label: "File naming convention",
         detail: {
             examples: [
                 {
@@ -129,7 +146,7 @@ const NOTICES = [
         kind: "unknown_column",
         key: "<b>Couleur</b>",
         rows: [],
-        label: "A column the workflow does not know",
+        label: "Unrecognised table column",
         detail: { table: "t.xlsx" },
     },
 ];
@@ -194,6 +211,8 @@ const respond = (url, init = {}) => {
         world.items = world.items.filter((i) => i.kind !== body.kind);
         return reply(200, { items: world.items });
     }
+    if (path === "fields") return reply(200, world.fields || {});
+    if (path === "techniques") return reply(200, world.techniques || {});
     if (path === "runs/r1/prepare") {
         world.run = { ...world.run, state: "preparing" };
         world.afterPrepare?.();
@@ -257,7 +276,7 @@ const press = async (el, text) => {
     return button;
 };
 
-describe("the Your data step of the analysis campaign", () => {
+describe("the Data step of the analysis campaign", () => {
     beforeEach(() => {
         world = {
             run: RUN,
@@ -288,9 +307,11 @@ describe("the Your data step of the analysis campaign", () => {
         ]);
         expect(el.textContent).toContain("4 files read · 2 measurements found");
         expect(el.textContent).toContain("3 readable spectra");
-        expect(el.textContent).toContain("2 measurements (1 with a repeat)");
-        expect(el.textContent).toContain("2 points to decide");
-        expect(el.textContent).toContain("How your files are named");
+        expect(el.textContent).toContain(
+            "2 measurements (1 with several spectra)",
+        );
+        expect(el.textContent).toContain("2 points to resolve");
+        expect(el.textContent).toContain("File naming convention");
         expect(form.complete()).toBe(true);
         expect(form.savedData()).toEqual({ run_id: "r1", files: 4, rows: 2 });
     });
@@ -329,7 +350,7 @@ describe("the Your data step of the analysis campaign", () => {
     it("sends one decision and re-reads the rows and the counts, not the tables", async () => {
         const { el } = await mount();
         calls.length = 0;
-        await press(el, "That's right");
+        await press(el, "Confirm");
         expect(requests()).toEqual(
             [
                 "POST runs/r1/decisions",
@@ -344,8 +365,106 @@ describe("the Your data step of the analysis campaign", () => {
             key: "files",
             action: "confirm",
         });
-        expect(el.textContent).toContain("1 cause settled");
-        expect(el.textContent).not.toContain("How your files are named");
+        expect(el.textContent).toContain("1 point resolved");
+        expect(el.textContent).not.toContain("File naming convention");
+    });
+
+    it("lists after a reload every answer the campaign holds and withdraws one", async () => {
+        world.items = [];
+        world.run = {
+            ...RUN,
+            options: {
+                same_name: "join",
+                naming_rule_confirmed: true,
+                excluded_words: ["Lettrine"],
+            },
+        };
+        const { el } = await mount();
+        expect(el.textContent).toContain("3 points resolved");
+        const toggle = [...el.querySelectorAll("button")].find(
+            (b) => b.textContent.trim() === "Show resolved points",
+        );
+        toggle.click();
+        await settle();
+        expect(el.textContent).toContain("Single measurement");
+        expect(el.textContent).toContain("Lettrine");
+        calls.length = 0;
+        const withdraw = [...el.querySelectorAll("button")].find((b) =>
+            b.textContent.includes("Remove this answer"),
+        );
+        withdraw.click();
+        await settle();
+        expect(calls[0].body).toEqual({
+            kind: "same_name",
+            key: "files",
+            forget: true,
+        });
+    });
+
+    it("names the technique of a resolved answer by its label on the first load, with nothing left to decide", async () => {
+        resetReference();
+        world.items = [];
+        world.fields = { families: { xrf: { en: "XRF" } } };
+        world.techniques = {
+            items: [
+                {
+                    id: "t-xrf",
+                    family: "xrf",
+                    labels: { en: "X-ray fluorescence" },
+                },
+            ],
+        };
+        world.run = { ...RUN, options: { techniques: { xrf: "t-xrf" } } };
+        const { el } = await mount();
+        [...el.querySelectorAll("button")]
+            .find((b) => b.textContent.trim() === "Show resolved points")
+            .click();
+        await settle();
+        expect(el.textContent).toContain("XRF → X-ray fluorescence");
+        expect(el.textContent).not.toContain("t-xrf");
+    });
+
+    it("lists the answer given to a same-measurement question and withdraws it", async () => {
+        world.items = [];
+        world.run = {
+            ...RUN,
+            options: {
+                pairs: { "a.txt | b.txt": { action: "separate", value: null } },
+            },
+        };
+        const { el } = await mount();
+        [...el.querySelectorAll("button")]
+            .find((b) => b.textContent.trim() === "Show resolved points")
+            .click();
+        await settle();
+        expect(el.textContent).toContain(
+            "a.txt, b.txt → Different measurements",
+        );
+        calls.length = 0;
+        [...el.querySelectorAll("button")]
+            .find((b) => b.textContent.includes("Remove this answer"))
+            .click();
+        await settle();
+        expect(calls[0].body).toEqual({
+            kind: "ambiguous_pair",
+            key: "a.txt | b.txt",
+            forget: true,
+        });
+    });
+
+    it("words a technique question with the label of its family", async () => {
+        world.fields = { families: { ftir: { en: "FTIR" } } };
+        world.items = [
+            {
+                kind: "technique",
+                key: "ftir",
+                rows: [],
+                label: "Which technique?",
+                detail: { candidates: [] },
+            },
+        ];
+        const { el } = await mount();
+        expect(el.textContent).toContain("corresponds to « FTIR »");
     });
 
     it("closes the error of a refused decision with its Close button", async () => {
@@ -356,7 +475,7 @@ describe("the Your data step of the analysis campaign", () => {
                 ? reply(409, { error: "busy", message: "Busy." })
                 : working(url, init),
         );
-        await press(el, "That's right");
+        await press(el, "Confirm");
         const alert = el.querySelector(".mf-alert");
         expect(alert.textContent).toContain("Busy");
         alert.querySelector(".close").click();
@@ -460,16 +579,14 @@ describe("the Your data step of the analysis campaign", () => {
         world.run = { ...RUN, state: "writing" };
         const { el, goToStep } = await mount();
         expect(el.textContent).toContain(
-            "The campaign is being created: this step can no longer change.",
+            "The campaign is being created: this step can no longer be modified.",
         );
         const buttons = [...el.querySelectorAll("button")].filter((b) =>
-            ["Associate", "Ignore", "That's right"].includes(
-                b.textContent.trim(),
-            ),
+            ["Associate", "Ignore", "Confirm"].includes(b.textContent.trim()),
         );
         expect(buttons.length).toBeGreaterThan(0);
         expect(buttons.every((b) => b.disabled)).toBe(true);
-        await press(el, "Go to « Check and create »");
+        await press(el, "Go to « Review and create »");
         expect(goToStep).toHaveBeenCalledWith("ac-create");
         expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
     });
@@ -501,10 +618,102 @@ describe("the Your data step of the analysis campaign", () => {
         expect(goToStep).toHaveBeenCalledWith("ac-table");
     });
 
+    it("offers the table to fill in as a download of the workbook route, with its help sentence", async () => {
+        const { el } = await mount();
+        const link = [...el.querySelectorAll("a")].find((a) =>
+            a.textContent.includes("Download the data-entry workbook"),
+        );
+        expect(link).toBeTruthy();
+        expect(link.getAttribute("href")).toBe(
+            "/api/analysis-batches/runs/r1/workbook",
+        );
+        expect(link.hasAttribute("download")).toBe(true);
+        expect(el.textContent).toContain(
+            "Complete it, save it in .xlsx format and upload it here.",
+        );
+        expect(calls.filter((c) => c.url.includes("workbook"))).toEqual([]);
+    });
+
+    it("offers the blank table before any reading, next to the drop zone", async () => {
+        world.run = { ...RUN, state: "collecting" };
+        world.rows = [];
+        world.items = [];
+        world.counts = { ...world.counts, table: 0, measure: 0 };
+        const { el } = await mount();
+        const link = [...el.querySelectorAll("a")].find((a) =>
+            a.textContent.includes("Download the data-entry workbook"),
+        );
+        expect(link).toBeTruthy();
+        expect(
+            link.closest(".mf-block").querySelector(".mf-dropwrap"),
+        ).toBeTruthy();
+    });
+
+    it("hides the table to fill in once the run is closed", async () => {
+        world.rows = ROWS;
+        world.run = { ...RUN, state: "written" };
+        const closed = await mount();
+        expect(closed.el.textContent).not.toContain(
+            "Download the data-entry workbook",
+        );
+    });
+
+    it("reads by itself when an upload ends and files wait", async () => {
+        world.run = { ...RUN, state: "collecting" };
+        world.rows = [];
+        world.items = [];
+        await mount();
+        calls.length = 0;
+        await deposit.options.onSent();
+        await settle();
+        expect(requests()).toContain("POST runs/r1/prepare");
+    });
+
+    it("does not read when the upload left nothing new to read", async () => {
+        await mount();
+        calls.length = 0;
+        await deposit.options.onSent();
+        await settle();
+        expect(requests()).not.toContain("POST runs/r1/prepare");
+    });
+
+    it("keeps an answer on this campaign unless « Remember » is ticked", async () => {
+        const { el } = await mount();
+        await press(el, "Confirm");
+        expect(calls.find((c) => c.method === "POST").body).not.toHaveProperty(
+            "remember",
+        );
+        world.items = NOTICES;
+        const again = await mount();
+        const box = [...again.el.querySelectorAll("label")].find((l) =>
+            l.textContent.includes("Remember for my next campaigns"),
+        );
+        box.querySelector("input").click();
+        const select = again.el.querySelector(
+            'select[aria-label="Field of the column"]',
+        );
+        select.value = "word";
+        select.dispatchEvent(new Event("change"));
+        await settle();
+        calls.length = 0;
+        await press(again.el, "Associate");
+        expect(calls.find((c) => c.method === "POST").body.remember).toBe(true);
+    });
+
     it("opens the files panel on the list a line names", async () => {
         world.counts = { ...world.counts, set_aside: 0 };
         const { el } = await mount();
-        await press(el, "Files…");
+        await press(el, "File list…");
         expect(el.querySelector(".fake-panel")).toBeTruthy();
+    });
+
+    it("reads the tables again when the files panel removed or restored one", async () => {
+        const { el } = await mount();
+        await press(el, "File list…");
+        calls.length = 0;
+        await panelParams.store.api.decideFiles("r1", "aside", ["t1"]);
+        await panelParams.onChanged();
+        await settle();
+        expect(requests()).toContain("GET runs/r1/tables");
     });
 });

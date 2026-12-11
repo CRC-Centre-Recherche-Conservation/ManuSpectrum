@@ -1,5 +1,5 @@
 /**
- * Analysis campaign workflow, step "The table".
+ * Analysis campaign workflow, step "Measurement table".
  *
  * One row per analysis: the status line, the component decision of each group
  * (`ac-component-groups`), the grid by pages of 100 with its sort, state filter
@@ -15,14 +15,14 @@
  */
 import ko from "knockout";
 import arches from "arches";
-import "bindings/datepicker";
-import ResourceInstanceSelectViewModel from "viewmodels/resource-instance-select";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
+    cellText,
     changesDecisions,
     columnLabel,
+    dateProblem,
     degreeLabel,
-    familyChoices,
+    techniqueChoices,
     inputOf,
     sampleChoices,
     typedOf,
@@ -32,11 +32,15 @@ import {
     whyLines,
 } from "utils/analysis-campaign/cells";
 import { decisionBody, groupRows } from "utils/analysis-campaign/components";
-import { DATE_FORMAT } from "utils/analysis-campaign/document";
+import {
+    fillChanges,
+    valueChanges,
+    fillPlan,
+    likeValues,
+} from "utils/analysis-campaign/fill";
 import {
     BULK_EDITORS,
     BULK_FIELDS,
-    BULK_MAX,
     COLUMNS,
     STATE_FILTERS,
     bulkState,
@@ -45,6 +49,7 @@ import {
     filterRows,
     pageOf,
     rowView,
+    selectAllCount,
     sortRows,
     stateLabel,
     statusText,
@@ -55,8 +60,10 @@ import { familiesOf } from "utils/analysis-campaign/instruments";
 import { editable, stepComplete, whereTo } from "utils/analysis-campaign/run";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { t, tv } from "utils/i18n";
+import { bulkMax, loadReference } from "utils/measurement-files/reference";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
-import { errorText, plural } from "utils/measurement-files/messages";
+import { campaignErrorText } from "utils/analysis-campaign/messages";
+import { plural } from "utils/measurement-files/messages";
 import { createLatest } from "utils/measurement-files/document-step";
 import { createRunPoller } from "utils/measurement-files/poll";
 import {
@@ -81,7 +88,7 @@ import "views/components/workflows/measurement-files-workflow/mf-state-binding";
 import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-table-step.htm";
 
-const TOAST_MS = 7000;
+const TOAST_MS = 15000;
 const SHOWN_PHASES = ["review", "writing", "written"];
 const POLLED_PHASES = ["preparing", "writing"];
 const EMPTY_TARGETS = {
@@ -135,7 +142,6 @@ const viewModel = function (params) {
     self.editing = ko.observable(null);
     self.copy = ko.observable(null);
     self.instrumentsOpen = ko.observable(false);
-    self.fichePicker = ko.observable(null);
     let instrumentsOpener = null;
 
     // Held on the form: Arches rebuilds the step's component around a save.
@@ -150,6 +156,7 @@ const viewModel = function (params) {
     self.sort = held.sort;
     self.page = held.page;
     self.selected = ko.observable(new Set());
+    self.workbookUrl = api.workbookUrl(runId);
 
     const toaster = createToaster((value) => self.toast(value), TOAST_MS);
     self.dismissToast = toaster.dismiss;
@@ -169,7 +176,7 @@ const viewModel = function (params) {
         self.shown() && !self.editable()
             ? t(
                   "acTableClosed",
-                  "The campaign has been written: the table can no longer be changed.",
+                  "The campaign has been created: the table can no longer be modified.",
               )
             : "",
     );
@@ -254,6 +261,19 @@ const viewModel = function (params) {
     self.bulk = ko.pureComputed(() =>
         bulkState(selectedViews(), self.editable()),
     );
+    const currentFillPlan = () => {
+        const ordered = sortRows(views(), self.sort());
+        return fillPlan(
+            ordered.filter((view) => self.selected().has(view.id)),
+            ordered,
+        );
+    };
+    self.canFill = ko.pureComputed(
+        () => self.editable() && currentFillPlan() !== null,
+    );
+    self.canLike = ko.pureComputed(
+        () => self.editable() && selectedViews().length === 1,
+    );
     self.bulkText = ko.pureComputed(() =>
         plural(
             self.bulk().count,
@@ -280,6 +300,12 @@ const viewModel = function (params) {
             ),
         );
     self.clearSelection = () => self.selected(new Set());
+    self.selectAllText = ko.pureComputed(() => {
+        const n = selectAllCount(self.selected(), sorted(), self.pageViews());
+        return n ? tv("acSelectAll", "Select all {n} measurements", { n }) : "";
+    });
+    self.selectAll = () =>
+        self.selected(new Set(sorted().map((view) => view.id)));
     self.selectLabel = (view) =>
         tv("mfSelectFile", "Select {name}", {
             name: view.cells[0].text || "—",
@@ -318,6 +344,7 @@ const viewModel = function (params) {
     };
 
     const setRows = (rows) => {
+        nextLoad();
         self.rows(rows);
         store.put(rowsKey, { rows });
     };
@@ -349,6 +376,7 @@ const viewModel = function (params) {
         const [rowsAnswer, decideAnswer] = await Promise.all([
             store.memo(rowsKey, () => api.rows(runId)),
             store.memo(keys.toDecide, () => api.toDecide(runId)),
+            loadReference(store, api),
         ]);
         if (disposed || !isLatest()) return;
         const next = rowsAnswer.rows || [];
@@ -381,7 +409,7 @@ const viewModel = function (params) {
             if (["gone", "forbidden"].includes(error && error.reason)) {
                 self.source(error);
             } else {
-                errors.action(errorText(error));
+                errors.action(campaignErrorText(error));
             }
             return null;
         }
@@ -400,14 +428,14 @@ const viewModel = function (params) {
         try {
             await loadTable({ fresh: true });
         } catch (error) {
-            errors.action(errorText(error));
+            errors.action(campaignErrorText(error));
             return;
         }
         self.editing(null);
         self.notice(
             t(
                 "acTableRecalculated",
-                "The table was recalculated: check the row again.",
+                "The table has been recalculated: check this measurement again.",
             ),
         );
     };
@@ -416,9 +444,9 @@ const viewModel = function (params) {
         if (staleRow(error)) {
             await recalculate();
         } else if (editor && error && error.status === 400) {
-            editor.error(errorText(error));
+            editor.error(campaignErrorText(error));
         } else {
-            errors.action(errorText(error));
+            errors.action(campaignErrorText(error));
         }
     };
 
@@ -491,16 +519,17 @@ const viewModel = function (params) {
             input: ko.observable(kind === "date" ? "" : initial),
             start: ko.observable(kind === "date" ? initial.start : ""),
             end: ko.observable(kind === "date" ? initial.end : ""),
+            startBad: ko.observable(false),
+            endBad: ko.observable(false),
             error: ko.observable(null),
-            dateFormat: DATE_FORMAT,
             label: columnLabel(field, { cell: !bulk }),
             startLabel: t("acDateFrom", "Measured from"),
             endLabel: t("acDateUntil", "Measured until"),
             options:
                 kind === "sample"
                     ? sampleChoices(self.targets().samples)
-                    : kind === "family"
-                      ? familyChoices()
+                    : kind === "technique"
+                      ? techniqueChoices(initial)
                       : [],
             inputId: `campaign-editor-${editors}`,
         };
@@ -512,6 +541,21 @@ const viewModel = function (params) {
                 ? { start: editor.start(), end: editor.end() }
                 : editor.input(),
         );
+
+    /** Shows why a date the editor holds cannot be sent, and says whether it was refused. */
+    const refused = (editor) => {
+        const problem =
+            editor.kind === "date"
+                ? dateProblem({
+                      start: editor.start(),
+                      end: editor.end(),
+                      startBad: editor.startBad(),
+                      endBad: editor.endBad(),
+                  })
+                : null;
+        editor.error(problem);
+        return Boolean(problem);
+    };
 
     const focusCell = (id, column) =>
         setTimeout(() => {
@@ -568,6 +612,7 @@ const viewModel = function (params) {
         return serial.run(async () => {
             const view = byId().get(editor.id);
             if (!view || self.busy()) return;
+            if (refused(editor)) return;
             self.busy(true);
             reset();
             editor.error(null);
@@ -629,7 +674,7 @@ const viewModel = function (params) {
                     await restore(toast.undo.field, group);
                 }
                 await readDecisions(toast.undo.field);
-                notify(t("mfToastUndone", "Last action cancelled"));
+                notify(t("mfToastUndone", "Last action undone"));
             } catch (error) {
                 await failure(error);
             } finally {
@@ -643,21 +688,91 @@ const viewModel = function (params) {
         value: field,
         label: columnLabel(field),
     }));
-    const copyModel = () => {
+    const copyModel = ({ fill = false } = {}) => {
+        const plan = fill ? currentFillPlan() : null;
+        const source = plan ? plan.source : null;
         const model = {
             field: ko.observable(BULK_FIELDS[0]),
             editor: ko.observable(null),
+            fill,
+            targetIds: [],
+            sourceText: ko.observable(""),
+            changeText: ko.observable(""),
+            replacedText: ko.observable(""),
+            empty: ko.observable(false),
+            canApply: ko.observable(true),
         };
-        const rebuild = (field) =>
+        const describe = (found) => {
+            model.changeText(
+                found.changing.length
+                    ? plural(
+                          found.changing.length,
+                          "acFillWillChange",
+                          "{n} measurement will change",
+                          "{n} measurements will change",
+                      )
+                    : found.value === null
+                      ? ""
+                      : t(
+                            "acFillNothingToChange",
+                            "Nothing to change: every row already holds this value.",
+                        ),
+            );
+            model.replacedText(
+                found.replaced
+                    ? plural(
+                          found.replaced,
+                          "acFillReplaced",
+                          "{n} value read from files will be replaced",
+                          "{n} values read from files will be replaced",
+                      )
+                    : "",
+            );
+        };
+        const planFill = (field) => {
+            const found = fillChanges(field, source, plan.targets);
+            model.targetIds = found.changing.map((view) => view.id);
+            model.empty(found.value === null);
+            model.canApply(found.changing.length > 0);
+            describe(found);
+        };
+        // « Copy a value… »: the same preview as « Fill down », over the value typed.
+        model.preview = fill
+            ? null
+            : ko.computed(() => {
+                  const editor = model.editor();
+                  const targets = selectedViews().filter((view) => !view.fixed);
+                  const value =
+                      editor &&
+                      (editor.kind !== "date" ||
+                          !dateProblem({
+                              start: editor.start(),
+                              end: editor.end(),
+                              startBad: editor.startBad(),
+                              endBad: editor.endBad(),
+                          }))
+                          ? valueOf(editor)
+                          : null;
+                  describe(
+                      valueChanges(editor ? editor.field : "", value, targets),
+                  );
+              });
+        const rebuild = (field) => {
+            const cell = source ? source.row.cells[field] : undefined;
+            model.sourceText(
+                cellText(field, cell, { samples: context().samples }),
+            );
+            if (plan) planFill(field);
             model.editor(
                 createEditor(
                     field,
                     BULK_EDITORS[field],
-                    undefined,
+                    cell,
                     {},
                     { bulk: true },
                 ),
             );
+        };
         model.subscription = model.field.subscribe(rebuild);
         rebuild(model.field());
         return model;
@@ -665,14 +780,17 @@ const viewModel = function (params) {
     let copyOpener = null;
     self.closeCopy = () => {
         const open = self.copy();
-        if (open) open.subscription.dispose();
+        if (open) {
+            open.subscription.dispose();
+            if (open.preview) open.preview.dispose();
+        }
         self.copy(null);
     };
-    self.openCopy = (data, event) => {
+    const openForm = (event, options) => {
         copyOpener = event ? event.currentTarget : null;
         self.editing(null);
         self.closeCopy();
-        self.copy(copyModel());
+        self.copy(copyModel(options));
         ko.tasks.schedule(() =>
             copyOpener
                 ?.closest(".mf-tools")
@@ -680,6 +798,8 @@ const viewModel = function (params) {
                 ?.focus(),
         );
     };
+    self.openCopy = (data, event) => openForm(event);
+    self.openFill = (data, event) => openForm(event, { fill: true });
     self.cancelCopy = () => {
         const opener = copyOpener;
         self.closeCopy();
@@ -697,15 +817,28 @@ const viewModel = function (params) {
         if (!model) return Promise.resolve();
         return serial.run(async () => {
             const editor = model.editor();
-            const targets = selectedViews().filter((view) => !view.fixed);
+            const planned = new Set(model.targetIds);
+            const targets = model.fill
+                ? views().filter((view) => planned.has(view.id) && !view.fixed)
+                : selectedViews().filter((view) => !view.fixed);
             if (!targets.length || self.busy()) return;
+            if (!model.fill && refused(editor)) return;
             reset();
-            if (targets.length > BULK_MAX) {
+            if (model.fill && valueOf(editor) === null) {
+                errors.action(
+                    t(
+                        "acFillNothing",
+                        "The row to copy from has no value in this column.",
+                    ),
+                );
+                return;
+            }
+            if (targets.length > bulkMax()) {
                 errors.action(
                     tv(
                         "acBulkTooMany",
                         "Select at most {n} measurements at once.",
-                        { n: BULK_MAX },
+                        { n: bulkMax() },
                     ),
                 );
                 return;
@@ -779,31 +912,50 @@ const viewModel = function (params) {
             }
         });
 
-    self.addRow = () =>
+    const addTyped = ({ kind, values = [] } = {}) =>
         serial.run(async () => {
             if (self.busy() || !self.editable()) return;
             self.busy(true);
             reset();
+            let added = null;
+            let complete = false;
             try {
-                const answer = await api.addRow(runId);
-                self.chip("all");
-                self.search("");
-                self.sort(null);
-                setRows([...self.rows(), answer.row]);
-                self.page(self.pageInfo().pages);
-                notify(t("acToastAdded", "Measurement added"));
-                self.editing(
-                    createEditor("code", "text", undefined, {
-                        id: answer.row.id,
-                        column: "code",
-                    }),
-                );
+                added = (await api.addRow(runId, kind)).row;
+                for (const { field, value } of values) {
+                    added = (await api.setCell(runId, added.id, field, value))
+                        .row;
+                }
+                complete = true;
             } catch (error) {
                 await failure(error);
             } finally {
                 self.busy(false);
             }
+            if (!added) return;
+            self.chip("all");
+            self.search("");
+            self.sort(null);
+            if (!self.rows().some((row) => row.id === added.id)) {
+                setRows([...self.rows(), added]);
+            }
+            self.page(self.pageInfo().pages);
+            if (!complete) return;
+            notify(t("acToastAdded", "Measurement added"));
+            self.editing(
+                createEditor("code", "text", undefined, {
+                    id: added.id,
+                    column: "code",
+                }),
+            );
         });
+
+    self.addRow = () => addTyped();
+    self.addLike = () => {
+        const [view] = selectedViews();
+        return view
+            ? addTyped({ kind: view.row.kind, values: likeValues(view) })
+            : Promise.resolve();
+    };
 
     // Files ---------------------------------------------------------------
 
@@ -860,100 +1012,12 @@ const viewModel = function (params) {
             }
         });
 
-    // The full Component card is Arches' creation panel on the resource
-    // select, as the Document step mounts it.
-    let ficheKey = null;
-    self.activeNewResourceInstance = ko.pureComputed(() => {
-        const picker = self.fichePicker();
-        return (picker && picker.newResourceInstance?.()) || null;
-    });
-    self.graphNameOf = (graphid) =>
-        self.fichePicker()?.graphLookup?.[graphid]?.name || "";
-
-    let ficheOpener = null;
-    // Escape closes the panel as its own close button does.
-    self.onFicheKey = (data, event) => {
-        const panel = self.activeNewResourceInstance();
-        if (event.key !== "Escape" || !panel || event.defaultPrevented) {
-            return true;
-        }
-        panel.complete(true);
-        const opener = ficheOpener;
-        if (opener && opener.isConnected) opener.focus();
-        return false;
-    };
-
-    const created = async (id) => {
-        const key = ficheKey;
-        ficheKey = null;
-        if (!id || !key || disposed) return;
-        try {
-            await loadTargets({ fresh: true });
-        } catch (error) {
-            errors.action(errorText(error));
-            return;
-        }
-        const line = self.groupLines().find((entry) => entry.key === key);
-        if (line) {
-            await self.decide(line, { action: "existing", component: id });
-        }
-    };
-
-    const ficheOf = (graphids) => {
-        const picker = {};
-        ResourceInstanceSelectViewModel.apply(picker, [
-            {
-                graphids,
-                value: ko.observable(null),
-                config: ko.observable({}),
-                allowInstanceCreation: true,
-                displayOntologyTable: false,
-                renderContext: "workflow",
-                multiple: false,
-                onlyManageResourceIds: true,
-                form: { locked: ko.observable(false) },
-            },
-        ]);
-        subscriptions.push(
-            picker.value.subscribe((id) => {
-                if (id) created(id).finally(() => picker.value(null));
-            }),
-        );
-        return picker;
-    };
-
-    self.openFiche = async (line, event) => {
-        if (!self.editable() || self.busy()) return;
-        ficheOpener = event ? event.currentTarget : null;
-        reset();
-        try {
-            const fields = await store.memo(keys.fields, () => api.fields());
-            const graphids =
-                (fields.component && fields.component.graphids) || [];
-            if (!graphids.length) {
-                errors.action(
-                    t(
-                        "acFicheUnavailable",
-                        "The component card cannot be opened here.",
-                    ),
-                );
-                return;
-            }
-            if (!self.fichePicker()) self.fichePicker(ficheOf(graphids));
-            ficheKey = line.key;
-            self.fichePicker().select2Config.onSelect({ _id: graphids[0] });
-        } catch (error) {
-            errors.action(errorText(error));
-        }
-    };
-
     self.groupsParams = {
         lines: self.groupLines,
         targets: self.targets,
         editable: self.editable,
         busy: self.busy,
         onDecide: self.decide,
-        onFiche: self.openFiche,
     };
 
     // « Instruments… » ----------------------------------------------------
@@ -1001,14 +1065,14 @@ const viewModel = function (params) {
             try {
                 await Promise.all([loadTable({ fresh: true }), loadTargets()]);
             } catch (error) {
-                errors.poll(errorText(error));
+                errors.poll(campaignErrorText(error));
             }
         },
         onGone: (error) => {
             self.source(error);
             updateComplete();
         },
-        onError: (error) => errors.poll(errorText(error)),
+        onError: (error) => errors.poll(campaignErrorText(error)),
         isDone: (run) => !POLLED_PHASES.includes(phaseOf(run)),
     });
 
@@ -1022,14 +1086,32 @@ const viewModel = function (params) {
                     persistValue(form, tableValue(runId, run));
                     updateComplete();
                 } catch (error) {
-                    const text = errorText(error);
+                    const text = campaignErrorText(error);
                     saveFailedAlert(params, text);
                     form.error(text);
                 }
             });
     }
 
+    // A tab left open shows stale values: the rows are read again when it comes back.
+    const onVisible = () => {
+        if (
+            document.visibilityState !== "visible" ||
+            disposed ||
+            !self.shown() ||
+            self.busy()
+        ) {
+            return;
+        }
+        loadTable({ fresh: true }).catch((error) =>
+            errors.poll(campaignErrorText(error)),
+        );
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
     self.dispose = () => {
+        document.removeEventListener("visibilitychange", onVisible);
+        self.selectAllText.dispose();
         disposed = true;
         poller.stop();
         toaster.stop();
@@ -1057,7 +1139,7 @@ const viewModel = function (params) {
                 self.source(error);
                 updateComplete();
             } else {
-                errors.action(errorText(error));
+                errors.action(campaignErrorText(error));
             }
         }
         self.ready(true);

@@ -24,6 +24,17 @@ const table = (extra = {}) => ({
     ...extra,
 });
 
+describe("tableView of a table none of whose columns is known", () => {
+    it("says what that means instead of 0 columns recognised", () => {
+        expect(tableView(table({ recognised: 0, total: 5 })).summary).toBe(
+            "No known column: this file is not a table of measurements or the campaign's table to fill in",
+        );
+        expect(tableView(table({ recognised: 0, total: 0 })).summary).toBe(
+            "0 columns recognised out of 0",
+        );
+    });
+});
+
 describe("tableView", () => {
     it("lays the first lines with their sheet numbers and marks the header line", () => {
         const v = tableView(table());
@@ -50,7 +61,7 @@ describe("tableView", () => {
         expect(
             v.columns.map((c) => [c.status, c.fieldLabel, c.choosable]),
         ).toEqual([
-            ["mapped", "Lab code", true],
+            ["mapped", "Laboratory code", true],
             ["mapped", "Measurement date", true],
             ["unknown", "", true],
             ["ignored", "", true],
@@ -84,13 +95,19 @@ describe("tableView", () => {
 });
 
 describe("decision bodies", () => {
-    it("headerBody names the table by its name and the line as a string", () => {
-        expect(headerBody("t.xlsx", 3)).toEqual({
+    it("headerBody names the table by its item and the line as a string", () => {
+        expect(headerBody({ item: 41, name: "t.xlsx" }, 3)).toEqual({
             kind: "table_header",
-            key: "t.xlsx",
+            key: 41,
             action: "set",
             value: "3",
         });
+    });
+
+    it("headerBody tells apart two tables of one name", () => {
+        const one = headerBody({ item: 41, name: "t.xlsx" }, 2).key;
+        const other = headerBody({ item: 42, name: "t.xlsx" }, 2).key;
+        expect(one).not.toEqual(other);
     });
 
     it("columnBody maps through the key, ignores, or sends nothing", () => {
@@ -114,11 +131,11 @@ describe("decision bodies", () => {
 describe("columnChoices", () => {
     it("offers every field a column can be placed on, then leaving it out", () => {
         const choices = columnChoices();
-        expect(choices[0]).toEqual({ value: "code", text: "Lab code" });
+        expect(choices[0]).toEqual({ value: "code", text: "Laboratory code" });
         expect(choices.map((c) => c.value)).not.toContain("position");
         expect(choices[choices.length - 1]).toEqual({
             value: "ignore",
-            text: "Leave this column out",
+            text: "Ignore this column",
         });
     });
 });

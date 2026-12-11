@@ -4,10 +4,10 @@
     <div class="alert alert-danger mf-alert" role="alert" data-bind="visible: error">
         <span data-bind="text: error"></span>
         <!-- ko if: backStep() === 'review' -->
-        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: function() { goTo('review'); }">{% trans "Back to Review" %}</button>
+        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: function() { goTo('review'); }">{% trans "Back to « Review »" %}</button>
         <!-- /ko -->
         <!-- ko if: backStep() === 'files' -->
-        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: function() { goTo('files'); }">{% trans "Back to Files" %}</button>
+        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: function() { goTo('files'); }">{% trans "Back to « Files »" %}</button>
         <!-- /ko -->
     </div>
 
@@ -19,14 +19,14 @@
             <span class="flex-1"></span>
             <button type="button" class="btn btn-primary" data-bind="enable: can().ok && !busy(), click: execute"><i class="fa fa-bolt" aria-hidden="true"></i> <span data-bind="text: executeText"></span></button>
         </div>
-        <p class="help-block">{% trans "Processing goes on if you close the page; a notification arrives at the end." %}</p>
+        <p class="help-block">{% trans "Processing continues on the server if you close the page; a notification is sent when it ends." %}</p>
     </div>
     <!-- /ko -->
 
     <div class="well well-sm">
         <div class="mf-section-head d-flex flex-wrap align-items-center gap-10">
             <i class="fa fa-list" aria-hidden="true"></i>
-            <h4>{% trans "What will be written" %}</h4>
+            <h4>{% trans "What will be attached" %}</h4>
         </div>
         <div class="bbma-summary-metrics">
             <!-- ko foreach: metrics -->
@@ -42,13 +42,13 @@
         <!-- ko if: recap().displays -->
         <p class="help-block"><i class="fa fa-line-chart" aria-hidden="true"></i> <span data-bind="text: recap().displays"></span></p>
         <!-- /ko -->
-        <div class="d-flex gap-6 text-success text-sm"><i class="fa fa-check" aria-hidden="true"></i> <span>{% trans "Nothing else changes: no existing file, no existing tile, no analysis field. The files are visible as soon as they are written, like a file added by hand (except on an analysis under embargo)." %}</span></div>
+        <div class="d-flex gap-6 text-success text-sm"><i class="fa fa-check" aria-hidden="true"></i> <span>{% trans "No other data is modified: existing files, file entries and analysis fields remain unchanged. The files are visible as soon as they are attached, like files added manually (except on an analysis under embargo)." %}</span></div>
     </div>
 
     <!-- ko if: blocked -->
     <div class="mf-note" role="status">
         <span data-bind="text: blocked().text"></span>
-        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: function() { goTo(blocked().step); }">{% trans "Back to Review" %}</button>
+        <button type="button" class="mf-linkbtn btn btn-link btn-xs" data-bind="click: function() { goTo(blocked().step); }">{% trans "Back to « Review »" %}</button>
     </div>
     <!-- /ko -->
 
@@ -61,10 +61,10 @@
         <span class="mf-pulse" aria-hidden="true" data-bind="visible: writing"></span>
         <div class="mf-loading-txt">
             <div class="mf-loading-msg" data-bind="text: title"></div>
-            <div class="mf-loading-hint">{% trans "You can close this page: processing goes on on the server." %}</div>
+            <div class="mf-loading-hint">{% trans "You can close this page: processing continues on the server." %}</div>
         </div>
         <!-- ko if: clock -->
-        <div class="mf-timer"><span>{% trans "Elapsed" %}</span><b data-bind="text: clock"></b></div>
+        <div class="mf-timer"><span>{% trans "Elapsed time" %}</span><b data-bind="text: clock"></b></div>
         <!-- /ko -->
     </div>
     <div class="d-flex flex-wrap justify-content-between gap-10 text-sm"><span data-bind="text: bar().line"></span><span data-bind="text: bar().percent"></span></div>
@@ -93,17 +93,17 @@
     <!-- ko if: canRetry -->
     <div class="mf-run-warn alert alert-warning d-flex flex-wrap align-items-center gap-10" role="alert">
         <span data-bind="text: failures"></span>
-        <button type="button" class="btn btn-xs btn-warning" data-bind="enable: !busy(), click: retry"><i class="fa fa-refresh" aria-hidden="true"></i> {% trans "Retry the failures" %}</button>
+        <button type="button" class="btn btn-xs btn-warning" data-bind="enable: !busy(), click: retry"><i class="fa fa-refresh" aria-hidden="true"></i> {% trans "Retry failed files" %}</button>
     </div>
     <!-- /ko -->
     <!-- ko if: allWritten -->
-    <div class="alert alert-success d-flex flex-wrap align-items-center gap-10" role="status"><i class="fa fa-check" aria-hidden="true"></i> <span>{% trans "All the tiles were written." %}</span></div>
+    <div class="alert alert-success d-flex flex-wrap align-items-center gap-10" role="status"><i class="fa fa-check" aria-hidden="true"></i> <span>{% trans "All file entries have been attached." %}</span></div>
     <!-- /ko -->
     <!-- /ko -->
 
     <!-- ko if: formatLines().length -->
     <details class="mf-run-formats">
-        <summary><i class="fa fa-chevron-right mf-caret" aria-hidden="true"></i>{% trans "By format: what will be written" %}</summary>
+        <summary><i class="fa fa-chevron-right mf-caret" aria-hidden="true"></i>{% trans "By format: what will be attached" %}</summary>
         <ul>
             <!-- ko foreach: formatLines -->
             <li><span data-bind="text: label"></span> <span class="mf-count" data-bind="text: count"></span></li>

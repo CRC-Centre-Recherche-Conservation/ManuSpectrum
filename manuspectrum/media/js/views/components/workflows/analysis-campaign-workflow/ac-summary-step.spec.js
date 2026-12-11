@@ -142,6 +142,7 @@ const UNDO_REPORT = {
 let run;
 let report;
 let publishAnswer;
+let fieldsAnswer;
 let requests;
 
 const respond = (url, init = {}) => {
@@ -163,6 +164,7 @@ const respond = (url, init = {}) => {
             return { state: run.state, report };
         }
         if (/\/runs\/r1\/rows$/.test(url)) return { rows: ROWS };
+        if (/\/fields$/.test(url)) return fieldsAnswer;
         throw new Error("unexpected " + method + " " + url);
     })();
     if (body && body.status) {
@@ -206,6 +208,7 @@ describe("campaign summary step", () => {
         run = JSON.parse(JSON.stringify(RUN));
         report = JSON.parse(JSON.stringify(REPORT));
         publishAnswer = { body: { published: 4, left: 0 } };
+        fieldsAnswer = {};
     });
     afterEach(() => {
         if (el) ko.removeNode(el);
@@ -213,6 +216,12 @@ describe("campaign summary step", () => {
     });
 
     it("shows the hero, the numbers, what remains and the links of a written run", async () => {
+        fieldsAnswer = {
+            workflows: [
+                "measurement-files-workflow",
+                "analysis-campaign-workflow",
+            ],
+        };
         const mounted = await mount();
         el = mounted.el;
         const text = el.textContent;
@@ -229,9 +238,11 @@ describe("campaign summary step", () => {
             1,
         );
         expect(text).toContain("1 analysis without a position");
-        expect(text).toContain("1 row not written: Z (Could not be written)");
-        expect(text).toContain("What changed is kept and listed.");
-        expect(text).toContain("they stay");
+        expect(text).toContain(
+            "1 measurement not recorded: Z (Could not be written)",
+        );
+        expect(text).toContain("Anything modified since is kept and listed.");
+        expect(text).not.toContain("full form");
         const hrefs = [...el.querySelectorAll(".bbma-summary-cta")].map((a) =>
             a.getAttribute("href"),
         );
@@ -246,15 +257,44 @@ describe("campaign summary step", () => {
         expect(csv).not.toBeNull();
     });
 
-    it("names the analyses without a position but links nothing: the image step of a written campaign is closed", async () => {
+    it("sends the analyses without a position to the image step", async () => {
         const mounted = await mount();
         el = mounted.el;
-        expect(el.textContent).toContain("without a position");
         const button = [...el.querySelectorAll("button")].find((b) =>
-            b.textContent.includes("Place them on the image"),
+            b.textContent.includes("See them on the image"),
         );
-        expect(button).toBeUndefined();
-        expect(mounted.goToStep).not.toHaveBeenCalled();
+        expect(button).toBeTruthy();
+        button.click();
+        expect(mounted.goToStep).toHaveBeenCalledWith("ac-image");
+    });
+
+    it("counts the notes to translate as plain text, the table being the footer's download", async () => {
+        report.to_translate = 2;
+        const mounted = await mount();
+        el = mounted.el;
+        const row = [...el.querySelectorAll(".bbma-summary-row")].find((r) =>
+            r.textContent.includes("2 notes to translate"),
+        );
+        expect(row).toBeTruthy();
+        expect(row.querySelector("a")).toBeNull();
+        expect(el.querySelector(".bbma-summary-cta[download]")).not.toBeNull();
+    });
+
+    it("links the interpretations only when the server lists their workflow", async () => {
+        const hrefs = (mounted) =>
+            [...mounted.el.querySelectorAll(".bbma-summary-cta")].map((a) =>
+                a.getAttribute("href"),
+            );
+        const without = await mount();
+        el = without.el;
+        expect(hrefs(without).join()).not.toContain("interpretations");
+        ko.removeNode(el);
+        fieldsAnswer = { workflows: ["interpretations-workflow"] };
+        const mounted = await mount();
+        el = mounted.el;
+        expect(hrefs(mounted)).toContain(
+            "/en/plugins/interpretations-workflow?document=d1",
+        );
     });
 
     it("lists the created components and samples as text, with the model's word for a hidden name", async () => {
@@ -273,13 +313,30 @@ describe("campaign summary step", () => {
         expect(el.textContent).toContain("2 components");
     });
 
-    it("reads the run, the report and the rows once each", async () => {
+    it("draws every link as a link and says which ones open a new tab", async () => {
+        const mounted = await mount();
+        el = mounted.el;
+        for (const a of el.querySelectorAll("li a.ac-wrap")) {
+            expect(a.classList.contains("btn-link")).toBe(true);
+            expect(a.parentElement.textContent).toContain("(new tab)");
+        }
+        const cta = [...el.querySelectorAll(".bbma-summary-cta")];
+        const external = cta.filter((a) => a.getAttribute("target"));
+        expect(external.length).toBeGreaterThan(0);
+        for (const a of external) expect(a.textContent).toContain("(new tab)");
+        for (const a of cta.filter((a) => !a.getAttribute("target"))) {
+            expect(a.textContent).not.toContain("(new tab)");
+        }
+    });
+
+    it("reads the run, the report, the rows and the workflows once each", async () => {
         const mounted = await mount();
         el = mounted.el;
         expect(requests).toEqual([
             "GET /api/analysis-batches/runs/r1",
             "GET /api/analysis-batches/runs/r1/report?lang=en",
             "GET /api/analysis-batches/runs/r1/rows",
+            "GET /api/analysis-batches/fields",
         ]);
     });
 
@@ -303,6 +360,9 @@ describe("campaign summary step", () => {
         el = mounted.el;
         const button = el.querySelector(".ac-sum-publish button");
         expect(button.textContent).toContain("Publish these 4 drafts");
+        expect(el.querySelector(".ac-sum-publish").textContent).toContain(
+            "2 analyses",
+        );
         run.drafts = 0;
         requests.length = 0;
         button.click();
@@ -324,7 +384,7 @@ describe("campaign summary step", () => {
         el = mounted.el;
         expect(el.querySelector(".ac-sum-publish button")).toBeNull();
         expect(el.querySelector(".ac-sum-publish").textContent).toContain(
-            "A reviewer (group « Resource Reviewer ») can publish these drafts.",
+            "Only a member of the « Resource Reviewer » group can publish these drafts.",
         );
         ko.removeNode(el);
         run.can_publish = true;
@@ -362,7 +422,7 @@ describe("campaign summary step", () => {
         run.state = "writing";
         const mounted = await mount();
         el = mounted.el;
-        expect(el.textContent).toContain("still being written");
+        expect(el.textContent).toContain("still being created");
         expect(el.querySelector(".bbma-summary-footer")).toBeNull();
         expect(requests).toEqual(["GET /api/analysis-batches/runs/r1"]);
         expect(mounted.form.complete()).toBe(false);

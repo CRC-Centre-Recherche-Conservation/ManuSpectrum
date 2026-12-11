@@ -26,6 +26,8 @@
             </div>
         </div>
 
+        <p class="help-block" data-bind="visible: anyNoDisplay">{% trans "« no display »: this CSV file has no chart setting yet. It is attached as it is; open its menu to choose one." %}</p>
+
         <div class="mf-pk-list list-group" aria-live="polite" data-bind="attr: { 'aria-busy': loading() ? 'true' : 'false' }">
             <!-- ko foreach: files -->
             <!-- ko let: { line: $component.view($data) } -->
@@ -60,7 +62,7 @@
                     </div>
                     <!-- /ko -->
                     <!-- /ko -->
-                    <!-- ko if: $component.openPreview() === id -->
+                    <!-- ko if: id && $component.openPreview() === id -->
                     <div class="d-flex align-items-center gap-8">
                         <strong class="text-ellipsis min-w-0" data-bind="text: name"></strong>
                         <button type="button" class="mf-pv-close btn btn-default btn-sm" data-bind="click: $component.closePreview"><i class="fa fa-times" aria-hidden="true"></i> {% trans "Close" %}</button>
@@ -71,7 +73,7 @@
                 <div class="d-flex flex-wrap align-items-center justify-content-end gap-6">
                     <!-- ko foreach: $component.actionsOf($data) -->
                     <!-- ko ifnot: $data === 'display' -->
-                    <button type="button" class="btn btn-default btn-xs" data-bind="text: $component.actionLabel($data), enable: !$component.busy(), click: function(d, e) { $component.act($parent, $data, e); }"></button>
+                    <button type="button" class="btn btn-default btn-xs" data-bind="text: $component.actionLabel($data, $parent), enable: !$component.busy(), click: function(d, e) { $component.act($parent, $data, e); }"></button>
                     <!-- /ko -->
                     <!-- /ko -->
                     <button type="button" class="btn btn-link btn-xs text-muted" data-bind="visible: $component.canPreview($data), attr: { 'aria-expanded': $component.openPreview() === id ? 'true' : 'false', 'aria-label': $component.rowLabel(name) }, click: $component.togglePreview"><i class="fa fa-eye" aria-hidden="true"></i></button>

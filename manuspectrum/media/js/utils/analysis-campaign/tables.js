@@ -1,5 +1,6 @@
-import { t, tv } from "../i18n";
+import { t } from "../i18n";
 import { fieldLabel } from "./labels";
+import { columnsSentence } from "./messages";
 import { FIELD_CHOICES } from "./to-decide";
 
 /** The sheet lines a header decision may name: 1 to this number (`TABLE_HEADER_MAX_LINE` of the server). */
@@ -20,7 +21,7 @@ const ERROR_TEXTS = {
     ],
     staged_missing: [
         "acTableMissing",
-        "This file is no longer held: deposit it again.",
+        "This file is no longer available: upload it again.",
     ],
 };
 
@@ -70,20 +71,14 @@ export const tableView = (table) => {
                   selectable: numbers[at] >= 1 && numbers[at] <= HEADER_LINES,
               })),
         columns: error ? [] : (table.columns || []).map(columnOf),
-        summary: error
-            ? null
-            : tv(
-                  "acResultColumns",
-                  "{recognised} columns recognised out of {total}",
-                  { recognised: table.recognised, total: table.total },
-              ),
+        summary: error ? null : columnsSentence(table.recognised, table.total),
     };
 };
 
-/** The decision that takes sheet line *line* as the header of the table *name*. */
-export const headerBody = (name, line) => ({
+/** The decision that takes sheet line *line* as the header of *table*, named by its item (its file name when it has none). */
+export const headerBody = (table, line) => ({
     kind: "table_header",
-    key: name,
+    key: table.item ?? table.name,
     action: "set",
     value: String(line),
 });
@@ -116,6 +111,6 @@ export const columnChoices = () => [
     ...FIELD_CHOICES.map((value) => ({ value, text: fieldLabel(value) })),
     {
         value: IGNORE_CHOICE,
-        text: t("acColumnIgnore", "Leave this column out"),
+        text: t("acColumnIgnore", "Ignore this column"),
     },
 ];

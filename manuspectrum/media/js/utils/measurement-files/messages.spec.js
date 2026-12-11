@@ -17,10 +17,13 @@ import {
     notWrittenGroups,
     plural,
     recapLines,
+    stayText,
     undoReportLines,
 } from "./messages";
+import { resetReference, setFields } from "./reference";
 
 beforeEach(() => {
+    resetReference();
     mocked.default.activeLanguage = "en";
     mocked.default.translations = {};
 });
@@ -86,9 +89,11 @@ describe("errorText", () => {
 
 describe("texts the page raises itself", () => {
     it("words the review, the editing and the busy batch", () => {
-        expect(notInReviewText()).toBe("The batch is not at the Review step.");
+        expect(notInReviewText()).toBe(
+            "The import is not at the « Review » step.",
+        );
         expect(notEditableText()).toBe("You cannot edit this analysis.");
-        expect(busyText("writing")).toContain("being written");
+        expect(busyText("writing")).toContain("in progress");
         expect(busyText("preparing")).toContain("being prepared");
     });
 });
@@ -96,8 +101,8 @@ describe("texts the page raises itself", () => {
 describe("deleteWarning", () => {
     it("says nothing was written", () => {
         const run = { summary: { written: { raw_files: 0, csv_files: 0 } } };
-        expect(deleteWarning(run)).toContain("Nothing has been written");
-        expect(deleteWarning({})).toContain("Nothing has been written");
+        expect(deleteWarning(run)).toContain("Nothing has been attached");
+        expect(deleteWarning({})).toContain("Nothing has been attached");
     });
 
     it("counts the raw and CSV files of the batch", () => {
@@ -105,7 +110,7 @@ describe("deleteWarning", () => {
         const text = deleteWarning(run);
         expect(text).toContain("3 raw files");
         expect(text).toContain("4 CSV files");
-        expect(text).toContain("only those will be removed");
+        expect(text).toContain("only these will be removed");
     });
 
     it("keeps the singular fragment", () => {
@@ -115,9 +120,23 @@ describe("deleteWarning", () => {
     });
 });
 
+describe("the staging duration the server states", () => {
+    it("is 30 days until the server says another, in both texts", () => {
+        expect(stayText()).toBe(
+            "These files are kept in the upload area for 30 days.",
+        );
+        expect(goneText()).toContain("deleted after 30 days");
+        setFields({ staging_days: 14 });
+        expect(stayText()).toBe(
+            "These files are kept in the upload area for 14 days.",
+        );
+        expect(goneText()).toContain("deleted after 14 days");
+    });
+});
+
 describe("goneText", () => {
     it("says only the workflow is erased", () => {
-        expect(goneText()).toContain("Only this workflow will be erased");
+        expect(goneText()).toContain("Only this workflow will be deleted");
     });
 });
 

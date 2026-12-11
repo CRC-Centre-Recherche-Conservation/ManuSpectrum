@@ -76,8 +76,12 @@ SAME_IN_FRENCH = {
     "CSV",
     "Analyses",
     "Document",
+    "Import",
     "{n} analyses",
+    "Image",
     "Images",
+    "Zone",
+    "{kind}, {family}",
     "{n} image",
     "{n} images",
     "Format",
@@ -93,7 +97,7 @@ PLURAL_KEY = re.compile(
     rf"""\bplural\(\s*[^,()]+,\s*["']((?:{PREFIXES})[A-Z][A-Za-z0-9]*)["']"""
 )
 ATTRIBUTE = re.compile(
-    rf"""\b((?:{PREFIXES})(?:-[a-z0-9]+)+)\s*=\s*'\{{%\s*trans\s+"((?:[^"\\]|\\.)*)"\s+as\b"""
+    rf"""\b((?:{PREFIXES})(?:-[a-z0-9]+)+)\s*=\s*'\{{%\s*trans\s+"((?:[^"\\]|\\.)*)"(?:\s+context\s+"[^"]*")?\s+as\b"""
 )
 TRANS = re.compile(r"""\{%\s*trans\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')""")
 
@@ -204,7 +208,7 @@ class MeasurementWorkflowHelpTests(SimpleTestCase):
             text,
         )
         self.assertIn(
-            "Un code d'une seule lettre (F, X, R) ne compte que s'il est suivi d'un nombre",
+            "Un code d'une seule lettre (F, X, R) n'est pris en compte que s'il est suivi d'un nombre",
             text,
         )
         self.assertIn("recalculé", text)
@@ -246,7 +250,7 @@ class AnalysisCampaignHelpTests(SimpleTestCase):
     def test_the_english_help_states_the_three_classes_of_delete(self):
         text = self.render("en")
         self.assertIn(
-            "A record the campaign created is deleted by « Delete » unless", text
+            "A record created by the campaign is deleted by « Delete » unless", text
         )
         self.assertIn(
             "A value the campaign added to an existing record is removed", text
@@ -309,9 +313,10 @@ class AnalysisCampaignHelpTests(SimpleTestCase):
 
     def test_the_shell_headings_and_step_titles_are_translated(self):
         for msgid in (
-            "Your data",
-            "The table",
-            "Check and create",
+            "Data",
+            "Measurement table",
+            "Location",
+            "Review and create",
             "Analysis campaign",
         ):
             with self.subTest(msgid=msgid), translation.override("fr"):

@@ -8,7 +8,6 @@ vi.mock("arches", () => mocked);
 import {
     BULK_EDITORS,
     BULK_FIELDS,
-    BULK_MAX,
     COLUMNS,
     PAGE_SIZE,
     STATE_FILTERS,
@@ -21,12 +20,27 @@ import {
     rowView,
     sortRows,
     stateBadge,
+    stateLabel as stateLabelOf,
+    selectAllCount,
     statusText,
     stepNote,
     tableValue,
 } from "./grid";
+import {
+    bulkMax,
+    resetReference,
+    setFields,
+} from "../measurement-files/reference";
 
 beforeEach(() => {
+    resetReference();
+    setFields({
+        families: {
+            fors: { en: "FORS" },
+            xrf: { en: "XRF" },
+            mass_spec: { en: "Mass spectrometry" },
+        },
+    });
     mocked.default.activeLanguage = "en";
     mocked.default.translations = {};
 });
@@ -87,7 +101,12 @@ describe("COLUMNS", () => {
             "state",
         ]);
         expect(PAGE_SIZE).toBe(100);
-        expect(BULK_MAX).toBe(500);
+        expect(bulkMax()).toBe(500);
+    });
+
+    it("takes the bulk limit from the server when it states one", () => {
+        setFields({ bulk_max: 200 });
+        expect(bulkMax()).toBe(200);
     });
 
     it("gives every field of the bulk bar an editor", () => {
@@ -218,7 +237,7 @@ describe("stateBadge", () => {
         });
         expect(stateBadge(failed)).toEqual({
             key: "failed",
-            label: "Measurement failed",
+            label: "Recording failed",
             error: "The write failed.",
             css: "mf-badge mf-b-failed",
         });
@@ -242,12 +261,12 @@ describe("rowView", () => {
             field: "technique",
             text: "FORS",
             degree: "read",
-            editor: "family",
+            editor: "technique",
             conflict: false,
         });
         const kind = view.cells.find((cell) => cell.column === "kind");
         expect(kind).toMatchObject({
-            text: "spot",
+            text: "point",
             field: null,
             editor: "none",
         });
@@ -262,7 +281,7 @@ describe("rowView", () => {
         const stored = rowView(row(1, { placement: "stored" }), context());
         expect(
             stored.cells.find((cell) => cell.column === "position").text,
-        ).toBe("stored");
+        ).toBe("recorded");
     });
 
     it("keeps a value from a file as text and marks a written row fixed", () => {
@@ -460,10 +479,25 @@ describe("texts", () => {
             rowView(row(3), context()),
         ];
         expect(statusText(views)).toBe(
-            "3 measurements: 2 to create, 1 already in the database",
+            "3 measurements: 2 to create, 1 already recorded",
         );
         expect(statusText(views.slice(0, 1))).toBe(
-            "1 measurement: 1 to create, 0 already in the database",
+            "1 measurement: 1 to create, 0 already recorded",
+        );
+    });
+
+    it("counts as to create only the ready rows, not drafts or conflicts", () => {
+        const views = [
+            rowView(row(1), context()),
+            rowView(row(2, { state: "draft", missing: ["code"] }), context()),
+            rowView(
+                row(3, { state: "draft", cells: { code: { conflict: true } } }),
+                context(),
+            ),
+            rowView(row(4, { origin: "existing" }), context()),
+        ];
+        expect(statusText(views)).toBe(
+            "4 measurements: 1 to create, 1 already recorded",
         );
     });
 
@@ -474,7 +508,7 @@ describe("texts", () => {
             rowView(row(3), context()),
         ];
         expect(statusText(views)).toBe(
-            "3 measurements: 1 to create, 0 already in the database · written: 2",
+            "3 measurements: 1 to create, 0 already recorded · recorded: 2",
         );
     });
 
@@ -498,10 +532,10 @@ describe("texts", () => {
             /no measurement/,
         );
         expect(stepNote({ step: "create", key: "undoing" }).text).toMatch(
-            /being removed/,
+            /being deleted/,
         );
         expect(stepNote({ step: "document", key: "undone" }).text).toMatch(
-            /removed/,
+            /deleted/,
         );
         expect(stepNote({ step: "document", key: "gone" }).text).toMatch(
             /no longer exists/,
@@ -542,5 +576,51 @@ describe("the files cell of an imaging row", () => {
         expect(point.cells.find((cell) => cell.column === "files").text).toBe(
             "1",
         );
+    });
+});
+
+describe("the incomplete badge says what is missing", () => {
+    const draft = (missing) => row(1, { state: "draft", missing });
+
+    it("names the fields the server says are missing", () => {
+        expect(stateBadge(draft(["date"])).label).toBe(
+            "Incomplete: measurement date",
+        );
+        expect(stateBadge(draft(["code", "technique"])).label).toBe(
+            "Incomplete: laboratory code, technique",
+        );
+        expect(stateBadge(draft(["date"])).key).toBe("incomplete");
+    });
+
+    it("says only « Incomplete » when the row carries no list", () => {
+        expect(stateBadge(draft(undefined)).label).toBe("Incomplete");
+        expect(stateBadge(draft([])).label).toBe("Incomplete");
+    });
+
+    it("leaves the filter chip's label alone", () => {
+        expect(stateLabelOf("incomplete")).toBe("Incomplete");
+    });
+});
+
+describe("selectAllCount", () => {
+    const views = (n) => Array.from({ length: n }, (_, i) => ({ id: `r${i}` }));
+    const all = views(146);
+    const page = all.slice(0, 100);
+
+    it("offers every row of the filter once the whole page is selected", () => {
+        expect(selectAllCount(new Set(page.map((v) => v.id)), all, page)).toBe(
+            146,
+        );
+    });
+
+    it("offers nothing for a partial page, a single page or a selection of every row", () => {
+        expect(selectAllCount(new Set(["r0"]), all, page)).toBe(0);
+        expect(selectAllCount(new Set(all.map((v) => v.id)), all, page)).toBe(
+            0,
+        );
+        expect(selectAllCount(new Set(page.map((v) => v.id)), page, page)).toBe(
+            0,
+        );
+        expect(selectAllCount(new Set(), [], [])).toBe(0);
     });
 });

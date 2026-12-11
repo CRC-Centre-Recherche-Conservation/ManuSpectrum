@@ -60,23 +60,46 @@ describe("natureLines", () => {
         const by = byKey(lines);
         expect(by.measure.count).toBe(3);
         expect(by.measure.label).toBe("3 readable spectra");
-        expect(by.measure.result).toBe("2 measurements (1 with a repeat)");
-        expect(by.image.label).toBe("28 pictures");
+        expect(by.measure.result).toBe(
+            "2 measurements (1 with several spectra)",
+        );
+        expect(by.image.label).toBe("28 images");
         expect(by.image.result).toBe("2 imaging acquisitions");
         expect(by.raw.label).toBe("1 raw file");
-        expect(by.raw.result).toBe("joined to their measurement, not read");
+        expect(by.raw.result).toBe(
+            "attached to their measurement without being read",
+        );
         expect(by.table.label).toBe("1 table");
         expect(by.table.result).toBe("9 columns recognised out of 12");
         expect(by.annotations.label).toBe("1 Annotate-On export");
         expect(by.annotations.result).toBe("");
-        expect(by.document.label).toBe("3 documents dropped");
-        expect(by.document.result).toBe("left aside: not read, not kept");
+        expect(by.document.label).toBe("3 documents (not read)");
+        expect(by.document.result).toBe("not read and not kept");
         // The documents set aside are in the aside list the server counts.
         expect(by.aside.count).toBe(12);
-        expect(by.aside.label).toBe("12 files set aside");
+        expect(by.aside.label).toBe("12 files excluded");
         expect(by.aside.action).toBe("aside");
-        expect(by.unplaced.label).toBe("21 files in no row");
+        expect(by.unplaced.label).toBe("21 files not linked to a measurement");
         expect(by.unplaced.action).toBe("unplaced");
+    });
+
+    it("says a table with no known column is not a table of measurements", () => {
+        const lines = natureLines(run({ table: 1 }), [], {
+            tables: [{ recognised: 0, total: 4 }],
+        });
+        expect(lines[0].result).toBe(
+            "No known column: this file is not a table of measurements or the campaign's table to fill in",
+        );
+    });
+
+    it("counts the tables the tables route lists, so a removed table leaves the line", () => {
+        const kept = natureLines(run({ table: 2 }), [], {
+            tables: [{ recognised: 3, total: 4 }],
+        });
+        expect(kept[0].label).toBe("1 table");
+        expect(kept[0].result).toBe("3 columns recognised out of 4");
+        const none = natureLines(run({ table: 1 }), [], { tables: [] });
+        expect(none.map((l) => l.key)).toEqual([]);
     });
 
     it("leaves a nature out when none arrived and names no result it cannot count", () => {
@@ -118,6 +141,16 @@ describe("statusLine", () => {
         );
         expect(statusLine(run({ total: 1 }), 1)).toBe(
             "1 file read · 1 measurement found",
+        );
+    });
+
+    it("counts the files of the last reading only while new files wait", () => {
+        const waiting = { ...run({ total: 12 }), state: "review" };
+        expect(statusLine(waiting, 11, 11)).toBe(
+            "11 files read · 11 measurements found",
+        );
+        expect(statusLine(waiting, 11, null)).toBe(
+            "12 files read · 11 measurements found",
         );
     });
 });

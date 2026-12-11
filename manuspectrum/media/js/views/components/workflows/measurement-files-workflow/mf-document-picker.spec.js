@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("arches", () => ({
-    default: { activeLanguage: "en", translations: {}, urls: {} },
+    default: {
+        activeLanguage: "en",
+        translations: {},
+        urls: { plugin: (name) => "/en/plugins/" + name },
+    },
 }));
 vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-document-picker.htm",
@@ -158,6 +162,54 @@ describe("mf-document-picker mounted alone on a model of the factory", () => {
         expect(api.documentStatus).not.toHaveBeenCalled();
         expect(model.status()).toBeNull();
         expect(model.statusBusy()).toBe(false);
+    });
+
+    describe("the way on to the analysis campaign", () => {
+        const link = (el) =>
+            [...el.querySelectorAll("a")].find((a) =>
+                a.textContent.includes("Create them in an analysis campaign"),
+            );
+        const shown = async (workflows, total) => {
+            const { model, api } = build();
+            api.fields.mockResolvedValue({
+                project: { graphids: ["pg1"] },
+                ...(workflows ? { workflows } : {}),
+            });
+            api.documentStatus.mockResolvedValue({
+                document_status: {
+                    analyses: total,
+                    complete: 0,
+                    raw_without_csv: 0,
+                    without_file: total,
+                    csv_only: 0,
+                    by_technique: [],
+                },
+            });
+            await model.loaded;
+            model.documentId("d 1");
+            await model.loadStatus();
+            model.ready(true);
+            return mount(model);
+        };
+
+        it("is offered under « No analysis is proposed » when the campaign is listed", async () => {
+            const el = await shown(["analysis-campaign-workflow"], 0);
+            expect(el.textContent).toContain(
+                "No analysis is proposed for this document.",
+            );
+            expect(link(el).classList.contains("btn-link")).toBe(true);
+            expect(link(el).getAttribute("href")).toBe(
+                "/en/plugins/analysis-campaign-workflow?document=d%201",
+            );
+        });
+
+        it("is hidden when the campaign is not listed, the list is missing or analyses exist", async () => {
+            expect(link(await shown([], 0))).toBeUndefined();
+            expect(link(await shown(undefined, 0))).toBeUndefined();
+            expect(
+                link(await shown(["analysis-campaign-workflow"], 3)),
+            ).toBeUndefined();
+        });
     });
 
     it("does not dispose the model it renders", async () => {

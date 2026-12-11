@@ -12,7 +12,9 @@
  * sent.
  */
 import { t, tv } from "../i18n";
-import { errorText, plural } from "../measurement-files/messages";
+import { campaignErrorText } from "./messages";
+import { plural } from "../measurement-files/messages";
+import { imageMaxBytes } from "../measurement-files/reference";
 import { byteProgress } from "../measurement-files/upload-progress";
 
 const KIB = 1024;
@@ -20,10 +22,18 @@ const MIB = KIB * KIB;
 
 /** The extensions the route accepts; it ignores every other file in silence. */
 export const ACCEPTED_EXTENSIONS = [".jpg", ".jpeg", ".tif", ".tiff", ".png"];
-/** What one request may carry: the edge's 100 MB less the form's own bytes. */
-export const REQUEST_BYTES = 100 * MIB - 256 * KIB;
-/** Packets are filled up to this size; an image above it travels alone. */
+const FORM_BYTES = 256 * KIB;
+
+/** What one request may carry: the image limit the server states less the form's own bytes. */
+export const requestBytes = () => imageMaxBytes() - FORM_BYTES;
+
+/** The image limit in whole megabytes, as the pages say it. */
+export const imageMegabytes = () => Math.floor(imageMaxBytes() / MIB);
+/** Packets are filled up to `packetBytes()`, never above this size. */
 export const PACKET_BYTES = 50 * MIB;
+
+/** What a packet may hold: `PACKET_BYTES`, less when a request carries less; an image above it travels alone. */
+export const packetBytes = () => Math.min(PACKET_BYTES, requestBytes());
 const NAME_MAX = 120;
 const CREDIT_MAX = 500;
 
@@ -53,6 +63,12 @@ export const cleanName = (name, fallback) => {
 const nameOf = (item) =>
     cleanName(item.name, cleanName(baseOf(item.file.name), "view"));
 
+const formatRefusal = () =>
+    t("acPhotoRefusedFormat", "Only JPEG, PNG and TIFF images are accepted.");
+
+const unreadableRefusal = () =>
+    t("acPhotoUnreadable", "This file is empty or is not a readable image.");
+
 /**
  * *files* (browser files) appended to *items* (`[{key, file, name}]`, the
  * order they will be sent in): `{items, refused}`, `refused` being
@@ -69,14 +85,14 @@ export const addItems = (items, files) => {
         const signature = `${file.name}\u0000${file.size}`;
         let label = null;
         if (!ACCEPTED_EXTENSIONS.includes(extensionOf(file.name))) {
-            label = t(
-                "acPhotoRefusedFormat",
-                "Only JPEG, PNG and TIFF images are accepted.",
-            );
-        } else if (file.size > REQUEST_BYTES) {
-            label = t(
-                "acPhotoRefusedSize",
-                "This image is too large to be sent (100 MB at most).",
+            label = formatRefusal();
+        } else if (!(file.size > 0)) {
+            label = unreadableRefusal();
+        } else if (file.size > requestBytes()) {
+            label = tv(
+                "acPhotoRefusedSizeMb",
+                "This image is too large to be sent ({mb} MB at most).",
+                { mb: imageMegabytes() },
             );
         } else if (listed.has(signature)) {
             label = t(
@@ -97,6 +113,57 @@ export const addItems = (items, files) => {
         });
     }
     return { items: kept, refused };
+};
+
+const SIGNATURES = [
+    [0xff, 0xd8],
+    [0x89, 0x50, 0x4e, 0x47],
+    [0x49, 0x49, 0x2a, 0x00],
+    [0x4d, 0x4d, 0x00, 0x2a],
+];
+
+/** Whether *bytes* start like a JPEG, a PNG or a TIFF. */
+export const hasImageSignature = (bytes) =>
+    SIGNATURES.some(
+        (signature) =>
+            bytes.length >= signature.length &&
+            signature.every((byte, at) => bytes[at] === byte),
+    );
+
+/**
+ * Sets aside the *files* whose first bytes are not those of a JPEG, PNG or
+ * TIFF: `{kept, refused}`, `refused` as in `addItems`. A file that cannot be
+ * read here stays in `kept`; the server judges it.
+ */
+export const checkSignatures = async (files) => {
+    const kept = [];
+    const refused = [];
+    for (const file of Array.from(files || [])) {
+        let known = true;
+        try {
+            if (file && typeof file.slice === "function" && file.size > 0) {
+                const head = file.slice(0, 4);
+                if (typeof head.arrayBuffer === "function") {
+                    known = hasImageSignature(
+                        new Uint8Array(await head.arrayBuffer()),
+                    );
+                }
+            }
+        } catch {
+            known = true;
+        }
+        if (known) {
+            kept.push(file);
+        } else {
+            refused.push({
+                name: file.name,
+                label: ACCEPTED_EXTENSIONS.includes(extensionOf(file.name))
+                    ? unreadableRefusal()
+                    : formatRefusal(),
+            });
+        }
+    }
+    return { kept, refused };
 };
 
 /** *items* with the one at *from* moved to *to*; *items* itself when nothing moves. */
@@ -123,7 +190,7 @@ export const namesProblem = (items) => {
         if (seen.has(key)) {
             return t(
                 "acPhotoNamesClash",
-                "Two photos have the same name: the views must be told apart.",
+                "Two photos have the same name: each view needs a distinct name.",
             );
         }
         seen.add(key);
@@ -131,14 +198,14 @@ export const namesProblem = (items) => {
     return null;
 };
 
-/** *items* cut into packets, in order: filled up to `PACKET_BYTES`, an image above it alone. */
+/** *items* cut into packets, in order: filled up to `packetBytes()`, an image above it alone. */
 export const packetsOf = (items) => {
     const packets = [];
     let current = [];
     let bytes = 0;
     for (const item of items) {
         const { size } = item.file;
-        if (current.length && bytes + size > PACKET_BYTES) {
+        if (current.length && bytes + size > packetBytes()) {
             packets.push(current);
             current = [];
             bytes = 0;
@@ -156,7 +223,7 @@ export const creditProblem = (credit) => {
     if (!text) {
         return t(
             "acPhotoCreditRequired",
-            "Give the credit of these photos (author, institution).",
+            "Enter the photo credit (author, institution).",
         );
     }
     return text.length > CREDIT_MAX
@@ -183,7 +250,7 @@ export const photoReadiness = ({ items, credit, rights, started }) => {
             "rights",
             t(
                 "acPhotoRightsRequired",
-                "Confirm that you may publish these photos.",
+                "Confirm that you hold the right to publish these photographs.",
             ),
         );
     }
@@ -223,7 +290,7 @@ export const attributionForm = ({ manifest, credit }) => {
 const SEND_REASONS = {
     http_500: [
         "acPhotoServerFailed",
-        "The server could not read one of these images. Check the image service, then try again.",
+        "The image server could not read one of these images. Check the file, then try again.",
     ],
     image_service: [
         "acPhotoImageService",
@@ -232,6 +299,10 @@ const SEND_REASONS = {
     bad_request: [
         "acPhotoBadRequest",
         "The server refused these photos. Nothing was added.",
+    ],
+    not_an_image: [
+        "acPhotoNotAnImage",
+        "This file is not a readable image. Nothing was added.",
     ],
 };
 
@@ -246,7 +317,7 @@ export const sendErrorText = (error) => {
         Object.prototype.hasOwnProperty.call(SEND_REASONS, error.reason)
             ? SEND_REASONS[error.reason]
             : null;
-    return entry ? t(entry[0], entry[1]) : errorText(error);
+    return entry ? t(entry[0], entry[1]) : campaignErrorText(error);
 };
 
 /**

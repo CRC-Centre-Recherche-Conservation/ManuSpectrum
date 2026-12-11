@@ -24,6 +24,7 @@ vi.mock("arches", () => ({
             measurement_runs: "/api/measurement-files/runs",
             measurement_codes: "/api/measurement-files/codes",
             measurement_documents: "/api/measurement-files/documents",
+            analysis_fields: "/api/analysis-batches/fields",
             resource_report: "/en/report/",
             analysis_explorer: "/en/discover",
             plugin: (name) => "/en/plugins/" + name,
@@ -81,7 +82,7 @@ const ROWS = [
         id: "3",
         name: "side.asd",
         cause: "near_name",
-        cause_label: "Near name",
+        cause_label: "Similar name",
         decision: "aside",
         state: "prepared",
     },
@@ -95,6 +96,7 @@ const ROWS = [
     },
 ];
 let run;
+let fieldsAnswer;
 
 const answer = (url) => {
     if (/\/items\?/.test(url)) return { items: ROWS, pages: 1 };
@@ -104,6 +106,7 @@ const answer = (url) => {
             hidden: 0,
             totals: { analyses: 9, complete_before: 2, complete_after: 5 },
         };
+    if (/\/fields$/.test(url)) return fieldsAnswer;
     if (/\/runs\/r1$/.test(url)) return run;
     throw new Error("unexpected " + url);
 };
@@ -140,6 +143,7 @@ describe("summary step", () => {
     beforeEach(() => {
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         run = JSON.parse(JSON.stringify(RUN));
+        fieldsAnswer = {};
     });
     afterEach(() => {
         if (el) ko.removeNode(el);
@@ -150,7 +154,7 @@ describe("summary step", () => {
         el = mounted.el;
         const text = el.textContent;
         expect(mounted.form.complete()).toBe(true);
-        expect(text).toContain("Batch finished: Codex 1");
+        expect(text).toContain("Import completed: Codex 1");
         expect(text).toContain("With warnings");
         expect(
             el.querySelectorAll(".bbma-summary-metric--primary").length,
@@ -159,12 +163,12 @@ describe("summary step", () => {
         expect(el.querySelectorAll(".bbma-summary-metric--alert").length).toBe(
             1,
         );
-        expect(text).toContain("removes only the 5 tiles");
+        expect(text).toContain("removes only the 5 file entries");
         expect(text).toContain(
             "The document now has 5 complete analyses out of 9 (instead of 2).",
         );
         expect(text).toContain("f1/lost.asd");
-        expect(text).toContain("Near name");
+        expect(text).toContain("Similar name");
         expect(text).toContain("Unreadable");
         const hrefs = [...el.querySelectorAll(".bbma-summary-cta")].map((a) =>
             a.getAttribute("href"),
@@ -174,6 +178,27 @@ describe("summary step", () => {
             "/en/discover?doc=d1",
             "/en/plugins/measurement-files-workflow",
         ]);
+    });
+
+    it("offers the campaign of the document only when the server lists its workflow", async () => {
+        const hrefs = (mounted) =>
+            [...mounted.el.querySelectorAll(".bbma-summary-cta")].map((a) =>
+                a.getAttribute("href"),
+            );
+        const without = await mount();
+        el = without.el;
+        expect(hrefs(without).join()).not.toContain("analysis-campaign");
+        ko.removeNode(el);
+        fieldsAnswer = { workflows: ["analysis-campaign-workflow"] };
+        const mounted = await mount();
+        el = mounted.el;
+        expect(hrefs(mounted)).toEqual([
+            "/en/report/d1",
+            "/en/discover?doc=d1",
+            "/en/plugins/analysis-campaign-workflow?document=d1",
+            "/en/plugins/measurement-files-workflow",
+        ]);
+        expect(el.textContent).toContain("Create them in an analysis campaign");
     });
 
     it("says it is done when nothing was left out", async () => {
@@ -196,7 +221,7 @@ describe("summary step", () => {
         const mounted = await mount();
         el = mounted.el;
         const pill = el.querySelector(".bbma-summary-pill");
-        expect(pill.textContent).not.toContain("not written");
+        expect(pill.textContent).not.toContain("not attached");
         expect(pill.classList.contains("mf-pill-neutral")).toBe(true);
         expect(pill.classList.contains("mf-pill-warn")).toBe(false);
         expect(el.querySelector(".mf-metric--warn")).toBeNull();
@@ -225,7 +250,7 @@ describe("summary step", () => {
         run.state = "writing";
         const mounted = await mount();
         el = mounted.el;
-        expect(el.textContent).toContain("still being written");
+        expect(el.textContent).toContain("still in progress");
         expect(el.querySelector(".bbma-summary-footer")).toBeNull();
         [...el.querySelectorAll(".mf-note button")][0].click();
         expect(mounted.goToStep).toHaveBeenCalledWith("mf-run");
@@ -233,7 +258,7 @@ describe("summary step", () => {
         run.state = "undone";
         const again = await mount();
         el = again.el;
-        expect(el.textContent).toContain("This batch has been deleted.");
+        expect(el.textContent).toContain("This import has been deleted.");
     });
 });
 

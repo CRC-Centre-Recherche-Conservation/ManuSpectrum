@@ -113,8 +113,8 @@ export const displayTargets = (rows) =>
     rows.filter((row) => row.outcome === "csv");
 
 const GROUP_TITLES = {
-    technique: ["mfDisplayGroupTechnique", "The technique's display"],
-    used: ["mfDisplayGroupUsed", "Used in this batch"],
+    technique: ["mfDisplayGroupTechnique", "Default display of the technique"],
+    used: ["mfDisplayGroupUsed", "Used in this import"],
 };
 
 /** Heading of a `displayGroups` group; `family` names the family group. */

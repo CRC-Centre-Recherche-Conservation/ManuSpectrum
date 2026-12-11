@@ -15,9 +15,14 @@ from django.db.models import Count
 
 from manuspectrum.analysis_batches import rows
 from manuspectrum.analysis_batches.nature import nature_of
-from manuspectrum.constants.analysis_batches import RUN_KIND, TABLE_MAX_BYTES
+from manuspectrum.constants.analysis_batches import (
+    MANIFEST_SUFFIXES,
+    RUN_KIND,
+    TABLE_MAX_BYTES,
+)
 from manuspectrum.measurement_files import intake, staging
 from manuspectrum.models import MeasurementItem
+from manuspectrum.utils.image_head import readable_head
 
 SET_ASIDE_MAX = 200
 COUNTED_NATURES = ("measure", "image", "table", "annotations")
@@ -31,13 +36,23 @@ def admit(name, relative_dir, head, size, *, measure_limit=None):
     table or an annotation export to ``TABLE_MAX_BYTES`` (``table_too_large``);
     a measurement keeps the measurement rule (``type_not_allowed``, limit
     *measure_limit*, else ``max_file_bytes()``; a caller that admits several
-    files reads that limit once and passes it).
+    files reads that limit once and passes it). A file with no byte is ``empty``
+    (before the duplicate rule sees it); a ``.jpg``, ``.jpeg``, ``.png``,
+    ``.tif`` or ``.tiff`` whose first bytes are not a picture is ``not_an_image``.
     """
     nature = nature_of(name, relative_dir, head)
     if nature == "ignored":
         return intake.Rejection(name, "not_measure")
     if nature == "document":
         return intake.Rejection(name, "document_set_aside")
+    if not head:
+        return intake.Rejection(name, "empty")
+    if (
+        nature == "image"
+        and name.lower().endswith(MANIFEST_SUFFIXES)
+        and not readable_head(head)
+    ):
+        return intake.Rejection(name, "not_an_image")
     if nature == "measure":
         if not intake.type_allowed(name):
             return intake.Rejection(name, "type_not_allowed")
@@ -60,7 +75,7 @@ def check_kind(run):
 
 
 def _set_aside(run, rejections):
-    """Append the names of the refused documents to ``run.options["set_aside"]``."""
+    """Append the names of the refused documents to ``run.options["set_aside"]``, each name once."""
     names = [
         staging.bounded_name(r.name)
         for r in rejections
@@ -71,7 +86,8 @@ def _set_aside(run, rejections):
 
     def merged(options):
         kept = list(options.get("set_aside", []))
-        kept.extend(names[: max(SET_ASIDE_MAX - len(kept), 0)])
+        fresh = [n for n in dict.fromkeys(names) if n not in kept]
+        kept.extend(fresh[: max(SET_ASIDE_MAX - len(kept), 0)])
         return {"set_aside": kept}
 
     rows.set_options(run, merged)
@@ -108,6 +124,36 @@ def accept(run, name, relative_dir, stream, *, declared_size=None):
     if isinstance(result, intake.Rejection):
         _set_aside(run, [result])
     return result
+
+
+def accept_many(run, uploads, *, limit):
+    """Stage and insert deposited files in one pass; returns one result per upload, in order.
+
+    *uploads* is a list of ``(name, relative_dir, stream, declared_size)``,
+    *limit* the measurement byte limit the caller read once. The staged items
+    go in with one ``insert_staged`` (one lock, one quota read, one duplicate
+    query, one ``bulk_create``); the refused documents are recorded once.
+    """
+    check_kind(run)
+    admitting = partial(admit, measure_limit=limit)
+    results, staged = [], []
+    try:
+        for name, relative_dir, stream, size in uploads:
+            result = intake.stage_upload(
+                run, name, relative_dir, stream, declared_size=size, admit=admitting
+            )
+            if isinstance(result, MeasurementItem):
+                staged.append((len(results), result))
+            results.append(result)
+        for (slot, _), result in zip(
+            staged, intake.insert_staged(run, [i for _, i in staged])
+        ):
+            results[slot] = result
+    except BaseException:
+        intake.discard_staged(run, [i for _, i in staged])
+        raise
+    _set_aside(run, [r for r in results if isinstance(r, intake.Rejection)])
+    return results
 
 
 def expand(run, stream):

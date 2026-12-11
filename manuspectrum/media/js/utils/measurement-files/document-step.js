@@ -85,7 +85,7 @@ export const saveDocument = async ({ api, workflowId, draft }) => {
 export const documentGoneText = () =>
     t(
         "mfDocumentGone",
-        "This batch no longer exists on the server. « Delete », top right, erases it; then start the workflow again.",
+        "This import no longer exists on the server. Use « Delete » (top right) to close this workflow, then start a new one.",
     );
 
 /**
@@ -106,7 +106,7 @@ export const documentsMoreHint = (answer) =>
     answer && answer.more
         ? tv(
               "mfDocumentsMore",
-              "The first {n} by name: type part of the name",
+              "First {n} by name: type part of the name to narrow the list",
               { n: (answer.documents || []).length },
           )
         : null;
@@ -201,7 +201,7 @@ const storedParts = (counts) =>
             tone: "none",
             n: counts.without_file,
             text: ["mfStoredEmpty", "{n} with no file"],
-            alone: ["mfStoredNothing", "none stored"],
+            alone: ["mfStoredNothing", "none attached"],
         },
     ]
         .filter((part) => part.n)

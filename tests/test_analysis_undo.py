@@ -48,6 +48,7 @@ from tests.explorer_fixtures import ACTIVE
 from tests.test_analysis_plan import checked_zones, export_zone, position
 from tests.test_measurement_writer import publish_graph
 from tests.test_analysis_writer import two_targets
+from tests.test_analysis_api import ApiCase
 from tests.test_analysis_write_run import ImagesPhaseCase, WriteRunCase
 
 
@@ -375,7 +376,7 @@ class UntouchedCampaignTests(UndoCase):
         self.assertFalse(directory.exists())
         self.notify.assert_called_once()
         message = self.notify.call_args.args[0]
-        self.assertEqual(message, "Analysis campaign removed - removed: 5, kept: 0.")
+        self.assertEqual(message, "Analysis campaign deleted - removed: 5, kept: 0.")
         self.assertEqual(self.notify.call_args.args[1], self.user)
 
     def test_the_notice_is_in_the_language_of_the_run(self):
@@ -384,7 +385,7 @@ class UntouchedCampaignTests(UndoCase):
         self.undo()
         self.assertEqual(
             self.notify.call_args.args[0],
-            "Campagne d'analyses supprimée - retirées : 5, gardées : 0.",
+            "Campagne d'analyses supprimée - retirés : 5, conservés : 0.",
         )
 
     def test_a_chunk_undoes_five_rows_at_most_last_written_first(self):
@@ -1658,3 +1659,15 @@ class UndoAgainstWriteTests(TransactionTestCase):
             self.assertEqual(rest, before)
         else:
             self.assertTrue(row_a.written["undone"]["kept"])
+
+
+class ReportCountTests(ApiCase):
+    def test_a_file_pair_is_one_file_in_the_report_as_in_the_plan_and_the_summary(self):
+        run = self.make_batch(state="undone")
+        for name, stored in (("a.mca", ["f1", "f2"]), ("b.mca", ["f3", "f4"])):
+            item = self.measure(run, name)
+            MeasurementItem.objects.filter(pk=item.pk).update(
+                state="removed",
+                written={"files": stored, "undone": {"outcome": "removed"}},
+            )
+        self.assertEqual(undo.report(run)["removed"]["files"], 2)

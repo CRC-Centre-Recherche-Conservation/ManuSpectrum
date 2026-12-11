@@ -523,7 +523,7 @@ describe("files step", () => {
         ).toEqual(["msUnsent"]);
     });
 
-    it("a refusal on a run that is not reading is not taken for a start", async () => {
+    it("a refusal on a run that is not reading is refused for a start", async () => {
         files = [{ id: "i1", name: "a.asd" }];
         const mounted = await mount();
         el = mounted.el;
@@ -552,7 +552,7 @@ describe("files step", () => {
         const mounted = await mount();
         el = mounted.el;
         expect(el.querySelector(".mf-closed").textContent).toContain(
-            "can no longer be changed",
+            "can no longer be modified",
         );
     });
 
@@ -563,7 +563,7 @@ describe("files step", () => {
         const help = el.querySelector(".mf-read-help");
         expect(help.style.display).not.toBe("none");
         expect(help.textContent).toContain(
-            "Saving this step, at the bottom of the page",
+            "Saving this step (bottom of the page)",
         );
         mounted.vm.sending(true);
         expect(help.style.display).toBe("none");
@@ -729,9 +729,9 @@ describe("files step", () => {
         expect(rail.getAttribute("role")).toBe("status");
         expect(rail.textContent).toContain("150 files to read");
         expect(rail.textContent).toContain("5 folders");
-        expect(rail.textContent).toContain("1 not taken");
+        expect(rail.textContent).toContain("1 file refused");
         expect(el.querySelector(".mf-read-help").textContent).toContain(
-            "Saving this step, at the bottom of the page",
+            "Saving this step (bottom of the page)",
         );
         const toggle = el.querySelector(".mf-grp-toggle");
         expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -756,7 +756,7 @@ describe("files step", () => {
         mounted.vm.sending(true);
         const rail = el.querySelector(".mf-intake");
         expect(rail.textContent).toContain(
-            "Sending: 64 / 150 files · package 2 / 3",
+            "Sending: 64 / 150 files · part 2 / 3",
         );
         expect(rail.textContent).toContain("Stay on this step");
         expect(
@@ -871,7 +871,7 @@ describe("files step", () => {
         await settle();
         const well = el.querySelector(".mf-refusals");
         expect(well.classList.contains("well")).toBe(true);
-        expect(well.textContent).toContain("3 files not taken:");
+        expect(well.textContent).toContain("3 files refused:");
         expect(well.textContent).toContain("Type refused. (2)");
         expect(well.textContent).toContain("Already here. (1)");
         const names = el.querySelector(".mf-refusal-names");

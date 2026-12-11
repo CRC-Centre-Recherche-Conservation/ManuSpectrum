@@ -4,13 +4,19 @@ import { phase } from "../measurement-files/run-state";
 import { rowCode } from "./cells";
 import { stateOf } from "./image-list";
 import { createdCounts, deleteWarning, undoReportLines } from "./messages";
+import {
+    CAMPAIGN,
+    INTERPRETATIONS,
+    MEASUREMENT_FILES,
+    listed,
+} from "./passages";
 import { whereTo } from "./run";
 
 const NAMES_SHOWN = 4;
 
 const STEP_TITLES = {
-    data: () => t("acStepData", "Your data"),
-    create: () => t("acStepCreate", "Check and create"),
+    data: () => t("acStepData", "Data"),
+    create: () => t("acStepCreate", "Review and create"),
 };
 
 const WRITTEN = (run) => run && run.state === "written";
@@ -149,8 +155,8 @@ export const metrics = (report) => {
             label: plural(
                 held,
                 "acSumMetricHeld",
-                "file left out",
-                "files left out",
+                "file not attached",
+                "files not attached",
             ),
             tone: "warn",
         });
@@ -172,10 +178,13 @@ const failedName = (row) => {
  * What is left to complete, `{key, text}` lines: the analyses the campaign
  * created that hold no position (`rows` of `GET rows`, `resources` and `report`
  * of `GET report`), the analyses created on the whole document
- * (`whole_document`), the rows that failed, named with their reason, and the
- * files held back. A line is absent when its count is zero.
+ * (`whole_document`), the rows that failed, named with their reason, the
+ * files held back and the notes written in the run's language only
+ * (`to_translate`, plain text: the summary's footer offers the table). A line is absent when its count
+ * is zero. The line without a position carries `step: "image"` when
+ * `whereTo(run, "image")` does not send the image step elsewhere.
  */
-export const remains = ({ rows, resources, report }) => {
+export const remains = ({ rows, resources, report, run }) => {
     const byId = new Map((rows || []).map((row) => [row.id, row]));
     const unplaced = (resources || []).filter(
         (found) =>
@@ -197,6 +206,7 @@ export const remains = ({ rows, resources, report }) => {
                 "{n} analysis without a position",
                 "{n} analyses without a position",
             ),
+            ...(run && whereTo(run, "image") === null ? { step: "image" } : {}),
         });
     }
     if (wholeDocument > 0) {
@@ -216,8 +226,8 @@ export const remains = ({ rows, resources, report }) => {
             text: plural(
                 failed.length,
                 "acSumFailedRows",
-                "{n} row not written: {list}",
-                "{n} rows not written: {list}",
+                "{n} measurement not recorded: {list}",
+                "{n} measurements not recorded: {list}",
                 { list: namesLine(failed.map(failedName)) },
             ),
         });
@@ -228,8 +238,20 @@ export const remains = ({ rows, resources, report }) => {
             text: plural(
                 held,
                 "acSumHeld",
-                "{n} file left out: its analysis already holds one",
-                "{n} files left out: their analysis already holds one",
+                "{n} file not attached: already on its analysis",
+                "{n} files not attached: already on their analysis",
+            ),
+        });
+    }
+    const toTranslate = (report && report.to_translate) || 0;
+    if (toTranslate > 0) {
+        lines.push({
+            key: "to_translate",
+            text: plural(
+                toTranslate,
+                "acSumToTranslate",
+                "{n} note to translate",
+                "{n} notes to translate",
             ),
         });
     }
@@ -260,7 +282,7 @@ export const publishView = (run, refused = false) => {
         kind: "sentence",
         text: t(
             "acSumReviewerOnly",
-            "A reviewer (group « Resource Reviewer ») can publish these drafts.",
+            "Only a member of the « Resource Reviewer » group can publish these drafts.",
         ),
     };
 };
@@ -291,9 +313,12 @@ export const publishedLines = (answer) => {
 /**
  * The links of the summary, `{key, eyebrow, label, href, external, download}`:
  * the document sheet, its curves in the Data Lab, the measurement files that
- * arrive later, another campaign and the table of the created analyses.
- * `urls` is `{resourceReport, explorer, plugin, csv}`; without a document only
- * the campaign and the table are offered, without `csv` no table.
+ * arrive later, the interpretations, another campaign and the table of the
+ * created analyses. `urls` is `{resourceReport, explorer, plugin, csv,
+ * workflows}`; without a document only the campaign and the table are
+ * offered, without `csv` no table. The later files, the interpretations and
+ * another campaign each appear only when `workflows` (the `fields` answer's
+ * list) holds their plugin.
  */
 export const links = (documentId, urls) => {
     const out = [];
@@ -303,41 +328,51 @@ export const links = (documentId, urls) => {
             {
                 key: "document",
                 eyebrow: t("mfSumCtaOpen", "Open"),
-                label: t("mfSumCtaDocument", "The document sheet"),
+                label: t("mfSumCtaDocument", "The document record"),
                 href: urls.resourceReport + documentId,
                 external: true,
             },
             {
                 key: "curves",
                 eyebrow: t("mfSumCtaSee", "See"),
-                label: t("mfSumCtaCurves", "The curves in the Data Lab"),
+                label: t("mfSumCtaCurves", "Spectra in the Data Lab"),
                 href: `${urls.explorer}?doc=${id}`,
                 external: true,
             },
-            {
+        );
+        if (listed(urls.workflows, MEASUREMENT_FILES)) {
+            out.push({
                 key: "files",
                 eyebrow: t("mfSumCtaContinue", "Continue"),
-                label: t(
-                    "acSumCtaFiles",
-                    "Measurement files that arrive later",
-                ),
-                href: `${urls.plugin("measurement-files-workflow")}?document=${id}`,
+                label: t("acSumCtaFiles", "Add further measurement files"),
+                href: `${urls.plugin(MEASUREMENT_FILES)}?document=${id}`,
                 external: false,
-            },
-        );
+            });
+        }
+        if (listed(urls.workflows, INTERPRETATIONS)) {
+            out.push({
+                key: "interpretations",
+                eyebrow: t("mfSumCtaContinue", "Continue"),
+                label: t("acSumCtaInterpretations", "Create interpretations"),
+                href: `${urls.plugin(INTERPRETATIONS)}?document=${id}`,
+                external: false,
+            });
+        }
     }
-    out.push({
-        key: "again",
-        eyebrow: t("mfSumCtaContinue", "Continue"),
-        label: t("acSumCtaAgain", "Another campaign"),
-        href: urls.plugin("analysis-campaign-workflow"),
-        external: false,
-    });
+    if (listed(urls.workflows, CAMPAIGN)) {
+        out.push({
+            key: "again",
+            eyebrow: t("mfSumCtaContinue", "Continue"),
+            label: t("acSumCtaAgain", "Start another campaign"),
+            href: urls.plugin(CAMPAIGN),
+            external: false,
+        });
+    }
     if (urls.csv) {
         out.push({
             key: "csv",
             eyebrow: t("acSumCtaDownload", "Download"),
-            label: t("acSumCtaCsv", "The table of the created analyses"),
+            label: t("acSumCtaCsv", "Table of the created analyses (CSV)"),
             href: urls.csv,
             external: false,
             download: true,
@@ -355,6 +390,28 @@ const MODEL_TITLES = {
         plural(n, "acComponents", "{n} component", "{n} components"),
     sample: (n) => plural(n, "acSamples", "{n} sample", "{n} samples"),
 };
+
+const DRAFT_WORDS = {
+    analysis: (n) => plural(n, "acAnalyses", "{n} analysis", "{n} analyses"),
+    ...MODEL_TITLES,
+};
+
+/**
+ * What the records a campaign created are, counted by model (`resources` of
+ * `GET report`), as one sentence (« 6 analyses, 2 samples »); `""` when it
+ * created none. It sits under the button that publishes them.
+ */
+export const draftsBreakdown = (resources) =>
+    Object.entries(DRAFT_WORDS)
+        .map(([model, word]) => [
+            (resources || []).filter(
+                (found) => found.model === model && found.action === "created",
+            ).length,
+            word,
+        ])
+        .filter(([count]) => count > 0)
+        .map(([count, word]) => word(count))
+        .join(", ");
 
 /**
  * The Components and Samples the campaign created, one group each when any:
@@ -387,19 +444,19 @@ const NOTES = {
     writing: () =>
         tv(
             "acSumStillWriting",
-            "The campaign is still being written. Go back to « {step} » to follow it.",
+            "The campaign is still being created. Return to the « {step} » step to follow its progress.",
             { step: STEP_TITLES.create() },
         ),
     review: () =>
         tv(
             "acSumNotWritten",
-            "The campaign is not written yet. Create it at the « {step} » step.",
+            "The campaign has not been created yet. Create it at the « {step} » step.",
             { step: STEP_TITLES.create() },
         ),
     toData: () =>
         tv(
             "acSumNotReady",
-            "The campaign is not ready to write yet. Go back to « {step} ».",
+            "The campaign is not ready to be created yet. Return to the « {step} » step.",
             { step: STEP_TITLES.data() },
         ),
 };
@@ -457,21 +514,16 @@ export const undoneView = (report) => ({
 
 /**
  * What « Delete » will do to a written campaign, as sentences: what it
- * removes (`messages.deleteWarning` on the resources created), what stays (the
- * records made through Arches' full record panel) and, when the campaign
+ * removes (`messages.deleteWarning` on the resources created) and, when the campaign
  * published images (`report.manifests`), what happens to them.
  */
 export const deleteNotes = (report) => [
     deleteWarning({ created: createdCounts(report && report.resources) }),
-    t(
-        "acSumKeepsNote",
-        "Records created through « Open the full record » were not created by this campaign: they stay.",
-    ),
     ...(report && report.manifests > 0
         ? [
               t(
                   "acSumKeepsImages",
-                  "Delete removes the records, files and images this campaign published with their analyses. The image server may keep a cached copy for a while. A manifest stays when a view carries an annotation, when another record uses it or when someone changed it: the report names it and says why.",
+                  "« Delete » removes the records, files and images this campaign published with its analyses. The image server may keep a cached copy for some time. A manifest is kept when a view carries an annotation, when another record uses it or when it has been modified since: the report names it and gives the reason.",
               ),
           ]
         : []),

@@ -1,18 +1,16 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { cellText, degreeOf, editorOf } from "./cells";
-import { has } from "./labels";
+import { fieldLabel, has } from "./labels";
 import { foldText } from "../measurement-files/displays";
 import { choiceLabel } from "./components";
 import { rowFilesText } from "./images";
 
 export const PAGE_SIZE = 100;
-/** The most rows one `PATCH rows` takes (`MAX_BULK_ROWS` of the server). */
-export const BULK_MAX = 500;
 /** The fields the bulk bar copies to every selected row, and the editor of each. */
 export const BULK_FIELDS = ["technique", "folio", "date", "word", "sample"];
 export const BULK_EDITORS = {
-    technique: "family",
+    technique: "technique",
     folio: "folio",
     date: "date",
     word: "text",
@@ -51,17 +49,17 @@ export const STATE_FILTERS = [
 const FIXED_STATES = new Set(["written", "kept", "undone"]);
 
 const KINDS = {
-    point: ["acKindPoint", "spot"],
+    point: ["acKindPoint", "point"],
     imaging: ["acKindImaging", "imaging"],
 };
 
 const BADGES = {
     create: ["acStateCreate", "To create"],
-    existing: ["acStateExisting", "Already in the database, to complete"],
+    existing: ["acStateExisting", "Existing, to be completed"],
     incomplete: ["acStateIncomplete", "Incomplete"],
     conflict: ["acStateConflict", "In conflict"],
-    written: ["acStateWritten", "Measurement written"],
-    failed: ["acStateFailed", "Measurement failed"],
+    written: ["acStateWritten", "Recorded"],
+    failed: ["acStateFailed", "Recording failed"],
     kept: ["acRowStateKept", "Kept"],
     undone: ["acRowStateUndone", "Removed"],
 };
@@ -108,7 +106,22 @@ export const stateBadge = (row) => {
         (cell) => cell && cell.conflict,
     );
     if (conflict) return make("conflict");
-    if (row.state === "draft") return make("incomplete");
+    if (row.state === "draft") {
+        const missing = Array.isArray(row.missing) ? row.missing : [];
+        const badge = make("incomplete");
+        if (missing.length) {
+            badge.label = tv(
+                "acStateIncompleteMissing",
+                "Incomplete: {fields}",
+                {
+                    fields: missing
+                        .map((field) => fieldLabel(field).toLowerCase())
+                        .join(", "),
+                },
+            );
+        }
+        return badge;
+    }
     return make(row.origin === "existing" ? "existing" : "create");
 };
 
@@ -125,10 +138,7 @@ export const componentOf = (row, options, targets) => {
         return {
             kind: "unchanged",
             key: null,
-            label: t(
-                "acComponentUnchanged",
-                "unchanged (already in the database)",
-            ),
+            label: t("acComponentUnchanged", "unchanged (already recorded)"),
         };
     }
     const key = row.group || null;
@@ -284,6 +294,19 @@ export const pageOf = (list, page, size = PAGE_SIZE) => {
 };
 
 /**
+ * How many measurements « Select all » can offer once the whole page shown is
+ * selected: the rows of the filter (*filtered*) when they outnumber the page
+ * (*page*) and are not all selected already; 0 otherwise.
+ */
+export const selectAllCount = (selected, filtered, page) => {
+    if (!page.length || filtered.length <= page.length) return 0;
+    if (!page.every((view) => selected.has(view.id))) return 0;
+    return filtered.every((view) => selected.has(view.id))
+        ? 0
+        : filtered.length;
+};
+
+/**
  * What the bulk bar may do to the selected views: `copy` (a value typed into
  * the rows, when the run is editable and one row is not final) and `removable`
  * (typed rows not yet written, to delete).
@@ -299,8 +322,9 @@ export const bulkState = (selected, editable) => {
 
 /**
  * « N measurements: X to create, Y already in the database » (the origin of
- * each row), then « written: W » once rows are written: a written row is no
- * longer one to create.
+ * each row), then « written: W » once rows are written. X counts the ready
+ * rows only, as the state chip does: drafts, conflicts and written rows are
+ * not rows to create.
  */
 export const statusText = (views) => {
     const written = views.filter((view) => view.row.state === "written").length;
@@ -311,12 +335,15 @@ export const statusText = (views) => {
     const status = plural(
         views.length,
         "acTableStatus",
-        "{n} measurement: {create} to create, {existing} already in the database",
-        "{n} measurements: {create} to create, {existing} already in the database",
-        { create: views.length - existing - written, existing },
+        "{n} measurement: {create} to create, {existing} already recorded",
+        "{n} measurements: {create} to create, {existing} already recorded",
+        {
+            create: views.filter((view) => view.badge.key === "create").length,
+            existing,
+        },
     );
     return written
-        ? tv("acTableStatusWritten", "{status} · written: {n}", {
+        ? tv("acTableStatusWritten", "{status} · recorded: {n}", {
               status,
               n: written,
           })
@@ -337,26 +364,29 @@ export const chooseText = (n) =>
 const NOTES = {
     collecting: [
         "acNoteCollecting",
-        "Your files have not been read yet: the table opens when they are.",
+        "The files have not been read yet: the table opens once they are.",
     ],
     preparing: [
         "acNotePreparing",
-        "Your files are being read: the table opens when they are.",
+        "The files are being read: the table opens once they are.",
     ],
     no_rows: [
         "acNoteNoRows",
-        "The campaign has no measurement yet: add files or a table in « Your data ».",
+        "The campaign has no measurement yet: add files or a table at the « Data » step.",
     ],
-    undoing: ["acNoteUndoing", "The campaign is being removed."],
-    undone: ["acNoteUndone", "This campaign was removed: start a new one."],
+    undoing: ["acNoteUndoing", "The campaign is being deleted."],
+    undone: [
+        "acNoteUndone",
+        "This campaign has been deleted: start a new one.",
+    ],
     gone: ["acNoteGone", "This campaign no longer exists on the server."],
 };
 
 const STEPS = {
     document: ["mfStepDocument", "Document"],
-    data: ["acStepData", "Your data"],
-    image: ["acStepImage", "On the image"],
-    create: ["acStepCreate", "Check and create"],
+    data: ["acStepData", "Data"],
+    image: ["acStepImage", "Location"],
+    create: ["acStepCreate", "Review and create"],
 };
 
 /**

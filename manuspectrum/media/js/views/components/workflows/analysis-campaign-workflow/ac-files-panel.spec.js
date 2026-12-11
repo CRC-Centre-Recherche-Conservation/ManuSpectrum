@@ -152,13 +152,13 @@ describe("the files panel of the analysis campaign", () => {
         expect(el.textContent).toContain("<i>a</i>.mca");
     });
 
-    it("puts back a file set aside for an alert word, then re-reads the page and tells the step", async () => {
+    it("puts back a file excluded for an alert word, then re-reads the page and tells the step", async () => {
         const { el, onChanged } = await mount({
             files: [file({ alert: true })],
         });
         calls.length = 0;
         const keep = [...el.querySelectorAll("button")].find(
-            (b) => b.textContent.trim() === "Put back",
+            (b) => b.textContent.trim() === "Include again",
         );
         keep.click();
         await settle();
@@ -171,13 +171,59 @@ describe("the files panel of the analysis campaign", () => {
         expect(el.textContent).toContain("1 file updated");
     });
 
+    it("removes a table through the aside decision and says so", async () => {
+        const { el, onChanged } = await mount({
+            files: [file({ id: "t1", name: "t.xlsx", nature: "table" })],
+        });
+        calls.length = 0;
+        const remove = [...el.querySelectorAll("button")].find(
+            (b) => b.textContent.trim() === "Remove this table",
+        );
+        expect(remove).toBeTruthy();
+        remove.click();
+        await settle();
+        expect(calls[0]).toMatchObject({
+            method: "POST",
+            body: { items: ["t1"], action: "aside" },
+        });
+        expect(onChanged).toHaveBeenCalledTimes(1);
+        expect(el.textContent).toContain("1 file updated");
+    });
+
+    it("shows a removed table as removed and puts it back through the restore decision", async () => {
+        const { el, onChanged } = await mount({
+            files: [
+                file({
+                    id: "t1",
+                    name: "t.xlsx",
+                    nature: "table",
+                    decision: "aside",
+                    removed: true,
+                }),
+            ],
+        });
+        expect(el.textContent).toContain("Removed: not read");
+        calls.length = 0;
+        const back = [...el.querySelectorAll("button")].find(
+            (b) => b.textContent.trim() === "Include this table again",
+        );
+        expect(back).toBeTruthy();
+        back.click();
+        await settle();
+        expect(calls[0]).toMatchObject({
+            method: "POST",
+            body: { items: ["t1"], action: "restore" },
+        });
+        expect(onChanged).toHaveBeenCalledTimes(1);
+    });
+
     it("offers no action once the run is no longer in review", async () => {
         const { el } = await mount({ state: "written" });
         const labels = [...el.querySelectorAll(".list-group-item button")].map(
             (b) => b.textContent.trim(),
         );
-        expect(labels).not.toContain("Set aside");
-        expect(labels).not.toContain("Put back");
+        expect(labels).not.toContain("Excluded");
+        expect(labels).not.toContain("Include again");
     });
 
     describe("images", () => {
@@ -205,7 +251,7 @@ describe("the files panel of the analysis campaign", () => {
             expect(pictures[0].getAttribute("loading")).toBe("lazy");
             expect(el.querySelector("b")).toBeNull();
             expect(el.textContent).toContain("<b>mac</b>.jpg");
-            expect(el.textContent).toContain("Its own macro/micro analysis");
+            expect(el.textContent).toContain("Separate macro/micro analysis");
         });
 
         it("hides a thumbnail the server could not make", async () => {
@@ -248,21 +294,21 @@ describe("the files panel of the analysis campaign", () => {
             );
         });
 
-        it("offers « Own analysis » to an attached image and nothing once written", async () => {
+        it("offers « Separate analysis » to an attached image and nothing once written", async () => {
             const attached = photo({
                 closeup: { mode: "attach", target: "MA-12" },
             });
             const { el } = await mount({ files: [attached] });
-            expect(button(el, "Own analysis")).toBeTruthy();
+            expect(button(el, "Separate analysis")).toBeTruthy();
             const done = await mount({ files: [attached], state: "written" });
-            expect(button(done.el, "Own analysis")).toBeUndefined();
+            expect(button(done.el, "Separate analysis")).toBeUndefined();
         });
     });
 
     describe("what a person can close", () => {
         const putBack = (el) =>
             [...el.querySelectorAll("button")]
-                .find((b) => b.textContent.trim() === "Put back")
+                .find((b) => b.textContent.trim() === "Include again")
                 .click();
         const closeLine = (el) =>
             el.querySelector(".mf-note[role=alert] .close");
@@ -347,6 +393,20 @@ describe("the files panel of the analysis campaign", () => {
             expect(document.activeElement).toBe(eye);
             ko.components.unregister("mf-file-preview");
         });
+
+        it("mounts no preview and asks for none for a file without an id", async () => {
+            ko.components.register("mf-file-preview", {
+                template: "<div class='stub-preview'></div>",
+            });
+            const { el } = await mount({
+                files: [
+                    file({ id: null, name: "doc.pdf", nature: "document" }),
+                ],
+            });
+            expect(el.querySelector(".stub-preview")).toBeNull();
+            expect(calls.filter((c) => c.url.includes("/preview"))).toEqual([]);
+            ko.components.unregister("mf-file-preview");
+        });
     });
 
     describe("opened on one row", () => {
@@ -370,7 +430,7 @@ describe("the files panel of the analysis campaign", () => {
             });
             calls.length = 0;
             [...el.querySelectorAll("button")]
-                .find((b) => b.textContent.trim() === "Put back")
+                .find((b) => b.textContent.trim() === "Include again")
                 .click();
             await settle();
             expect(calls[0]).toMatchObject({

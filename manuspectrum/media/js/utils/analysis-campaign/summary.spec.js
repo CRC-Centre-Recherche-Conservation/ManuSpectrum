@@ -10,6 +10,7 @@ import {
     links,
     metrics,
     phaseNote,
+    draftsBreakdown,
     publishView,
     publishedLines,
     remains,
@@ -121,7 +122,7 @@ describe("metrics", () => {
             samples: "sample created",
             components: "components created",
             files: "file added",
-            held: "file left out",
+            held: "file not attached",
         });
         expect(labels(REPORT).analyses).toBe("analyses created");
         mocked.default.activeLanguage = "fr";
@@ -184,11 +185,11 @@ describe("remains", () => {
             },
             {
                 key: "failed",
-                text: "1 row not written: D (Could not be written)",
+                text: "1 measurement not recorded: D (Could not be written)",
             },
             {
                 key: "held",
-                text: "3 files left out: their analysis already holds one",
+                text: "3 files not attached: already on their analysis",
             },
         ]);
     });
@@ -251,6 +252,37 @@ describe("remains", () => {
         }
     });
 
+    it("counts the notes to translate, with no link of their own", () => {
+        const found = remains({
+            rows: [],
+            resources: [],
+            report: { to_translate: 3 },
+        }).find((line) => line.key === "to_translate");
+        expect(found.text).toBe("3 notes to translate");
+        expect(found.href).toBeUndefined();
+        expect(
+            remains({
+                rows: [],
+                resources: [],
+                report: { to_translate: 1 },
+            })[0].text,
+        ).toBe("1 note to translate");
+        expect(
+            remains({ rows: [], resources: [], report: { to_translate: 0 } }),
+        ).toEqual([]);
+    });
+
+    it("sends the line without a position to the image step, through whereTo", () => {
+        const input = { rows, resources, report: {} };
+        const line = (run) =>
+            remains({ ...input, run }).find((l) => l.key === "no_position");
+        expect(line({ state: "written", rowTotals: { total: 4 } }).step).toBe(
+            "image",
+        );
+        expect(line({ state: "undone" }).step).toBeUndefined();
+        expect(line(undefined).step).toBeUndefined();
+    });
+
     it("says nothing when nothing remains", () => {
         expect(
             remains({
@@ -286,11 +318,11 @@ describe("publishView", () => {
     it("names who can publish to anyone else", () => {
         expect(publishView({ can_publish: false, drafts: 4 })).toEqual({
             kind: "sentence",
-            text: "A reviewer (group « Resource Reviewer ») can publish these drafts.",
+            text: "Only a member of the « Resource Reviewer » group can publish these drafts.",
         });
         expect(publishView({ can_publish: true, drafts: 4 }, true)).toEqual({
             kind: "sentence",
-            text: "A reviewer (group « Resource Reviewer ») can publish these drafts.",
+            text: "Only a member of the « Resource Reviewer » group can publish these drafts.",
         });
     });
 
@@ -319,6 +351,7 @@ describe("links", () => {
         explorer: "/en/discover",
         plugin: (name) => `/en/plugins/${name}`,
         csv: "/api/analysis-batches/runs/r1/report?format=csv",
+        workflows: ["measurement-files-workflow", "analysis-campaign-workflow"],
     };
 
     it("offers the document, the Data Lab, later files, another campaign and the table", () => {
@@ -329,6 +362,34 @@ describe("links", () => {
             ["again", "/en/plugins/analysis-campaign-workflow"],
             ["csv", urls.csv],
         ]);
+    });
+
+    it("offers later files and another campaign only when the server lists their workflow", () => {
+        const keys = (workflows) =>
+            links("d1", { ...urls, workflows }).map((l) => l.key);
+        expect(keys([])).toEqual(["document", "curves", "csv"]);
+        expect(keys(["analysis-campaign-workflow"])).not.toContain("files");
+        expect(keys(["measurement-files-workflow"])).not.toContain("again");
+        expect(
+            links(null, { ...urls, workflows: undefined }).map((l) => l.key),
+        ).toEqual(["csv"]);
+    });
+
+    it("adds the interpretations only when the server lists that workflow", () => {
+        const keys = (extra) =>
+            links("d1", { ...urls, ...extra }).map((l) => l.key);
+        expect(keys({})).not.toContain("interpretations");
+        expect(
+            keys({ workflows: ["analysis-campaign-workflow"] }),
+        ).not.toContain("interpretations");
+        const found = links("d 1", {
+            ...urls,
+            workflows: ["interpretations-workflow"],
+        }).find((l) => l.key === "interpretations");
+        expect(found.href).toBe(
+            "/en/plugins/interpretations-workflow?document=d%201",
+        );
+        expect(found.external).toBe(false);
     });
 
     it("keeps the campaign and the table without a document, and drops the table without a url", () => {
@@ -381,15 +442,15 @@ describe("phaseNote", () => {
     it("sends a run not written yet to the step that moves it", () => {
         expect(phaseNote({ state: "writing" })).toMatchObject({
             step: "create",
-            stepLabel: "Go to « Check and create »",
-            text: "The campaign is still being written. Go back to « Check and create » to follow it.",
+            stepLabel: "Go to « Review and create »",
+            text: "The campaign is still being created. Return to the « Review and create » step to follow its progress.",
         });
         expect(phaseNote({ state: "review" })).toMatchObject({
             step: "create",
         });
         expect(phaseNote({ state: "collecting" })).toMatchObject({
             step: "data",
-            stepLabel: "Go to « Your data »",
+            stepLabel: "Go to « Data »",
         });
     });
 
@@ -451,10 +512,9 @@ describe("undoneView", () => {
 });
 
 describe("deleteNotes", () => {
-    it("says what « Delete » removes and that full-record creations stay", () => {
+    it("says what « Delete » removes", () => {
         expect(deleteNotes(REPORT)).toEqual([
-            "« Delete » removes what this campaign created and nobody changed since: 3 analyses, 1 sample, 1 component. What changed is kept and listed.",
-            "Records created through « Open the full record » were not created by this campaign: they stay.",
+            "« Delete » removes what this campaign created and nobody has modified since: 3 analyses, 1 sample, 1 component. Anything modified since is kept and listed.",
         ]);
     });
 });
@@ -473,9 +533,25 @@ describe("images in the summary", () => {
 
     it("says what « Delete » does to the published images", () => {
         const notes = deleteNotes({ ...REPORT, manifests: 2, images: 14 });
-        expect(notes).toHaveLength(3);
-        expect(notes[2]).toContain("images");
-        expect(notes[2]).toContain("stay");
-        expect(deleteNotes(REPORT)).toHaveLength(2);
+        expect(notes).toHaveLength(2);
+        expect(notes[1]).toContain("images");
+        expect(notes[1]).toContain("is kept");
+        expect(deleteNotes(REPORT)).toHaveLength(1);
+    });
+});
+
+describe("draftsBreakdown", () => {
+    it("counts the records the campaign created, by model", () => {
+        const found = (model, action = "created") => ({ model, action });
+        expect(
+            draftsBreakdown([
+                ...Array.from({ length: 6 }, () => found("analysis")),
+                found("sample"),
+                found("sample"),
+                found("component", "existing"),
+            ]),
+        ).toBe("6 analyses, 2 samples");
+        expect(draftsBreakdown([found("analysis")])).toBe("1 analysis");
+        expect(draftsBreakdown([])).toBe("");
     });
 });

@@ -2,13 +2,14 @@ import uuid
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
 
 from arches.app.models.models import GraphModel, Node, NodeGroup, ResourceInstance
 from arches.app.utils.permission_backend import assign_perm
 from arches.extensions.controlled_lists.models import List, ListItem, ListItemValue
 
 from manuspectrum.analysis_batches import targets
-from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
+from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS, XY_PRESETS
 from manuspectrum.measurement_files import decisions
 from manuspectrum.models import AnalysisSetting, MeasurementRun
 from tests.explorer_fixtures import ACTIVE, LIFECYCLE
@@ -48,6 +49,24 @@ def make_list(cls, role, items):
     return vocab
 
 
+def offer(case, role, *slugs):
+    """Make the node of *role* (``(model slug, alias)``) point at the models *slugs*, as the designer's node form does, and drop the memoised graph indexes."""
+    slug, alias = role
+    node = Node.objects.filter(graph=case.graphs[slug], alias=alias).first()
+    node = node or Node.objects.create(
+        nodeid=uuid.uuid4(),
+        graph=case.graphs[slug],
+        nodegroup=NodeGroup.objects.create(nodegroupid=uuid.uuid4()),
+        name=alias,
+        alias=alias,
+        datatype="resource-instance-list",
+        istopnode=False,
+    )
+    node.config = {"graphs": [{"graphid": str(case.graphs[s].pk)} for s in slugs]}
+    node.save()
+    cache.clear()
+
+
 def make_lists(cls):
     """The technique, component type and colour lists, and an Instrument model with one Instrument."""
     cls.technique_ids = [XRF_ITEMS[0], XRF_ITEMS[1], OTHER_ITEM]
@@ -84,6 +103,8 @@ def make_lists(cls):
     cls.instrument = ResourceInstance.objects.create(
         graph=cls.graphs["instrument"], resource_instance_lifecycle_state_id=ACTIVE
     )
+    offer(cls, ("analysis", "performed_by_actor"), "person", "group")
+    offer(cls, ("analysis", "instrument"), "instrument")
 
 
 class TargetsCase(CatalogueCase):
@@ -117,29 +138,6 @@ class ToDecideTests(TargetsCase):
     def test_the_notice_lists_the_candidates_of_the_family(self):
         (found,) = targets.to_decide([{"technique": cell("xrf")}], {}, self.user)
         self.assertEqual([c["id"] for c in found.detail["candidates"]], XRF_ITEMS[:2])
-
-    def test_the_macro_micro_family_proposes_the_photographic_and_microscopic_items(
-        self,
-    ):
-        items = {
-            "a": {"en": "X-ray fluorescence", "fr": "Fluorescence X"},
-            "b": {"en": "macrophotography", "fr": "Macrophotographie"},
-            "c": {"en": "microscopy", "fr": "Microscopie"},
-            "d": {"en": "spectromicroscopy", "fr": "Spectromicroscopie"},
-        }
-        with mock.patch.object(targets, "items_of", return_value=items):
-            (found,) = targets.to_decide(
-                [{"technique": cell(decisions.MACRO_MICRO)}], {}, self.user
-            )
-        self.assertEqual([c["id"] for c in found.detail["candidates"]], ["b", "c"])
-
-    def test_the_macro_micro_family_proposes_the_whole_list_when_it_names_none(self):
-        items = {"a": {"en": "X-ray fluorescence", "fr": "Fluorescence X"}}
-        with mock.patch.object(targets, "items_of", return_value=items):
-            (found,) = targets.to_decide(
-                [{"technique": cell(decisions.MACRO_MICRO)}], {}, self.user
-            )
-        self.assertEqual([c["id"] for c in found.detail["candidates"]], ["a"])
 
     def test_a_remembered_technique_is_proposed_not_applied(self):
         AnalysisSetting.objects.create(
@@ -357,7 +355,109 @@ class CandidateTests(TargetsCase):
         self.assertEqual({c["id"] for c in found}, set(self.technique_ids))
 
 
+def first_item(preset):
+    return next(i for i, p in TECHNIQUE_PRESETS.items() if p == preset)
+
+
+class OrderedTechniqueTests(TargetsCase):
+    def labels(self, **texts):
+        return {item: {"en": en, "fr": fr} for item, (en, fr) in texts.items()}
+
+    def test_the_main_techniques_come_first_by_family_then_by_label_then_the_rest(self):
+        raman, fors, xrf = first_item("raman"), first_item("fors"), first_item("xrf")
+        other_xrf = XRF_ITEMS[1]
+        free_a, free_z = str(uuid.uuid4()), str(uuid.uuid4())
+        items = self.labels(
+            **{
+                free_z: ("Zeta", "Zeta"),
+                fors: ("A FORS", "A FORS"),
+                xrf: ("Zed XRF", "Zed XRF"),
+                other_xrf: ("Alpha XRF", "Alpha XRF"),
+                free_a: ("Alpha", "Alpha"),
+                raman: ("Raman", "Raman"),
+            }
+        )
+        by_family = {"xrf": [other_xrf, xrf], "raman": [raman], "fors": [fors]}
+        order = list(XY_PRESETS)
+        families = sorted(by_family, key=order.index)
+        expected = [i for family in families for i in by_family[family]]
+        self.assertEqual(
+            list(targets.ordered_techniques(items)), [*expected, free_a, free_z]
+        )
+
+    def test_the_label_language_orders_each_group(self):
+        a, b = XRF_ITEMS[:2]
+        items = self.labels(**{a: ("B", "Y"), b: ("A", "Z")})
+        self.assertEqual(list(targets.ordered_techniques(items, "en")), [b, a])
+        self.assertEqual(list(targets.ordered_techniques(items, "fr")), [a, b])
+
+    def test_an_item_added_to_the_list_lands_in_its_place_with_no_code_change(self):
+        new = ListItem.objects.create(
+            list=ListItem.objects.get(pk=XRF_ITEMS[0]).list,
+            uri="https://example.org/new-technique",
+            sortorder=9,
+        )
+        ListItemValue.objects.create(
+            list_item=new, valuetype_id="prefLabel", language_id="en", value="Aardvark"
+        )
+        order = list(targets.ordered_techniques(targets.items_of("technique")))
+        self.assertEqual(order[:2], XRF_ITEMS[:2])
+        self.assertLess(order.index(OTHER_ITEM), order.index(str(new.pk)))
+
+    def test_the_candidates_of_a_family_follow_that_order(self):
+        found = targets.technique_candidates("libs")
+        self.assertEqual(
+            [c["id"] for c in found],
+            list(targets.ordered_techniques(targets.items_of("technique"))),
+        )
+
+
+class LabelTests(TargetsCase):
+    def test_a_label_in_either_language_names_its_item(self):
+        found = targets.technique_labels()
+        self.assertEqual(found["handheld xrf"], XRF_ITEMS[0])
+        self.assertEqual(found["fluorescence x portable"], XRF_ITEMS[1])
+
+    def test_an_item_without_a_family_names_itself(self):
+        found = targets.technique_labels()
+        self.assertEqual(found["other technique"], OTHER_ITEM)
+        self.assertEqual(found["autre technique"], OTHER_ITEM)
+
+    def test_a_label_two_items_share_names_none(self):
+        items = {
+            XRF_ITEMS[0]: {"en": "XRF", "fr": "XRF"},
+            XRF_ITEMS[1]: {"en": "xrf ", "fr": "Portable"},
+        }
+        with mock.patch.object(targets, "items_of", return_value=items):
+            found = targets.technique_labels()
+        self.assertEqual(set(found), {"portable"})
+
+    def test_labels_are_compared_without_case_accent_or_extra_spaces(self):
+        self.assertEqual(targets.label_key("  Fluorescence   Éx "), "fluorescence ex")
+
+
 class ValidateTests(TargetsCase):
+    def setUp(self):
+        super().setUp()
+        offer(self, ("analysis", "performed_by_actor"), "person", "group")
+        offer(self, ("analysis", "analysis_took_place_at_place"), "place")
+        offer(self, ("analysis", "instrument"), "instrument")
+
+    def test_an_operator_of_a_model_the_node_gains_is_kept(self):
+        run = self.run_with(operators=[str(self.operator.pk), str(self.comp1.pk)])
+        self.assertEqual(targets.validate(run)["operators"], [str(self.operator.pk)])
+        offer(self, ("analysis", "performed_by_actor"), "person", "component")
+        self.assertEqual(
+            targets.validate(run)["operators"],
+            [str(self.operator.pk), str(self.comp1.pk)],
+        )
+
+    def test_a_place_of_a_model_the_node_no_longer_offers_is_dropped(self):
+        run = self.run_with(place=str(self.places["paris"].pk))
+        self.assertEqual(targets.validate(run)["place"], str(self.places["paris"].pk))
+        offer(self, ("analysis", "analysis_took_place_at_place"), "component")
+        self.assertIsNone(targets.validate(run)["place"])
+
     def test_validate_drops_a_component_of_another_document(self):
         run = self.run_with(
             components={

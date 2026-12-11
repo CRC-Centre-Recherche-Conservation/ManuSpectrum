@@ -216,7 +216,7 @@ export const foreignPoint = ({
  * A click within the tolerance of the zone point of an Analysis that is not a
  * row of the run is refused (`other_analysis`). The result is `{kind:
  * "point"|"same", items, …}` for `POST placements`, or `{refusal}` (`no_row`,
- * `not_placeable`, `not_ready`, `no_image`, `elsewhere`, `other_page`,
+ * `not_placeable`, `already_none`, `not_ready`, `no_image`, `elsewhere`, `other_page`,
  * `outside`, `no_name`, `other_analysis`, `frames_held`: an imaging row
  * that holds frames takes a zone, never a point). `latlng` is the clicked Leaflet
  * position, `zoom` the map's, `pages` the Document's pages, `features` the
@@ -279,6 +279,7 @@ export const zoneGesture = ({ row, page, pages, frame, a, b }) => {
 export const noneGesture = ({ row }) => {
     if (!row) return refused("no_row");
     if (!placeable(row)) return refused("not_placeable");
+    if (stateOf(row) === "none") return refused("already_none");
     return {
         kind: "none",
         items: [{ row: row.id, position: { ...NONE } }],
@@ -287,6 +288,29 @@ export const noneGesture = ({ row }) => {
 
 /** Whether a row waits for its page to be validated. */
 const toCheck = (row) => placeable(row) && stateOf(row) === "to_check";
+
+/** The rows of *rows* waiting to be checked whose position is not drawn on their page's own image (`page_by` is not `image`). */
+export const foreignRows = (rows) =>
+    (rows || []).filter((row) => toCheck(row) && row.page_by !== "image");
+
+/** « No position for the N rows drawn on another image »: *n* is the count of `foreignRows`. */
+export const foreignText = (n) =>
+    plural(
+        n,
+        "acImageNoneForeign",
+        "No position for the {n} measurement drawn on another image",
+        "No position for the {n} measurements drawn on another image",
+    );
+
+/** « No position » for every row of *rows* drawn on another image, in one call: `{kind: "none_many", items}` or `{refusal: "nothing_foreign"}`. */
+export const noneForeignGesture = ({ rows }) => {
+    const found = foreignRows(rows);
+    if (!found.length) return refused("nothing_foreign");
+    return {
+        kind: "none_many",
+        items: found.map((row) => ({ row: row.id, position: { ...NONE } })),
+    };
+};
 
 /** The component zones of *page* nobody checked yet, drawn on the page's own image: a zone of another image is never written, so it is never to check. */
 export const zonesToCheck = (zones, page) =>
@@ -310,7 +334,7 @@ export const zonesToCheck = (zones, page) =>
 export const validateGesture = ({ rows, zones, page }) => {
     const waiting = (rows || []).filter(toCheck);
     const marked = zonesToCheck(zones, page);
-    const foreign = waiting.filter((row) => row.page_by !== "image");
+    const foreign = foreignRows(waiting);
     if (foreign.length) {
         return {
             refusal: "foreign_image",
@@ -440,9 +464,13 @@ const REFUSALS = {
     ],
     outside: ["acImageOutside", "That place is outside the image."],
     no_area: ["acImageNoArea", "Drag a rectangle that has an area."],
+    already_none: [
+        "acImageAlreadyNone",
+        "This measurement already has no position.",
+    ],
     not_placeable: [
         "acImageNotPlaceable",
-        "This measurement cannot be placed: its zone is already stored or it is written.",
+        "This measurement cannot be placed: its zone is already recorded or the measurement has been recorded.",
     ],
     elsewhere: [
         "acImageElsewhere",
@@ -450,7 +478,7 @@ const REFUSALS = {
     ],
     no_name: [
         "acImageNoName",
-        "The measurement at that place has neither a point name nor a code to share.",
+        "The measurement at this location has neither a measurement-spot name nor a code that can be shared.",
     ],
     nothing_to_validate: [
         "acImageNothingToValidate",
@@ -459,6 +487,10 @@ const REFUSALS = {
     no_image: [
         "acImageNoImage",
         "This page has no image to place the measurement on.",
+    ],
+    nothing_foreign: [
+        "acImageNothingForeign",
+        "No position on this page is drawn on another image.",
     ],
     foreign_image: [
         "acImageForeignImage",
@@ -470,7 +502,7 @@ const REFUSALS = {
     ],
     other_analysis: [
         "acImageOtherAnalysis",
-        "That point belongs to an analysis that is not in this campaign: take up the existing analyses of the document in the data step to repeat it.",
+        "This point belongs to an analysis outside this campaign. To place it again, include the document's existing analyses at the « Data » step.",
     ],
     busy: [
         "acImageBusy",
@@ -530,6 +562,14 @@ export const liveText = (result, row, page) => {
     }
     if (result.kind === "none") {
         return tv("acImageNoPosition", "{code}: no position.", { code });
+    }
+    if (result.kind === "none_many") {
+        return plural(
+            result.items.length,
+            "acImageNoPositionMany",
+            "{n} measurement set to no position.",
+            "{n} measurements set to no position.",
+        );
     }
     const zones = Object.keys(result.zones || {}).length;
     const positions = plural(
@@ -594,7 +634,7 @@ export const rowLine = (row) => {
 export const groupLabel = (group) =>
     group.page && group.label
         ? group.label
-        : t("acImageWithoutFolio", "Without a page");
+        : t("acImageWithoutFolio", "No folio");
 
 /** « 3 to place · 1 to check » from the counts of a group, a part left out at zero. */
 export const countsText = (counts) =>

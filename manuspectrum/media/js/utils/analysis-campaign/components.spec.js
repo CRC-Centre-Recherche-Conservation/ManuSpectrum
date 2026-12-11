@@ -14,8 +14,10 @@ import {
     selectOptions,
     selectValue,
 } from "./components";
+import { resetReference, setFields } from "../measurement-files/reference";
 
 beforeEach(() => {
+    resetReference();
     mocked.default.activeLanguage = "en";
     mocked.default.translations = {};
 });
@@ -123,10 +125,10 @@ describe("groupRows", () => {
     it("gives each line its reason", () => {
         const lines = groupRows(notices, [], options, targets, rows);
         expect(lines[0].why).toBe(
-            "the zone of this component holds the point of your export",
+            "the Annotate-On point lies within this component's zone",
         );
         expect(lines[1].why).toBe("no component recognised");
-        expect(lines[2].why).toBe("chosen by you");
+        expect(lines[2].why).toBe("chosen manually");
         const byName = groupRows(
             [
                 {
@@ -284,6 +286,16 @@ describe("decisionBody", () => {
         ).toBe("k1");
     });
 
+    it("sends one name per language of the site, whatever they are", () => {
+        setFields({ languages: ["en", "fr", "de"] });
+        const body = decisionBody("k", {
+            action: "create",
+            name: { en: "Red", fr: "Rouge", de: " Rot " },
+            type: "t1",
+        });
+        expect(body.value.name).toEqual({ en: "Red", fr: "Rouge", de: "Rot" });
+    });
+
     it("refuses an action it does not know", () => {
         expect(() => decisionBody("k", { action: "merge" })).toThrow();
     });
@@ -295,6 +307,23 @@ describe("createError", () => {
         type: "t1",
         colour: "",
         ...extra,
+    });
+
+    it("asks for a name in every language the site has", () => {
+        setFields({
+            languages: [{ code: "en" }, { code: "fr" }, { code: "de" }],
+        });
+        expect(createError(draft())).toBe("Every name is required.");
+        expect(
+            createError(draft({ name: { en: "Red", fr: "Rouge", de: "Rot" } })),
+        ).toBeNull();
+    });
+
+    it("words the missing name by the number of languages", () => {
+        setFields({ languages: [{ code: "en" }] });
+        expect(createError(draft({ name: { en: "" } }))).toBe(
+            "The name is required.",
+        );
     });
 
     it("accepts a complete draft", () => {

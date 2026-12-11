@@ -1377,7 +1377,7 @@ IMAGE_STEP_VIEWER_BLOCKS = ("tabs", "sidepanel", "content_management", "gallery_
 
 
 def image_step_viewer_problems(viewer, template, workbench):
-    """What the step « On the image » relies on in Arches' IIIF viewer, its template and `workbench.htm`.
+    """What the step « Location » relies on in Arches' IIIF viewer, its template and `workbench.htm`.
 
     The viewmodel: the observables the step reads or sets (`map`, `manifest`,
     `editManifest`, `canvas`, `manifestData`, `annotationNodes` with an
@@ -1395,7 +1395,7 @@ def image_step_viewer_problems(viewer, template, workbench):
         if bare(snippet) not in source:
             problems.append(
                 f"iiif-viewer.js no longer contains `{snippet}`: check the step "
-                "« On the image » (`ac-image-step.js`) still finds what it reads or sets."
+                "« Location » (`ac-image-step.js`) still finds what it reads or sets."
             )
     for block in IMAGE_STEP_VIEWER_BLOCKS:
         if "{% block " + block + " %}" not in template or (
@@ -1429,7 +1429,7 @@ def image_step_viewer_problems(viewer, template, workbench):
 
 
 class ImageStepViewerContractTests(unittest.TestCase):
-    """What the campaign's step « On the image » relies on in Arches' IIIF viewer.
+    """What the campaign's step « Location » relies on in Arches' IIIF viewer.
 
     The step applies `IIIFViewerViewmodel` and extends its template through
     blocks (`manuspectrum/templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm`,
@@ -1589,6 +1589,18 @@ class ManifestViewContractTests(unittest.TestCase):
             missing_manifest_view_snippets(self.source()),
             [],
             f"Arches' manifest_manager view changed: {self.RECHECK}.",
+        )
+
+    def test_the_suffixes_the_core_view_takes_are_the_ones_the_campaign_sends(self):
+        from manuspectrum.constants.analysis_batches import MANIFEST_SUFFIXES
+
+        source = self.source()
+        listed = source.partition("acceptable_types = [")[2].partition("]")[0]
+        self.assertEqual(
+            sorted(re.findall(r'"(\.[a-z]+)"', listed)),
+            sorted(MANIFEST_SUFFIXES),
+            f"Arches' manifest_manager accepts other image types: {self.RECHECK}, "
+            "and MANIFEST_SUFFIXES.",
         )
 
     def test_the_credit_is_not_passed_when_a_manifest_is_created(self):

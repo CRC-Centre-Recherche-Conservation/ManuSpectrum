@@ -25,31 +25,31 @@ export const recapMetrics = (summary) => {
         {
             key: "raw",
             value: planned.raw_files || 0,
-            label: t("mfRunMetricRaw", "raw files added"),
+            label: t("mfRunMetricRaw", "raw files attached"),
             tone: "primary",
         },
         {
             key: "csv",
             value: planned.csv_files || 0,
-            label: t("mfRunMetricCsv", "CSV written"),
+            label: t("mfRunMetricCsv", "CSV files attached"),
             tone: "primary",
         },
         {
             key: "tiles",
             value: planned.tiles || 0,
-            label: t("mfRunMetricTiles", "new tiles"),
+            label: t("mfRunMetricTiles", "new file entries"),
             tone: "plain",
         },
         {
             key: "analyses",
             value: planned.analyses || 0,
-            label: t("mfRunMetricAnalyses", "analyses touched"),
+            label: t("mfRunMetricAnalyses", "analyses updated"),
             tone: "plain",
         },
         {
             key: "aside",
             value: (review.aside || 0) + (review.no_analysis || 0),
-            label: t("mfRunMetricAside", "not written"),
+            label: t("mfRunMetricAside", "not attached"),
             tone: "plain",
         },
     ];
@@ -63,8 +63,8 @@ export const railText = (planned) => {
         tiles: plural(
             tiles,
             "mfRunPlanTiles",
-            "{n} tile to write",
-            "{n} tiles to write",
+            "{n} file entry to attach",
+            "{n} file entries to attach",
         ),
         analyses: plural(
             analyses,
@@ -87,8 +87,8 @@ export const blockedNotice = (can) => {
             text: plural(
                 can.n || 0,
                 "mfRunPending",
-                "{n} file is still to decide at the « Review » step: the batch cannot run yet.",
-                "{n} files are still to decide at the « Review » step: the batch cannot run yet.",
+                "{n} file still awaits a decision at the « Review » step: the import cannot start yet.",
+                "{n} files still await a decision at the « Review » step: the import cannot start yet.",
             ),
         };
     }
@@ -97,7 +97,7 @@ export const blockedNotice = (can) => {
             step: "review",
             text: t(
                 "mfRunNothing",
-                "Nothing to write: every file is set aside or has no analysis. Go back to the « Review » step.",
+                "Nothing to attach: every file is excluded or has no analysis. Return to the « Review » step.",
             ),
         };
     }
@@ -109,8 +109,8 @@ export const progressView = (progress) => ({
     line: plural(
         progress.total,
         "mfRunTiles",
-        "{done} / {n} tile",
-        "{done} / {n} tiles",
+        "{done} / {n} file entry",
+        "{done} / {n} file entries",
         { done: progress.done },
     ),
     percent: `${progress.percent}%`,
@@ -123,8 +123,8 @@ export const failureLine = (progress) =>
         ? plural(
               progress.failed,
               "mfRunFailLine",
-              "{done} written · {n} failed",
-              "{done} written · {n} failed",
+              "{done} attached · {n} failed",
+              "{done} attached · {n} failed",
               { done: progress.done },
           )
         : "";
@@ -138,7 +138,7 @@ export const stoppedNote = (
     progress,
     [key, fallback] = [
         "mfRunStopped",
-        "The batch was stopped: {done} of {total} tiles written.",
+        "The import was stopped: {done} of {total} file entries attached.",
     ],
 ) =>
     progress.failed === 0 && progress.done < progress.total
@@ -155,8 +155,8 @@ export const isResume = (phase, progress) =>
 /** Label of the start button: the rest of a stopped run, else the whole batch. */
 export const executeLabel = (resume) =>
     resume
-        ? t("mfRunWriteRest", "Write the rest")
-        : t("mfRunExecute", "Run the batch");
+        ? t("mfRunWriteRest", "Import the remaining files")
+        : t("mfRunExecute", "Start the import");
 
 /** Time since the start, empty when the start time is unknown. */
 export const clockText = (startedAt, now) =>
@@ -164,14 +164,14 @@ export const clockText = (startedAt, now) =>
 
 /** The line of the progress box. */
 export const statusTitle = ({ phase, stopRequested }) => {
-    if (phase !== "writing") return t("mfRunDone", "Batch processed");
+    if (phase !== "writing") return t("mfRunDone", "Import completed");
     return stopRequested
         ? t("mfRunStopping", "Stopping after the current analysis…")
-        : t("mfRunWriting", "Writing the tiles…");
+        : t("mfRunWriting", "Attaching the files…");
 };
 
 const BADGES = {
-    written: ["written", "fa-check", "mfRunBadgeWritten", "Written"],
+    written: ["written", "fa-check", "mfRunBadgeWritten", "Attached"],
     claimed: ["running", "fa-refresh", "mfRunBadgeRunning", "In progress"],
     failed: ["failed", "fa-times", "mfRunBadgeFailed", "Error"],
 };

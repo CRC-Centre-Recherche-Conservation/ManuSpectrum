@@ -94,6 +94,7 @@ import {
     unlockedRows,
     visibleGroups,
 } from "utils/measurement-files/review-step";
+import { loadReference } from "utils/measurement-files/reference";
 import {
     formatLabel,
     labRows,
@@ -277,8 +278,8 @@ const viewModel = function (params) {
         plural(
             self.causeLines().hiddenCount,
             "mfCausesMore",
-            "Show {n} other cause",
-            "Show {n} other causes",
+            "Show {n} other point",
+            "Show {n} other points",
         ),
     );
     this.hasDecisions = ko.pureComputed(() => self.decisions().length > 0);
@@ -322,7 +323,7 @@ const viewModel = function (params) {
         ),
     );
     this.dictionaryText = ko.pureComputed(() =>
-        tv("mfDictionaryLink", "Your dictionary ({n})", {
+        tv("mfDictionaryLink", "Code dictionary ({n})", {
             n: self.codes().count,
         }),
     );
@@ -567,6 +568,7 @@ const viewModel = function (params) {
 
     const loadCodes = async ({ refresh = false } = {}) => {
         if (refresh) store.drop(KEYS.codes);
+        await loadReference(store, api);
         self.codes(codesView(await store.memo(KEYS.codes, () => api.codes())));
     };
 
@@ -614,6 +616,7 @@ const viewModel = function (params) {
         const answer = await store.memo(KEYS.table(JSON.stringify(query)), () =>
             api.reviewItems(runId, query),
         );
+        await loadReference(store, api);
         if (disposed) return;
         self.recognised(recognisedTable(answer.items));
         self.lab(labView(labRows(answer.items)));

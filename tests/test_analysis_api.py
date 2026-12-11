@@ -1,4 +1,5 @@
 from datetime import timedelta
+import io
 import json
 import re
 import uuid
@@ -16,10 +17,18 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone, translation
 from django.utils.translation import gettext
+from openpyxl import load_workbook
 
-from arches.app.models.models import Node, NodeGroup, ResourceInstance, TileModel
+from arches.app.models.models import (
+    Node,
+    NodeGroup,
+    Plugin,
+    ResourceInstance,
+    TileModel,
+)
 from arches.app.models.resource import Resource
-from arches.app.utils.permission_backend import assign_perm
+from arches.app.utils.permission_backend import assign_perm, remove_perm
+from arches.extensions.controlled_lists.models import List, ListItem, ListItemValue
 
 from manuspectrum.analysis_batches import closeups, geometry, placement
 from manuspectrum.analysis_batches import rows as batch_rows
@@ -27,12 +36,13 @@ from manuspectrum.analysis_batches import undo as batch_undo
 from manuspectrum.analysis_batches import settings_store, writer
 from manuspectrum.analysis_batches import targets as batch_targets
 from manuspectrum.constants import analysis_batches as batch_constants
+from manuspectrum.constants import measurement_files as measurement_constants
 from manuspectrum.constants.analysis_batches import (
     MAX_EXCLUDED_WORDS,
     MAX_PAIRS,
     MAX_TYPED_ROWS,
 )
-from manuspectrum.measurement_files import intake, matching, prepare, staging
+from manuspectrum.measurement_files import decisions, intake, matching, prepare, staging
 from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
 from manuspectrum.models import (
@@ -349,7 +359,7 @@ class FilesTests(ApiCase):
             run,
             [
                 SimpleUploadedFile("S1_f12v_X03.mca", b"alpha"),
-                SimpleUploadedFile("S1_f12v_map2-Fe.png", b"\x89PNG-fe"),
+                SimpleUploadedFile("S1_f12v_map2-Fe.png", b"\x89PNG\r\n\x1a\n-fe"),
                 SimpleUploadedFile("rapport.pdf", b"%PDF-1.4"),
             ],
         )
@@ -374,8 +384,8 @@ class FilesTests(ApiCase):
         body = self.post_files(run, SimpleUploadedFile("rapport.pdf", b"%PDF")).json()
         self.assertEqual(
             body["rejected"][0]["label"],
-            "Ce document a été écarté : le workflow lit des fichiers de mesure, "
-            "des tableaux et des images, pas des rapports.",
+            "Ce document n'a pas été lu : la campagne lit les fichiers de mesure, "
+            "les tableaux et les images, pas les rapports ni les présentations.",
         )
 
     def test_an_image_that_belongs_to_a_row_is_not_set_aside(self):
@@ -519,6 +529,20 @@ class RowsTests(ApiCase):
         self.assertEqual(set(first["files"][0]), {"id", "name", "nature", "outcome"})
         for cell in first["cells"].values():
             self.assertEqual(set(cell), {"value", "degree", "source", "conflict"})
+
+    def test_a_row_says_what_it_lacks(self):
+        run = self.reviewed()
+        created = self.send("post", self.name("rows", run), {"kind": "point"})
+        listed = {
+            r["id"]: r for r in self.client.get(self.name("rows", run)).json()["rows"]
+        }
+        self.assertEqual(
+            listed[created.json()["row"]["id"]]["missing"], ["code", "technique"]
+        )
+        self.assertEqual(
+            [r["missing"] for r in listed.values() if r["origin"] == "sources"],
+            [[], []],
+        )
 
     def test_a_row_carries_its_key(self):
         run = self.reviewed()
@@ -762,10 +786,12 @@ class RowsTests(ApiCase):
 
 
 class DecisionTests(ApiCase):
-    def decide(self, run, kind, key, action, value=None):
+    def decide(self, run, kind, key, action, value=None, remember=None):
         body = {"kind": kind, "key": key, "action": action}
         if value is not None:
             body["value"] = value
+        if remember is not None:
+            body["remember"] = remember
         return self.send("post", self.name("decisions", run), body)
 
     def tabled(self, **options):
@@ -794,7 +820,9 @@ class DecisionTests(ApiCase):
 
     def test_a_map_decision_is_remembered_for_the_next_batch(self):
         first = self.tabled()
-        response = self.decide(first, "unknown_column", "Opérateur", "map", "note")
+        response = self.decide(
+            first, "unknown_column", "Opérateur", "map", "note", remember=True
+        )
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(
             ("unknown_column", "Opérateur"),
@@ -812,9 +840,67 @@ class DecisionTests(ApiCase):
             },
         )
 
+    def test_an_answer_without_remember_applies_to_this_campaign_only(self):
+        first = self.tabled()
+        response = self.decide(first, "unknown_column", "Opérateur", "map", "note")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(
+            ("unknown_column", "Opérateur"),
+            {(i["kind"], i["key"]) for i in response.json()["items"]},
+        )
+        self.assertEqual(settings_store.load(self.editor, "column"), {})
+        first.refresh_from_db()
+        self.assertEqual(first.options["answers"], {"column": {"operateur": "note"}})
+        again = self.client.get(self.name("to-decide", first)).json()["items"]
+        self.assertNotIn(
+            ("unknown_column", "Opérateur"), {(i["kind"], i["key"]) for i in again}
+        )
+        second = self.tabled()
+        self.assertIn(
+            ("unknown_column", "Opérateur"),
+            {
+                (i["kind"], i["key"])
+                for i in self.client.get(self.name("to-decide", second)).json()["items"]
+            },
+        )
+
+    def test_an_answer_can_be_changed_in_the_campaign(self):
+        run = self.tabled()
+        self.decide(run, "unknown_column", "Opérateur", "ignore")
+        self.decide(run, "unknown_column", "Opérateur", "map", "note")
+        run.refresh_from_db()
+        self.assertEqual(run.options["answers"], {"column": {"operateur": "note"}})
+
+    def test_an_answer_wins_over_the_remembered_one_in_this_campaign(self):
+        settings_store.remember(self.editor, "column", "Opérateur", "ignore")
+        run = self.tabled()
+        self.decide(run, "unknown_column", "Opérateur", "map", "note")
+        tables = self.client.get(self.name("tables", run)).json()["tables"]
+        columns = {c["header"]: c["field"] for c in tables[0]["columns"]}
+        self.assertEqual(columns["Opérateur"], "note")
+        self.assertEqual(
+            settings_store.load(self.editor, "column"), {"operateur": "ignore"}
+        )
+
+    def test_remember_must_be_a_bool(self):
+        run = self.tabled()
+        for bad in ("yes", 1, None, [True]):
+            response = self.send(
+                "post",
+                self.name("decisions", run),
+                {
+                    "kind": "unknown_column",
+                    "key": "Opérateur",
+                    "action": "ignore",
+                    "remember": bad,
+                },
+            )
+            self.assertEqual(response.status_code, 400, bad)
+        self.assertEqual(settings_store.load(self.editor, "column"), {})
+
     def test_an_ignored_column_is_not_asked_again(self):
         first = self.tabled()
-        self.decide(first, "unknown_column", "Opérateur", "ignore")
+        self.decide(first, "unknown_column", "Opérateur", "ignore", remember=True)
         self.assertEqual(
             settings_store.load(self.editor, "column")["operateur"], "ignore"
         )
@@ -827,7 +913,7 @@ class DecisionTests(ApiCase):
 
     def test_an_unknown_word_is_mapped_to_a_family_or_excluded(self):
         run = self.tabled()
-        mapped = self.decide(run, "unknown_word", "rouge", "map", "xrf")
+        mapped = self.decide(run, "unknown_word", "rouge", "map", "xrf", remember=True)
         self.assertEqual(mapped.status_code, 200)
         self.assertEqual(settings_store.load(self.editor, "word")["rouge"], "xrf")
         self.assertEqual(
@@ -865,7 +951,9 @@ class DecisionTests(ApiCase):
                 self.decide(run, "unknown_word", "Mystery", "map", bad).status_code, 400
             )
         value = {"kind": "imaging", "family": "xrf"}
-        response = self.decide(run, "unknown_word", "Mystery", "map", value)
+        response = self.decide(
+            run, "unknown_word", "Mystery", "map", value, remember=True
+        )
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(
             ("unknown_word", "Mystery"),
@@ -930,7 +1018,7 @@ class DecisionTests(ApiCase):
 
     def test_a_kept_source_is_remembered_for_that_field(self):
         run = self.tabled()
-        response = self.decide(run, "conflict", "date", "keep", "table")
+        response = self.decide(run, "conflict", "date", "keep", "table", remember=True)
         self.assertEqual(response.status_code, 200)
         order = settings_store.load(self.editor, "priority")["date"]
         self.assertEqual(order[2], "table")
@@ -942,12 +1030,12 @@ class DecisionTests(ApiCase):
 
     def test_a_kept_source_goes_after_existing_and_typed(self):
         run = self.tabled()
-        self.decide(run, "conflict", "date", "keep", "table")
+        self.decide(run, "conflict", "date", "keep", "table", remember=True)
         self.assertEqual(
             settings_store.load(self.editor, "priority")["date"],
             ["existing", "typed", "table", "header", "name", "campaign"],
         )
-        self.decide(run, "conflict", "code", "keep", "name")
+        self.decide(run, "conflict", "code", "keep", "name", remember=True)
         order = settings_store.load(self.editor, "priority")["code"]
         self.assertEqual(order[:3], ["existing", "typed", "name"])
         self.assertEqual(sorted(order), sorted(set(order)))
@@ -1005,11 +1093,52 @@ class TargetChoiceTests(ApiCase):
         super().setUpTestData()
         make_lists(cls)
 
-    def decide(self, run, kind, key, action, value=None):
-        body = {"kind": kind, "key": key, "action": action}
-        if value is not None:
-            body["value"] = value
+    def decide(
+        self, run, kind, key, action=None, value=None, remember=None, forget=None
+    ):
+        body = {"kind": kind, "key": key}
+        for name, given in (
+            ("action", action),
+            ("value", value),
+            ("remember", remember),
+            ("forget", forget),
+        ):
+            if given is not None:
+                body[name] = given
         return self.send("post", self.name("decisions", run), body)
+
+    def test_a_technique_item_typed_in_the_cell_makes_the_row_ready(self):
+        run = self.make_batch(**CAMPAIGN)
+        self.table_upload(
+            run, "Code;Folio;Zone;Technique\nQ7;12v;rouge;mystery\n", "points.csv"
+        )
+        run = self.prepared_from(run)
+        row = AnalysisRow.objects.get(run=run)
+        response = self.send(
+            "patch",
+            self.name("row", run, row_id=row.id),
+            {"field": "technique", "value": XRF_ITEMS[1]},
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["row"]["state"], "ready")
+        row.refresh_from_db()
+        self.assertEqual(row.cells["technique"]["value"], XRF_ITEMS[1])
+        plan = self.client.get(self.name("plan", run)).json()
+        self.assertNotIn("technique_undecided", str(plan))
+
+    def test_a_value_that_is_neither_a_family_nor_an_item_is_refused(self):
+        run = self.make_batch(**CAMPAIGN)
+        self.table_upload(
+            run, "Code;Folio;Zone;Technique\nQ7;12v;rouge;mystery\n", "points.csv"
+        )
+        run = self.prepared_from(run)
+        row = AnalysisRow.objects.get(run=run)
+        response = self.send(
+            "patch",
+            self.name("row", run, row_id=row.id),
+            {"field": "technique", "value": str(uuid.uuid4())},
+        )
+        self.assertEqual(response.status_code, 400)
 
     def typed_run(self, **options):
         run = self.make_batch(state="review", **{**CAMPAIGN, **options})
@@ -1036,7 +1165,9 @@ class TargetChoiceTests(ApiCase):
 
     def test_a_technique_is_chosen_and_remembered(self):
         run = self.typed_run()
-        response = self.decide(run, "technique", "xrf", "choose", XRF_ITEMS[0])
+        response = self.decide(
+            run, "technique", "xrf", "choose", XRF_ITEMS[0], remember=True
+        )
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(("technique", "xrf"), self.kinds(response))
         run.refresh_from_db()
@@ -1044,6 +1175,22 @@ class TargetChoiceTests(ApiCase):
         self.assertEqual(
             settings_store.load(self.editor, "technique"), {"xrf": XRF_ITEMS[0]}
         )
+
+    def test_a_technique_choice_is_withdrawn_and_its_question_comes_back(self):
+        run = self.typed_run()
+        self.decide(run, "technique", "xrf", "choose", XRF_ITEMS[0])
+        response = self.decide(run, "technique", "xrf", forget=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(("technique", "xrf"), self.kinds(response))
+        run.refresh_from_db()
+        self.assertEqual(run.options["techniques"], {})
+
+    def test_a_technique_chosen_without_remember_is_not_stored_in_the_settings(self):
+        run = self.typed_run()
+        self.decide(run, "technique", "xrf", "choose", XRF_ITEMS[0])
+        run.refresh_from_db()
+        self.assertEqual(run.options["techniques"], {"xrf": XRF_ITEMS[0]})
+        self.assertEqual(settings_store.load(self.editor, "technique"), {})
 
     def test_an_item_outside_the_technique_list_is_a_bad_value(self):
         run = self.typed_run()
@@ -1234,6 +1381,17 @@ class TargetChoiceTests(ApiCase):
         )
         self.assertEqual(set(self.notices(run, "technique")), {"xrd"})
 
+    def test_a_component_choice_gone_stale_is_asked_again_when_the_notices_refresh(
+        self,
+    ):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        self.typed_row(run, "Lettrine")
+        key = "12v|lettrine"
+        stale = {"action": "existing", "component": str(uuid.uuid4())}
+        batch_rows.set_options(run, components={key: stale})
+        batch_rows.refresh_notices(run)
+        self.assertIn(key, self.notices(run))
+
     def test_an_edit_that_cannot_change_the_notices_rebuilds_nothing(self):
         run = self.make_batch(state="review", **CAMPAIGN)
         row = self.typed_row(run, "Lettrine")
@@ -1378,9 +1536,39 @@ class TargetChoiceTests(ApiCase):
         self.assertIn("private", response.headers["Cache-Control"])
 
     def test_the_techniques_route_refuses_an_unknown_family(self):
-        for query in ("?family=nope", "", "?family="):
+        for query in ("?family=nope", "?family="):
             response = self.client.get(self.name("techniques") + query)
             self.assertEqual((query, response.status_code), (query, 400))
+
+    def test_the_techniques_route_without_family_lists_every_item_with_its_family(self):
+        spare = ListItem.objects.create(
+            id=uuid.uuid4(),
+            list=List.objects.get(name="campaign.analysis_technique_used"),
+            uri="https://example.org/no-preset",
+            sortorder=9,
+        )
+        ListItemValue.objects.create(
+            list_item=spare, valuetype_id="prefLabel", language_id="en", value="Zeta"
+        )
+        response = self.client.get(self.name("techniques"))
+        self.assertEqual(response.status_code, 200)
+        items = response.json()["items"]
+        self.assertEqual(
+            [i["id"] for i in items],
+            [
+                c["id"]
+                for c in batch_targets.labelled(
+                    batch_targets.ordered_techniques(
+                        batch_targets.items_of("technique")
+                    )
+                )
+            ],
+        )
+        self.assertEqual(items[-1]["id"], str(spare.id))
+        self.assertEqual(set(items[0]), {"id", "labels", "family"})
+        families = {i["id"]: i["family"] for i in items}
+        self.assertEqual(families[XRF_ITEMS[0]], "xrf")
+        self.assertIsNone(families[str(spare.id)])
 
     def test_the_techniques_route_is_for_resource_editors(self):
         reader = User.objects.create_user("plain_reader_2", password="x")
@@ -1418,10 +1606,12 @@ class TargetChoiceTests(ApiCase):
 
 
 class FieldTrialDecisionTests(ApiCase):
-    def decide(self, run, kind, key, action, value=None):
+    def decide(self, run, kind, key, action, value=None, remember=None):
         body = {"kind": kind, "key": key, "action": action}
         if value is not None:
             body["value"] = value
+        if remember is not None:
+            body["remember"] = remember
         return self.send("post", self.name("decisions", run), body)
 
     def mixed(self, **options):
@@ -1779,7 +1969,7 @@ class PlanTests(ApiCase):
         self.assertEqual(body["rows"][0]["blockers"], ["technique_undecided"])
         self.assertEqual(
             body["labels"]["blockers"]["technique_undecided"],
-            "La technique de cette mesure n'est pas associée à un élément de notre liste.",
+            "La technique de cette mesure n'est associée à aucun terme de la liste de référence.",
         )
         self.assertEqual(
             body["labels"]["warnings"], {}, "only the codes the answer holds"
@@ -1966,6 +2156,7 @@ class DepositedFilesTests(ApiCase):
                     "added",
                     "alert",
                     "kept",
+                    "removed",
                     "error",
                     "error_label",
                 },
@@ -2038,6 +2229,27 @@ class DepositedFilesTests(ApiCase):
         self.decide(run, [item], "restore")
         self.assertNotEqual(self.by_name(run)["X3_f12v.mca"]["decision"], "aside")
 
+    def built(self, *names):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        items = [self.measure(run, name) for name in names]
+        batch_rows.build_rows(run)
+        return run, items
+
+    def test_a_file_set_aside_takes_the_measurement_only_it_makes(self):
+        run, [a, _b] = self.built("X3_f12v.mca", "X4_f12v.mca")
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 2)
+        self.assertEqual(self.decide(run, [a], "aside").status_code, 200)
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 1)
+        self.assertEqual(self.decide(run, [a], "restore").status_code, 200)
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 2)
+
+    def test_a_row_that_still_has_another_file_stays(self):
+        run, [a, b] = self.built("S1_f12v_X03.mca", "S1_f12v_X03b.mca")
+        self.assertEqual(AnalysisRow.objects.filter(run=run).count(), 1)
+        self.decide(run, [a], "aside")
+        (row,) = AnalysisRow.objects.filter(run=run)
+        self.assertEqual([i.pk for i in row.files.all()], [b.pk])
+
     def test_raw_only_keeps_a_convertible_raw_file_alone(self):
         run, [item] = self.reviewed_run("X3_f12v.mca")
         self.assertEqual(self.decide(run, [item], "raw_only").status_code, 200)
@@ -2059,7 +2271,7 @@ class DepositedFilesTests(ApiCase):
             entry["cause"],
             {
                 "code": "already_provided",
-                "label": "This file is already provided on the analysis.",
+                "label": "This file is already attached to the analysis.",
             },
         )
         card = SimpleNamespace(id=str(held))
@@ -2069,6 +2281,37 @@ class DepositedFilesTests(ApiCase):
         entry = self.by_name(run)["X3_f12v.mca"]
         self.assertEqual(entry["decision"], "ready")
         self.assertEqual(entry["cause"]["code"], "already_provided")
+
+    def test_the_cause_of_a_file_follows_the_requests_language_not_the_runs(self):
+        run, [item] = self.reviewed_run("X3_f12v.mca")
+        MeasurementItem.objects.filter(pk=item.pk).update(
+            cause="already_provided", decision="pending"
+        )
+        MeasurementRun.objects.filter(pk=run.pk).update(language="en")
+        french = self.client.get(self.name("files", run), HTTP_ACCEPT_LANGUAGE="fr")
+        self.assertEqual(
+            french.json()["files"][0]["cause"]["label"],
+            "Ce fichier est déjà joint à l'analyse.",
+        )
+        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
+        english = self.client.get(self.name("files", run), HTTP_ACCEPT_LANGUAGE="en")
+        self.assertEqual(
+            english.json()["files"][0]["cause"]["label"],
+            "This file is already attached to the analysis.",
+        )
+
+    @staticmethod
+    def card(held):
+        return SimpleNamespace(
+            id=str(held),
+            editable=True,
+            projects=(),
+            name="",
+            identifiers=(),
+            folio_sources=(),
+            technique_label={},
+            technique_preset=None,
+        )
 
     def held_file(self, run, name="X3_f12v.mca"):
         item = MeasurementItem.objects.get(run=run, source_name=name)
@@ -2082,7 +2325,7 @@ class DepositedFilesTests(ApiCase):
         return item, mock.patch.object(
             prepare,
             "load_snapshot",
-            return_value=([SimpleNamespace(id=str(held), editable=True)], ""),
+            return_value=([self.card(held)], ""),
         )
 
     def added(self, run):
@@ -2437,6 +2680,9 @@ class WriteRouteTests(ApiCase):
         self.assertEqual((body["rows"]["ready"], body["phase"]), (1, "rows"))
         run.refresh_from_db()
         self.assertEqual(run.options["write_skipped"], [str(other.pk)])
+        shown = self.client.get(self.name("run", run)).json()
+        shown = shown.get("run", shown)
+        self.assertEqual(shown["options"]["write_skipped"], [str(other.pk)])
 
     def test_a_second_write_is_busy(self):
         run = self.typed_run()
@@ -2868,6 +3114,7 @@ class UndoRouteTests(ApiCase):
                     "failed": 1,
                     "held": 0,
                     "whole_document": 0,
+                    "to_translate": 0,
                     "manifests": 0,
                     "images": 0,
                     "resources": [],
@@ -3072,13 +3319,13 @@ class RowErrorTests(ApiCase):
         self.add(english, 1, error="write_failed")
         self.assertEqual(
             self.listed(english)[0]["error"],
-            {"code": "write_failed", "label": "The write failed; try again."},
+            {"code": "write_failed", "label": "Recording failed; try again."},
         )
         french = self.run_in("fr")
         self.add(french, 1, error="write_failed")
         self.assertEqual(
             self.listed(french)[0]["error"],
-            {"code": "write_failed", "label": "L'écriture a échoué ; réessayez."},
+            {"code": "write_failed", "label": "L'enregistrement a échoué ; réessayez."},
         )
 
     def test_a_row_without_error_carries_none(self):
@@ -3183,7 +3430,13 @@ class LoneImageTests(ApiCase):
     def upload(self, run, name, size, query="alone=1"):
         return self.client.post(
             self.name("files", run) + (f"?{query}" if query else ""),
-            {"files": SimpleUploadedFile(name, b"x" * size)},
+            {
+                "files": SimpleUploadedFile(
+                    name,
+                    (b"\x89PNG\r\n\x1a\n" if name.endswith(".png") else b"")
+                    + b"x" * size,
+                )
+            },
         )
 
     def test_a_lone_image_over_the_request_cap_is_accepted(self):
@@ -3385,7 +3638,7 @@ class FieldsTests(ApiCase):
         body = self.client.get(self.name("fields")).json()
         graph = lambda slug: str(self.graphs[slug].pk)
         self.assertEqual(
-            body,
+            {k: body[k] for k in self.NODES},
             {
                 "project": {"graphids": [graph("project")]},
                 "operators": {"graphids": [graph("person"), graph("group")]},
@@ -3395,6 +3648,77 @@ class FieldsTests(ApiCase):
                 "sample": {"graphids": [graph("sample")]},
             },
         )
+
+    def test_the_fields_answer_carries_the_server_bounds_and_vocabularies(self):
+        body = self.client.get(self.name("fields")).json()
+        self.assertEqual(body["image_max_bytes"], settings.ANALYSIS_IMAGE_MAX_BYTES)
+        self.assertEqual(body["bulk_max"], batch_constants.MAX_BULK_ROWS)
+        self.assertEqual(body["decision_key_max"], batch_constants.DECISION_KEY_MAX)
+        self.assertEqual(body["staging_days"], settings.MEASUREMENT_STAGING_DAYS)
+        self.assertEqual(body["languages"], ["en", "fr"])
+        self.assertEqual(body["families"]["fors"], {"en": "FORS", "fr": "FORS"})
+        self.assertEqual(
+            body["families"]["macro_micro"]["fr"],
+            "Macrophotographie et microphotographie",
+        )
+        self.assertEqual(set(body["families"]), set(decisions.FAMILIES))
+        self.assertIn(".gif", body["image_suffixes"])
+        self.assertEqual(
+            body["manifest_suffixes"], list(batch_constants.MANIFEST_SUFFIXES)
+        )
+
+    def test_the_closeup_formats_are_the_ones_of_the_card(self):
+        found = closeups.Limits((".jpg", ".tif"), 5 << 20, 3)
+        with mock.patch.object(closeups, "limits", return_value=found):
+            body = self.client.get(self.name("fields")).json()
+        self.assertEqual(
+            body["closeup"],
+            {
+                "formats": ["JPG", "TIF"],
+                "suffixes": [".jpg", ".tif"],
+                "max_bytes": 5 << 20,
+            },
+        )
+
+    def test_the_closeup_refusal_names_the_formats_the_card_takes(self):
+        found = closeups.Limits((".jpg", ".tif"), 5 << 20, 3)
+        with mock.patch.object(closeups, "limits", return_value=found):
+            text = batch_views._label("closeup_format")
+        self.assertIn("JPG or TIF", text)
+        self.assertNotIn("%(", text)
+
+    def make_plugin(self, slug, workflow=True, **extra):
+        return Plugin.objects.create(
+            pluginid=uuid.uuid4(),
+            name=slug,
+            icon="fa fa-table",
+            component=f"views/components/plugins/{slug}",
+            componentname=slug,
+            config={"is_workflow": workflow},
+            slug=slug,
+            sortorder=99,
+            **extra,
+        )
+
+    def test_the_workflows_are_the_registered_ones_the_user_may_view(self):
+        seen = self.make_plugin("seen-workflow")
+        self.make_plugin("hidden-workflow")
+        self.make_plugin("not-a-workflow", workflow=False)
+        assign_perm("view_plugin", self.editor, seen)
+        workflows = self.client.get(self.name("fields")).json()["workflows"]
+        self.assertIn("seen-workflow", workflows)
+        self.assertIn("analysis-campaign-workflow", workflows)
+        self.assertNotIn("hidden-workflow", workflows)
+        self.assertNotIn("not-a-workflow", workflows)
+        self.assertEqual(workflows, sorted(workflows))
+
+    def test_a_workflow_the_user_lost_the_right_to_view_is_not_listed(self):
+        campaign = Plugin.objects.get(slug="analysis-campaign-workflow")
+        before = self.client.get(self.name("fields")).json()["workflows"]
+        self.assertIn(campaign.slug, before)
+        remove_perm("view_plugin", Group.objects.get(name="Resource Editor"), campaign)
+        after = self.client.get(self.name("fields")).json()["workflows"]
+        self.assertNotIn(campaign.slug, after)
 
     def test_an_unconfigured_node_gives_an_empty_list(self):
         self.configure(project=[], component=["document"])
@@ -3415,7 +3739,68 @@ class FieldsTests(ApiCase):
 
 
 class LabelTests(ApiCase):
+    def test_no_label_the_api_words_keeps_a_placeholder(self):
+        found = closeups.Limits((".jpg", ".png", ".bmp"), 5 << 20, 3)
+        tables = (
+            batch_constants.PLAN_BLOCKERS,
+            batch_constants.PLAN_WARNINGS,
+            batch_constants.ERROR_LABELS,
+            batch_constants.REFUSAL_LABELS,
+            batch_constants.ROW_ERROR_LABELS,
+            measurement_constants.CAUSES,
+        )
+        with mock.patch.object(closeups, "limits", return_value=found):
+            for language in ("en", "fr"):
+                with translation.override(language):
+                    for table in tables:
+                        for code, msgid in table.items():
+                            self.assertNotIn(
+                                "%(", batch_views._worded(msgid), (language, code)
+                            )
+                    for code in batch_constants.ERROR_LABELS:
+                        self.assertNotIn("%(", batch_views._label(code), code)
+
+    def test_the_files_list_words_a_closeup_cause_and_error_with_the_formats(self):
+        run = self.make_batch(state="review")
+        self.measure(
+            run, "F1_f1r_macro.jpeg", cause="closeup_format", error="closeup_format"
+        )
+        run.language = "fr"
+        run.save(update_fields=["language"])
+        found = closeups.Limits((".jpg", ".png"), 5 << 20, 3)
+        with mock.patch.object(closeups, "limits", return_value=found):
+            body = self.client.get(self.name("files", run)).json()
+        (entry,) = body["files"]
+        for text in (entry["cause"]["label"], entry["error_label"]):
+            self.assertIn("JPG", text)
+            self.assertNotIn("%(", text)
+
+    def test_the_plan_words_every_blocker_and_warning_without_a_placeholder(self):
+        run = self.make_batch(state="review")
+        run.language = "fr"
+        run.save(update_fields=["language"])
+        found = closeups.Limits((".jpg", ".png"), 5 << 20, 3)
+        planned = {
+            "blockers": list(batch_constants.PLAN_BLOCKERS),
+            "warnings": list(batch_constants.PLAN_WARNINGS),
+        }
+        result = SimpleNamespace(counts={}, warnings=[], rows=[object()])
+        with (
+            mock.patch.object(closeups, "limits", return_value=found),
+            mock.patch.object(batch_views.plan, "plan_run", return_value=result),
+            mock.patch.object(batch_views, "_difference_names", return_value={}),
+            mock.patch.object(batch_views, "_planned_row", return_value=planned),
+        ):
+            labels = self.client.get(self.name("plan", run)).json()["labels"]
+        self.assertEqual(set(labels["blockers"]), set(batch_constants.PLAN_BLOCKERS))
+        self.assertEqual(set(labels["warnings"]), set(batch_constants.PLAN_WARNINGS))
+        for group in labels.values():
+            for code, text in group.items():
+                self.assertNotIn("%(", text, code)
+        self.assertIn("JPG", labels["blockers"]["view_limits"])
+
     def listed(self, language):
+        """The run's items as the request reads them: *language* is the one the request asks for."""
         run = self.make_batch(
             state="review",
             to_decide=[
@@ -3423,11 +3808,14 @@ class LabelTests(ApiCase):
                 for kind in batch_constants.TO_DECIDE
             ],
         )
-        run.language = language
-        run.save(update_fields=["language"])
-        return run, self.client.get(self.name("to-decide", run)).json()["items"]
+        return (
+            run,
+            self.client.get(
+                self.name("to-decide", run), HTTP_ACCEPT_LANGUAGE=language
+            ).json()["items"],
+        )
 
-    def test_every_item_to_decide_carries_its_sentence_in_the_runs_language(self):
+    def test_every_item_to_decide_carries_its_sentence_in_the_requests_language(self):
         run, items = self.listed("fr")
         self.assertEqual(len(items), len(batch_constants.TO_DECIDE))
         with translation.override("fr"):
@@ -3436,7 +3824,7 @@ class LabelTests(ApiCase):
                 self.assertEqual(item["label"], gettext(msgid), item["kind"])
                 self.assertNotEqual(item["label"], msgid, item["kind"])
 
-    def test_the_sentence_is_english_for_an_english_run(self):
+    def test_the_sentence_is_english_for_an_english_request(self):
         _, items = self.listed("en")
         for item in items:
             self.assertEqual(
@@ -3450,16 +3838,15 @@ class LabelTests(ApiCase):
                 {"kind": "naming_rule", "key": "files", "rows": [], "detail": {}}
             ],
         )
-        run.language = "fr"
-        run.save(update_fields=["language"])
         other = {"kind": "same_name", "key": "files", "rows": [], "detail": {}}
         MeasurementRun.objects.filter(pk=run.pk).update(
             options={**run.options, "to_decide": [*run.options["to_decide"], other]}
         )
-        response = self.send(
-            "post",
+        response = self.client.post(
             self.name("decisions", run),
-            {"kind": "same_name", "key": "files", "action": "join"},
+            json.dumps({"kind": "same_name", "key": "files", "action": "join"}),
+            content_type="application/json",
+            HTTP_ACCEPT_LANGUAGE="fr",
         )
         self.assertEqual(response.status_code, 200)
         for item in response.json()["items"]:
@@ -3526,9 +3913,10 @@ class TableRouteTests(ApiCase):
         self.assertEqual(len(after), 1)
         self.assertEqual(after[0]["cells"]["folio"]["value"], "12v")
         run.refresh_from_db()
-        self.assertEqual(run.options["table_headers"], {"points.csv": 3})
+        (item,) = run.items.filter(nature="table")
+        self.assertEqual(run.options["table_headers"], {str(item.pk): 3})
         shown_run = self.client.get(self.name("run", run)).json()["run"]
-        self.assertEqual(shown_run["options"]["table_headers"], {"points.csv": 3})
+        self.assertEqual(shown_run["options"]["table_headers"], {str(item.pk): 3})
 
     def test_the_chosen_line_survives_a_new_read(self):
         run = self.sheeted()
@@ -3599,6 +3987,178 @@ class TableRouteTests(ApiCase):
             body = self.tables(run).json()
         self.assertEqual(len(body["tables"]), 5)
         self.assertEqual(len(five), len(one))
+
+    TWINS = (
+        ("a/points.csv", "Titre;;\nCode;Zone;Autre\nCode2;Folio;Zone\nX3;12v;rouge\n"),
+        ("b/points.csv", "Code;Zone;Autre\nX4;12v;bleu\n"),
+    )
+
+    def twins(self):
+        run = self.make_batch(state="collecting", **CAMPAIGN)
+        self.post_files(run, SimpleUploadedFile("S1_f12v_X03.mca", b"alpha"))
+        files = [SimpleUploadedFile("points.csv", t.encode()) for _, t in self.TWINS]
+        self.client.post(
+            self.name("files", run),
+            {"files": files, "paths": [path for path, _ in self.TWINS]},
+        )
+        return self.prepared_from(run)
+
+    def header_lines(self, run):
+        return {t["item"]: t["header_line"] for t in self.tables(run).json()["tables"]}
+
+    def test_two_tables_of_one_name_keep_each_its_own_header_line(self):
+        run = self.twins()
+        first, second = [
+            str(i.pk) for i in run.items.filter(nature="table").order_by("relative_dir")
+        ]
+        self.assertEqual(self.header_lines(run), {first: 2, second: 1})
+        self.assertEqual(self.decide(run, first, "3").status_code, 200)
+        self.assertEqual(self.header_lines(run), {first: 3, second: 1})
+        run.refresh_from_db()
+        self.assertEqual(run.options["table_headers"], {first: 3})
+
+    def test_a_name_shared_by_two_tables_cannot_be_chosen_by_name(self):
+        run = self.twins()
+        response = self.decide(run, "points.csv", "3")
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (400, "bad_value")
+        )
+
+    def test_a_header_line_stored_under_the_file_name_is_still_read(self):
+        run = self.sheeted()
+        run.options = {**run.options, "table_headers": {"points.csv": 3}}
+        run.save(update_fields=["options"])
+        (shown,) = self.tables(run).json()["tables"]
+        self.assertEqual(shown["header_line"], 3)
+        batch_rows.build_rows(run)
+        self.assertEqual(self.unknown(run), ["Code2"])
+
+
+class TableRemovalTests(ApiCase):
+    SHEET = "Code;Folio;Zone\nX3;12v;rouge\nX7;3r;bleu\n"
+
+    def deposited(self):
+        run = self.reviewed()
+        self.table_upload(run, self.SHEET)
+        run = self.prepared_from(run)
+        return run, run.items.get(nature="table")
+
+    def decide(self, run, item, action):
+        return self.send(
+            "post",
+            self.name("file-decisions", run),
+            {"items": [str(item.pk)], "action": action},
+        )
+
+    def rows(self, run):
+        return self.client.get(self.name("rows", run)).json()["rows"]
+
+    def listed_files(self, run):
+        return self.client.get(self.name("files", run)).json()["files"]
+
+    def codes(self, run):
+        return sorted(
+            (r["cells"].get("code") or {}).get("value") or "" for r in self.rows(run)
+        )
+
+    def test_a_table_set_aside_leaves_the_rows_only_it_made(self):
+        run, item = self.deposited()
+        self.assertEqual(len(self.rows(run)), 3)
+        response = self.decide(run, item, "aside")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["changed"], 1)
+        self.assertEqual(len(self.rows(run)), 2)
+        shown = {f["name"]: f for f in self.listed_files(run)}
+        self.assertTrue(shown["points.csv"]["removed"])
+        self.assertFalse(shown["X3_f12v.mca"]["removed"])
+        run.refresh_from_db()
+        self.assertEqual(run.options["removed_sources"], [str(item.pk)])
+
+    def test_the_aside_list_holds_a_table_only_once_it_is_removed(self):
+        run, item = self.deposited()
+        item.refresh_from_db()
+        self.assertEqual(item.decision, "aside")
+
+        def aside():
+            answer = self.client.get(self.name("files", run) + "?aside=1").json()
+            return [f["name"] for f in answer["files"]], answer["total"]
+
+        self.assertEqual(aside(), ([], 0))
+        self.decide(run, item, "aside")
+        self.assertEqual(aside(), (["points.csv"], 1))
+        self.decide(run, item, "restore")
+        self.assertEqual(aside(), ([], 0))
+
+    def test_a_row_it_completed_loses_its_claims(self):
+        run, item = self.deposited()
+        word = lambda: [
+            c["value"] for r in self.rows(run) for c in [r["cells"].get("word")] if c
+        ]
+        self.assertIn("rouge", str(word()))
+        self.decide(run, item, "aside")
+        self.assertEqual(word(), [])
+
+    def test_the_header_line_chosen_for_it_is_dropped(self):
+        run, item = self.deposited()
+        rows_module = batch_rows
+        rows_module.set_options(run, table_headers={str(item.pk): 1, "other": 4})
+        self.decide(run, item, "aside")
+        run.refresh_from_db()
+        self.assertEqual(run.options["table_headers"], {"other": 4})
+
+    def test_the_removed_table_leaves_the_tables_list_and_comes_back(self):
+        run, item = self.deposited()
+        self.decide(run, item, "aside")
+        self.assertEqual(
+            self.client.get(self.name("tables", run)).json(), {"tables": []}
+        )
+        response = self.decide(run, item, "restore")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(self.rows(run)), 3)
+        run.refresh_from_db()
+        self.assertEqual(run.options["removed_sources"], [])
+        self.assertFalse(
+            {f["name"]: f for f in self.listed_files(run)}["points.csv"]["removed"]
+        )
+        self.assertEqual(
+            len(self.client.get(self.name("tables", run)).json()["tables"]), 1
+        )
+
+    def test_setting_aside_twice_changes_nothing(self):
+        run, item = self.deposited()
+        self.decide(run, item, "aside")
+        again = self.decide(run, item, "aside")
+        self.assertEqual(again.status_code, 422)
+        self.assertEqual(again.json()["error"], "nothing_changed")
+
+    def test_a_run_that_is_writing_or_written_refuses(self):
+        for state in ("writing", "written"):
+            with self.subTest(state):
+                run, item = self.deposited()
+                MeasurementRun.objects.filter(pk=run.pk).update(state=state)
+                response = self.decide(run, item, "aside")
+                self.assertEqual(
+                    (response.status_code, response.json()["error"]), (409, "busy")
+                )
+                run.refresh_from_db()
+                self.assertNotIn("removed_sources", run.options)
+
+    def test_a_table_and_a_measurement_in_one_request_are_refused(self):
+        run, item = self.deposited()
+        measure = run.items.filter(nature="measure").first()
+        response = self.send(
+            "post",
+            self.name("file-decisions", run),
+            {"items": [str(item.pk), str(measure.pk)], "action": "aside"},
+        )
+        self.assertEqual(response.status_code, 400)
+        run.refresh_from_db()
+        self.assertNotIn("removed_sources", run.options)
+
+    def test_the_table_of_another_run_is_a_404(self):
+        run, _ = self.deposited()
+        _, foreign = self.deposited()
+        self.assertEqual(self.decide(run, foreign, "aside").status_code, 404)
 
 
 class KeepFileTests(ApiCase):
@@ -3678,7 +4238,11 @@ class KeepFileTests(ApiCase):
         answer, count = self.builds(run, [blank], "keep")
         self.assertEqual((answer.status_code, count), (422, 0))
         answer, count = self.builds(run, [other], "aside")
-        self.assertEqual((answer.status_code, count), (200, 0))
+        self.assertEqual((answer.status_code, count), (200, 1))
+        answer, count = self.builds(run, [other], "aside")
+        self.assertEqual(count, 0)
+        answer, count = self.builds(run, [other], "raw_only")
+        self.assertEqual(count, 1)
         answer, count = self.builds(run, [other], "raw_only")
         self.assertEqual(count, 0)
         answer, count = self.builds(run, [other], "display")
@@ -3886,7 +4450,9 @@ class ReportResourcesTests(ApiCase):
         super().setUp()
         self.run = self.make_batch(state="written", **CAMPAIGN)
 
-    def written(self, position, action, resources, analysis, **cells):
+    def written(
+        self, position, action, resources, analysis, to_translate=None, **cells
+    ):
         values = {
             field: {
                 "value": value,
@@ -3912,6 +4478,7 @@ class ReportResourcesTests(ApiCase):
                     {"id": str(r.pk), "model": m, "key": f"{m}-{position}"}
                     for m, r in resources
                 ],
+                **({} if to_translate is None else {"to_translate": to_translate}),
             },
         )
 
@@ -4032,15 +4599,51 @@ class ReportResourcesTests(ApiCase):
             else response.content.decode("utf-8-sig")
         )
         lines = text.strip().split("\r\n")
-        self.assertEqual(lines[0], "code,name,technique,folio,action,address")
+        self.assertEqual(
+            lines[0], "Code,Name,Technique,Folio,Action,Address,Notes to translate"
+        )
         self.assertEqual(len(lines), 3)
         base = settings.PUBLIC_SERVER_ADDRESS.rstrip("/")
         self.assertEqual(
             lines[1],
             f"X03,X03 - f12v,xrf,f12v,created,"
-            f"{base}/en/report/{self.made_analysis.pk}",
+            f"{base}/en/report/{self.made_analysis.pk},",
         )
         self.assertTrue(lines[2].startswith("X05,X05 - f12v,,,completed,"))
+
+    def test_the_report_and_its_csv_say_which_notes_wait_for_a_translation(self):
+        self.written(
+            1,
+            "create",
+            [("analysis", self.made_analysis)],
+            self.made_analysis,
+            to_translate=1,
+            code="X03",
+        )
+        self.written(2, "create", [("analysis", self.second)], self.second, code="Y")
+        self.assertEqual(self.report().json()["report"]["to_translate"], 1)
+        lines = self.report("?format=csv").content.decode("utf-8-sig").splitlines()
+        self.assertEqual([line.rsplit(",", 1)[1] for line in lines[1:]], ["1", ""])
+
+    def test_the_csv_header_is_in_the_language_of_the_run_in_a_stable_column_order(
+        self,
+    ):
+        self.campaign()
+        header = (
+            lambda: self.report("?format=csv")
+            .content.decode("utf-8-sig")
+            .splitlines()[0]
+        )
+        self.assertEqual(
+            header(), "Code,Name,Technique,Folio,Action,Address,Notes to translate"
+        )
+        MeasurementRun.objects.filter(pk=self.run.pk).update(language="fr")
+        fr = header()
+        self.assertEqual(fr.count(","), 6)
+        self.assertNotEqual(
+            fr, "Code,Name,Technique,Folio,Action,Address,Notes to translate"
+        )
+        self.assertTrue(fr.startswith("Code,Nom,Technique,Folio,"), fr)
 
     def test_the_csv_starts_with_a_byte_order_mark_and_names_the_address_in_the_language_of_the_run(
         self,
@@ -4882,3 +5485,88 @@ class IsolatedImageTests(ApiCase):
         run, near, _ = self.campaign()
         MeasurementRun.objects.filter(pk=run.pk).update(state="writing")
         self.assertEqual(self.decide(run, [near], "own").status_code, 409)
+
+
+class WorkbookRouteTests(ApiCase):
+    XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    def get(self, run):
+        return self.client.get(self.name("workbook", run))
+
+    def test_a_collecting_or_review_run_gets_its_workbook(self):
+        for state in ("collecting", "review"):
+            run = self.make_batch(state=state, **CAMPAIGN)
+            answer = self.get(run)
+            self.assertEqual(answer.status_code, 200, state)
+            self.assertEqual(answer["Content-Type"], self.XLSX)
+            self.assertEqual(
+                answer["Content-Disposition"],
+                f'attachment; filename="campaign-{run.id}.xlsx"',
+            )
+            self.assertTrue(answer.content.startswith(b"PK"))
+
+    def test_the_workbook_is_private_and_never_stored(self):
+        answer = self.get(self.make_batch(**CAMPAIGN))
+        self.assertIn("private", answer["Cache-Control"])
+        self.assertIn("no-store", answer["Cache-Control"])
+        self.assertNotIn("Content-Encoding", answer)
+
+    def test_the_workbook_lists_the_files_of_the_rows(self):
+        run = self.reviewed()
+        answer = self.get(run)
+        sheet = load_workbook(io.BytesIO(answer.content)).worksheets[0]
+        names = [c.value for c in sheet["B"]][1:]
+        self.assertEqual(sorted(names), ["X3_f12v.mca", "X4_f12v.mca"])
+
+    def test_the_workbook_is_busy_in_any_other_state(self):
+        for state in ("preparing", "writing", "written", "undoing"):
+            run = self.make_batch(state=state, **CAMPAIGN)
+            answer = self.get(run)
+            self.assertEqual(
+                (answer.status_code, answer.json()["error"]), (409, "busy"), state
+            )
+
+    def test_the_workbook_of_another_user_is_a_bodyless_404(self):
+        run = self.make_batch(**CAMPAIGN)
+        other = User.objects.create_user("workbook_other", password="x")
+        other.groups.add(Group.objects.get(name="Resource Editor"))
+        self.client.force_login(other)
+        answer = self.get(run)
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+
+    def test_the_workbook_of_a_measurement_run_is_a_bodyless_404(self):
+        run = self.make_run(kind="files")
+        answer = self.get(run)
+        self.assertEqual((answer.status_code, answer.content), (404, b""))
+
+    def test_the_workbook_is_written_in_the_language_of_the_run(self):
+        run = self.make_batch(**CAMPAIGN)
+        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
+        sheet = load_workbook(io.BytesIO(self.get(run).content)).worksheets[0]
+        self.assertIn("Prélèvement", [c.value for c in sheet[1]])
+
+
+class UploadQueryCountTests(ApiCase):
+    def queries_for(self, count):
+        run = self.make_batch()
+        files = [
+            SimpleUploadedFile(f"S{n}_f1v_X{n:02d}.mca", f"spectrum {n}".encode())
+            for n in range(count)
+        ]
+        with CaptureQueriesContext(connection) as queries:
+            answer = self.post_files(run, files)
+        self.assertEqual(len(answer.json()["accepted"]), count)
+        return len(queries)
+
+    def test_the_queries_of_a_deposit_do_not_grow_with_its_files(self):
+        self.queries_for(1)
+        small, large = self.queries_for(2), self.queries_for(20)
+        self.assertEqual(small, large)
+
+    def test_a_pdf_dropped_twice_is_listed_once(self):
+        run = self.make_batch()
+        for _ in range(2):
+            self.post_files(run, SimpleUploadedFile("thing.pdf", b"%PDF-1.4"))
+        self.assertEqual(self.client.get(self.name("files", run)).json()["total"], 1)
+        run.refresh_from_db()
+        self.assertEqual(run.options["set_aside"], ["thing.pdf"])

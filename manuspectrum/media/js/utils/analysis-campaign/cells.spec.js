@@ -8,22 +8,48 @@ vi.mock("arches", () => mocked);
 import {
     cellText,
     columnLabel,
+    dateProblem,
     degreeOf,
     editorOf,
-    familyChoices,
     inputOf,
     rowCode,
     sampleChoices,
+    techniqueChoices,
     typedOf,
     undoGroups,
     valueToSend,
     whyHead,
     whyLines,
 } from "./cells";
+import {
+    resetReference,
+    setFields,
+    setTechniques,
+} from "../measurement-files/reference";
+
+const FAMILIES = {
+    fors: { en: "FORS", fr: "FORS" },
+    xrf: { en: "XRF", fr: "XRF" },
+    mass_spec: { en: "Mass spectrometry", fr: "Spectrométrie de masse" },
+};
+const ITEMS = [
+    {
+        id: "item-xrf",
+        labels: { en: "X-ray fluorescence", fr: "Fluorescence X" },
+        family: "xrf",
+    },
+    {
+        id: "item-fors",
+        labels: { en: "Fibre optics reflectance", fr: "Réflectance" },
+        family: "fors",
+    },
+];
 
 beforeEach(() => {
     mocked.default.activeLanguage = "en";
     mocked.default.translations = {};
+    resetReference();
+    setFields({ families: FAMILIES });
 });
 
 const cell = (value, degree = "read", extra = {}) => ({
@@ -40,7 +66,7 @@ describe("editorOf", () => {
         ["word", "text"],
         ["point", "text"],
         ["note", "text"],
-        ["technique", "family"],
+        ["technique", "technique"],
         ["folio", "folio"],
         ["date", "date"],
         ["sample", "sample"],
@@ -128,7 +154,7 @@ describe("cellText", () => {
             ["placed", "placed"],
             ["to_check", "to check"],
             ["none", "no position"],
-            ["stored", "stored"],
+            ["stored", "recorded"],
         ]) {
             expect(cellText("position", none, { placement })).toBe(text);
         }
@@ -271,7 +297,7 @@ describe("whyLines and whyHead", () => {
             "Measurement date of FORS40: deduced",
         );
         expect(whyHead({ cells: { code: cell("FORS40") } }, "word")).toBe(
-            "Lab word of FORS40: empty",
+            "Zone of FORS40: empty",
         );
         expect(whyHead({ cells: {} }, "technique")).toBe(
             "Technique of —: empty",
@@ -308,7 +334,7 @@ describe("whyLines and whyHead", () => {
                 }),
             },
         };
-        expect(whyLines(typed, "technique")[0].text).toBe("typed: “fors”");
+        expect(whyLines(typed, "technique")[0].text).toBe("entered: “fors”");
         const assumed = {
             cells: {
                 date: cell("2026-02-03", "assumed", {
@@ -368,7 +394,7 @@ describe("whyLines and whyHead", () => {
 describe("columnLabel", () => {
     it("labels every column", () => {
         expect(columnLabel("component")).toBe("Component");
-        expect(columnLabel("state")).toBe("State");
+        expect(columnLabel("state")).toBe("Status");
         expect(columnLabel("nope")).toBe("nope");
     });
 });
@@ -382,20 +408,62 @@ describe("sampleChoices", () => {
             ]),
         ).toEqual([
             ["", "Not stated"],
-            ["yes", "Take a sample"],
-            ["no", "No sample"],
+            ["yes", "Sample taken"],
+            ["no", "No sample taken"],
             ["s1", "Sample one"],
         ]);
         expect(sampleChoices()).toHaveLength(3);
     });
 });
 
-describe("familyChoices", () => {
-    it("starts with an empty choice and gives each family its label", () => {
-        const choices = familyChoices();
-        expect(choices[0]).toEqual({ value: "", label: "" });
-        expect(choices.length).toBeGreaterThan(1);
-        expect(choices.every((c) => typeof c.label === "string")).toBe(true);
+describe("techniqueChoices", () => {
+    it("offers the technique list items in the server's order after an empty choice", () => {
+        setTechniques({ items: ITEMS });
+        expect(techniqueChoices()).toEqual([
+            { value: "", label: "" },
+            { value: "item-xrf", label: "X-ray fluorescence" },
+            { value: "item-fors", label: "Fibre optics reflectance" },
+        ]);
+    });
+
+    it("labels the items in the page language", () => {
+        mocked.default.activeLanguage = "fr";
+        setTechniques({ items: ITEMS });
+        expect(techniqueChoices().map((c) => c.label)).toEqual([
+            "",
+            "Fluorescence X",
+            "Réflectance",
+        ]);
+    });
+
+    it("keeps a family the cell holds offered under its own word", () => {
+        setTechniques({ items: ITEMS });
+        expect(techniqueChoices("fors")[1]).toEqual({
+            value: "fors",
+            label: "FORS",
+        });
+        expect(techniqueChoices("item-xrf")).toHaveLength(3);
+    });
+
+    it("offers the families when the list could not be read", () => {
+        expect(techniqueChoices().map((c) => c.value)).toEqual([
+            "",
+            "fors",
+            "xrf",
+            "mass_spec",
+        ]);
+    });
+});
+
+describe("a technique cell holding a list item", () => {
+    it("shows the item's label, in the page language", () => {
+        setTechniques({ items: ITEMS });
+        expect(cellText("technique", cell("item-xrf"))).toBe(
+            "X-ray fluorescence",
+        );
+        mocked.default.activeLanguage = "fr";
+        expect(cellText("technique", cell("item-xrf"))).toBe("Fluorescence X");
+        expect(valueToSend("technique", "item-xrf")).toBe("item-xrf");
     });
 });
 
@@ -437,5 +505,66 @@ describe("rowCode", () => {
         expect(rowCode({ cells: { code: cell("FORS1") } })).toBe("FORS1");
         expect(rowCode({ cells: {} })).toBe("");
         expect(rowCode(null)).toBe("");
+    });
+});
+
+describe("dateProblem", () => {
+    it("accepts a day typed as YYYY-MM-DD, a span of two, and nothing", () => {
+        expect(dateProblem({ start: "2026-05-01", end: "" })).toBeNull();
+        expect(
+            dateProblem({ start: "2026-05-01", end: "2026-05-03" }),
+        ).toBeNull();
+        expect(dateProblem({ start: "", end: "" })).toBeNull();
+    });
+
+    it("refuses what the editor produced from a date typed over the old one", () => {
+        expect(dateProblem({ start: "2026-02-212026-05-01", end: "" })).toBe(
+            "Type the date as YYYY-MM-DD, for example 2026-05-01.",
+        );
+        expect(dateProblem({ start: "", end: "05/01/2026" })).toContain(
+            "YYYY-MM-DD",
+        );
+    });
+
+    it("refuses a day the calendar does not have and an end before the start", () => {
+        expect(dateProblem({ start: "2026-02-30", end: "" })).toContain(
+            "YYYY-MM-DD",
+        );
+        expect(dateProblem({ start: "2026-05-03", end: "2026-05-01" })).toBe(
+            "The end date is before the start date.",
+        );
+    });
+});
+
+describe("the rule of a claim in the « why » line", () => {
+    const withRule = (rule) => ({
+        ...cell("2026-02-03"),
+        claims: [
+            { value: "2026-02-03", raw: "03/02/2026", source: "name", rule },
+        ],
+    });
+    const line = (rule) =>
+        whyLines({ cells: { date: withRule(rule) } }, "date")[0].text;
+
+    it("words a rule code, never printing the code", () => {
+        expect(line("day_month_read")).toContain(
+            "day and month order read from the values",
+        );
+        expect(line("day_month_unknown")).toContain(
+            "day and month order unknown",
+        );
+        expect(line("day_month_read")).not.toContain("day_month_read");
+    });
+
+    it("words a rule code in the page's language", () => {
+        mocked.default.translations = { acRuleDayMonthRead: "ordre lu" };
+        expect(line("day_month_read")).toContain("ordre lu");
+    });
+
+    it("keeps a sentence an older server stored, and hides a code it does not know", () => {
+        expect(line("day and month order unknown")).toContain(
+            "day and month order unknown",
+        );
+        expect(line("some_new_code")).not.toContain("some_new_code");
     });
 });

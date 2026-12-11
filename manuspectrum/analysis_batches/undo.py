@@ -575,7 +575,7 @@ def _message(run):
     removed, kept = _counts(run)
     with translation.override(run.language):
         return gettext(
-            "Analysis campaign removed - removed: %(removed)d, kept: %(kept)d."
+            "Analysis campaign deleted - removed: %(removed)d, kept: %(kept)d."
         ) % {"removed": removed, "kept": kept}
 
 
@@ -756,7 +756,8 @@ def report(run):
     """What the undo did: ``{"removed": counts, "kept": [entries], "failed": n}``.
 
     ``removed`` counts what went, by kind (analyses, samples, components,
-    tiles and fields of stored resources, files); each ``kept`` entry is
+    tiles and fields of stored resources, files: one per measurement file,
+    whatever it stored, the unit of the plan and the summary); each ``kept`` entry is
     ``{"kind", "id", "name", "reason", "label"}`` (the name of the resource it
     belongs to, the sentence of the reason in the run's language). The name is
     blank when that resource, or the run's Document, is in
@@ -798,7 +799,7 @@ def report(run):
         if not undone:
             continue
         if undone["outcome"] == "removed":
-            removed["files"] += len((item.written or {}).get("files", []))
+            removed["files"] += 1
         elif undone["outcome"] in ("kept_modified", "not_editable"):
             tiles = (item.written or {}).get("tiles") or [{"id": str(item.id)}]
             entries.append(

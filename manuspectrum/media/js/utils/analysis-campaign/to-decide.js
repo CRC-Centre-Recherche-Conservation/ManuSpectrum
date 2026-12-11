@@ -1,10 +1,8 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { familyLabel } from "../measurement-files/review-step";
+import { decisionKeyMax, textIn } from "../measurement-files/reference";
 import { booleanLabel, fieldLabel, sourceLabel } from "./labels";
-
-/** The longest key a decision may name (the server refuses a longer one). */
-export const DECISION_KEY_MAX = 200;
 
 /** The fields a table column can be placed on, in the order the select shows them. */
 export const FIELD_CHOICES = [
@@ -21,6 +19,15 @@ export const FIELD_CHOICES = [
 ];
 
 const NAMES_SHOWN = 5;
+
+/** The sources that come first whatever the person chose: what is already stored and what was typed. */
+const FIXED_SOURCES = ["existing", "typed"];
+
+/** The source a priority answer puts after the fixed ones, `undefined` when it holds none. */
+export const chosenSource = (value) =>
+    Array.isArray(value)
+        ? value.find((source) => !FIXED_SOURCES.includes(source))
+        : undefined;
 
 /** A cell value as a short text: a day span, a yes or no, a list, else the value as written. */
 export const formatValue = (value) => {
@@ -47,7 +54,7 @@ const namesLine = (names, total = names.length) => {
 /** The choices of a genre word: single point or imaging, alone, then with each family. */
 export const genreChoices = (families) => {
     const kinds = [
-        ["point", t("acGenrePoint", "Single point")],
+        ["point", t("acGenrePoint", "Point measurement")],
         ["imaging", t("acGenreImaging", "Imaging")],
     ];
     const both = ({ value, label }) =>
@@ -80,8 +87,8 @@ export const requestText = (item) => {
     return tv(
         genre ? "acRequestGenre" : "acRequestTechnique",
         genre
-            ? "Please add the word « {word} » to the genre lists of the site: it appears in our campaign data and matches no term of the existing lists."
-            : "Please add the word « {word} » to the technique lists of the site: it appears in our campaign data and matches no term of the existing lists.",
+            ? "Request to add a term: « {word} » appears in our campaign data as an Annotate-On genre and matches no term of the site's reference lists. Could it be added?"
+            : "Request to add a term: « {word} » appears in our campaign data as an analytical technique and matches no term of the site's reference lists. Could it be added?",
         { word: item.key },
     );
 };
@@ -127,7 +134,7 @@ const wordView = (item, families) => {
         genre
             ? tv(
                   "acWordGenre",
-                  "« {word} »: a genre of your Annotate-On export",
+                  "« {word} »: genre used in the Annotate-On export",
                   {
                       word: item.key,
                   },
@@ -135,16 +142,16 @@ const wordView = (item, families) => {
             : plural(
                   rows,
                   "acWordRows",
-                  "« {word} » · {n} row",
-                  "« {word} » · {n} rows",
+                  "« {word} » · {n} measurement",
+                  "« {word} » · {n} measurements",
                   { word: item.key },
               ),
     ];
     const control = genre
         ? select(
               "kind",
-              t("acKindOfMeasurement", "Kind of measurement"),
-              t("acKindCaption", "Kind of measurement…"),
+              t("acKindOfMeasurement", "Measurement type"),
+              t("acKindCaption", "Measurement type…"),
               genreChoices(families),
           )
         : select(
@@ -178,12 +185,12 @@ const wordView = (item, families) => {
                 primary: true,
                 body: associate,
             }),
-            button("exclude", t("acExcludeRows", "Set these rows aside"), {
+            button("exclude", t("acExcludeRows", "Exclude these rows"), {
                 body: decide(item, "exclude"),
             }),
             {
                 id: "request",
-                label: t("acAskAddition", "Ask for its addition"),
+                label: t("acAskAddition", "Request its addition to the list"),
                 primary: false,
                 kind: "request",
             },
@@ -199,15 +206,15 @@ const conflictView = (item) => {
             plural(
                 (item.rows || []).length,
                 "acConflictRows",
-                "{n} row disagrees on {field}",
-                "{n} rows disagree on {field}",
+                "{n} measurement disagrees on {field}",
+                "{n} measurements disagree on {field}",
                 { field },
             ),
         ],
         buttons: choices.map((choice, at) =>
             button(
                 `keep:${choice.source}`,
-                tv("acKeepSource", "Keep {source} ({value})", {
+                tv("acKeepSource", "Use {source} ({value})", {
                     source: sourceLabel(choice.source, { article: true }),
                     value: formatValue(choice.value),
                 }),
@@ -227,12 +234,12 @@ const pairView = (item) => {
               plural(
                   detail.analyses.length,
                   "acPairAnalyses",
-                  "{n} analysis already stored has this name",
-                  "{n} analyses already stored have this name",
+                  "{n} existing analysis has this name",
+                  "{n} existing analyses have this name",
               ),
           ]
         : [
-              tv("acPairNames", "Could be one measurement: {names}", {
+              tv("acPairNames", "May belong to the same measurement: {names}", {
                   names: (detail.names || []).join(", "),
               }),
           ];
@@ -258,14 +265,14 @@ const techniqueView = (item, language) => {
         const labels = candidate.labels || {};
         return {
             value: candidate.id,
-            text: labels[language] || labels.en || labels.fr || candidate.id,
+            text: textIn(labels, language) || candidate.id,
         };
     });
     return {
         lines: [
             tv(
                 "acTechniqueFor",
-                "Which technique of the list is « {family} »?",
+                "Which reference technique corresponds to « {family} »?",
                 {
                     family: familyLabel(item.key),
                 },
@@ -273,7 +280,7 @@ const techniqueView = (item, language) => {
         ],
         control: select(
             "technique",
-            t("acTechniqueOfList", "Technique of the list"),
+            t("acTechniqueOfList", "Reference technique"),
             t("acTechniqueCaption", "Choose a technique…"),
             options,
             detail.remembered || "",
@@ -297,13 +304,13 @@ const KINDS = {
             }),
         ),
         buttons: [
-            button("confirm", t("acConfirmRule", "That's right"), {
+            button("confirm", t("acConfirmRule", "Confirm"), {
                 primary: true,
                 body: decide(item, "confirm"),
             }),
             {
                 id: "correct",
-                label: t("acCorrect", "Correct"),
+                label: t("acCorrect", "Correct the rule"),
                 primary: false,
                 kind: "dictionary",
             },
@@ -316,8 +323,8 @@ const KINDS = {
                 plural(
                     detail.count || 0,
                     "acOtherObject",
-                    "{n} file seems to belong to another object: {names}",
-                    "{n} files seem to belong to another object: {names}",
+                    "{n} file appears to concern another object: {names}",
+                    "{n} files appear to concern another object: {names}",
                     {
                         names: namesLine(detail.examples || [], detail.count),
                     },
@@ -328,7 +335,7 @@ const KINDS = {
                     primary: true,
                     body: decide(item, "keep"),
                 }),
-                button("set_aside", t("acSetThemAside", "Set them aside"), {
+                button("set_aside", t("acSetThemAside", "Exclude them"), {
                     body: decide(item, "set_aside"),
                 }),
             ],
@@ -347,21 +354,25 @@ const KINDS = {
                 ...(detail.examples || []).map((names) => names.join(", ")),
             ],
             buttons: [
-                button("join", t("acJoinFiles", "One measurement"), {
+                button("join", t("acJoinFiles", "Single measurement"), {
                     primary: true,
                     body: decide(item, "join"),
                 }),
-                button("separate", t("acSeparateFiles", "One per folder"), {
-                    body: decide(item, "separate"),
-                }),
+                button(
+                    "separate",
+                    t("acSeparateFiles", "One measurement per folder"),
+                    {
+                        body: decide(item, "separate"),
+                    },
+                ),
             ],
         };
     },
     unknown_column: (item) => {
-        const usable = item.key.length <= DECISION_KEY_MAX;
+        const usable = item.key.length <= decisionKeyMax();
         return {
             lines: [
-                tv("acColumnOf", "Column « {header} » of {table}", {
+                tv("acColumnOf", "Column « {header} » of table {table}", {
                     header: item.key,
                     table: (item.detail && item.detail.table) || "",
                 }),
@@ -454,9 +465,27 @@ export const noticeView = (item, context = {}) => {
 /** A stable identity for a notice across two reads of the list. */
 export const noticeId = (item) => `${item.kind}\u0000${item.key}`;
 
-/** The notices this step settles: the component ones belong to the table step. */
+/**
+ * The notices this step settles: the component ones belong to the table step,
+ * and an answered one (`answered: {value, from}`) waits for nothing.
+ */
 export const noticesOf = (items) =>
-    (items || []).filter((item) => item.kind !== "component");
+    (items || []).filter((item) => item.kind !== "component" && !item.answered);
+
+/** The notices of the list that carry an answer: `[{id, title, key, from, value}]`. */
+export const answeredOf = (items, context = {}) =>
+    (items || [])
+        .filter((item) => item.kind !== "component" && item.answered)
+        .map((item) => ({
+            ...noticeView(item, context),
+            from: item.answered.from,
+            value:
+                item.kind === "conflict" && chosenSource(item.answered.value)
+                    ? sourceLabel(chosenSource(item.answered.value), {
+                          article: true,
+                      })
+                    : formatValue(item.answered.value),
+        }));
 
 /** How many notices wait for an answer in this step. */
 export const pendingCount = (items) => noticesOf(items).length;

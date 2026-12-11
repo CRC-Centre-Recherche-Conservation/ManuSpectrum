@@ -17,6 +17,7 @@ import uuid
 from collections import Counter
 from collections.abc import Mapping
 from functools import partial
+from types import SimpleNamespace
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.db import transaction
@@ -68,6 +69,8 @@ logger = logging.getLogger(__name__)
 
 TYPED = "typed"
 EDITABLE_STATES = ("collecting", "review")
+SOURCE_NATURES = ("table", "annotations")
+"""The natures of the deposited files that are read as sources of claims; one in ``options["removed_sources"]`` is not read."""
 FIXED_STATES = ("written", "kept", "undone")
 """Row states that hold a journal: such a row is never edited, deleted, re-keyed or rebuilt."""
 FREE_TEXT_SOURCES = ("table", "annotations")
@@ -84,7 +87,6 @@ GENRE_PREFIX = "genre:"
 TEXT_MAX = 200
 WORD_MAX = 100
 WORDS_MAX = 20
-_COMMON = matching.common_codes()
 
 
 def set_options(run, update=None, **values):
@@ -113,38 +115,46 @@ def _fail(item, reason=UNREADABLE):
     item.state, item.error = "failed", reason
 
 
-def _family_of_word(word, words):
+def _family_of_word(word, words, common):
     """The family a free-text technique word stands for, or ``None``.
 
-    The person's ``word`` settings first, then the common codes, then a family
-    name itself.
+    The person's ``word`` settings first, then the common codes (*common*,
+    ``matching.common_codes()``), then a family name itself.
     """
     text = str(word).strip()
     key = fold(text)
     found = words.get(key)
     if isinstance(found, str) and found:
         return found
-    found = _COMMON.get(key.replace("-", ""))
+    found = common.get(key.replace("-", ""))
     if found:
         return found
     return key if key in FAMILIES else None
 
 
-def _translate_techniques(partials, words, excluded, unknown):
-    """The partials with each free-text technique claim turned into a family.
+def _translate_techniques(partials, words, excluded, unknown, labels=None):
+    """The partials with each free-text technique claim turned into a family or an item.
 
-    A word nobody recognises keeps its raw text, loses its value and is added
-    to *unknown* (``{folded word: word as written}``), unless the person
+    A word the person mapped comes first, then a label of a technique item
+    (*labels*, ``targets.technique_labels``): the claim takes that item's id,
+    which says more than its family. Then the common codes and the family
+    names. A word nobody recognises keeps its raw text, loses its value and is
+    added to *unknown* (``{folded word: word as written}``), unless the person
     excluded it (*excluded*, folded words): it then keeps an empty value only.
     """
+    labels = labels or {}
+    common = matching.common_codes()
     result = []
     for partial in partials:
         claims = []
         for claim in partial.claims:
             if claim.field == "technique" and claim.source in FREE_TEXT_SOURCES:
                 word = claim.value if isinstance(claim.value, str) else claim.raw
-                family = _family_of_word(word, words)
                 key = fold(str(word).strip())
+                family = None
+                if not (isinstance(words.get(key), str) and words.get(key)):
+                    family = labels.get(targets.label_key(word))
+                family = family or _family_of_word(word, words, common)
                 if family is None and key not in excluded:
                     unknown.setdefault(key, str(word).strip())
                 claim = dataclasses.replace(claim, value=family)
@@ -260,13 +270,42 @@ def _with_typed_rows(partials, old_rows, codes, shelfmark):
     return result, successors
 
 
+def _unplace_moved(drafts, old_rows, successors, options, priority):
+    """*drafts* with the position a person typed or placed dropped from a row whose page changed: it was of the other page."""
+    by_key = {d.key: d for d in drafts}
+    moved = set()
+    for row in old_rows:
+        key = successors.get(row.id)
+        draft = by_key.get(merge.stored_key(key)) if key is not None else None
+        before = _value_of(row, "folio")
+        if (
+            draft is not None
+            and row.state not in FIXED_STATES
+            and before is not None
+            and before != _value_of(draft, "folio")
+        ):
+            moved.add(draft.key)
+    result = []
+    for draft in drafts:
+        if draft.key in moved:
+            cells, _state = _unplaced(
+                SimpleNamespace(cells=draft.cells, state="draft", analysis_id=None),
+                options,
+                priority,
+            )
+            draft = dataclasses.replace(draft, cells=cells)
+        result.append(draft)
+    return result
+
+
 def _naming_rule(items, shelfmark, codes):
     """The naming-rule question, with up to three files read as measurements as examples.
 
     Files that gave no reading (a note, a log) are never an example. In name
     order, the first file of each distinct name shape (the sequence of token
     meanings) is taken; the places left go to the first other files. At most
-    ``NAMING_SCAN`` files are read.
+    ``NAMING_SCAN`` files are read. The tokens are those of the file name: a
+    folder word is never one.
     """
     read = sorted(
         (
@@ -281,12 +320,13 @@ def _naming_rule(items, shelfmark, codes):
         reading = matching.read_name(
             item.source_name, item.relative_dir, shelfmark, codes
         )
-        shape = tuple(t.meaning for t in reading.tokens)
+        tokens = [t for t in reading.tokens if t.source != "folder"]
+        shape = tuple(t.meaning for t in tokens)
         if shape in shapes:
-            spare.append((item, reading))
+            spare.append((item, tokens))
             continue
         shapes.add(shape)
-        chosen.append((item, reading))
+        chosen.append((item, tokens))
         if len(chosen) == NAMING_EXAMPLES:
             break
     order = {id(item): n for n, item in enumerate(read)}
@@ -295,11 +335,9 @@ def _naming_rule(items, shelfmark, codes):
     examples = [
         {
             "name": item.source_name,
-            "tokens": [
-                {"piece": t.piece, "meaning": t.meaning} for t in reading.tokens
-            ],
+            "tokens": [{"piece": t.piece, "meaning": t.meaning} for t in tokens],
         }
-        for item, reading in chosen
+        for item, tokens in chosen
     ]
     return ToDecide("naming_rule", "files", (), {"examples": examples})
 
@@ -335,6 +373,16 @@ def _genre_settings(words):
         for key, value in words.items()
         if key.startswith(GENRE_PREFIX) and isinstance(value, dict)
     }
+
+
+def table_header(options, item):
+    """The sheet line chosen as the header of the table *item*, or ``None``.
+
+    ``options["table_headers"]`` is keyed by item id; an entry keyed by the
+    file name (the earlier shape) is read when no entry names the id.
+    """
+    headers = options.get("table_headers") or {}
+    return headers.get(str(item.pk), headers.get(item.source_name))
 
 
 def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded):
@@ -387,8 +435,13 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
                 },
             )
         )
+    removed = {str(i) for i in run.options.get("removed_sources") or ()}
     for item in items:
-        if item.state != "prepared" or item.nature not in ("table", "annotations"):
+        if (
+            item.state != "prepared"
+            or item.nature not in SOURCE_NATURES
+            or str(item.id) in removed
+        ):
             continue
         try:
             data = staging.read(run.id, item.staged_name)
@@ -397,7 +450,7 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
                     data,
                     item.source_name,
                     known_columns,
-                    (run.options.get("table_headers") or {}).get(item.source_name),
+                    table_header(run.options, item),
                 )
                 partials, unknown = table.partials(grid, mapping, shelfmark, codes)
                 decide.extend(
@@ -660,15 +713,15 @@ def build_rows(run, cards=None):
     sources are gone stays as a typed row; the others go. Sets
     ``options["build_failed"]`` to ``""``.
     """
-    with transaction.atomic():
+    with transaction.atomic(), matching.one_version():
         locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
         run.options = locked.options
         snapshot, shelfmark = prepare.load_snapshot(run)
         cards = snapshot if cards is None else cards
         codes = matching.user_codes(run.user)
-        known_columns = settings_store.load(run.user, "column")
-        words = settings_store.load(run.user, "word")
-        priority = settings_store.load(run.user, "priority")
+        known_columns = settings_store.for_run(run, "column")
+        words = settings_store.for_run(run, "word")
+        priority = settings_store.for_run(run, "priority")
         excluded = {fold(w.strip()) for w in run.options.get("excluded_words", ())}
         items = list(run.items.order_by("relative_dir", "source_name", "id"))
 
@@ -692,7 +745,9 @@ def build_rows(run, cards=None):
             codes,
         )
         unknown = {}
-        partials = _translate_techniques(partials, words, excluded, unknown)
+        partials = _translate_techniques(
+            partials, words, excluded, unknown, targets.technique_labels()
+        )
 
         old_rows = list(AnalysisRow.objects.filter(run=run).order_by("position"))
         partials, successors = _with_typed_rows(partials, old_rows, codes, shelfmark)
@@ -702,6 +757,7 @@ def build_rows(run, cards=None):
             priority,
             keep_unreferenced=bool(run.options.get("include_existing")),
         )
+        drafts = _unplace_moved(drafts, old_rows, successors, run.options, priority)
 
         cleaned = targets.validate(
             run, pending_pairs=[d.key for d in merged if d.kind == "ambiguous_pair"]
@@ -713,7 +769,10 @@ def build_rows(run, cards=None):
             pending.append(_naming_rule(items, shelfmark, codes))
         pending.extend(_distinct(decide))
         pending.extend(_unknown_words_to_decide(unknown, drafts))
-        pending.extend(merged)
+        answered = set(cleaned.get("pairs") or {})
+        pending.extend(
+            d for d in merged if not (d.kind == "ambiguous_pair" and d.key in answered)
+        )
         created = [d for d in drafts if not d.analysis_id]
         pending.extend(
             targets.to_decide(
@@ -756,7 +815,8 @@ def refresh_notices(run):
     """Rebuild the ``technique`` and ``component`` notices of *run* from its rows as they stand, the other notices untouched.
 
     Reads the rows to create (no stored Analysis, none written, undone or
-    kept) and applies the rule ``build_rows`` applies to them; reads no source.
+    kept) and applies the rule ``build_rows`` applies to them, to the options
+    ``targets.validate`` leaves usable; reads no source.
     """
     found = list(
         AnalysisRow.objects.filter(run=run, analysis_id__isnull=True)
@@ -765,7 +825,7 @@ def refresh_notices(run):
     )
     fresh = targets.to_decide(
         [r.cells for r in found],
-        run.options,
+        targets.validate(run),
         run.user,
         keys=[r.key for r in found],
         document_id=run.document_id,
@@ -945,7 +1005,7 @@ def clean_value(field, value, labels=None):
     digit is stored as the label of the Document's manifest page it names
     (*labels* gives the page labels); ``date`` is an ISO
     day or ``{"start", "end"}`` of ISO days in order; ``sample`` a bool or ``{"resource": id}`` (a stored Sample);
-    ``technique`` a family; ``code``, ``file``, ``note`` and ``point`` short texts;
+    ``technique`` a family or an item of the technique list; ``code``, ``file``, ``note`` and ``point`` short texts;
     ``word`` a short text or a short list of them; ``instrument`` and
     ``position`` the shapes the sources write.
     """
@@ -965,7 +1025,9 @@ def clean_value(field, value, labels=None):
         ):
             return {"resource": str(as_uuid(value["resource"]))}
     elif field == "technique":
-        if isinstance(value, str) and value in FAMILIES:
+        if isinstance(value, str) and (
+            value in FAMILIES or value in targets.items_of("technique")
+        ):
             return value
     elif field in ("code", "note", "point", "file"):
         if _text(value):
@@ -1036,7 +1098,8 @@ def set_cells(run, row_ids, field, value):
     Each cell is computed as ``merge`` computes it, and ``row.state`` follows (a
     ``draft`` or ``ready`` row only). ``None`` removes the typed claim. All or
     nothing, in one transaction under the run's lock: one read, one
-    ``bulk_update``. Returns the rows, by position.
+    ``bulk_update``. Returns the rows, by position. A row whose folio changes
+    loses the position a person typed or placed (it is « to place » again).
     ``ValueError("unknown_field")`` for a field outside ``FIELDS``,
     ``ValueError("bad_value")`` for a value the field does not take,
     ``ValueError("bad_request")`` for no id, too many, or an id that is not a
@@ -1068,14 +1131,33 @@ def _set_cells(run_id, row_ids, field, value):
         if any(r.state in FIXED_STATES for r in found):
             raise ValueError("busy")
         _frames_only_on_imaging(value, [r.kind for r in found])
-        priority = settings_store.load(locked.user, "priority")
+        priority = settings_store.for_run(locked, "priority")
         now = timezone.now()
         for row in found:
+            before = _value_of(row, "folio")
             row.cells, row.state = _typed(row, field, value, locked.options, priority)
+            if field == "folio" and before != _value_of(row, "folio"):
+                row.cells, row.state = _unplaced(row, locked.options, priority)
             row.updated_at = now
         AnalysisRow.objects.bulk_update(found, ["cells", "state", "updated_at"])
         touch(locked)
     return found
+
+
+def _value_of(row, field):
+    return (row.cells.get(field) or {}).get("value")
+
+
+def _unplaced(row, options, priority):
+    """The cells and state of *row* without the position a person typed or placed.
+
+    A position of an export or a stored Analysis, and the decision « no
+    position », stay.
+    """
+    cell = row.cells.get("position") or {}
+    if cell.get("source") == TYPED and placement.is_position(cell.get("value")):
+        return _typed(row, "position", None, options, priority)
+    return row.cells, row.state
 
 
 PLACE_KEYS = {"row", "position", "point", "folio", "confirm"}
@@ -1212,7 +1294,7 @@ def place(run, items, zones=None):
             [f["position"] for _, f in resolved if "position" in f]
             + [positions[key] for key, on in choices.items() if on],
         )
-        priority = settings_store.load(locked.user, "priority")
+        priority = settings_store.for_run(locked, "priority")
         now = timezone.now()
         for row_id, fields in resolved:
             row = by_id[row_id]

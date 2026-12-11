@@ -129,7 +129,7 @@ class AnalysisCampaignWorkflowTests(TestCase):
         self.assertEqual(
             config["description"],
             {
-                "en": "Create the analyses of a campaign on a document from the lab's files and tables",
-                "fr": "Créer les analyses d'une campagne sur un document à partir des fichiers et des tableaux du labo",
+                "en": "Create the analyses of a measurement campaign on a document from the laboratory's data files and tables",
+                "fr": "Créer les analyses d'une campagne de mesures sur un document à partir des fichiers de données et des tableaux du laboratoire",
             },
         )

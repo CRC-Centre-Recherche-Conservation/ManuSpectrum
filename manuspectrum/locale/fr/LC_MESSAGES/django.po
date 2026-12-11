@@ -2929,7 +2929,7 @@ msgstr "Ajouter des objets"
 
 #: templates/javascript.htm:19
 msgid "Summary"
-msgstr "Résumé"
+msgstr "Récapitulatif"
 
 #: templates/javascript.htm:20
 #: templates/views/components/workflows/import-biblissima-workflow/import-biblissima-final-step.htm:49
@@ -5264,7 +5264,7 @@ msgstr "ignoré(s)"
 
 #: templates/views/components/workflows/import-biblissima-workflow/import-biblissima-final-step.htm:205
 msgid "errors"
-msgstr "erreur(s)"
+msgstr "erreurs"
 
 #: templates/views/components/workflows/import-biblissima-workflow/import-biblissima-final-step.htm:207
 msgid "See step 3 for details."
@@ -8589,7 +8589,7 @@ msgstr "Illisible"
 
 #: templates/javascript.htm
 msgid "Too large"
-msgstr "Trop gros"
+msgstr "Trop volumineux"
 
 #: templates/javascript.htm
 msgid "Already in the database"
@@ -8741,7 +8741,7 @@ msgstr "Aucun CSV à écrire."
 
 #: templates/javascript.htm
 msgid "Already kept as a raw file only."
-msgstr "Déjà gardé comme fichier brut seul."
+msgstr "Déjà conservé comme fichier brut seul."
 
 #: templates/javascript.htm
 msgid "Its analysis cannot be changed."
@@ -9077,7 +9077,7 @@ msgstr "Autres raisons"
 
 #: templates/javascript.htm
 msgid "Review"
-msgstr "Vérifier"
+msgstr "Vérification"
 
 #: templates/javascript.htm
 msgid "Run"
@@ -9487,7 +9487,7 @@ msgstr "Affichage appliqué"
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
 msgid "Raw file only"
-msgstr "Brut seul"
+msgstr "Fichier brut seul"
 
 #: media/js/views/components/workflows/measurement-files-workflow/mf-review-step.js
 msgid "Kept as replicas"
@@ -9563,7 +9563,7 @@ msgstr ""
 
 #: templates/javascript.htm
 msgid "Step saved"
-msgstr "Étape sauvegardée"
+msgstr "Étape enregistrée"
 
 #: templates/javascript.htm
 msgid "The step was not saved"
@@ -9780,7 +9780,7 @@ msgstr "sans fichier"
 
 #: templates/javascript.htm
 msgid "raw without CSV"
-msgstr "brut sans CSV"
+msgstr "fichier brut sans CSV"
 
 #: templates/javascript.htm
 msgid "Still without a file"
@@ -9804,7 +9804,7 @@ msgstr "Le nouvel affichage est appliqué à {n} fichier(s)"
 
 #: templates/javascript.htm
 msgid "automatic"
-msgstr "auto"
+msgstr "automatique"
 
 #: templates/javascript.htm
 msgid "Same family ({family})"
@@ -9836,7 +9836,7 @@ msgstr "Affichage de ce fichier"
 
 #: templates/javascript.htm
 msgid "no calibration"
-msgstr "sans calibration"
+msgstr "sans étalonnage"
 
 #: templates/javascript.htm
 msgid "no display"
@@ -9848,7 +9848,7 @@ msgstr "Aucun affichage pour ce fichier : choisissez-en un"
 
 #: templates/javascript.htm
 msgid "raw only"
-msgstr "brut seul"
+msgstr "fichier brut seul"
 
 #: templates/javascript.htm
 msgid "Raw file only: no CSV, so no display"
@@ -10782,11 +10782,11 @@ msgstr "{n} fichiers retirés"
 
 #: templates/javascript.htm
 msgid "{n} item kept: {list}"
-msgstr "{n} élément gardé : {list}"
+msgstr "{n} élément conservé : {list}"
 
 #: templates/javascript.htm
 msgid "{n} items kept: {list}"
-msgstr "{n} éléments gardés : {list}"
+msgstr "{n} éléments conservés : {list}"
 
 #: accounts/workflows.py
 msgid "Create the analyses of a campaign"
@@ -10996,7 +10996,7 @@ msgstr "Garder {source} ({value})"
 
 #: templates/javascript.htm
 msgid "Keep them"
-msgstr "Les garder"
+msgstr "Les conserver"
 
 #: templates/javascript.htm
 msgid "These answers are kept in your settings: next time you will only have to read them again."
@@ -11416,7 +11416,7 @@ msgstr "Genre : « {word} »"
 
 #: templates/javascript.htm
 msgid "{kind}, {family}"
-msgstr "{kind} · {family}"
+msgstr "{kind}, {family}"
 
 #: templates/javascript.htm
 msgid "{n} documents dropped"
@@ -11609,8 +11609,14 @@ msgid "The analyses and samples created are hidden from visitors while under emb
 msgstr "Les analyses et les échantillons créés sont cachés aux visiteurs tant qu'ils sont sous embargo : ils n'apparaissent pas dans le Laboratoire des données. Les composants créés ne sont pas restreints. Limite : les images d'imagerie chimique n'ont pas de contrôle d'accès ; leur adresse reste lisible par qui la connaît."
 
 #: templates/javascript.htm
-msgid "The analyses created are drafts. A draft is not hidden: it is visible to everyone, marked « unpublished ». Names, positions and files appear in the Data Lab as soon as they are created."
-msgstr "Les analyses créées sont des brouillons. Un brouillon n'est pas caché : il est visible de tous, marqué « non publié ». Les noms, les positions et les fichiers paraissent dans le Laboratoire des données dès la création."
+msgid ""
+"The analyses created are drafts. A draft is not hidden: it is visible to "
+"everyone, marked « unpublished ». Names, positions and files appear in the "
+"Data Lab as soon as they are created."
+msgstr ""
+"Les analyses créées sont des brouillons. Un brouillon n'est pas caché : il "
+"est visible de tous, marqué « non publié ». Les noms, les positions et les "
+"fichiers apparaissent dans le Laboratoire des données dès leur création."
 
 #: templates/javascript.htm
 msgid "No file is read yet."
@@ -12120,17 +12126,17 @@ msgstr "aucun"
 #: templates/javascript.htm
 #, python-brace-format
 msgid "{n} with raw file and CSV"
-msgstr "{n} avec brut et CSV"
+msgstr "{n} avec fichier brut et CSV"
 
 #: templates/javascript.htm
 #, python-brace-format
 msgid "{n} with raw file but no CSV"
-msgstr "{n} avec brut mais sans CSV"
+msgstr "{n} avec fichier brut mais sans CSV"
 
 #: templates/javascript.htm
 #, python-brace-format
 msgid "{n} with CSV but no raw file"
-msgstr "{n} avec CSV mais sans brut"
+msgstr "{n} avec CSV mais sans fichier brut"
 
 #: templates/javascript.htm
 #, python-brace-format
@@ -12139,15 +12145,15 @@ msgstr "{n} sans aucun fichier"
 
 #: templates/javascript.htm
 msgid "raw file and CSV"
-msgstr "brut et CSV"
+msgstr "fichier brut et CSV"
 
 #: templates/javascript.htm
 msgid "raw file but no CSV"
-msgstr "brut mais sans CSV"
+msgstr "fichier brut mais sans CSV"
 
 #: templates/javascript.htm
 msgid "CSV but no raw file"
-msgstr "CSV mais sans brut"
+msgstr "CSV mais sans fichier brut"
 
 #: templates/javascript.htm
 msgid "Number of scans"
@@ -12345,8 +12351,14 @@ msgid "Technique of {name}"
 msgstr "Technique de {name}"
 
 #: templates/javascript.htm
-msgid "The technique changes for the whole analysis, here and everywhere on the site. To go back, choose the previous technique again; the decisions made before this change can no longer be removed."
-msgstr "La technique change pour toute l’analyse, ici et partout sur le site. Pour revenir en arrière, choisis à nouveau l’ancienne technique ; les décisions prises avant ce changement ne pourront plus être retirées."
+msgid ""
+"The technique changes for the whole analysis, here and everywhere on the "
+"site. To go back, choose the previous technique again; the decisions made "
+"before this change can no longer be removed."
+msgstr ""
+"La technique change pour toute l'analyse, ici et partout sur le site. Pour "
+"revenir en arrière, choisissez de nouveau l'ancienne technique ; les "
+"décisions prises avant ce changement ne pourront plus être retirées."
 
 #: templates/javascript.htm
 msgid "current"
@@ -12745,7 +12757,7 @@ msgstr "L'image de cette position n'est pas dans le manifeste du document."
 
 #: constants/analysis_batches.py
 msgid "The image of this position has no image service."
-msgstr "L'image de cette position n'a pas de service d'image."
+msgstr "L'image de cette position n'a pas de service d'images."
 
 #: constants/analysis_batches.py
 msgid ""
@@ -12787,7 +12799,7 @@ msgstr "Valider la page"
 
 #: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
 msgid "Undo"
-msgstr "Défaire"
+msgstr "Annuler"
 
 #: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
 msgid "Place at the centre of the view"
@@ -13391,7 +13403,7 @@ msgstr "Cette page n'a pas d'image sur laquelle placer la mesure."
 
 #: templates/javascript.htm
 msgid "This page has no image service: nothing can be placed on it."
-msgstr "Cette page n'a pas de service d'image : rien ne peut y être placé."
+msgstr "Cette page n'a pas de service d'images : rien ne peut y être placé."
 
 #: templates/javascript.htm
 msgid ""
@@ -13418,7 +13430,7 @@ msgstr ""
 
 #: templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm
 msgid "No image service"
-msgstr "Pas de service d'image"
+msgstr "Pas de service d'images"
 
 #: constants/analysis_batches.py
 msgid ""
@@ -13586,3 +13598,2635 @@ msgstr "Le serveur a refusé ces photos. Rien n'a été ajouté."
 
 msgid "Draw the frame of the map on the page, or type it under « Precise placement »."
 msgstr "Tracez le cadre de la carte sur la page, ou saisissez-le sous « Placement précis »."
+
+# analysis campaign: workbook
+msgid "Lists"
+msgstr "Listes"
+
+msgid "Notice"
+msgstr "Notice"
+
+msgid "Fill in what the files do not say."
+msgstr "Renseignez ce que les fichiers ne disent pas."
+
+msgid "One line per measurement file. Keep the headers on the first line."
+msgstr "Une ligne par fichier de mesure. Gardez les en-têtes sur la première ligne."
+
+msgid "Leave a cell empty to keep what was read from the files and the names."
+msgstr "Laissez une cellule vide pour garder ce qui a été lu dans les fichiers et leurs noms."
+
+msgid "Technique: choose a family. The precise technique is chosen on screen."
+msgstr "Technique : choisissez une famille. La technique précise se choisit à l'écran."
+
+msgid "A value that differs from what a file name says is shown as « Two sources disagree »."
+msgstr "Une valeur qui diffère de ce que dit le nom d'un fichier est signalée comme « Deux sources se contredisent »."
+
+msgid "Drop this workbook back with your other files: it is read like any table of yours."
+msgstr "Redéposez ce classeur avec vos autres fichiers : il est lu comme n'importe quel tableau à vous."
+
+# analysis campaign: finishing, server
+msgid ""
+"The point lies inside the zone of another component than the one chosen for "
+"this measurement."
+msgstr ""
+"Le point se trouve dans la zone d'un autre composant que celui choisi pour "
+"cette mesure."
+
+# analysis campaign: finishing, front (download, passages, quick fill)
+msgid "Remove this table"
+msgstr "Retirer ce tableau"
+
+msgid "Create them in an analysis campaign"
+msgstr "Les créer dans une campagne d'analyses"
+
+msgid "Create interpretations"
+msgstr "Créer des interprétations"
+
+msgid "{n} note to translate"
+msgstr "{n} note à traduire"
+
+msgid "{n} notes to translate"
+msgstr "{n} notes à traduire"
+
+msgid "The row to copy from has no value in this column."
+msgstr "La ligne à recopier n'a pas de valeur dans cette colonne."
+
+msgid "Download the table to fill in"
+msgstr "Télécharger le tableau à remplir"
+
+msgid "Complete it, save it as .xlsx and drop it here."
+msgstr "Complétez-le, enregistrez-le en .xlsx et déposez-le ici."
+
+msgid "See them on the image"
+msgstr "Les voir sur l'image"
+
+msgid "Fill down"
+msgstr "Recopier vers le bas"
+
+msgid "Add a measurement like this one"
+msgstr "Ajouter une mesure comme celle-ci"
+
+msgid "Fill down the column"
+msgstr "Recopier vers le bas dans la colonne"
+
+msgid "Value to copy:"
+msgstr "Valeur à recopier :"
+
+# analysis campaign: help
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "In « Your data », « Download the table to fill in » gives a spreadsheet with one line per measurement file of the campaign, already filled with what the files and their names say. Complete it, save it as .xlsx and drop it back with your other files: it is read like any table of yours. An empty cell keeps what was read; a cell that differs from the reading of the file name shows as « Two sources disagree », and nothing changes without you."
+msgstr "Dans « Vos données », « Télécharger le tableau à remplir » donne un tableur avec une ligne par fichier de mesure de la campagne, déjà rempli avec ce que disent les fichiers et leurs noms. Complétez-le, enregistrez-le en .xlsx et redéposez-le avec vos autres fichiers : il est lu comme n'importe lequel de vos tableaux. Une cellule vide garde ce qui a été lu ; une cellule qui diffère de la lecture du nom du fichier apparaît comme « Deux sources se contredisent », et rien ne change sans vous."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "A table dropped by mistake leaves the campaign with « Remove this table » in the list of files, and « Put this table back » brings it back. A removed table feeds nothing."
+msgstr "Un tableau déposé par erreur sort de la campagne avec « Retirer ce tableau » dans la liste des fichiers, et « Remettre ce tableau » le ramène. Un tableau retiré n'alimente rien."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "What you taught the workflow is listed in « Your settings » and applies to your next campaigns; each entry can be forgotten there. What depends on a document (folios, components) is never kept."
+msgstr "Ce que vous avez appris au workflow est listé dans « Vos réglages » et s'applique à vos prochaines campagnes ; chaque entrée peut y être oubliée. Ce qui dépend d'un document (folios, composants) n'est jamais conservé."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "A document without an image is given one at the document step, with photos (JPEG, PNG or TIFF) or the address of a IIIF manifest. Photos are public as soon as they are sent, and the manifest is attached to the document at once. In a JPEG, what can identify a person, a place or a device is removed (GPS position, descriptions, owner and serial numbers, XMP, IPTC, comments); the author, the copyright, the make and model, the dates and the exposure are kept."
+msgstr "Un document sans image en reçoit une à l'étape du document, avec des photos (JPEG, PNG ou TIFF) ou l'adresse d'un manifeste IIIF. Les photos sont publiques dès leur envoi, et le manifeste est rattaché au document aussitôt. Dans un JPEG, ce qui peut identifier une personne, un lieu ou un appareil est retiré (position GPS, descriptions, numéros de propriétaire et de série, XMP, IPTC, commentaires) ; l'auteur, le copyright, la marque et le modèle, les dates et l'exposition sont conservés."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "A close-up photo (a macro or micro view) is attached to a measurement with « Attach to a measurement », or becomes its own analysis with « Own analysis ». A photo that cannot be used (format, size, number) is set aside with the reason, and the others go on."
+msgstr "Une photo de détail (vue macro ou micro) est rattachée à une mesure avec « Rattacher à une mesure », ou devient sa propre analyse avec « Analyse propre ». Une photo inutilisable (format, taille, nombre) est mise de côté avec la raison, et les autres continuent."
+
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "The lab workflows lead to one another on the same document, when you may open them. At the end of a campaign, « Measurement files that arrive later » opens the measurement files workflow; from that workflow, « Create them in an analysis campaign » opens the campaign, when the document holds no analysis yet and on its summary."
+msgstr "Les workflows du labo mènent de l'un à l'autre sur le même document, quand vous pouvez les ouvrir. À la fin d'une campagne, « Fichiers de mesure arrivés plus tard » ouvre le workflow des fichiers de mesure ; depuis ce workflow, « Les créer dans une campagne d'analyses » ouvre la campagne, quand le document ne contient encore aucune analyse et sur son récapitulatif."
+
+#: templates/help/measurement-files-workflow-help.htm
+#, python-format
+msgid "Sizes: each file is limited by the file card of the analysis; a batch holds at most %(files)s files and %(run_mb)s MB; a ZIP alone may reach %(zip_mb)s MB. Files that were not written are kept for %(days)s days."
+msgstr "Tailles : chaque fichier est limité par la carte fichier de l'analyse ; un lot contient au plus %(files)s fichiers et %(run_mb)s Mo ; un ZIP seul peut atteindre %(zip_mb)s Mo. Les fichiers qui n'ont pas été écrits sont conservés %(days)s jours."
+
+# analysis campaign: photo metadata warning
+msgid ""
+"Anyone who knows the address can read them, with or without an embargo. A "
+"JPEG loses what can identify a person, a place or a device (GPS position "
+"included); PNG and TIFF keep their metadata. The names of the files become "
+"the labels of the views."
+msgstr ""
+"Toute personne qui connaît l'adresse peut les lire, avec ou sans embargo. "
+"Un JPEG perd ce qui peut identifier une personne, un lieu ou un appareil "
+"(position GPS comprise) ; PNG et TIFF gardent leurs métadonnées. Les noms "
+"des fichiers deviennent les libellés des vues."
+
+# analysis campaign: fix wave front
+msgid "{n} measurement will change"
+msgstr "{n} mesure sera modifiée"
+
+msgid "{n} measurements will change"
+msgstr "{n} mesures seront modifiées"
+
+msgid "Removed: not read"
+msgstr "Retiré : non lu"
+
+msgid "Put this table back"
+msgstr "Remettre ce tableau"
+
+# analysis campaign: screen fixes
+#: templates/help/analysis-campaign-workflow-help.htm
+msgid "The lab workflows lead to one another on the same document, when you may open them. At the end of a campaign, « Measurement files that arrive later » opens the measurement files workflow; from that workflow, « Create them in an analysis campaign » opens the campaign, when no analysis is proposed for the document and on its summary."
+msgstr "Les workflows du labo mènent de l'un à l'autre sur le même document, quand vous pouvez les ouvrir. À la fin d'une campagne, « Fichiers de mesure arrivés plus tard » ouvre le workflow des fichiers de mesure ; depuis ce workflow, « Les créer dans une campagne d'analyses » ouvre la campagne, quand aucune analyse n'est proposée pour le document et sur son récapitulatif."
+
+# analysis campaign: step 3 and step 5 (UX wave)
+msgid "Type the date as YYYY-MM-DD, for example 2026-05-01."
+msgstr "Saisissez la date au format AAAA-MM-JJ, par exemple 2026-05-01."
+
+msgid "day and month order read from the values"
+msgstr "ordre du jour et du mois déduit des valeurs"
+
+msgid "day and month order unknown"
+msgstr "ordre du jour et du mois inconnu"
+
+msgid "family of the file content"
+msgstr "famille déduite du contenu du fichier"
+
+msgid "Incomplete: {fields}"
+msgstr "Incomplète : {fields}"
+
+msgid "Create {n} analysis"
+msgstr "Créer {n} analyse"
+
+msgid "Create {n} analyses"
+msgstr "Créer {n} analyses"
+
+msgid "{n} blocked row will not be written"
+msgstr "{n} ligne bloquée ne sera pas écrite"
+
+msgid "{n} blocked rows will not be written"
+msgstr "{n} lignes bloquées ne seront pas écrites"
+
+msgid "{blocked}. Write the {n} others anyway?"
+msgstr "{blocked}. Écrire quand même les {n} autres ?"
+
+msgid "Create the campaign?"
+msgstr "Créer la campagne ?"
+
+msgid "Select all {n} measurements"
+msgstr "Sélectionner les {n} mesures"
+
+msgid "Nothing to change: every row already holds this value."
+msgstr "Rien à changer : chaque ligne porte déjà cette valeur."
+
+msgid "{n} value read from files will be replaced"
+msgstr "{n} valeur lue dans les fichiers sera remplacée"
+
+msgid "{n} values read from files will be replaced"
+msgstr "{n} valeurs lues dans les fichiers seront remplacées"
+
+msgid "Components to choose ({n})"
+msgstr "Composants à choisir ({n})"
+
+msgid "Components (all chosen)"
+msgstr "Composants (tous choisis)"
+
+msgid "(new tab)"
+msgstr "(nouvel onglet)"
+
+
+# analysis campaign: ux wave F2
+msgid "Remember for my next campaigns"
+msgstr "Retenir pour mes prochaines campagnes"
+
+msgid "Your answers apply to this campaign only. Tick « Remember for my next campaigns » to keep them in your settings."
+msgstr "Vos réponses ne valent que pour cette campagne. Cochez « Retenir pour mes prochaines campagnes » pour les garder dans vos réglages."
+
+msgid "A document without an image can be given one, once this step is saved."
+msgstr "Un document sans image pourra en recevoir une, une fois cette étape enregistrée."
+
+msgid "Anyone who knows the address can read them, with or without an embargo. A JPEG loses its GPS position, serial numbers, owner and free-text fields, XMP, IPTC and comments; the author, the copyright, the make and model, the dates and the exposure stay. PNG and TIFF keep all their metadata. The names of the files become the labels of the views."
+msgstr "Toute personne qui connaît l'adresse peut les lire, avec ou sans embargo. Un JPEG perd sa position GPS, ses numéros de série, son propriétaire et ses champs de texte libre, ses données XMP, IPTC et ses commentaires ; l'auteur, le copyright, la marque et le modèle, les dates et l'exposition sont conservés. Les PNG et TIFF gardent toutes leurs métadonnées. Les noms des fichiers deviennent les libellés des vues."
+
+msgid "Go to « Document » to add an image"
+msgstr "Aller à « Document » pour ajouter une image"
+
+msgid "No position for the {n} row drawn on another image"
+msgstr "Aucune position pour la ligne dessinée sur une autre image ({n})"
+
+msgid "No position for the {n} rows drawn on another image"
+msgstr "Aucune position pour les {n} lignes dessinées sur une autre image"
+
+msgid "{n} row set to no position."
+msgstr "{n} ligne sans position."
+
+msgid "{n} rows set to no position."
+msgstr "{n} lignes sans position."
+
+msgid "No position on this page is drawn on another image."
+msgstr "Aucune position de cette page n'est dessinée sur une autre image."
+
+msgid ""
+"This campaign is already deleted: « Delete » removes it from your unfinished "
+"workflows."
+msgstr ""
+"Cette campagne est déjà supprimée : « Supprimer » la retire de vos flux de "
+"travail inachevés."
+
+msgid "{n} photo is not sent yet: « Send the photos » sends it, or it is dropped when you leave this step."
+msgstr "{n} photo n'est pas encore envoyée : « Envoyer les photos » l'envoie, sinon elle est abandonnée quand vous quittez cette étape."
+
+msgid "{n} photos are not sent yet: « Send the photos » sends them, or they are dropped when you leave this step."
+msgstr "{n} photos ne sont pas encore envoyées : « Envoyer les photos » les envoie, sinon elles sont abandonnées quand vous quittez cette étape."
+
+# analysis campaign: server wave S2
+msgid "Technique: choose a technique of the list."
+msgstr "Technique : choisissez une technique de la liste."
+
+msgid "This file is empty."
+msgstr "Ce fichier est vide."
+
+msgid "This file is not a readable image. Nothing was added."
+msgstr "Ce fichier n'est pas une image lisible. Rien n'a été ajouté."
+
+# analysis campaign: ux wave S1
+#: constants/analysis_batches.py
+msgid "The code of this measurement is missing."
+msgstr "Le code de cette mesure manque."
+
+#: constants/analysis_batches.py
+msgid "The technique of this measurement is missing."
+msgstr "La technique de cette mesure manque."
+
+#: constants/analysis_batches.py
+msgid "The date of this measurement is missing: type it in the table, or give the campaign's dates at the « Document » step."
+msgstr "La date de cette mesure manque : saisissez-la dans le tableau, ou donnez les dates de la campagne à l'étape « Document »."
+
+# analysis campaign: rule codes (lead)
+msgid "kind of the annotated zone"
+msgstr "type de la zone annotée"
+
+# analysis campaign: vocabulary wave V1
+msgid "Sample %(code)s"
+msgstr "Prélèvement %(code)s"
+
+msgid "%(technique)s: imaging %(spot)s"
+msgstr "%(technique)s : imagerie %(spot)s"
+
+msgid "%(technique)s: measurement spot %(spot)s"
+msgstr "%(technique)s : point de mesure %(spot)s"
+
+msgid "%(text)s on %(zone)s"
+msgstr "%(text)s sur %(zone)s"
+
+msgid ""
+"The macro/micro views of an analysis take %(formats)s images only, as the "
+"analysis card states."
+msgstr ""
+"Les vues macro/micro d'une analyse n'acceptent que des images %(formats)s, "
+"comme l'indique la fiche de l'analyse."
+
+msgid "Macro and micro photography"
+msgstr "Macrophotographie et microphotographie"
+
+msgid ""
+"An image attached to this measurement does not fit its macro/micro views: "
+"the card takes %(formats)s images up to a size and a number it states."
+msgstr ""
+"Une image rattachée à cette mesure ne convient pas à ses vues macro/micro : "
+"la fiche accepte des images %(formats)s jusqu'à une taille et un nombre "
+"qu'elle indique."
+
+# analysis campaign: vocabulary wave, front
+#: templates/javascript.htm
+msgid "This image is too large to be sent ({mb} MB at most)."
+msgstr "Cette image est trop volumineuse pour être envoyée ({mb} Mo au maximum)."
+
+#: templates/javascript.htm
+msgid "JPEG, PNG or TIFF, {mb} MB at most each."
+msgstr "JPEG, PNG ou TIFF, {mb} Mo au maximum chacune."
+
+#: templates/javascript.htm
+msgid "No known column: this file is not a table of measurements or the campaign's table to fill in"
+msgstr "Aucune colonne connue : ce fichier n'est ni un tableau de mesures ni le tableau de la campagne à remplir"
+
+#: templates/javascript.htm
+msgid "Name ({language})"
+msgstr "Nom ({language})"
+
+#: templates/javascript.htm
+msgid "This batch no longer exists on the server (erased after {days} days without activity, or deleted from another tab). Only this workflow will be erased."
+msgstr "Ce lot n'existe plus sur le serveur (effacé après {days} jours sans activité, ou supprimé depuis un autre onglet). Seul ce workflow sera effacé."
+
+#: templates/javascript.htm
+msgid "These files stay in the deposit for {days} days."
+msgstr "Ces fichiers restent dans le dépôt {days} jours."
+
+# wording wave (W1 + W2)
+msgid "Measurement table"
+msgstr "Tableau des mesures"
+
+msgid "Positions"
+msgstr "Localisation"
+
+msgid "Review and create"
+msgstr "Vérification et création"
+
+msgid "Document and campaign"
+msgstr "Document et campagne"
+
+msgid ""
+"Information common to all measurements of the campaign is entered here, once."
+msgstr ""
+"Les informations communes à toutes les mesures de la campagne se saisissent "
+"ici, une seule fois."
+
+msgid "optional; a value stated in a file takes precedence"
+msgstr "facultatif ; une valeur indiquée dans un fichier prévaut"
+
+msgid "The campaign information can no longer be modified at this stage."
+msgstr "Les informations de la campagne ne sont plus modifiables à ce stade."
+
+msgid ""
+"The document can no longer be changed: files have been uploaded. « Delete » "
+"deletes this campaign."
+msgstr ""
+"Le document n'est plus modifiable : des fichiers ont été déposés. « Supprimer"
+" » supprime cette campagne."
+
+msgid "Use a IIIF manifest URL"
+msgstr "Utiliser l'URL d'un manifeste IIIF"
+
+msgid ""
+"Anyone who knows their address can view them, with or without an embargo. "
+"From a JPEG, the GPS position, descriptions, owner and serial numbers, XMP, "
+"IPTC and comments are removed; author, copyright, camera make and model, "
+"dates and exposure settings are kept. PNG and TIFF files keep all their "
+"metadata. File names become the labels of the views."
+msgstr ""
+"Toute personne qui connaît leur adresse peut les consulter, avec ou sans "
+"embargo. D'un JPEG sont retirés la position GPS, les descriptions, les "
+"numéros de propriétaire et de série, les blocs XMP et IPTC et les "
+"commentaires ; l'auteur, le copyright, la marque et le modèle de l'appareil, "
+"les dates et les paramètres d'exposition sont conservés. Les fichiers PNG et "
+"TIFF conservent toutes leurs métadonnées. Les noms des fichiers deviennent "
+"les libellés des vues."
+
+msgid ""
+"Sending also attaches the manifest to the document immediately. This is a "
+"permanent change recorded under your name in the document's edit history; « "
+"Delete » on this campaign does not remove it."
+msgstr ""
+"L'envoi rattache aussi le manifeste au document immédiatement. Cette "
+"modification est définitive et inscrite à votre nom dans l'historique des "
+"modifications du document ; « Supprimer » sur cette campagne ne la retire "
+"pas."
+
+msgid ""
+"I hold the right to publish these photographs and acknowledge that they "
+"become public as soon as they are sent."
+msgstr ""
+"Je dispose du droit de publier ces photographies et reconnais qu'elles "
+"deviennent publiques dès leur envoi."
+
+msgid ""
+"Paste the URL of a IIIF manifest. It is read and validated, then recorded as "
+"the document's image: a permanent change under your name in the document's "
+"edit history, which « Delete » on this campaign does not remove."
+msgstr ""
+"Collez l'URL d'un manifeste IIIF. Il est lu et validé, puis enregistré comme "
+"image du document : modification définitive à votre nom, inscrite dans "
+"l'historique des modifications du document, que « Supprimer » sur cette "
+"campagne ne retire pas."
+
+msgid "Manifest URL"
+msgstr "URL du manifeste"
+
+msgid "Validate and use this manifest"
+msgstr "Valider et utiliser ce manifeste"
+
+msgid "Enter the photo credit (author, institution)."
+msgstr "Indiquez le crédit photographique (auteur, institution)."
+
+msgid "Two photos have the same name: each view needs a distinct name."
+msgstr ""
+"Deux photos portent le même nom : chaque vue doit avoir un nom distinct."
+
+msgid ""
+"The image server could not read one of these images. Check the file, then try"
+" again."
+msgstr ""
+"Le serveur d'images n'a pas pu lire l'une de ces images. Vérifiez le fichier,"
+" puis réessayez."
+
+msgid ""
+"Upload the campaign files as they are. They are sorted and read, and the "
+"result is shown below for review."
+msgstr ""
+"Déposez les fichiers de la campagne tels quels. Ils sont triés et lus, et le "
+"résultat s'affiche ci-dessous pour vérification."
+
+msgid ""
+"Accepted in a single upload: measurement files, laboratory tables, Annotate-"
+"On exports, imaging maps and images."
+msgstr ""
+"Acceptés dans un même dépôt : fichiers de mesure, tableaux du laboratoire, "
+"exports Annotate-On, cartographies et images."
+
+msgid "Reading continues on the server if you leave the page."
+msgstr "La lecture se poursuit sur le serveur si vous quittez la page."
+
+msgid "File list…"
+msgstr "Liste des fichiers…"
+
+msgid ""
+"No measurement was identified in these files: add files or enter a "
+"measurement manually."
+msgstr ""
+"Aucune mesure n'a été identifiée dans ces fichiers : ajoutez des fichiers ou "
+"saisissez une mesure manuellement."
+
+msgid "Tables"
+msgstr "Tableaux"
+
+msgid "Header row"
+msgstr "Ligne d'en-tête"
+
+msgid "To resolve"
+msgstr "À résoudre"
+
+msgid "All points are resolved."
+msgstr "Tous les points sont résolus."
+
+msgid ""
+"Copy this text and send it to the site contact; the platform sends no message"
+" itself. These rows remain unresolved until the term is mapped or excluded."
+msgstr ""
+"Copiez ce texte et adressez-le au contact du site ; la plateforme n'envoie "
+"aucun message. Ces lignes restent à résoudre tant que le terme n'est ni "
+"associé ni exclu."
+
+msgid "Show resolved points"
+msgstr "Afficher les points résolus"
+
+msgid "Saved settings"
+msgstr "Réglages enregistrés"
+
+msgid "Code dictionary"
+msgstr "Dictionnaire de codes"
+
+msgid "Enter a measurement manually; it is added to the table."
+msgstr "Saisissez une mesure manuellement ; elle est ajoutée au tableau."
+
+msgid "Download the data-entry workbook"
+msgstr "Télécharger le classeur de saisie"
+
+msgid "Complete it, save it in .xlsx format and upload it here."
+msgstr "Complétez-le, enregistrez-le au format .xlsx et déposez-le ici."
+
+#, python-brace-format
+msgid "{n} points to resolve"
+msgstr "{n} points à résoudre"
+
+#, python-brace-format
+msgid "{n} point to resolve"
+msgstr "{n} point à résoudre"
+
+msgid "No point to resolve"
+msgstr "Aucun point à résoudre"
+
+msgid "Correct the rule"
+msgstr "Corriger la règle"
+
+#, python-brace-format
+msgid "Use line {n} as the header row"
+msgstr "Utiliser la ligne {n} comme ligne d'en-tête"
+
+msgid "Unrecognised: map to…"
+msgstr "Non reconnue : associer à…"
+
+msgid "Ignore this column"
+msgstr "Ignorer cette colonne"
+
+msgid "Exclude these rows"
+msgstr "Exclure ces lignes"
+
+msgid "Exclude them"
+msgstr "Les exclure"
+
+msgid "Include again"
+msgstr "Réintégrer"
+
+msgid "included again"
+msgstr "réintégré"
+
+msgid "Revert to the proposal"
+msgstr "Revenir à la proposition"
+
+msgid "Excluded: its name contains a control keyword (test, blank, reference)"
+msgstr ""
+"Exclu : son nom contient un mot-clé de contrôle (essai, blanc, référence)"
+
+msgid "excluded"
+msgstr "exclue"
+
+msgid "{n} files excluded"
+msgstr "{n} fichiers exclus"
+
+msgid "{n} file excluded"
+msgstr "{n} fichier exclu"
+
+#, python-brace-format
+msgid "{n} documents (not read)"
+msgstr "{n} documents (non lus)"
+
+#, python-brace-format
+msgid "{n} document (not read)"
+msgstr "{n} document (non lu)"
+
+#, python-brace-format
+msgid "{n} files not linked to a measurement"
+msgstr "{n} fichiers non rattachés à une mesure"
+
+#, python-brace-format
+msgid "{n} file not linked to a measurement"
+msgstr "{n} fichier non rattaché à une mesure"
+
+msgid "Not linked"
+msgstr "Non rattachés"
+
+msgid "not read and not kept"
+msgstr "ni lus ni conservés"
+
+msgid "attached to their measurement without being read"
+msgstr "joints à leur mesure sans être lus"
+
+msgid "to be linked manually in the table, or ignored"
+msgstr "à rattacher manuellement dans le tableau, ou à ignorer"
+
+#, python-brace-format
+msgid "{n} with several spectra"
+msgstr "{n} avec plusieurs spectres"
+
+msgid "Reading failed: start reading the files again."
+msgstr "La lecture a échoué : relancez la lecture des fichiers."
+
+msgid ""
+"Read the files first: this step is complete once at least one measurement has"
+" been identified."
+msgstr ""
+"Lancez d'abord la lecture des fichiers : cette étape est terminée dès qu'au "
+"moins une mesure est identifiée."
+
+#, python-brace-format
+msgid "{n} files appear to concern another object: {names}"
+msgstr "{n} fichiers semblent se rapporter à un autre objet : {names}"
+
+#, python-brace-format
+msgid "{n} file appears to concern another object: {names}"
+msgstr "{n} fichier semble se rapporter à un autre objet : {names}"
+
+#, python-brace-format
+msgid "May belong to the same measurement: {names}"
+msgstr "Pourraient relever d'une même mesure : {names}"
+
+#, python-brace-format
+msgid "{n} existing analyses have this name"
+msgstr "{n} analyses déjà enregistrées portent ce nom"
+
+#, python-brace-format
+msgid "{n} existing analysis has this name"
+msgstr "{n} analyse déjà enregistrée porte ce nom"
+
+msgid "Single measurement"
+msgstr "Une seule mesure"
+
+msgid "One measurement per folder"
+msgstr "Une mesure par dossier"
+
+msgid "Measurement type"
+msgstr "Type de mesure"
+
+msgid "Measurement type…"
+msgstr "Type de mesure…"
+
+msgid "Point measurement"
+msgstr "Mesure ponctuelle"
+
+#, python-brace-format
+msgid "Annotate-On genre: « {word} »"
+msgstr "Genre Annotate-On : « {word} »"
+
+#, python-brace-format
+msgid "« {word} »: genre used in the Annotate-On export"
+msgstr "« {word} » : genre employé dans l'export Annotate-On"
+
+#, python-brace-format
+msgid "Which reference technique corresponds to « {family} »?"
+msgstr "À quelle technique de la liste de référence correspond « {family} » ?"
+
+msgid "Reference technique"
+msgstr "Technique de référence"
+
+msgid "Request its addition to the list"
+msgstr "Demander son ajout à la liste"
+
+#, python-brace-format
+msgid ""
+"Request to add a term: « {word} » appears in our campaign data as an "
+"Annotate-On genre and matches no term of the site's reference lists. Could it"
+" be added?"
+msgstr ""
+"Demande d'ajout de terme : « {word} » figure comme genre Annotate-On dans les"
+" données de notre campagne et ne correspond à aucun terme des listes de "
+"référence du site. Pourriez-vous l'ajouter ?"
+
+#, python-brace-format
+msgid ""
+"Request to add a term: « {word} » appears in our campaign data as an "
+"analytical technique and matches no term of the site's reference lists. Could"
+" it be added?"
+msgstr ""
+"Demande d'ajout de terme : « {word} » figure comme technique analytique dans "
+"les données de notre campagne et ne correspond à aucun terme des listes de "
+"référence du site. Pourriez-vous l'ajouter ?"
+
+msgid "Include the analyses already recorded for this document"
+msgstr "Inclure les analyses déjà enregistrées pour ce document"
+
+msgid ""
+"These choices are saved in your settings: in your next campaigns they are "
+"pre-applied and only need checking."
+msgstr ""
+"Ces choix sont enregistrés dans vos réglages : lors de vos prochaines "
+"campagnes, ils sont appliqués d'avance et n'ont plus qu'à être vérifiés."
+
+msgid ""
+"The mappings defined here apply to your next campaigns. Document-specific "
+"information (folios, components) is never saved."
+msgstr ""
+"Les correspondances définies ici s'appliquent à vos prochaines campagnes. Les"
+" informations propres à un document (folios, composants) ne sont jamais "
+"enregistrées."
+
+msgid "No saved settings yet."
+msgstr "Aucun réglage enregistré."
+
+#, python-brace-format
+msgid "Remove {name}"
+msgstr "Retirer {name}"
+
+msgid "Column mappings"
+msgstr "Correspondances de colonnes"
+
+msgid "Source priority"
+msgstr "Priorité des sources"
+
+msgid "Technique mappings"
+msgstr "Correspondances de techniques"
+
+msgid "Laboratory terms"
+msgstr "Termes du laboratoire"
+
+#, python-brace-format
+msgid "Column « {header} » of table {table}"
+msgstr "Colonne « {header} » du tableau {table}"
+
+#, python-brace-format
+msgid "{n} new files have not been read yet."
+msgstr "{n} nouveaux fichiers n'ont pas encore été lus."
+
+#, python-brace-format
+msgid "{n} new file has not been read yet."
+msgstr "{n} nouveau fichier n'a pas encore été lu."
+
+msgid "Include this table again"
+msgstr "Réintégrer ce tableau"
+
+#, python-brace-format
+msgid ""
+"{n} files are already attached to their analysis. Attach them again or skip "
+"them?"
+msgstr ""
+"{n} fichiers sont déjà joints à leur analyse. Les joindre de nouveau ou les "
+"ignorer ?"
+
+#, python-brace-format
+msgid ""
+"{n} file is already attached to its analysis. Attach it again or skip it?"
+msgstr ""
+"{n} fichier est déjà joint à son analyse. Le joindre de nouveau ou l'ignorer "
+"?"
+
+msgid "manual entry"
+msgstr "la saisie manuelle"
+
+msgid "Go to « Review and create »"
+msgstr "Aller à « Vérification et création »"
+
+msgid "File naming convention"
+msgstr "Nomenclature des fichiers"
+
+msgid "Unrecognised table column"
+msgstr "Colonne de tableau non reconnue"
+
+msgid "Term not found in the reference lists"
+msgstr "Terme absent des listes de référence"
+
+msgid "Conflicting values between sources"
+msgstr "Valeurs contradictoires entre les sources"
+
+msgid "Files that may belong to the same measurement"
+msgstr "Fichiers pouvant relever d'une même mesure"
+
+msgid "Files referring to another object"
+msgstr "Fichiers se rapportant à un autre objet"
+
+msgid "Table read only in part"
+msgstr "Tableau lu partiellement"
+
+msgid ""
+"Table not linked to any measurement: map its code, file, folio or "
+"measurement-spot column"
+msgstr ""
+"Tableau non rattaché à des mesures : associez sa colonne de code, de fichier,"
+" de folio ou de point de mesure"
+
+msgid "Mapping of a technique term to the reference list"
+msgstr "Correspondance d'un terme de technique avec la liste de référence"
+
+msgid "Component corresponding to a zone of the table"
+msgstr "Composant correspondant à une zone du tableau"
+
+msgid ""
+"This document was not read: the campaign reads measurement files, tables and "
+"images, not reports or presentations."
+msgstr ""
+"Ce document n'a pas été lu : la campagne lit les fichiers de mesure, les "
+"tableaux et les images, pas les rapports ni les présentations."
+
+msgid "This workflow is not an analysis campaign."
+msgstr "Ce flux de travail n'est pas une campagne d'analyses."
+
+msgid ""
+"No measurement of this campaign matches the code in this image's file name."
+msgstr ""
+"Aucune mesure de cette campagne ne correspond au code présent dans le nom de "
+"cette image."
+
+msgid "This file is not a stand-alone image."
+msgstr "Ce fichier n'est pas une image isolée."
+
+msgid ""
+"The table could not be rebuilt in time: remove the largest table or export, "
+"then read the files again."
+msgstr ""
+"Le tableau n'a pas pu être reconstruit à temps : retirez le plus grand "
+"tableau ou le plus gros export, puis relancez la lecture des fichiers."
+
+msgid "point"
+msgstr "ponctuelle"
+
+msgid "Measurement spot"
+msgstr "Point de mesure"
+
+msgid "Enter the information the files do not provide."
+msgstr "Renseignez les informations que les fichiers ne fournissent pas."
+
+msgid "Leave a cell empty to keep the value read from the file or its name."
+msgstr ""
+"Laissez une cellule vide pour conserver la valeur lue dans le fichier ou dans"
+" son nom."
+
+msgid "Technique: choose a technique from the reference list."
+msgstr "Technique : choisissez une technique de la liste de référence."
+
+msgid ""
+"A value that differs from the one read in a file name is reported as « "
+"Conflicting values between sources »."
+msgstr ""
+"Une valeur qui diffère de celle lue dans le nom d'un fichier est signalée "
+"comme « Valeurs contradictoires entre les sources »."
+
+msgid ""
+"Upload this workbook again with the other files; it is read like any other "
+"table."
+msgstr ""
+"Déposez de nouveau ce classeur avec les autres fichiers ; il est lu comme "
+"tout autre tableau."
+
+msgid "Loading measurements…"
+msgstr "Chargement des mesures…"
+
+msgid "Loading provenance…"
+msgstr "Chargement de la provenance…"
+
+msgid "Add a similar measurement"
+msgstr "Ajouter une mesure similaire"
+
+msgid "No measurement yet: add one, or add files at the « Data » step."
+msgstr ""
+"Aucune mesure pour l'instant : ajoutez-en une, ou ajoutez des fichiers à "
+"l'étape « Données »."
+
+msgid ""
+"The campaign has no measurement yet: add files or a table at the « Data » "
+"step."
+msgstr ""
+"La campagne ne contient encore aucune mesure : ajoutez des fichiers ou un "
+"tableau à l'étape « Données »."
+
+msgid "Laboratory code"
+msgstr "Code du laboratoire"
+
+msgid "No sample taken"
+msgstr "Sans prélèvement"
+
+msgid "Existing, to be completed"
+msgstr "Existante, à compléter"
+
+msgid "Recorded"
+msgstr "Enregistrée"
+
+msgid "Recording failed"
+msgstr "Échec de l'enregistrement"
+
+#, python-brace-format
+msgid "{n} measurements: {create} to create, {existing} already recorded"
+msgstr "{n} mesures : {create} à créer, déjà enregistrées : {existing}"
+
+#, python-brace-format
+msgid "{n} measurement: {create} to create, {existing} already recorded"
+msgstr "{n} mesure : {create} à créer, déjà enregistrées : {existing}"
+
+#, python-brace-format
+msgid "{status} · recorded: {n}"
+msgstr "{status} · enregistrées : {n}"
+
+msgid "The campaign has been created: the table can no longer be modified."
+msgstr "La campagne a été créée : le tableau n'est plus modifiable."
+
+msgid "The table has been recalculated: check this measurement again."
+msgstr "Le tableau a été recalculé : vérifiez de nouveau cette mesure."
+
+msgid "Component of each group of measurements"
+msgstr "Composant de chaque groupe de mesures"
+
+msgid "Basis"
+msgstr "Justification"
+
+msgid "New component (full form)…"
+msgstr "Nouveau composant (formulaire complet)…"
+
+msgid "The component form cannot be opened here."
+msgstr "Le formulaire du composant ne peut pas être ouvert ici."
+
+msgid "the Annotate-On point lies within this component's zone"
+msgstr "le point de l'export Annotate-On se situe dans la zone de ce composant"
+
+msgid "chosen manually"
+msgstr "choix manuel"
+
+msgid ""
+"The sources give conflicting values: no value is applied until you decide."
+msgstr ""
+"Les sources donnent des valeurs contradictoires : aucune valeur n'est retenue"
+" avant votre décision."
+
+#, python-brace-format
+msgid "Use {source} ({value})"
+msgstr "Utiliser {source} ({value})"
+
+msgid "entered"
+msgstr "saisi"
+
+#, python-brace-format
+msgid "{n} instruments could not be used and were ignored."
+msgstr "{n} instruments n'ont pas pu être utilisés et ont été ignorés."
+
+#, python-brace-format
+msgid "{n} instrument could not be used and was ignored."
+msgstr "{n} instrument n'a pas pu être utilisé et a été ignoré."
+
+msgid "Position the imaging map"
+msgstr "Positionner la cartographie"
+
+msgid "Coordinates"
+msgstr "Coordonnées"
+
+msgid "Image to overlay"
+msgstr "Image à superposer"
+
+msgid ""
+"Draw the frame of the map on the page, or enter it under « Coordinates »."
+msgstr ""
+"Tracez le cadre de la cartographie sur la page, ou saisissez-le sous « "
+"Coordonnées »."
+
+msgid "This measurement has no image to overlay on the page."
+msgstr "Cette mesure n'a pas d'image à superposer à la page."
+
+msgid ""
+"The measurement at this location has neither a measurement-spot name nor a "
+"code that can be shared."
+msgstr ""
+"La mesure à cet emplacement n'a ni nom de point de mesure ni code "
+"partageable."
+
+msgid ""
+"This measurement cannot be placed: its zone is already recorded or the "
+"measurement has been recorded."
+msgstr ""
+"Cette mesure ne peut pas être placée : sa zone est déjà enregistrée ou la "
+"mesure l'est déjà."
+
+msgid "on another image: not recorded"
+msgstr "sur une autre image : non enregistrée"
+
+msgid ""
+"This point belongs to an analysis outside this campaign. To place it again, "
+"include the document's existing analyses at the « Data » step."
+msgstr ""
+"Ce point appartient à une analyse hors de cette campagne. Pour la placer de "
+"nouveau, incluez les analyses existantes du document à l'étape « Données »."
+
+msgid "Separate analysis"
+msgstr "Analyse distincte"
+
+msgid "macro/micro views to attach"
+msgstr "vues macro/micro à rattacher"
+
+msgid "Preview: nothing has been recorded yet"
+msgstr "Prévisualisation : rien n'est encore enregistré"
+
+msgid "No existing value is overwritten"
+msgstr "Aucune valeur existante n'est remplacée"
+
+msgid ""
+"Processing continues on the server if you close the page; a notification is "
+"sent when it ends."
+msgstr ""
+"Le traitement se poursuit sur le serveur si vous fermez la page ; une "
+"notification est envoyée à la fin."
+
+msgid "Blocked: these measurements will not be recorded"
+msgstr "Bloquées : ces mesures ne seront pas enregistrées"
+
+msgid "Warnings: these measurements will be recorded nonetheless"
+msgstr "Avertissements : ces mesures seront tout de même enregistrées"
+
+msgid "Differences from existing records"
+msgstr "Écarts avec les fiches existantes"
+
+msgid "for information: existing values are not overwritten"
+msgstr "pour information : les valeurs existantes ne sont pas remplacées"
+
+msgid "Existing record"
+msgstr "Fiche existante"
+
+msgid "Campaign data"
+msgstr "Données de la campagne"
+
+msgid "existing value kept"
+msgstr "valeur existante conservée"
+
+msgid "Attach them again"
+msgstr "Les joindre de nouveau"
+
+msgid "Skip them"
+msgstr "Les ignorer"
+
+msgid "You can close this page: processing continues on the server."
+msgstr ""
+"Vous pouvez fermer cette page : le traitement se poursuit sur le serveur."
+
+msgid "Elapsed time"
+msgstr "Temps écoulé"
+
+msgid "Stop after the current measurement"
+msgstr "Arrêter après la mesure en cours"
+
+msgid "Retry failed measurements"
+msgstr "Relancer les mesures en échec"
+
+msgid "Planned and recorded"
+msgstr "Prévu et réalisé"
+
+#, python-brace-format
+msgid "{announced} planned, {written} recorded"
+msgstr "{announced} prévus, {written} enregistrés"
+
+msgid "files not attached (already on their analysis)"
+msgstr "fichiers non joints (déjà présents sur leur analyse)"
+
+msgid "positions to record"
+msgstr "positions à enregistrer"
+
+msgid "blocked measurements"
+msgstr "mesures bloquées"
+
+msgid "unchanged measurements"
+msgstr "mesures inchangées"
+
+msgid "Stopping after the current measurement…"
+msgstr "Arrêt après la mesure en cours…"
+
+msgid "Recording the analyses…"
+msgstr "Enregistrement des analyses…"
+
+msgid "Attaching the files…"
+msgstr "Ajout des fichiers aux analyses…"
+
+msgid "All measurements recorded"
+msgstr "Toutes les mesures sont enregistrées"
+
+msgid "Recording completed with errors"
+msgstr "Enregistrement terminé avec des erreurs"
+
+msgid "Recording stopped"
+msgstr "Enregistrement interrompu"
+
+#, python-brace-format
+msgid "Creation was stopped: {done} of {total} measurements recorded."
+msgstr ""
+"La création a été interrompue : {done} mesures enregistrées sur {total}."
+
+#, python-brace-format
+msgid ""
+"{n} positions are verified against their image only when the campaign is "
+"created."
+msgstr ""
+"{n} positions ne sont vérifiées sur leur image qu'à la création de la "
+"campagne."
+
+#, python-brace-format
+msgid ""
+"{n} position is verified against its image only when the campaign is created."
+msgstr ""
+"{n} position n'est vérifiée sur son image qu'à la création de la campagne."
+
+#, python-brace-format
+msgid ""
+"Published online when the campaign is created, with or without an embargo: "
+"{images} of {analyses}. The image server has no access control, the original "
+"files and their metadata are served, and file names become the labels of the "
+"views."
+msgstr ""
+"Mises en ligne dès la création de la campagne, avec ou sans embargo : "
+"{images} de {analyses}. Le serveur d'images n'applique aucun contrôle d'accès"
+" ; les fichiers d'origine et leurs métadonnées sont diffusés, et les noms de "
+"fichiers deviennent les libellés des vues."
+
+msgid ""
+"The analyses and samples created are restricted by the site's embargo: its "
+"duration, notices and lifting apply, with no date to enter. Components are "
+"not restricted. Images from imaging acquisitions are not access-controlled: "
+"under embargo, anyone who knows their address can still view them."
+msgstr ""
+"Les analyses et les échantillons créés sont restreints par l'embargo du site "
+": sa durée, ses avis et sa levée s'appliquent, sans date à saisir. Les "
+"composants ne sont pas restreints. Les images des acquisitions d'imagerie ne "
+"font l'objet d'aucun contrôle d'accès : sous embargo, toute personne qui "
+"connaît leur adresse peut encore les consulter."
+
+msgid ""
+"The analyses and samples created are hidden from visitors while under "
+"embargo: they do not appear in the Data Lab. The components created are not "
+"restricted. Limitation: chemical imaging maps are not access-controlled; "
+"anyone who knows their address can view them."
+msgstr ""
+"Les analyses et les échantillons créés sont masqués aux visiteurs sous "
+"embargo : ils n'apparaissent pas dans le Laboratoire des données. Les "
+"composants créés ne sont pas restreints. Limite : les cartographies "
+"d'imagerie chimique ne font l'objet d'aucun contrôle d'accès ; toute personne"
+" qui connaît leur adresse peut les consulter."
+
+msgid "Recorded; image publication failed"
+msgstr "Enregistrée ; échec de la publication des images"
+
+msgid ""
+"It remains to be decided whether this measurement is the same as another one."
+msgstr "Il reste à déterminer si cette mesure est identique à une autre."
+
+msgid ""
+"The technique of this measurement is not mapped to a term of the reference "
+"list."
+msgstr ""
+"La technique de cette mesure n'est associée à aucun terme de la liste de "
+"référence."
+
+msgid "Conflicting values between sources for a field of this measurement."
+msgstr ""
+"Valeurs contradictoires entre les sources pour un champ de cette mesure."
+
+msgid ""
+"The sample indicated is not a sample of this document that you can access."
+msgstr ""
+"L'échantillon indiqué n'est pas un échantillon de ce document auquel vous "
+"avez accès."
+
+msgid "The analysis already has another position, which is kept."
+msgstr "L'analyse a déjà une autre position, qui est conservée."
+
+msgid "Several analyses will have the same name."
+msgstr "Plusieurs analyses porteront le même nom."
+
+msgid "This measurement is no longer ready to be recorded."
+msgstr "Cette mesure n'est plus prête à être enregistrée."
+
+msgid ""
+"The component, sample or document no longer exists or is no longer "
+"accessible."
+msgstr ""
+"Le composant, l'échantillon ou le document n'existe plus ou n'est plus "
+"accessible."
+
+msgid "Recording failed; try again."
+msgstr "L'enregistrement a échoué ; réessayez."
+
+msgid "Remaining to complete"
+msgstr "Éléments restant à compléter"
+
+msgid "Add further measurement files"
+msgstr "Ajouter d'autres fichiers de mesure"
+
+msgid "Start another campaign"
+msgstr "Nouvelle campagne"
+
+msgid "Table of the created analyses (CSV)"
+msgstr "Tableau des analyses créées (CSV)"
+
+#, python-brace-format
+msgid "{n} files not attached: already on their analysis"
+msgstr "{n} fichiers non joints : déjà présents sur leur analyse"
+
+#, python-brace-format
+msgid "{n} file not attached: already on its analysis"
+msgstr "{n} fichier non joint : déjà présent sur son analyse"
+
+msgid "files not attached"
+msgstr "fichiers non joints"
+
+msgid "file not attached"
+msgstr "fichier non joint"
+
+#, python-brace-format
+msgid "{n} measurements not recorded: {list}"
+msgstr "{n} mesures non enregistrées : {list}"
+
+#, python-brace-format
+msgid "{n} measurement not recorded: {list}"
+msgstr "{n} mesure non enregistrée : {list}"
+
+msgid ""
+"Only a member of the « Resource Reviewer » group can publish these drafts."
+msgstr ""
+"Seul un membre du groupe « Resource Reviewer » peut publier ces brouillons."
+
+#, python-brace-format
+msgid ""
+"The campaign is still being created. Return to the « {step} » step to follow "
+"its progress."
+msgstr ""
+"La campagne est encore en cours de création. Retournez à l'étape « {step} » "
+"pour en suivre l'avancement."
+
+#, python-brace-format
+msgid ""
+"The campaign has not been created yet. Create it at the « {step} » step."
+msgstr "La campagne n'a pas encore été créée. Créez-la à l'étape « {step} »."
+
+#, python-brace-format
+msgid ""
+"The campaign is not ready to be created yet. Return to the « {step} » step."
+msgstr ""
+"La campagne n'est pas encore prête à être créée. Retournez à l'étape « {step}"
+" »."
+
+msgid ""
+"Components created with « New component (full form)… » are not part of this "
+"campaign: « Delete » does not remove them."
+msgstr ""
+"Les composants créés avec « Nouveau composant (formulaire complet)… » ne "
+"relèvent pas de cette campagne : « Supprimer » ne les retire pas."
+
+msgid ""
+"« Delete » removes the records, files and images this campaign published with"
+" its analyses. The image server may keep a cached copy for some time. A "
+"manifest is kept when a view carries an annotation, when another record uses "
+"it or when it has been modified since: the report names it and gives the "
+"reason."
+msgstr ""
+"« Supprimer » retire les fiches, les fichiers et les images publiés par cette"
+" campagne avec ses analyses. Le serveur d'images peut en conserver une copie "
+"en cache pendant un certain temps. Un manifeste est conservé lorsqu'une vue "
+"porte une annotation, qu'une autre fiche l'utilise ou qu'il a été modifié "
+"depuis : le rapport le nomme et en donne la raison."
+
+msgid ""
+"Nothing has been recorded yet: « Delete » abandons this campaign and empties "
+"its upload area."
+msgstr ""
+"Rien n'est encore enregistré : « Supprimer » abandonne cette campagne et vide"
+" son espace de dépôt."
+
+#, python-brace-format
+msgid ""
+"« Delete » removes what this campaign created and nobody has modified since: "
+"{analyses}, {samples}, {components}. Anything modified since is kept and "
+"listed."
+msgstr ""
+"« Supprimer » retire ce que cette campagne a créé et que personne n'a modifié"
+" depuis : {analyses}, {samples}, {components}. Les éléments modifiés depuis "
+"sont conservés et listés."
+
+#, python-brace-format
+msgid ""
+"« Delete » removes what this campaign created and nobody has modified since: "
+"{analyses} recorded so far, with their samples and components. Anything "
+"modified since is kept and listed."
+msgstr ""
+"« Supprimer » retire ce que cette campagne a créé et que personne n'a modifié"
+" depuis : {analyses} enregistrées jusqu'ici, avec leurs échantillons et leurs"
+" composants. Les éléments modifiés depuis sont conservés et listés."
+
+msgid "The campaign is being deleted: this step can no longer be modified."
+msgstr ""
+"La campagne est en cours de suppression : cette étape n'est plus modifiable."
+
+msgid "The campaign is being deleted."
+msgstr "La campagne est en cours de suppression."
+
+msgid "This campaign has been deleted: start a new one."
+msgstr "Cette campagne a été supprimée : commencez-en une nouvelle."
+
+msgid "The campaign is being created: this step can no longer be modified."
+msgstr ""
+"La campagne est en cours de création : cette étape n'est plus modifiable."
+
+msgid "The campaign has been created: this step can no longer be modified."
+msgstr "La campagne a été créée : cette étape n'est plus modifiable."
+
+msgid "unchanged (already recorded)"
+msgstr "inchangé (déjà enregistré)"
+
+msgid "recorded"
+msgstr "enregistrée"
+
+msgid "the existing analysis"
+msgstr "l'analyse existante"
+
+msgid "The files have not been read yet: the table opens once they are."
+msgstr ""
+"Les fichiers n'ont pas encore été lus : le tableau s'ouvre dès qu'ils le "
+"sont."
+
+msgid "The files are being read: the table opens once they are."
+msgstr ""
+"Les fichiers sont en cours de lecture : le tableau s'ouvre dès qu'ils le "
+"sont."
+
+msgid "The files have not been read yet: this step opens once they are."
+msgstr ""
+"Les fichiers n'ont pas encore été lus : cette étape s'ouvre dès qu'ils le "
+"sont."
+
+msgid "Choose the instrument used for each technique of the table."
+msgstr "Choisissez l'instrument utilisé pour chaque technique du tableau."
+
+msgid "The campaign has been created: the positions can no longer be modified."
+msgstr "La campagne a été créée : les positions ne sont plus modifiables."
+
+#, python-brace-format
+msgid "{n} blocked measurement will not be recorded"
+msgstr "{n} mesure bloquée ne sera pas enregistrée"
+
+#, python-brace-format
+msgid "{n} blocked measurements will not be recorded"
+msgstr "{n} mesures bloquées ne seront pas enregistrées"
+
+#, python-brace-format
+msgid "{blocked}. Create the {n} others anyway?"
+msgstr "{blocked}. Créer quand même les {n} autres ?"
+
+msgid ""
+"Nothing to create: no measurement is ready to create or complete an analysis."
+msgstr ""
+"Rien à créer : aucune mesure n'est prête à créer ou à compléter une analyse."
+
+msgid "Separate macro/micro analysis"
+msgstr "Analyse macro/micro distincte"
+
+msgid ""
+"These answers apply to this campaign only. Tick « Remember for my next "
+"campaigns » to save them in your settings."
+msgstr ""
+"Ces réponses ne valent que pour cette campagne. Cochez « Retenir pour mes "
+"prochaines campagnes » pour les enregistrer dans vos réglages."
+
+msgid "The campaign holds no measurement yet."
+msgstr "La campagne ne contient encore aucune mesure."
+
+msgid "The images of this measurement could not be published."
+msgstr "Les images de cette mesure n'ont pas pu être publiées."
+
+#, python-brace-format
+msgid "No position for the {n} measurement drawn on another image"
+msgstr "Aucune position pour la {n} mesure tracée sur une autre image"
+
+#, python-brace-format
+msgid "No position for the {n} measurements drawn on another image"
+msgstr "Aucune position pour les {n} mesures tracées sur une autre image"
+
+#, python-brace-format
+msgid "{n} measurement set to no position."
+msgstr "{n} mesure sans position."
+
+#, python-brace-format
+msgid "{n} measurements set to no position."
+msgstr "{n} mesures sans position."
+
+#, python-brace-format
+msgid "{n} measurement disagrees on {field}"
+msgstr "{n} mesure est en désaccord sur {field}"
+
+#, python-brace-format
+msgid "{n} measurements disagree on {field}"
+msgstr "{n} mesures sont en désaccord sur {field}"
+
+#, python-brace-format
+msgid "« {word} » · {n} measurement"
+msgstr "« {word} » · {n} mesure"
+
+#, python-brace-format
+msgid "« {word} » · {n} measurements"
+msgstr "« {word} » · {n} mesures"
+
+msgid "Confirm that you hold the right to publish these photographs."
+msgstr "Confirmez que vous disposez du droit de publier ces photographies."
+
+msgid "This file is no longer available: upload it again."
+msgstr "Ce fichier n'est plus disponible : déposez-le de nouveau."
+
+msgid ""
+"The position of this measurement comes from an Annotate-On export and has not"
+" been verified yet."
+msgstr ""
+"La position de cette mesure provient d'un export Annotate-On et n'a pas "
+"encore été vérifiée."
+
+msgid ""
+"An image of this acquisition is in a format the image viewer does not "
+"support: use JPEG, TIFF or PNG."
+msgstr ""
+"Une image de cette acquisition est dans un format que la visionneuse d'images"
+" ne prend pas en charge : utilisez JPEG, TIFF ou PNG."
+
+msgid ""
+"The image of this position is not in the manifest of the document: no "
+"position is recorded."
+msgstr ""
+"L'image de cette position n'est pas dans le manifeste du document : aucune "
+"position n'est enregistrée."
+
+msgid ""
+"The image of this position has no image service: no position is recorded."
+msgstr ""
+"L'image de cette position n'a pas de service d'images : aucune position n'est"
+" enregistrée."
+
+msgid ""
+"The annotated image and the one the document serves differ in proportions: no"
+" position is recorded."
+msgstr ""
+"L'image annotée et celle que sert le document n'ont pas les mêmes proportions"
+" : aucune position n'est enregistrée."
+
+msgid ""
+"The zone of the component comes from an Annotate-On export and has not been "
+"verified on the image: the component is created without a zone."
+msgstr ""
+"La zone du composant provient d'un export Annotate-On et n'a pas été vérifiée"
+" sur l'image : le composant est créé sans zone."
+
+msgid "The image description could not be read: no position is recorded."
+msgstr ""
+"La description de l'image n'a pas pu être lue : aucune position n'est "
+"enregistrée."
+
+msgid ""
+"You may no longer publish images: the analysis is recorded without them."
+msgstr ""
+"Vous ne pouvez plus publier d'images : l'analyse est enregistrée sans elles."
+
+msgid ""
+"The images could not be published; the analysis is recorded without them: try"
+" again."
+msgstr ""
+"Les images n'ont pas pu être publiées ; l'analyse est enregistrée sans elles "
+": réessayez."
+
+msgid "An image is in a format the image viewer does not support."
+msgstr ""
+"Une image est dans un format que la visionneuse d'images ne prend pas en "
+"charge."
+
+msgid "The analysis is already created: its images can no longer be modified."
+msgstr "L'analyse est déjà créée : ses images ne sont plus modifiables."
+
+msgid "This is not a valid manifest URL."
+msgstr "Cette URL de manifeste n'est pas valide."
+
+msgid "This URL cannot be used."
+msgstr "Cette URL ne peut pas être utilisée."
+
+msgid "This URL could not be reached: try again later."
+msgstr "Cette URL n'a pas pu être jointe : réessayez plus tard."
+
+msgid "This URL does not return a IIIF manifest."
+msgstr "Cette URL ne renvoie pas de manifeste IIIF."
+
+#, python-format
+msgid "Analysis campaign deleted - removed: %(removed)d, kept: %(kept)d."
+msgstr ""
+"Campagne d'analyses supprimée - retirés : %(removed)d, conservés : %(kept)d."
+
+msgid "Delete this campaign?"
+msgstr "Supprimer cette campagne ?"
+
+msgid ""
+"Some items could not be removed. The campaign is kept: use « Delete » again "
+"to retry."
+msgstr ""
+"Certains éléments n'ont pas pu être retirés. La campagne est conservée : "
+"utilisez de nouveau « Supprimer » pour réessayer."
+
+#, python-brace-format
+msgid ""
+"This campaign no longer exists on the server (deleted after {days} days "
+"without activity, or from another tab). Only this workflow will be deleted."
+msgstr ""
+"Cette campagne n'existe plus sur le serveur (supprimée après {days} jours "
+"sans activité, ou depuis un autre onglet). Seul ce flux de travail sera "
+"supprimé."
+
+msgid ""
+"This workflow has not started a campaign yet. Only this workflow will be "
+"deleted."
+msgstr ""
+"Ce flux de travail n'a pas encore démarré de campagne. Seul ce flux de "
+"travail sera supprimé."
+
+msgid "The campaign is being created: wait for the end or stop it first."
+msgstr ""
+"La campagne est en cours de création : attendez la fin ou arrêtez-la d'abord."
+
+msgid "Removing what this campaign created…"
+msgstr "Retrait de ce que cette campagne a créé…"
+
+#, python-brace-format
+msgid "Removing what this campaign created… {done} / {n} ({percent} %)"
+msgstr "Retrait de ce que cette campagne a créé… {done} / {n} ({percent} %)"
+
+msgid ""
+"The removal is taking longer than expected. The campaign is kept: use « "
+"Delete » again later to check it."
+msgstr ""
+"Le retrait prend plus de temps que prévu. La campagne est conservée : "
+"utilisez de nouveau « Supprimer » plus tard pour vérifier."
+
+msgid ""
+"This workflow creates the analyses of a measurement campaign on one document "
+"from the laboratory's data files and tables. It only adds data: nothing "
+"existing is replaced, and a field that is already filled is never modified."
+msgstr ""
+"Ce flux de travail crée les analyses d'une campagne de mesures sur un "
+"document à partir des fichiers de données et des tableaux du laboratoire. Il "
+"ne fait qu'ajouter : rien de ce qui existe n'est remplacé, et un champ déjà "
+"rempli n'est jamais modifié."
+
+msgid ""
+"The six steps: choose the document (and a project); upload the campaign data;"
+" review the measurement table, one row per analysis; position each "
+"measurement on the document's image; review what will be created, then create"
+" it; read the summary."
+msgstr ""
+"Les six étapes : choisir le document (et un projet) ; déposer les données de "
+"la campagne ; vérifier le tableau des mesures, une ligne par analyse ; "
+"localiser chaque mesure sur l'image du document ; vérifier ce qui sera créé, "
+"puis le créer ; consulter le récapitulatif."
+
+msgid ""
+"At the « Positions » step, a click places a point and a drawn rectangle "
+"places a zone; « No position » is a decision in its own right. A position "
+"from an Annotate-On export is only proposed: it is recorded once confirmed, "
+"page by page, and the « Review and create » step lists the measurements still"
+" awaiting confirmation."
+msgstr ""
+"À l'étape « Localisation », un clic place un point et un rectangle tracé "
+"place une zone ; « Sans position » est une décision à part entière. Une "
+"position issue d'un export Annotate-On n'est que proposée : elle n'est "
+"enregistrée qu'une fois confirmée, page par page, et l'étape « Vérification "
+"et création » liste les mesures qui attendent encore cette confirmation."
+
+msgid ""
+"You may upload measurement files, a table (xlsx, csv, tsv), an Annotate-On "
+"export and images, alone, in a folder or in a ZIP archive. Reports and "
+"presentations are not read; they are listed."
+msgstr ""
+"Vous pouvez déposer des fichiers de mesure, un tableau (xlsx, csv, tsv), un "
+"export Annotate-On et des images, seuls, dans un dossier ou dans une archive "
+"ZIP. Les rapports et les présentations ne sont pas lus ; ils sont listés."
+
+msgid ""
+"A measurement is identified by the base name of its file. A laboratory-"
+"specific code can be defined once: it is saved in your personal code "
+"dictionary and applies to your next campaigns."
+msgstr ""
+"Une mesure est identifiée par le nom de base de son fichier. Un code propre "
+"au laboratoire peut être défini une fois : il est enregistré dans votre "
+"dictionnaire de codes personnel et s'applique à vos prochaines campagnes."
+
+msgid ""
+"In a table, the header row is the first non-empty line unless another is "
+"specified. Each column is mapped by its name to the field it fills; you are "
+"asked about unrecognised columns, and columns that are not needed can be "
+"ignored."
+msgstr ""
+"Dans un tableau, la ligne d'en-tête est la première ligne non vide, sauf si "
+"une autre est désignée. Chaque colonne est associée par son nom au champ "
+"qu'elle renseigne ; les colonnes non reconnues vous sont soumises, et celles "
+"qui ne servent pas peuvent être ignorées."
+
+msgid ""
+"At the « Data » step, « Download the data-entry workbook » provides a "
+"spreadsheet with one line per measurement file of the campaign, pre-filled "
+"with what the files and their names state. Complete it, save it in .xlsx "
+"format and upload it again with the other files: it is read like any other "
+"table. An empty cell keeps the value read; a value that differs from the one "
+"read in the file name is reported as « Conflicting values between sources » "
+"and is not applied without your decision."
+msgstr ""
+"À l'étape « Données », « Télécharger le classeur de saisie » fournit un "
+"tableur comportant une ligne par fichier de mesure de la campagne, prérempli "
+"avec ce qu'indiquent les fichiers et leurs noms. Complétez-le, enregistrez-le"
+" au format .xlsx et déposez-le de nouveau avec les autres fichiers : il est "
+"lu comme tout autre tableau. Une cellule vide conserve la valeur lue ; une "
+"valeur qui diffère de celle lue dans le nom du fichier est signalée comme « "
+"Valeurs contradictoires entre les sources » et n'est retenue qu'après votre "
+"décision."
+
+msgid ""
+"A table uploaded by mistake is removed from the campaign with « Remove this "
+"table » in the file list; « Include this table again » restores it. A removed"
+" table is not used."
+msgstr ""
+"Un tableau déposé par erreur est retiré de la campagne avec « Retirer ce "
+"tableau » dans la liste des fichiers ; « Réintégrer ce tableau » le rétablit."
+" Un tableau retiré n'est pas utilisé."
+
+msgid ""
+"The mappings you define are listed under « Saved settings » and apply to your"
+" next campaigns; each one can be removed there. Document-specific information"
+" (folios, components) is never saved."
+msgstr ""
+"Les correspondances que vous définissez sont listées sous « Réglages "
+"enregistrés » et s'appliquent à vos prochaines campagnes ; chacune peut y "
+"être retirée. Les informations propres à un document (folios, composants) ne "
+"sont jamais enregistrées."
+
+msgid ""
+"What is created is a draft. Only a member of the « Resource Reviewer » group "
+"can publish it, with « Publish » on the summary; until then it is visible as "
+"not published."
+msgstr ""
+"Ce qui est créé est un brouillon. Seul un membre du groupe « Resource "
+"Reviewer » peut le publier, avec « Publier » sur le récapitulatif ; d'ici là "
+"il est visible comme non publié."
+
+msgid ""
+"A record created by the campaign is deleted by « Delete » unless something "
+"was added to it since, someone published it, or another record refers to it. "
+"A value the campaign added to an existing record is removed if nobody has "
+"modified it. A field the campaign filled in an existing record is emptied "
+"again if it still holds what the campaign recorded. Anything modified since "
+"is kept and listed."
+msgstr ""
+"Une fiche créée par la campagne est supprimée par « Supprimer », sauf si "
+"quelque chose y a été ajouté depuis, si quelqu'un l'a publiée ou si une autre"
+" fiche y fait référence. Une valeur que la campagne a ajoutée à une fiche "
+"existante est retirée si personne ne l'a modifiée. Un champ que la campagne a"
+" rempli dans une fiche existante est vidé de nouveau s'il contient encore ce "
+"que la campagne a enregistré. Les éléments modifiés depuis sont conservés et "
+"listés."
+
+msgid ""
+"A document without an image is given one at the « Document » step, with "
+"photographs (JPEG, PNG or TIFF) or the URL of a IIIF manifest. Photographs "
+"are public as soon as they are sent, and the manifest is attached to the "
+"document immediately. From a JPEG, what can identify a person, a place or a "
+"device is removed (GPS position, descriptions, owner and serial numbers, XMP,"
+" IPTC, comments); author, copyright, camera make and model, dates and "
+"exposure settings are kept."
+msgstr ""
+"Un document sans image en reçoit une à l'étape « Document », avec des "
+"photographies (JPEG, PNG ou TIFF) ou l'URL d'un manifeste IIIF. Les "
+"photographies sont publiques dès leur envoi, et le manifeste est rattaché au "
+"document immédiatement. D'un JPEG sont retirés les éléments qui peuvent "
+"identifier une personne, un lieu ou un appareil (position GPS, descriptions, "
+"numéros de propriétaire et de série, blocs XMP et IPTC, commentaires) ; "
+"l'auteur, le copyright, la marque et le modèle de l'appareil, les dates et "
+"les paramètres d'exposition sont conservés."
+
+msgid ""
+"A macro/micro view is attached to a measurement with « Attach to a "
+"measurement », or becomes a separate analysis with « Separate analysis ». A "
+"photo that cannot be used (format, size, number) is excluded with the reason,"
+" and processing continues for the others."
+msgstr ""
+"Une vue macro/micro est rattachée à une mesure avec « Rattacher à une mesure "
+"», ou devient une analyse distincte avec « Analyse distincte ». Une photo "
+"inutilisable (format, taille, nombre) est exclue avec sa raison, et le "
+"traitement se poursuit pour les autres."
+
+msgid ""
+"Images are published when the campaign is created: those of the document and "
+"of the analyses go to the image server and are public from then on, whether "
+"or not the analyses are under embargo. The name of an image file becomes the "
+"label of its page in the manifest. « Delete » removes what the campaign "
+"published, except a manifest that someone annotated or that another record "
+"uses; the image server may keep a copy for some time."
+msgstr ""
+"Les images sont publiées à la création de la campagne : celles du document et"
+" des analyses vont au serveur d'images et sont publiques dès lors, que les "
+"analyses soient ou non sous embargo. Le nom d'un fichier image devient le "
+"libellé de sa page dans le manifeste. « Supprimer » retire ce que la campagne"
+" a publié, sauf un manifeste annoté par quelqu'un ou qu'une autre fiche "
+"utilise ; le serveur d'images peut en conserver une copie pendant un certain "
+"temps."
+
+msgid ""
+"An imaging map is positioned on the page with « Position the imaging map »: "
+"one frame per page. A photo that is not an imaging map is linked to its "
+"analysis by its file name."
+msgstr ""
+"Une cartographie se positionne sur la page avec « Positionner la cartographie"
+" » : un cadre par page. Une photo qui n'est pas une cartographie est "
+"rattachée à son analyse par son nom de fichier."
+
+#, python-format
+msgid ""
+"Sizes: each file is limited to the maximum file size of an analysis; a "
+"campaign holds at most %(files)s files and %(run_mb)s MB; a ZIP alone may "
+"reach %(zip_mb)s MB, an image %(image_mb)s MB, a table or an Annotate-On "
+"export %(table_mb)s MB. Uploaded files not yet recorded in analyses are kept "
+"for %(days)s days."
+msgstr ""
+"Tailles : chaque fichier est limité à la taille maximale des fichiers d'une "
+"analyse ; une campagne contient au plus %(files)s fichiers et %(run_mb)s Mo ;"
+" un ZIP seul peut atteindre %(zip_mb)s Mo, une image %(image_mb)s Mo, un "
+"tableau ou un export Annotate-On %(table_mb)s Mo. Les fichiers déposés et pas"
+" encore enregistrés dans des analyses sont conservés %(days)s jours."
+
+msgid ""
+"The laboratory workflows link to one another on the same document, when you "
+"have access to them. At the end of a campaign, « Add further measurement "
+"files » opens the Measurement files workflow; from that workflow, « Create "
+"them in an analysis campaign » opens the campaign, when no analysis is "
+"proposed for the document and on its summary."
+msgstr ""
+"Les flux de travail du laboratoire renvoient l'un à l'autre sur un même "
+"document, lorsque vous y avez accès. À la fin d'une campagne, « Ajouter "
+"d'autres fichiers de mesure » ouvre le flux « Fichiers de mesure » ; depuis "
+"celui-ci, « Les créer dans une campagne d'analyses » ouvre la campagne, "
+"lorsqu'aucune analyse n'est proposée pour le document et sur son "
+"récapitulatif."
+
+msgid ""
+"You may close the page while the campaign is being processed; a notification "
+"(bell icon) is sent when it ends."
+msgstr ""
+"Vous pouvez fermer la page pendant le traitement de la campagne ; une "
+"notification (icône cloche) est envoyée à la fin."
+
+msgid "Result of the reading"
+msgstr "Résultat de la lecture"
+
+msgid "Attach the raw file only"
+msgstr "Joindre le fichier brut seul"
+
+msgid "Already attached"
+msgstr "Déjà joint"
+
+msgid "Attach anyway"
+msgstr "Joindre quand même"
+
+msgid "Same analysis and role"
+msgstr "Même analyse et même rôle"
+
+msgid "Keep as replicates"
+msgstr "Conserver comme réplicats"
+
+msgid "Unrecognised codes"
+msgstr "Codes non reconnus"
+
+msgid "Control keyword"
+msgstr "Mot-clé de contrôle"
+
+msgid "Attach them as replicates"
+msgstr "Les joindre comme réplicats"
+
+msgid "Similar name"
+msgstr "Nom similaire"
+
+msgid "Confirm the match"
+msgstr "Confirmer la correspondance"
+
+msgid "Format incompatible with technique"
+msgstr "Format incompatible avec la technique"
+
+msgid "No display configuration"
+msgstr "Sans configuration d'affichage"
+
+msgid "Attach without a display configuration"
+msgstr "Joindre sans configuration d'affichage"
+
+msgid "Content incompatible with display"
+msgstr "Contenu incompatible avec l'affichage"
+
+msgid "Already recorded"
+msgstr "Déjà enregistré"
+
+msgid "Laboratory CSV"
+msgstr "CSV du laboratoire"
+
+msgid "Non-compliant CSV"
+msgstr "CSV non conforme"
+
+msgid "Descriptive term (not used for matching)"
+msgstr "Terme descriptif (non utilisé pour l'appariement)"
+
+msgid "code dictionary"
+msgstr "dictionnaire de codes"
+
+msgid "Exclude these test measurements"
+msgstr "Exclure ces mesures d'essai"
+
+msgid "Exclude these files"
+msgstr "Exclure ces fichiers"
+
+msgid "The import is not at the « Review » step."
+msgstr "L'import n'est pas à l'étape « Vérification »."
+
+msgid "The import is in progress: wait for the end or stop it first."
+msgstr "L'import est en cours : attendez la fin ou arrêtez-le d'abord."
+
+msgid "The import is being prepared: wait for the end or stop it first."
+msgstr ""
+"L'import est en cours de préparation : attendez la fin ou arrêtez-le d'abord."
+
+msgid "This import no longer exists on the server."
+msgstr "Cet import n'existe plus sur le serveur."
+
+msgid ""
+"This import no longer exists on the server. Use « Delete » (top right) to "
+"close this workflow, then start a new one."
+msgstr ""
+"Cet import n'existe plus sur le serveur. Utilisez « Supprimer » (en haut à "
+"droite) pour clore ce flux de travail, puis recommencez."
+
+msgid ""
+"Nothing has been attached to the analyses yet: only the uploaded files and "
+"your decisions will be deleted."
+msgstr ""
+"Rien n'a encore été joint aux analyses : seuls les fichiers déposés et vos "
+"décisions seront supprimés."
+
+msgid ""
+"This import added {raw} and {csv}: only these will be removed. The analyses, "
+"their earlier files and everything not added here remain unchanged. An "
+"addition modified since by someone else is kept and reported."
+msgstr ""
+"Cet import a ajouté {raw} et {csv} : seuls ceux-ci seront retirés. Les "
+"analyses, leurs fichiers antérieurs et tout ce qui n'a pas été ajouté ici "
+"restent inchangés. Un ajout modifié depuis par une autre personne est "
+"conservé et signalé."
+
+msgid ""
+"This import no longer exists on the server (deleted after 30 days without "
+"activity, or from another tab). Only this workflow will be deleted."
+msgstr ""
+"Cet import n'existe plus sur le serveur (supprimé après 30 jours sans "
+"activité, ou depuis un autre onglet). Seul ce flux de travail sera supprimé."
+
+msgid ""
+"This import no longer exists on the server (deleted after {days} days without"
+" activity, or from another tab). Only this workflow will be deleted."
+msgstr ""
+"Cet import n'existe plus sur le serveur (supprimé après {days} jours sans "
+"activité, ou depuis un autre onglet). Seul ce flux de travail sera supprimé."
+
+msgid "Removing what this import added…"
+msgstr "Retrait de ce que cet import a ajouté…"
+
+msgid "Removing what this import added… {done} / {n} ({percent} %)"
+msgstr "Retrait de ce que cet import a ajouté… {done} / {n} ({percent} %)"
+
+msgid ""
+"Some additions could not be removed. The workflow is kept: use « Delete » "
+"again to retry."
+msgstr ""
+"Certains ajouts n'ont pas pu être retirés. Le flux de travail est conservé : "
+"utilisez de nouveau « Supprimer » pour réessayer."
+
+msgid ""
+"This workflow has not started an import yet. Only this workflow will be "
+"deleted."
+msgstr ""
+"Ce flux de travail n'a pas encore lancé d'import. Seul ce flux de travail "
+"sera supprimé."
+
+msgid ""
+"The removal is taking longer than expected. The workflow is kept: use « "
+"Delete » again later to check it."
+msgstr ""
+"Le retrait prend plus de temps que prévu. Le flux de travail est conservé : "
+"utilisez de nouveau « Supprimer » plus tard pour vérifier."
+
+msgid "{n} addition modified since and kept: {list}"
+msgstr "{n} ajout modifié depuis et conservé : {list}"
+
+msgid "{n} additions modified since and kept: {list}"
+msgstr "{n} ajouts modifiés depuis et conservés : {list}"
+
+msgid "{n} addition kept: you cannot edit its analysis: {list}"
+msgstr "{n} ajout conservé : vous ne pouvez pas modifier son analyse : {list}"
+
+msgid "{n} additions kept: you cannot edit their analysis: {list}"
+msgstr ""
+"{n} ajouts conservés : vous ne pouvez pas modifier leur analyse : {list}"
+
+msgid "Last action undone"
+msgstr "Dernière action annulée"
+
+msgid "Import"
+msgstr "Import"
+
+msgid "First {n} by name: type part of the name to narrow the list"
+msgstr ""
+"Les {n} premiers par ordre alphabétique : saisissez une partie du nom pour "
+"affiner"
+
+msgid "{n} file is excluded: you cannot edit its analysis."
+msgstr "{n} fichier est exclu : vous ne pouvez pas modifier son analyse."
+
+msgid "{n} files are excluded: you cannot edit their analyses."
+msgstr "{n} fichiers sont exclus : vous ne pouvez pas modifier leurs analyses."
+
+msgid "Sending: {sent} / {n} file · part {k} / {m}"
+msgstr "Envoi : {sent} / {n} fichier · partie {k} / {m}"
+
+msgid "Sending: {sent} / {n} files · part {k} / {m}"
+msgstr "Envoi : {sent} / {n} fichiers · partie {k} / {m}"
+
+msgid "{n} file refused"
+msgstr "{n} fichier refusé"
+
+msgid "{n} files refused"
+msgstr "{n} fichiers refusés"
+
+msgid "{n} file refused:"
+msgstr "{n} fichier refusé :"
+
+msgid "{n} files refused:"
+msgstr "{n} fichiers refusés :"
+
+msgid ""
+"Up to {files} files, {size} MB per file; the folder structure is preserved."
+msgstr ""
+"Jusqu'à {files} fichiers, {size} Mo par fichier ; l'arborescence des dossiers"
+" est conservée."
+
+msgid "Excluded: each raw file has a single CSV, the converted one."
+msgstr "Exclu : chaque fichier brut n'a qu'un CSV, le CSV converti."
+
+msgid "Attached together without conversion (no converter for this format)."
+msgstr "Joints ensemble, sans conversion (aucun convertisseur pour ce format)."
+
+msgid "CSV validated, attached unchanged."
+msgstr "CSV validé, joint sans modification."
+
+msgid ""
+"After this import: {after} of {total} analyses complete (before: {before})"
+msgstr ""
+"Après cet import : {after} analyses complètes sur {total} (avant : {before})"
+
+msgid "See the file"
+msgstr "Voir le fichier"
+
+msgid "{n} file pending decision"
+msgstr "{n} fichier en attente de décision"
+
+msgid "{n} files pending decision"
+msgstr "{n} fichiers en attente de décision"
+
+msgid "Show {n} other point"
+msgstr "Afficher {n} autre point"
+
+msgid "Show {n} other points"
+msgstr "Afficher les {n} autres points"
+
+msgid "{n} point resolved"
+msgstr "{n} point résolu"
+
+msgid "{n} points resolved"
+msgstr "{n} points résolus"
+
+msgid "Excluded"
+msgstr "Exclu"
+
+msgid "Pending decision"
+msgstr "En attente de décision"
+
+msgid "Code dictionary ({n})"
+msgstr "Dictionnaire de codes ({n})"
+
+msgid "{n} pending"
+msgstr "{n} en attente"
+
+msgid "{n} file still awaits a decision before you can continue"
+msgstr "Il reste {n} fichier en attente de décision avant de continuer"
+
+msgid "{n} files still await a decision before you can continue"
+msgstr "Il reste {n} fichiers en attente de décision avant de continuer"
+
+msgid "To resolve ({n})"
+msgstr "À résoudre ({n})"
+
+msgid "To resolve: {n}"
+msgstr "À résoudre : {n}"
+
+msgid "{n} file needs a new decision"
+msgstr "{n} fichier nécessite une nouvelle décision"
+
+msgid "{n} files need a new decision"
+msgstr "{n} fichiers nécessitent une nouvelle décision"
+
+msgid "Attached anyway"
+msgstr "Joints malgré tout"
+
+msgid "Kept as replicates"
+msgstr "Conservés comme réplicats"
+
+msgid "Reverted to the proposal"
+msgstr "Proposition rétablie"
+
+msgid "Saved. {n} file still awaits a decision before the next step."
+msgstr ""
+"Enregistré. {n} fichier reste en attente de décision avant l'étape suivante."
+
+msgid "Saved. {n} files still await a decision before the next step."
+msgstr ""
+"Enregistré. {n} fichiers restent en attente de décision avant l'étape "
+"suivante."
+
+msgid "Exclude all ({n})"
+msgstr "Tout exclure ({n})"
+
+msgid "Attached"
+msgstr "Joint"
+
+msgid "already receives {n} file of this import"
+msgstr "reçoit déjà {n} fichier de cet import"
+
+msgid "already receives {n} files of this import"
+msgstr "reçoit déjà {n} fichiers de cet import"
+
+msgid "Default display of the technique"
+msgstr "Affichage par défaut de la technique"
+
+msgid "Used in this import"
+msgstr "Utilisés dans cet import"
+
+msgid "CSV attached (new file entry)"
+msgstr "CSV joint (nouvelle entrée de fichier)"
+
+msgid ""
+"No display configuration: the XY viewer will request one. The spectrum is "
+"plotted without axis titles."
+msgstr ""
+"Aucune configuration d'affichage : la visionneuse XY en demandera une. Le "
+"spectre est tracé sans titres d'axes."
+
+msgid "Detector splice steps are not corrected in this spectrum."
+msgstr ""
+"Les sauts aux jonctions des détecteurs ne sont pas corrigés dans ce spectre."
+
+msgid ""
+"The files have been imported: these decisions can no longer be modified."
+msgstr ""
+"Les fichiers ont été importés : ces décisions ne sont plus modifiables."
+
+msgid "Start the import"
+msgstr "Lancer l'import"
+
+msgid "Import the remaining files"
+msgstr "Importer les fichiers restants"
+
+msgid "Import completed"
+msgstr "Import terminé"
+
+msgid "{done} attached · {n} failed"
+msgstr "{done} jointes · {n} en échec"
+
+msgid "analyses updated"
+msgstr "analyses mises à jour"
+
+msgid "not attached"
+msgstr "non joints"
+
+msgid "CSV files attached"
+msgstr "fichiers CSV joints"
+
+msgid "raw files attached"
+msgstr "fichiers bruts joints"
+
+msgid "new file entries"
+msgstr "nouvelles entrées de fichier"
+
+msgid ""
+"Nothing to attach: every file is excluded or has no analysis. Return to the «"
+" Review » step."
+msgstr ""
+"Rien à joindre : chaque fichier est exclu ou sans analyse. Retournez à "
+"l'étape « Vérification »."
+
+msgid ""
+"{n} files still await a decision at the « Review » step: the import cannot "
+"start yet."
+msgstr ""
+"{n} fichiers sont encore en attente de décision à l'étape « Vérification » : "
+"l'import ne peut pas encore être lancé."
+
+msgid ""
+"{n} file still awaits a decision at the « Review » step: the import cannot "
+"start yet."
+msgstr ""
+"{n} fichier est encore en attente de décision à l'étape « Vérification » : "
+"l'import ne peut pas encore être lancé."
+
+msgid "The import was stopped: {done} of {total} file entries attached."
+msgstr ""
+"L'import a été interrompu : {done} entrées de fichier jointes sur {total}."
+
+msgid "{done} / {n} file entries"
+msgstr "{done} / {n} entrées de fichier"
+
+msgid "{done} / {n} file entry"
+msgstr "{done} / {n} entrée de fichier"
+
+msgid "{n} file entries to attach"
+msgstr "{n} entrées de fichier à joindre"
+
+msgid "{n} file entry to attach"
+msgstr "{n} entrée de fichier à joindre"
+
+msgid "{n} files not attached"
+msgstr "{n} fichiers non joints"
+
+msgid "{n} file not attached"
+msgstr "{n} fichier non joint"
+
+msgid "Import completed: {name}"
+msgstr "Import terminé : {name}"
+
+msgid ""
+"The import is still in progress. Return to the « Import » step to follow it."
+msgstr ""
+"L'import est encore en cours. Retournez à l'étape « Import » pour le suivre."
+
+msgid "This import is being deleted."
+msgstr "Cet import est en cours de suppression."
+
+msgid "This import has been deleted."
+msgstr "Cet import a été supprimé."
+
+msgid ""
+"« Delete » (top right) removes only the {n} file entries added by this "
+"import; entries modified since by someone else are kept and reported."
+msgstr ""
+"« Supprimer » (en haut à droite) retire uniquement les {n} entrées de fichier"
+" ajoutées par cet import ; celles modifiées depuis par une autre personne "
+"sont conservées et signalées."
+
+msgid ""
+"« Delete » (top right) removes only the {n} file entry added by this import; "
+"an entry modified since by someone else is kept and reported."
+msgstr ""
+"« Supprimer » (en haut à droite) retire uniquement {n} entrée de fichier "
+"ajoutée par cet import ; une entrée modifiée depuis par une autre personne "
+"est conservée et signalée."
+
+msgid "Import measurement files for another document"
+msgstr "Importer des fichiers de mesure pour un autre document"
+
+msgid "Spectra in the Data Lab"
+msgstr "Les spectres dans le Laboratoire des données"
+
+msgid "The document record"
+msgstr "La fiche du document"
+
+msgid ""
+"No matching analysis on this document: create it first, then start this "
+"workflow again."
+msgstr ""
+"Aucune analyse correspondante sur ce document : créez-la d'abord, puis "
+"relancez ce flux de travail."
+
+msgid "These files are kept in the upload area for {days} days."
+msgstr "Ces fichiers sont conservés {days} jours dans l'espace de dépôt."
+
+msgid "Attach and convert the raw measurement files of a document's analyses."
+msgstr ""
+"Joindre et convertir les fichiers de mesure bruts des analyses d'un document."
+
+msgid ""
+"The next step can generate the missing CSV files from raw files in a "
+"supported format."
+msgstr ""
+"L'étape suivante peut produire les CSV manquants à partir des fichiers bruts "
+"dont le format est pris en charge."
+
+msgid "Files already attached"
+msgstr "Fichiers déjà joints"
+
+msgid ""
+"The document can no longer be changed: files have been uploaded. « Delete » "
+"deletes this import."
+msgstr ""
+"Le document n'est plus modifiable : des fichiers ont été déposés. « Supprimer"
+" » supprime cet import."
+
+msgid "Upload files"
+msgstr "Déposer des fichiers"
+
+msgid "A folder or ZIP archive of measurement files"
+msgstr "Dossier ou archive ZIP de fichiers de mesure"
+
+msgid "Convert files already attached"
+msgstr "Convertir les fichiers déjà joints"
+
+msgid "Reading started: see the « Review » step"
+msgstr "Lecture lancée : voir l'étape « Vérification »"
+
+msgid ""
+"Saving this step (bottom of the page) starts reading the files on the server "
+"and opens the « Review » step."
+msgstr ""
+"L'enregistrement de cette étape (bas de page) lance la lecture des fichiers "
+"sur le serveur et ouvre l'étape « Vérification »."
+
+msgid "Remove from the import"
+msgstr "Retirer de l'import"
+
+msgid "Files already attached, without a CSV"
+msgstr "Fichiers déjà joints, sans CSV"
+
+msgid ""
+"A group is selected as a whole; a single file can then be excluded at the « "
+"Review » step."
+msgstr ""
+"Un groupe se sélectionne en entier ; un fichier peut ensuite être exclu à "
+"l'étape « Vérification »."
+
+msgid "Back to « Review »"
+msgstr "Retour à l'étape « Vérification »"
+
+msgid "Back to « Files »"
+msgstr "Retour à l'étape « Fichiers »"
+
+msgid "Back to « Import »"
+msgstr "Retour à l'étape « Import »"
+
+msgid "What will be attached"
+msgstr "Ce qui sera joint"
+
+msgid ""
+"No other data is modified: existing files, file entries and analysis fields "
+"remain unchanged. The files are visible as soon as they are attached, like "
+"files added manually (except on an analysis under embargo)."
+msgstr ""
+"Aucune autre donnée n'est modifiée : fichiers existants, entrées de fichier "
+"et champs des analyses restent inchangés. Les fichiers sont visibles dès "
+"qu'ils sont joints, comme un fichier ajouté manuellement (sauf sur une "
+"analyse sous embargo)."
+
+msgid "Retry failed files"
+msgstr "Relancer les fichiers en échec"
+
+msgid "All file entries have been attached."
+msgstr "Toutes les entrées de fichier ont été jointes."
+
+msgid "By format: what will be attached"
+msgstr "Par format : ce qui sera joint"
+
+msgid "Not attached"
+msgstr "Non joints"
+
+msgid "CSV and unconverted files uploaded with the raw files"
+msgstr "CSV et fichiers non convertis déposés avec les fichiers bruts"
+
+msgid ""
+"A laboratory CSV is attached unchanged when it follows the format read by the"
+" XY viewer (described in the help). Next to a raw file in a supported format,"
+" the converted CSV is attached instead."
+msgstr ""
+"Un CSV du laboratoire est joint sans modification s'il respecte le format lu "
+"par la visionneuse XY (décrit dans l'aide). À côté d'un fichier brut dont le "
+"format est pris en charge, c'est le CSV converti qui est joint."
+
+msgid "Points to resolve and decisions"
+msgstr "Points à résoudre et décisions"
+
+msgid "No point to resolve."
+msgstr "Aucun point à résoudre."
+
+msgid "Exclude"
+msgstr "Exclure"
+
+msgid "Filename parsing"
+msgstr "Analyse du nom de fichier"
+
+msgid "attached"
+msgstr "joint"
+
+msgid "Added by this import"
+msgstr "Ajouté par cet import"
+
+msgid "After this import"
+msgstr "Après cet import"
+
+msgid "Metadata read from the file header"
+msgstr "Métadonnées lues dans l'en-tête du fichier"
+
+msgid "Revert to the technique's default display"
+msgstr "Rétablir l'affichage par défaut de la technique"
+
+msgid ""
+"A code in a file name identifies the analytical technique of the file. A "
+"single-letter code is taken into account only when followed by a number (F2, "
+"not F alone)."
+msgstr ""
+"Un code présent dans un nom de fichier identifie la technique analytique du "
+"fichier. Un code d'une seule lettre n'est pris en compte que s'il est suivi "
+"d'un nombre (F2, et non F seul)."
+
+msgid "Filename code"
+msgstr "Code de nom de fichier"
+
+msgid "This file is already attached to the analysis."
+msgstr "Ce fichier est déjà joint à l'analyse."
+
+msgid "Several files are assigned to the same analysis and role."
+msgstr "Plusieurs fichiers sont affectés à la même analyse pour le même rôle."
+
+msgid "The file name contains unrecognised codes."
+msgstr "Le nom du fichier contient des codes non reconnus."
+
+msgid "The file name closely matches one analysis: confirmation required."
+msgstr ""
+"Le nom du fichier correspond approximativement à une analyse : confirmation "
+"requise."
+
+msgid "This file is already recorded."
+msgstr "Ce fichier est déjà enregistré."
+
+msgid "Not a set of replicates."
+msgstr "Ce n'est pas un ensemble de réplicats."
+
+msgid "No decision pending for this file."
+msgstr "Aucune décision en attente pour ce fichier."
+
+msgid "Already in the requested state."
+msgstr "Déjà dans l'état demandé."
+
+msgid "Follows its paired file."
+msgstr "Suit le fichier qui lui est associé."
+
+msgid "This import has reached its file limit."
+msgstr "Cet import a atteint sa limite de fichiers."
+
+msgid "Already in this import."
+msgstr "Déjà dans cet import."
+
+msgid "This import belongs to another document."
+msgstr "Cet import appartient à un autre document."
+
+msgid "Files can no longer be added to this import."
+msgstr "Aucun fichier ne peut plus être ajouté à cet import."
+
+msgid "Some files still await a decision at the « Review » step."
+msgstr ""
+"Des fichiers sont encore en attente de décision à l'étape « Vérification »."
+
+msgid "This import cannot be retried."
+msgstr "Cet import ne peut pas être relancé."
+
+msgid "The import is not in progress."
+msgstr "L'import n'est pas en cours."
+
+msgid ""
+"The files have already been imported: decisions can no longer be modified."
+msgstr ""
+"Les fichiers ont déjà été importés : les décisions ne sont plus modifiables."
+
+msgid "There was nothing to attach for this file."
+msgstr "Il n'y avait rien à joindre pour ce fichier."
+
+msgid "The file could not be attached."
+msgstr "Le fichier n'a pas pu être joint."
+
+msgid "Attaching this file took too long."
+msgstr "L'ajout de ce fichier a pris trop de temps."
+
+msgid "No CSV to attach."
+msgstr "Aucun CSV à joindre."
+
+msgid "Nothing to attach."
+msgstr "Rien à joindre."
+
+msgid "The attachment failed."
+msgstr "L'ajout a échoué."
+
+msgid "The attachment took too long."
+msgstr "L'ajout a pris trop de temps."
+
+msgid "Delete this import?"
+msgstr "Supprimer cet import ?"
+
+msgid ""
+"The file name contains a keyword indicating a test, blank or reference "
+"measurement."
+msgstr ""
+"Le nom du fichier contient un mot-clé désignant une mesure d'essai, un blanc "
+"ou une référence."
+
+msgid "The file name refers to a shelfmark other than the document's."
+msgstr "Le nom du fichier indique une cote différente de celle du document."
+
+msgid ""
+"This laboratory CSV is excluded: the CSV converted from the raw file is used."
+msgstr ""
+"Ce CSV du laboratoire est exclu : le CSV converti à partir du fichier brut "
+"est utilisé."
+
+msgid ""
+"The file could not be converted: attach the raw file only, or exclude it."
+msgstr ""
+"Le fichier n'a pas pu être converti : joignez le fichier brut seul, ou "
+"excluez-le."
+
+msgid "The CSV does not follow the format read by the XY viewer."
+msgstr "Le CSV ne respecte pas le format lu par la visionneuse XY."
+
+msgid ""
+"This workflow attaches raw measurement files to the analyses of one document "
+"and converts them to CSV files for the XY viewer. It only adds: nothing that "
+"already exists is changed or removed."
+msgstr ""
+"Ce flux de travail joint des fichiers de mesure bruts aux analyses d'un "
+"document et les convertit en CSV pour la visionneuse XY. Il ne fait "
+"qu'ajouter : rien de ce qui existe n'est modifié ni retiré."
+
+msgid ""
+"The five steps: choose the document (and a project to restrict the analyses);"
+" upload the files, a ZIP archive or a folder; review how each file was "
+"recognised and which analysis it is assigned to; start the import; read the "
+"summary."
+msgstr ""
+"Les cinq étapes : choisir le document (et un projet pour restreindre les "
+"analyses) ; déposer les fichiers, une archive ZIP ou un dossier ; vérifier la"
+" reconnaissance de chaque fichier et l'analyse à laquelle il est affecté ; "
+"lancer l'import ; consulter le récapitulatif."
+
+msgid ""
+"The file name is parsed for the document's shelfmark, the technique and the "
+"position of the measurement. A laboratory-specific code can be defined once: "
+"it is saved in your personal code dictionary and applies to your next "
+"imports. A code of one letter (F, X, R) counts only when it is followed by a "
+"number (F3, X12); codes of several letters that are in common use (FORS, FT-"
+"IR, UV-VIS, ...) stand alone."
+msgstr ""
+"Le nom du fichier est analysé pour y trouver la cote du document, la "
+"technique et la position de la mesure. Un code propre au laboratoire peut "
+"être défini une fois : il est enregistré dans votre dictionnaire de codes "
+"personnel et s'applique à vos imports suivants. Un code d'une seule lettre "
+"(F, X, R) n'est pris en compte que s'il est suivi d'un nombre (F3, X12) ; les"
+" codes de plusieurs lettres d'usage courant (FORS, FT-IR, UV-VIS, ...) "
+"s'emploient seuls."
+
+msgid ""
+"A laboratory CSV is attached unchanged when it meets this specification: "
+"<code>UTF-8 without BOM, comma separator, dot decimal, one line of column "
+"names with units (energy_keV,counts), then only numbers, x ascending, all "
+"rows of the same length, line ending \\n, no comment line</code>, with the "
+"columns the display configuration of the technique expects. A CSV alone is "
+"validated, then attached, or excluded with the reason. A CSV next to a raw "
+"file in a supported format is excluded and listed: each raw file has a single"
+" CSV, the converted one. A CSV next to a raw file in an unsupported format is"
+" attached with it, without conversion."
+msgstr ""
+"Un CSV du laboratoire est joint sans modification s'il respecte cette "
+"spécification : <code>UTF-8 sans BOM, séparateur virgule, point décimal, une "
+"ligne de noms de colonnes avec unités (energy_keV,counts), puis uniquement "
+"des nombres, x croissant, toutes les lignes de même longueur, fin de ligne "
+"\\n, aucune ligne de commentaire</code>, avec les colonnes qu'attend la "
+"configuration d'affichage de la technique. Un CSV seul est validé, puis "
+"joint, ou exclu avec sa raison. Un CSV accompagnant un fichier brut dont le "
+"format est pris en charge est exclu et listé : chaque fichier brut n'a qu'un "
+"CSV, le CSV converti. Un CSV accompagnant un fichier brut dont le format "
+"n'est pas pris en charge est joint avec lui, sans conversion."
+
+msgid ""
+"Sizes: each file is limited to the maximum file size of an analysis; an "
+"import holds at most %(files)s files and %(run_mb)s MB; a ZIP archive alone "
+"may reach %(zip_mb)s MB. Files that were not attached are kept for %(days)s "
+"days."
+msgstr ""
+"Tailles : chaque fichier est limité à la taille maximale des fichiers d'une "
+"analyse ; un import contient au plus %(files)s fichiers et %(run_mb)s Mo ; "
+"une archive ZIP seule peut atteindre %(zip_mb)s Mo. Les fichiers qui n'ont "
+"pas été joints sont conservés %(days)s jours."
+
+msgid ""
+"Files are sent in several parts; their SHA-256 checksum is computed on "
+"receipt."
+msgstr ""
+"Les fichiers sont envoyés en plusieurs parties ; leur somme de contrôle "
+"SHA-256 est calculée à la réception."
+
+msgid ""
+"« Delete » removes only what the import added. An addition modified since by "
+"someone else is kept and reported, including a CSV whose display "
+"configuration was recomputed because the technique of its analysis changed."
+msgstr ""
+"« Supprimer » retire uniquement ce que l'import a ajouté. Un ajout modifié "
+"depuis par une autre personne est conservé et signalé, y compris un CSV dont "
+"la configuration d'affichage a été recalculée parce que la technique de son "
+"analyse a changé."
+
+msgid ""
+"An analysis created from the « Review » step is kept when the import is "
+"deleted."
+msgstr ""
+"Une analyse créée à l'étape « Vérification » est conservée lorsque l'import "
+"est supprimé."
+
+msgid ""
+"At the « Review » step, a pencil next to the technique of an analysis changes"
+" that technique for the whole site, at once. It is offered only to a Resource"
+" Reviewer and to the person who created the analysis. To go back, choose the "
+"previous technique again; the decisions made before the change can no longer "
+"be removed, and « Delete » does not change the technique."
+msgstr ""
+"À l'étape « Vérification », un crayon à côté de la technique d'une analyse "
+"modifie cette technique pour tout le site, immédiatement. Il n'est proposé "
+"qu'à un Resource Reviewer et à la personne qui a créé l'analyse. Pour revenir"
+" en arrière, choisissez de nouveau l'ancienne technique ; les décisions "
+"prises avant la modification ne peuvent plus être retirées, et « Supprimer » "
+"ne modifie pas la technique."
+
+msgid ""
+"You may close the page while the import is in progress; a notification (bell "
+"icon) is sent when it ends."
+msgstr ""
+"Vous pouvez fermer la page pendant l'import ; une notification (icône cloche)"
+" est envoyée à la fin."
+
+msgid "none attached"
+msgstr "aucun"
+
+
+# step 4 title (lead)
+msgid "Location"
+msgstr "Localisation"
+
+msgid ""
+"At the « Location » step, a click places a point and a drawn rectangle places"
+" a zone; « No position » is a decision in its own right. A position from an "
+"Annotate-On export is only proposed: it is recorded once confirmed, page by "
+"page, and the « Review and create » step lists the measurements still "
+"awaiting confirmation."
+msgstr ""
+"À l'étape « Localisation », un clic place un point et un rectangle tracé "
+"place une zone ; « Sans position » est une décision à part entière. Une "
+"position issue d'un export Annotate-On n'est que proposée : elle n'est "
+"enregistrée qu'une fois confirmée, page par page, et l'étape « Vérification "
+"et création » liste les mesures qui attendent encore cette confirmation."
+
+# analysis campaign: final fix wave F2 (steps 3, 5, 6)
+msgctxt "analysis campaign column"
+msgid "Sampling"
+msgstr "Prélèvement"
+
+msgid "Not written: blocked"
+msgstr "Non enregistrée : bloquée"
+
+msgid "{blocked}. Create the other one anyway?"
+msgstr "{blocked}. Créer quand même l'autre ?"
+
+msgid "The name is required."
+msgstr "Le nom est obligatoire."
+
+msgid "Every name is required."
+msgstr "Tous les noms sont obligatoires."
+
+msgid "Points left to settle after the creation. Each line gives its own number."
+msgstr "Points à régler après la création. Chaque ligne donne son propre nombre."
+
+
+# analysis campaign: final wave F1 (answers, files panel, location, step 1)
+
+msgid "This answer applies to this campaign only."
+msgstr "Cette réponse s'applique à cette campagne seulement."
+
+msgid ""
+"This answer applies to this campaign and is also saved in your "
+"settings."
+msgstr ""
+"Cette réponse s'applique à cette campagne et est aussi enregistrée "
+"dans vos réglages."
+
+msgid "from your settings"
+msgstr "d'après vos réglages"
+
+msgid "Remove this export"
+msgstr "Retirer cet export"
+
+msgid "Include this export again"
+msgstr "Réintégrer cet export"
+
+msgid "This file is empty or is not a readable image."
+msgstr "Ce fichier est vide ou n'est pas une image lisible."
+
+msgid "This measurement already has no position."
+msgstr "Cette mesure est déjà sans position."
+
+msgid ""
+"This campaign no longer exists on the server. Use « Delete » (top "
+"right) to close this workflow, then start a new one."
+msgstr ""
+"Cette campagne n'existe plus sur le serveur. Utilisez « Supprimer » "
+"(en haut à droite) pour fermer ce flux de travail, puis recommencez."
+
+msgid "Remove this answer"
+msgstr "Retirer cette réponse"
+
+msgid ""
+"« no display »: this CSV file has no chart setting yet. It is "
+"attached as it is; open its menu to choose one."
+msgstr ""
+"« aucun » : ce fichier CSV n'a pas encore de réglage de graphique. "
+"Il est joint tel quel ; ouvrez son menu pour en choisir un."
+
+msgid ""
+"An answer to a question of the « Data » step applies to this "
+"campaign only; it is listed under « Show resolved points », where « "
+"Remove this answer » asks the question again. Tick « Remember for my "
+"next campaigns » under a question to save its answer in your "
+"settings as well: « Saved settings » lists those and removes them. "
+"Document-specific information (folios, components) is never saved."
+msgstr ""
+"Une réponse à une question de l'étape « Données » s'applique à cette "
+"campagne seulement ; elle est listée sous « Afficher les points "
+"résolus », où « Retirer cette réponse » repose la question. Cochez « "
+"Retenir pour mes prochaines campagnes » sous une question pour "
+"enregistrer aussi sa réponse dans vos réglages : « Réglages "
+"enregistrés » les liste et les retire. Les informations propres à un "
+"document (folios, composants) ne sont jamais enregistrées."
+
+msgid ""
+"A value you type in the measurement table replaces the one read from "
+"the files; emptying the cell brings the read value back. The "
+"workbook to fill in can be downloaded before any file is read, as a "
+"blank one, and again once the files are read."
+msgstr ""
+"Une valeur saisie dans le tableau des mesures remplace celle lue "
+"dans les fichiers ; vider la cellule rétablit la valeur lue. Le "
+"classeur de saisie peut être téléchargé avant toute lecture, vierge, "
+"puis de nouveau une fois les fichiers lus."
+
+# analysis campaign: server fin wave S2
+msgid "Action"
+msgstr "Action"
+
+msgid "Address"
+msgstr "Adresse"
+
+msgid "Notes to translate"
+msgstr "Notes à traduire"
+
+msgid "This file is not a readable image."
+msgstr "Ce fichier n'est pas une image lisible."
+
+
+# analysis campaign: last defects
+msgid "Name found in several folders"
+msgstr "Nom présent dans plusieurs dossiers"
+
+msgid "confirmed"
+msgstr "confirmée"

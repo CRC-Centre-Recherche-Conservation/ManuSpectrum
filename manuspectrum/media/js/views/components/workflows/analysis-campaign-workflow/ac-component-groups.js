@@ -9,7 +9,7 @@
  * text. Params: `lines` (observable, `groupRows` of
  * `utils/analysis-campaign/components`), `targets` (observable, `GET targets`),
  * `editable`, `busy` (observables), `onDecide(line, choice)` (a promise of
- * whether the decision was taken), `onFiche(line)` (opens the full card).
+ * whether the decision was taken).
  */
 import ko from "knockout";
 import {
@@ -20,8 +20,15 @@ import {
     selectValue,
     textIn,
 } from "utils/analysis-campaign/components";
-import { t } from "utils/i18n";
+import { t, tv } from "utils/i18n";
+import {
+    languageCodes,
+    languageLabel,
+    shownLanguage,
+} from "utils/measurement-files/reference";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-component-groups.htm";
+
+let groupsShown = 0;
 
 const viewModel = function (params) {
     const self = this;
@@ -32,6 +39,28 @@ const viewModel = function (params) {
     self.editable = params.editable;
     self.busy = params.busy;
     self.drafting = ko.observable(null);
+
+    // Open while a group waits for a choice, until the person folds or opens it.
+    groupsShown += 1;
+    self.bodyId = `component-groups-${groupsShown}`;
+    const pending = ko.pureComputed(
+        () => lines().filter((line) => !line.decided).length,
+    );
+    const chosen = ko.observable(null);
+    const settleOpen = () => {
+        if (chosen() === null && lines().length) chosen(pending() > 0);
+    };
+    settleOpen();
+    const watch = lines.subscribe(settleOpen);
+    self.open = ko.pureComputed(() => chosen() === true);
+    self.toggle = () => chosen(!self.open());
+    self.title = ko.pureComputed(() =>
+        pending() > 0
+            ? tv("acGroupsToChoose", "Components to choose ({n})", {
+                  n: pending(),
+              })
+            : t("acGroupsChosen", "Components (all chosen)"),
+    );
 
     self.optionsOf = (line) => selectOptions(line, targets());
     self.valueOf = (line) => selectValue(line);
@@ -69,8 +98,15 @@ const viewModel = function (params) {
         if (choice.action === "create") {
             self.drafting({
                 key: line.key,
-                en: ko.observable(""),
-                fr: ko.observable(defaultName(line)),
+                names: languageCodes().map((code) => ({
+                    code,
+                    label: tv("acDraftNameIn", "Name ({language})", {
+                        language: languageLabel(code),
+                    }),
+                    value: ko.observable(
+                        code === shownLanguage() ? defaultName(line) : "",
+                    ),
+                })),
                 type: ko.observable(""),
                 colour: ko.observable(""),
                 error: ko.observable(null),
@@ -90,7 +126,9 @@ const viewModel = function (params) {
         if (!draft) return;
         const choice = {
             action: "create",
-            name: { en: draft.en(), fr: draft.fr() },
+            name: Object.fromEntries(
+                draft.names.map((name) => [name.code, name.value()]),
+            ),
             type: draft.type(),
             colour: draft.colour(),
         };
@@ -100,9 +138,11 @@ const viewModel = function (params) {
         if (await params.onDecide(line, choice)) self.drafting(null);
     };
 
-    self.fiche = (line, event) => params.onFiche(line, event);
-
     self.dispose = () => {
+        watch.dispose();
+        pending.dispose();
+        self.open.dispose();
+        self.title.dispose();
         typeOptions.dispose();
         colourOptions.dispose();
     };

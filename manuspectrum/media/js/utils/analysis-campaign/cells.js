@@ -1,5 +1,9 @@
 import { t, tv } from "../i18n";
-import { FAMILY_LABELS } from "../measurement-files/recognised";
+import {
+    techniqueItems,
+    techniqueName,
+    familyKeys,
+} from "../measurement-files/reference";
 import { familyLabel } from "../measurement-files/review-step";
 import { stateOf } from "./image-list";
 import { booleanLabel, fieldLabel, has, sourceLabel } from "./labels";
@@ -9,7 +13,7 @@ const EDITORS = {
     word: "text",
     point: "text",
     note: "text",
-    technique: "family",
+    technique: "technique",
     folio: "folio",
     date: "date",
     sample: "sample",
@@ -19,13 +23,13 @@ const DEGREES = {
     read: ["acDegreeRead", "read"],
     deduced: ["acDegreeDeduced", "deduced"],
     assumed: ["acDegreeAssumed", "assumed"],
-    typed: ["acDegreeTyped", "typed"],
+    typed: ["acDegreeTyped", "entered"],
 };
 
 const COLUMNS = {
-    kind: ["acColumnKind", "Kind of measurement"],
+    kind: ["acColumnKind", "Measurement type"],
     files: ["acColumnFiles", "Files"],
-    state: ["acColumnState", "State"],
+    state: ["acColumnState", "Status"],
 };
 
 const pair = (table, key) => (has(table, key) ? table[key] : null);
@@ -41,7 +45,7 @@ export const columnLabel = (key, options) =>
     lookup(pair(COLUMNS, key)) ||
     fieldLabel(key === "component" ? "word" : key, options);
 
-/** `text`, `family`, `folio`, `date`, `sample` or `none` (`position`, `instrument`, `file`: not edited in the grid). */
+/** `text`, `technique`, `folio`, `date`, `sample` or `none` (`position`, `instrument`, `file`: not edited in the grid). */
 export const editorOf = (field) =>
     has(EDITORS, field) ? EDITORS[field] : "none";
 
@@ -81,7 +85,7 @@ const POSITION_TEXT = {
     placed: () => t("acPositionPlaced", "placed"),
     to_check: () => t("acPositionToCheck", "to check"),
     none: () => t("acPositionNone", "no position"),
-    stored: () => t("acPositionStored", "stored"),
+    stored: () => t("acPositionStored", "recorded"),
 };
 
 const sampleText = (value, context) => {
@@ -112,11 +116,50 @@ export const cellText = (field, cell, context) => {
         return (POSITION_TEXT[state] || POSITION_TEXT.to_place)();
     }
     if (value === null || value === undefined) return "";
-    if (field === "technique") return familyLabel(value);
+    if (field === "technique") {
+        return typeof value === "string"
+            ? techniqueName(value) || familyLabel(value)
+            : "";
+    }
     if (field === "date") return dateText(value);
     if (field === "sample") return sampleText(value, context);
     if (Array.isArray(value)) return value.join(", ");
     return typeof value === "string" ? value : JSON.stringify(value);
+};
+
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+const realDay = (text) => {
+    const found = DAY.exec(text);
+    if (!found) return false;
+    const [year, month, day] = found.slice(1).map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return (
+        date.getUTCFullYear() === year &&
+        date.getUTCMonth() === month - 1 &&
+        date.getUTCDate() === day
+    );
+};
+
+/**
+ * Why a date editor's input cannot be sent, `null` when it can: each day
+ * must be a real `YYYY-MM-DD` day, a native date input left half typed
+ * (`startBad`, `endBad`) is refused, and the end may not precede the start.
+ */
+export const dateProblem = (input) => {
+    const start = trimmed(input && input.start);
+    const end = trimmed(input && input.end);
+    const half = Boolean(input && (input.startBad || input.endBad));
+    if (half || [start, end].some((day) => day && !realDay(day))) {
+        return t(
+            "acDateInvalid",
+            "Type the date as YYYY-MM-DD, for example 2026-05-01.",
+        );
+    }
+    if (start && end && end < start) {
+        return t("acSpanError", "The end date is before the start date.");
+    }
+    return null;
 };
 
 const trimmed = (input) => (typeof input === "string" ? input.trim() : "");
@@ -219,6 +262,27 @@ const claimDegree = (claim) => {
     return claim.rule ? "deduced" : "read";
 };
 
+const RULES = {
+    day_month_read: [
+        "acRuleDayMonthRead",
+        "day and month order read from the values",
+    ],
+    day_month_unknown: ["acRuleDayMonthUnknown", "day and month order unknown"],
+    family_of_content: ["acRuleContentFamily", "family of the file content"],
+    genre_of_zone: ["acRuleGenreOfZone", "kind of the annotated zone"],
+};
+
+/**
+ * The words of the rule a claim was made by: a stored rule code in the page's
+ * language; a sentence an older server stored as it is; nothing for a code
+ * this page does not know.
+ */
+export const ruleText = (rule) => {
+    if (typeof rule !== "string" || !rule) return "";
+    if (has(RULES, rule)) return t(RULES[rule][0], RULES[rule][1]);
+    return /^[a-z][a-z0-9_]*$/.test(rule) ? "" : rule;
+};
+
 const claimLine = (claim) => {
     const degree = degreeLabel(claimDegree(claim));
     const source = sourceLabel(claim.source);
@@ -231,7 +295,7 @@ const claimLine = (claim) => {
         head,
         place,
         raw: claim.raw === undefined || claim.raw === null ? "" : claim.raw,
-        rule: claim.rule ? ` — ${claim.rule}` : "",
+        rule: ruleText(claim.rule) ? ` — ${ruleText(claim.rule)}` : "",
     });
 };
 
@@ -263,7 +327,7 @@ export const whyLines = (row, field) => {
         lines.push({
             text: t(
                 "acWhyConflict",
-                "The sources disagree on this value: nothing is changed without you.",
+                "The sources give conflicting values: no value is applied until you decide.",
             ),
             winner: false,
             conflict: true,
@@ -275,22 +339,38 @@ export const whyLines = (row, field) => {
 /** The choices of a sample editor: not stated, a sample, no sample, then each stored one (`samples` of `GET targets`). */
 export const sampleChoices = (samples) => [
     { value: "", label: t("acSampleUnset", "Not stated") },
-    { value: "yes", label: t("acSampleYes", "Take a sample") },
-    { value: "no", label: t("acSampleNo", "No sample") },
+    { value: "yes", label: t("acSampleYes", "Sample taken") },
+    { value: "no", label: t("acSampleNo", "No sample taken") },
     ...(samples || []).map((sample) => ({
         value: sample.id,
         label: sample.name,
     })),
 ];
 
-/** The choices of a technique-family editor: an empty one, then every family. */
-export const familyChoices = () => [
-    { value: "", label: "" },
-    ...Object.keys(FAMILY_LABELS).map((family) => ({
-        value: family,
-        label: familyLabel(family),
-    })),
-];
+/**
+ * The choices of a technique editor: an empty one, then every item of the
+ * technique list in the server's order. The value a cell holds that the list
+ * does not offer (a family) stays offered under its own word; the families
+ * stand in for the items when the list could not be read.
+ */
+export const techniqueChoices = (current = "") => {
+    const items = techniqueItems().map((item) => ({
+        value: item.id,
+        label: item.label,
+    }));
+    const families = items.length
+        ? []
+        : familyKeys().map((family) => ({
+              value: family,
+              label: familyLabel(family),
+          }));
+    const offered = [...items, ...families];
+    const held =
+        current && !offered.some((choice) => choice.value === current)
+            ? [{ value: current, label: familyLabel(current) }]
+            : [];
+    return [{ value: "", label: "" }, ...held, ...offered];
+};
 
 /**
  * What cancelling a bulk edit of *field* puts back: `{undoable, groups}`, the

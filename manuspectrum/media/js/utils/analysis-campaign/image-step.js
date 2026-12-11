@@ -16,7 +16,7 @@ export const imageNote = (where) => {
             ...note,
             text: t(
                 "acImageNoteWaiting",
-                "Your files have not been read yet: this step opens when they are.",
+                "The files have not been read yet: this step opens once they are.",
             ),
         };
     }

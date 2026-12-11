@@ -17,7 +17,7 @@ from manuspectrum.measurement_files.converters import decode_text
 from manuspectrum.measurement_files.catalogue import fold
 
 SOURCE = "annotations"
-GENRE_RULE = "genre of the zone"
+GENRE_RULE = "genre_of_zone"
 SAMPLE_RANGE = 0.02
 
 GENRES = {

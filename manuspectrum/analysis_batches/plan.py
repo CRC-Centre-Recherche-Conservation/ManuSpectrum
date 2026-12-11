@@ -24,6 +24,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Mapping
 
+from django.conf import settings
+
 from arches.app.models.models import NodeGroup, TileModel
 from arches.app.utils.permission_backend import (
     get_createable_resource_models,
@@ -48,7 +50,7 @@ from manuspectrum.constants.analysis_batches import (
 from manuspectrum.iiif import language as lang
 from manuspectrum.iiif import units
 from manuspectrum.iiif.facts import names_of, refs
-from manuspectrum.iiif.frames import same_geometry
+from manuspectrum.iiif.frames import frame_of, same_geometry
 from manuspectrum.measurement_files import catalogue, prepare
 from manuspectrum.measurement_files.decisions import MACRO_MICRO
 from manuspectrum.models import AnalysisRow, MeasurementItem
@@ -61,10 +63,11 @@ from manuspectrum.utils.values import present
 CLOSE_SPOTS = 0.01
 MAX_CLOSE_PAIRS = 100
 MAX_SHARED_NAMES = 100
-LANGUAGES = ("en", "fr")
 
 BLOCK_CONFLICT = "conflict"
-BLOCK_REQUIRED_MISSING = "required_missing"
+BLOCK_CODE_MISSING = "code_missing"
+BLOCK_TECHNIQUE_MISSING = "technique_missing"
+BLOCK_DATE_MISSING = "date_missing"
 BLOCK_PAIR_UNDECIDED = "pair_undecided"
 BLOCK_TECHNIQUE_UNDECIDED = "technique_undecided"
 BLOCK_COMPONENT_UNDECIDED = "component_undecided"
@@ -85,6 +88,7 @@ WARN_COMPONENT_ZONE_TO_CHECK = "component_zone_to_check"
 WARN_ZONE_IMAGE_UNREADABLE = "zone_image_unreadable"
 WARN_ZONE_ESTIMATED = "zone_estimated"
 WARN_ZONE_DIFFERS = "zone_differs"
+WARN_POINT_IN_OTHER_COMPONENT = "point_in_other_component"
 WARN_SPOTS_CLOSE = "spots_close"
 WARN_NAMES_SHARED = "names_shared"
 
@@ -127,7 +131,7 @@ JOURNALED_STATES = ("written", "kept")
 
 
 def journal_counts(run):
-    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held", "whole_document", "manifests", "images"}``.
+    """What the write of *run* did, counted from the journals of its rows and files: ``{"created", "completed", "files", "failed", "held", "whole_document", "to_translate", "manifests", "images"}``.
 
     A ``written`` row counts by the ``action`` of its journal (one whose
     images failed to publish counts failed too), a ``written``
@@ -140,7 +144,9 @@ def journal_counts(run):
     the campaign report; the notice sent to its owner names the first four.
     ``whole_document`` counts the created Analyses whose row targeted the
     Document itself (the journal's ``whole_document``; an older journal
-    without the key counts 0). ``manifests`` and ``images`` count the imaging
+    without the key counts 0). ``to_translate`` counts the notes of the written
+    rows' journals (``to_translate``), each stored in the run's language
+    only. ``manifests`` and ``images`` count the imaging
     manifests a ``written`` row published (journal ``manifest`` with ``done``)
     and the images they hold.
     """
@@ -151,6 +157,7 @@ def journal_counts(run):
         "failed": 0,
         "held": 0,
         "whole_document": 0,
+        "to_translate": 0,
         "manifests": 0,
         "images": 0,
     }
@@ -165,6 +172,7 @@ def journal_counts(run):
                 (written or {}).get("whole_document")
             )
             out["completed"] += action == "complete"
+            out["to_translate"] += (written or {}).get("to_translate", 0)
             manifest = (written or {}).get("manifest") or {}
             if manifest.get("done") and manifest.get("globalid"):
                 out["manifests"] += 1
@@ -333,7 +341,9 @@ class Context:
     limits: object = None
     samples: set = field(default_factory=set)
     component_names: dict = field(default_factory=dict)
+    component_zones: dict = field(default_factory=dict)
     planned_components: set = field(default_factory=set)
+    macro_micro: frozenset = frozenset()
     planned_samples: set = field(default_factory=set)
     planned_spots: dict = field(default_factory=dict)
     resolved: dict = field(default_factory=dict)
@@ -349,7 +359,7 @@ def _text(value):
 
 
 def _both(text):
-    return {language: text for language in LANGUAGES}
+    return {language: text for language in lang.languages()}
 
 
 def _span(value):
@@ -373,7 +383,7 @@ def _per_language(language_map):
         language: (
             language_map.get(language) or language_map.get(lang.NONE) or [spare]
         )[0]
-        for language in LANGUAGES
+        for language in lang.languages()
     }
 
 
@@ -455,6 +465,7 @@ def context(run, frames=None):
         rows=rows,
         nodes=nodes,
         items=targets.items_of("technique"),
+        macro_micro=frozenset(targets.macro_micro_items()),
         cards=cards,
         components={c: _per_language(found.get(c, {})) for c in component_ids},
         component_names=found,
@@ -480,10 +491,26 @@ def context(run, frames=None):
         images=_row_images(run),
         limits=closeups.limits(),
         samples=document_samples(user, document, component_ids, nodes["sample_from"]),
+        component_zones=_component_zones(component_ids, nodes["comp_zone"], readable),
     )
     _seed_spots(ctx)
     _seed_written(ctx)
     return ctx
+
+
+def _component_zones(component_ids, node, readable):
+    """``{component id: [zone feature]}``: the zones the Components *component_ids* store in the node *node* of their location card, none when the reader may not read that nodegroup."""
+    if not component_ids or node is None or str(node.nodegroup_id) not in readable:
+        return {}
+    found = defaultdict(list)
+    tiles = TileModel.objects.filter(
+        resourceinstance_id__in=component_ids, nodegroup_id=node.nodegroup_id
+    ).values_list("resourceinstance_id", "data")
+    for component, data in tiles:
+        value = (data or {}).get(str(node.nodeid))
+        if isinstance(value, Mapping):
+            found[str(component)].extend(value.get("features") or ())
+    return dict(found)
 
 
 def _row_images(run):
@@ -656,6 +683,60 @@ def _zone(ctx, draft, position, role):
     return feature, "placed"
 
 
+def _outline(feature):
+    """``(canvas, [(x, y)])`` of a stamped Point or Polygon feature, its corners in image pixels (``lng * unit``, ``lat * unit``); ``None`` for any other feature or one with no stamp."""
+    frame = frame_of(feature)
+    shape = (feature or {}).get("geometry") or {}
+    if frame is None or shape.get("type") not in ("Point", "Polygon"):
+        return None
+    try:
+        corners = (
+            [shape["coordinates"]]
+            if shape["type"] == "Point"
+            else shape["coordinates"][0]
+        )
+        points = [(float(c[0]) * frame.unit, float(c[1]) * frame.unit) for c in corners]
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    canvas = ((feature or {}).get("properties") or {}).get("canvas")
+    return (canvas, points) if points else None
+
+
+def _inside(point, ring):
+    """Whether *point* lies inside the closed polygon *ring* (even-odd rule)."""
+    x, y = point
+    held = False
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:]):
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            held = not held
+    return held
+
+
+def _in_other_component(ctx, feature, target):
+    """Whether the centre of *feature* (a zone of the row) lies inside the stored zone of a Component other than *target*, on the same page."""
+    mine = _outline(feature) if isinstance(feature, Mapping) else None
+    if mine is None:
+        return False
+    canvas, corners = mine
+    point = (
+        (min(x for x, _ in corners) + max(x for x, _ in corners)) / 2,
+        (min(y for _, y in corners) + max(y for _, y in corners)) / 2,
+    )
+    for component, zones in ctx.component_zones.items():
+        if component == str(target):
+            continue
+        for zone in zones:
+            other = _outline(zone)
+            if (
+                other is not None
+                and other[0] == canvas
+                and len(other[1]) > 3
+                and _inside(point, other[1])
+            ):
+                return True
+    return False
+
+
 def _zones(ctx, draft, frames, role):
     """``(zone, state)`` of the *frames* of a row: the feature of one frame, the list of features of several (one per canvas, each stamped for its own), ``None`` unless every frame is placed.
 
@@ -699,15 +780,21 @@ def _has_zone(ctx, analysis):
     )
 
 
-def _own_photo(row):
-    """Whether *row* is an isolated macro/micro photo taken as an analysis of its own: its image is a view, not a manifest."""
+def _own_photo(ctx, row):
+    """Whether *row* is an isolated macro/micro photo taken as an analysis of its own: its image is a view, not a manifest.
+
+    Its technique is the macro/micro family or an item under the anchors of
+    the technique list (``ctx.macro_micro``).
+    """
     technique = (row.cells.get("technique") or {}).get("value")
-    return row.kind == "imaging" and technique == MACRO_MICRO
+    return row.kind == "imaging" and (
+        technique == MACRO_MICRO or technique in ctx.macro_micro
+    )
 
 
 def _manifest_items(ctx, row):
     """The deposited images the manifest of *row* would be made of: those of an imaging row (an own photo excepted) whose Analysis holds no manifest yet."""
-    if row.kind != "imaging" or _own_photo(row):
+    if row.kind != "imaging" or _own_photo(ctx, row):
         return []
     if row.analysis_id and any(
         present(value) for value in _stored_values(ctx, str(row.analysis_id), "imaging")
@@ -718,7 +805,7 @@ def _manifest_items(ctx, row):
 
 def _view_items(ctx, row):
     """The deposited images that become views of the analysis of *row* (macro/micro): those of a point row or of an own photo."""
-    if row.kind == "point" or _own_photo(row):
+    if row.kind == "point" or _own_photo(ctx, row):
         return ctx.images.get(str(row.id), [])
     return []
 
@@ -750,16 +837,32 @@ def _manifest_op(ctx, draft, resource):
         draft.plan.images = len(items)
 
 
+MISSING_BLOCKERS = {
+    "code": BLOCK_CODE_MISSING,
+    "technique": BLOCK_TECHNIQUE_MISSING,
+    "date": BLOCK_DATE_MISSING,
+}
+
+
+def missing_fields(row):
+    """The ``REQUIRED_FIELDS`` a row to create lacks, in their order; none for a row on a stored Analysis.
+
+    A date counts only when it is a day or a range.
+    """
+    if row.analysis_id:
+        return []
+    return [
+        f
+        for f in REQUIRED_FIELDS
+        if not (present(_cell(row, f)) and (f != "date" or _span(_cell(row, "date"))))
+    ]
+
+
 def _blockers(ctx, row, existing):
     found = []
     if any((cell or {}).get("conflict") for cell in row.cells.values()):
         found.append(BLOCK_CONFLICT)
-    if not existing:
-        date = _span(_cell(row, "date"))
-        if not all(
-            present(_cell(row, f)) and (f != "date" or date) for f in REQUIRED_FIELDS
-        ):
-            found.append(BLOCK_REQUIRED_MISSING)
+    found.extend(MISSING_BLOCKERS[f] for f in missing_fields(row))
     if row.key in ctx.undecided:
         found.append(BLOCK_PAIR_UNDECIDED)
     if any(
@@ -792,7 +895,7 @@ def _blockers(ctx, row, existing):
             found.append(BLOCK_OTHER_PROJECT)
         return found
     family = _cell(row, "technique")
-    if family and ctx.options.get("techniques", {}).get(family) not in ctx.items:
+    if family and targets.technique_item(family, ctx.options, ctx.items) is None:
         found.append(BLOCK_TECHNIQUE_UNDECIDED)
     key = targets.component_key(_cell(row, "folio"), _cell(row, "word"))
     if (
@@ -882,10 +985,12 @@ def _component(ctx, draft, folio_text):
     if action == "existing":
         stored = choice["component"]
         return stored, _zones_of(ctx, stored, folio_text)
-    typed = {language: choice["name"][language].strip() for language in LANGUAGES}
+    typed = {
+        language: choice["name"][language].strip() for language in lang.languages()
+    }
     zone = {
         language: names.zone_part(typed[language], folio_text, ctx.shelfmark)
-        for language in LANGUAGES
+        for language in lang.languages()
     }
     if placeholder not in ctx.planned_components:
         draft.components.add(placeholder)
@@ -945,7 +1050,7 @@ def _zones_of(ctx, component, folio_text):
         return _both("")
     return {
         language: names.zone_part(stored[language], folio_text, ctx.shelfmark)
-        for language in LANGUAGES
+        for language in lang.languages()
     }
 
 
@@ -1003,7 +1108,7 @@ def _build_new(ctx, draft):
     code = _text(_cell(row, "code"))
     folio_text = _folio_text(row)
     span = _span(_cell(row, "date"))
-    item = ctx.options["techniques"][_cell(row, "technique")]
+    item = targets.technique_item(_cell(row, "technique"), ctx.options, ctx.items)
     target, zone = _component(ctx, draft, folio_text)
     spot, identifier = _spot(ctx, draft, folio_text)
     frames = _frames(row)
@@ -1013,6 +1118,8 @@ def _build_new(ctx, draft):
     elif _no_position(row):
         state = "none"
     draft.plan.zone_state = state
+    if target != ctx.document_id and _in_other_component(ctx, feature, target):
+        draft.warn(WARN_POINT_IN_OTHER_COMPONENT)
 
     def feature_of(role):
         if not frames:
@@ -1063,7 +1170,11 @@ def _build_new(ctx, draft):
     note = _text(_cell(row, "note"))
     if note:
         draft.op(
-            "tile", "analysis", "note", analysis, {"statement_content": _both(note)}
+            "tile",
+            "analysis",
+            "note",
+            analysis,
+            {"statement_content": {ctx.run.language: note}},
         )
     _campaign_tiles(ctx, draft, analysis, _cell(row, "technique"), lambda role: True)
     _manifest_op(ctx, draft, analysis)
@@ -1089,7 +1200,9 @@ def _campaign_tiles(ctx, draft, resource, family, missing):
     place = ctx.options.get("place")
     if place and missing("place"):
         draft.op("tile", "analysis", "place", resource, {"an_place": [str(place)]})
-    instrument = (ctx.options.get("instruments") or {}).get(family)
+    instrument = (ctx.options.get("instruments") or {}).get(
+        targets.technique_family(family)
+    )
     if instrument and missing("instrument"):
         draft.op(
             "tile", "analysis", "instrument", resource, {"instrument": str(instrument)}
@@ -1110,13 +1223,14 @@ def _build_existing(ctx, draft):
     assumed = (row.cells.get("date") or {}).get("degree") == "assumed"
 
     observed_target = _stored_target(ctx, row, stored("component_observed"))
+    known = lang.languages()
     for tile, value in _stored(ctx, analysis, "an_name")[:1]:
         texts = {
             language: found[0]
             for language, found in lang.string_map(value).items()
-            if language in LANGUAGES and found
+            if language in known and found
         }
-        if code and texts and len(texts) < len(LANGUAGES):
+        if code and texts and len(texts) < len(known):
             made = names.analysis_name(
                 code,
                 _stored_zone_names(ctx, observed_target, folio_text),
@@ -1128,7 +1242,7 @@ def _build_existing(ctx, draft):
                 "analysis",
                 "name",
                 analysis,
-                {"an_name": {l: made[l] for l in LANGUAGES if l not in texts}},
+                {"an_name": {l: made[l] for l in known if l not in texts}},
                 tile=str(tile.pk),
             )
 
@@ -1470,7 +1584,9 @@ def _shared_names(plans, language):
     by_name = defaultdict(list)
     for found in plans:
         if found.name is not None:
-            text = (found.name.get(language) or found.name["en"]).strip()
+            text = (
+                found.name.get(language) or found.name[settings.LANGUAGE_CODE]
+            ).strip()
             by_name[text].append(found.row_id)
     return [
         {"code": WARN_NAMES_SHARED, "name": text, "rows": ids}
@@ -1502,7 +1618,7 @@ def plan_run(run, frames=None):
                 counts[f"{op.model}s"] += 1
         counts["manifests"] += bool(found.images)
         counts["images"] += found.images
-        if found.zone_state in ("placed", "estimated"):
+        if found.zone_state in ("placed", "estimated", "unchecked"):
             counts["zones"] += 1
         if found.zone_state == "estimated":
             counts["zones_estimated"] += 1

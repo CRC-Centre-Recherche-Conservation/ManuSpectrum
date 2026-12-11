@@ -83,8 +83,10 @@ $ac-typed: #7b4bb0;
     margin-left: auto;
 }
 
+// The table never shrinks below its columns: the box (`.mf-table`) scrolls
+// sideways instead, the checkbox and code columns staying in view.
 .ac-grid.table {
-    min-width: 980px;
+    min-width: 1340px;
 
     .ac-sort {
         padding: 0;
@@ -204,7 +206,6 @@ $ac-typed: #7b4bb0;
 
     td {
         vertical-align: middle;
-        overflow-wrap: anywhere;
     }
 }
 
@@ -233,11 +234,8 @@ $ac-typed: #7b4bb0;
     }
 }
 
-.ac-groups-table.table {
-    th,
-    td:last-child {
-        white-space: nowrap;
-    }
+.ac-groups-table.table th {
+    white-space: nowrap;
 }
 
 .ac-grid.table .c-tech {
@@ -276,23 +274,6 @@ $ac-typed: #7b4bb0;
     td.text-muted {
         min-width: 140px;
         overflow-wrap: break-word;
-    }
-}
-
-// playwright fixes D
-// Under 1000 px the group table fits its box: the measurements are cut with an
-// ellipsis (their full list is the cell's title) and « Why » wraps within a
-// narrower column, the Component select keeping its minimum width.
-@media (max-width: 1000px) {
-    .ac-groups-table.table {
-        td.text-ellipsis {
-            max-width: 150px;
-        }
-
-        td.text-muted {
-            min-width: 90px;
-            max-width: 160px;
-        }
     }
 }
 
@@ -614,4 +595,154 @@ $ac-typed: #7b4bb0;
 // « Place the map »: the laid preview never takes a click.
 .ac-map-overlay {
     pointer-events: none;
+}
+
+// ux wave F1
+// Step 3: the grid sizes each of its columns itself (the measurement review's
+// `c-*` widths were tuned for five columns), each at the width that holds its
+// longest value whole (a date range, a code, a folio); no column is hidden.
+// Under the sum of the widths the box scrolls sideways; the checkbox and code
+// columns are sticky.
+.ac-grid.table {
+    .ac-c-sel {
+        width: 34px;
+    }
+
+    .ac-c-code {
+        width: 170px;
+    }
+
+    .ac-c-kind {
+        width: 140px;
+    }
+
+    .ac-c-tech {
+        width: 170px;
+    }
+
+    .ac-c-folio {
+        width: 74px;
+    }
+
+    .ac-c-date {
+        width: 200px;
+    }
+
+    .ac-c-files {
+        width: 78px;
+    }
+
+    .ac-c-comp {
+        width: 140px;
+    }
+
+    .ac-c-sample {
+        width: 116px;
+    }
+
+    .ac-c-pos {
+        width: 96px;
+    }
+
+    .ac-c-state {
+        width: 140px;
+    }
+
+    .ac-sticky-sel,
+    .ac-sticky-code {
+        position: sticky;
+        z-index: 2;
+        background: #fff;
+    }
+
+    th.ac-sticky-sel,
+    th.ac-sticky-code {
+        z-index: 3;
+    }
+
+    .ac-sticky-sel {
+        left: 0;
+    }
+
+    .ac-sticky-code {
+        left: 34px;
+    }
+
+    tr.mf-row-sel .ac-sticky-sel,
+    tr.mf-row-sel .ac-sticky-code {
+        background: $mf-selected;
+    }
+}
+
+// The component groups fold; opened, they show about four lines.
+.ac-groups {
+    .mf-fold {
+        padding: 6px 10px;
+    }
+
+    .ac-groups-body {
+        max-height: 200px;
+        overflow: auto;
+    }
+}
+
+// Summary: a link that opens a new tab says so.
+.ac-new-tab {
+    color: $mf-muted;
+    font-size: 11px;
+}
+
+.bbma-summary-row a.btn-link,
+.bbma-summary-cta-name {
+    text-decoration: underline;
+}
+
+// fin wave F2
+.ac-grid.table {
+    td.ac-sticky-code .ac-cell {
+        overflow-wrap: normal;
+    }
+
+    td .mf-badge {
+        display: inline-block;
+        max-width: 100%;
+        white-space: normal;
+    }
+}
+
+// Step 3: headers and technique or component labels wrap by words; a date is never cut.
+.ac-grid.table {
+    th {
+        overflow-wrap: break-word;
+        white-space: normal;
+    }
+
+    td.ac-hide-technique .ac-cell,
+    td.ac-hide-component .ac-cell {
+        white-space: normal;
+        overflow-wrap: break-word;
+    }
+
+    td.ac-hide-date .ac-cell {
+        overflow: visible;
+        text-overflow: clip;
+        white-space: nowrap;
+    }
+}
+
+// The groups table keeps whole words and its minimum width: its box scrolls.
+.ac-groups-table.table {
+    min-width: 720px;
+
+    td {
+        overflow-wrap: break-word;
+    }
+
+    td:nth-child(2) {
+        min-width: 100px;
+    }
+
+    td:nth-child(3) {
+        min-width: 200px;
+    }
 }

@@ -132,7 +132,12 @@ const viewModel = function (params) {
             folders &&
                 plural(folders, "mfFolders", "{n} folder", "{n} folders"),
             refused &&
-                plural(refused, "mfNotTaken", "{n} not taken", "{n} not taken"),
+                plural(
+                    refused,
+                    "mfNotTaken",
+                    "{n} file refused",
+                    "{n} files refused",
+                ),
         ]
             .filter(Boolean)
             .join(" · ");
@@ -173,8 +178,8 @@ const viewModel = function (params) {
             ? plural(
                   n,
                   "mfStoredSkipped",
-                  "{n} file you cannot edit is left out.",
-                  "{n} files you cannot edit are left out.",
+                  "{n} file is excluded: you cannot edit its analysis.",
+                  "{n} files are excluded: you cannot edit their analyses.",
               )
             : "";
     });

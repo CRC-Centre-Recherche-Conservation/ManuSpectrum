@@ -5,6 +5,7 @@ import AlertViewModel from "viewmodels/alert";
 import analysisCampaignWorkflowTemplate from "templates/views/components/plugins/analysis-campaign-workflow.htm";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import { campaignRead } from "utils/analysis-campaign/messages";
+import { resumeStep } from "utils/analysis-campaign/run";
 import { campaignStores } from "utils/analysis-campaign/run-store";
 import { createAlertOf, showUndoReport } from "utils/measurement-files/alerts";
 import { quitSequence } from "utils/measurement-files/quit-workflow";
@@ -75,17 +76,10 @@ const viewModel = function (params) {
             runStore,
             STEP_CLASS,
         ),
-        step(
-            "data",
-            t("acStepData", "Your data"),
-            true,
-            goTo,
-            runStore,
-            STEP_CLASS,
-        ),
+        step("data", t("acStepData", "Data"), true, goTo, runStore, STEP_CLASS),
         step(
             "table",
-            t("acStepTable", "The table"),
+            t("acStepTable", "Measurement table"),
             false,
             goTo,
             runStore,
@@ -93,7 +87,7 @@ const viewModel = function (params) {
         ),
         step(
             "image",
-            t("acStepImage", "On the image"),
+            t("acStepImage", "Location"),
             false,
             goTo,
             runStore,
@@ -101,7 +95,7 @@ const viewModel = function (params) {
         ),
         step(
             "create",
-            t("acStepCreate", "Check and create"),
+            t("acStepCreate", "Review and create"),
             true,
             goTo,
             runStore,
@@ -117,12 +111,35 @@ const viewModel = function (params) {
         ),
     ];
 
+    // Arches opens a workflow without `workflow-step-id` on its first step.
+    const hadStepInUrl = new URLSearchParams(window.location.search).has(
+        "workflow-step-id",
+    );
+
     Workflow.apply(this, [params]);
+
+    const firstStep = this.activeStep.subscribe((active) => {
+        if (!active) return;
+        firstStep.dispose();
+        if (hadStepInUrl) return;
+        const runId = this.getDataFromComponentPath(DOCUMENT_STEP)?.run_id;
+        if (!runId) return;
+        const opened = active;
+        runStore(runId)
+            .run()
+            .then((run) => {
+                // A person who already moved on is not pulled back.
+                if (this.activeStep() !== opened) return;
+                const key = resumeStep(run);
+                if (key) goTo(stepNameOf(key, PREFIX));
+            })
+            .catch(() => {});
+    });
 
     const alertOf = createAlertOf({
         AlertViewModel,
         show: (alert) => this.alert(alert),
-        title: arches.translations.deleteWorkflowTitle,
+        title: t("acDeleteTitle", "Delete this campaign?"),
     });
 
     this.quitWorkflow = () =>

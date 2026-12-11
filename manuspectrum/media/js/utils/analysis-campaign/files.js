@@ -7,24 +7,29 @@ export const FILTERS = ["all", "unplaced", "aside"];
 
 const FILTER_LABELS = {
     all: ["mfChipAll", "All"],
-    unplaced: ["acFilterUnplaced", "In no row"],
-    aside: ["mfChipAside", "Set aside"],
+    unplaced: ["acFilterUnplaced", "Not linked"],
+    aside: ["mfChipAside", "Excluded"],
 };
 
 const ACTION_LABELS = {
     display: ["mfActionChooseDisplay", "Choose a display…"],
-    raw_only: ["mfActionRawOnly", "Keep the raw file only"],
-    aside: ["mfChipAside", "Set aside"],
-    restore: ["acActionRestore", "Restore the proposal"],
-    add: ["mfActionAddAnyway", "Add anyway"],
-    keep: ["acActionKeep", "Put back"],
+    raw_only: ["mfActionRawOnly", "Attach the raw file only"],
+    aside: ["acActionExclude", "Exclude"],
+    restore: ["acActionKeep", "Include again"],
+    restore_table: ["acActionRestoreTable", "Include this table again"],
+    add: ["mfActionAddAnyway", "Attach anyway"],
+    keep: ["acActionKeep", "Include again"],
     attach: ["acActionAttach", "Attach to a measurement"],
-    own: ["acActionOwn", "Own analysis"],
+    own: ["acActionOwn", "Separate analysis"],
+    remove_table: ["acActionRemoveTable", "Remove this table"],
+    remove_export: ["acActionRemoveExport", "Remove this export"],
+    restore_export: ["acActionRestoreExport", "Include this export again"],
 };
+const TABLE_NATURES = ["table", "annotations"];
 
 const NATURE_LABELS = {
     measure: ["acNatureMeasure", "Measurement"],
-    image: ["acNatureImage", "Picture"],
+    image: ["acNatureImage", "Image"],
     table: ["acNatureTable", "Table"],
     annotations: ["acNatureAnnotations", "Annotate-On export"],
     document: ["acNatureDocument", "Document"],
@@ -37,8 +42,28 @@ const XLSX_SUFFIX = /\.xlsx$/i;
 /** The label of a files-panel filter. */
 export const filterLabel = (filter) => labelOf(FILTER_LABELS, filter);
 
-/** The label of a file action (`display`, `raw_only`, `aside`, `restore`, `add`, `keep`, `attach`, `own`). */
-export const actionLabel = (action) => labelOf(ACTION_LABELS, action);
+const DECISIONS = { remove_table: "aside", restore_table: "restore" };
+
+/** The decision `POST decisions` takes for a panel *action*: the table actions are `aside` and `restore`. */
+export const decisionOf = (action) => DECISIONS[action] || action;
+
+const EXPORT_WORDS = {
+    remove_table: "remove_export",
+    restore_table: "restore_export",
+};
+
+/**
+ * The label of a file action (`display`, `raw_only`, `aside`, `restore`, `add`,
+ * `keep`, `attach`, `own`, `remove_table`, `restore_table`); *file* names an
+ * Annotate-On export in the words of an export, not of a table.
+ */
+export const actionLabel = (action, file) =>
+    labelOf(
+        ACTION_LABELS,
+        file && file.nature === "annotations" && EXPORT_WORDS[action]
+            ? EXPORT_WORDS[action]
+            : action,
+    );
 
 /** `{page, unplaced?, aside?}`, the query of `api.listFiles` for a *filter* and a 1-based *page*. */
 export const pageQuery = (filter, page) => {
@@ -103,11 +128,15 @@ const STATES = {
     raw_only: ["mfDisplayRawOnly", "raw only"],
     unreadable: ["acStateUnreadable", "unreadable"],
     unsupported: ["acStateUnsupported", "not supported"],
-    aside: ["mfStatusAside", "Set aside"],
-    alert: ["acStateAlert", "Set aside: its name carries an alert word"],
-    kept: ["acStateKept", "put back"],
+    aside: ["mfStatusAside", "Excluded"],
+    removed: ["acStateRemoved", "Removed: not read"],
+    alert: [
+        "acStateAlert",
+        "Excluded: its name contains a control keyword (test, blank, reference)",
+    ],
+    kept: ["acStateKept", "included again"],
     failed: ["mfStatusFailed", "Failed"],
-    document: ["acResultDocuments", "left aside: not read, not kept"],
+    document: ["acResultDocuments", "not read and not kept"],
 };
 
 const TONES = {
@@ -115,6 +144,7 @@ const TONES = {
     csv: "ready",
     kept: "ready",
     aside: "aside",
+    removed: "aside",
     alert: "aside",
     failed: "failed",
 };
@@ -122,6 +152,8 @@ const TONES = {
 const stateKey = (file) => {
     if (file.nature === "document" || !file.id) return "document";
     if (file.state === "failed") return "failed";
+    if (TABLE_NATURES.includes(file.nature))
+        return file.removed ? "removed" : "none";
     if (file.alert && file.kept) return "kept";
     if (file.alert && file.decision !== "aside") return "alert";
     if (file.decision === "aside") return "aside";
@@ -148,8 +180,10 @@ export const fileView = (file) => {
     const notes = [];
     const already = file.cause && file.cause.code === "already_provided";
     if (already) notes.push(t("acStateAlready", "already in the analysis"));
+    // The analyses do not exist while the campaign reads its files: "no analysis matches" is never news here.
+    const unmatched = file.cause && file.cause.code === "no_analysis";
     for (const text of [
-        file.cause && file.cause.label,
+        !unmatched && file.cause && file.cause.label,
         file.reason_label,
         key !== "failed" && file.error_label,
     ]) {
@@ -174,12 +208,17 @@ export const fileView = (file) => {
  * isolated image (`attach` or `own`, see `closeupActions`). `keep`:
  * a measurement set aside for an alert word and not put back; `add`: a file
  * the analysis already holds, not yet added; `display`: a CSV; `raw_only`:
- * a converted file or one whose reading failed; `aside` or `restore`. A file
+ * a converted file or one whose reading failed; `aside` or `restore`;
+ * `remove_table` or `restore_table`: a table or an Annotate-On export kept or
+ * removed from the run (`removed`; it leaves through the `aside` decision). A file
  * held back for an alert word has `keep` alone: it is no row until put back.
  */
 export const fileActions = (file, run) => {
     if (!run || run.state !== "review" || !file.id) return [];
     if (file.nature === "image") return closeupActions(file, run);
+    if (TABLE_NATURES.includes(file.nature)) {
+        return file.removed ? ["restore_table"] : ["remove_table"];
+    }
     if (file.nature !== "measure") return [];
     if (file.alert && !file.kept) return ["keep"];
     const actions = [];

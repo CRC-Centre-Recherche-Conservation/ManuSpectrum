@@ -31,17 +31,21 @@ export const closeupLine = (file) => {
               )
             : t("acCloseupAttachedAny", "Macro/micro view of a measurement");
     }
-    return t("acCloseupOwn", "Its own macro/micro analysis");
+    return t("acCloseupOwn", "Separate macro/micro analysis");
 };
+
+const REFUSED_CAUSES = ["closeup_format", "closeup_too_large"];
 
 /**
  * The switch an isolated image offers while the run is in `review`: the mode
  * it is not in (`attach`, `own`). An image whose name codes no measurement
- * cannot be attached.
+ * cannot be attached; one the micro-imaging card refuses (format or size,
+ * set aside with that cause) offers nothing.
  */
 export const closeupActions = (file, run) => {
     const closeup = file && file.closeup;
     if (!closeup || !file.id || !run || run.state !== "review") return [];
+    if (file.cause && REFUSED_CAUSES.includes(file.cause.code)) return [];
     if (closeup.mode === "attach") return ["own"];
     return closeup.target ? ["attach"] : [];
 };

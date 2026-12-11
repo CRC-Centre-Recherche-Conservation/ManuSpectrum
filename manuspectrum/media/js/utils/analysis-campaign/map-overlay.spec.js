@@ -234,7 +234,7 @@ describe("frameCoordinateGesture", () => {
 describe("mapRefusalText", () => {
     it("words its own refusals and falls back to the gestures'", () => {
         expect(mapRefusalText("map_no_image")).toBe(
-            "This measurement has no image to lay on the page.",
+            "This measurement has no image to overlay on the page.",
         );
         expect(mapRefusalText("outside")).toBe(
             "That place is outside the image.",

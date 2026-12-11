@@ -20,6 +20,7 @@ import {
     lockedText,
     optionsOf,
     saveDocument,
+    datesProblem,
     spanError,
 } from "./document";
 
@@ -290,7 +291,7 @@ describe("saveDocument", () => {
         });
         expect(result).toEqual({ error: lockedText() });
         expect(lockedText()).toBe(
-            "The document can no longer change: files have been dropped. « Delete » erases this batch.",
+            "The document can no longer be changed: files have been uploaded. « Delete » deletes this campaign.",
         );
     });
 
@@ -348,21 +349,47 @@ describe("loadImageText", () => {
         keys: { manifest: (id) => `document:manifest:${id}` },
         memo: vi.fn((key, load) => load()),
     };
-    const manifest = (items) => ({
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify({ items }),
+
+    it("reads the image state of the document, never the public manifest, before the first save", async () => {
+        const fetchImpl = vi.fn();
+        const api = {
+            documentImage: vi.fn(async () => ({ state: "attached", views: 3 })),
+        };
+        expect(
+            await loadImageText({ store, documentId: "d1", api, fetchImpl }),
+        ).toBe("Document image: 3 views");
+        expect(api.documentImage).toHaveBeenCalledWith("d1");
+        expect(fetchImpl).not.toHaveBeenCalled();
+        expect(store.memo.mock.calls.at(-1)[0]).toBe("document:manifest:d1");
     });
 
-    it("reads the manifest of the document through the store", async () => {
-        const fetchImpl = vi.fn(async () =>
-            manifest([{ type: "Canvas", id: "c1", label: {} }]),
+    it("says the document has an image when its facsimile is not a manifest", async () => {
+        const api = {
+            documentImage: async () => ({ state: "attached", views: null }),
+        };
+        expect(await loadImageText({ store, documentId: "d1", api })).toBe(
+            "This document has an image.",
         );
+    });
+
+    it("says there is no image when the state is none", async () => {
+        const api = {
+            documentImage: async () => ({ state: "none", views: null }),
+        };
+        expect(await loadImageText({ store, documentId: "d1", api })).toMatch(
+            /has no image/,
+        );
+    });
+
+    it("says nothing when the image state cannot be read", async () => {
+        const api = {
+            documentImage: async () => {
+                throw new Error("down");
+            },
+        };
         expect(
-            await loadImageText({ store, documentId: "d1", fetchImpl }),
-        ).toBe("This document has an image.");
-        expect(fetchImpl.mock.calls[0][0]).toBe("/iiif/v3/manifest/d1");
-        expect(store.memo.mock.calls.at(-1)[0]).toBe("document:manifest:d1");
+            await loadImageText({ store, documentId: "d1", api }),
+        ).toBeNull();
     });
 
     it("counts the canvases the run's document-manifest answer holds and never reads the public manifest", async () => {
@@ -411,32 +438,23 @@ describe("loadImageText", () => {
             await loadImageText({ store, documentId: "d1", runId: "r1", api }),
         ).toBeNull();
     });
+});
 
-    it("says there is no image on a 404", async () => {
-        const fetchImpl = vi.fn(async () => ({
-            ok: false,
-            status: 404,
-            text: async () => "",
-        }));
+describe("datesProblem", () => {
+    it("is null for no day, a real day or a span in order", () => {
+        expect(datesProblem({})).toBeNull();
+        expect(datesProblem({ start: "2026-02-28" })).toBeNull();
         expect(
-            await loadImageText({ store, documentId: "d1", fetchImpl }),
-        ).toMatch(/has no image/);
+            datesProblem({ start: "2026-02-01", end: "2026-02-02" }),
+        ).toBeNull();
     });
 
-    it("says nothing on any other failure", async () => {
-        const fetchImpl = vi.fn(async () => ({
-            ok: false,
-            status: 500,
-            text: async () => "",
-        }));
-        expect(
-            await loadImageText({ store, documentId: "d1", fetchImpl }),
-        ).toBeNull();
-        const down = vi.fn(async () => {
-            throw new Error("down");
-        });
-        expect(
-            await loadImageText({ store, documentId: "d1", fetchImpl: down }),
-        ).toBeNull();
+    it("refuses text the browser could not read, an impossible day and a span reversed", () => {
+        const invalid = "Type the date as YYYY-MM-DD, for example 2026-05-01.";
+        expect(datesProblem({ badEnd: true })).toBe(invalid);
+        expect(datesProblem({ start: "2026-02-30" })).toBe(invalid);
+        expect(datesProblem({ start: "2026-02-02", end: "2026-02-01" })).toBe(
+            "The end date is before the start date.",
+        );
     });
 });

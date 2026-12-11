@@ -1,7 +1,9 @@
 import { t } from "../i18n";
 import { runLanguage } from "../measurement-files/document-step";
-import { errorText, plural } from "../measurement-files/messages";
-import { imageLine, loadViews, manifestUrl } from "./manifest";
+import { campaignErrorText } from "./messages";
+import { plural } from "../measurement-files/messages";
+import { imageLine } from "./manifest";
+import { dateProblem } from "./cells";
 import { editable } from "./run";
 
 /** The format of the two campaign dates: what the Arches date picker writes and the server reads. */
@@ -66,6 +68,19 @@ export const spanError = (start, end) =>
         : null;
 
 /**
+ * Why the two campaign days cannot be saved, else null: each one a real
+ * `YYYY-MM-DD` day (*badStart* and *badEnd* tell that the browser holds text
+ * it cannot read as a day), the end not before the start.
+ */
+export const datesProblem = ({ start, end, badStart, badEnd }) =>
+    badStart || badEnd
+        ? t(
+              "acDateInvalid",
+              "Type the date as YYYY-MM-DD, for example 2026-05-01.",
+          )
+        : dateProblem({ start, end });
+
+/**
  * The keys of *wanted* (a body of `optionsOf`) the run's shown options
  * *shown* do not hold, or null; a key the run does not show stands for its
  * default.
@@ -86,13 +101,13 @@ export const changedOptions = (shown, wanted) => {
 export const lockedText = () =>
     t(
         "acDocumentLocked",
-        "The document can no longer change: files have been dropped. « Delete » erases this batch.",
+        "The document can no longer be changed: files have been uploaded. « Delete » deletes this campaign.",
     );
 
 const failureText = (error) =>
     error && error.reason === "run_document_mismatch"
         ? lockedText()
-        : errorText(error);
+        : campaignErrorText(error);
 
 /**
  * Creates the run of the campaign with its options at the first save, or
@@ -126,7 +141,7 @@ export const saveDocument = async ({ api, workflowId, draft, options }) => {
     }
 };
 
-const imageNone = () =>
+export const imageNone = () =>
     t(
         "acImageNone",
         "This document has no image: the measurements will be created without a position.",
@@ -148,20 +163,12 @@ export const imageText = (views) => {
 /**
  * The image line of a Document, read once per Document through *store*. With
  * the saved run (*runId*, *api*) the run's own answer is the source: its canvas
- * count, with no read of the public manifest. Before the first save, the
- * public manifest only tells whether one exists (it holds the pages that carry
- * analyses, not every canvas): a Document without canvas (404) has a line of
- * its own. Any other failure gives null: the step says nothing and stays
- * usable.
+ * count. Before the first save, the Document's image state
+ * (`api.documentImage`) tells whether it holds an image and its view count;
+ * the public manifest is never read. Any failure gives null: the step says
+ * nothing and stays usable.
  */
-export const loadImageText = async ({
-    store,
-    documentId,
-    language,
-    fetchImpl,
-    runId,
-    api,
-}) => {
+export const loadImageText = async ({ store, documentId, runId, api }) => {
     try {
         if (runId && api) {
             const held = await store.memo(
@@ -173,12 +180,13 @@ export const loadImageText = async ({
             );
             return imageText(Array.from({ length: held }));
         }
-        const views = await store.memo(store.keys.manifest(documentId), () =>
-            loadViews({ fetchImpl, url: manifestUrl(documentId), language }),
+        const image = await store.memo(store.keys.manifest(documentId), () =>
+            api.documentImage(documentId),
         );
-        return views.length > 0
-            ? t("acImageHeld", "This document has an image.")
-            : imageNone();
+        if (image.state !== "attached") return imageNone();
+        return image.views > 0
+            ? imageText(Array.from({ length: image.views }))
+            : t("acImageHeld", "This document has an image.");
     } catch {
         return null;
     }

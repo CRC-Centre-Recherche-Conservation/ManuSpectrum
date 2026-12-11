@@ -131,9 +131,7 @@ class MergeTests(SimpleTestCase):
         self.assertIs(rows[0].cells["note"]["conflict"], False)
         self.assertEqual(decide, [])
 
-    def test_a_decided_source_order_leaves_two_values_of_the_winning_source_in_conflict(
-        self,
-    ):
+    def test_a_decided_source_order_settles_two_values_of_the_winning_source(self):
         rows, decide = self.merged(
             [
                 partial(
@@ -146,8 +144,25 @@ class MergeTests(SimpleTestCase):
             ],
             priority={"note": ["existing", "typed", "table", "name"]},
         )
-        self.assertIs(rows[0].cells["note"]["conflict"], True)
-        self.assertEqual([d.kind for d in decide], ["conflict"])
+        self.assertEqual(rows[0].cells["note"]["value"], "first")
+        self.assertIs(rows[0].cells["note"]["conflict"], False)
+        self.assertEqual(decide, [])
+
+    def test_a_choice_counts_the_value_the_row_takes_from_that_source(self):
+        _, decide = self.merged(
+            [
+                partial(
+                    claims=[
+                        claim("note", "first", "table"),
+                        claim("note", "second", "table"),
+                        claim("note", "other", "name"),
+                    ]
+                )
+            ]
+        )
+        (conflict,) = decide
+        table = next(c for c in conflict.detail["choices"] if c["source"] == "table")
+        self.assertEqual((table["value"], table["rows"]), ("first", 1))
 
     def test_two_different_values_of_one_source_are_a_conflict_that_names_both(self):
         rows, decide = self.merged(
@@ -745,6 +760,43 @@ class SplitKeyTests(SimpleTestCase):
             sorted(r.key for r in rows), ["file:sub/x", "file:x", "file:x|line"]
         )
 
+    def folder_files(self):
+        return [
+            self.file("x", number=None, folder="run1"),
+            self.file("x", number=None, folder="run2/sub"),
+        ]
+
+    def folder_line(self, folder, **kw):
+        return partial(
+            family=None,
+            number=None,
+            folio=None,
+            stem="x",
+            folder=folder,
+            claims=[claim("note", "n", "table")],
+            **kw,
+        )
+
+    def test_a_line_naming_a_folder_joins_the_file_row_of_that_folder(self):
+        rows, _ = merge.merge([*self.folder_files(), self.folder_line("run2/sub")], {})
+        by_key = {r.key: r for r in rows}
+        self.assertEqual(sorted(by_key), ["file:run1/x", "file:run2/sub/x"])
+        self.assertIn("note", by_key["file:run2/sub/x"].cells)
+        self.assertNotIn("note", by_key["file:run1/x"].cells)
+
+    def test_a_folder_written_as_the_end_of_the_path_joins_that_row(self):
+        rows, _ = merge.merge([*self.folder_files(), self.folder_line("sub")], {})
+        by_key = {r.key: r for r in rows}
+        self.assertIn("note", by_key["file:run2/sub/x"].cells)
+
+    def test_a_line_without_folder_keeps_the_rule_of_two_same_named_files(self):
+        rows, _ = merge.merge([*self.folder_files(), self.folder_line("")], {})
+        self.assertIn("file:x", [r.key for r in rows])
+
+    def test_a_folder_no_file_has_falls_back_to_the_rule_without_folder(self):
+        rows, _ = merge.merge([*self.folder_files(), self.folder_line("elsewhere")], {})
+        self.assertIn("file:x", [r.key for r in rows])
+
 
 class StoredAnalysisTests(SimpleTestCase):
     def file(self, stem, number, folio=None, family="xrf", analysis=None):
@@ -927,3 +979,48 @@ class AmbiguityKeyTests(SimpleTestCase):
         rows, decide = merge.merge([file], {})
         self.assertFalse(rows[0].cells["file"]["conflict"])
         self.assertEqual([d for d in decide if d.kind == "conflict"], [])
+
+
+class TypedAnswerTests(SimpleTestCase):
+    def cell(self, field, claims, campaign=None):
+        return merge.cell_of(field, claims, campaign or {})
+
+    def test_a_date_typed_over_a_header_date_is_no_conflict(self):
+        cell = self.cell(
+            "date",
+            [
+                claim("date", "2026-03-01", "typed"),
+                claim("date", "2026-02-12", "header"),
+            ],
+        )
+        self.assertEqual((cell["value"], cell["degree"]), ("2026-03-01", "typed"))
+        self.assertFalse(cell["conflict"])
+        self.assertEqual(len(cell["claims"]), 2)
+
+    def test_a_value_typed_over_a_file_value_is_no_conflict(self):
+        cell = self.cell(
+            "folio", [claim("folio", "3r", "typed"), claim("folio", "1r", "name")]
+        )
+        self.assertEqual((cell["value"], cell["degree"]), ("3r", "typed"))
+        self.assertFalse(cell["conflict"])
+        self.assertEqual([c["value"] for c in cell["claims"]], ["3r", "1r"])
+
+    def test_two_sources_that_differ_stay_in_conflict(self):
+        cell = self.cell(
+            "date",
+            [
+                claim("date", "2026-03-01", "table"),
+                claim("date", "2026-02-12", "header"),
+            ],
+        )
+        self.assertTrue(cell["conflict"])
+        cell = self.cell(
+            "folio", [claim("folio", "3r", "table"), claim("folio", "1r", "name")]
+        )
+        self.assertTrue(cell["conflict"])
+
+    def test_a_stored_value_still_ranks_above_a_typed_one(self):
+        cell = self.cell(
+            "folio", [claim("folio", "3r", "typed"), claim("folio", "1r", "existing")]
+        )
+        self.assertEqual(cell["source"], "existing")

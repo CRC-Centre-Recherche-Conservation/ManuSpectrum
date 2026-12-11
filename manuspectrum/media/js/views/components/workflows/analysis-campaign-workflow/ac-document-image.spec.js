@@ -71,16 +71,24 @@ const fakeApi = ({ state = { state: "none" }, ...over } = {}) => {
     };
 };
 
-const mount = async ({ api = fakeApi(), runId = "r1" } = {}) => {
+const mount = async ({
+    api = fakeApi(),
+    runId = "r1",
+    lacksImage = true,
+    imageMb,
+} = {}) => {
     const model = {
         api,
         runId: ko.observable(runId),
         documentName: ko.observable("Codex"),
+        lacksImage: ko.observable(lacksImage),
+        imageMb: imageMb ? ko.observable(imageMb) : undefined,
+        onPending: vi.fn(),
         onAttached: vi.fn(),
     };
     const el = document.createElement("div");
     el.innerHTML =
-        '<ac-document-image params="api: api, runId: runId, documentName: documentName, onAttached: onAttached"></ac-document-image>';
+        '<ac-document-image params="api: api, runId: runId, documentName: documentName, lacksImage: lacksImage, imageMb: imageMb, onPending: onPending, onAttached: onAttached"></ac-document-image>';
     document.body.appendChild(el);
     ko.applyBindings(model, el);
     await settle();
@@ -116,8 +124,19 @@ describe("the Document image panel", () => {
         const t = text(el);
         expect(t).toContain("public as soon as they are sent");
         expect(t).toContain("GPS");
-        expect(t).toContain("final change in your name");
+        expect(t).toContain("permanent change recorded under your name");
         expect(t).toContain("does not remove it");
+    });
+
+    it("states the image limit the step was given, not a fixed one", async () => {
+        const { el } = await mount({ imageMb: 40 });
+        expect(text(el)).toContain("JPEG, PNG or TIFF, 40 MB at most each.");
+        expect(text(el)).not.toContain("100 MB");
+    });
+
+    it("states 100 MB when the step gave none", async () => {
+        const { el } = await mount();
+        expect(text(el)).toContain("JPEG, PNG or TIFF, 100 MB at most each.");
     });
 
     it("shows nothing before the run exists, only a hint", async () => {
@@ -125,6 +144,46 @@ describe("the Document image panel", () => {
         expect(el.querySelector(".ac-doc-image")).toBeNull();
         expect(text(el)).toContain("once this step is saved");
         expect(api.documentManifest).not.toHaveBeenCalled();
+    });
+
+    it("keeps the hint to a Document that lacks an image", async () => {
+        const held = await mount({ runId: null, lacksImage: false });
+        expect(held.el.querySelector("p.help-block").style.display).toBe(
+            "none",
+        );
+    });
+
+    it("says what a JPEG keeps and what it loses", async () => {
+        const { el } = await mount();
+        expect(text(el)).toContain("serial numbers");
+        expect(text(el)).toContain("author, copyright");
+    });
+
+    it("tells the step when photos are picked, and says they are not sent yet", async () => {
+        const { el, model } = await mount();
+        expect(model.onPending).not.toHaveBeenCalled();
+        pick(el, [{ name: "a.jpg", size: 10 }]);
+        await settle();
+        expect(model.onPending).toHaveBeenCalled();
+        expect(text(el)).toContain("1 photo is not sent yet");
+    });
+
+    it("sets a text file named .jpg aside before listing it", async () => {
+        const { el } = await mount();
+        const fake = {
+            name: "x.jpg",
+            size: 10,
+            slice: () => ({
+                arrayBuffer: async () =>
+                    new Uint8Array([104, 101, 108, 108]).buffer,
+            }),
+        };
+        pick(el, [fake]);
+        await settle();
+        expect(text(el)).toContain(
+            "This file is empty or is not a readable image.",
+        );
+        expect(text(el)).not.toContain("1 photo is not sent yet");
     });
 
     it("shows nothing for a Document that already holds a manifest", async () => {
@@ -193,7 +252,9 @@ describe("the Document image panel", () => {
         buttons(el, "Send the photos").click();
         await settle();
         expect(api.sendManifestForm).not.toHaveBeenCalled();
-        expect(text(el)).toContain("Confirm that you may publish");
+        expect(text(el)).toContain(
+            "Confirm that you hold the right to publish",
+        );
     });
 
     it("creates, credits, attaches, says what the Document holds and tells the step", async () => {
@@ -302,11 +363,11 @@ describe("the Document image panel", () => {
         expect(alert.getAttribute("role")).toBe("alert");
         expect(el.querySelectorAll(".alert-danger").length).toBe(1);
 
-        buttons(el, "Use a manifest address").click();
+        buttons(el, "Use a IIIF manifest URL").click();
         await settle();
         expect(el.querySelectorAll(".alert-danger").length).toBe(0);
         setValue(el, el.querySelector('input[type="url"]'), "nope");
-        const check = buttons(el, "Check and use this manifest");
+        const check = buttons(el, "Validate and use this manifest");
         check.click();
         await settle();
         expect(after(check)).not.toBeNull();
@@ -320,7 +381,7 @@ describe("the Document image panel", () => {
                 new ApiError(
                     502,
                     "unreachable",
-                    "This address could not be reached.",
+                    "This URL could not be reached.",
                 ),
             )
             .mockResolvedValue({
@@ -330,14 +391,14 @@ describe("the Document image panel", () => {
                 placeable: 2,
             });
         const { el, model } = await mount({ api });
-        buttons(el, "Use a manifest address").click();
+        buttons(el, "Use a IIIF manifest URL").click();
         await settle();
         const input = el.querySelector('input[type="url"]');
         setValue(el, input, "https://example.test/manifest.json");
-        buttons(el, "Check and use this manifest").click();
+        buttons(el, "Validate and use this manifest").click();
         await settle();
         expect(text(el)).toContain("could not be reached");
-        buttons(el, "Check and use this manifest").click();
+        buttons(el, "Validate and use this manifest").click();
         await settle();
         expect(api.attachManifest).toHaveBeenLastCalledWith("r1", {
             url: "https://example.test/manifest.json",

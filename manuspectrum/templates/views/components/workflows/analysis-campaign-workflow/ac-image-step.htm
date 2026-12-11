@@ -19,7 +19,9 @@
     <!-- /ko -->
     <div class="mf-note" role="status" data-bind="visible: notice, text: notice"></div>
     <div class="mf-note" role="status" data-bind="visible: closedNote, text: closedNote"></div>
-    <p class="mf-empty" role="status" data-bind="visible: noImage">{% trans "This document has no page image to place the measurements on." %}</p>
+    <p class="mf-empty" role="status" data-bind="visible: noImage">{% trans "This document has no page image to place the measurements on." %}
+        <button type="button" class="btn btn-default btn-sm" data-bind="click: goToDocument">{% trans "Go to « Document » to add an image" %}</button>
+    </p>
     <!-- /ko -->
     <p class="mf-empty" role="status" data-bind="visible: !ready()">{% trans "Reading the pages…" %}</p>
 
@@ -84,12 +86,13 @@
     <div class="btn-group" role="group">
         <button type="button" class="btn btn-default btn-sm" data-bind="attr: { 'aria-pressed': tool() === 'point' ? 'true' : 'false' }, css: { active: tool() === 'point' }, enable: editable, click: function() { chooseTool('point'); }"><i class="fa fa-map-marker" aria-hidden="true"></i> {% trans "Mark a point" %} <kbd>P</kbd></button>
         <button type="button" class="btn btn-default btn-sm" data-bind="attr: { 'aria-pressed': tool() === 'zone' ? 'true' : 'false' }, css: { active: tool() === 'zone' }, enable: editable, click: function() { chooseTool('zone'); }"><i class="fa fa-square-o" aria-hidden="true"></i> {% trans "Draw a zone" %} <kbd>Z</kbd></button>
-        <button type="button" class="btn btn-default btn-sm" data-bind="visible: mapOffered, attr: { 'aria-pressed': tool() === 'map' ? 'true' : 'false' }, css: { active: tool() === 'map' }, enable: editable, click: function() { chooseTool('map'); }"><i class="fa fa-map-o" aria-hidden="true"></i> {% trans "Place the map" %}</button>
+        <button type="button" class="btn btn-default btn-sm" data-bind="visible: mapOffered, attr: { 'aria-pressed': tool() === 'map' ? 'true' : 'false' }, css: { active: tool() === 'map' }, enable: editable, click: function() { chooseTool('map'); }"><i class="fa fa-map-o" aria-hidden="true"></i> {% trans "Position the imaging map" %}</button>
     </div>
     <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy(), click: placeNone">{% trans "No position" %} <kbd>N</kbd></button>
-    <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy() && toValidate() > 0, click: validatePage">{% trans "Validate the page" %} <kbd>V</kbd></button>
+    <button type="button" class="btn btn-default btn-sm" data-bind="visible: foreignCount, text: foreignLabel, enable: editable() && !busy(), click: placeForeignNone"></button>
+    <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy() && canValidate(), click: validatePage">{% trans "Validate the page" %} <kbd>V</kbd></button>
     <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy() && undoable(), click: undoLast">{% trans "Undo" %}</button>
-    <button type="button" class="btn btn-default btn-sm" data-bind="attr: { 'aria-expanded': preciseOpen() ? 'true' : 'false', 'aria-controls': coordinatesId + '-group' }, css: { active: preciseOpen }, click: togglePrecise"><i class="fa" aria-hidden="true" data-bind="css: preciseOpen() ? 'fa-caret-up' : 'fa-caret-down'"></i> {% trans "Precise placement" %}</button>
+    <button type="button" class="btn btn-default btn-sm" data-bind="attr: { 'aria-expanded': preciseOpen() ? 'true' : 'false', 'aria-controls': coordinatesId + '-group' }, css: { active: preciseOpen }, click: togglePrecise"><i class="fa" aria-hidden="true" data-bind="css: preciseOpen() ? 'fa-caret-up' : 'fa-caret-down'"></i> {% trans "Coordinates" %}</button>
     <div class="ac-image-precise d-flex flex-wrap align-items-center gap-8" data-bind="attr: { id: coordinatesId + '-group' }, visible: preciseOpen">
         <button type="button" class="btn btn-default btn-sm" data-bind="enable: editable() && !busy(), click: placeAtCentre">{% trans "Place at the centre of the view" %}</button>
         <label class="ac-image-aim-toggle text-sm"><input type="checkbox" data-bind="checked: aim"> {% trans "Show the centre" %}</label>
@@ -101,11 +104,11 @@
     </div>
     <!-- ko if: tool() === 'map' && mapOffered() -->
     <div class="ac-map-controls d-flex flex-wrap align-items-center gap-8">
-        <label class="text-sm" data-bind="attr: { for: mapImageId }">{% trans "Image to lay" %}</label>
+        <label class="text-sm" data-bind="attr: { for: mapImageId }">{% trans "Image to overlay" %}</label>
         <select class="form-control input-sm" data-bind="attr: { id: mapImageId }, options: mapImages, optionsText: 'name', optionsValue: 'id', value: imageChoice"></select>
         <label class="text-sm" data-bind="attr: { for: opacityId }">{% trans "Opacity" %}</label>
         <input type="range" min="0" max="1" step="0.05" data-bind="attr: { id: opacityId }, value: opacity, valueUpdate: 'input'">
-        <span class="text-sm text-muted">{% trans "Draw the frame of the map on the page, or type it under « Precise placement »." %}</span>
+        <span class="text-sm text-muted">{% trans "Draw the frame of the map on the page, or enter it under « Coordinates »." %}</span>
     </div>
     <!-- /ko -->
     <p class="ac-image-live text-sm" role="status" aria-live="polite" data-bind="text: live"></p>

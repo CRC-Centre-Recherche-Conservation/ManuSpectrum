@@ -75,6 +75,14 @@ class ArchesUrlsTests(SimpleTestCase):
         ):
             self.assertIn(name, parser.names)
 
+    def test_the_document_image_url_is_a_function_of_the_document_id(self):
+        html = render_to_string("arches_urls.htm")
+        placeholder = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        path = reverse("api-analysis-document-image", args=[placeholder])
+        self.assertIn("analysis_document_image=", html)
+        self.assertIn(f'"{path}".replace("{placeholder}", documentid)', html)
+        self.assertTrue(path.endswith(f"/documents/{placeholder}/image"))
+
     def test_the_document_manifest_url_is_a_function_of_the_document_id(self):
         html = render_to_string("arches_urls.htm")
         placeholder = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"

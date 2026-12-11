@@ -106,19 +106,19 @@ describe("sendLine and zipLine", () => {
                 chunksDone: 1,
                 chunks: 3,
             }),
-        ).toBe("Sending: 64 / 150 files · package 2 / 3");
+        ).toBe("Sending: 64 / 150 files · part 2 / 3");
     });
 
     it("never names a package past the last", () => {
         expect(
             sendLine({ sentFiles: 3, totalFiles: 3, chunksDone: 3, chunks: 3 }),
-        ).toBe("Sending: 3 / 3 files · package 3 / 3");
+        ).toBe("Sending: 3 / 3 files · part 3 / 3");
     });
 
     it("uses the singular for one file and for one ZIP member", () => {
         expect(
             sendLine({ sentFiles: 0, totalFiles: 1, chunksDone: 0, chunks: 1 }),
-        ).toBe("Sending: 0 / 1 file · package 1 / 1");
+        ).toBe("Sending: 0 / 1 file · part 1 / 1");
         expect(zipLine(1)).toBe("ZIP · 1 file extracted");
         expect(zipLine(150)).toBe("ZIP · 150 files extracted");
     });
@@ -255,7 +255,7 @@ describe("mergeRefusals", () => {
 describe("limitsLine", () => {
     it("reads the run's file count and the per-file size in MB", () => {
         expect(limitsLine({ run_files: 500, file_bytes: 26214400 })).toBe(
-            "Up to 500 files, 25 MB per file; subfolders are kept.",
+            "Up to 500 files, 25 MB per file; the folder structure is preserved.",
         );
     });
 
@@ -266,10 +266,10 @@ describe("limitsLine", () => {
             image_bytes: 524288000,
         };
         expect(limitsLine(limits)).toBe(
-            "Up to 500 files, 25 MB per file; subfolders are kept. Images: 500 MB each.",
+            "Up to 500 files, 25 MB per file; the folder structure is preserved. Images: 500 MB each.",
         );
         expect(limitsLine({ ...limits, image_bytes: 26214400 })).toBe(
-            "Up to 500 files, 25 MB per file; subfolders are kept.",
+            "Up to 500 files, 25 MB per file; the folder structure is preserved.",
         );
     });
 

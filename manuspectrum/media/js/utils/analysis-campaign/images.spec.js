@@ -60,11 +60,26 @@ describe("closeupLine", () => {
     it("says an image on its own makes an analysis of its own", () => {
         expect(
             closeupLine(image({ closeup: { mode: "own", target: "MA-12" } })),
-        ).toBe("Its own macro/micro analysis");
+        ).toBe("Separate macro/micro analysis");
     });
 });
 
 describe("closeupActions", () => {
+    it("offers nothing on a photo the card refuses", () => {
+        for (const code of ["closeup_format", "closeup_too_large"]) {
+            const refused = (mode, target) =>
+                image({
+                    closeup: { mode, target },
+                    decision: "aside",
+                    cause: { code, label: "refused" },
+                });
+            expect(closeupActions(refused("attach", "MA-12"), REVIEW)).toEqual(
+                [],
+            );
+            expect(closeupActions(refused("own", "MA-12"), REVIEW)).toEqual([]);
+        }
+    });
+
     const own = (target) => image({ closeup: { mode: "own", target } });
     const attached = image({ closeup: { mode: "attach", target: "MA-12" } });
 

@@ -6,7 +6,7 @@ from datetime import date
 
 from django.conf import settings
 
-from manuspectrum.constants.analysis_batches import DOCUMENT_SUFFIXES, IMAGE_SUFFIXES
+from manuspectrum.constants.analysis_batches import DOCUMENT_SUFFIXES, image_suffixes
 from manuspectrum.measurement_files.catalogue import fold
 
 
@@ -86,7 +86,7 @@ def known_extensions():
         *settings.FILE_TYPES,
         *settings.XY_TEXT_FILE_FORMATS,
         *settings.RAW_INSTRUMENT_EXTENSIONS,
-        *IMAGE_SUFFIXES,
+        *image_suffixes(),
         *DOCUMENT_SUFFIXES,
         *TEXT_SUFFIXES,
     )
@@ -111,6 +111,12 @@ def plain_stem_of(name: str) -> str:
         base = stem.strip()
     bare = _SPECTRUM_WORD.sub("", base)
     return bare.strip() or base
+
+
+def folder_of(name: str) -> str:
+    """The folders written in *name*, folded and joined by ``/`` (``Run1\\Sub/a.spx`` gives ``run1/sub``); empty for a bare name."""
+    folders = re.split(r"[\\/]+", name or "")[:-1]
+    return "/".join(p for p in (fold(f).strip() for f in folders) if p)
 
 
 def stem_of(name: str) -> str:

@@ -26,6 +26,7 @@ from tests import test_measurement_prepare as prepared
 from tests.measurement_fixtures import elio_mca
 from tests.test_analysis_geometry import manifest_of
 from tests.test_analysis_source_annotate_on import export_bytes, line
+from tests.test_analysis_targets import offer
 
 BOUNDS = {
     "5 GET rows": 10,
@@ -46,14 +47,15 @@ WRITTEN_ROWS = 80
 """Rows of the written run the report is measured on (the Analyses of the fixture, one each)."""
 # Measured on the manuscript-sized campaign, process memos warm, + 15 %.
 ROUTE_BOUNDS = {
-    "GET fields": 4,
+    "GET fields": 14,
     "GET settings": 9,
     "GET techniques?family=": 4,
     "GET tables": 7,
     "GET targets": 14,
     "GET files (page 1)": 9,
     "GET document-manifest": 7,
-    "GET files?row=": 7,
+    "GET workbook": 9,
+    "GET files?row=": 8,
     "GET rows?row=&claims=1": 7,
     "PATCH rows (note, 100 rows)": 17,
     "PATCH rows (word, 100 rows)": 28,
@@ -172,6 +174,7 @@ class ScaleMeasure(prepared.PrepareCase):
             )
             components[page] = comp
         cls.other_operator = cls.new_resource("person", "Other, A.")
+        offer(cls, ("analysis", "performed_by_actor"), "person", "group")
         cls.analyses = []
         for n in range(ANALYSES):
             page = n // PER_PAGE + 1
@@ -231,7 +234,7 @@ class ScaleMeasure(prepared.PrepareCase):
             self.assertIsInstance(result, MeasurementItem, result)
         for count, (folder, name) in enumerate(images[skip:], skip):
             result = batch_intake.accept(
-                run, name, folder, io.BytesIO(b"\x89PNG-%d" % count)
+                run, name, folder, io.BytesIO(b"\x89PNG\r\n\x1a\n-%d" % count)
             )
             self.assertIsInstance(result, MeasurementItem, result)
         for name, data in (
@@ -288,7 +291,9 @@ class ScaleMeasure(prepared.PrepareCase):
             lambda: self.client.post(
                 self.url("files", run),
                 {
-                    "files": SimpleUploadedFile(name, b"\x89PNG-0", "image/png"),
+                    "files": SimpleUploadedFile(
+                        name, b"\x89PNG\r\n\x1a\n-0", "image/png"
+                    ),
                     "paths": folder,
                 },
             ),
@@ -480,6 +485,7 @@ class ScaleMeasure(prepared.PrepareCase):
             ("GET targets", self.url("targets", run), ""),
             ("GET files (page 1)", self.url("files", run), ""),
             ("GET document-manifest", self.url("document-manifest", run), ""),
+            ("GET workbook", self.url("workbook", run), ""),
         ):
             self.counted(found, name, lambda: get(path + query))
         listing = get(self.url("rows", run)).json()["rows"]
@@ -656,6 +662,80 @@ class ScaleMeasure(prepared.PrepareCase):
                 },
             )
         return run
+
+    def snapshot(self, run):
+        """What the person sees of *run*: each row's cells (value, degree, conflict) by key, and the items to decide by kind and key."""
+        return {
+            "rows": {
+                r.key: (
+                    r.kind,
+                    {
+                        f: (c["value"], c["degree"], c["conflict"])
+                        for f, c in r.cells.items()
+                    },
+                )
+                for r in AnalysisRow.objects.filter(run=run)
+            },
+            "to_decide": sorted(
+                (d.kind, d.key, len(d.rows)) for d in rows.to_decide(run)
+            ),
+        }
+
+    def test_the_workbook_dropped_back_changes_nothing(self):
+        created = self.send(
+            "post",
+            self.url("run-create"),
+            {
+                "workflow_id": str(uuid.uuid4()),
+                "document_id": str(self.big_document.pk),
+                "project_id": str(self.big_project.pk),
+                "language": "en",
+                "options": {"date_start": "2026-02-10", "date_end": "2026-02-12"},
+            },
+        )
+        run = MeasurementRun.objects.get(pk=created.json()["run"]["id"])
+        self.deposit(run, 1)
+        self.prepare_all(run)
+        self.assertEqual(run.state, "review")
+        before = self.snapshot(run)
+        self.assertGreater(len(before["rows"]), BULK_ROWS)
+        answer = self.client.get(self.url("workbook", run))
+        self.assertEqual(answer.status_code, 200)
+        result = batch_intake.accept(
+            run, "campaign.xlsx", "", io.BytesIO(answer.content)
+        )
+        self.assertIsInstance(result, MeasurementItem, result)
+        self.prepare_all(run)
+        self.assertEqual(run.state, "review")
+        item = MeasurementItem.objects.get(pk=result.pk)
+        self.assertEqual((item.nature, item.state), ("table", "prepared"))
+        after = self.snapshot(run)
+        self.assertEqual(len(after["rows"]), len(before["rows"]))
+        self.assertEqual(after["to_decide"], before["to_decide"])
+        self.assertEqual(set(after["rows"]), set(before["rows"]))
+        checkbox = any(
+            cells.get("sample", (None,))[0] is True
+            for _, cells in before["rows"].values()
+        )
+        for key, (kind, cells) in after["rows"].items():
+            was = before["rows"][key]
+            self.assertEqual(kind, was[0], key)
+            for field, cell in cells.items():
+                if field in was[1]:
+                    self.assertEqual(cell, was[1][field], (key, field))
+                else:
+                    added = field == "file" or (
+                        (field, cell[0]) == ("sample", False) and checkbox
+                    )
+                    self.assertTrue(added, (key, field, cell))
+            self.assertEqual(set(was[1]) - set(cells), set(), key)
+        written = {
+            claim["locator"].split("!")[0]
+            for r in AnalysisRow.objects.filter(run=run)
+            for c in r.cells.values()
+            for claim in c["claims"]
+        }
+        self.assertIn("campaign.xlsx", written)
 
     def test_bounds_of_the_routes_the_screens_use(self):
         self.route_counts(

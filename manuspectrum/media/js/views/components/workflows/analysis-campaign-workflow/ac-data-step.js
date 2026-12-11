@@ -1,5 +1,5 @@
 /**
- * Analysis campaign workflow, step 2 (Your data).
+ * Analysis campaign workflow, step 2 (Data).
  *
  * One deposit for files, tables, an Annotate-On export and images (the shared
  * `mf-deposit`), the reading of the deposit, what the reading made of it (the
@@ -15,6 +15,7 @@ import "views/components/simple-switch";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
     buildFailure,
+    canDownloadTable,
     closedNote,
     dataValue,
     exportLine,
@@ -46,15 +47,27 @@ import {
     tableView,
 } from "utils/analysis-campaign/tables";
 import {
+    answeredOf,
     mergeSettled,
     noticeView,
     noticesOf,
 } from "utils/analysis-campaign/to-decide";
+import {
+    ANSWER_NOTICE,
+    answerRows,
+    optionAnswers,
+} from "utils/analysis-campaign/settings";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { t, tv } from "utils/i18n";
+import {
+    loadReference,
+    shownLanguage,
+    techniqueItems,
+} from "utils/measurement-files/reference";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
 import { createLatest } from "utils/measurement-files/document-step";
-import { errorText, plural } from "utils/measurement-files/messages";
+import { campaignErrorText } from "utils/analysis-campaign/messages";
+import { plural } from "utils/measurement-files/messages";
 import { createRunPoller } from "utils/measurement-files/poll";
 import { codesView, tokenTitle } from "utils/measurement-files/review-step";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
@@ -163,7 +176,7 @@ const viewModel = function (params) {
     self.newFilesText = ko.pureComputed(() => newFilesLine(self.run(), read()));
     self.readButton = ko.pureComputed(() => readButton(self.run(), read()));
     self.statusText = ko.pureComputed(() =>
-        statusLine(self.run(), self.rows().length),
+        statusLine(self.run(), self.rows().length, read()),
     );
     self.lines = ko.pureComputed(() =>
         natureLines(self.run(), self.rows(), {
@@ -173,10 +186,22 @@ const viewModel = function (params) {
         }),
     );
     self.noRows = ko.pureComputed(() => self.view() === "nothing");
+    self.workbookUrl = api.workbookUrl(runId);
+    self.canDownloadTable = ko.pureComputed(() => canDownloadTable(self.run()));
+    const rememberable = new Set(Object.values(ANSWER_NOTICE));
+    const remembers = new Map();
+    // One checkbox per question: it governs the answer given right under it.
+    self.rememberFor = (view) => {
+        if (!remembers.has(view.id))
+            remembers.set(view.id, ko.observable(false));
+        return remembers.get(view.id);
+    };
+    self.canRemember = (view) => rememberable.has(view.kind);
+    self.keptText = (view) => keptHint(self.rememberFor(view)());
 
     const context = () => ({
         families: self.families(),
-        language: arches.activeLanguage === "fr" ? "fr" : "en",
+        language: shownLanguage(),
     });
     self.noticeViews = ko.pureComputed(() =>
         noticesOf(self.items()).map((item) => noticeView(item, context())),
@@ -198,28 +223,80 @@ const viewModel = function (params) {
         ),
     );
     self.showMore = () => self.shown(self.shown() + NOTICES_SHOWN);
-    self.settledViews = ko.pureComputed(() =>
-        settled().map((item) => {
-            const view = noticeView(item, context());
-            return {
+    const techniqueLabels = () => {
+        const labels = {};
+        for (const item of techniqueItems()) {
+            if (item.family) {
+                labels[item.family] = {
+                    ...labels[item.family],
+                    [item.id]: item.label,
+                };
+            }
+        }
+        return labels;
+    };
+    const answerKey = (kind, key) =>
+        `${kind}\u0000${String(key)
+            .replace(/^genre:/, "")
+            .trim()
+            .toLowerCase()}`;
+    const answerLines = ko.pureComputed(() => {
+        const options = (self.run() && self.run().options) || {};
+        return [
+            ...answerRows(options.answers || {}, techniqueLabels()),
+            ...optionAnswers(options, techniqueLabels()),
+        ];
+    });
+    // What the campaign remembers of the person's answers, rebuilt from the run: still there after a reload.
+    self.resolvedViews = ko.pureComputed(() => {
+        const lines = answerLines().map((line) => ({
+            id: line.id,
+            text: line.text,
+            body: line.body,
+        }));
+        const covered = new Set(
+            lines.map((line) => answerKey(line.body.kind, line.body.key)),
+        );
+        const answered = answeredOf(self.items(), context())
+            .filter((view) => !covered.has(answerKey(view.kind, view.key)))
+            .map((view) => ({
                 id: view.id,
-                text:
-                    item.key && item.key !== "files"
-                        ? `${view.title} · ${item.key}`
-                        : view.title,
-            };
-        }),
-    );
+                text: `${view.title} · ${view.key} → ${view.value}${view.from === "settings" ? ` (${t("acFromSettings", "from your settings")})` : ""}`,
+                body:
+                    view.from === "campaign"
+                        ? { kind: view.kind, key: view.key, forget: true }
+                        : null,
+            }));
+        const rest = settled()
+            .filter((item) => !covered.has(answerKey(item.kind, item.key)))
+            .map((item) => {
+                const view = noticeView(item, context());
+                return {
+                    id: view.id,
+                    text:
+                        item.key && item.key !== "files"
+                            ? `${view.title} · ${item.key}`
+                            : view.title,
+                    body: null,
+                };
+            })
+            .filter((line) => !answered.some((a) => a.id === line.id));
+        return [...lines, ...answered, ...rest];
+    });
+    self.removeAnswer = (line) =>
+        line.body ? perform(line.body, { tables: true }) : false;
+    self.canRemoveAnswer = (line) =>
+        Boolean(line.body) && self.editable() && !self.busy();
     self.settledText = ko.pureComputed(() =>
         plural(
-            settled().length,
+            self.resolvedViews().length,
             "mfCausesSettled",
-            "{n} cause settled",
-            "{n} causes settled",
+            "{n} point resolved",
+            "{n} points resolved",
         ),
     );
     self.toggleSettled = () => self.showSettled(!self.showSettled());
-    self.keptHint = keptHint();
+    self.tablesKept = keptHint(false);
     self.tokenTitle = tokenTitle;
 
     const choices = new Map();
@@ -280,6 +357,7 @@ const viewModel = function (params) {
     };
 
     const familiesOf = async () => {
+        await loadReference(store, api);
         const view = codesView(await store.memo(keys.codes, () => api.codes()));
         self.families(
             view.families.filter((family) => family.value !== "ignore"),
@@ -360,8 +438,11 @@ const viewModel = function (params) {
         loadExport();
         self.unplaced(unplaced.total || 0);
         self.aside(aside.total || 0);
+        if (answerLines().length) await loadReference(store, api);
         if (
-            noticesOf(self.items()).some((item) => item.kind === "unknown_word")
+            noticesOf(self.items()).some((item) =>
+                ["unknown_word", "technique"].includes(item.kind),
+            )
         ) {
             await familiesOf();
         }
@@ -386,7 +467,7 @@ const viewModel = function (params) {
             fail(error);
             return;
         }
-        let text = errorText(error);
+        let text = campaignErrorText(error);
         try {
             await refreshRun();
             if (error && error.reason === "busy") {
@@ -415,6 +496,7 @@ const viewModel = function (params) {
         onError: (error) => fail(error),
         onSent: async () => {
             await refreshRun();
+            await self.startRead();
         },
         onStopped: async (reason) => {
             if (reason === "busy") await refreshRun();
@@ -454,7 +536,7 @@ const viewModel = function (params) {
             }
         },
         onGone: fail,
-        onError: (error) => pollError(errorText(error)),
+        onError: (error) => pollError(campaignErrorText(error)),
         isDone: (run) => phaseOf(run) !== "preparing",
     });
 
@@ -505,9 +587,16 @@ const viewModel = function (params) {
             return;
         }
         const choice = self.choiceFor(view);
-        const done = await perform(button.body(choice()), {
-            tables: TABLE_KINDS.has(view.kind),
-        });
+        const body = button.body(choice());
+        const remember =
+            button.kind === "decide" &&
+            self.canRemember(view) &&
+            self.rememberFor(view)() &&
+            !["exclude", "set_aside"].includes(body.action);
+        const done = await perform(
+            remember ? { ...body, remember: true } : body,
+            { tables: TABLE_KINDS.has(view.kind) },
+        );
         if (done) choice(view.control ? view.control.initial : "");
     };
 
@@ -521,10 +610,10 @@ const viewModel = function (params) {
 
     self.setHeader = (table, line) =>
         self.editable() && !self.busy()
-            ? perform(headerBody(table.name, line.number), { tables: true })
+            ? perform(headerBody(table, line.number), { tables: true })
             : false;
     self.columnOptions = columnChoices();
-    self.columnCaption = t("acColumnCaption", "Not recognised: place on…");
+    self.columnCaption = t("acColumnCaption", "Unrecognised: map to…");
     self.changeColumn = (column, event) => {
         const body = columnBody(column, event.target.value);
         if (body && self.editable() && !self.busy()) {
@@ -532,7 +621,7 @@ const viewModel = function (params) {
         }
     };
     self.headerLabel = (number) =>
-        tv("acHeaderLine", "Take line {n} as the header", { n: number });
+        tv("acHeaderLine", "Use line {n} as the header row", { n: number });
     self.toggleTables = () => self.tablesOpen(!self.tablesOpen());
 
     self.openFiles = (filter, event) => {
@@ -543,7 +632,7 @@ const viewModel = function (params) {
             filter,
             opener: event && event.currentTarget,
             onClose: () => self.filesPanel(null),
-            onChanged: () => refresh({ tables: false }),
+            onChanged: () => refresh(),
         });
     };
     self.seeLine = (line, event) => self.openFiles(line.action, event);
@@ -567,7 +656,7 @@ const viewModel = function (params) {
     self.switchConfig = {
         label: t(
             "acIncludeExisting",
-            "Take up the existing analyses of this document",
+            "Include the analyses already recorded for this document",
         ),
         subtitle: t(
             "acIncludeExistingSentence",
@@ -642,7 +731,7 @@ const viewModel = function (params) {
                 if (!self.complete()) {
                     const text = t(
                         "acReadFirst",
-                        "Read the files first: this step is complete once the campaign holds a measurement.",
+                        "Read the files first: this step is complete once at least one measurement has been identified.",
                     );
                     saveFailedAlert(params, text);
                     form.error(text);
@@ -659,7 +748,7 @@ const viewModel = function (params) {
 
     const initialise = async () => {
         if (!runId) {
-            actionError(errorText("gone"));
+            actionError(campaignErrorText("gone"));
             self.ready(true);
             return;
         }

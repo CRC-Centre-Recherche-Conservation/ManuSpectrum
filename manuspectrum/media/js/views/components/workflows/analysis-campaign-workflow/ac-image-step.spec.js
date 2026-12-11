@@ -499,7 +499,7 @@ const stateOf = (model, id) =>
         .flatMap((g) => g.lines)
         .find((l) => l.id === id).state;
 
-describe("the step « On the image »", () => {
+describe("the step « Location »", () => {
     const timing = { ...annotationTiming };
     beforeEach(() => {
         annotationTiming.settle = 0;
@@ -575,7 +575,7 @@ describe("the step « On the image »", () => {
         ).toEqual([
             ["f. 31v", ["a", "b", "c"]],
             ["f. 32r", ["e"]],
-            ["Without a page", ["d"]],
+            ["No folio", ["d"]],
         ]);
         expect(model.groups()[0].countsLine).toBe("1 to place · 1 to check");
         expect(model.showViewer()).toBe(true);
@@ -613,11 +613,19 @@ describe("the step « On the image »", () => {
         );
     });
 
+    it("sends back to the Document step from the empty state", async () => {
+        server({ manifest: null });
+        const goToStep = vi.fn();
+        const { model } = await mount({ goToStep });
+        model.goToDocument();
+        expect(goToStep).toHaveBeenCalledWith("ac-document");
+    });
+
     it("shows the table's note and loads nothing while the files are not read", async () => {
         const { calls } = server({ state: "collecting" });
         const { model } = await mount();
         expect(model.note().step).toBe("data");
-        expect(model.note().text).toContain("this step opens when they are");
+        expect(model.note().text).toContain("this step opens once they are");
         expect(calls.map((c) => c.path)).toEqual(["/runs/r1"]);
         expect(model.showViewer()).toBe(false);
     });
@@ -647,7 +655,7 @@ describe("the step « On the image »", () => {
                 },
             ]);
             expect(stateOf(model, "a")).toBe("placed");
-            expect(model.currentId()).toBe("a");
+            expect(model.currentId()).toBe("e");
         });
 
         it("types the folio of a row that has none, and advances to the next row to place", async () => {
@@ -953,8 +961,10 @@ describe("the step « On the image »", () => {
             const map = await giveMap(model);
             model.selectRow("a");
             await clickAt(map, 4000, 5000);
+            model.selectRow("b");
+            const back = await giveMap(model);
             model.selectRow("d");
-            await clickAt(map, 4002, 5001);
+            await clickAt(back, 4002, 5001);
             const [, second] = placementsOf(calls).map((c) => c.body);
             expect(second.items).toEqual([
                 {
@@ -979,6 +989,126 @@ describe("the step « On the image »", () => {
                 { items: [{ row: "a", position: { shape: "none" } }] },
             ]);
             expect(stateOf(model, "a")).toBe("none");
+        });
+
+        it("moves to the next row to place afterwards", async () => {
+            server({
+                rows: [
+                    makeRow("a", { folio: cell("31v", "read", "name") }),
+                    makeRow("z", { folio: cell("31v", "read", "name") }),
+                ],
+            });
+            const { model } = await mount();
+            model.selectRow("a");
+            model.placeNone();
+            await settle();
+            expect(model.currentId()).toBe("z");
+        });
+
+        it("moves on to the first row of the next page after the last one of a page", async () => {
+            server();
+            const { model } = await mount();
+            model.selectRow("a");
+            model.placeNone();
+            await settle();
+            expect(model.currentId()).toBe("e");
+            expect(model.canvas()).toBe(IMAGE(2));
+        });
+
+        it("sends nothing for a row that already has no position, and moves on", async () => {
+            const { calls } = server();
+            const { model } = await mount();
+            model.selectRow("a");
+            model.placeNone();
+            await settle();
+            model.selectRow("a");
+            model.placeNone();
+            await settle();
+            expect(placementsOf(calls)).toHaveLength(1);
+            expect(model.live()).toBe(
+                "This measurement already has no position.",
+            );
+            expect(model.currentId()).toBe("e");
+        });
+    });
+
+    describe("the validation of a page", () => {
+        it("is offered when a row waits for its check on the page", async () => {
+            server();
+            const { model } = await mount();
+            await giveMap(model);
+            expect(model.canValidate()).toBe(true);
+        });
+
+        it("is not offered when every row waiting is drawn on another image, which it can only refuse", async () => {
+            server({
+                rows: [
+                    makeRow(
+                        "x",
+                        {
+                            folio: cell("31v", "read", "name"),
+                            position: cell(
+                                { ...spot(900, 900), image: IMAGE(9) },
+                                "read",
+                                "annotations",
+                            ),
+                        },
+                        { placement: "to_check" },
+                    ),
+                ],
+            });
+            const { model } = await mount();
+            await giveMap(model);
+            expect(model.toValidate()).toBe(1);
+            expect(model.canValidate()).toBe(false);
+        });
+    });
+
+    describe("rows drawn on another image", () => {
+        const foreign = (id) =>
+            makeRow(
+                id,
+                {
+                    folio: cell("31v", "read", "name"),
+                    position: cell(
+                        { ...spot(900, 900), image: IMAGE(9) },
+                        "read",
+                        "annotations",
+                    ),
+                },
+                { placement: "to_check" },
+            );
+
+        it("offers one « No position » for all of them and sends one call", async () => {
+            const { calls } = server({ rows: [foreign("x"), foreign("y")] });
+            const { model } = await mount();
+            await giveMap(model);
+            expect(model.foreignCount()).toBe(2);
+            expect(model.foreignLabel()).toBe(
+                "No position for the 2 measurements drawn on another image",
+            );
+            model.placeForeignNone();
+            await settle();
+            expect(placementsOf(calls).map((c) => c.body)).toEqual([
+                {
+                    items: [
+                        { row: "x", position: { shape: "none" } },
+                        { row: "y", position: { shape: "none" } },
+                    ],
+                },
+            ]);
+            expect(stateOf(model, "x")).toBe("none");
+            expect(model.foreignCount()).toBe(0);
+        });
+
+        it("says a refusal once, in the banner, not again in the live line", async () => {
+            server({ rows: [foreign("x")] });
+            const { model } = await mount();
+            await giveMap(model);
+            model.validatePage();
+            await settle();
+            expect(model.error()).toContain("drawn on another image");
+            expect(model.live()).toBe("");
         });
     });
 
@@ -1020,7 +1150,7 @@ describe("the step « On the image »", () => {
             });
             expect(stateOf(model, "a")).toBe("to_place");
             expect(model.undoable()).toBe(false);
-            expect(model.toast().text).toBe("Last action cancelled");
+            expect(model.toast().text).toBe("Last action undone");
         });
 
         it("takes away the folio the gesture typed", async () => {
@@ -1034,9 +1164,7 @@ describe("the step « On the image »", () => {
             expect(placementsOf(calls)[1].body).toEqual({
                 items: [{ row: "d", position: null, folio: null }],
             });
-            expect(model.groups().map((g) => g.label)).toContain(
-                "Without a page",
-            );
+            expect(model.groups().map((g) => g.label)).toContain("No folio");
         });
 
         it("puts back what a validation changed", async () => {
@@ -1061,8 +1189,10 @@ describe("the step « On the image »", () => {
             expect(model.undoable()).toBe(true);
             world.rows = world.rows.filter((row) => row.id !== "a");
             fail.set("POST /runs/r1/placements", 404);
+            model.selectRow("b");
+            const back = await giveMap(model);
             model.selectRow("d");
-            await clickAt(map, 100, 100);
+            await clickAt(back, 100, 100);
             expect(model.undoable()).toBe(false);
         });
     });
@@ -1500,7 +1630,7 @@ describe("the step « On the image »", () => {
             model.selectRow("a");
             await clickAt(map, 4002, 5001);
             expect(writes(calls)).toEqual([]);
-            expect(model.error()).toContain("not in this campaign");
+            expect(model.error()).toContain("outside this campaign");
         });
 
         it("lets the click through on the point of a record of another node", async () => {
@@ -1645,6 +1775,7 @@ describe("the step « On the image »", () => {
             model.selectRow("a");
             model.onKey({}, key("n"));
             await settle();
+            model.selectRow("c");
             model.onKey({}, key("v"));
             await settle();
             expect(placementsOf(calls).map((c) => c.body.items[0])).toEqual([
@@ -1652,6 +1783,59 @@ describe("the step « On the image »", () => {
                 { row: "c", confirm: true },
             ]);
             expect(model.live()).toBe("1 position validated on f. 31v.");
+        });
+
+        it("moves on after a click on the « No position » button exactly as after N", async () => {
+            const { calls } = server();
+            const { model } = await mount();
+            await giveMap(model);
+            const html = (await source()).match(
+                /<button[^>]*click: placeNone[^>]*>/,
+            )[0];
+            const holder = document.createElement("div");
+            holder.innerHTML = `${html}</button>`;
+            ko.applyBindings(model, holder);
+            model.selectRow("a");
+            holder.querySelector("button").click();
+            await settle();
+            const afterClick = model.currentId();
+            model.selectRow("a");
+            model.onKey({}, key("n"));
+            await settle();
+            expect(model.currentId()).toBe(afterClick);
+            expect(afterClick).not.toBe("a");
+            expect(placementsOf(calls).map((c) => c.body.items[0])).toEqual([
+                { row: "a", position: { shape: "none" } },
+            ]);
+        });
+
+        it("places the selected measure, not the first, when the « No position » button is clicked", async () => {
+            const folio = () => ({ folio: cell("31v", "read", "name") });
+            const { calls } = server({
+                rows: ["p", "q", "r", "s", "t"].map((id) =>
+                    makeRow(id, folio()),
+                ),
+            });
+            const { model } = await mount();
+            await giveMap(model);
+            const html = (await source()).match(
+                /<button[^>]*click: placeNone[^>]*>/,
+            )[0];
+            const holder = document.createElement("div");
+            holder.innerHTML = `${html}</button>`;
+            ko.applyBindings(model, holder);
+            model.selectRow("p");
+            holder.querySelector("button").click();
+            await settle();
+            model.selectRow("r");
+            holder.querySelector("button").click();
+            await settle();
+            expect(placementsOf(calls).map((c) => c.body.items[0])).toEqual([
+                { row: "p", position: { shape: "none" } },
+                { row: "r", position: { shape: "none" } },
+            ]);
+            expect(stateOf(model, "r")).toBe("none");
+            expect(model.currentId()).toBe("s");
         });
 
         it("leaves a key typed in a field alone", async () => {
@@ -1763,7 +1947,7 @@ describe("the step « On the image »", () => {
             model.placeNone();
             await settle();
             expect(writes(calls)).toEqual([]);
-            expect(model.closedNote()).toContain("can no longer be changed");
+            expect(model.closedNote()).toContain("can no longer be modified");
             expect(model.editable()).toBe(false);
         });
     });
@@ -1872,7 +2056,7 @@ describe("the step « On the image »", () => {
                 "tabId",
                 "currentId",
                 "groups",
-                "toValidate",
+                "canValidate",
                 "undoable",
                 "editable",
                 "busy",

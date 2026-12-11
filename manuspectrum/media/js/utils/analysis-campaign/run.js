@@ -98,3 +98,16 @@ export const writeProgress = (run) => {
         percent: total ? Math.min(100, Math.floor((done * 100) / total)) : 0,
     };
 };
+
+/**
+ * The step a campaign resumes on, from the flat run: `create` while it is
+ * written or removed, `summary` once written, `table` for a read run that
+ * holds a row; `null` (stay on the first step) otherwise.
+ */
+export const resumeStep = (run) => {
+    const state = stateOf(run);
+    if (state === "writing" || state === "undoing") return "create";
+    if (state === "written") return "summary";
+    if (state === "review" && rowsIn(run) > 0) return "table";
+    return null;
+};

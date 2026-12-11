@@ -8,6 +8,7 @@ vi.mock("arches", () => mocked);
 import { ApiError } from "../measurement-files/api";
 import { deleteBatch } from "../measurement-files/delete-batch";
 import {
+    campaignErrorText,
     campaignRead,
     createdCounts,
     deleteWarning,
@@ -45,6 +46,14 @@ describe("createdCounts", () => {
     });
 });
 
+describe("deleteWarning of a deleted campaign", () => {
+    it("says it is already deleted and what « Delete » then does", () => {
+        expect(deleteWarning({ state: "undone" })).toBe(
+            "This campaign is already deleted: « Delete » removes it from your unfinished workflows.",
+        );
+    });
+});
+
 describe("deleteWarning", () => {
     it("says nothing is written before the first row is written", () => {
         for (const run of [
@@ -53,7 +62,7 @@ describe("deleteWarning", () => {
             undefined,
         ]) {
             expect(deleteWarning(run)).toBe(
-                "Nothing is written yet: « Delete » abandons this campaign and empties its deposit.",
+                "Nothing has been recorded yet: « Delete » abandons this campaign and empties its upload area.",
             );
         }
     });
@@ -65,7 +74,7 @@ describe("deleteWarning", () => {
             created: { analyses: 3, samples: 1, components: 2 },
         };
         expect(deleteWarning(run)).toBe(
-            "« Delete » removes what this campaign created and nobody changed since: 3 analyses, 1 sample, 2 components. What changed is kept and listed.",
+            "« Delete » removes what this campaign created and nobody has modified since: 3 analyses, 1 sample, 2 components. Anything modified since is kept and listed.",
         );
     });
 
@@ -90,7 +99,7 @@ describe("deleteWarning", () => {
         expect(
             deleteWarning({ state: "review", rows: { written: 2, ready: 5 } }),
         ).toBe(
-            "« Delete » removes what this campaign created and nobody changed since: 2 analyses written so far, with their samples and components. What changed is kept and listed.",
+            "« Delete » removes what this campaign created and nobody has modified since: 2 analyses recorded so far, with their samples and components. Anything modified since is kept and listed.",
         );
     });
 });
@@ -330,7 +339,7 @@ describe("leaving a campaign with nothing written", () => {
             expect(outcome).toEqual({ leave: true });
             expect(confirm).toHaveBeenCalledTimes(1);
             expect(confirm.mock.calls[0][0]).toBe(
-                "Nothing is written yet: « Delete » abandons this campaign and empties its deposit.",
+                "Nothing has been recorded yet: « Delete » abandons this campaign and empties its upload area.",
             );
             expect(confirm.mock.calls[0][0]).not.toMatch(
                 /removes|analys|sample|component/,
@@ -398,5 +407,46 @@ describe("undoReportLines and manifests", () => {
         expect(lines).toEqual([
             "2 items kept: Images of XRF map (A view carries an annotation.), Images (Someone changed it.)",
         ]);
+    });
+});
+
+describe("campaignRead.texts", () => {
+    const { texts } = campaignRead;
+
+    it("words every sentence of the delete sequence for a campaign", () => {
+        const all = [
+            texts.gone(),
+            texts.noBatch(),
+            texts.busy("writing"),
+            texts.busy("preparing"),
+            texts.undoing(),
+            texts.undoingProgress({ done: 4, total: 9, percent: 44 }),
+            texts.undoSlow(),
+            texts.undoFailed(),
+            texts.error({ reason: "gone" }),
+        ];
+        for (const text of all) expect(text).not.toMatch(/batch|lot/i);
+        expect(texts.gone()).toBe(
+            "This campaign no longer exists on the server (deleted after 30 days without activity, or from another tab). Only this workflow will be deleted.",
+        );
+        expect(texts.undoing()).toBe("Removing what this campaign created…");
+        expect(texts.undoingProgress({ done: 4, total: 9, percent: 44 })).toBe(
+            "Removing what this campaign created… 4 / 9 (44 %)",
+        );
+        expect(texts.undoFailed()).toBe(
+            "Some items could not be removed. The campaign is kept: use « Delete » again to retry.",
+        );
+        expect(texts.undoSlow()).toBe(
+            "The removal is taking longer than expected. The campaign is kept: use « Delete » again later to check it.",
+        );
+    });
+
+    it("keeps the server's own words for any other refusal", () => {
+        expect(campaignErrorText("network")).toBe(
+            "The server could not be reached.",
+        );
+        expect(campaignErrorText("gone")).toBe(
+            "This campaign no longer exists on the server.",
+        );
     });
 });

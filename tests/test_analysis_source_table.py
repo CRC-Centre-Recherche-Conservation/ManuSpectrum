@@ -17,11 +17,21 @@ from manuspectrum.constants.analysis_batches import (
     TABLE_MAX_ROWS,
     TABLE_SCAN_ROWS,
 )
+from tests import matching_fixtures
 
 CODES = {"X": "xrf"}
 SHELFMARK = "AB12"
 HEADERS = ("Code", "Folio", "Zone", "Prélèvement")
 ROWS = (("X03", "12v", "rouge", "oui"), ("X04", "13", "bleu", ""))
+
+
+def setUpModule():
+    global _patches
+    _patches = matching_fixtures.patches()
+
+
+def tearDownModule():
+    matching_fixtures.stop(_patches)
 
 
 def xlsx(rows, headers=HEADERS, formulas=False):
@@ -87,6 +97,34 @@ class ReadTableTests(SimpleTestCase):
         t = table.read_table(out.getvalue(), "f.xlsx")
         self.assertEqual(t.rows[0], ("X03", "2"))
         self.assertNotIn("=B2+1", t.rows[1])
+
+    def dated(self, value, number_format):
+        book = Workbook()
+        sheet = book.active
+        sheet.append(["Code", "Date"])
+        sheet.append(["X03", value])
+        sheet["B2"].number_format = number_format
+        out = BytesIO()
+        book.save(out)
+        return table.read_table(out.getvalue(), "d.xlsx")
+
+    def test_a_date_cell_formatted_without_a_day_is_read_as_a_month(self):
+        for number_format in ("mm/yyyy", "mmm-yy", 'mmmm "of" yyyy', "m/yy"):
+            with self.subTest(number_format):
+                t = self.dated(datetime.datetime(2026, 2, 1), number_format)
+                self.assertEqual(t.rows[0], ("X03", "02/2026"))
+
+    def test_a_date_cell_formatted_with_a_day_stays_a_day(self):
+        for number_format in ("dd/mm/yyyy", "yyyy-mm-dd", "dddd d mmmm yyyy"):
+            with self.subTest(number_format):
+                t = self.dated(datetime.datetime(2026, 2, 1), number_format)
+                self.assertEqual(t.rows[0], ("X03", "01/02/2026"))
+
+    def test_a_month_cell_gives_the_month_range_as_a_date_claim(self):
+        t = self.dated(datetime.datetime(2026, 2, 1), "mm/yyyy")
+        found, _ = table.partials(t, {"Code": "code", "Date": "date"}, SHELFMARK, CODES)
+        (claim,) = [c for c in found[0].claims if c.field == "date"]
+        self.assertEqual(claim.value, {"start": "2026-02-01", "end": "2026-02-28"})
 
     def test_empty_rows_are_skipped_and_too_many_rows_refused(self):
         t = table.read_table(
@@ -482,6 +520,24 @@ class PartialsTests(SimpleTestCase):
             Claim("sample", False, "", "table", "points.xlsx!D3"), second.claims
         )
 
+    def test_an_empty_sample_cell_claims_nothing_when_no_line_says_yes(self):
+        found, _ = run([("X03", "12v", "", ""), ("X04", "13", "", "")])
+        for partial in found:
+            self.assertNotIn("sample", {c.field for c in partial.claims})
+
+    def test_an_explicit_no_is_a_claim_even_when_no_line_says_yes(self):
+        found, _ = run([("X03", "12v", "", "non"), ("X04", "13", "", "")])
+        self.assertIn(
+            Claim("sample", False, "non", "table", "points.xlsx!D2"), found[0].claims
+        )
+        self.assertNotIn("sample", {c.field for c in found[1].claims})
+
+    def test_an_empty_sample_cell_is_a_no_when_a_line_of_the_column_says_yes(self):
+        found, _ = run([("X03", "12v", "", "x"), ("X04", "13", "", "")])
+        self.assertIn(
+            Claim("sample", False, "", "table", "points.xlsx!D3"), found[1].claims
+        )
+
     def test_the_folio_column_wins_over_the_code(self):
         found, _ = run([("X03f5v", "12v", "", "")])
         self.assertEqual(found[0].folio, "12v")
@@ -602,6 +658,14 @@ class FileColumnTests(SimpleTestCase):
         )
         claim = next(c for c in partial.claims if c.field == "file")
         self.assertEqual(claim.value, "asd/Blue_1_spectrum.spx")
+
+    def test_a_file_cell_with_a_folder_gives_the_folded_folder(self):
+        found, _ = run(
+            [("X03", "Run1\\Sub/Blue_1.spx"), ("X04", "Blue_2.spx")],
+            headers=("Code", "File"),
+        )
+        self.assertEqual([p.folder for p in found], ["run1/sub", ""])
+        self.assertEqual([p.stem for p in found], ["blue_1", "blue_2"])
 
     def test_a_line_without_a_file_has_no_stem(self):
         found, _ = run([("X03", "")], headers=("Code", "File"))

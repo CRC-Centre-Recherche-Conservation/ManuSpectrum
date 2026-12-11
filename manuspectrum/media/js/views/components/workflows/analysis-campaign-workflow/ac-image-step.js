@@ -1,5 +1,5 @@
 /**
- * Analysis campaign workflow, step "On the image".
+ * Analysis campaign workflow, step "Location".
  *
  * The page image of the Document (Arches' IIIF viewer, applied as the
  * `iiif-annotation` card applies it, its template extended through the blocks
@@ -30,8 +30,11 @@ import {
     countsText,
     dropGone,
     findLayer,
+    foreignRows,
+    foreignText,
     groupLabel,
     liveText,
+    noneForeignGesture,
     noneGesture,
     placeable,
     pointGesture,
@@ -75,7 +78,7 @@ import { editable, stepComplete, whereTo } from "utils/analysis-campaign/run";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { t } from "utils/i18n";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
-import { errorText } from "utils/measurement-files/messages";
+import { campaignErrorText } from "utils/analysis-campaign/messages";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
 import { stepNameOf } from "utils/measurement-files/steps";
 import {
@@ -229,7 +232,7 @@ const viewModel = function (params) {
         self.shown() && !self.editable()
             ? t(
                   "acImageClosed",
-                  "The campaign has been written: the positions can no longer be changed.",
+                  "The campaign has been created: the positions can no longer be modified.",
               )
             : "",
     );
@@ -256,6 +259,12 @@ const viewModel = function (params) {
             lines: group.rows.map(rowLine),
         })),
     );
+    const foreignOfPage = () => {
+        const group = pageGroup();
+        return group ? foreignRows(group.rows) : [];
+    };
+    self.foreignCount = ko.pureComputed(() => foreignOfPage().length);
+    self.foreignLabel = ko.pureComputed(() => foreignText(self.foreignCount()));
     const order = ko.pureComputed(() => rovingOrder(groupViews()));
     self.tabId = ko.pureComputed(() => self.currentId() || order()[0] || null);
     // A row with frames on several pages is listed under each: the id names the page group too.
@@ -351,7 +360,7 @@ const viewModel = function (params) {
             if (["gone", "forbidden"].includes(error && error.reason)) {
                 self.source(error);
             } else {
-                errors.action(errorText(error));
+                errors.action(campaignErrorText(error));
             }
             return null;
         }
@@ -366,13 +375,13 @@ const viewModel = function (params) {
         try {
             await loadRows({ fresh: true });
         } catch (error) {
-            errors.action(errorText(error));
+            errors.action(campaignErrorText(error));
             return;
         }
         self.notice(
             t(
                 "acTableRecalculated",
-                "The table was recalculated: check the row again.",
+                "The table has been recalculated: check this measurement again.",
             ),
         );
     };
@@ -381,7 +390,7 @@ const viewModel = function (params) {
         if (staleRow(error)) {
             await recalculate();
         } else {
-            errors.action(errorText(error));
+            errors.action(campaignErrorText(error));
         }
     };
 
@@ -536,12 +545,20 @@ const viewModel = function (params) {
 
     const say = (text) => self.live(text);
 
+    /** The next row to place after *fromId*: on this page, else on the next page that holds one. */
     const advance = (fromId) => {
         const group = pageGroup();
         if (!group) return;
-        const next = nextToPlace([group], fromId);
+        const groups = groupViews();
+        const next = nextToPlace(groups, fromId);
         if (next) {
             self.currentId(next);
+            if (!group.rows.some((row) => row.id === next)) {
+                const target = groups.find((g) =>
+                    g.rows.some((row) => row.id === next),
+                );
+                if (target) showPage(target.page);
+            }
             focusRow(next);
         } else {
             focusRow(fromId);
@@ -555,7 +572,7 @@ const viewModel = function (params) {
         self.undoStack(held.undo);
         toaster.show({ text, undo: true });
         say(text);
-        if (["point", "zone", "same"].includes(result.kind)) {
+        if (["point", "zone", "same", "none"].includes(result.kind)) {
             advance(row ? row.id : null);
         } else {
             focusRow(row ? row.id : self.tabId());
@@ -577,13 +594,9 @@ const viewModel = function (params) {
     /** Sends a gesture's items in one call; a refusal is said, not sent. `true` when the server took it. */
     const apply = async (result, row) => {
         if (result.refusal) {
-            const text = mapRefusalText(
-                result.refusal,
-                result.reason,
-                result.names,
+            errors.action(
+                mapRefusalText(result.refusal, result.reason, result.names),
             );
-            say(text);
-            errors.action(text);
             return false;
         }
         if (!self.editable()) return false;
@@ -684,18 +697,29 @@ const viewModel = function (params) {
 
     // The handlers return nothing: a truthy value would let the browser act.
     self.placeNone = () => {
-        place(noneGesture(context()));
+        const result = noneGesture(context());
+        if (result.refusal === "already_none") {
+            say(mapRefusalText(result.refusal));
+            advance(self.currentId());
+            return;
+        }
+        place(result);
     };
-    self.validatePage = () => {
+    self.placeForeignNone = () => {
+        apply(noneForeignGesture({ rows: foreignOfPage() }), null);
+    };
+    const validation = () => {
         const group = pageGroup();
-        apply(
-            validateGesture({
-                rows: group ? group.rows : [],
-                zones: self.componentZones(),
-                page: currentPage(),
-            }),
-            null,
-        );
+        return validateGesture({
+            rows: group ? group.rows : [],
+            zones: self.componentZones(),
+            page: currentPage(),
+        });
+    };
+    // Offered only when the click would send something.
+    self.canValidate = ko.pureComputed(() => !validation().refusal);
+    self.validatePage = () => {
+        apply(validation(), null);
     };
     self.placeAtCentre = () => {
         const map = self.map();
@@ -731,7 +755,7 @@ const viewModel = function (params) {
             replaceRows(answer.rows || []);
             checkZones(answer);
             self.undoStack(held.undo);
-            const text = t("mfToastUndone", "Last action cancelled");
+            const text = t("mfToastUndone", "Last action undone");
             toaster.show({ text, undo: false });
             say(text);
             focusRow(entry.rows[0] || self.tabId());
@@ -947,6 +971,7 @@ const viewModel = function (params) {
 
     // The step ------------------------------------------------------------
 
+    self.goToDocument = () => params.goToStep?.(stepNameOf("document", "ac"));
     self.goTo = () => {
         const where = self.where();
         if (where && params.goToStep) {
@@ -964,7 +989,7 @@ const viewModel = function (params) {
                     persistValue(form, imageValue(runId, self.rows()));
                     updateComplete();
                 } catch (error) {
-                    const text = errorText(error);
+                    const text = campaignErrorText(error);
                     saveFailedAlert(params, text);
                     form.error(text);
                 }
@@ -1002,7 +1027,7 @@ const viewModel = function (params) {
                 self.source(error);
                 updateComplete();
             } else {
-                errors.action(errorText(error));
+                errors.action(campaignErrorText(error));
             }
         }
         self.ready(true);

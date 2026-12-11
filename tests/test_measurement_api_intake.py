@@ -539,6 +539,17 @@ class MaxFileBytesTests(IntakeCase):
         self.set_widget({"maxFilesize": "many"})
         self.assertEqual(intake.max_file_bytes(), 10 * 1024 * 1024)
 
+    def test_the_byte_size_of_the_node_applies_with_the_widget_size(self):
+        self.set_widget({"maxFilesize": 10})
+        models.Node.objects.filter(pk=DATA_FILE_NODE_ID).update(
+            config={"maxFileSize": 3 * 1024 * 1024}
+        )
+        self.assertEqual(intake.max_file_bytes(), 3 * 1024 * 1024)
+        models.Node.objects.filter(pk=DATA_FILE_NODE_ID).update(
+            config={"maxFileSize": 30 * 1024 * 1024}
+        )
+        self.assertEqual(intake.max_file_bytes(), 10 * 1024 * 1024)
+
 
 class UploadTests(IntakeCase):
     def test_two_files_are_staged_with_their_hash(self):
@@ -1067,6 +1078,7 @@ class UploadPacketTests(IntakeCase):
         self.assertEqual(len(self.locks(queries)), 1)
 
     def test_the_query_count_of_a_packet_does_not_grow_with_its_files(self):
+        self.packet(self.make_run(), 1)
         small, large = self.make_run(), self.make_run()
         _, few = self.packet(small, 3)
         _, many = self.packet(large, 12)

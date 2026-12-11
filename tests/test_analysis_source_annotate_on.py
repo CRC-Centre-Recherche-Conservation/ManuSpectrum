@@ -5,7 +5,8 @@ from django.test import SimpleTestCase
 
 from manuspectrum.analysis_batches.sources import annotate_on
 from manuspectrum.constants.analysis_batches import TABLE_MAX_ROWS
-from manuspectrum.constants.measurement_files import COMMON_CODES
+from manuspectrum.constants.measurement_files import LAB_SHORT_FORMS as COMMON_CODES
+from tests import matching_fixtures
 
 HEADERS = (
     "Name", "Type", "Value", "Units", "Character", "Character type", "Reference",
@@ -26,6 +27,15 @@ HEADERS = (
 )  # fmt: skip
 
 IMAGE = "https://iiif.example.test/iiif/2/page31v"
+
+
+def setUpModule():
+    global _patches
+    _patches = matching_fixtures.patches()
+
+
+def tearDownModule():
+    matching_fixtures.stop(_patches)
 
 
 def line(**fields):
@@ -225,7 +235,7 @@ class ReadExportTests(SimpleTestCase):
         (partial,) = read([line(Name="spot 7", Character="FTIR")]).partials
         (technique,) = claims(partial, "technique")
         self.assertEqual(technique.value, "ftir")
-        self.assertEqual(technique.rule, "genre of the zone")
+        self.assertEqual(technique.rule, "genre_of_zone")
 
     def test_the_name_family_wins_over_the_genre(self):
         (partial,) = read([line(Name="XRF_03", Character="FTIR")]).partials

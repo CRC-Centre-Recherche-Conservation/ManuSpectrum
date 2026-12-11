@@ -12,14 +12,14 @@ import { t } from "../i18n";
  * the same pair of the word to use where the cell is edited or explained.
  */
 const FIELDS = {
-    code: ["acColumnCode", "Lab code"],
+    code: ["acColumnCode", "Laboratory code"],
     technique: ["acColumnTechnique", "Technique"],
     folio: ["acColumnFolio", "Folio or view"],
     date: ["acColumnDate", "Measurement date"],
-    word: ["acColumnComponent", "Component", ["acLabWord", "Lab word"]],
-    sample: ["acColumnSample", "Sample taken"],
+    word: ["acColumnComponent", "Component", ["acLabWord", "Zone"]],
+    sample: ["acColumnSampling", "Sampling"],
     position: ["acColumnPosition", "Position on the image"],
-    point: ["acFieldPoint", "Spot"],
+    point: ["acFieldPoint", "Measurement spot"],
     note: ["acFieldNote", "Note"],
     instrument: ["acFieldInstrument", "Instrument used"],
     file: ["acFieldFile", "File"],
@@ -34,14 +34,14 @@ const SOURCES = {
     table: ["acClaimSourceTable", "table"],
     header: ["acClaimSourceHeader", "file header"],
     name: ["acClaimSourceName", "file name"],
-    annotations: ["acClaimSourceAnnotations", "annotation export"],
+    annotations: ["acClaimSourceAnnotations", "Annotate-On export"],
     images: ["acClaimSourceImages", "image files"],
     campaign: ["acClaimSourceCampaign", "campaign"],
 };
 
 const SOURCES_WITH_ARTICLE = {
-    existing: ["acSourceExisting", "the stored analysis"],
-    typed: ["acSourceTyped", "what you typed"],
+    existing: ["acSourceExisting", "the existing analysis"],
+    typed: ["acSourceTyped", "manual entry"],
     table: ["acSourceTable", "the table"],
     header: ["acSourceHeader", "the file headers"],
     name: ["acSourceName", "the file names"],

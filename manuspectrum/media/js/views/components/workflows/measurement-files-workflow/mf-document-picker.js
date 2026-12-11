@@ -12,6 +12,7 @@ import "bindings/select2-query";
 import ResourceInstanceSelectViewModel from "viewmodels/resource-instance-select";
 import resourceUtils from "utils/resource";
 import { t } from "utils/i18n";
+import { campaignLink, workflowsOf } from "utils/analysis-campaign/passages";
 import {
     createLatest,
     documentsAjax,
@@ -59,7 +60,9 @@ const lookupName = async (id) => {
  * Returns the members the markup binds: `ready`, `locked`, `documentId`,
  * `documentName`, `projectId`, `projectName`, `moreHint`, `status`,
  * `statusBusy`, `statusError`, `initial`, `projectSelectId`,
- * `documentSelectId`, `projectPicker`, `documentConfig`; and for the host:
+ * `documentSelectId`, `projectPicker`, `documentConfig`, `campaignLink` (the
+ * way on to the analysis campaign of the Document, or null: it needs the
+ * plugin in the `workflows` of `fields`); and for the host:
  * `loaded` (promise, settled once the Project graph is known), `loadStatus`,
  * `projectNameOf`, `set(selection, projectName)` (state change that loads
  * nothing), `apply(selection, projectName)` (same, then loads the status),
@@ -87,6 +90,13 @@ export const createDocumentPicker = ({
     self.projectName = ko.observable("");
     self.moreHint = ko.observable(null);
     self.status = ko.observable(null);
+    self.workflows = ko.observableArray([]);
+    self.campaignLink = ko.pureComputed(() =>
+        campaignLink(self.documentId(), {
+            plugin: arches.urls.plugin,
+            workflows: self.workflows(),
+        }),
+    );
     self.statusBusy = ko.observable(false);
     self.statusError = ko.observable(null);
     self.initial = {
@@ -106,7 +116,10 @@ export const createDocumentPicker = ({
     self.loaded = Promise.resolve()
         .then(fields)
         .then(
-            (answer) => answer?.project?.graphids || [],
+            (answer) => {
+                self.workflows(workflowsOf(answer));
+                return answer?.project?.graphids || [];
+            },
             () => [],
         )
         .then((ids) => {
