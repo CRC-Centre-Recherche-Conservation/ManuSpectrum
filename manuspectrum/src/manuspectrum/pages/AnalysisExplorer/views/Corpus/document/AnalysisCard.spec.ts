@@ -76,23 +76,57 @@ describe("AnalysisCard", () => {
     it("opens the Component card from the studied component line", async () => {
         const { wrapper, store } = mountCard(
             analysisPayload({
-                component: {
-                    id: uuid(701),
-                    model: "component",
-                    name: label("f. 1v — initial"),
-                },
+                components: [
+                    {
+                        id: uuid(701),
+                        model: "component",
+                        name: label("f. 1v — initial"),
+                    },
+                ],
             }),
         );
         store.openDocument(uuid(1));
         const button = wrapper.get(".details dd button.component-link");
         expect(button.text()).toBe("f. 1v — initial");
+        const titles = wrapper.findAll(".details dt").map((dt) => dt.text());
+        expect(titles).toContain("Studied component");
         await button.trigger("click");
         expect(store.focus).toEqual({ kind: "component", id: uuid(701) });
         expect(store.folioView).toBe("analyses");
     });
 
+    it("lists every component the analysis observes, each opening its card", async () => {
+        const { wrapper, store } = mountCard(
+            analysisPayload({
+                components: [
+                    {
+                        id: uuid(701),
+                        model: "component",
+                        name: label("Initial"),
+                    },
+                    {
+                        id: uuid(702),
+                        model: "component",
+                        name: label("Border"),
+                    },
+                ],
+            }),
+        );
+        store.openDocument(uuid(1));
+        const buttons = wrapper.findAll(".details dd button.component-link");
+        expect(buttons.map((button) => button.text())).toEqual([
+            "Initial",
+            "Border",
+        ]);
+        await buttons[1].trigger("click");
+        expect(store.focus).toEqual({ kind: "component", id: uuid(702) });
+        const titles = wrapper.findAll(".details dt").map((dt) => dt.text());
+        expect(titles).toContain("Studied components");
+        expect(titles).not.toContain("Studied component");
+    });
+
     it("shows no component line without a component", () => {
-        const { wrapper } = mountCard(analysisPayload({ component: null }));
+        const { wrapper } = mountCard(analysisPayload({ components: [] }));
         expect(wrapper.find("button.component-link").exists()).toBe(false);
     });
 

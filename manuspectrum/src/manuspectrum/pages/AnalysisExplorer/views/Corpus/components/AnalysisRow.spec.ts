@@ -26,11 +26,13 @@ function mountRow(overrides = {}) {
         props: {
             hit: analysisHit(1, {
                 technique: FORS,
-                component: {
-                    id: uuid(2),
-                    model: "component",
-                    name: label("Initial P"),
-                },
+                components: [
+                    {
+                        id: uuid(2),
+                        model: "component",
+                        name: label("Initial P"),
+                    },
+                ],
                 ...overrides,
             }),
         },
@@ -42,6 +44,23 @@ beforeEach(() => {
 });
 
 describe("AnalysisRow", () => {
+    it("names every component the analysis observes", () => {
+        const wrapper = mountRow({
+            components: [
+                { id: uuid(2), model: "component", name: label("Initial P") },
+                { id: uuid(3), model: "component", name: label("Border") },
+            ],
+        });
+        expect(wrapper.find(".where .components").text()).toBe(
+            "Initial P, Border",
+        );
+    });
+
+    it("names no component for an analysis of the document itself", () => {
+        const wrapper = mountRow({ components: [] });
+        expect(wrapper.find(".where .components").exists()).toBe(false);
+    });
+
     it("heads the result with the analysis name", () => {
         const wrapper = mountRow();
         expect(wrapper.find("h3").text()).toBe("MS1_f12_XRF_03");

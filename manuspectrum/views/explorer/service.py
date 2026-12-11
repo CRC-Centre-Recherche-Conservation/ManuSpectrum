@@ -486,7 +486,14 @@ def production_dates(values, rid):
 
 
 def structure(visible, user, part_of=None):
-    """``{analysis id: (document id, component id or None)}`` along the first visible chain, sorted.
+    """``{analysis id: (document id, component ids)}``, the ids sorted, along the first visible target.
+
+    The document is the one of the first visible target in id order: a
+    visible Document target is that document, a visible Component gives its
+    first visible document. The components are every visible Component
+    target whose visible documents include that document; the empty tuple
+    is an observation at document level. A target outside that document is
+    left out (the data is kept as entered).
 
     *part_of* is the component → documents map the caller already holds.
     """
@@ -496,17 +503,29 @@ def structure(visible, user, part_of=None):
     observed = _links("analysis", "component_observed", readable)
     found = {}
     for analysis in visible.analyses:
-        for target in sorted(observed.get(analysis, ())):
+        targets = sorted(observed.get(analysis, ()))
+        document = None
+        for target in targets:
             if target in visible.documents:
-                found[analysis] = (target, None)
+                document = target
                 break
             if target in visible.components:
                 documents = sorted(
                     d for d in part_of.get(target, ()) if d in visible.documents
                 )
                 if documents:
-                    found[analysis] = (documents[0], target)
+                    document = documents[0]
                     break
+        if document is None:
+            continue
+        found[analysis] = (
+            document,
+            tuple(
+                t
+                for t in targets
+                if t in visible.components and document in part_of.get(t, ())
+            ),
+        )
     return found
 
 
@@ -645,19 +664,22 @@ def material_components(visible, chains, objects_of):
     """``{identified material: sorted ids of the visible components linked to it}``.
 
     A material is linked to a component it observes (``object_observed``) or
-    that is observed by a visible analysis it cites as evidence. Every
+    that is observed by a visible analysis it cites as evidence (every
+    component of that analysis). Every
     surface that relates a material to a component reads this one rule: the
     kept materials of ``match_payload``, the ``components`` of the payload.
     The colour of a row never reads it: a row carries the material's own
-    colour and its own component's.
+    colour and its own components'.
     """
     found = {}
     for c in visible.characterizations:
         linked = set(objects_of.get(c, ())) & visible.components
         for analysis in visible.evidence.get(c, ()):
-            component = chains.get(analysis, (None, None))[1]
-            if component in visible.components:
-                linked.add(component)
+            linked.update(
+                k
+                for k in chains.get(analysis, (None, ()))[1]
+                if k in visible.components
+            )
         found[c] = tuple(sorted(linked))
     return found
 
@@ -675,16 +697,22 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
     each material's ``material`` and ``layer`` values are closed the same
     way, so ``meets`` and the plain-facet test stay exact membership.
 
-    A row's ``places`` are the production places of its component and of its
+    A row's ``components`` are the sorted ids of the components it observes
+    (empty at document level); one without a name is left out of the row, and
+    a row whose components all lack a name is left out.
+    Its ``places`` are the production places of every component and of its
     document with their visible ancestors (sorted ids); its ``periods`` hold
-    the production bounds in years, the component's when it has one, else the
-    document's.
+    the production spans in years, a sorted list of ``(start, end,
+    approximate)``: one per component that has dates, else the document's.
+    The period filter keeps a row when any span meets it, the counts file it
+    once in each century any span overlaps, and the bounds take the extremes
+    of every span.
 
-    A row's ``characterizations`` hold one entry per identified material it
-    cites, plus one without material when its component has a colour and
-    nothing cites it. The entry of a cited material holds its own
-    ``color_aspect`` extended with the ``color_features`` of the row's
-    component, one object per (material, component); *objects_of* is read
+    A row's ``characterizations`` hold one entry per (identified material it
+    cites, component), plus one per component with a colour when nothing
+    cites the row (one entry without component when it has none). The entry
+    of a cited material holds its own ``color_aspect`` extended with the
+    ``color_features`` of that component; *objects_of* is read
     when omitted. The second value holds, per material, the values of the
     kept-materials rule of ``match_payload``: ``colour`` is its own colour
     plus those of every component linked to it (``material_components``).
@@ -714,14 +742,14 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
     )
     linked = material_components(visible, chains, objects_of)
     parts = Values(
-        {c for _, c in chains.values() if c}
+        {c for _, cs in chains.values() for c in cs}
         | {k for components in linked.values() for k in components},
         ["comp_type", "comp_colour"],
         user,
     )
 
     documents = {d for d, _ in chains.values()}
-    components = {c for _, c in chains.values() if c}
+    components = {c for _, cs in chains.values() for c in cs}
     produced = {
         "doc": Values(
             documents,
@@ -745,22 +773,28 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
 
     produced_by_chain = {}
 
-    def production_of(document, component):
+    def production_of(document, comps):
         """``(places, periods)`` of a chain, one object shared by its rows."""
-        key = (document, component)
+        key = (document, comps)
         if key not in produced_by_chain:
             places = set()
-            for own in (own_places[document], own_places.get(component, ())):
+            for own in (
+                own_places[document],
+                *(own_places.get(c, ()) for c in comps),
+            ):
                 for place in own:
                     places |= reach.get(place, set())
-            period = (
-                _production_of(produced["comp"], component, "comp")
-                if component
-                else None
-            ) or _production_of(produced["doc"], document, "doc")
+            spans = [
+                s
+                for s in (_production_of(produced["comp"], c, "comp") for c in comps)
+                if s
+            ]
+            if not spans:
+                found = _production_of(produced["doc"], document, "doc")
+                spans = [found] if found else []
             produced_by_chain[key] = (
                 sorted(places),
-                {"production": period, "modification": None},
+                {"production": sorted(set(spans)) or None, "modification": None},
             )
         return produced_by_chain[key]
 
@@ -782,7 +816,7 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
         for ref in memo.refs(value)[:1]:
             used.setdefault(ref["id"], (ref["uri"], value))
 
-    all_components = {c for _, c in chains.values() if c} | {
+    all_components = {c for _, cs in chains.values() for c in cs} | {
         k for components in linked.values() for k in components
     }
     types_of = {
@@ -873,14 +907,16 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
     parents = parent_chains(used)
     marks = technique_marks(used, parents)
     ancestors = ancestor_terms(used, parents)
-    related = {d for d, _ in chains.values()} | {c for _, c in chains.values() if c}
+    related = {d for d, _ in chains.values()} | {
+        c for _, cs in chains.values() for c in cs
+    }
     label_of = names(related, language, user)
     techniques_of = {}
     terms_memo, by_input, cited_memo = {}, {}, {}
 
-    def terms_of(technique, component, cited):
+    def terms_of(technique, comps, cited):
         """The ``terms`` of a row: its technique, component types and cited materials, closed; one dict per distinct value."""
-        given = (technique, component, tuple(cited))
+        given = (technique, tuple(comps), tuple(cited))
         if given not in by_input:
             if given[2] not in cited_memo:
                 cited_memo[given[2]] = (
@@ -889,7 +925,10 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
                 )
             key = (
                 closed("technique", (technique,) if technique else ()),
-                closed("partType", types_of.get(component, ())),
+                closed(
+                    "partType",
+                    frozenset().union(*(types_of.get(c, ()) for c in comps)),
+                ),
                 *cited_memo[given[2]],
             )
             by_input[given] = terms_memo.setdefault(
@@ -899,9 +938,13 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
 
     rows = []
     for a in analyses:
-        document, component = chains[a]
-        if document not in label_of or (component and component not in label_of):
+        document, comps = chains[a]
+        if document not in label_of:
             continue
+        named = tuple(c for c in comps if c in label_of)
+        if comps and not named:
+            continue
+        comps = named
         technique_value = values.first(a, "technique")
         techniques = memo.refs(technique_value)
         technique = None
@@ -938,9 +981,7 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
             kinds.append("file")
         name = name_of(values.get(a, "an_name"), analysis_model, a, language)
         texts = [t for v in values.get(a, "an_name") for t in string_texts(v).values()]
-        texts += [label_of[document]["value"]] + (
-            [label_of[component]["value"]] if component else []
-        )
+        texts += [label_of[document]["value"]] + [label_of[c]["value"] for c in comps]
         if technique:
             texts += list(memo.terms(technique_value)) + list(
                 ancestors.get(technique["id"], ())
@@ -958,7 +999,7 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
                 "name": name,
                 "technique": technique,
                 "document": document,
-                "component": component,
+                "components": list(comps),
                 "canvas": rewrite_legacy_url(_canvas_of(values.first(a, "zone")) or "")
                 or None,
                 "date": date,
@@ -972,31 +1013,29 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
                 "layers": _unique(refs_of("layer")),
                 "elements": _unique(refs_of("elements")),
                 "characterizations": (
-                    [entry_of(c, component) for c in cited]
-                    or ([part_entry(component)] if colours_of(component) else [])
+                    [entry_of(c, k) for c in cited for k in comps or (None,)]
+                    or [part_entry(k) for k in comps if colours_of(k)]
                 ),
                 "partTypes": _unique(
                     [
                         r
-                        for v in (
-                            parts.get(component, "comp_type") if component else []
-                        )
+                        for k in comps
+                        for v in parts.get(k, "comp_type")
                         for r in memo.refs(v)
                     ]
                 ),
                 "partColours": _unique(
                     [
                         r
-                        for v in (
-                            parts.get(component, "comp_colour") if component else []
-                        )
+                        for k in comps
+                        for v in parts.get(k, "comp_colour")
                         for r in memo.refs(v)
                     ]
                 ),
                 "swatches": {
                     ref["uri"]: memo.swatch(item)
                     for v in [
-                        *(parts.get(component, "comp_colour") if component else []),
+                        *(v for k in comps for v in parts.get(k, "comp_colour")),
                         *(v for c in cited for v in characterizations.get(c, "colour")),
                     ]
                     for item in (v if isinstance(v, list) else [v])
@@ -1005,10 +1044,10 @@ def _corpus_rows(user, language, visible, chains, projects_of, objects_of=None):
                 "dataKinds": kinds,
                 "unpublished": a in visible.unpublished,
                 "text": " ".join(memo.fold(t) for t in texts),
-                "places": production_of(document, component)[0],
-                "periods": production_of(document, component)[1],
+                "places": production_of(document, comps)[0],
+                "periods": production_of(document, comps)[1],
                 "terms": terms_of(
-                    technique["uri"] if technique else None, component, cited
+                    technique["uri"] if technique else None, comps, cited
                 ),
             }
         )
@@ -1125,16 +1164,20 @@ def build_bundle(user, language, visible):
     colour_items, colour_labels, colour_swatches = colour_list(language)
     label_of = names(
         {r["document"] for r in rows}
-        | {r["component"] for r in rows if r["component"]}
+        | {c for r in rows for c in r["components"]}
         | visible.documents,
         language,
         user,
     )
     rows = [
-        r
+        (
+            {**r, "components": [c for c in r["components"] if c in label_of]}
+            if any(c not in label_of for c in r["components"])
+            else r
+        )
         for r in rows
         if r["document"] in label_of
-        and (not r["component"] or r["component"] in label_of)
+        and (not r["components"] or any(c in label_of for c in r["components"]))
     ]
     documents = [d for d in visible.documents if d in label_of]
     by_document = defaultdict(list)
@@ -1150,11 +1193,11 @@ def build_bundle(user, language, visible):
     names_folded = {d: folded(label_of[d]["value"]) for d in documents}
     placed = {place for row in rows for place in row["places"]}
     drafts = unpublished_resource_ids(placed)
-    produced = [r["periods"]["production"] for r in rows if r["periods"]["production"]]
+    produced = [span for r in rows for span in (r["periods"]["production"] or ())]
     order = {
         row["id"]: (
             folded(label_of[row["document"]]["value"]),
-            row["component"] or "",
+            row["components"][0] if row["components"] else "",
             folded(row["name"]["value"]),
             row["id"],
         )
@@ -1412,7 +1455,7 @@ def _facet_values(row, key):
     if key in TERM_FACETS:
         return row["terms"][key]
     if key == "part":
-        return [row["component"]] if row["component"] else []
+        return row["components"]
     if key == "year":
         return [str(row["year"])] if row["year"] else []
     if key == "place":
@@ -1463,9 +1506,7 @@ def analysis_hit(row, label_of):
         "name": row["name"],
         "technique": row["technique"],
         "document": _ref(row["document"], "document", label_of),
-        "component": (
-            _ref(row["component"], "component", label_of) if row["component"] else None
-        ),
+        "components": [_ref(c, "component", label_of) for c in row["components"]],
         "canvas": row["canvas"],
         "date": row["date"],
         "dataKinds": row["dataKinds"],
@@ -1498,6 +1539,15 @@ def meets(values, wanted):
     return all(values[key] & selected for key, selected in wanted)
 
 
+def spans_meet(spans, filters):
+    """Whether any of *spans* (``(start, end, approximate)``, None or empty without a date) meets the ``period`` of *filters* (``bounds_meet``)."""
+    if not filters["period"]:
+        return True
+    if not spans:
+        return filters["undated"]
+    return any(bounds_meet(span, filters) for span in spans)
+
+
 def bounds_meet(bounds, filters):
     """Whether years ``(start, end)`` meet the ``period`` of *filters*: true without one.
 
@@ -1518,7 +1568,7 @@ def in_period(row, filters):
     """Whether *row* meets the ``period`` of *filters* for its ``periodEvent`` (``bounds_meet``)."""
     if not filters["period"]:
         return True
-    return bounds_meet(row["periods"].get(filters["periodEvent"]), filters)
+    return spans_meet(row["periods"].get(filters["periodEvent"]), filters)
 
 
 def row_filter(rows, query, universe=None):
@@ -1674,7 +1724,7 @@ def century(year):
 
 def period_bounds_of(rows, event):
     """``(min start, max end)`` years of the *rows* dated for *event*; None without one."""
-    dated = [row["periods"][event] for row in rows if row["periods"].get(event)]
+    dated = [span for row in rows for span in (row["periods"].get(event) or ())]
     if not dated:
         return None
     return min(p[0] for p in dated), max(p[1] for p in dated)
@@ -1685,7 +1735,7 @@ def period_facet(rows, keep, event, bounds):
 
     One bucket per century from the one of ``min`` to the one of ``max``. A row
     kept by ``keep(row, skip="period")`` (the other selections, the period
-    left out) counts in every century its years overlap; ``undated`` counts
+    left out) counts once in every century one of its spans overlaps; ``undated`` counts
     the kept rows without a date for *event*.
     """
     if bounds is None:
@@ -1697,14 +1747,18 @@ def period_facet(rows, keep, event, bounds):
     for row in rows:
         if not keep(row, "period"):
             continue
-        years = row["periods"].get(event)
-        if years is None:
+        spans = row["periods"].get(event)
+        if not spans:
             undated += 1
             continue
-        for index in range(
-            max(first, century(years[0])), min(last, century(years[1])) + 1
-        ):
-            counts[index] += 1
+        indexes = {
+            index
+            for years in spans
+            for index in range(
+                max(first, century(years[0])), min(last, century(years[1])) + 1
+            )
+        }
+        counts.update(indexes)
     return {
         "key": "period",
         "group": "document",
@@ -2629,8 +2683,8 @@ def document_payload(document_id, user, language, ticket=None):
     measured (a frame stamp or the image's description). A zone whose unit was
     not measured carries it as ``unit``.
     A zone on a canvas the manifest does not list is left out; an analysis
-    without zones is not located on a page and names the Component it
-    observed (``component``, None on the document). ``components`` lists the
+    without zones is not located on a page and names the Components it
+    observed (``components``, empty on the document). ``components`` lists the
     visible Components placed on its pages (``component_zones``) or observed
     by one of its analyses, the placed ones by first page then name, the
     others by name after them. ``manifest`` is the manifest reference of the
@@ -2684,7 +2738,7 @@ def document_payload(document_id, user, language, ticket=None):
                 "dataKind": (row["dataKinds"] or ["file"])[0],
                 "unpublished": row["unpublished"],
                 "zones": zones.get(row["id"], []),
-                "component": row["component"],
+                "components": row["components"],
             }
         )
     summaries = characterization_summaries(
@@ -2703,7 +2757,7 @@ def document_payload(document_id, user, language, ticket=None):
         for v in values.get(document_id, "doc_owner")
         if isinstance(v, dict) and str(v.get("resourceId")) in shown
     ]
-    observed = {row["component"] for row in rows if row["component"]}
+    observed = {c for row in rows for c in row["components"]}
     label_of = names(
         {document_id} | set(owners[:1]) | set(placed) | observed,
         language,
@@ -3102,7 +3156,8 @@ def analysis_payload(analysis_id, user, language):
     if analysis_id not in visible.analyses or analysis_id not in bundle.chains:
         return None
     row = bundle.by_id[analysis_id]
-    document, component = bundle.chains[analysis_id]
+    document, _ = bundle.chains[analysis_id]
+    components = row["components"]
     values = Values(
         [analysis_id],
         [
@@ -3125,7 +3180,7 @@ def analysis_payload(analysis_id, user, language):
     instruments = linkable(links["instruments"].get(analysis_id, ()), user)
     ids = (
         {document}
-        | ({component} if component else set())
+        | set(components)
         | set(projects)
         | set(samples)
         | set(row["operators"])
@@ -3184,7 +3239,7 @@ def analysis_payload(analysis_id, user, language):
             "end": end,
         },
         "document": ref(document),
-        "component": ref(component) if component else None,
+        "components": refs(components),
         "sample": ref(samples[0]) if samples else None,
         "files": files,
         "conditions": conditions,

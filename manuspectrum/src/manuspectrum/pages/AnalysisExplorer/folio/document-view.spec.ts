@@ -24,7 +24,7 @@ function payload() {
                 technique: XRF.uri,
                 dataKind: "xy",
                 unpublished: false,
-                component: uuid(701),
+                components: [uuid(701)],
                 zones: [
                     {
                         canvas: 0,
@@ -46,7 +46,7 @@ function payload() {
                 technique: null,
                 dataKind: "file",
                 unpublished: true,
-                component: null,
+                components: [],
                 zones: [],
             },
         ],
@@ -57,11 +57,11 @@ function payload() {
 describe("documentView", () => {
     it("carries the component each analysis observes onto its zones and its place in the unlocated list", () => {
         const view = documentView(payload(), null);
-        expect(view.annotations.map((entry) => entry.component)).toEqual([
-            uuid(701),
-            uuid(701),
+        expect(view.annotations.map((entry) => entry.components)).toEqual([
+            [uuid(701)],
+            [uuid(701)],
         ]);
-        expect(view.unlocated.map((entry) => entry.component)).toEqual([null]);
+        expect(view.unlocated.map((entry) => entry.components)).toEqual([[]]);
     });
 
     it("spreads each analysis over its zones on the canvases their positions name", () => {
@@ -94,7 +94,7 @@ describe("documentView", () => {
                 technique: null,
                 dataKind: "file",
                 unpublished: true,
-                component: null,
+                components: [],
                 match: true,
             },
         ]);

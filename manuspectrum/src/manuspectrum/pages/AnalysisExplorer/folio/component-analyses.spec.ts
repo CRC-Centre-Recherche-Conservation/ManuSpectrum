@@ -33,7 +33,7 @@ function analysis(
         technique: XRF.uri,
         dataKind: "xy",
         unpublished: false,
-        component: COMPONENT,
+        components: [COMPONENT],
         zones: [],
         ...overrides,
     };
@@ -69,7 +69,7 @@ describe("componentAnalyses", () => {
                 },
             ],
         });
-        const elsewhere = analysis(3, { component: uuid(702) });
+        const elsewhere = analysis(3, { components: [uuid(702)] });
         const shown = view([
             located,
             analysis(2, { unpublished: true }),
@@ -84,6 +84,24 @@ describe("componentAnalyses", () => {
         expect(entries[0].style?.code).toBe(XRF.code);
         expect(entries[1].unpublished).toBe(true);
         expect(entries[0].dataKind).toBe("xy");
+    });
+
+    it("lists an analysis observing several components under each of them", () => {
+        const shown = view([
+            analysis(1, { components: [COMPONENT, uuid(702)] }),
+            analysis(2, { components: [uuid(702)] }),
+        ]);
+        const styles = techniqueStyles([XRF], label("Analysis"));
+        expect(
+            componentAnalyses(shown, COMPONENT, styles).map(
+                (entry) => entry.id,
+            ),
+        ).toEqual([uuid(101)]);
+        expect(
+            componentAnalyses(shown, uuid(702), styles).map(
+                (entry) => entry.id,
+            ),
+        ).toEqual([uuid(101), uuid(102)]);
     });
 
     it("marks the analyses the filters drop and finds none for an unknown component", () => {
@@ -113,8 +131,8 @@ describe("componentMaterials and characterizationComponents", () => {
         const payload = documentPayload({
             techniques: { [XRF.uri]: XRF },
             analyses: [
-                analysis(1, { component: component.id }),
-                analysis(2, { component: other.id }),
+                analysis(1, { components: [component.id] }),
+                analysis(2, { components: [other.id] }),
             ],
             components: [component, other],
             characterizations: summaries,

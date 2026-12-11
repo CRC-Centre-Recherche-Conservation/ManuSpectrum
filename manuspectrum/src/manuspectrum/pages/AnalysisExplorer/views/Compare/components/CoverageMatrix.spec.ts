@@ -264,6 +264,39 @@ describe("CoverageMatrix", () => {
         );
     });
 
+    it("shows an analysis observing two components in the cell of each", () => {
+        const view = mount(CoverageMatrix, {
+            props: {
+                rows: [
+                    {
+                        ...ROWS[0],
+                        counts: { xrf: 1 },
+                        components: [
+                            { component: COMPONENT, counts: { xrf: 1 } },
+                            {
+                                component: {
+                                    ...COMPONENT,
+                                    id: "00000000-0000-4000-8000-0000000009a2",
+                                    name: { value: "Border", lang: "en" },
+                                },
+                                counts: { xrf: 1 },
+                            },
+                        ],
+                    },
+                ],
+                techniques: [FORS, XRF],
+            },
+        });
+        expect(
+            view
+                .findAll("tbody .cell")
+                .map((cell) => cell.attributes("aria-label")),
+        ).toEqual([
+            "f. 1r, Initial T, XRF: 1 analysis",
+            "f. 1r, Border, XRF: 1 analysis",
+        ]);
+    });
+
     it("leaves out a technique no row shown counts", () => {
         const view = mount(CoverageMatrix, {
             props: { rows: [ROWS[1]], techniques: [FORS, XRF] },

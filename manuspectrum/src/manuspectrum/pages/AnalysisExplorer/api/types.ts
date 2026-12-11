@@ -127,7 +127,8 @@ export interface AnalysisHit {
     name: Label;
     technique: Technique | null;
     document: Ref;
-    component: Ref | null;
+    /** The Components the analysis observed, by id; empty on the document itself. */
+    components: Ref[];
     canvas: string | null;
     date: string | null;
     dataKinds: DataKind[];
@@ -182,8 +183,8 @@ export interface DocumentAnalysis {
     dataKind: DataKind;
     unpublished: boolean;
     zones: AnalysisZone[];
-    /** Id of the Component the analysis observed (a key of `DocumentPayload.components`); null on the document itself. */
-    component: string | null;
+    /** Ids of the Components the analysis observed (keys of `DocumentPayload.components`); empty on the document itself. */
+    components: string[];
 }
 
 /** A visible Component of a document, placed on its pages (own zones, by page then feature id) or observed by one of its analyses (no zone). */
@@ -542,7 +543,8 @@ export interface AnalysisPayload {
     projects: Ref[];
     date: DateRange;
     document: Ref;
-    component: Ref | null;
+    /** The Components the analysis observed; empty on the document itself. */
+    components: Ref[];
     sample: Ref | null;
     files: FileEntry[];
     conditions: { type: ValueRef | null; html: string; lang: string }[];
@@ -602,7 +604,7 @@ export interface ItemsResponse {
     missing: string[];
 }
 
-/** The analyses of a coverage row observing one component (null: the folio itself, no component), by technique id. */
+/** The analyses of a coverage row observing one component (null: the folio itself, no component), by technique id. An analysis counts in each of its components' cells. */
 export interface SynthesisCoverageComponent {
     component: Ref | null;
     counts: Record<string, number>;
@@ -617,9 +619,11 @@ export interface SynthesisCoverage {
     document: string;
     counts: Record<string, number>;
     /**
-     * `counts` split by the component each analysis observes (`AnalysisHit.component`),
-     * summing to `counts`: null first, then the components by the first row of
-     * the response they appear in, then name.
+     * `counts` split by the components each analysis observes (`AnalysisHit.components`):
+     * an analysis counts once in `counts` and once in each of its components' cells,
+     * so the cells may sum to more than `counts`; null (document-level analyses)
+     * first, then the components by the first row of the response they appear in,
+     * then name.
      */
     components: SynthesisCoverageComponent[];
 }
@@ -948,7 +952,7 @@ export const SHAPE_KEYS = {
         name: true,
         technique: true,
         document: true,
-        component: true,
+        components: true,
         canvas: true,
         date: true,
         dataKinds: true,
@@ -979,7 +983,7 @@ export const SHAPE_KEYS = {
         dataKind: true,
         unpublished: true,
         zones: true,
-        component: true,
+        components: true,
     } satisfies Record<keyof DocumentAnalysis, true>,
     AnalysisZone: {
         canvas: true,
@@ -1040,7 +1044,7 @@ export const SHAPE_KEYS = {
         projects: true,
         date: true,
         document: true,
-        component: true,
+        components: true,
         sample: true,
         files: true,
         conditions: true,
