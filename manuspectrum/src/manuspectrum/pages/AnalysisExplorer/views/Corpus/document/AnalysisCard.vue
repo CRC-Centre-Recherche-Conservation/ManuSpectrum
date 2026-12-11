@@ -503,18 +503,28 @@ function focusHeading(): void {
                         <span>{{ date }}</span>
                     </dd>
                 </template>
-                <template v-if="analysis.component">
+                <template v-if="analysis.components.length > 0">
                     <dt>
-                        <span>{{ $gettext("Studied component") }}</span>
+                        <span>{{
+                            analysis.components.length > 1
+                                ? $gettext("Studied components")
+                                : $gettext("Studied component")
+                        }}</span>
                     </dt>
-                    <dd :lang="analysis.component.name.lang">
-                        <button
-                            type="button"
-                            class="component-link"
-                            @click="openComponent(analysis.component.id)"
+                    <dd>
+                        <template
+                            v-for="(component, index) in analysis.components"
+                            :key="component.id"
+                            ><span v-if="index > 0">, </span
+                            ><button
+                                type="button"
+                                class="component-link"
+                                :lang="component.name.lang"
+                                @click="openComponent(component.id)"
+                            >
+                                <span>{{ component.name.value }}</span>
+                            </button></template
                         >
-                            <span>{{ analysis.component.name.value }}</span>
-                        </button>
                     </dd>
                 </template>
                 <template v-if="analysis.sample">
