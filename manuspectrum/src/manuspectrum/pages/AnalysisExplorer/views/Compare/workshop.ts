@@ -9,6 +9,7 @@ import {
 import type { XyView } from "utils/xy-views";
 import type {
     Label,
+    Ref,
     SeriesProcessing,
 } from "@/manuspectrum/pages/AnalysisExplorer/api/types.ts";
 import type { NodeId } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/linked/node-id.ts";
@@ -107,6 +108,16 @@ export interface LegendEntry {
     pressed: boolean;
 }
 
+/** The names of `components` as one label, joined by « , »; its language is the one they share, else empty; null for none. */
+export function joinedComponents(components: readonly Ref[]): Label | null {
+    if (components.length === 0) return null;
+    const langs = new Set(components.map((entry) => entry.name.lang));
+    return {
+        value: components.map((entry) => entry.name.value).join(", "),
+        lang: langs.size === 1 ? components[0].name.lang : "",
+    };
+}
+
 /** One slot in the workshop's legend, its files under it. */
 export interface LegendGroup {
     slot: number;
@@ -115,7 +126,7 @@ export interface LegendGroup {
     analysis: Label;
     /** The code of its analysis' technique; null without one. */
     technique: string | null;
-    /** The component its analysis observes; null when it names none. */
+    /** The components its analysis observes, joined by « , » (the language when they share one); null when it names none. */
     component: Label | null;
     /** The label of the folio its analysis is placed on; null when unknown. */
     folio: string | null;

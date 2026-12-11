@@ -1332,11 +1332,13 @@ describe("XyWorkshop", () => {
         placed.analysis = {
             ...placed.analysis,
             canvas: FOLIO_CANVAS,
-            component: {
-                id: uuid(951),
-                model: "component",
-                name: label("Border"),
-            },
+            components: [
+                {
+                    id: uuid(951),
+                    model: "component",
+                    name: label("Border"),
+                },
+            ],
         };
         const bare = curve(1, 2);
         bare.analysis = { ...bare.analysis, technique: null };
@@ -1352,6 +1354,19 @@ describe("XyWorkshop", () => {
         expect(first.find(".ctx .file").text()).toBe("S1.csv");
         expect(second.find(".technique").exists()).toBe(false);
         expect(second.find(".ctx").exists()).toBe(false);
+    });
+
+    it("joins every component a slot's analysis observes in its legend entry", async () => {
+        const two = curve(2, 4);
+        two.analysis = {
+            ...two.analysis,
+            components: [
+                { id: uuid(951), model: "component", name: label("Border") },
+                { id: uuid(952), model: "component", name: label("Initial") },
+            ],
+        };
+        const both = await mountWorkshop([two]);
+        expect(both.find(".ctx .component").text()).toBe("Border, Initial");
     });
 
     it("draws a window's only curve solid in the first hue even when its item is slot 21", async () => {
