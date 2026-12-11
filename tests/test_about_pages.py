@@ -564,9 +564,10 @@ class LegalPagesTests(TestCase):
                 "iiif.unicaen.fr",
                 "tiles.openfreemap.org",
                 "vtiles.openhistoricalmap.org",
-                "fonts.googleapis.com",
             ):
                 self.assertIn(host, html, f"{lang}: {host}")
+            for gone in ("fonts.googleapis.com", "fonts.gstatic.com", "Google Fonts"):
+                self.assertNotIn(gone, html, f"{lang}: {gone}")
             self.assertNotIn("CKEditor", html)
             self.assertNotIn("No other page and no other Explorer view", html)
             self.assertNotIn("Aucune autre page", html)
