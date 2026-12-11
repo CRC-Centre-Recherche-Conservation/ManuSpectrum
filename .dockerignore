@@ -13,6 +13,7 @@
 !.stylelintrc.json
 !gettext.config.js
 !webpack.project.js
+!webpack-project/
 !webpack/
 !manuspectrum/
 !deploy/docker/

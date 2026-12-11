@@ -1285,3 +1285,51 @@ class PermissionTabPayloadTests(unittest.TestCase):
             r'name="resource_permission_data"',
             self.RECHECK,
         )
+
+
+class CoreStylesheetRemoteImportTests(unittest.TestCase):
+    MEDIA = Path(arches.__file__).parent / "app/media"
+    IMPORT = re.compile(
+        r"""@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s)"';]+))""", re.I
+    )
+    URL = re.compile(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)"']+))\s*\)""", re.I)
+    REMOTE = re.compile(r"^(?:https?:)?//", re.I)
+
+    def _walk(self, start):
+        seen, remote, queue = set(), set(), [start]
+        while queue:
+            path = queue.pop()
+            if path in seen:
+                continue
+            seen.add(path)
+            css = re.sub(r"/\*.*?\*/", "", path.read_text(), flags=re.S)
+            for match in self.IMPORT.finditer(css):
+                target = next(group for group in match.groups() if group)
+                if self.REMOTE.match(target):
+                    remote.add((str(path.relative_to(self.MEDIA / "css")), target))
+                else:
+                    queue.append((path.parent / target).resolve())
+            for match in self.URL.finditer(css):
+                target = next(group for group in match.groups() if group)
+                if self.REMOTE.match(target):
+                    remote.add((str(path.relative_to(self.MEDIA / "css")), target))
+        return remote
+
+    def test_main_bundle_reaches_only_the_google_fonts_import(self):
+        self.assertEqual(
+            self._walk(self.MEDIA / "css/main.css"),
+            {("app.css", "//fonts.googleapis.com/css?family=Open+Sans:300,400")},
+            "The remote references of core css/main changed. Google import gone: "
+            "delete webpack-project/drop-remote-css-imports.js, its spec, its line "
+            "in webpack.project.js and this test. New remote @import: the plugin "
+            "already drops it, but review it and the privacy page. Remote url(): "
+            "the plugin does NOT drop it, it needs its own fix.",
+        )
+
+    def test_the_drop_loses_nothing_open_sans_is_local(self):
+        templates = Path(arches.__file__).parent / "app/templates"
+        self.assertIn("css/main", (templates / "rdm.htm").read_text())
+        self.assertIn("css/arches", (templates / "base.htm").read_text())
+        self.assertIn(
+            "../fonts/openSans.css", (self.MEDIA / "css/arches.scss").read_text()
+        )
