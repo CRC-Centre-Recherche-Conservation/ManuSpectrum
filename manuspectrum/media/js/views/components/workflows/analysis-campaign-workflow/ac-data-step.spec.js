@@ -210,6 +210,7 @@ const respond = (url, init = {}) => {
         world.items = world.items.filter((i) => i.kind !== body.kind);
         return reply(200, { items: world.items });
     }
+    if (path === "fields") return reply(200, world.fields || {});
     if (path === "runs/r1/prepare") {
         world.run = { ...world.run, state: "preparing" };
         world.afterPrepare?.();
@@ -364,6 +365,53 @@ describe("the Data step of the analysis campaign", () => {
         });
         expect(el.textContent).toContain("1 point resolved");
         expect(el.textContent).not.toContain("File naming convention");
+    });
+
+    it("lists after a reload every answer the campaign holds and withdraws one", async () => {
+        world.items = [];
+        world.run = {
+            ...RUN,
+            options: {
+                same_name: "join",
+                naming_rule_confirmed: true,
+                excluded_words: ["Lettrine"],
+            },
+        };
+        const { el } = await mount();
+        expect(el.textContent).toContain("3 points resolved");
+        const toggle = [...el.querySelectorAll("button")].find(
+            (b) => b.textContent.trim() === "Show resolved points",
+        );
+        toggle.click();
+        await settle();
+        expect(el.textContent).toContain("Single measurement");
+        expect(el.textContent).toContain("Lettrine");
+        calls.length = 0;
+        const withdraw = [...el.querySelectorAll("button")].find((b) =>
+            b.textContent.includes("Remove this answer"),
+        );
+        withdraw.click();
+        await settle();
+        expect(calls[0].body).toEqual({
+            kind: "same_name",
+            key: "files",
+            forget: true,
+        });
+    });
+
+    it("words a technique question with the label of its family", async () => {
+        world.fields = { families: { ftir: { en: "FTIR" } } };
+        world.items = [
+            {
+                kind: "technique",
+                key: "ftir",
+                rows: [],
+                label: "Which technique?",
+                detail: { candidates: [] },
+            },
+        ];
+        const { el } = await mount();
+        expect(el.textContent).toContain("corresponds to « FTIR »");
     });
 
     it("closes the error of a refused decision with its Close button", async () => {
@@ -588,8 +636,14 @@ describe("the Data step of the analysis campaign", () => {
             l.textContent.includes("Remember for my next campaigns"),
         );
         box.querySelector("input").click();
+        const select = again.el.querySelector(
+            'select[aria-label="Field of the column"]',
+        );
+        select.value = "word";
+        select.dispatchEvent(new Event("change"));
+        await settle();
         calls.length = 0;
-        await press(again.el, "Confirm");
+        await press(again.el, "Associate");
         expect(calls.find((c) => c.method === "POST").body.remember).toBe(true);
     });
 

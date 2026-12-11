@@ -360,6 +360,9 @@ describe("campaign summary step", () => {
         el = mounted.el;
         const button = el.querySelector(".ac-sum-publish button");
         expect(button.textContent).toContain("Publish these 4 drafts");
+        expect(el.querySelector(".ac-sum-publish").textContent).toContain(
+            "2 analyses",
+        );
         run.drafts = 0;
         requests.length = 0;
         button.click();

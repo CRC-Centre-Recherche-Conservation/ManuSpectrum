@@ -73,7 +73,7 @@
                         <!-- ko ifnot: bulk().count -->
                         <div class="d-flex flex-wrap gap-6" role="group" aria-label="{% trans 'Show' %}">
                             <!-- ko foreach: chips -->
-                            <button type="button" class="mf-chip" data-bind="visible: key === 'all' || count() > 0 || $component.chip() === key, css: { 'mf-chip-on': $component.chip() === key }, attr: { 'aria-pressed': $component.chip() === key ? 'true' : 'false' }, click: function() { $component.setChip(key); }">
+                            <button type="button" class="mf-chip" data-bind="visible: key === 'all' || count() > 0 || $component.chip() === key, css: { 'mf-chip-on': $component.chip() === key }, attr: { 'aria-pressed': $component.chip() === key ? 'true' : 'false', title: label + ' ' + count() }, click: function() { $component.setChip(key); }">
                                 <span data-bind="text: label"></span> <b data-bind="text: count"></b>
                             </button>
                             <!-- /ko -->
@@ -136,7 +136,7 @@
                                 <th scope="col" class="ac-sticky-sel"><input type="checkbox" aria-label="{% trans 'Select all the measurements shown' %}" data-bind="mfState: allSelected, event: { change: togglePage }, enable: editable" /></th>
                                 <!-- ko foreach: columns -->
                                 <th scope="col" data-bind="class: 'ac-hide-' + key, attr: { 'aria-sort': $component.sortMark($data) }">
-                                    <button type="button" class="ac-sort" data-bind="click: $component.sortBy">
+                                    <button type="button" class="ac-sort" data-bind="click: $component.sortBy, attr: { title: label }">
                                         <span data-bind="text: label"></span>
                                         <i class="fa" aria-hidden="true" data-bind="css: { 'fa-sort-asc': $component.sortMark($data) === 'ascending', 'fa-sort-desc': $component.sortMark($data) === 'descending' }"></i>
                                     </button>
@@ -159,13 +159,13 @@
                                     <!-- /ko -->
                                     <!-- ko ifnot: $component.isEditing($parent, $data) -->
                                     <!-- ko if: column === 'state' -->
-                                    <span tabindex="0" data-bind="css: $parent.badge.css, text: text, attr: { title: $parent.badge.error || text }"></span>
+                                    <span tabindex="0" data-bind="css: $parent.badge.css, text: text, attr: { title: $parent.badge.error ? text + ' — ' + $parent.badge.error : text }"></span>
                                     <!-- /ko -->
                                     <!-- ko if: column === 'files' -->
                                     <button type="button" class="ac-cell" data-bind="attr: { id: $component.cellId($parent, $data) }, click: function(d, e) { $component.openFiles($parent, e); }, text: text"></button>
                                     <!-- /ko -->
                                     <!-- ko if: column !== 'state' && column !== 'files' && field -->
-                                    <button type="button" class="ac-cell" data-bind="attr: { id: $component.cellId($parent, $data) }, click: function() { $component.activate($parent, $data); }">
+                                    <button type="button" class="ac-cell" data-bind="attr: { id: $component.cellId($parent, $data), title: text }, click: function() { $component.activate($parent, $data); }">
                                         <span class="ac-pv" aria-hidden="true" data-bind="visible: degree !== 'empty', css: 'ac-pv-' + degree"></span>
                                         <span data-bind="text: text || '—'"></span>
                                     </button>

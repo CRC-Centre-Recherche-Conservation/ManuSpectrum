@@ -10,6 +10,7 @@ import {
     links,
     metrics,
     phaseNote,
+    draftsBreakdown,
     publishView,
     publishedLines,
     remains,
@@ -536,5 +537,21 @@ describe("images in the summary", () => {
         expect(notes[1]).toContain("images");
         expect(notes[1]).toContain("is kept");
         expect(deleteNotes(REPORT)).toHaveLength(1);
+    });
+});
+
+describe("draftsBreakdown", () => {
+    it("counts the records the campaign created, by model", () => {
+        const found = (model, action = "created") => ({ model, action });
+        expect(
+            draftsBreakdown([
+                ...Array.from({ length: 6 }, () => found("analysis")),
+                found("sample"),
+                found("sample"),
+                found("component", "existing"),
+            ]),
+        ).toBe("6 analyses, 2 samples");
+        expect(draftsBreakdown([found("analysis")])).toBe("1 analysis");
+        expect(draftsBreakdown([])).toBe("");
     });
 });

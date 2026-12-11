@@ -18,6 +18,7 @@ import {
     links,
     metrics,
     phaseNote,
+    draftsBreakdown,
     publishView,
     publishedLines,
     remains,
@@ -87,6 +88,9 @@ const viewModel = function (params) {
     );
     this.publish = ko.pureComputed(() =>
         publishView(self.run(), self.refused()),
+    );
+    this.draftsText = ko.pureComputed(() =>
+        self.publish() ? draftsBreakdown(self.resources()) : "",
     );
     this.deleteNotes = ko.pureComputed(() => deleteNotes(self.report()));
     this.links = ko.pureComputed(() =>

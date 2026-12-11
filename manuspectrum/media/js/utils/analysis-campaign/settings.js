@@ -2,7 +2,7 @@ import { t, tv } from "../i18n";
 import { familyLabel } from "../measurement-files/review-step";
 import { IGNORE_CHOICE } from "./tables";
 import { fieldLabel, sourceLabel } from "./labels";
-import { genreChoices } from "./to-decide";
+import { chosenSource, genreChoices } from "./to-decide";
 
 const KINDS = ["column", "word", "priority", "technique"];
 const TITLES = {
@@ -112,13 +112,70 @@ export const ANSWER_NOTICE = {
 /**
  * The answers this campaign holds (`options.answers`, shaped like
  * `GET settings`) as lines to read and remove: `[{id, text, body}]`, `body`
- * the request that removes the answer (`{kind, key, forget}`).
+ * the request that removes the answer (`{kind, key, forget}`). A priority
+ * answer says the source chosen, not the whole order.
  */
 export const answerRows = (answers, labels = {}) =>
     settingsView(answers, labels).groups.flatMap((group) =>
-        group.rows.map((row) => ({
-            id: row.id,
-            text: `${row.name} → ${row.value}`,
-            body: { kind: ANSWER_NOTICE[row.kind], key: row.key, forget: true },
-        })),
+        group.rows.map((row) => {
+            const chosen =
+                row.kind === "priority"
+                    ? chosenSource(answers.priority[row.key])
+                    : undefined;
+            return {
+                id: row.id,
+                text: `${row.name} → ${chosen ? sourceLabel(chosen, { article: true }) : row.value}`,
+                body: {
+                    kind: ANSWER_NOTICE[row.kind],
+                    key: row.key,
+                    forget: true,
+                },
+            };
+        }),
     );
+
+const forgetBody = (kind, key) => ({ kind, key, forget: true });
+
+/**
+ * The answers the campaign keeps in its own options, outside
+ * `options.answers`, as lines to read and remove (`[{id, text, body}]`): the
+ * technique mappings, the choice for a name found in several folders, the
+ * confirmed naming rule and the terms left out. *labels* is
+ * `{family: {item id: label}}`.
+ */
+export const optionAnswers = (options, labels = {}) => {
+    const held = options || {};
+    const lines = settingsView({ technique: held.techniques }, labels)
+        .groups.flatMap((group) => group.rows)
+        .map((row) => ({
+            id: `technique:${row.key}`,
+            text: `${row.name} → ${row.value}`,
+            body: forgetBody("technique", row.key),
+        }));
+    const sameName = {
+        join: t("acJoinFiles", "Single measurement"),
+        separate: t("acSeparateFiles", "One measurement per folder"),
+    }[held.same_name];
+    if (sameName) {
+        lines.push({
+            id: "same_name:files",
+            text: `${t("acAnswerSameName", "Name found in several folders")} → ${sameName}`,
+            body: forgetBody("same_name", "files"),
+        });
+    }
+    if (held.naming_rule_confirmed) {
+        lines.push({
+            id: "naming_rule:files",
+            text: `${t("acAnswerNamingRule", "File naming convention")} → ${t("acAnswerConfirmed", "confirmed")}`,
+            body: forgetBody("naming_rule", "files"),
+        });
+    }
+    for (const word of held.excluded_words || []) {
+        lines.push({
+            id: `unknown_word:${word}`,
+            text: `${word} → ${t("acLeftOut", "excluded")}`,
+            body: forgetBody("unknown_word", word),
+        });
+    }
+    return lines;
+};

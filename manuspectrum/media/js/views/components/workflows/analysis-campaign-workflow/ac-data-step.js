@@ -52,7 +52,11 @@ import {
     noticeView,
     noticesOf,
 } from "utils/analysis-campaign/to-decide";
-import { ANSWER_NOTICE, answerRows } from "utils/analysis-campaign/settings";
+import {
+    ANSWER_NOTICE,
+    answerRows,
+    optionAnswers,
+} from "utils/analysis-campaign/settings";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
 import { t, tv } from "utils/i18n";
 import {
@@ -236,13 +240,13 @@ const viewModel = function (params) {
             .replace(/^genre:/, "")
             .trim()
             .toLowerCase()}`;
-    const answerLines = ko.pureComputed(() =>
-        answerRows(
-            (self.run() && self.run().options && self.run().options.answers) ||
-                {},
-            techniqueLabels(),
-        ),
-    );
+    const answerLines = ko.pureComputed(() => {
+        const options = (self.run() && self.run().options) || {};
+        return [
+            ...answerRows(options.answers || {}, techniqueLabels()),
+            ...optionAnswers(options, techniqueLabels()),
+        ];
+    });
     // What the campaign remembers of the person's answers, rebuilt from the run: still there after a reload.
     self.resolvedViews = ko.pureComputed(() => {
         const lines = answerLines().map((line) => ({
@@ -435,7 +439,9 @@ const viewModel = function (params) {
         self.unplaced(unplaced.total || 0);
         self.aside(aside.total || 0);
         if (
-            noticesOf(self.items()).some((item) => item.kind === "unknown_word")
+            noticesOf(self.items()).some((item) =>
+                ["unknown_word", "technique"].includes(item.kind),
+            )
         ) {
             await familiesOf();
         }

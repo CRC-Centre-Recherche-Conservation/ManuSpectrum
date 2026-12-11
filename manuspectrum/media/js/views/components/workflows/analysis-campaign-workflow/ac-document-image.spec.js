@@ -181,7 +181,7 @@ describe("the Document image panel", () => {
         pick(el, [fake]);
         await settle();
         expect(text(el)).toContain(
-            "Only JPEG, PNG and TIFF images are accepted.",
+            "This file is empty or is not a readable image.",
         );
         expect(text(el)).not.toContain("1 photo is not sent yet");
     });

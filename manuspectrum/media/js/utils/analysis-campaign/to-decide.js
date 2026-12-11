@@ -20,6 +20,15 @@ export const FIELD_CHOICES = [
 
 const NAMES_SHOWN = 5;
 
+/** The sources that come first whatever the person chose: what is already stored and what was typed. */
+const FIXED_SOURCES = ["existing", "typed"];
+
+/** The source a priority answer puts after the fixed ones, `undefined` when it holds none. */
+export const chosenSource = (value) =>
+    Array.isArray(value)
+        ? value.find((source) => !FIXED_SOURCES.includes(source))
+        : undefined;
+
 /** A cell value as a short text: a day span, a yes or no, a list, else the value as written. */
 export const formatValue = (value) => {
     if (value === null || value === undefined) return "";
@@ -470,7 +479,12 @@ export const answeredOf = (items, context = {}) =>
         .map((item) => ({
             ...noticeView(item, context),
             from: item.answered.from,
-            value: formatValue(item.answered.value),
+            value:
+                item.kind === "conflict" && chosenSource(item.answered.value)
+                    ? sourceLabel(chosenSource(item.answered.value), {
+                          article: true,
+                      })
+                    : formatValue(item.answered.value),
         }));
 
 /** How many notices wait for an answer in this step. */

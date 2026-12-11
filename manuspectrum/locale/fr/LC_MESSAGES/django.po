@@ -14489,7 +14489,7 @@ msgstr ""
 
 #, python-brace-format
 msgid "Use {source} ({value})"
-msgstr "Retenir {source} ({value})"
+msgstr "Utiliser {source} ({value})"
 
 msgid "entered"
 msgstr "saisi"
@@ -16223,3 +16223,10 @@ msgstr "Notes à traduire"
 msgid "This file is not a readable image."
 msgstr "Ce fichier n'est pas une image lisible."
 
+
+# analysis campaign: last defects
+msgid "Name found in several folders"
+msgstr "Nom présent dans plusieurs dossiers"
+
+msgid "confirmed"
+msgstr "confirmée"

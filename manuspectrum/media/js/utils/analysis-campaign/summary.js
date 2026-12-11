@@ -391,6 +391,28 @@ const MODEL_TITLES = {
     sample: (n) => plural(n, "acSamples", "{n} sample", "{n} samples"),
 };
 
+const DRAFT_WORDS = {
+    analysis: (n) => plural(n, "acAnalyses", "{n} analysis", "{n} analyses"),
+    ...MODEL_TITLES,
+};
+
+/**
+ * What the records a campaign created are, counted by model (`resources` of
+ * `GET report`), as one sentence (« 6 analyses, 2 samples »); `""` when it
+ * created none. It sits under the button that publishes them.
+ */
+export const draftsBreakdown = (resources) =>
+    Object.entries(DRAFT_WORDS)
+        .map(([model, word]) => [
+            (resources || []).filter(
+                (found) => found.model === model && found.action === "created",
+            ).length,
+            word,
+        ])
+        .filter(([count]) => count > 0)
+        .map(([count, word]) => word(count))
+        .join(", ");
+
 /**
  * The Components and Samples the campaign created, one group each when any:
  * `{model, title, items: [{id, label, href}]}`, in the order the report lists

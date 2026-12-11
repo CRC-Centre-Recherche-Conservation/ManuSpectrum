@@ -533,6 +533,32 @@ describe("the Document step of the analysis campaign", () => {
         expect(calls.filter((c) => /\/status/.test(c.url))).toHaveLength(0);
     });
 
+    it("fills the Document and the options from the run when Arches kept no saved value for the step", async () => {
+        server({
+            run: {
+                ...RUN,
+                options: { date_start: "2026-02-13", date_end: "2026-02-27" },
+            },
+        });
+        const { el, form } = await mount();
+        const model = ko.dataFor(el.querySelector(".mf-col"));
+        expect(model.documentId()).toBe("d1");
+        expect(model.dateStart()).toBe("2026-02-13");
+        expect(model.dateEnd()).toBe("2026-02-27");
+        expect(form.error()).toBeNull();
+    });
+
+    it("stays empty, with no error, for a workflow that has no run yet", async () => {
+        window.fetch = vi.fn(async (url) =>
+            /runs\/r1$/.test(url) ? reply(404) : reply(200, {}),
+        );
+        const { el, form } = await mount();
+        const model = ko.dataFor(el.querySelector(".mf-col"));
+        expect(model.documentId()).toBeFalsy();
+        expect(form.error()).toBeNull();
+        expect(model.runError()).toBeNull();
+    });
+
     it("says the batch is gone when the saved run is a 404", async () => {
         window.fetch = vi.fn(async (url) =>
             /runs\/r1$/.test(url) ? reply(404) : reply(200, {}),

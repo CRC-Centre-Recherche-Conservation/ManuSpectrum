@@ -32,6 +32,7 @@ import { createDocumentPicker } from "views/components/workflows/measurement-fil
  * @param {Function} [options.onSaved] called with a successful save's result, before the step's value is written
  * @param {Function} [options.onLoaded] awaited once the step is loaded, before it settles
  * @param {Function} [options.goneText] the sentence for a run that no longer exists (the import's by default)
+ * @param {Function} [options.resume] `(store) → saved value | null`, read when Arches handed the step no saved value of a workflow that may already hold a run
  *
  * Returns `{store, api, picker, draft}`.
  */
@@ -48,6 +49,7 @@ export const createDocumentHost = (
         onSaved = () => {},
         onLoaded = () => {},
         goneText = documentGoneText,
+        resume = null,
     },
 ) => {
     const form = params.form;
@@ -173,9 +175,22 @@ export const createDocumentHost = (
         form.save = () => whileSaving(form, saveNow);
     }
 
+    /** The run the workflow already holds, when Arches kept no value for the step (a page opened again). */
+    const resumed = async () => {
+        if (!resume || form?.value?.() || isSaving(form)) return null;
+        if (initialSelection(null, window.location.search).documentId) {
+            return null;
+        }
+        try {
+            return (await resume(store)) || null;
+        } catch {
+            return null;
+        }
+    };
+
     const initialise = async () => {
         await picker.loaded;
-        const persisted = form?.savedData?.() || null;
+        const persisted = form?.savedData?.() || null || (await resumed());
         saved = persisted || form?.value?.() || null;
         const selection = initialSelection(saved, window.location.search);
         const projectName = selection.projectId

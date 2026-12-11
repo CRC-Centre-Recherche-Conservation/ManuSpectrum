@@ -267,7 +267,7 @@ class AnswerScopeTests(AnswerCase):
     def test_forget_of_a_kind_that_holds_no_answer_is_refused(self):
         run = self.tabled()
         self.assertEqual(
-            self.decide(run, "naming_rule", "files", forget=True).status_code, 400
+            self.decide(run, "ambiguous_pair", "files", forget=True).status_code, 400
         )
         self.assertEqual(
             self.decide(run, "unknown_column", "x", forget="yes").status_code, 400
@@ -310,6 +310,46 @@ class AnswerScopeTests(AnswerCase):
         )
         labels = {i["kind"]: i["label"] for i in response.json()["items"]}
         self.assertEqual(labels["naming_rule"], "Nomenclature des fichiers")
+
+
+class AnswerWithdrawalTests(AnswerCase):
+    def twins(self):
+        run = self.make_batch(state="review", **api.CAMPAIGN)
+        for folder in ("sample_1", "sample_2"):
+            self.measure(run, "x.spx", relative_dir=folder)
+        rows.build_rows(run)
+        return run
+
+    def test_the_same_name_choice_is_withdrawn_and_its_question_comes_back(self):
+        run = self.twins()
+        self.decide(run, "same_name", "files", "join")
+        self.assertNotIn(("same_name", "files"), self.pending(self.read(run)))
+        response = self.decide(run, "same_name", "files", forget=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(("same_name", "files"), self.pending(response))
+        run.refresh_from_db()
+        self.assertFalse(run.options.get("same_name"))
+
+    def test_the_naming_rule_is_withdrawn_and_its_question_comes_back(self):
+        run = self.twins()
+        self.decide(run, "naming_rule", "files", "confirm")
+        self.assertNotIn(("naming_rule", "files"), self.pending(self.read(run)))
+        response = self.decide(run, "naming_rule", "files", forget=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(("naming_rule", "files"), self.pending(response))
+        run.refresh_from_db()
+        self.assertFalse(run.options.get("naming_rule_confirmed"))
+
+    def test_an_excluded_word_is_withdrawn_whatever_its_case(self):
+        run = self.twins()
+        rows.set_options(run, excluded_words=["Lettrine", "Autre"])
+        response = self.decide(run, "unknown_word", "lettrine", forget=True)
+        self.assertEqual(response.status_code, 200)
+        run.refresh_from_db()
+        self.assertEqual(run.options["excluded_words"], ["Autre"])
+
+    def read(self, run):
+        return self.client.get(self.name("to-decide", run))
 
 
 class FileDecisionRebuildTests(AnswerCase):

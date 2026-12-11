@@ -1058,6 +1058,13 @@
     ac-image-already-none='{% trans "This measurement already has no position." as acImageAlreadyNone %} "{{ acImageAlreadyNone|escapejs }}"'
     ac-document-gone='{% trans "This campaign no longer exists on the server. Use « Delete » (top right) to close this workflow, then start a new one." as acDocumentGone %} "{{ acDocumentGone|escapejs }}"'
 
+    {% comment %} Last defects wave. {% endcomment %}
+    ac-analyses-one='{% trans "{n} analysis" as acAnalysesOne %} "{{ acAnalysesOne|escapejs }}"'
+    ac-analyses='{% trans "{n} analyses" as acAnalyses %} "{{ acAnalyses|escapejs }}"'
+    ac-answer-same-name='{% trans "Name found in several folders" as acAnswerSameName %} "{{ acAnswerSameName|escapejs }}"'
+    ac-answer-naming-rule='{% trans "File naming convention" as acAnswerNamingRule %} "{{ acAnswerNamingRule|escapejs }}"'
+    ac-answer-confirmed='{% trans "confirmed" as acAnswerConfirmed %} "{{ acAnswerConfirmed|escapejs }}"'
+
     {% comment %} File licences — catalogue of the licence picker and notice (utils/file-license.js). {% endcomment %}
     license-catalogue='{% license_catalogue_json %}'
 ></div>

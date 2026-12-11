@@ -63,6 +63,8 @@ const resourcePicker = ({ graphids, multiple, value, locked }) => {
     return picker;
 };
 
+const gone = (run) => ["gone", "undone"].includes(phase(run));
+
 const viewModel = function (params) {
     const self = this;
     const form = params.form;
@@ -185,13 +187,24 @@ const viewModel = function (params) {
         },
         lockOf: (runOrError) => ({
             locked: lockOf(runOrError).document,
-            gone: ["gone", "undone"].includes(phase(runOrError)),
+            gone: gone(runOrError),
         }),
         onRun: (run) => {
             applyForm(formOf(run.options));
             self.optionsLocked(!editable(run));
         },
         onLoaded: () => load(),
+        resume: async (store) => {
+            const run = await store.run();
+            return run && run.document_id && !gone(run)
+                ? {
+                      run_id: run.id,
+                      document_id: run.document_id,
+                      document_name: "",
+                      project_id: run.project_id || null,
+                  }
+                : null;
+        },
         goneText: () =>
             t(
                 "acDocumentGone",

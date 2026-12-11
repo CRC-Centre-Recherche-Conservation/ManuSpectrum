@@ -1758,6 +1758,47 @@ describe("the table step of the analysis campaign", () => {
             expect(badge.getAttribute("tabindex")).toBe("0");
         });
 
+        it("keeps the status word in the title of a failed row's badge, before its error", async () => {
+            server({
+                rows: [
+                    makeRow(1, {
+                        state: "failed",
+                        error: { label: "The instrument is unknown." },
+                    }),
+                ],
+            });
+            const { el } = await mount();
+            const badge = el.querySelector("tr.mf-row .mf-badge");
+            const title = badge.getAttribute("title");
+            expect(title).toContain(badge.textContent.trim());
+            expect(title).toContain("The instrument is unknown.");
+        });
+
+        it("gives each value cell and header its full text as a title", async () => {
+            server();
+            const { el } = await mount();
+            const cell = el.querySelector("tr.mf-row button.ac-cell");
+            expect(cell.getAttribute("title")).toBe(
+                cell.textContent.trim().replace(/^—$/, "—"),
+            );
+            const sort = el.querySelector("th .ac-sort");
+            expect(sort.getAttribute("title")).toBe(
+                sort.querySelector("span").textContent,
+            );
+        });
+
+        it("gives each state chip its full text as a title", async () => {
+            server();
+            const { el } = await mount();
+            const chips = [...el.querySelectorAll(".mf-chip")];
+            expect(chips.length).toBeGreaterThan(1);
+            for (const chip of chips) {
+                expect(chip.getAttribute("title")).toBe(
+                    chip.textContent.replace(/\s+/g, " ").trim(),
+                );
+            }
+        });
+
         it("previews « Copy a value » over the selected rows as fill-down does", async () => {
             server();
             const { el } = await mount();

@@ -2418,9 +2418,17 @@ def _forget(run, kind, key):
 
     ``kind`` is the notice's (``unknown_column``, ``unknown_word``,
     ``conflict``) or the setting's (``column``, ``word``, ``priority``); a
-    ``technique`` choice is removed from ``options["techniques"]``. What the
+    ``technique`` choice is removed from ``options["techniques"]``, the
+    ``same_name`` choice and the confirmed ``naming_rule`` are cleared, and a
+    word excluded for the campaign is let back in (``unknown_word``). What the
     person's settings hold is left to « Your settings ».
     """
+    if kind == "same_name" and key == "files":
+        rows.set_options(run, same_name=None)
+        return True
+    if kind == "naming_rule" and key == "files":
+        rows.set_options(run, naming_rule_confirmed=False)
+        return True
     if kind == "technique":
         rows.set_options(
             run,
@@ -2437,8 +2445,24 @@ def _forget(run, kind, key):
         setting, keys = kind, (key,)
     else:
         return False
-    rows.set_options(run, lambda o: settings_store.dropped(o, setting, *keys))
+    rows.set_options(
+        run,
+        lambda o: {
+            **settings_store.dropped(o, setting, *keys),
+            **(_without_word(o, key) if kind in ("unknown_word", "word") else {}),
+        },
+    )
     return True
+
+
+def _without_word(options, word):
+    """The ``excluded_words`` key of *options* without *word*, whatever its case."""
+    gone = fold(str(word).strip())
+    return {
+        "excluded_words": [
+            w for w in options.get("excluded_words", ()) if fold(w.strip()) != gone
+        ]
+    }
 
 
 def _answered(run):
@@ -2564,8 +2588,9 @@ class BatchDecisionsView(BatchBase):
 
     ``POST {kind, key, forget: true}`` removes this campaign's answer to that
     notice (``unknown_column``, ``unknown_word``, ``conflict``, or the setting
-    kind ``column``, ``word``, ``priority``; a ``technique`` choice too) and
-    rebuilds the rows; the person's settings are not touched (400 for a kind
+    kind ``column``, ``word``, ``priority``; a ``technique`` choice, the
+    ``same_name`` choice and the ``naming_rule`` confirmation too: their
+    question comes back) and rebuilds the rows; the person's settings are not touched (400 for a kind
     that holds no answer).
 
     ``naming_rule``/``confirm``; ``other_object``/``keep`` (the files the

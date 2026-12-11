@@ -1785,6 +1785,30 @@ describe("the step « Location »", () => {
             expect(model.live()).toBe("1 position validated on f. 31v.");
         });
 
+        it("moves on after a click on the « No position » button exactly as after N", async () => {
+            const { calls } = server();
+            const { model } = await mount();
+            await giveMap(model);
+            const html = (await source()).match(
+                /<button[^>]*click: placeNone[^>]*>/,
+            )[0];
+            const holder = document.createElement("div");
+            holder.innerHTML = `${html}</button>`;
+            ko.applyBindings(model, holder);
+            model.selectRow("a");
+            holder.querySelector("button").click();
+            await settle();
+            const afterClick = model.currentId();
+            model.selectRow("a");
+            model.onKey({}, key("n"));
+            await settle();
+            expect(model.currentId()).toBe(afterClick);
+            expect(afterClick).not.toBe("a");
+            expect(placementsOf(calls).map((c) => c.body.items[0])).toEqual([
+                { row: "a", position: { shape: "none" } },
+            ]);
+        });
+
         it("leaves a key typed in a field alone", async () => {
             server();
             const { model } = await mount();

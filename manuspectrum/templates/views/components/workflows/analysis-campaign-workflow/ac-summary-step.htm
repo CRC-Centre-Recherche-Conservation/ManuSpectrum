@@ -61,6 +61,9 @@
         <p class="mf-note" data-bind="text: publish().text"></p>
         <!-- /ko -->
         <!-- /ko -->
+        <!-- ko if: draftsText -->
+        <p class="text-muted text-sm" data-bind="text: draftsText"></p>
+        <!-- /ko -->
         <!-- ko foreach: published -->
         <p class="text-muted" data-bind="text: $data"></p>
         <!-- /ko -->

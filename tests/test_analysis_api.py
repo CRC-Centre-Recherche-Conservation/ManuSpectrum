@@ -1093,12 +1093,18 @@ class TargetChoiceTests(ApiCase):
         super().setUpTestData()
         make_lists(cls)
 
-    def decide(self, run, kind, key, action, value=None, remember=None):
-        body = {"kind": kind, "key": key, "action": action}
-        if value is not None:
-            body["value"] = value
-        if remember is not None:
-            body["remember"] = remember
+    def decide(
+        self, run, kind, key, action=None, value=None, remember=None, forget=None
+    ):
+        body = {"kind": kind, "key": key}
+        for name, given in (
+            ("action", action),
+            ("value", value),
+            ("remember", remember),
+            ("forget", forget),
+        ):
+            if given is not None:
+                body[name] = given
         return self.send("post", self.name("decisions", run), body)
 
     def test_a_technique_item_typed_in_the_cell_makes_the_row_ready(self):
@@ -1169,6 +1175,15 @@ class TargetChoiceTests(ApiCase):
         self.assertEqual(
             settings_store.load(self.editor, "technique"), {"xrf": XRF_ITEMS[0]}
         )
+
+    def test_a_technique_choice_is_withdrawn_and_its_question_comes_back(self):
+        run = self.typed_run()
+        self.decide(run, "technique", "xrf", "choose", XRF_ITEMS[0])
+        response = self.decide(run, "technique", "xrf", forget=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(("technique", "xrf"), self.kinds(response))
+        run.refresh_from_db()
+        self.assertEqual(run.options["techniques"], {})
 
     def test_a_technique_chosen_without_remember_is_not_stored_in_the_settings(self):
         run = self.typed_run()

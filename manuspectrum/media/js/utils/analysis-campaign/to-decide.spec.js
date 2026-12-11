@@ -403,7 +403,7 @@ describe("an answered notice", () => {
         expect(view.kind).toBe("conflict");
         expect(view.key).toBe("date");
         expect(view.from).toBe("campaign");
-        expect(view.value).toBe("existing, typed, table");
+        expect(view.value).toBe("the table");
     });
 });
 

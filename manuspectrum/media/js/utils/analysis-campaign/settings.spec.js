@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { resetReference, setFields } from "../measurement-files/reference";
-import { answerRows, settingsView, techniqueFamilies } from "./settings";
+import {
+    answerRows,
+    optionAnswers,
+    settingsView,
+    techniqueFamilies,
+} from "./settings";
 
 beforeEach(() => {
     resetReference();
@@ -108,5 +113,41 @@ describe("answerRows", () => {
     it("has nothing for no answer", () => {
         expect(answerRows(undefined)).toEqual([]);
         expect(answerRows({})).toEqual([]);
+    });
+});
+
+describe("answerRows (priority)", () => {
+    it("says the source chosen, not the whole chain", () => {
+        const [row] = answerRows({
+            priority: { date: ["existing", "typed", "table", "header"] },
+        });
+        expect(row.text).toBe("Measurement date → the table");
+    });
+});
+
+describe("optionAnswers", () => {
+    const options = {
+        techniques: { fors: "t1" },
+        same_name: "join",
+        naming_rule_confirmed: true,
+        excluded_words: ["Lettrine"],
+    };
+
+    it("lists every answer the campaign keeps outside options.answers, each with its removal", () => {
+        const rows = optionAnswers(options, { fors: { t1: "Fibre optics" } });
+        expect(rows.map((row) => row.body)).toEqual([
+            { kind: "technique", key: "fors", forget: true },
+            { kind: "same_name", key: "files", forget: true },
+            { kind: "naming_rule", key: "files", forget: true },
+            { kind: "unknown_word", key: "Lettrine", forget: true },
+        ]);
+        expect(rows[0].text).toContain("Fibre optics");
+        expect(rows[1].text).toContain("Single measurement");
+        expect(rows[3].text).toContain("Lettrine");
+    });
+
+    it("has nothing for a campaign that answered nothing", () => {
+        expect(optionAnswers(undefined)).toEqual([]);
+        expect(optionAnswers({ techniques: {}, same_name: null })).toEqual([]);
     });
 });
