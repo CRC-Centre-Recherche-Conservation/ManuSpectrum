@@ -647,6 +647,26 @@ class DocumentRouteTests(CorpusCase):
         self.assertEqual(filtered.content, plain.content)
         self.assertEqual(filtered["ETag"], plain["ETag"])
 
+    def test_an_identified_material_links_its_report_in_the_language_of_the_request(
+        self,
+    ):
+        material = str(self.characterization.pk)
+        with mock.patch(FETCH, return_value=MANIFEST_JSON):
+            french = self.client.get(
+                f"/fr/api/explorer/document/{self.documents['open'].pk}"
+            ).json()
+        english = self.get(self.documents["open"].pk).json()
+
+        def report_of(payload):
+            return next(
+                s["reportUrl"]
+                for s in payload["characterizations"]
+                if s["id"] == material
+            )
+
+        self.assertEqual(report_of(english), f"/en/report/{material}")
+        self.assertEqual(report_of(french), f"/fr/report/{material}")
+
     def test_an_identified_material_names_its_evidence(self):
         payload = self.get(self.documents["open"].pk).json()
 

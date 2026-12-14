@@ -483,6 +483,7 @@ export function characterization(
         sources: [],
         authors: [],
         date: { start: null, end: null },
+        reportUrl: `/en/report/${uuid(500 + n)}`,
         unpublished: false,
         ...overrides,
     };

@@ -64,6 +64,8 @@ const sectionId = useId();
 const heading = useTemplateRef<HTMLElement>("heading");
 
 const ownKey = computed(() => characterizationKey(props.summary.id));
+/** The Arches report of the material on this site, opened in a new tab. */
+const reportHref = computed(() => safeHref(props.summary.reportUrl));
 /** The material and every analysis it cites, whether or not an analysis holds data to show. */
 const withEvidenceKeys = computed(() => [
     ownKey.value,
@@ -451,6 +453,18 @@ function focusHeading(): void {
                 hints: ownHints,
             }"
         />
+
+        <a
+            v-if="reportHref"
+            class="record"
+            rel="noopener"
+            target="_blank"
+            :href="reportHref"
+        >
+            <span>{{ $gettext("Full record") }}</span>
+            <span class="visually-hidden">{{ $gettext("(new tab)") }}</span>
+            <span aria-hidden="true">↗</span>
+        </a>
     </article>
 </template>
 
@@ -617,6 +631,12 @@ function focusHeading(): void {
 .characterization-card .evidence button {
     gap: 0.5rem;
     text-align: start;
+}
+
+.characterization-card .record {
+    display: inline-flex;
+    gap: 0.25rem;
+    justify-self: start;
 }
 
 .characterization-card .visually-hidden {

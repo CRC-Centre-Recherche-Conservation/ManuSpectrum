@@ -2597,6 +2597,7 @@ def characterization_summaries(
                     "start": _date(start) if isinstance(start, str) else None,
                     "end": _date(end) if isinstance(end, str) else None,
                 },
+                "reportUrl": report_url(c, language),
                 "unpublished": c in visible.unpublished,
             }
         )
