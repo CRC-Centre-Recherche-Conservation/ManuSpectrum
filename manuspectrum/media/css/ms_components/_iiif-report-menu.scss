@@ -2,9 +2,8 @@
 
 .ms-iiif-menu {
   position: relative;
-  display: inline-block;
-  margin-left: 12px;
-  vertical-align: middle;
+  align-self: center;
+  margin: 0 12px;
 
   &__toggle {
     display: inline-flex;
@@ -17,6 +16,7 @@
     }
 
     img {
+      display: block;
       width: 25px;
       height: 22px;
     }
@@ -30,7 +30,7 @@
   &__panel {
     position: absolute;
     top: 100%;
-    left: 0;
+    right: 0;
     z-index: 1100;
     min-width: 320px;
     max-height: 60vh;
@@ -69,6 +69,10 @@
     align-items: center;
     gap: 6px;
     white-space: nowrap;
+
+    a {
+      color: #337ab7;
+    }
 
     a:focus-visible,
     .btn:focus-visible {

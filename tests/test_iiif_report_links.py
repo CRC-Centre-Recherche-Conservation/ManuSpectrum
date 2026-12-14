@@ -263,6 +263,14 @@ class ReportPageTests(IIIFCase):
         self.assertIn(ids.manifest(rid, 2), html)
         self.assertIn("js/utils/iiif-report-menu.js", html)
 
+    def test_the_menu_and_its_script_appear_once(self):
+        html = self.client.get(
+            f"/en/report/{self.documents['open'].pk}"
+        ).content.decode()
+
+        self.assertEqual(html.count("data-ms-iiif-menu"), 1)
+        self.assertEqual(html.count("js/utils/iiif-report-menu.js"), 1)
+
     def test_a_sample_report_has_no_menu_nor_script(self):
         response = self.client.get(f"/en/report/{self.samples['s1'].pk}")
         self.assertEqual(response.status_code, 200)
