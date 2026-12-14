@@ -21,7 +21,6 @@ from manuspectrum.templatetags.iiif_report import iiif_report_links
 from tests.explorer_fixtures import (
     CANVAS,
     CANVAS_2,
-    DRAFT,
     FEATURES,
     MANIFEST,
     POINT,
@@ -229,8 +228,13 @@ class ReportLinksTests(IIIFCase):
             ["zone"],
         )
 
+    def test_a_manifest_over_the_page_cap_is_not_listed(self):
+        with self.settings(EXPLORER_MANIFEST_MAX_CANVASES=0):
+            found = links(self.documents["open"].pk, self.anonymous)
+        self.assertEqual([l.kind for l in found], ["analyses", "materials"])
+
     def test_a_zone_without_a_feature_id_is_not_listed(self):
-        self.zone(self.analyses["open"], [("None", CANVAS, POINT)])
+        self.zone(self.analyses["open"], [(None, CANVAS, POINT)])
         found = links(self.analyses["open"].pk, self.anonymous)
         self.assertEqual([l.kind for l in found], ["zone"])
 

@@ -2,7 +2,8 @@
 
 Only what the IIIF routes answer to the reader is listed, decided by the same
 ``iiif.facts`` functions the routes use. A Document or a Component lists its
-two annotation collections, and its manifest when it has a kept page; an
+two annotation collections, and its manifest when it has a kept page and is
+not over ``EXPLORER_MANIFEST_MAX_CANVASES`` pages; an
 analysis or an identified material lists one link per located zone, an
 analysis also its stored imaging manifests. Every other model, an unknown or malformed id and a record the
 reader may not read list nothing. Every URL is minted by ``iiif.ids``.
@@ -71,7 +72,7 @@ def _document_links(rid, reader, version, subject):
     _, _, kept = document_manifest.kept_pages(
         rid, reader, version=version, subject=subject, read=sources.ManifestReader()
     )
-    if kept:
+    if kept and len(kept) <= settings.EXPLORER_MANIFEST_MAX_CANVASES:
         found.append(Link("manifest", ids.manifest(rid, 3), ids.manifest(rid, 2)))
     found += [
         Link(
