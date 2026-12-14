@@ -332,6 +332,8 @@ export interface CharacterizationSummary {
     sources: { title: Label | null; url: string | null; ref: Ref | null }[];
     authors: Ref[];
     date: DateRange;
+    /** Path of the Arches report on this site, in the request language. */
+    reportUrl: string;
     unpublished: boolean;
 }
 
@@ -1033,6 +1035,7 @@ export const SHAPE_KEYS = {
         sources: true,
         authors: true,
         date: true,
+        reportUrl: true,
         unpublished: true,
     } satisfies Record<keyof CharacterizationSummary, true>,
     AnalysisPayload: {

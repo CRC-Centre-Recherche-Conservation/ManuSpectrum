@@ -320,4 +320,19 @@ describe("CharacterizationCard", () => {
         const { wrapper } = mountCard([]);
         expect(wrapper.find("button.component-link").exists()).toBe(false);
     });
+
+    it("opens the full record, a page of this site, in a new tab", () => {
+        const { wrapper, summary } = mountCard([]);
+        const record = wrapper.find("a.record");
+        expect(record.attributes("href")).toBe(`/en/report/${summary.id}`);
+        expect(record.attributes("target")).toBe("_blank");
+        expect(record.attributes("rel")).toBe("noopener");
+        expect(record.text()).toContain("Full record");
+        expect(record.text()).toContain("(new tab)");
+    });
+
+    it("offers no full record link for an unsafe address", () => {
+        const { wrapper } = mountCard([], { reportUrl: "javascript:alert(1)" });
+        expect(wrapper.find("a.record").exists()).toBe(false);
+    });
 });
