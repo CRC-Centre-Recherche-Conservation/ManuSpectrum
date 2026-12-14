@@ -1,0 +1,113 @@
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import { init } from "./iiif-report-menu.js";
+
+const URL_V3 = "https://x/iiif/v3/manifest/1";
+
+const MARKUP = `<details class="ms-iiif-menu" data-ms-iiif-menu data-copied="Link copied" data-failed="Copy failed">
+  <summary class="ms-iiif-menu__toggle">IIIF</summary>
+  <div>
+    <button type="button" data-ms-copy-url="${URL_V3}">copy</button>
+    <p role="status" data-ms-iiif-status></p>
+  </div>
+</details>
+<button id="outside" type="button">outside</button>`;
+
+let root;
+let destroy;
+
+function status() {
+    return root.querySelector("[data-ms-iiif-status]");
+}
+
+function setClipboard(value) {
+    Object.defineProperty(navigator, "clipboard", {
+        value,
+        configurable: true,
+    });
+}
+
+async function flush() {
+    await Promise.resolve();
+    await Promise.resolve();
+}
+
+beforeEach(() => {
+    document.body.innerHTML = MARKUP;
+    root = document.querySelector("[data-ms-iiif-menu]");
+    root.open = true;
+    destroy = init(root);
+});
+
+afterEach(() => {
+    destroy();
+    setClipboard(undefined);
+    vi.restoreAllMocks();
+});
+
+describe("iiif-report-menu", () => {
+    it("copies the url and reports success", async () => {
+        const writeText = vi.fn().mockResolvedValue();
+        setClipboard({ writeText });
+        root.querySelector("[data-ms-copy-url]").click();
+        await flush();
+        expect(writeText).toHaveBeenCalledWith(URL_V3);
+        expect(status().textContent).toBe("Link copied");
+    });
+
+    it("reports failure when writeText rejects", async () => {
+        setClipboard({ writeText: vi.fn().mockRejectedValue(new Error("no")) });
+        root.querySelector("[data-ms-copy-url]").click();
+        await flush();
+        expect(status().textContent).toBe("Copy failed");
+    });
+
+    it("reports failure when the clipboard API is missing", async () => {
+        setClipboard(undefined);
+        expect(() =>
+            root.querySelector("[data-ms-copy-url]").click(),
+        ).not.toThrow();
+        await flush();
+        expect(status().textContent).toBe("Copy failed");
+    });
+
+    it("closes on Escape and focuses the summary", () => {
+        root.querySelector("[data-ms-copy-url]").focus();
+        root.querySelector("[data-ms-copy-url]").dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        );
+        expect(root.open).toBe(false);
+        expect(document.activeElement).toBe(root.querySelector("summary"));
+    });
+
+    it("closes on a click outside the menu", () => {
+        document.getElementById("outside").click();
+        expect(root.open).toBe(false);
+    });
+
+    it("keeps the menu open on a click inside", () => {
+        root.querySelector("p").click();
+        expect(root.open).toBe(true);
+    });
+
+    it("clears the status when the menu is reopened", async () => {
+        setClipboard({ writeText: vi.fn().mockResolvedValue() });
+        root.querySelector("[data-ms-copy-url]").click();
+        await flush();
+        root.open = false;
+        root.dispatchEvent(new Event("toggle"));
+        root.open = true;
+        root.dispatchEvent(new Event("toggle"));
+        expect(status().textContent).toBe("");
+    });
+
+    it("removes its listeners on destroy", async () => {
+        const writeText = vi.fn().mockResolvedValue();
+        setClipboard({ writeText });
+        destroy();
+        root.querySelector("[data-ms-copy-url]").click();
+        document.getElementById("outside").click();
+        await flush();
+        expect(writeText).not.toHaveBeenCalled();
+        expect(root.open).toBe(true);
+    });
+});
