@@ -5,14 +5,18 @@ Usage:
 """
 
 import uuid
+from unittest import mock
 
 from django.conf import settings
-from django.test import Client
+from django.template import Context, Template
+from django.test import Client, RequestFactory
+from django.utils import translation
 
 from arches.app.models.models import IIIFManifest
 
 from manuspectrum.iiif import ids
 from manuspectrum.iiif.report_links import links
+from manuspectrum.templatetags.iiif_report import iiif_report_links
 from tests.explorer_fixtures import (
     CANVAS,
     CANVAS_2,
@@ -171,3 +175,70 @@ class ReportLinksTests(IIIFCase):
             for url in (link.v3, link.v2):
                 with self.subTest(url=url):
                     self.assertEqual(client.get(path_of(url)).status_code, 200)
+
+
+class ReportLinksTagTests(IIIFCase):
+    def render(self, rid, source="{% iiif_report_links as a %}"):
+        request = RequestFactory().get("/")
+        request.user = self.anonymous
+        context = Context({"request": request, "resourceid": str(rid)})
+        Template("{% load iiif_report %}" + source).render(context)
+        return request, context
+
+    def test_labels_follow_the_active_language(self):
+        rid = self.documents["open"].pk
+        request = RequestFactory().get("/")
+        request.user = self.anonymous
+
+        with translation.override("fr"):
+            rows = iiif_report_links({"request": request, "resourceid": str(rid)})
+        self.assertEqual(
+            [row["label"] for row in rows],
+            ["Manifeste", "Annotations (analyses)", "Matériaux identifiés"],
+        )
+        self.assertEqual(set(rows[0]), {"label", "v3", "v2", "url"})
+
+    def test_the_tag_reads_the_request_user_once(self):
+        rid = self.documents["open"].pk
+        request = RequestFactory().get("/")
+        request.user = self.anonymous
+        context = Context({"request": request, "resourceid": str(rid)})
+        template = Template(
+            "{% load iiif_report %}{% iiif_report_links as a %}{% iiif_report_links as b %}"
+        )
+        with mock.patch(
+            "manuspectrum.iiif.report_links.links", return_value=[]
+        ) as patched:
+            template.render(context)
+        patched.assert_called_once()
+
+    def test_no_request_or_no_resource_id_gives_no_rows(self):
+
+        self.assertEqual(iiif_report_links({"resourceid": "x"}), [])
+        request = RequestFactory().get("/")
+        self.assertEqual(iiif_report_links({"request": request}), [])
+
+    def imaging_rows(self):
+        request = RequestFactory().get("/")
+        request.user = self.anonymous
+        with translation.override("fr"):
+            return iiif_report_links(
+                {"request": request, "resourceid": str(self.analyses["open"].pk)}
+            )
+
+    def test_an_imaging_label_is_picked_in_the_active_language(self):
+        with mock.patch(
+            "manuspectrum.iiif.report_links.facts.imaging_manifests",
+            return_value=[("m", {"en": ["XRF maps"], "fr": ["Cartes XRF"]})],
+        ):
+            rows = self.imaging_rows()
+        self.assertEqual(rows[-1]["label"], "Cartes XRF")
+        self.assertEqual((rows[-1]["v3"], rows[-1]["v2"]), ("", ""))
+
+    def test_an_imaging_link_without_a_label_is_named_generically(self):
+        with mock.patch(
+            "manuspectrum.iiif.report_links.facts.imaging_manifests",
+            return_value=[("m", {})],
+        ):
+            rows = self.imaging_rows()
+        self.assertEqual(rows[-1]["label"], "Manifeste d'imagerie")

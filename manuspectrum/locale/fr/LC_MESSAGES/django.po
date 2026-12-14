@@ -10896,3 +10896,19 @@ msgstr "Cette fiche n'a pas pu être ajoutée au projet : vous n'avez pas le dro
 #: templates/javascript.htm
 msgid "The record could not be added to the project."
 msgstr "La fiche n'a pas pu être ajoutée au projet."
+
+#: templatetags/iiif_report.py
+msgid "Manifest"
+msgstr "Manifeste"
+
+#: templatetags/iiif_report.py
+msgid "Annotations (analyses)"
+msgstr "Annotations (analyses)"
+
+#: templatetags/iiif_report.py
+msgid "Zone %(number)s · view %(position)s"
+msgstr "Zone %(number)s · vue %(position)s"
+
+#: templatetags/iiif_report.py
+msgid "Imaging manifest"
+msgstr "Manifeste d'imagerie"

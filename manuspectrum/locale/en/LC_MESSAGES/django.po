@@ -8595,3 +8595,19 @@ msgstr "This record could not be added to the project: you are not allowed to ed
 #: templates/javascript.htm
 msgid "The record could not be added to the project."
 msgstr "The record could not be added to the project."
+
+#: templatetags/iiif_report.py
+msgid "Manifest"
+msgstr "Manifest"
+
+#: templatetags/iiif_report.py
+msgid "Annotations (analyses)"
+msgstr "Annotations (analyses)"
+
+#: templatetags/iiif_report.py
+msgid "Zone %(number)s · view %(position)s"
+msgstr "Zone %(number)s · view %(position)s"
+
+#: templatetags/iiif_report.py
+msgid "Imaging manifest"
+msgstr "Imaging manifest"
