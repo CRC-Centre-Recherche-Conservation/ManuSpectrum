@@ -29,12 +29,14 @@ function setClipboard(value) {
 async function flush() {
     await Promise.resolve();
     await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 40));
 }
 
-beforeEach(() => {
+beforeEach(async () => {
     document.body.innerHTML = MARKUP;
     root = document.querySelector("[data-ms-iiif-menu]");
     root.open = true;
+    await new Promise((resolve) => setTimeout(resolve, 0));
     destroy = init(root);
 });
 
@@ -68,6 +70,22 @@ describe("iiif-report-menu", () => {
         ).not.toThrow();
         await flush();
         expect(status().textContent).toBe("Copy failed");
+    });
+
+    it("announces the same message twice by clearing it first", async () => {
+        setClipboard({ writeText: vi.fn().mockResolvedValue() });
+        const seen = [];
+        new MutationObserver(() => seen.push(status().textContent)).observe(
+            status(),
+            { childList: true, characterData: true, subtree: true },
+        );
+        root.querySelector("[data-ms-copy-url]").click();
+        await flush();
+        root.querySelector("[data-ms-copy-url]").click();
+        await flush();
+        await Promise.resolve();
+        expect(seen.filter((text) => text === "Link copied")).toHaveLength(2);
+        expect(seen).toContain("");
     });
 
     it("closes on Escape and focuses the summary", () => {

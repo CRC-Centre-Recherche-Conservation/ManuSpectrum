@@ -3,16 +3,34 @@
  * module (no webpack). Markup: `templates/includes/iiif_report_menu.htm`.
  *
  * Copy buttons (`[data-ms-copy-url]`) write their URL to the clipboard and
- * announce the outcome in `[data-ms-iiif-status]`, with the texts the template
+ * announce the outcome in `[data-ms-iiif-status]` (cleared, then written on the
+ * next frame so a repeated message is announced again), with the texts the template
  * passes in `data-copied` and `data-failed`. Escape closes the open menu and
  * returns focus to its summary; a pointer press outside closes it.
  */
 export function init(root) {
     const status = root.querySelector("[data-ms-iiif-status]");
 
+    let latest = 0;
+
     function say(text) {
-        if (status) {
-            status.textContent = text || "";
+        if (!status) {
+            return;
+        }
+        const turn = ++latest;
+        status.textContent = "";
+        if (!text) {
+            return;
+        }
+        const write = () => {
+            if (turn === latest) {
+                status.textContent = text;
+            }
+        };
+        if (typeof requestAnimationFrame === "function") {
+            requestAnimationFrame(write);
+        } else {
+            setTimeout(write, 0);
         }
     }
 

@@ -3,22 +3,18 @@ from django.conf import settings
 from django.utils import translation
 from django.utils.translation import gettext
 
-from manuspectrum.iiif import report_links
+from manuspectrum.iiif import language, report_links
 from manuspectrum.utils.public_visibility import request_memo
-from manuspectrum.views.explorer.values import label
 
 register = template.Library()
 
 
 def _imaging_label(texts):
-    """The stored label map ``{lang: [texts]}`` in the active language, else the generic name."""
-    first = {
-        lang: next((t for t in values if isinstance(t, str) and t.strip()), "")
-        for lang, values in (texts or {}).items()
-        if isinstance(values, (list, tuple))
-    }
-    found = label(first, translation.get_language() or settings.LANGUAGE_CODE)
-    return found["value"] if found else gettext("Imaging manifest")
+    """The stored label map in the active language, else the generic name."""
+    found = language.text_in(
+        texts, translation.get_language() or settings.LANGUAGE_CODE
+    )
+    return found or gettext("Imaging manifest")
 
 
 def _row(link):

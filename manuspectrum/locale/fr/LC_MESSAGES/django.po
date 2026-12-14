@@ -10906,6 +10906,7 @@ msgid "Annotations (analyses)"
 msgstr "Annotations (analyses)"
 
 #: templatetags/iiif_report.py
+#, python-format
 msgid "Zone %(number)s · view %(position)s"
 msgstr "Zone %(number)s · vue %(position)s"
 
@@ -10926,9 +10927,11 @@ msgid "IIIF links"
 msgstr "Liens IIIF"
 
 #: templates/includes/iiif_report_menu.htm
+#, python-format
 msgid "Copy the IIIF link: %(label)s"
 msgstr "Copier le lien IIIF : %(label)s"
 
 #: templates/includes/iiif_report_menu.htm
+#, python-format
 msgid "Copy the IIIF %(version)s link: %(label)s"
 msgstr "Copier le lien IIIF %(version)s : %(label)s"

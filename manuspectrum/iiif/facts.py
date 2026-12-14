@@ -730,18 +730,12 @@ def annotated_zones(access):
     return list(found.values())
 
 
-def imaging_manifests(analysis_id, reader, version=None):
-    """``(manifest id, label map)`` of each imaging manifest of an analysis *reader* may read; ``()`` otherwise."""
-    row = ResourceInstance.objects.filter(pk=analysis_id).first()
-    if row is None or _slug_of(row.graph_id) != "analysis":
+def imaging_manifests(access):
+    """``(manifest id, label map)`` of each imaging manifest of the analysis *access* (an ``Annotated`` of kind ``analysis``); ``()`` for any other kind."""
+    if access.kind != "analysis":
         return ()
-    rid = str(analysis_id)
-    if rid not in visible_set(reader, version).analyses or not user_can_read_resource(
-        reader, resource=row
-    ):
-        return ()
-    values = _tiles([rid], ["imaging"], readable_nodegroup_ids(reader))
-    return _imaging(values[rid])
+    values = _tiles([access.id], ["imaging"], readable_nodegroup_ids(access.reader))
+    return _imaging(values[access.id])
 
 
 def analysis_fact(analysis_id, reader):
