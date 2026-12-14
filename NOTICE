@@ -89,3 +89,9 @@ Test data (measurement file fixtures)
   Source:  https://github.com/pierreroudier/asdreader (inst/extdata/soil.asd),
            author Pierre Roudier.
   Licence: GPL-3, as declared in the DESCRIPTION of the asdreader package.
+
+IIIF logo
+  File:    manuspectrum/media/img/iiif/logo-iiif.svg
+  Source:  https://github.com/IIIF/website (source/.old/img/iiif-logo-pre.svg),
+           the IIIF Consortium (https://iiif.io/).
+  Use:     unmodified, to mark links to IIIF resources.

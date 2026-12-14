@@ -10912,3 +10912,23 @@ msgstr "Zone %(number)s · vue %(position)s"
 #: templatetags/iiif_report.py
 msgid "Imaging manifest"
 msgstr "Manifeste d'imagerie"
+
+#: templates/includes/iiif_report_menu.htm
+msgid "Link copied"
+msgstr "Lien copié"
+
+#: templates/includes/iiif_report_menu.htm
+msgid "Copy failed: open the link instead"
+msgstr "Échec de la copie : ouvrez le lien"
+
+#: templates/includes/iiif_report_menu.htm
+msgid "IIIF links"
+msgstr "Liens IIIF"
+
+#: templates/includes/iiif_report_menu.htm
+msgid "Copy the IIIF link: %(label)s"
+msgstr "Copier le lien IIIF : %(label)s"
+
+#: templates/includes/iiif_report_menu.htm
+msgid "Copy the IIIF %(version)s link: %(label)s"
+msgstr "Copier le lien IIIF %(version)s : %(label)s"

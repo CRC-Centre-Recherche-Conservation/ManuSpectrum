@@ -12,7 +12,7 @@ from django.template import Context, Template
 from django.test import Client, RequestFactory
 from django.utils import translation
 
-from arches.app.models.models import IIIFManifest
+from arches.app.models.models import IIIFManifest, Node
 
 from manuspectrum.iiif import ids
 from manuspectrum.iiif.report_links import links
@@ -242,3 +242,40 @@ class ReportLinksTagTests(IIIFCase):
         ):
             rows = self.imaging_rows()
         self.assertEqual(rows[-1]["label"], "Manifeste d'imagerie")
+
+
+class ReportPageTests(IIIFCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        # The fixture's geojson nodes have an empty config; core's report context reads it.
+        Node.objects.filter(datatype="geojson-feature-collection").update(
+            config={"layerActivated": False}
+        )
+
+    def test_a_document_report_carries_the_menu_and_its_urls(self):
+        rid = self.documents["open"].pk
+        response = self.client.get(f"/en/report/{rid}")
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertIn("data-ms-iiif-menu", html)
+        self.assertIn(ids.manifest(rid, 3), html)
+        self.assertIn(ids.manifest(rid, 2), html)
+        self.assertIn("js/utils/iiif-report-menu.js", html)
+
+    def test_a_sample_report_has_no_menu_nor_script(self):
+        response = self.client.get(f"/en/report/{self.samples['s1'].pk}")
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertNotIn("data-ms-iiif-menu", html)
+        self.assertNotIn("iiif-report-menu.js", html)
+
+    def test_an_embargoed_report_shows_no_menu(self):
+        rid = self.documents["embargoed"].pk
+        self.embargo(self.documents["embargoed"])
+        self.assertNotEqual(self.client.get(f"/en/report/{rid}").status_code, 200)
+
+        self.client.force_login(self.editor)
+        response = self.client.get(f"/en/report/{rid}")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("data-ms-iiif-menu", response.content.decode())
