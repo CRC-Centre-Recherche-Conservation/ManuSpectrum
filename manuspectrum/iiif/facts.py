@@ -721,6 +721,29 @@ def annotated_zone(access, feature_id):
     return None
 
 
+def annotated_zones(access):
+    """Every ``Zone`` of the ``Annotated`` *access*, one per feature: the placements in order, the zones of each in the order of its fact, a feature kept at its first occurrence."""
+    found = {}
+    for _, _, _, zones in access.placements():
+        for zone in _in_order(access.kind, zones):
+            found.setdefault(zone.feature, zone)
+    return list(found.values())
+
+
+def imaging_manifests(analysis_id, reader, version=None):
+    """``(manifest id, label map)`` of each imaging manifest of an analysis *reader* may read; ``()`` otherwise."""
+    row = ResourceInstance.objects.filter(pk=analysis_id).first()
+    if row is None or _slug_of(row.graph_id) != "analysis":
+        return ()
+    rid = str(analysis_id)
+    if rid not in visible_set(reader, version).analyses or not user_can_read_resource(
+        reader, resource=row
+    ):
+        return ()
+    values = _tiles([rid], ["imaging"], readable_nodegroup_ids(reader))
+    return _imaging(values[rid])
+
+
 def analysis_fact(analysis_id, reader):
     """``(DocumentFacts, AnalysisFact)`` of one analysis; None when unknown or not an analysis, ``REFUSED`` when unreadable."""
     access = annotated_access(analysis_id, reader)
