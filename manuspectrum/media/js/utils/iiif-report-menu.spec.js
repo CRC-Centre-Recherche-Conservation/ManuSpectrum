@@ -1,12 +1,12 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { init } from "./iiif-report-menu.js";
+import { FEEDBACK_MS, init } from "./iiif-report-menu.js";
 
 const URL_V3 = "https://x/iiif/v3/manifest/1";
 
 const MARKUP = `<details class="ms-iiif-menu" data-ms-iiif-menu data-copied="Link copied" data-failed="Copy failed">
   <summary class="ms-iiif-menu__toggle">IIIF</summary>
   <div>
-    <button type="button" data-ms-copy-url="${URL_V3}">copy</button>
+    <button type="button" data-ms-copy-url="${URL_V3}"><i class="fa fa-clipboard"></i></button>
     <p role="status" data-ms-iiif-status></p>
   </div>
 </details>
@@ -14,6 +14,10 @@ const MARKUP = `<details class="ms-iiif-menu" data-ms-iiif-menu data-copied="Lin
 
 let root;
 let destroy;
+
+function icon() {
+    return root.querySelector("[data-ms-copy-url] i");
+}
 
 function status() {
     return root.querySelector("[data-ms-iiif-status]");
@@ -54,6 +58,23 @@ describe("iiif-report-menu", () => {
         await flush();
         expect(writeText).toHaveBeenCalledWith(URL_V3);
         expect(status().textContent).toBe("Link copied");
+        expect(icon().classList).toContain("fa-check");
+        expect(icon().classList).not.toContain("fa-clipboard");
+    });
+
+    it("puts the clipboard icon back after the feedback delay", async () => {
+        setClipboard({ writeText: vi.fn().mockResolvedValue() });
+        root.querySelector("[data-ms-copy-url]").click();
+        await flush();
+        vi.useFakeTimers();
+        try {
+            root.querySelector("[data-ms-copy-url]").click();
+            await vi.advanceTimersByTimeAsync(FEEDBACK_MS);
+        } finally {
+            vi.useRealTimers();
+        }
+        expect(icon().classList).toContain("fa-clipboard");
+        expect(icon().classList).not.toContain("fa-check");
     });
 
     it("reports failure when writeText rejects", async () => {
@@ -61,6 +82,7 @@ describe("iiif-report-menu", () => {
         root.querySelector("[data-ms-copy-url]").click();
         await flush();
         expect(status().textContent).toBe("Copy failed");
+        expect(icon().classList).toContain("fa-exclamation-triangle");
     });
 
     it("reports failure when the clipboard API is missing", async () => {
