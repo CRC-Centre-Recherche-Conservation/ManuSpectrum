@@ -8,6 +8,7 @@ import {
     ICONS,
     ICON_VIEW_BOX,
 } from "@/manuspectrum/pages/AnalysisExplorer/components/icons.ts";
+import { useAnchoredPopover } from "@/manuspectrum/pages/AnalysisExplorer/composables/useAnchoredPopover.ts";
 import { useMenuButton } from "@/manuspectrum/pages/AnalysisExplorer/composables/useMenuButton.ts";
 import { referenceDash } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/rules.ts";
 import { dashArray } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/workshop.ts";
@@ -60,6 +61,13 @@ const menuControl = ref<InstanceType<typeof IconButton> | null>(null);
 const menuButton = computed(() => menuControl.value?.element ?? null);
 const { expanded, closeMenu, toggle, onButtonKeydown, onMenuKeydown } =
     useMenuButton(menuRoot, menuButton);
+const menuElement = ref<HTMLElement | null>(null);
+const { style: menuStyle } = useAnchoredPopover(
+    computed(() => expanded.value && openId.value !== null),
+    menuElement,
+    menuButton,
+    { align: "end", onLost: () => closeMenu(false) },
+);
 let editor = null as HTMLInputElement | null;
 
 const addDisabled = computed(() => props.addDisabledReason !== null);
@@ -279,7 +287,13 @@ function cancelRename(): void {
                     <ul
                         v-if="expanded && openId === reference.id"
                         :id="menuId"
+                        :ref="
+                            (element) =>
+                                (menuElement = element as HTMLElement | null)
+                        "
                         class="menu"
+                        popover="manual"
+                        :style="menuStyle"
                         role="menu"
                         :aria-label="moreLabel(reference)"
                         @keydown="onMenuKeydown"
@@ -469,16 +483,12 @@ function cancelRename(): void {
     outline-offset: 0.0625rem;
 }
 
-.local-reference-legend .more {
-    position: relative;
-}
-
 .local-reference-legend .menu {
-    position: absolute;
-    z-index: 110;
-    inset-block-start: 100%;
-    inset-inline-end: 0;
+    position: fixed;
+    inset: auto;
     display: grid;
+    margin: 0;
+    overflow: auto;
     min-inline-size: 11rem;
     padding: 0.25rem;
     border: 0.0625rem solid var(--border-hover);

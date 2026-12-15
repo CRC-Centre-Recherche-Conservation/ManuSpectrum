@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import LocalReferenceLegend from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue";
 
@@ -178,5 +178,77 @@ describe("LocalReferenceLegend", () => {
         expect(document.activeElement).toBe(
             view.get("[data-action='add']").element,
         );
+    });
+
+    it("renders the menu as a manual popover, shown in the top layer", async () => {
+        const show = vi.fn();
+        (HTMLElement.prototype as { showPopover?: () => void }).showPopover =
+            show;
+        try {
+            const view = mountLegend([reference(1)]);
+            await view.get("[data-action='more']").trigger("click");
+            await view.vm.$nextTick();
+            expect(view.get("[role='menu']").attributes("popover")).toBe(
+                "manual",
+            );
+            expect(show).toHaveBeenCalledTimes(1);
+        } finally {
+            delete (HTMLElement.prototype as { showPopover?: () => void })
+                .showPopover;
+        }
+    });
+
+    it("opens the menu above its button when there is no room below", async () => {
+        const view = mountLegend([reference(1)]);
+        const button = view.get("[data-action='more']").element;
+        button.getBoundingClientRect = () =>
+            ({
+                left: 100,
+                right: 130,
+                top: window.innerHeight - 40,
+                bottom: window.innerHeight - 10,
+                width: 30,
+            }) as DOMRect;
+        const proto = HTMLElement.prototype;
+        Object.defineProperty(proto, "scrollHeight", {
+            configurable: true,
+            get: () => 120,
+        });
+        Object.defineProperty(proto, "offsetWidth", {
+            configurable: true,
+            get: () => 176,
+        });
+        try {
+            await button.dispatchEvent(
+                new MouseEvent("click", { bubbles: true }),
+            );
+            await view.vm.$nextTick();
+            await view.vm.$nextTick();
+            const top = parseFloat(
+                (view.get("[role='menu']").element as HTMLElement).style
+                    .insetBlockStart,
+            );
+            expect(top).toBeLessThan(window.innerHeight - 40);
+            expect(top).toBe(window.innerHeight - 40 - 4 - 120);
+        } finally {
+            delete (proto as { scrollHeight?: number }).scrollHeight;
+            delete (proto as { offsetWidth?: number }).offsetWidth;
+        }
+    });
+
+    it("keeps the menu keyboard: arrows move, Escape closes and returns the focus", async () => {
+        const view = mountLegend([reference(1)]);
+        const more = view.get("[data-action='more']");
+        await more.trigger("click");
+        await view.vm.$nextTick();
+        const items = view.findAll("[role='menuitem']");
+        expect(document.activeElement).toBe(items[0].element);
+        await view
+            .get("[role='menu']")
+            .trigger("keydown", { key: "ArrowDown" });
+        expect(document.activeElement).toBe(items[1].element);
+        await view.get("[role='menu']").trigger("keydown", { key: "Escape" });
+        expect(view.find("[role='menu']").exists()).toBe(false);
+        expect(document.activeElement).toBe(more.element);
     });
 });
