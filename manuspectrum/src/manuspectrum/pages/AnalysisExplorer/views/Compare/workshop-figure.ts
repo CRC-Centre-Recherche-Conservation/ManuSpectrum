@@ -381,11 +381,16 @@ function endLabels(
     return { annotations, follows: ends.map(({ index }) => [index]) };
 }
 
-/** The lift of each curve of `input` in an Offset stack, above `input.floor` when it is given. */
+/**
+ * The lift of each curve of `input` in an Offset stack. The gap between
+ * curves comes from the Selection's spans only; `input.floor` sets the level
+ * the first curve starts above.
+ */
 function liftsOf(input: FigureInput): number[] {
     const ranges = input.curves.map((curve) => curve.yRange);
     if (!input.floor) return offsetLifts(ranges);
-    return offsetLifts([input.floor, ...ranges]).slice(1);
+    const start = { min: input.floor.max, max: input.floor.max, count: 0 };
+    return offsetLifts([start, ...ranges]).slice(1);
 }
 
 /** Overlaid, or offset: each curve lifted above the one before it, no Y tick labels, its real values kept for the hover. */

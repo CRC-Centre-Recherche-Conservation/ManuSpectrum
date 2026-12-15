@@ -672,6 +672,20 @@ describe("workshop figure", () => {
         });
     });
 
+    describe("Offset above a floor", () => {
+        it("takes the gap from the Selection's spans, not the floor's", () => {
+            const given = {
+                ...input([curve(0, [0, 1]), curve(1, [0, 1])]),
+                floor: { min: 0, max: 100, count: 2 },
+            };
+            const figure = stackedFigure(given, true);
+            const first = figure.data[0].y as number[];
+            const second = figure.data[1].y as number[];
+            expect(first[0]).toBeCloseTo(100.1, 6);
+            expect(second[0] - first[1]).toBeCloseTo(0.1, 6);
+        });
+    });
+
     describe("yFitUpdate", () => {
         it("fits a linear axis from zero to the highest value inside the window, plus 5 %", () => {
             const flat = curve(0, [0, 10, 100, 40, 90, 3]);
@@ -773,6 +787,19 @@ describe("workshop figure", () => {
             ] as number[];
             expect(range[1]).toBeGreaterThan(10);
             expect(range[0]).toBeLessThan(0);
+        });
+
+        it("lifts the fitted range above the floor of the references", () => {
+            const base = input([curve(0, [0, 10]), curve(1, [0, 10])]);
+            const floor = { min: 0, max: 100, count: 2 };
+            const plain = yFitUpdate(base, "offset", [0, 1])[
+                "yaxis.range"
+            ] as number[];
+            const lifted = yFitUpdate({ ...base, floor }, "offset", [0, 1])[
+                "yaxis.range"
+            ] as number[];
+            expect(plain[0]).toBeLessThan(0);
+            expect(lifted[0]).toBeGreaterThan(90);
         });
 
         it("never touches the curves it reads, nor the figures built from them", () => {

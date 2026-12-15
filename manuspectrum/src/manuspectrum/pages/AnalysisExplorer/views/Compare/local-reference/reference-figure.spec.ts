@@ -195,27 +195,59 @@ describe("withReferences", () => {
 });
 
 describe("reference paints", () => {
-    it("no reference paint equals a Selection paint", () => {
+    it("no reference dash is a dash a Selection curve can take", () => {
         const states: CurveState[] = [
             "plain",
             "emphasised",
             "dimmed",
             "hidden",
         ];
+        const selection = new Set<string>();
         for (let order = 0; order < 36; order += 1) {
             for (const state of states) {
-                const paint = curvePaint(
-                    THEME,
-                    { ...curve(order, [1, 2]), order },
-                    state,
+                selection.add(
+                    curvePaint(THEME, { ...curve(order, [1, 2]), order }, state)
+                        .dash,
                 );
-                for (let number = 1; number <= 5; number += 1) {
-                    expect([paint.colour, paint.dash]).not.toEqual([
-                        THEME.ink,
-                        referenceDash(number),
-                    ]);
-                }
             }
         }
+        for (let number = 1; number <= 5; number += 1) {
+            expect(selection.has(referenceDash(number))).toBe(false);
+        }
+    });
+});
+
+describe("exportFigure with references", () => {
+    it("lists each reference once across panels", () => {
+        const given = input([
+            curve(0, [1, 2, 3]),
+            curve(1, [2, 3, 4]),
+            curve(2, [3, 4, 5]),
+        ]);
+        const figure = withReferences(
+            multiplesFigure(given),
+            given,
+            [reference(1), reference(2)],
+            "multiples",
+            LABELS,
+        );
+        const paint = {
+            colour: "#111111",
+            dash: "solid" as const,
+            width: 2.5,
+            opacity: 1,
+            hover: true,
+        };
+        const exported = exportFigure(
+            figure,
+            [paint, paint, paint],
+            THEME,
+            { title: "t", source: "s" },
+            undefined,
+            LABELS.group,
+        );
+        const drawn = exported.data.slice(3);
+        expect(drawn).toHaveLength(6);
+        expect(drawn.filter((trace) => trace.showlegend)).toHaveLength(2);
     });
 });
