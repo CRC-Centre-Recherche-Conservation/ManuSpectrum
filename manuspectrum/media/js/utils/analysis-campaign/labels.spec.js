@@ -49,7 +49,7 @@ describe("fieldLabel", () => {
             "Folio or view",
             "Measurement date",
             "Component",
-            "Sampling",
+            "Sample",
         ]);
         expect(fieldLabel("position")).toBe("Position on the image");
     });

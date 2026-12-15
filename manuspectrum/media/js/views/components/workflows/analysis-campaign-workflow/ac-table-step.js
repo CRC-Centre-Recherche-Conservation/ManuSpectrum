@@ -24,7 +24,12 @@ import {
     degreeLabel,
     techniqueChoices,
     inputOf,
-    sampleChoices,
+    rowCode,
+    sampleChoice,
+    sampleInput,
+    sampleInputOf,
+    sampleOn,
+    sampleOptions,
     typedOf,
     undoGroups,
     valueToSend,
@@ -508,11 +513,14 @@ const viewModel = function (params) {
         kind,
         cell,
         extra = {},
-        { bulk = false } = {},
+        { bulk = false, model = false } = {},
     ) => {
-        const initial = inputOf(field, cell);
+        const initial =
+            kind === "sample" && !model
+                ? sampleInputOf(cell)
+                : inputOf(field, cell);
         editors += 1;
-        return {
+        const editor = {
             ...extra,
             field,
             kind,
@@ -527,12 +535,23 @@ const viewModel = function (params) {
             endLabel: t("acDateUntil", "Measured until"),
             options:
                 kind === "sample"
-                    ? sampleChoices(self.targets().samples)
+                    ? sampleOptions(self.targets().samples)
                     : kind === "technique"
                       ? techniqueChoices(initial)
                       : [],
             inputId: `campaign-editor-${editors}`,
         };
+        if (kind === "sample") {
+            editor.sampleOn = ko.pureComputed({
+                read: () => sampleOn(editor.input()),
+                write: (on) => editor.input(sampleInput(on, "yes")),
+            });
+            editor.choice = ko.pureComputed({
+                read: () => sampleChoice(editor.input()),
+                write: (choice) => editor.input(sampleInput(true, choice)),
+            });
+        }
+        return editor;
     };
     const valueOf = (editor) =>
         valueToSend(
@@ -606,6 +625,20 @@ const viewModel = function (params) {
         return typedOf(row.cells[field], field).value;
     };
 
+    /** Types *value* into *field* of *view*, then says so with an « Undo ». */
+    const commitCell = async (view, field, value, onDone) => {
+        const previous = await previousOf(view, field);
+        const answer = await api.setCell(runId, view.id, field, value);
+        replaceRows([answer.row]);
+        if (self.why() && self.why().id === view.id) self.why(null);
+        onDone();
+        notify(t("acToastEdited", "Value changed"), {
+            field,
+            groups: [{ ids: [view.id], value: previous }],
+        });
+        await readDecisions(field);
+    };
+
     self.submitEditor = () => {
         const editor = self.editing();
         if (!editor) return Promise.resolve();
@@ -617,22 +650,12 @@ const viewModel = function (params) {
             reset();
             editor.error(null);
             try {
-                const value = valueOf(editor);
-                const previous = await previousOf(view, editor.field);
-                const answer = await api.setCell(
-                    runId,
-                    view.id,
+                await commitCell(
+                    view,
                     editor.field,
-                    value,
+                    valueOf(editor),
+                    closeEditor,
                 );
-                replaceRows([answer.row]);
-                if (self.why() && self.why().id === view.id) self.why(null);
-                closeEditor();
-                notify(t("acToastEdited", "Value changed"), {
-                    field: editor.field,
-                    groups: [{ ids: [view.id], value: previous }],
-                });
-                await readDecisions(editor.field);
             } catch (error) {
                 await failure(error, editor);
             } finally {
@@ -640,6 +663,56 @@ const viewModel = function (params) {
             }
         });
     };
+
+    // The sample box: a click writes at once, `restore` puts the control back when it is not written.
+    const writeSample = (view, input, restore) =>
+        serial.run(async () => {
+            if (self.busy() || !self.canEdit(view, { editor: "sample" })) {
+                restore();
+                return;
+            }
+            self.busy(true);
+            reset();
+            try {
+                await commitCell(
+                    view,
+                    "sample",
+                    valueToSend("sample", input),
+                    () => focusCell(view.id, "sample"),
+                );
+            } catch (error) {
+                restore();
+                await failure(error);
+            } finally {
+                self.busy(false);
+            }
+        });
+    self.toggleSample = (view, cell, event) => {
+        const box = event.target;
+        const on = box.checked;
+        writeSample(view, sampleInput(on, "yes"), () => {
+            box.checked = !on;
+        });
+        return true;
+    };
+    self.chooseSample = (view, cell, event) => {
+        const select = event.target;
+        writeSample(view, sampleInput(true, select.value), () => {
+            select.value = cell.sample;
+        });
+        return true;
+    };
+    self.sampleOptions = ko.pureComputed(() =>
+        sampleOptions(self.targets().samples),
+    );
+    self.sampleLabel = (view) =>
+        tv("acSampleTakenFor", "Sample taken for {code}", {
+            code: rowCode(view.row) || "—",
+        });
+    self.sampleChoiceLabel = (view) =>
+        tv("acSampleChoiceFor", "Which sample for {code}", {
+            code: rowCode(view.row) || "—",
+        });
 
     // « Cancel » ----------------------------------------------------------
 
@@ -691,11 +764,17 @@ const viewModel = function (params) {
     const copyModel = ({ fill = false } = {}) => {
         const plan = fill ? currentFillPlan() : null;
         const source = plan ? plan.source : null;
+        const checked = selectedViews().length;
         const model = {
             field: ko.observable(BULK_FIELDS[0]),
             editor: ko.observable(null),
             fill,
             targetIds: [],
+            modelLabel: source
+                ? tv("acFillModel", "Model ({code}):", {
+                      code: rowCode(source.row) || "—",
+                  })
+                : "",
             sourceText: ko.observable(""),
             changeText: ko.observable(""),
             replacedText: ko.observable(""),
@@ -707,15 +786,19 @@ const viewModel = function (params) {
                 found.changing.length
                     ? plural(
                           found.changing.length,
-                          "acFillWillChange",
-                          "{n} measurement will change",
-                          "{n} measurements will change",
+                          fill ? "acFillWillReceive" : "acFillWillChange",
+                          fill
+                              ? "{n} measurement will receive this value"
+                              : "{n} measurement will change",
+                          fill
+                              ? "{n} measurements will receive this value"
+                              : "{n} measurements will change",
                       )
                     : found.value === null
                       ? ""
                       : t(
                             "acFillNothingToChange",
-                            "Nothing to change: every row already holds this value.",
+                            "Nothing to change: the checked measurements already hold this value.",
                         ),
             );
             model.replacedText(
@@ -736,7 +819,24 @@ const viewModel = function (params) {
             model.canApply(found.changing.length > 0);
             describe(found);
         };
-        // « Copy a value… »: the same preview as « Fill down », over the value typed.
+        model.heading = fill
+            ? ko.observable(
+                  plural(
+                      checked - 1,
+                      "acFillHeading",
+                      "Copy the first row to the other checked measurement",
+                      "Copy the first row to the {n} other checked measurements",
+                  ),
+              )
+            : ko.pureComputed(() =>
+                  plural(
+                      selectedViews().length,
+                      "acCopyHeading",
+                      "Enter a value for the checked measurement",
+                      "Enter a value for the {n} checked measurements",
+                  ),
+              );
+        // « Enter a value for the selection… »: the same preview, over the value typed.
         model.preview = fill
             ? null
             : ko.computed(() => {
@@ -769,7 +869,7 @@ const viewModel = function (params) {
                     BULK_EDITORS[field],
                     cell,
                     {},
-                    { bulk: true },
+                    { bulk: true, model: fill },
                 ),
             );
         };

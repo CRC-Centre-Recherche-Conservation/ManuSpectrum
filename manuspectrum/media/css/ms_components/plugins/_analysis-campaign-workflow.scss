@@ -79,8 +79,18 @@ $ac-typed: #7b4bb0;
     background: $ac-typed;
 }
 
+// Shrinks with its row and wraps between items: under the search box, still
+// at the right, when the row is too narrow.
 .ac-legend {
+    min-width: 0;
+    max-width: 100%;
     margin-left: auto;
+    justify-content: flex-end;
+    text-align: right;
+
+    > span {
+        white-space: nowrap;
+    }
 }
 
 // The table never shrinks below its columns: the box (`.mf-table`) scrolls
@@ -151,6 +161,32 @@ $ac-typed: #7b4bb0;
 
 .ac-copy {
     padding: 6px 0;
+}
+
+.ac-review .mf-tools {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.ac-copy-head {
+    flex: 0 0 100%;
+}
+
+.ac-sample {
+    min-width: 0;
+
+    input[type="checkbox"] {
+        margin: 0;
+    }
+
+    .ac-pv {
+        margin-right: 0;
+    }
+
+    .ac-sample-choice {
+        width: auto;
+        min-width: 0;
+        max-width: 100%;
+    }
 }
 
 .ac-why {

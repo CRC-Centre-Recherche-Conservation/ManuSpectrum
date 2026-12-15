@@ -10458,10 +10458,6 @@ msgid "Zone"
 msgstr "Zone"
 
 #: constants/analysis_batches.py
-msgid "Sample taken"
-msgstr "Prélèvement"
-
-#: constants/analysis_batches.py
 msgid "This table has too many lines to be read."
 msgstr "Ce tableau a trop de lignes pour être lu."
 
@@ -11992,9 +11988,6 @@ msgstr "La campagne a été écrite : le tableau ne peut plus être modifié."
 msgid "The table was recalculated: check the row again."
 msgstr "Le tableau a été recalculé : vérifiez la ligne."
 
-msgid "Not stated"
-msgstr "Non précisé"
-
 msgid "Take a sample"
 msgstr "Prélever un échantillon"
 
@@ -12045,12 +12038,6 @@ msgstr "Rechercher dans les mesures"
 
 msgid "Selected measurements"
 msgstr "Mesures sélectionnées"
-
-msgid "Copy a value…"
-msgstr "Recopier une valeur…"
-
-msgid "Copy into the column"
-msgstr "Recopier dans la colonne"
 
 msgid "Apply"
 msgstr "Appliquer"
@@ -13646,17 +13633,8 @@ msgstr "Complétez-le, enregistrez-le en .xlsx et déposez-le ici."
 msgid "See them on the image"
 msgstr "Les voir sur l'image"
 
-msgid "Fill down"
-msgstr "Recopier vers le bas"
-
 msgid "Add a measurement like this one"
 msgstr "Ajouter une mesure comme celle-ci"
-
-msgid "Fill down the column"
-msgstr "Recopier vers le bas dans la colonne"
-
-msgid "Value to copy:"
-msgstr "Valeur à recopier :"
 
 # analysis campaign: help
 
@@ -13755,9 +13733,6 @@ msgstr "Créer la campagne ?"
 
 msgid "Select all {n} measurements"
 msgstr "Sélectionner les {n} mesures"
-
-msgid "Nothing to change: every row already holds this value."
-msgstr "Rien à changer : chaque ligne porte déjà cette valeur."
 
 msgid "{n} value read from files will be replaced"
 msgstr "{n} valeur lue dans les fichiers sera remplacée"
@@ -14418,9 +14393,6 @@ msgstr ""
 
 msgid "Laboratory code"
 msgstr "Code du laboratoire"
-
-msgid "No sample taken"
-msgstr "Sans prélèvement"
 
 msgid "Existing, to be completed"
 msgstr "Existante, à compléter"
@@ -16271,3 +16243,71 @@ msgstr "Choisir le lieu"
 
 msgid "Choose the operators"
 msgstr "Choisir les opérateurs"
+
+# analysis campaign table wording
+msgid "Enter a value for the selection…"
+msgstr "Saisir une valeur pour la sélection…"
+
+msgid "Writes the same value, in the chosen column, to every checked measurement."
+msgstr "Écrit la même valeur, dans la colonne choisie, sur toutes les mesures cochées."
+
+msgid "Copy the first row to the others…"
+msgstr "Recopier la première ligne sur les suivantes…"
+
+msgid "Copies the value of the first checked measurement, in the chosen column, to the other checked measurements. Measurements already created do not change."
+msgstr "Recopie la valeur de la première mesure cochée, dans la colonne choisie, sur les autres mesures cochées. Les mesures déjà créées ne changent pas."
+
+msgid "Adds a row with the date, folio, technique and note of the checked measurement, without its code or files."
+msgstr "Ajoute une ligne qui reprend la date, le folio, la technique et la note de la mesure cochée, sans son code ni ses fichiers."
+
+msgid "Delete the typed rows"
+msgstr "Supprimer les lignes saisies"
+
+msgid "Removes the rows added by hand; the rows read from files stay."
+msgstr "Retire les lignes ajoutées à la main ; celles venues des fichiers restent."
+
+msgid "Column:"
+msgstr "Colonne :"
+
+msgid "Value:"
+msgstr "Valeur :"
+
+msgid "Enter a value for the {n} checked measurements"
+msgstr "Saisir une valeur pour les {n} mesures cochées"
+
+msgid "Enter a value for the checked measurement"
+msgstr "Saisir une valeur pour la mesure cochée"
+
+msgid "Copy the first row to the {n} other checked measurements"
+msgstr "Recopier la première ligne sur les {n} autres mesures cochées"
+
+msgid "Copy the first row to the other checked measurement"
+msgstr "Recopier la première ligne sur l'autre mesure cochée"
+
+msgid "Model ({code}):"
+msgstr "Modèle ({code}) :"
+
+msgid "{n} measurements will receive this value"
+msgstr "{n} mesures recevront cette valeur"
+
+msgid "{n} measurement will receive this value"
+msgstr "{n} mesure recevra cette valeur"
+
+msgid "Nothing to change: the checked measurements already hold this value."
+msgstr "Rien à changer : les mesures cochées ont déjà cette valeur."
+
+msgctxt "analysis campaign column"
+msgid "Sample"
+msgstr "Échantillon"
+
+msgid "new sample"
+msgstr "nouvel échantillon"
+
+msgid "Sample taken for {code}"
+msgstr "Échantillon prélevé pour {code}"
+
+msgid "Which sample for {code}"
+msgstr "Quel échantillon pour {code}"
+
+msgid "Choose an instrument"
+msgstr "Choisir un instrument"

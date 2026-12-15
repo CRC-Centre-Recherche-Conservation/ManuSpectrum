@@ -13,7 +13,11 @@ import {
     editorOf,
     inputOf,
     rowCode,
-    sampleChoices,
+    sampleChoice,
+    sampleInput,
+    sampleInputOf,
+    sampleOn,
+    sampleOptions,
     techniqueChoices,
     typedOf,
     undoGroups,
@@ -399,20 +403,51 @@ describe("columnLabel", () => {
     });
 });
 
-describe("sampleChoices", () => {
-    it("offers not stated, a sample, no sample, then each stored one", () => {
+describe("the sample checkbox", () => {
+    it("reads a cell as the input of the checkbox: an empty or « no » cell is unchecked", () => {
+        expect(sampleInputOf(undefined)).toBe("no");
+        expect(sampleInputOf(cell(null))).toBe("no");
+        expect(sampleInputOf(cell(false))).toBe("no");
+        expect(sampleInputOf(cell(true))).toBe("yes");
+        expect(sampleInputOf(cell({ resource: "s1" }))).toBe("s1");
+    });
+
+    it("is checked for a new sample or a stored one, unchecked otherwise", () => {
+        expect(["no", "", "yes", "s1"].map(sampleOn)).toEqual([
+            false,
+            false,
+            true,
+            true,
+        ]);
+    });
+
+    it("sends false when unchecked, true for a new sample, the resource for a stored one", () => {
+        const sent = (on, choice) =>
+            valueToSend("sample", sampleInput(on, choice));
+        expect(sent(false, "s1")).toBe(false);
+        expect(sent(true, "")).toBe(true);
+        expect(sent(true, "yes")).toBe(true);
+        expect(sent(true, "s1")).toEqual({ resource: "s1" });
+    });
+
+    it("shows a new sample in the select unless a stored one is held", () => {
+        expect(sampleChoice("yes")).toBe("yes");
+        expect(sampleChoice("no")).toBe("yes");
+        expect(sampleChoice("s1")).toBe("s1");
+    });
+
+    it("offers no choice without a stored sample, else a new one first and each stored one", () => {
+        expect(sampleOptions()).toEqual([]);
+        expect(sampleOptions([])).toEqual([]);
         expect(
-            sampleChoices([{ id: "s1", name: "Sample one" }]).map((c) => [
+            sampleOptions([{ id: "s1", name: "Sample one" }]).map((c) => [
                 c.value,
                 c.label,
             ]),
         ).toEqual([
-            ["", "Not stated"],
-            ["yes", "Sample taken"],
-            ["no", "No sample taken"],
+            ["yes", "new sample"],
             ["s1", "Sample one"],
         ]);
-        expect(sampleChoices()).toHaveLength(3);
     });
 });
 

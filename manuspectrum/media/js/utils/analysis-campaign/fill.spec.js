@@ -36,16 +36,27 @@ describe("fillPlan", () => {
         expect(plan.targets).toEqual([B, C]);
     });
 
-    it("copies the row above a single selected row to it", () => {
-        const plan = fillPlan([C], ordered);
-        expect(plan.source).toBe(B);
-        expect(plan.targets).toEqual([C]);
+    it("takes the first checked row in table order as the model, whatever order the selection comes in", () => {
+        const plan = fillPlan([C, A, B], ordered);
+        expect(plan.source).toBe(A);
+        expect(plan.targets).toEqual([B, C]);
     });
 
-    it("has no plan for the first row alone, an empty selection, or only fixed targets", () => {
+    it("offers nothing with one checked row, the row above is not a model", () => {
+        expect(fillPlan([C], ordered)).toBeNull();
         expect(fillPlan([A], ordered)).toBeNull();
         expect(fillPlan([], ordered)).toBeNull();
         expect(fillPlan(null, ordered)).toBeNull();
+    });
+
+    it("reads an already created row as the model without ever writing into it", () => {
+        const created = { ...A, fixed: true };
+        const plan = fillPlan([created, B, C], [created, B, C, D]);
+        expect(plan.source).toBe(created);
+        expect(plan.targets).toEqual([B, C]);
+    });
+
+    it("has no plan when every other checked row is fixed", () => {
         const written = { ...B, fixed: true };
         expect(fillPlan([A, written], ordered)).toBeNull();
     });
