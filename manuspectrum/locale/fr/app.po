@@ -2637,12 +2637,6 @@ msgstr "Pics d'instrument"
 msgid "Instrument peaks: %{peaks}"
 msgstr "Pics d'instrument : %{peaks}"
 
-#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:2315
-msgid "Intensities are not comparable in absolute value across instruments."
-msgstr ""
-"Les intensités ne sont pas comparables en valeur absolue d'un instrument à "
-"l'autre."
-
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:521
 msgid "Intensity (offset)"
 msgstr "Intensité (décalée)"

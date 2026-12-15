@@ -2489,13 +2489,6 @@ function chooseView(event: Event): void {
                     @toggle-element="lens.toggleElement($event.symbol)"
                 />
             </div>
-            <p class="note">
-                <span>{{
-                    $gettext(
-                        "Intensities are not comparable in absolute value across instruments.",
-                    )
-                }}</span>
-            </p>
         </template>
         <input
             ref="referenceInput"

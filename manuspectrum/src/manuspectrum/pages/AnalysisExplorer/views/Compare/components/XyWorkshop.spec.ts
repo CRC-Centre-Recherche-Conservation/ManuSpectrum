@@ -771,13 +771,6 @@ describe("XyWorkshop", () => {
         expect(view.findAll(".xy-curve-list .flag")).toHaveLength(1);
     });
 
-    it("notes that intensities are not comparable across instruments", async () => {
-        const view = await mountWorkshop([curve(0, 1)]);
-        expect(view.text()).toContain(
-            "Intensities are not comparable in absolute value across instruments.",
-        );
-    });
-
     it("keeps a reversed X axis reversed on reset", async () => {
         answers.set(
             `/api/spectrum-preview/${uuid(701)}?n=full`,

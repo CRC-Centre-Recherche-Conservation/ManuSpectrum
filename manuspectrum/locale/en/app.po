@@ -2554,10 +2554,6 @@ msgstr ""
 msgid "Instrument peaks: %{peaks}"
 msgstr ""
 
-#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:2315
-msgid "Intensities are not comparable in absolute value across instruments."
-msgstr ""
-
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:521
 msgid "Intensity (offset)"
 msgstr ""
