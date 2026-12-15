@@ -1133,4 +1133,124 @@ describe("CompareView", () => {
             );
         });
     });
+    describe("dropped files", () => {
+        function drag(
+            type: "dragover" | "drop",
+            types: string[],
+            files: File[] = [],
+        ): Event {
+            const event = new Event(type, { bubbles: true, cancelable: true });
+            Object.defineProperty(event, "dataTransfer", {
+                value: { types, files },
+            });
+            return event;
+        }
+
+        function chooser(view: VueWrapper) {
+            return view.find("dialog.window-chooser");
+        }
+
+        it("a dropped file never navigates away", async () => {
+            select(XRF_ITEM);
+            const view = await mountView();
+            const target = view.find(".compare-view").element;
+            const over = drag("dragover", ["Files"]);
+            target.dispatchEvent(over);
+            const drop = drag("drop", ["Files"]);
+            target.dispatchEvent(drop);
+            const other = drag("dragover", ["text/plain"]);
+            target.dispatchEvent(other);
+            expect(over.defaultPrevented).toBe(true);
+            expect(drop.defaultPrevented).toBe(true);
+            expect(other.defaultPrevented).toBe(false);
+        });
+
+        it("a file dropped outside any XY window asks which window", async () => {
+            select(XRF_ITEM, RAMAN_ITEM);
+            const view = await mountView();
+            view.find(
+                ".compare-view .loading, .compare-view h2",
+            ).element.dispatchEvent(
+                drag("drop", ["Files"], [new File(["1,2\n3,4"], "ref.csv")]),
+            );
+            await flushPromises();
+            expect(chooser(view).attributes("open")).toBeDefined();
+            expect(
+                chooser(view)
+                    .findAll("button.btn")
+                    .map((button) => button.text()),
+            ).toEqual([
+                "XRF — energy / counts",
+                "Intensity against Raman shift (cm-1)",
+                "Cancel",
+            ]);
+            await chooser(view).findAll("button.btn")[0].trigger("click");
+            await flushPromises();
+            expect(chooser(view).attributes("open")).toBeUndefined();
+            const panel = windowOf(view, `auto:xy:${XRF}`).find(
+                ".local-reference-panel",
+            );
+            expect(panel.exists()).toBe(true);
+            expect(panel.text()).toContain("ref.csv");
+            expect(
+                windowOf(view, `auto:xy:${RAMAN}`)
+                    .find(".local-reference-panel")
+                    .exists(),
+            ).toBe(false);
+        });
+
+        it("does not offer an XY window folded after it was shown", async () => {
+            select(XRF_ITEM, RAMAN_ITEM);
+            const view = await mountView();
+            await windowOf(view, `auto:xy:${XRF}`)
+                .find('[data-action="fold"]')
+                .trigger("click");
+            await flushPromises();
+            view.find(".compare-view h2").element.dispatchEvent(
+                drag("drop", ["Files"], [new File(["x"], "ref.csv")]),
+            );
+            await flushPromises();
+            expect(
+                chooser(view)
+                    .findAll("button.btn")
+                    .map((button) => button.text()),
+            ).toEqual(["Intensity against Raman shift (cm-1)", "Cancel"]);
+        });
+
+        it("with no XY window, the chooser says to add a spectrum first", async () => {
+            select(MICRO_ITEM);
+            const view = await mountView();
+            view.find(".compare-view h2").element.dispatchEvent(
+                drag("drop", ["Files"], [new File(["x"], "ref.csv")]),
+            );
+            await flushPromises();
+            expect(chooser(view).attributes("open")).toBeDefined();
+            expect(chooser(view).text()).toContain(
+                "Add a spectrum to the Selection first",
+            );
+            await chooser(view).find("button.btn").trigger("click");
+            expect(chooser(view).attributes("open")).toBeUndefined();
+        });
+
+        it("a drop handled by a window does not open the chooser", async () => {
+            select(XRF_ITEM);
+            const view = await mountView();
+            windowOf(view, `auto:xy:${XRF}`)
+                .find(".xy-workshop")
+                .element.dispatchEvent(
+                    drag(
+                        "drop",
+                        ["Files"],
+                        [new File(["1,2\n3,4"], "ref.csv")],
+                    ),
+                );
+            await flushPromises();
+            expect(chooser(view).attributes("open")).toBeUndefined();
+            expect(
+                windowOf(view, `auto:xy:${XRF}`)
+                    .find(".local-reference-panel")
+                    .exists(),
+            ).toBe(true);
+        });
+    });
 });

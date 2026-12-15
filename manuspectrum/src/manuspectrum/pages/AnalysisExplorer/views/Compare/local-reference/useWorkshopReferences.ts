@@ -1,4 +1,4 @@
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useGettext } from "vue3-gettext";
 
 import {
@@ -29,10 +29,27 @@ interface Options {
     view: () => XyView;
     curves: () => readonly SelectionCurve[];
     announce: (message: string) => void;
+    shown: () => boolean;
 }
 
 /** The file each reference was read from, kept in memory for « Reading… » and gone with the page. */
 const filesById = new Map<string, File>();
+
+/** The windows whose workshop is mounted, each with whether it is rendered now: the places a dropped file can be offered to. */
+const mountedWindows = reactive(new Map<string, () => boolean>());
+/** Files offered to a window and not yet taken by its workshop; memory only. */
+const offered = reactive(new Map<string, File[]>());
+
+/** The ids of the XY windows whose workshop is mounted and rendered (not inside a folded body), in no order. */
+export function referenceTargets(): string[] {
+    return [...mountedWindows].flatMap(([id, shown]) => (shown() ? [id] : []));
+}
+
+/** Hands `files` to the workshop of `windowId`, which queues them as if picked there. */
+export function offerFiles(windowId: string, files: readonly File[]): void {
+    if (files.length === 0) return;
+    offered.set(windowId, [...(offered.get(windowId) ?? []), ...files]);
+}
 
 function merged(extents: readonly (Extent | null)[]): Extent | null {
     let min = Infinity;
@@ -51,7 +68,7 @@ function merged(extents: readonly (Extent | null)[]): Extent | null {
  * What a XY window does with its local references: the ones it draws (the
  * window's view applied), the queue of files waiting to be read, the panel's
  * subject and the announcements. Several files, from the picker or a drop,
- * wait in a queue: the panel opens for the first, the next after Add or
+ * wait in a queue (files can also be offered from outside, `offerFiles`): the panel opens for the first, the next after Add or
  * Cancel; files beyond the places left are refused with an announcement.
  */
 export function useWorkshopReferences(options: Options) {
@@ -142,6 +159,26 @@ export function useWorkshopReferences(options: Options) {
         queue.value = [...queue.value, ...files.slice(0, places)];
         if (files.length > places) options.announce(refusal.value);
     }
+
+    watch(
+        () => offered.get(options.windowId()),
+        (files) => {
+            if (!files) return;
+            offered.delete(options.windowId());
+            accept(files);
+        },
+        { immediate: true },
+    );
+
+    watch(
+        () => options.windowId(),
+        (id, previous) => {
+            if (previous !== undefined) mountedWindows.delete(previous);
+            mountedWindows.set(id, options.shown);
+        },
+        { immediate: true },
+    );
+    onBeforeUnmount(() => mountedWindows.delete(options.windowId()));
 
     function advance(): void {
         queue.value = queue.value.slice(1);

@@ -533,6 +533,13 @@ const refs = useWorkshopReferences({
     view: () => view.value,
     curves: () => drawn.value,
     announce: (message) => announce(message),
+    shown: () => {
+        const element = root.value;
+        if (!element) return false;
+        return typeof element.checkVisibility === "function"
+            ? element.checkVisibility()
+            : element.closest("[hidden]") === null;
+    },
 });
 const referenceInput = useTemplateRef<HTMLInputElement>("referenceInput");
 const { dragging } = useReferenceDrop(root, (files) => refs.accept(files));

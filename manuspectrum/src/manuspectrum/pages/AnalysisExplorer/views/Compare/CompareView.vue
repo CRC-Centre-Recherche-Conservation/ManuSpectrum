@@ -4,6 +4,7 @@ import {
     inject,
     nextTick,
     onBeforeUnmount,
+    onMounted,
     provide,
     ref,
     shallowRef,
@@ -55,6 +56,10 @@ import {
     materialsTitle,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/materials.ts";
 import { toolTitles } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/tool-labels.ts";
+import {
+    offerFiles,
+    referenceTargets,
+} from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts";
 import { selectionComponents } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/selection-components.ts";
 import { offeredTools } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/tools.ts";
 import {
@@ -325,6 +330,72 @@ watch(windows, (next) => {
 });
 
 onBeforeUnmount(() => setFullSeriesRoom(0));
+
+/** Files dropped outside every XY window, waiting for the window the reader names. */
+const strays = ref<File[]>([]);
+const chooser = useTemplateRef<HTMLDialogElement>("chooser");
+let returnTo: HTMLElement | null = null;
+/** The XY windows offered by the chooser, read when it opens. */
+const targets = ref<{ id: string; title: string }[]>([]);
+
+/** The XY windows shown and rendered (a folded body is not), with their titles. */
+function openXyWindows(): { id: string; title: string }[] {
+    return windows.value.flatMap((window) =>
+        window.kind === "xy" &&
+        !hidden.value.includes(window.id) &&
+        referenceTargets().includes(window.id)
+            ? [{ id: window.id, title: titleOf(window) }]
+            : [],
+    );
+}
+
+function carriesFiles(event: DragEvent): boolean {
+    return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+}
+
+function keepFileOver(event: DragEvent): void {
+    if (carriesFiles(event)) event.preventDefault();
+}
+
+/** A file dropped anywhere never opens in the tab; one no window took asks which window. */
+function keepFileDrop(event: DragEvent): void {
+    if (!carriesFiles(event)) return;
+    const handled = event.defaultPrevented;
+    event.preventDefault();
+    if (handled) return;
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length === 0) return;
+    strays.value = files;
+    targets.value = openXyWindows();
+    returnTo =
+        document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+    if (!chooser.value?.open) chooser.value?.showModal();
+}
+
+function dismissChooser(): void {
+    strays.value = [];
+    if (chooser.value?.open) chooser.value.close();
+    const target = returnTo;
+    returnTo = null;
+    target?.focus({ preventScroll: true });
+}
+
+function chooseWindow(id: string): void {
+    offerFiles(id, strays.value);
+    dismissChooser();
+}
+
+onMounted(() => {
+    root.value?.addEventListener("dragover", keepFileOver);
+    root.value?.addEventListener("drop", keepFileDrop);
+});
+onBeforeUnmount(() => {
+    root.value?.removeEventListener("dragover", keepFileOver);
+    root.value?.removeEventListener("drop", keepFileDrop);
+    if (chooser.value?.open) chooser.value.close();
+});
 
 function xyTitle(window: XyWindow): string {
     if (window.configName) return window.configName;
@@ -605,6 +676,38 @@ async function chooseTool({ kind }: { kind: ToolKind }): Promise<void> {
             </WindowGrid>
             <FocusTrail />
         </template>
+        <dialog
+            ref="chooser"
+            class="window-chooser"
+            :aria-label="$gettext('In which window?')"
+            @cancel.prevent="dismissChooser"
+        >
+            <h3>{{ $gettext("In which window?") }}</h3>
+            <p v-if="targets.length === 0">
+                {{ $gettext("Add a spectrum to the Selection first") }}
+            </p>
+            <ul v-else>
+                <li
+                    v-for="target in targets"
+                    :key="target.id"
+                >
+                    <button
+                        type="button"
+                        class="btn btn-default"
+                        @click="chooseWindow(target.id)"
+                    >
+                        {{ target.title }}
+                    </button>
+                </li>
+            </ul>
+            <button
+                type="button"
+                class="btn btn-default"
+                @click="dismissChooser"
+            >
+                {{ $gettext("Cancel") }}
+            </button>
+        </dialog>
     </section>
 </template>
 
@@ -623,6 +726,27 @@ async function chooseTool({ kind }: { kind: ToolKind }): Promise<void> {
     align-items: center;
     gap: 0.5rem;
     color: var(--ink-muted);
+}
+
+.window-chooser {
+    max-inline-size: min(92vw, 28rem);
+    padding: 1rem;
+    border: 0.0625rem solid var(--border-hover);
+    border-radius: var(--explorer-radius, 0.625rem);
+    background: var(--surface);
+    color: var(--ink);
+}
+
+.window-chooser::backdrop {
+    background: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+
+.window-chooser ul {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0 0 1rem;
+    padding: 0;
+    list-style: none;
 }
 
 .compare-view .visually-hidden {
