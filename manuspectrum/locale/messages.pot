@@ -4738,7 +4738,7 @@ msgid "Calibrated data"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
-msgid "Raw data"
+msgid "As deposited"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
@@ -4746,7 +4746,7 @@ msgid "Mixed data"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
-msgid "Calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D) and referenced to the white standard (W)."
+msgid "Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W)."
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
@@ -4754,7 +4754,7 @@ msgid "Values as deposited in the file, not processed by ManuSpectrum."
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
-msgid "%{name}: values as deposited in the file. The configuration expects a white standard column this file does not hold."
+msgid "%{name}: Values as deposited in the file. The configuration expects a white standard column this file does not hold."
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue

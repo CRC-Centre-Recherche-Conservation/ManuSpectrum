@@ -761,7 +761,7 @@ const processing = computed(() =>
 );
 const COMPUTED_STATEMENT = () =>
     $gettext(
-        "Calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D) and referenced to the white standard (W).",
+        "Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W).",
     );
 const SUPPLIED_STATEMENT = () =>
     $gettext("Values as deposited in the file, not processed by ManuSpectrum.");
@@ -786,7 +786,7 @@ const processingTag = computed(() => {
         mismatches,
     } = processing.value;
     if (kind === "computed") return $gettext("Calibrated data");
-    if (kind === "supplied") return $gettext("Raw data");
+    if (kind === "supplied") return $gettext("As deposited");
     const stated = computedNames.length + supplied.length + mismatches.length;
     return stated > 0 ? $gettext("Mixed data") : "";
 });
@@ -795,7 +795,7 @@ const mismatchLines = computed(() =>
     processing.value.mismatches.map((name) =>
         interpolate(
             $gettext(
-                "%{name}: values as deposited in the file. The configuration expects a white standard column this file does not hold.",
+                "%{name}: Values as deposited in the file. The configuration expects a white standard column this file does not hold.",
             ),
             { name },
             true,
@@ -2711,6 +2711,7 @@ function chooseView(event: Event): void {
 
 .xy-workshop .retry:focus-visible,
 .xy-workshop select:focus-visible,
+.xy-workshop .processing-tag:focus-visible,
 .xy-workshop .segmented button:focus-visible {
     outline: 0.125rem solid var(--blue-text);
     outline-offset: 0.125rem;

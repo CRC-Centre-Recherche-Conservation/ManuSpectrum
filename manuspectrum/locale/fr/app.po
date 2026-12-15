@@ -5371,24 +5371,24 @@ msgid "Calibrated data"
 msgstr "Données calibrées"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
-msgid "Raw data"
-msgstr "Données brutes"
+msgid "As deposited"
+msgstr "Données déposées"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
 msgid "Mixed data"
 msgstr "Données mixtes"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
-msgid "Calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D) and referenced to the white standard (W)."
-msgstr "Calibrées par ManuSpectrum : réflectance R = (S − N) / (B − N), signal de l'échantillon (S) corrigé du noir (N) et rapporté à l'étalon blanc (B)."
+msgid "Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W)."
+msgstr "Données calibrées par ManuSpectrum : réflectance R = (S − N) / (B − N), signal de l'échantillon (S) corrigé du noir (N, pris égal à 0 si le fichier n'en fournit pas) et rapporté à l'étalon blanc (B)."
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
 msgid "Values as deposited in the file, not processed by ManuSpectrum."
 msgstr "Valeurs telles que déposées dans le fichier, sans traitement par ManuSpectrum."
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
-msgid "%{name}: values as deposited in the file. The configuration expects a white standard column this file does not hold."
-msgstr "%{name} : valeurs telles que déposées dans le fichier. La configuration attend une colonne d'étalon blanc que ce fichier ne contient pas."
+msgid "%{name}: Values as deposited in the file. The configuration expects a white standard column this file does not hold."
+msgstr "%{name} : Valeurs telles que déposées dans le fichier. La configuration attend une colonne d'étalon blanc que ce fichier ne contient pas."
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
 msgid "Y unit"
@@ -5404,4 +5404,4 @@ msgstr "Pourcentage (%)"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
 msgid "converted from %"
-msgstr "converti de %"
+msgstr "converti depuis %"

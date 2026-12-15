@@ -673,7 +673,7 @@ describe("XyWorkshop", () => {
     });
 
     const COMPUTED_SENTENCE =
-        "Calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D) and referenced to the white standard (W).";
+        "Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W).";
     const SUPPLIED_SENTENCE =
         "Values as deposited in the file, not processed by ManuSpectrum.";
 
@@ -693,10 +693,10 @@ describe("XyWorkshop", () => {
         expect(view.find(".note.processing").exists()).toBe(false);
     });
 
-    it("labels the window « Raw data » when every drawn file is supplied", async () => {
+    it("labels the window « As deposited » when every drawn file is supplied", async () => {
         answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
         const view = await mountWorkshop([curve(0, 1)]);
-        expect(tag(view).text()).toBe("Raw data");
+        expect(tag(view).text()).toBe("As deposited");
         expect(tipText(view)).toBe(SUPPLIED_SENTENCE);
     });
 
@@ -714,10 +714,10 @@ describe("XyWorkshop", () => {
     it("warns for a file whose white reference column is missing, the warning staying a visible line", async () => {
         answer(1, jsonResponse({ ...SERIES, processing: "mismatch" }));
         const view = await mountWorkshop([curve(0, 1)]);
-        expect(tag(view).text()).toBe("Raw data");
+        expect(tag(view).text()).toBe("As deposited");
         expect(tipText(view)).toBe(SUPPLIED_SENTENCE);
         expect(view.find(".mismatch").text()).toBe(
-            "A1 · S1.csv: values as deposited in the file. The configuration expects a white standard column this file does not hold.",
+            "A1 · S1.csv: Values as deposited in the file. The configuration expects a white standard column this file does not hold.",
         );
     });
 
@@ -734,11 +734,11 @@ describe("XyWorkshop", () => {
             curve(1, 2),
             curve(2, 3),
         ]);
-        expect(tag(view).text()).toBe("Raw data");
+        expect(tag(view).text()).toBe("As deposited");
         expect(tipText(view)).toBe(SUPPLIED_SENTENCE);
         expect(view.findAll(".mismatch")).toHaveLength(1);
         expect(view.find(".mismatch").text()).toContain(
-            "A2 · S2.csv: values as deposited",
+            "A2 · S2.csv: Values as deposited",
         );
     });
 
@@ -4641,7 +4641,7 @@ describe("XyWorkshop local references", () => {
                 (l) =>
                     l.startsWith("# ") &&
                     l.includes(
-                        `A2 · S2.csv — Calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D) and referenced to the white standard (W).`,
+                        `A2 · S2.csv — Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W).`,
                     ),
             ),
         ).toBe(true);
