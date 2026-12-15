@@ -79,8 +79,23 @@ FILE_TYPES = [
     "h5",
     "hdf5",
     "mca",
+    "spc",
+    "spx",
     "mzxml",
     "mzXML",
+    "spa",
+    "wdf",
+    # OPUS numbers its files .0, .1, ...: the Analysis card accepts these on
+    # upload.
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
     # archives
     "zip",
 ]
@@ -993,7 +1008,7 @@ SPECTRUM_PREVIEW_MAX_BYTES = 20 * 1024 * 1024
 SPECTRUM_PREVIEW_TIERS = (200, 4096)
 
 # Explorer (spec v3). Raw instrument formats are downloads only, never parsed.
-RAW_INSTRUMENT_EXTENSIONS = (".mca", ".asd", ".spc", ".spa", ".mzxml")
+RAW_INSTRUMENT_EXTENSIONS = (".mca", ".asd", ".spc", ".spa", ".spx", ".mzxml", ".wdf")
 # A stored URL whose host is one of these is rewritten to PUBLIC_SERVER_ADDRESS.
 EXPLORER_LEGACY_HOSTS = ()
 EXPLORER_ITEMS_MAX = 30
