@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
     MAX_FILE_BYTES,
+    columnNames,
     decodeFile,
     readReference,
     sniff,
@@ -425,5 +426,29 @@ describe("readReference", () => {
         const [one] = series(text, s.reading);
         expect(s.preview.map((row) => row[0])).toEqual(one.x);
         expect(s.preview.map((row) => row[1])).toEqual(one.y);
+    });
+});
+
+describe("columnNames", () => {
+    const text = [
+        "# note",
+        "Wavelength (nm);R (%);Std",
+        "350;8;1",
+        "351;9;1",
+    ].join("\n");
+
+    it("follows the reading: header under the right separator and skip", () => {
+        const found = sniffed(text);
+        expect(columnNames(text, found.reading, label)).toEqual([
+            "Wavelength (nm)",
+            "R (%)",
+            "Std",
+        ]);
+        expect(
+            columnNames(text, { ...found.reading, skipLines: 3 }, label),
+        ).toEqual(["Column 1", "Column 2", "Column 3"]);
+        expect(
+            columnNames(text, { ...found.reading, separator: "\t" }, label),
+        ).toEqual([]);
     });
 });
