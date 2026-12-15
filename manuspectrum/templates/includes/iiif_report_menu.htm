@@ -1,0 +1,32 @@
+{% load static i18n %}
+<details class="ms-iiif-menu" data-ms-iiif-menu data-copied="{% trans 'Link copied' %}" data-failed="{% trans 'Copy failed: open the link instead' %}">
+    <summary class="ms-iiif-menu__toggle" title="{% trans 'IIIF links' %}">
+        <img src="{% static 'img/iiif/logo-iiif.svg' %}" alt="">
+        <span class="sr-only">{% trans "IIIF links" %}</span>
+    </summary>
+    <div class="ms-iiif-menu__panel">
+        <ul class="ms-iiif-menu__list">
+            {% for row in iiif_links %}
+            <li class="ms-iiif-menu__row">
+                <span class="ms-iiif-menu__label">{{ row.label }}</span>
+                <span class="ms-iiif-menu__links">
+                    {% if row.url %}
+                    {% with label=row.label %}
+                    <a href="{{ row.url }}">IIIF</a>
+                    <button type="button" class="btn btn-default btn-xs" data-ms-copy-url="{{ row.url }}" aria-label="{% blocktrans %}Copy the IIIF link: {{ label }}{% endblocktrans %}" title="{% blocktrans %}Copy the IIIF link: {{ label }}{% endblocktrans %}"><i class="fa fa-clipboard" aria-hidden="true"></i></button>
+                    {% endwith %}
+                    {% else %}
+                    {% with label=row.label %}
+                    <a href="{{ row.v3 }}">IIIF 3</a>
+                    <button type="button" class="btn btn-default btn-xs" data-ms-copy-url="{{ row.v3 }}" aria-label="{% blocktrans with version='3' %}Copy the IIIF {{ version }} link: {{ label }}{% endblocktrans %}" title="{% blocktrans with version='3' %}Copy the IIIF {{ version }} link: {{ label }}{% endblocktrans %}"><i class="fa fa-clipboard" aria-hidden="true"></i></button>
+                    <a href="{{ row.v2 }}">IIIF 2.1</a>
+                    <button type="button" class="btn btn-default btn-xs" data-ms-copy-url="{{ row.v2 }}" aria-label="{% blocktrans with version='2.1' %}Copy the IIIF {{ version }} link: {{ label }}{% endblocktrans %}" title="{% blocktrans with version='2.1' %}Copy the IIIF {{ version }} link: {{ label }}{% endblocktrans %}"><i class="fa fa-clipboard" aria-hidden="true"></i></button>
+                    {% endwith %}
+                    {% endif %}
+                </span>
+            </li>
+            {% endfor %}
+        </ul>
+        <p class="sr-only" role="status" aria-live="polite" data-ms-iiif-status></p>
+    </div>
+</details>

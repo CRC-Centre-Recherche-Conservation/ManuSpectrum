@@ -984,6 +984,11 @@ BIBLISSIMA_SLOT_TIMEOUT = 15
 # already in hand. Calls on this path are never retried.
 BIBLISSIMA_SUGGEST_DEADLINE = 4
 
+# Seconds the resource report may spend reading source manifests to list the
+# IIIF links of a record (manuspectrum/iiif/report_links.py); once spent, the
+# links that need an unread manifest are left out.
+IIIF_REPORT_LINKS_DEADLINE = 4
+
 # Backstop, in seconds, of the Biblissima calls one interactive view makes
 # (entity, searches, illuminations). Under it calls never retry, connect within
 # BIBLISSIMA_IIIF_CONNECT_TIMEOUT and read within their own timeout, both capped

@@ -8595,3 +8595,42 @@ msgstr "This record could not be added to the project: you are not allowed to ed
 #: templates/javascript.htm
 msgid "The record could not be added to the project."
 msgstr "The record could not be added to the project."
+
+#: templatetags/iiif_report.py
+msgid "Manifest"
+msgstr "Manifest"
+
+#: templatetags/iiif_report.py
+msgid "Annotations (analyses)"
+msgstr "Annotations (analyses)"
+
+#: templatetags/iiif_report.py
+#, python-format
+msgid "Zone %(number)s · view %(position)s"
+msgstr "Zone %(number)s · view %(position)s"
+
+#: templatetags/iiif_report.py
+msgid "Imaging manifest"
+msgstr "Imaging manifest"
+
+#: templates/includes/iiif_report_menu.htm
+msgid "Link copied"
+msgstr "Link copied"
+
+#: templates/includes/iiif_report_menu.htm
+msgid "Copy failed: open the link instead"
+msgstr "Copy failed: open the link instead"
+
+#: templates/includes/iiif_report_menu.htm
+msgid "IIIF links"
+msgstr "IIIF links"
+
+#: templates/includes/iiif_report_menu.htm
+#, python-format
+msgid "Copy the IIIF link: %(label)s"
+msgstr "Copy the IIIF link: %(label)s"
+
+#: templates/includes/iiif_report_menu.htm
+#, python-format
+msgid "Copy the IIIF %(version)s link: %(label)s"
+msgstr "Copy the IIIF %(version)s link: %(label)s"
