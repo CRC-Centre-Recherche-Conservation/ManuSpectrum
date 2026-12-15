@@ -47,13 +47,17 @@ import {
     annotationLabels,
     viewLabels,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/treatment-labels.ts";
-import { withReferences } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/reference-figure.ts";
+import {
+    referenceTemplates,
+    withReferences,
+} from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/reference-figure.ts";
 import {
     EXPORT_TITLE_ROOM,
     annotationOpacities,
     autorangeX,
     endLabelsFor,
     exportFigure,
+    hoverMode,
     hoverTemplatesFor,
     hoverValueFor,
     logTickUpdate,
@@ -67,7 +71,6 @@ import {
     curveLook,
     curveState,
     extent,
-    hoverModeFor,
     openingLayout,
     outOfRange,
     rangeUpdate,
@@ -78,7 +81,6 @@ import {
     slipZoom,
     treat,
     undoZoom,
-    visibleCurveCount,
     processingStatement,
     workshopCsv,
     zoomedAfter,
@@ -1102,6 +1104,7 @@ function figureInput(
         lens: lens.active.value,
         instrumentBandPx: footPx,
         floor: refs.floor.value,
+        references: refs.drawnReferences.value,
     };
 }
 
@@ -1280,7 +1283,9 @@ async function draw(): Promise<void> {
                 figure,
                 layout.value,
             );
-            if (labels) figure.layout.annotations = labels;
+            if (labels) {
+                figure.layout.annotations = withKeptNotes(figure, labels);
+            }
         }
         chartHeight.value =
             figure.height === null ? null : `${figure.height / REM}rem`;
@@ -1296,7 +1301,7 @@ async function draw(): Promise<void> {
         shownHidden = hiddenKeyOf(effectiveStates.value);
         shownShapesKey = shapesKey(shapes);
         shownOpacities = opacities;
-        shownHoverMode = hoverModeFor(visibleCurveCount(effectiveStates.value));
+        shownHoverMode = hoverMode(input);
         await plotly.react(
             element,
             figure.data,
@@ -1442,6 +1447,22 @@ function scheduleShapes(): void {
 }
 
 /**
+ * `labels` (the Selection's end labels, laid again) followed by the
+ * annotations of `figure` that are not the Selection's: the local
+ * references' `R<n>` notes, which no lens rebuild moves. The Selection's
+ * labels are the annotations that follow a curve.
+ */
+function withKeptNotes(
+    figure: Figure,
+    labels: NonNullable<ReturnType<typeof endLabelsFor>>,
+): NonNullable<ReturnType<typeof endLabelsFor>> {
+    const kept = (figure.layout.annotations ?? []).filter(
+        (_, index) => (figure.follows[index] ?? []).length === 0,
+    );
+    return [...labels, ...kept] as typeof labels;
+}
+
+/**
  * Shows the lens shapes now due on the drawn chart by replacing the layout's
  * `shapes`, only when they are not the ones shown: a focus change that
  * moves no line makes no call. Through `Plotly.update` with no trace
@@ -1471,6 +1492,7 @@ async function updateShapes(): Promise<void> {
     labels?.forEach((note, index) => {
         note.opacity = shownOpacities[index];
     });
+    const notes = labels ? withKeptNotes(figure, labels) : null;
     if (key === shownShapesKey && !labels) {
         footPx = live.footPx;
         return;
@@ -1479,13 +1501,13 @@ async function updateShapes(): Promise<void> {
         await plotly.update(
             element,
             {},
-            labels
-                ? { shapes: live.shapes, annotations: labels }
+            notes
+                ? { shapes: live.shapes, annotations: notes }
                 : { shapes: live.shapes },
         );
         shownShapesKey = key;
         footPx = live.footPx;
-        if (labels && lastFigure === figure) figure.layout.annotations = labels;
+        if (notes && lastFigure === figure) figure.layout.annotations = notes;
     } catch (error: unknown) {
         console.error("The XRF lines could not be drawn", error);
     }
@@ -1514,7 +1536,7 @@ async function restyle(): Promise<void> {
     if (key === shownStates) return;
     const input = figureInput(theme, element);
     const paints = figure.order.map((index) => paintOf(input, index));
-    const mode = hoverModeFor(visibleCurveCount(effectiveStates.value));
+    const mode = hoverMode(input);
     const templates = hoverTemplatesFor(
         input,
         figure.order,
@@ -1530,6 +1552,23 @@ async function restyle(): Promise<void> {
             figure.order.map((_, position) => position),
         );
         if (mode !== shownHoverMode) {
+            const onReferences = referenceTemplates(
+                figure,
+                input,
+                refs.drawnReferences.value,
+                layout.value === "table" ? "overlay" : layout.value,
+                refs.labels.value,
+                mode,
+            );
+            if (onReferences.indices.length > 0) {
+                await plotly.restyle(
+                    element,
+                    {
+                        hovertemplate: onReferences.templates,
+                    } as unknown as Parameters<PlotlyModule["restyle"]>[1],
+                    onReferences.indices,
+                );
+            }
             await plotly.relayout(element, { hovermode: mode });
             shownHoverMode = mode;
         }

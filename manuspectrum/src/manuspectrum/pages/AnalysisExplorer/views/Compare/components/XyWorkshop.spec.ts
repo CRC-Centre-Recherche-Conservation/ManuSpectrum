@@ -3507,6 +3507,75 @@ describe("XyWorkshop XRF lens", () => {
         });
     });
 
+    describe("local references and the end labels", () => {
+        const peakAt = (centre: number) =>
+            series(
+                Array.from({ length: 2001 }, (_, i) => i / 100),
+                Array.from({ length: 2001 }, (_, i) =>
+                    Math.round(
+                        10 +
+                            5000 *
+                                Math.exp(
+                                    -(((i / 100 - centre) / 0.05) ** 2) / 2,
+                                ),
+                    ),
+                ),
+            );
+        const flat = series(
+            Array.from({ length: 2001 }, (_, i) => i / 100),
+            Array.from({ length: 2001 }, () => 3000),
+        );
+
+        it("keeps the R labels when a lens rebuild lays the Selection's end labels again", async () => {
+            answer(1, jsonResponse(peakAt(6.4)));
+            answer(2, jsonResponse(flat));
+            useLocalReferences(() => WINDOW_ID).add(
+                [{ name: "Y", x: [1, 2, 3], y: [2, 4, 8] }],
+                "ref.csv",
+                {
+                    separator: ",",
+                    decimalComma: false,
+                    skipLines: 0,
+                    xColumn: 0,
+                    yColumns: [1],
+                    percent: false,
+                },
+            );
+            const view = await mountWorkshop([curve(0, 1), curve(1, 2)]);
+            await settle();
+            const element = view.find(".chart").element as HTMLElement;
+            Object.defineProperty(element, "clientHeight", {
+                configurable: true,
+                value: 400,
+            });
+            Object.defineProperty(element, "clientWidth", {
+                configurable: true,
+                value: 640,
+            });
+            await view.find('[data-layout="offset"]').trigger("click");
+            await flushPromises();
+            await view.find('[data-layout="overlay"]').trigger("click");
+            await flushPromises();
+            await nextFrame();
+            await flushPromises();
+            const drawn = lastDrawing().layout.annotations;
+            expect(drawn.some((note) => note.text === "R1")).toBe(true);
+            plotly.update.mockClear();
+            await eyeButton(view, curveId(0, 1)).trigger("click");
+            await nextFrame();
+            await flushPromises();
+            await nextFrame();
+            await flushPromises();
+            const relaid = plotly.update.mock.calls
+                .map(([, , layout]) => layout)
+                .find((layout) => "annotations" in layout);
+            expect(relaid).toBeDefined();
+            const notes = relaid!.annotations as { text: string }[];
+            expect(notes).toHaveLength(drawn.length);
+            expect(notes.some((note) => note.text === "R1")).toBe(true);
+        });
+    });
+
     describe("the chart's own box", () => {
         const PEAK = series(
             Array.from({ length: 71 }, (_, i) => 2 + i / 100),
@@ -4141,6 +4210,65 @@ describe("XyWorkshop local references", () => {
         expect(referenceTraces().map((trace) => trace.y)).toEqual([
             [0.25, 0.5, 1],
         ]);
+    });
+
+    it("restyles the reference's hovertemplate when the hover mode changes, at its own indices", async () => {
+        const curves = Array.from({ length: 13 }, (_, index) =>
+            curve(index, index + 1),
+        );
+        addReference();
+        const view = await mountWorkshop(curves);
+        expect(lastDrawing().layout.hovermode).toBe("closest");
+        const drawnTemplate = (
+            referenceTraces()[0] as unknown as {
+                hovertemplate: string;
+            }
+        ).hovertemplate;
+        plotly.restyle.mockClear();
+        await eyeButton(view, curveId(0, 1)).trigger("click");
+        await eyeButton(view, curveId(1, 2)).trigger("click");
+        await nextFrame();
+        await flushPromises();
+        const onReference = plotly.restyle.mock.calls.filter((call) =>
+            (call[2] as number[] | undefined)?.includes(13),
+        );
+        expect(onReference).toHaveLength(1);
+        const indices = onReference[0][2] as number[];
+        expect(indices.every((index) => index >= 13)).toBe(true);
+        expect(indices).toHaveLength(referenceTraces().length);
+        const [template] = (onReference[0][1] as { hovertemplate: string[] })
+            .hovertemplate;
+        expect(template).toContain("R1");
+        expect(template).not.toBe(drawnTemplate);
+        expect(template).not.toContain("<br>");
+    });
+
+    it("never restyles a reference on a focus change: Selection indices only, its colour and dash as drawn", async () => {
+        addReference();
+        const view = await mountWorkshop([curve(0, 1), curve(1, 2)]);
+        const before = JSON.stringify(
+            (referenceTraces()[0] as unknown as { line: unknown }).line,
+        );
+        plotly.restyle.mockClear();
+        await eyeButton(view, curveId(0, 1)).trigger("click");
+        fake.selection.value = [analysisNode(analysisHit(1).id)];
+        fake.levels.value = new Map([
+            [analysisNode(analysisHit(1).id), "self"],
+        ]);
+        await nextFrame();
+        await flushPromises();
+        expect(plotly.restyle).toHaveBeenCalled();
+        for (const call of plotly.restyle.mock.calls) {
+            expect(call[2] as number[]).toEqual([0, 1]);
+            expect(
+                (call[1] as Record<string, unknown[]>)["line.color"],
+            ).toHaveLength(2);
+        }
+        expect(
+            JSON.stringify(
+                (referenceTraces()[0] as unknown as { line: unknown }).line,
+            ),
+        ).toBe(before);
     });
 
     it("keeps references out of sharedViews", async () => {

@@ -251,3 +251,58 @@ describe("exportFigure with references", () => {
         expect(drawn.filter((trace) => trace.showlegend)).toHaveLength(2);
     });
 });
+
+describe("references and the hover mode", () => {
+    it("counts the references with the curves: twelve curves and a reference draw closest", () => {
+        const curves = Array.from({ length: 12 }, (_, index) =>
+            curve(index, [1, 2, 3]),
+        );
+        const alone = input(curves);
+        expect(stackedFigure(alone, false).layout.hovermode).toBe("x unified");
+        const given = input(curves, { references: [reference(1)] });
+        expect(stackedFigure(given, false).layout.hovermode).toBe("closest");
+        const figure = withReferences(
+            stackedFigure(given, false),
+            given,
+            [reference(1)],
+            "overlay",
+            LABELS,
+        );
+        const template = figure.data.at(-1)?.hovertemplate as string;
+        expect(template).toContain("<br>");
+    });
+});
+
+describe("references on a log axis", () => {
+    it("lays a reference like the Selection's traces and counts it in the range", () => {
+        const drawn = { ...reference(1), y: [0, 10, 100000] };
+        const given = input([curve(0, [1, 10, 100])], {
+            yLog: true,
+            references: [drawn],
+        });
+        const figure = withReferences(
+            stackedFigure(given, false),
+            given,
+            [drawn],
+            "overlay",
+            LABELS,
+        );
+        const trace = figure.data.at(-1) as unknown as {
+            y: number[];
+            customdata: number[];
+        };
+        expect(trace.customdata).toEqual([0, 10, 100000]);
+        expect(trace.y.every((value) => value > 0)).toBe(true);
+        const axis = figure.layout.yaxis as unknown as {
+            type: string;
+            tickvals: number[];
+        };
+        expect(axis.type).toBe("log");
+        expect(Math.max(...axis.tickvals)).toBeGreaterThanOrEqual(100000);
+        expect(
+            (figure.data.at(-1)?.hovertemplate as string).includes(
+                "customdata",
+            ),
+        ).toBe(true);
+    });
+});

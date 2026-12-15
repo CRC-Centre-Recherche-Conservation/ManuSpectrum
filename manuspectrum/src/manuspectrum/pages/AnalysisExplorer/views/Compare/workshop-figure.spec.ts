@@ -802,6 +802,48 @@ describe("workshop figure", () => {
             expect(lifted[0]).toBeGreaterThan(90);
         });
 
+        it("counts the references in the fitted range, unlifted, in every layout", () => {
+            const high = { x: [0, 1], y: [400, 500] };
+            const overlay = input([curve(0, [0, 10])], { references: [high] });
+            const update = yFitUpdate(overlay, "overlay", [0, 1]);
+            expect(update["yaxis.range"]).toEqual([0, 525]);
+            const grid = input([curve(0, [0, 10]), curve(1, [0, 20])], {
+                references: [high],
+            });
+            const panels = yFitUpdate(grid, "multiples", [0, 1]);
+            expect(panels["yaxis.range"]).toEqual([0, 525]);
+            expect(panels["yaxis2.range"]).toEqual([0, 525]);
+            const stack = input([curve(0, [0, 10]), curve(1, [0, 10])], {
+                references: [{ x: [0, 1], y: [1, 2] }],
+                floor: { min: 1, max: 2, count: 2 },
+            });
+            const [low] = yFitUpdate(stack, "offset", [0, 1])[
+                "yaxis.range"
+            ] as number[];
+            expect(low).toBeLessThanOrEqual(1);
+        });
+
+        it("fits only the references inside the window", () => {
+            const given = input([curve(0, [0, 10, 20])], {
+                references: [{ x: [0, 1, 9], y: [1, 2, 900] }],
+            });
+            expect(yFitUpdate(given, "overlay", [0, 2])["yaxis.range"]).toEqual(
+                [0, 21],
+            );
+        });
+
+        it("counts the references on a log axis, positive values only", () => {
+            const given = input([curve(0, [1, 10])], {
+                yLog: true,
+                references: [{ x: [0, 1], y: [0, 10000] }],
+            });
+            const [from, to] = yFitUpdate(given, "overlay", [0, 1])[
+                "yaxis.range"
+            ] as number[];
+            expect(from).toBeLessThan(0);
+            expect(to).toBeGreaterThan(4);
+        });
+
         it("never touches the curves it reads, nor the figures built from them", () => {
             const frozen = curve(0, [0, 10, 100]);
             Object.freeze(frozen.x);
