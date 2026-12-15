@@ -16263,3 +16263,11 @@ msgstr "Données calibrées par ManuSpectrum : réflectance R = (S − N) / (B �
 #: utils/xy_transforms.py
 msgid "Values as deposited in the file, not processed by ManuSpectrum."
 msgstr "Valeurs telles que déposées dans le fichier, sans traitement par ManuSpectrum."
+
+
+# analysis campaign styles
+msgid "Choose the place"
+msgstr "Choisir le lieu"
+
+msgid "Choose the operators"
+msgstr "Choisir les opérateurs"
