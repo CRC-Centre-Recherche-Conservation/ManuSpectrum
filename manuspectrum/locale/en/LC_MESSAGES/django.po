@@ -630,6 +630,14 @@ msgstr "Manifest not found"
 msgid "Invalid URL format"
 msgstr "Invalid URL format"
 
+#: datatypes/manifest.py:93
+msgid "A IIIF manifest is one URL."
+msgstr "A IIIF manifest is one URL."
+
+#: datatypes/manifest.py:87
+msgid "Invalid IIIF manifest"
+msgstr "Invalid IIIF manifest"
+
 #: functions/multi_descriptor.py:167
 msgid "Undefined"
 msgstr "Undefined"
