@@ -172,7 +172,9 @@ $ac-typed: #7b4bb0;
 }
 
 .ac-sample {
+    flex-wrap: wrap;
     min-width: 0;
+    width: 100%;
 
     input[type="checkbox"] {
         margin: 0;
@@ -182,10 +184,14 @@ $ac-typed: #7b4bb0;
         margin-right: 0;
     }
 
+    // Under the box, on the width of the cell, a long name cut by an ellipsis
+    // (its `title` names it whole).
     .ac-sample-choice {
-        width: auto;
+        flex: 0 0 100%;
+        width: 100%;
         min-width: 0;
         max-width: 100%;
+        text-overflow: ellipsis;
     }
 }
 
@@ -676,7 +682,7 @@ $ac-typed: #7b4bb0;
     }
 
     .ac-c-sample {
-        width: 116px;
+        width: 160px;
     }
 
     .ac-c-pos {
@@ -901,6 +907,17 @@ $ac-typed: #7b4bb0;
 
 .ac-pick-column {
     width: 16rem;
+}
+
+// The value of a bulk edit or of a cell being typed.
+.ac-pick-value {
+    width: 20rem;
+    max-width: 100%;
+}
+
+.ac-editor .ac-pick-value {
+    width: 100%;
+    min-width: 12rem;
 }
 
 @container mf-step (min-width: 800px) {

@@ -87,7 +87,23 @@ vi.mock(
     "views/components/workflows/measurement-files-workflow/mf-modal-binding",
     () => ({ default: {} }),
 );
-vi.mock("bindings/select2-query", () => ({ default: {} }));
+const pickerConfigs = vi.hoisted(() => []);
+vi.mock("bindings/select2-query", async () => {
+    const ko = (await import("knockout")).default;
+    ko.bindingHandlers.select2Query = {
+        init: (el, valueAccessor) => {
+            const config = valueAccessor().select2Config;
+            if (!config.data) return;
+            pickerConfigs.push(config);
+            for (const { id, text } of config.data) {
+                el.appendChild(new Option(text, id));
+            }
+            el.value = config.value();
+            el.addEventListener("change", () => config.value(el.value));
+        },
+    };
+    return { default: {} };
+});
 vi.mock("bindings/datepicker", () => ({ default: {} }));
 vi.mock("utils/resource", () => ({
     default: {
@@ -538,6 +554,28 @@ describe("the table step of the analysis campaign", () => {
             ["it-xrf", "XRF"],
             ["it-raman", "Raman"],
         ]);
+    });
+
+    it("offers the technique to type as a searchable list holding the server's order", async () => {
+        server();
+        pickerConfigs.length = 0;
+        const { el } = await mount();
+        await click(cellOf(el, 1, "technique"));
+        const select = el.querySelector(".ac-editor .ac-pick select");
+        expect(select).not.toBeNull();
+        const config = pickerConfigs.at(-1);
+        expect(config.minimumResultsForSearch).toBe(0);
+        expect(config.placeholder).toBe("Choose a technique…");
+        expect(config.data.map((d) => d.id)).toEqual([
+            "",
+            "fors",
+            "it-fors",
+            "it-xrf",
+            "it-raman",
+        ]);
+        select.value = "it-xrf";
+        select.dispatchEvent(new Event("change"));
+        expect(config.value()).toBe("it-xrf");
     });
 
     it("refuses a bulk edit above the limit the server states, with that number", async () => {

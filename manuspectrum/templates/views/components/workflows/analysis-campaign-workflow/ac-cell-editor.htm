@@ -3,7 +3,9 @@
 <!-- ko with: editor -->
 <span class="ac-field d-inline-flex align-items-center gap-4">
     <!-- ko if: kind === 'technique' -->
-    <select class="form-control input-sm" data-bind="options: options, optionsText: 'label', optionsValue: 'value', value: input, hasFocus: true, attr: { id: inputId, 'aria-label': label }"></select>
+    <span class="ac-pick ac-pick-value">
+        <select class="form-control input-sm" data-bind="select2Query: { select2Config: $component.pickerFor($data) }, attr: { id: inputId, 'aria-label': label }"></select>
+    </span>
     <!-- /ko -->
     <!-- ko if: kind === 'sample' -->
     <label class="d-inline-flex align-items-center gap-4 text-sm">
@@ -11,7 +13,9 @@
         <span data-bind="text: label"></span>
     </label>
     <!-- ko if: sampleOn() && options.length -->
-    <select class="form-control input-sm" data-bind="options: options, optionsText: 'label', optionsValue: 'value', value: choice, attr: { 'aria-label': label }"></select>
+    <span class="ac-pick ac-pick-value">
+        <select class="form-control input-sm" data-bind="select2Query: { select2Config: $component.pickerFor($data) }, attr: { 'aria-label': label }"></select>
+    </span>
     <!-- /ko -->
     <!-- /ko -->
     <!-- ko if: kind === 'date' -->

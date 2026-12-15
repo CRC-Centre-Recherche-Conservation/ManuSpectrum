@@ -311,6 +311,50 @@ class AnswerScopeTests(AnswerCase):
         labels = {i["kind"]: i["label"] for i in response.json()["items"]}
         self.assertEqual(labels["naming_rule"], "Nomenclature des fichiers")
 
+    def test_the_lang_parameter_words_the_questions_before_the_negotiated_language(
+        self,
+    ):
+        run = self.make_batch(state="review")
+        run.options = {
+            "to_decide": [{"kind": "technique", "key": "xrf", "rows": [], "detail": {}}]
+        }
+        run.save()
+        response = self.client.get(
+            self.name("to-decide", run) + "?lang=fr", HTTP_ACCEPT_LANGUAGE="en"
+        )
+        self.assertEqual(
+            response.json()["items"][0]["label"],
+            "Correspondance d'un terme de technique avec la liste de référence",
+        )
+
+    def test_the_candidates_are_listed_in_the_language_of_the_reader(self):
+        a, b = str(uuid.uuid4()), str(uuid.uuid4())
+        run = self.make_batch(state="review")
+        run.options = {
+            "to_decide": [
+                {
+                    "kind": "technique",
+                    "key": "xrf",
+                    "rows": [],
+                    "detail": {
+                        "candidates": [
+                            {"id": a, "labels": {"en": "Alpha", "fr": "Zeta"}},
+                            {"id": b, "labels": {"en": "Beta", "fr": "Eta"}},
+                        ]
+                    },
+                }
+            ],
+        }
+        run.save()
+
+        def order(lang):
+            found = self.client.get(self.name("to-decide", run) + f"?lang={lang}")
+            (item,) = found.json()["items"]
+            return [c["id"] for c in item["detail"]["candidates"]]
+
+        self.assertEqual(order("en"), [a, b])
+        self.assertEqual(order("fr"), [b, a])
+
 
 class AnswerWithdrawalTests(AnswerCase):
     def twins(self):

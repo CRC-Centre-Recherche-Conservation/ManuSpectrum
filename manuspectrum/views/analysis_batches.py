@@ -416,27 +416,42 @@ def _detail(item):
     return {**detail, "names": [_pair_name(n) for n in detail["names"]]}
 
 
-def _to_decide(run):
-    """The items the last build left to decide, each with ``label``, the sentence of its kind in the request's language, and ``answered`` (``{value, from}``) when the person already answered it.
+def _shown(item, language):
+    """The ``detail`` of *item* as shown (``_detail``) with the technique candidates in the order of *language* (``targets.ordered_techniques``)."""
+    detail = _detail(item)
+    if item.kind != "technique" or not detail.get("candidates"):
+        return detail
+    by_id = {c["id"]: c for c in detail["candidates"]}
+    order = targets.ordered_techniques(
+        {i: c["labels"] for i, c in by_id.items()}, language
+    )
+    return {**detail, "candidates": [by_id[i] for i in order]}
 
-    ``answered`` is left out of an item nobody answered.
+
+def _to_decide(run, language=None):
+    """The items the last build left to decide, each with ``label``, the sentence of its kind in *language* (the run's by default), and ``answered`` (``{value, from}``) when the person already answered it.
+
+    ``answered`` is left out of an item nobody answered. The technique
+    candidates are listed in the order of *language*.
     """
+    language = language or run.language
     answered = _answered(run)
-    return [
-        {
-            "kind": d.kind,
-            "key": d.key,
-            "rows": list(d.rows),
-            "detail": _detail(d),
-            "label": gettext(TO_DECIDE_LABELS[d.kind]),
-            **(
-                {"answered": answered[(d.kind, d.key)]}
-                if (d.kind, d.key) in answered
-                else {}
-            ),
-        }
-        for d in rows.to_decide(run)
-    ]
+    with translation.override(language):
+        return [
+            {
+                "kind": d.kind,
+                "key": d.key,
+                "rows": list(d.rows),
+                "detail": _shown(d, language),
+                "label": gettext(TO_DECIDE_LABELS[d.kind]),
+                **(
+                    {"answered": answered[(d.kind, d.key)]}
+                    if (d.kind, d.key) in answered
+                    else {}
+                ),
+            }
+            for d in rows.to_decide(run)
+        ]
 
 
 class BatchBase(RunBase):
@@ -1504,7 +1519,12 @@ class BatchToDecideView(BatchBase):
         run = self.own_run(request, run_id)
         if run is None:
             return HttpResponseNotFound()
-        return _json({"items": _to_decide(run), "decided": _decided(run)})
+        return _json(
+            {
+                "items": _to_decide(run, _reader_language(request, run)),
+                "decided": _decided(run),
+            }
+        )
 
 
 class BatchPagesView(BatchBase):
@@ -2689,18 +2709,28 @@ class BatchDecisionsView(BatchBase):
                     rows.build_rows(run)
         except OSError:
             return self.storage_unavailable(run)
-        return _json({"items": _to_decide(run), "decided": _decided(run)})
+        return _json(
+            {
+                "items": _to_decide(run, _reader_language(request, run)),
+                "decided": _decided(run),
+            }
+        )
 
 
 class TechniquesView(BatchBase):
-    """``GET ?family=``: ``{items: [{id, labels: {language: label}}]}``, the technique items that family may stand for, main techniques first (``targets.ordered_techniques``, labels sorted in the request language; 400 for an unknown family).
+    """``GET ?family=``: ``{items: [{id, labels: {language: label}}]}``, the technique items that family may stand for, main techniques first (``targets.ordered_techniques``, labels sorted in the language of ``?lang=``, else of the request; 400 for an unknown family).
 
     Without ``family``: every item of the technique list in that order, each
     with its ``family`` (``null`` when it has no XY preset).
     """
 
     def get(self, request):
-        language = translation.get_language() or settings.LANGUAGE_CODE
+        asked = request.GET.get("lang")
+        language = (
+            asked
+            if asked in {code for code, _ in settings.LANGUAGES}
+            else translation.get_language() or settings.LANGUAGE_CODE
+        )
         family = request.GET.get("family")
         if family is None:
             return _json({"items": targets.technique_items(language)})

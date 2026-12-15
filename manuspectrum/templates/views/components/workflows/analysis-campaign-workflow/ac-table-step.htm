@@ -98,12 +98,12 @@
                     <form class="ac-copy d-flex flex-wrap align-items-center gap-8" data-bind="submit: $component.submitCopy, event: { keydown: $component.copyKey }">
                         <strong class="ac-copy-head" data-bind="text: heading"></strong>
                         <label class="d-inline-flex align-items-center gap-6 text-sm">
-                            <span>{% trans "Column:" %}</span>
+                            <span class="text-nowrap">{% trans "Column:" %}</span>
                             <select class="form-control input-sm" data-bind="options: $component.bulkFields, optionsText: 'label', optionsValue: 'value', value: field"></select>
                         </label>
                         <!-- ko ifnot: fill -->
                         <span class="d-inline-flex align-items-center gap-6 text-sm">
-                            <span>{% trans "Value:" %}</span>
+                            <span class="text-nowrap">{% trans "Value:" %}</span>
                             <!-- ko component: { name: 'ac-cell-editor', params: { editor: editor } } --><!-- /ko -->
                         </span>
                         <span class="text-sm text-muted" data-bind="text: changeText"></span>
@@ -172,7 +172,7 @@
                                         <input type="checkbox" data-bind="checked: sample !== 'no', enable: $component.canEdit($parent, $data), event: { change: function(d, e) { return $component.toggleSample($parent, $data, e); } }, attr: { id: $component.cellId($parent, $data), 'aria-label': $component.sampleLabel($parent), title: text }" />
                                         <span class="ac-pv" aria-hidden="true" data-bind="visible: degree !== 'empty', css: 'ac-pv-' + degree"></span>
                                         <!-- ko if: sample !== 'no' && $component.sampleOptions().length -->
-                                        <select class="form-control input-sm ac-sample-choice" data-bind="options: $component.sampleOptions, optionsText: 'label', optionsValue: 'value', value: sample, valueAllowUnset: true, enable: $component.canEdit($parent, $data), event: { change: function(d, e) { return $component.chooseSample($parent, $data, e); } }, attr: { 'aria-label': $component.sampleChoiceLabel($parent) }"></select>
+                                        <select class="form-control input-sm ac-sample-choice" data-bind="options: $component.sampleOptions, optionsText: 'label', optionsValue: 'value', value: sample, valueAllowUnset: true, enable: $component.canEdit($parent, $data), event: { change: function(d, e) { return $component.chooseSample($parent, $data, e); } }, attr: { 'aria-label': $component.sampleChoiceLabel($parent), title: text }"></select>
                                         <!-- /ko -->
                                         <!-- ko if: sample !== 'no' && sample !== 'yes' && !$component.sampleOptions().length -->
                                         <span data-bind="text: text"></span>

@@ -84,22 +84,13 @@ import "views/components/workflows/measurement-files-workflow/mf-codes-dialog";
 import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import "views/components/workflows/analysis-campaign-workflow/ac-files-panel";
 import "views/components/workflows/analysis-campaign-workflow/ac-settings-dialog";
+import { pickerConfig } from "utils/analysis-campaign/picker";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-data-step.htm";
 
 const READABLE = new Set(["review", "writing", "written"]);
 const TABLE_KINDS = new Set(["unknown_column", "table_header"]);
 const NOTICES_SHOWN = 20;
 let steps = 0;
-
-/** The select2 settings of a searchable choice list: the empty entry is the placeholder. */
-const pickerConfig = (options, placeholder) => ({
-    data: [
-        { id: "", text: "" },
-        ...options.map(({ value, text }) => ({ id: value, text })),
-    ],
-    placeholder,
-    minimumResultsForSearch: 0,
-});
 
 const viewModel = function (params) {
     const self = this;
@@ -214,9 +205,24 @@ const viewModel = function (params) {
         families: self.families(),
         language: shownLanguage(),
     });
-    self.noticeViews = ko.pureComputed(() =>
-        noticesOf(self.items()).map((item) => noticeView(item, context())),
-    );
+    // A view whose content did not change is kept as the same object, so
+    // Knockout leaves its select2 in place: select2Query starts a select2 on
+    // `$(document).ready` and a select torn down before then is destroyed
+    // without one.
+    const shownViews = new Map();
+    self.noticeViews = ko.pureComputed(() => {
+        const found = noticesOf(self.items()).map((item) => {
+            const view = noticeView(item, context());
+            const signature = JSON.stringify(view);
+            const held = shownViews.get(view.id);
+            return held && held.signature === signature
+                ? held
+                : { ...view, signature };
+        });
+        shownViews.clear();
+        for (const view of found) shownViews.set(view.id, view);
+        return found;
+    });
     self.pending = ko.pureComputed(() => self.noticeViews().length);
     self.toDecideText = ko.pureComputed(() => toDecideLine(self.pending()));
     self.shownNotices = ko.pureComputed(() =>

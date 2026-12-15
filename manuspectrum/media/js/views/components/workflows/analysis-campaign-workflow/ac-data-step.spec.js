@@ -197,7 +197,10 @@ const respond = (url, init = {}) => {
     const method = init.method || "GET";
     const body = init.body ? JSON.parse(init.body) : undefined;
     calls.push({ url, method, body });
-    const path = url.replace("/api/analysis-batches/", "");
+    const path = url
+        .replace("/api/analysis-batches/", "")
+        .replace(/([?&])lang=en$/, "")
+        .replace(/[?&]$/, "");
     if (/^runs\/r1(\?.*)?$/.test(path)) {
         if (world.gone) return reply(404);
         return reply(200, {
@@ -281,7 +284,11 @@ const mount = async (shared = null) => {
 
 const requests = () =>
     calls.map(
-        (c) => `${c.method} ${c.url.replace("/api/analysis-batches/", "")}`,
+        (c) =>
+            `${c.method} ${c.url
+                .replace("/api/analysis-batches/", "")
+                .replace(/([?&])lang=en$/, "")
+                .replace(/[?&]$/, "")}`,
     );
 const press = async (el, text) => {
     const button = [...el.querySelectorAll("button")].find(
@@ -528,6 +535,30 @@ describe("the Data step of the analysis campaign", () => {
         });
     });
 
+    it("keeps the searchable list of a decision in place when another decision is answered", async () => {
+        world.fields = { families: { ftir: { en: "FTIR" } } };
+        world.items = [
+            ...NOTICES.slice(0, 1),
+            {
+                kind: "technique",
+                key: "ftir",
+                rows: [],
+                label: "Which technique?",
+                detail: {
+                    candidates: [{ id: "t-a", labels: { en: "Alpha" } }],
+                },
+            },
+        ];
+        const { el } = await mount();
+        const picker = () =>
+            el.querySelector('select[aria-label="Reference technique"]');
+        const before = picker();
+        expect(before).not.toBeNull();
+        await press(el, "Confirm");
+        expect(el.textContent).not.toContain("File naming convention");
+        expect(picker()).toBe(before);
+    });
+
     it("disables the searchable list of a decision while the run is not editable", async () => {
         world.run = { ...RUN, state: "done" };
         world.items = NOTICES;
@@ -542,7 +573,7 @@ describe("the Data step of the analysis campaign", () => {
         const { el } = await mount();
         const working = window.fetch;
         window.fetch = vi.fn(async (url, init) =>
-            init && init.method === "POST" && /decisions$/.test(url)
+            init && init.method === "POST" && /decisions(\?|$)/.test(url)
                 ? reply(409, { error: "busy", message: "Busy." })
                 : working(url, init),
         );
