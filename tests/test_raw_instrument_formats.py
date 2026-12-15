@@ -36,7 +36,6 @@ class MzxmlTests(SimpleTestCase):
         )
 
 
-
 @override_settings(PUBLIC_SERVER_ADDRESS="https://manuspectrum.example/")
 class InstrumentFormatTests(SimpleTestCase):
     raw_formats = ("spc", "spa", "spx", "wdf")
