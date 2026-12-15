@@ -672,20 +672,50 @@ describe("XyWorkshop", () => {
         expect(view.find(".mixed").exists()).toBe(false);
     });
 
-    it("states how the values were obtained when every drawn file agrees", async () => {
+    const COMPUTED_SENTENCE =
+        "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)";
+    const SUPPLIED_SENTENCE =
+        "Values as supplied in the file, no calculation by ManuSpectrum";
+
+    function tag(view: VueWrapper) {
+        return view.find(".toolbar .processing-tag");
+    }
+
+    function tipText(view: VueWrapper): string {
+        return view.find(".toolbar .processing-tip [role=tooltip]").text();
+    }
+
+    it("labels the window « Computed » when every drawn file is computed, the sentence in its tip", async () => {
         answer(1, jsonResponse({ ...SERIES, processing: "computed" }));
         const view = await mountWorkshop([curve(0, 1)]);
-        expect(view.find(".processing").text()).toBe(
-            "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
+        expect(tag(view).text()).toBe("Computed");
+        expect(tipText(view)).toBe(COMPUTED_SENTENCE);
+        expect(view.find(".note.processing").exists()).toBe(false);
+    });
+
+    it("labels the window « As supplied » when every drawn file is supplied", async () => {
+        answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
+        const view = await mountWorkshop([curve(0, 1)]);
+        expect(tag(view).text()).toBe("As supplied");
+        expect(tipText(view)).toBe(SUPPLIED_SENTENCE);
+    });
+
+    it("makes the label a keyboard-reachable button described by its tip", async () => {
+        answer(1, jsonResponse({ ...SERIES, processing: "computed" }));
+        const view = await mountWorkshop([curve(0, 1)]);
+        const button = tag(view);
+        expect(button.element.tagName).toBe("BUTTON");
+        const tip = view.find(".processing-tip [role=tooltip]");
+        expect(button.attributes("aria-describedby")).toBe(
+            tip.attributes("id"),
         );
     });
 
-    it("warns for a file whose white reference column is missing", async () => {
+    it("warns for a file whose white reference column is missing, the warning staying a visible line", async () => {
         answer(1, jsonResponse({ ...SERIES, processing: "mismatch" }));
         const view = await mountWorkshop([curve(0, 1)]);
-        expect(view.find(".processing").text()).toBe(
-            "Values as supplied in the file, no calculation by ManuSpectrum",
-        );
+        expect(tag(view).text()).toBe("As supplied");
+        expect(tipText(view)).toBe(SUPPLIED_SENTENCE);
         expect(view.find(".mismatch").text()).toBe(
             "A1 · S1.csv: values as supplied in the file. The configuration expects a white reference column this file does not hold.",
         );
@@ -704,16 +734,15 @@ describe("XyWorkshop", () => {
             curve(1, 2),
             curve(2, 3),
         ]);
-        expect(view.find(".processing").text()).toBe(
-            "Values as supplied in the file, no calculation by ManuSpectrum",
-        );
+        expect(tag(view).text()).toBe("As supplied");
+        expect(tipText(view)).toBe(SUPPLIED_SENTENCE);
         expect(view.findAll(".mismatch")).toHaveLength(1);
         expect(view.find(".mismatch").text()).toContain(
             "A2 · S2.csv: values as supplied",
         );
     });
 
-    it("names the files of each kind when a window mixes computed and supplied curves", async () => {
+    it("labels a window « Mixed » and names the files of each kind in the tip", async () => {
         answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
         answer(2, jsonResponse({ ...SERIES, processing: "computed" }));
         answer(3, jsonResponse({ ...SERIES, processing: "mismatch" }));
@@ -722,33 +751,32 @@ describe("XyWorkshop", () => {
             curve(1, 2),
             curve(2, 3),
         ]);
-        expect(view.findAll(".processing").map((line) => line.text())).toEqual([
-            "A2 · S2.csv — Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
-            "A1 · S1.csv — Values as supplied in the file, no calculation by ManuSpectrum",
-        ]);
+        expect(tag(view).text()).toBe("Mixed");
+        expect(tipText(view)).toBe(
+            `A2 · S2.csv — ${COMPUTED_SENTENCE}; A1 · S1.csv — ${SUPPLIED_SENTENCE}`,
+        );
         expect(view.findAll(".mismatch")).toHaveLength(1);
     });
 
-    it("puts the statement and the warning above the plot, with no notes list", async () => {
+    it("puts the label on the toolbar and the warning above the plot, with no notes list", async () => {
         answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
         answer(2, jsonResponse({ ...SERIES, processing: "mismatch" }));
         const view = await mountWorkshop([curve(0, 1), curve(1, 2)]);
         const plot = view.find(".plot-area").element;
-        for (const line of [
-            view.find(".processing").element,
-            view.find(".mismatch").element,
-        ]) {
-            expect(
-                line.compareDocumentPosition(plot) &
-                    Node.DOCUMENT_POSITION_FOLLOWING,
-            ).toBeTruthy();
-        }
+        expect(view.find(".toolbar").element.contains(tag(view).element)).toBe(
+            true,
+        );
+        expect(
+            view.find(".mismatch").element.compareDocumentPosition(plot) &
+                Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
         expect(view.find("ul.notes").exists()).toBe(false);
     });
 
-    it("states nothing for a file whose answer carries no processing", async () => {
+    it("shows no label for a file whose answer carries no processing", async () => {
         const view = await mountWorkshop([curve(0, 1)]);
-        expect(view.find(".processing").exists()).toBe(false);
+        expect(view.find(".processing-tag").exists()).toBe(false);
+        expect(view.find(".processing-tip").exists()).toBe(false);
     });
 
     it("offers no treatment menu for a preset without views", async () => {
@@ -4600,6 +4628,33 @@ describe("XyWorkshop local references", () => {
         });
         return blobs;
     }
+
+    it("still writes the processing sentences as # notes in the CSV", async () => {
+        const blobs = captureCsv();
+        answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
+        answer(2, jsonResponse({ ...SERIES, processing: "computed" }));
+        const view = await mountWorkshop([curve(0, 1), curve(1, 2)]);
+        await view.find('[data-action="csv"]').trigger("click");
+        const lines = (await readBlob(blobs[0])).split("\r\n");
+        expect(
+            lines.some(
+                (l) =>
+                    l.startsWith("# ") &&
+                    l.includes(
+                        `A2 · S2.csv — Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)`,
+                    ),
+            ),
+        ).toBe(true);
+        expect(
+            lines.some(
+                (l) =>
+                    l.startsWith("# ") &&
+                    l.includes(
+                        `A1 · S1.csv — Values as supplied in the file, no calculation by ManuSpectrum`,
+                    ),
+            ),
+        ).toBe(true);
+    });
 
     function subtitleOf(): string {
         const [figure] = plotly.toImage.mock.calls[0] as unknown as [

@@ -292,7 +292,7 @@ const resizeTick = inject(WINDOW_RESIZE_KEY, null);
 const linked = inject(LINKED_SELECTION_KEY, null);
 const announce = inject(ANNOUNCE_KEY, () => undefined);
 
-const { $gettext, $ngettext, interpolate } = useGettext();
+const { $gettext, $pgettext, $ngettext, interpolate } = useGettext();
 const store = useExplorerStore();
 const fallbackWindowId = useId();
 const windowKey = computed(() => props.windowId ?? fallbackWindowId);
@@ -778,6 +778,20 @@ const processingLines = computed(() => {
     }
     return lines;
 });
+const processingTag = computed(() => {
+    const {
+        kind,
+        computed: computedNames,
+        supplied,
+        mismatches,
+    } = processing.value;
+    if (kind === "computed") return $gettext("Computed");
+    if (kind === "supplied")
+        return $pgettext("processing of the values", "As supplied");
+    const stated = computedNames.length + supplied.length + mismatches.length;
+    return stated > 0 ? $gettext("Mixed") : "";
+});
+const processingHelp = computed(() => processingLines.value.join("; "));
 const mismatchLines = computed(() =>
     processing.value.mismatches.map((name) =>
         interpolate(
@@ -2338,6 +2352,24 @@ function chooseView(event: Event): void {
                         />
                     </template>
                 </XrfLensControls>
+                <HelpTip
+                    v-if="processingTag"
+                    class="processing-tip"
+                    :text="processingHelp"
+                    placement="below"
+                    align="end"
+                    toggle
+                >
+                    <template #default="{ describedby }">
+                        <button
+                            type="button"
+                            class="processing-tag"
+                            :aria-describedby="describedby"
+                        >
+                            {{ processingTag }}
+                        </button>
+                    </template>
+                </HelpTip>
             </div>
             <p
                 v-if="treatments.mixed"
@@ -2348,13 +2380,6 @@ function chooseView(event: Event): void {
                         "These spectra come from different configurations: only the treatments they share are offered.",
                     )
                 }}</span>
-            </p>
-            <p
-                v-for="(line, index) in processingLines"
-                :key="`processing-${index}`"
-                class="note processing"
-            >
-                <span>{{ line }}</span>
             </p>
             <p
                 v-for="(line, index) in mismatchLines"
@@ -2609,6 +2634,22 @@ function chooseView(event: Event): void {
     font: inherit;
     font-size: 0.8125rem;
     cursor: pointer;
+}
+
+.xy-workshop .processing-tip {
+    margin-inline-start: auto;
+}
+
+.xy-workshop .processing-tag {
+    min-block-size: 1.5rem;
+    padding-inline: 0.5rem;
+    border: 0.0625rem solid var(--border-hover);
+    border-radius: 999rem;
+    background: transparent;
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: 0.75rem;
+    cursor: help;
 }
 
 .xy-workshop .treatment {

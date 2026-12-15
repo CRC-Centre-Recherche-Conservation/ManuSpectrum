@@ -5385,3 +5385,16 @@ msgstr "%{names} — fournies par l'utilisateur, hors ManuSpectrum"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
 msgid "%{names}, supplied by the user, not from ManuSpectrum"
 msgstr "%{names}, fournies par l'utilisateur, hors ManuSpectrum"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "Computed"
+msgstr "Calculé"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "Mixed"
+msgstr "Mixte"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgctxt "processing of the values"
+msgid "As supplied"
+msgstr "Tel que fourni"
