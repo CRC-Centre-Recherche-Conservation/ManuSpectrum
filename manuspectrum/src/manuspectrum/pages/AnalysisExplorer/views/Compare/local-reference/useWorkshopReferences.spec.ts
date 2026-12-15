@@ -12,6 +12,16 @@ import {
 const span = { min: 1, max: 3, count: 3 };
 
 describe("clipToExtent", () => {
+    it("adds no edge point where a point already sits on the edge", () => {
+        expect(
+            clipToExtent([0, 1, 2, 3, 4], [0, 10, 20, 30, 40], {
+                min: 1,
+                max: 3,
+                count: 5,
+            }),
+        ).toEqual({ x: [1, 2, 3], y: [10, 20, 30] });
+    });
+
     it("keeps a reference inside the extent as it is", () => {
         expect(clipToExtent([1, 2, 3], [5, 6, 7], span)).toEqual({
             x: [1, 2, 3],
