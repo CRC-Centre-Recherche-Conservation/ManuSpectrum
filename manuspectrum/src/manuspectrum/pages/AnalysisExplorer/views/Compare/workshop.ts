@@ -28,7 +28,7 @@ export const SERIES_HUES = 12;
 export const LABEL_GAP = 12;
 
 /** Line styles by cycle of the twelve hues: solid, dashed, dotted. */
-const DASHES = ["solid", "6px,2px", "2px,2px"] as const;
+export const DASHES = ["solid", "6px,2px", "2px,2px"] as const;
 /** The line styles that mark the cycles of a hue. */
 const CYCLES = 3;
 
