@@ -1023,6 +1023,16 @@ describe("XyWorkshop", () => {
         ).toEqual([1, 1, 1]);
     });
 
+    it("restyle never targets a trace beyond the Selection's", async () => {
+        await mountWorkshop([curve(0, 1), curve(1, 2), curve(9, 3)]);
+        plotly.react.mockClear();
+        fake.selection.value = [analysisNode(analysisHit(1).id)];
+        await nextFrame();
+        await flushPromises();
+        expect(plotly.restyle).toHaveBeenCalledTimes(1);
+        expect(plotly.restyle.mock.calls[0][2]).toEqual([0, 1, 2]);
+    });
+
     it("restyles nothing while a draw is in flight, and shows the new states once it ends", async () => {
         const view = await mountWorkshop([curve(0, 1), curve(1, 2)]);
         await nextFrame();

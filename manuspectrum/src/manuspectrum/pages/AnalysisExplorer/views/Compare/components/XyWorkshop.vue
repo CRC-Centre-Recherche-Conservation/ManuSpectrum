@@ -1470,7 +1470,9 @@ async function updateShapes(): Promise<void> {
  * with the hovertemplates that name it (a unified box's compact line, or
  * closest's two-line one; empty for a curve that does not answer hover).
  * Everything here counts as shown once Plotly has taken it: after a failure
- * the next restyle tries it again.
+ * the next restyle tries it again. Only the Selection's traces are
+ * targeted, by index: the local references appended after them keep their own
+ * style.
  */
 async function restyle(): Promise<void> {
     const element = drawnOn;
@@ -1495,6 +1497,7 @@ async function restyle(): Promise<void> {
             restyleUpdate(paints, templates) as unknown as Parameters<
                 PlotlyModule["restyle"]
             >[1],
+            figure.order.map((_, position) => position),
         );
         if (mode !== shownHoverMode) {
             await plotly.relayout(element, { hovermode: mode });
