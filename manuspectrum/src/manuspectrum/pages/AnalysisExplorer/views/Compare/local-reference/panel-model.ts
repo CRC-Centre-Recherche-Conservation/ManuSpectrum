@@ -59,6 +59,7 @@ export function tableRows(
     series: readonly ReadSeries[],
     reading: Reading,
     width: number,
+    formatValue: (value: number) => string = String,
 ): string[][] {
     const reference = series[0];
     if (!reference) return [];
@@ -74,7 +75,7 @@ export function tableRows(
                     index === reading.xColumn
                         ? reference.x[row]
                         : byColumn.get(index)?.y[row];
-                return value === undefined ? "" : String(value);
+                return value === undefined ? "" : formatValue(value);
             }),
     );
 }

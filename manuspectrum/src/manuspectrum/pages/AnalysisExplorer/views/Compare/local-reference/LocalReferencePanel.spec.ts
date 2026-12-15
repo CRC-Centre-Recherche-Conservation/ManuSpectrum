@@ -96,6 +96,34 @@ describe("LocalReferencePanel", () => {
         expect(w.text()).toContain("Wavelength (nm)");
     });
 
+    it("omits the zero and absent parts of the detected reading", async () => {
+        const w = await open(file(PLAIN));
+        expect(w.find(".detect").text()).not.toContain("comment");
+        expect(w.find(".detect").text()).toContain("1 header line");
+        w.unmount();
+        const bare = await open(file("1,2\n2,3\n3,4\n4,5"));
+        expect(bare.find(".detect").text()).not.toContain("header");
+        expect(bare.find(".detect").text()).not.toContain("comment");
+    });
+
+    it("formats the preview values in the page language", async () => {
+        document.documentElement.lang = "fr";
+        try {
+            const w = await open(file(FORS));
+            const cells = w.findAll("table td").map((cell) => cell.text());
+            expect(cells).toContain("8,41");
+            expect(cells).not.toContain("8.41");
+        } finally {
+            document.documentElement.lang = "";
+        }
+    });
+
+    it("rounds the values of the % suggestion to 3 significant digits", async () => {
+        const w = await open(file(FORS), { windowYMax: 0.75183 });
+        expect(w.find(".reason").text()).toContain("0.752");
+        expect(w.find(".reason").text()).not.toContain("0.75183");
+    });
+
     it("never interprets the file name or the axis titles as HTML", async () => {
         const w = await open(file(PLAIN, "<b>x</b>.csv"), {
             destination: { x: "<i>x</i>", y: "<u>y</u>" },

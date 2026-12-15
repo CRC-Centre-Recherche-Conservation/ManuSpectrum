@@ -38,6 +38,7 @@ type Failure = ReadFailure | "unreadable";
 
 const MEGABYTE = 1024 * 1024;
 const SIGNIFICANT_DIGITS = 5;
+const REASON_DIGITS = 3;
 const SKIP_CHOICES = 10;
 const SEPARATORS: readonly Separator[] = [",", ";", "\t", "whitespace"];
 
@@ -85,9 +86,18 @@ const numberFormat = new Intl.NumberFormat(lang, {
     maximumSignificantDigits: SIGNIFICANT_DIGITS,
 });
 const countFormat = new Intl.NumberFormat(lang);
+const cellFormat = new Intl.NumberFormat(lang, {
+    maximumFractionDigits: 20,
+    useGrouping: false,
+});
+const reasonFormat = new Intl.NumberFormat(lang, {
+    maximumSignificantDigits: REASON_DIGITS,
+});
 
 const format = (value: number | null): string =>
     value === null ? "–" : numberFormat.format(value);
+const reasonValue = (value: number | null): string =>
+    value === null ? "–" : reasonFormat.format(value);
 const span = (value: Extent | null): string =>
     value ? `${format(value.min)}–${format(value.max)}` : "–";
 
@@ -168,7 +178,12 @@ const canAdd = computed(
 
 const rows = computed(() =>
     reading.value
-        ? tableRows(tableRead.value, reading.value, columns.value.length)
+        ? tableRows(
+              tableRead.value,
+              reading.value,
+              columns.value.length,
+              cellFormat.format,
+          )
         : [],
 );
 
@@ -184,19 +199,22 @@ const detected = computed(() => {
     const decimal = current.reading.decimalComma
         ? $gettext("decimal comma")
         : $gettext("decimal point");
-    const comments = interpolate(
-        $ngettext(
-            "%{n} comment line",
-            "%{n} comment lines",
-            current.commentLines,
-        ),
-        { n: current.commentLines },
-        true,
-    );
-    const header = current.headerLine
-        ? $gettext("1 header line")
-        : $gettext("no header line");
-    return [separator, decimal, comments, header].join(" · ");
+    const parts = [separator, decimal];
+    if (current.commentLines > 0) {
+        parts.push(
+            interpolate(
+                $ngettext(
+                    "%{n} comment line",
+                    "%{n} comment lines",
+                    current.commentLines,
+                ),
+                { n: current.commentLines },
+                true,
+            ),
+        );
+    }
+    if (current.headerLine) parts.push($gettext("1 header line"));
+    return parts.join(" · ");
 });
 
 const failureMessage = computed(() => {
@@ -256,7 +274,10 @@ const percentReason = computed(() =>
               $gettext(
                   "Suggested: the file reaches %{file}, the window's curves %{window}.",
               ),
-              { file: format(rawYMax.value), window: format(props.windowYMax) },
+              {
+                  file: reasonValue(rawYMax.value),
+                  window: reasonValue(props.windowYMax),
+              },
               true,
           )
         : "",
