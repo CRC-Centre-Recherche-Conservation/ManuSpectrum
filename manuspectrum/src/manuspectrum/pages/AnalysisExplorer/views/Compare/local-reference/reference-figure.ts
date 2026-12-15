@@ -1,17 +1,18 @@
-import {
-    endPoint,
-    hoverModeFor,
-    visibleCurveCount,
-} from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/workshop.ts";
+import { endPoint } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/workshop.ts";
 import { referenceDash } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/rules.ts";
 import {
     closestHoverLine,
     escapePlotlyText,
     unifiedHoverLine,
 } from "@/manuspectrum/pages/AnalysisExplorer/xy/plot-theme.ts";
+import {
+    hoverMode,
+    logTrace,
+} from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/workshop-figure.ts";
 import { annotationLogY } from "utils/xy-scale";
 
 import type { Layout, PlotData } from "plotly.js";
+
 import type {
     Figure,
     FigureInput,
@@ -30,6 +31,61 @@ export interface DrawnReference {
 const REFERENCE_WIDTH = 1.75;
 const LABEL_FONT_SIZE = 11;
 const LABEL_SHIFT = 4;
+
+function templateOf(
+    input: FigureInput,
+    label: string,
+    mode: "x unified" | "closest",
+    layout: "overlay" | "offset" | "multiples",
+    log: boolean,
+): string {
+    const value = log ? "customdata" : "y";
+    const line =
+        mode === "closest"
+            ? closestHoverLine(
+                  label,
+                  value,
+                  input.titles.x,
+                  layout === "offset" ? "" : input.titles.y,
+              )
+            : unifiedHoverLine(label, value);
+    return `${line}<extra></extra>`;
+}
+
+/**
+ * The hovertemplate of each reference trace of `figure` under `mode`, with
+ * the trace indices to restyle them at (all after the Selection's).
+ */
+export function referenceTemplates(
+    figure: Figure,
+    input: FigureInput,
+    references: readonly DrawnReference[],
+    layout: "overlay" | "offset" | "multiples",
+    labels: { hover: (number: number, name: string) => string },
+    mode: "x unified" | "closest",
+): { indices: number[]; templates: string[] } {
+    const log =
+        (figure.layout.yaxis as { type?: string } | undefined)?.type === "log";
+    const indices: number[] = [];
+    const templates: string[] = [];
+    figure.data.forEach((trace, index) => {
+        const number = (trace.meta as { reference?: number } | undefined)
+            ?.reference;
+        const reference = references.find((r) => r.number === number);
+        if (index < figure.order.length || !reference) return;
+        indices.push(index);
+        templates.push(
+            templateOf(
+                input,
+                labels.hover(reference.number, reference.name),
+                mode,
+                layout,
+                log,
+            ),
+        );
+    });
+    return { indices, templates };
+}
 
 /**
  * `figure` with one trace per reference appended after the Selection's, in
@@ -57,23 +113,20 @@ export function withReferences(
         if (!known) panels.push({ xaxis: trace.xaxis, yaxis: trace.yaxis });
     }
     if (panels.length === 0) panels.push({});
-    const mode = hoverModeFor(visibleCurveCount(input.states));
+    const mode = hoverMode(input);
     const log =
         (figure.layout.yaxis as { type?: string } | undefined)?.type === "log";
     const traces: Trace[] = [];
     for (const reference of references) {
-        const label = labels.hover(reference.number, reference.name);
-        const line =
-            mode === "closest"
-                ? closestHoverLine(
-                      label,
-                      "y",
-                      input.titles.x,
-                      layout === "offset" ? "" : input.titles.y,
-                  )
-                : unifiedHoverLine(label, "y");
+        const template = templateOf(
+            input,
+            labels.hover(reference.number, reference.name),
+            mode,
+            layout,
+            log,
+        );
         for (const panel of layout === "multiples" ? panels : [{}]) {
-            traces.push({
+            const trace: Trace = {
                 type: "scatter",
                 mode: "lines",
                 x: reference.x,
@@ -81,7 +134,7 @@ export function withReferences(
                 name: escapePlotlyText(
                     `R${reference.number} · ${reference.name}`,
                 ),
-                hovertemplate: `${line}<extra></extra>`,
+                hovertemplate: template,
                 meta: { reference: reference.number },
                 showlegend: false,
                 // Plotly takes a dash length list (« 10px,3px,2px,3px »); its types list only the named dashes.
@@ -91,7 +144,8 @@ export function withReferences(
                     dash: referenceDash(reference.number),
                 } as PlotData["line"],
                 ...panel,
-            });
+            };
+            traces.push(log ? logTrace(trace) : trace);
         }
     }
     const notes =

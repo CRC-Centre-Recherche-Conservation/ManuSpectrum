@@ -90,6 +90,12 @@ export interface FigureInput {
      * unlifted at the bottom.
      */
     floor?: Extent | null;
+    /**
+     * The local references drawn in the window (the view applied), unlifted
+     * in every layout and repeated on each panel of small multiples: they
+     * count in the hover mode, the log axis and the Y fit.
+     */
+    references?: readonly { x: number[]; y: number[] }[];
     /** The height (px) the lens's instrument ticks and band labels take at the foot of the plot (`LensDrawing.footPx`): a stacked chart's end labels stay above it. */
     instrumentBandPx?: number;
 }
@@ -149,9 +155,11 @@ export function paintOf(input: FigureInput, index: number): CurvePaint {
     return curvePaint(input.theme, input.curves[index], input.states[index]);
 }
 
-/** The hover mode this figure draws under: unified up to the curves currently answering hover, closest beyond. */
-function hoverMode(input: FigureInput): "x unified" | "closest" {
-    return hoverModeFor(visibleCurveCount(input.states));
+/** The hover mode this figure draws under: unified up to the curves and references currently answering hover, closest beyond. */
+export function hoverMode(input: FigureInput): "x unified" | "closest" {
+    return hoverModeFor(
+        visibleCurveCount(input.states) + (input.references?.length ?? 0),
+    );
 }
 
 /**
@@ -255,7 +263,7 @@ export function hoverValueFor(input: FigureInput, offset: boolean): string {
 }
 
 /** A trace laid on a log axis by the shared rule: non-positive values clamped, the real ones in `customdata` for the hover template. */
-function logTrace(trace: Trace): Trace {
+export function logTrace(trace: Trace): Trace {
     const [laid] = logScaleFigure([{ y: trace.y as number[] }]).traces;
     return { ...trace, y: laid.y, customdata: laid.customdata } as Trace;
 }
@@ -417,7 +425,12 @@ export function stackedFigure(input: FigureInput, offset: boolean): Figure {
     const base = baseLayout(input);
     const yaxis: Record<string, unknown> = {
         ...(base.yaxis as Record<string, unknown>),
-        ...(log ? logAxis(input, logExtent(input.curves)) : {}),
+        ...(log
+            ? logAxis(
+                  input,
+                  logExtent([...input.curves, ...(input.references ?? [])]),
+              )
+            : {}),
         ...(input.lens && !log && !offset ? { rangemode: "tozero" } : {}),
     };
     const margin = base.margin as { t: number };
@@ -559,9 +572,12 @@ export function multiplesFigure(input: FigureInput): Figure {
             ...(logY(input, false)
                 ? logAxis(
                       input,
-                      logExtent(
-                          input.curves.filter((curve) => curve.slot === slot),
-                      ),
+                      logExtent([
+                          ...input.curves.filter(
+                              (curve) => curve.slot === slot,
+                          ),
+                          ...(input.references ?? []),
+                      ]),
                   )
                 : {}),
             title: { text: "" },
@@ -676,7 +692,8 @@ const LOG_FLAT_PAD = 0.5;
 /**
  * The relayout that fits the counts axes to the energy window `xRange`: for
  * each Y axis, from zero (or the lowest value when negative) to the highest
- * value of the curves shown there inside the window, plus `FIT_HEADROOM`;
+ * value of the curves shown there and of the references (unlifted) inside
+ * the window, plus `FIT_HEADROOM`;
  * on a log axis from the smallest positive value to the highest, in log10, with
  * the same share on both ends. Offset adds each curve's lift first. A curve
  * hidden by its state is ignored. `null` or a window holding no value gives
@@ -719,14 +736,29 @@ export function yFitUpdate(
                 if (y > max) max = y;
             }
         });
+        if (xRange) {
+            for (const reference of input.references ?? []) {
+                for (let at = 0; at < reference.x.length; at += 1) {
+                    const x = reference.x[at];
+                    const y = reference.y[at];
+                    if (!(x >= low && x <= high) || !Number.isFinite(y)) {
+                        continue;
+                    }
+                    if (log && !(y > 0)) continue;
+                    if (y < min) min = y;
+                    if (y > max) max = y;
+                }
+            }
+        }
         if (max === -Infinity || (!log && !(max > 0 || min < 0))) {
             update[`${name}.autorange`] = true;
             if (log) {
-                const extent = logExtent(
-                    input.curves.filter(
+                const extent = logExtent([
+                    ...input.curves.filter(
                         (curve) => slot === null || curve.slot === slot,
                     ),
-                );
+                    ...(input.references ?? []),
+                ]);
                 Object.assign(update, logTickUpdate(name, extent, input.lang));
             }
             return;

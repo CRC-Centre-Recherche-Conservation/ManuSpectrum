@@ -173,7 +173,7 @@ export interface CsvColumn {
 }
 
 /** A Plotly dash as an SVG `stroke-dasharray`; empty for a solid line. */
-export function dashArray(dash: Dash): string {
+export function dashArray(dash: Dash | string): string {
     return dash === "solid" ? "" : dash.replaceAll("px", "").replace(/,/g, " ");
 }
 

@@ -10,6 +10,38 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue:227
+msgid "% → 0–1"
+msgstr "% → 0–1"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts:204
+msgid "%{names} added"
+msgstr "Ajouté : %{names}"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:566
+msgid "%{name}: %{role}. Activate to change."
+msgstr "%{name} : %{role}. Activez pour modifier."
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:188
+msgid "%{n} comment line"
+msgid_plural "%{n} comment lines"
+msgstr[0] "%{n} ligne de commentaire"
+msgstr[1] "%{n} lignes de commentaire"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts:100
+msgid "%{n} file not added: %{reason}"
+msgid_plural "%{n} files not added: %{reason}"
+msgstr[0] "%{n} fichier non ajouté : %{reason}"
+msgstr[1] "%{n} fichiers non ajoutés : %{reason}"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts:100
+msgid "%{n} references per window at most"
+msgstr "%{n} références par fenêtre au maximum"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:267
+msgid "%{points} points · X %{xmin}–%{xmax} · Y %{ymin}–%{ymax}"
+msgstr "%{points} points · X %{xmin}–%{xmax} · Y %{ymin}–%{ymax}"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/composables/useDocumentTitle.ts:43
 msgid "%{screen} · Data Lab — ManuSpectrum"
 msgstr "%{screen} · Laboratoire des données — ManuSpectrum"
@@ -843,6 +875,10 @@ msgstr "+%{n} de plus"
 msgid "≥ %{n}"
 msgstr "≥ %{n}"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:197
+msgid "1 header line"
+msgstr "1 ligne d'en-tête"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/format.ts:152
 msgid "1st half of the %{century} c."
 msgstr "1re moitié du %{century} s."
@@ -920,6 +956,10 @@ msgstr "À propos du modèle d’influence"
 msgid "About the materials citing the Selection"
 msgstr "À propos des matériaux citant la Sélection"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue:89
+msgid "Actions for R%{number}"
+msgstr "Actions pour R%{number}"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/ActiveFiltersBar.vue:40
 msgid "Active filters"
 msgstr "Filtres actifs"
@@ -929,6 +969,16 @@ msgstr "Filtres actifs"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/OnThisPage.vue:170
 msgid "Add %{name} to the Selection"
 msgstr "Ajouter %{name} à la Sélection"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:316
+msgid "Add %{numbers}"
+msgid_plural "Add %{numbers}"
+msgstr[0] "Ajouter %{numbers}"
+msgstr[1] "Ajouter %{numbers}"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:355
+msgid "Update %{numbers}"
+msgstr "Mettre à jour %{numbers}"
 
 #: manuspectrum/src/manuspectrum/functions/SummaryConfigForm/SummaryConfigForm.vue:453
 msgid "Add a field"
@@ -942,6 +992,10 @@ msgstr "Ajouter un saut"
 msgid "Add a related count"
 msgstr "Ajouter un agrégat"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/CompareView.vue:687
+msgid "Add a spectrum to the Selection first"
+msgstr "Ajoutez d'abord un spectre à la Sélection"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XrfLensStrip.vue:393
 msgid "Add an element"
 msgstr "Ajouter un élément"
@@ -949,6 +1003,10 @@ msgstr "Ajouter un élément"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/components/MapPanel.vue:1241
 msgid "Add analyses to the Selection first."
 msgstr "Ajoutez d’abord des analyses à la Sélection."
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:322
+msgid "Add anyway"
+msgstr "Ajouter quand même"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/components/MapPanel.vue:326
 msgid "Add the analyses of %{subject} to the Selection"
@@ -1162,6 +1220,10 @@ msgstr "Les flèches déplacent, plus et moins redimensionnent, Échap termine."
 msgid "As measured"
 msgstr "Tel que mesuré"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:632
+msgid "As supplied"
+msgstr "Telles quelles"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/MapView.vue:563
 msgid "at least %{n} attestation"
 msgid_plural "at least %{n} attestations"
@@ -1287,6 +1349,10 @@ msgstr "Siècle"
 msgid "Certainty"
 msgstr "Certitude"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:457
+msgid "Change"
+msgstr "Modifier"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:821
 msgid "Chart of %{n} spectrum; the Table layout lists its range."
 msgid_plural "Chart of %{n} spectra; the Table layout lists their ranges."
@@ -1403,6 +1469,14 @@ msgstr "couleurs = types d’événement"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/components/MapTimeline.vue:228
 msgid "colours = followed materials"
 msgstr "couleurs = matériaux suivis"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:95
+msgid "Column %{n}"
+msgstr "Colonne %{n}"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:179
+msgid "comma"
+msgstr "virgule"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/BulkStatusLine.vue:143
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/composables/useVocabulary.ts:103
@@ -1630,6 +1704,18 @@ msgstr "Date de l'identification"
 msgid "Dated event"
 msgstr "Événement daté"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:185
+msgid "decimal comma"
+msgstr "virgule décimale"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:186
+msgid "decimal point"
+msgstr "point décimal"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:496
+msgid "Decimal separator"
+msgstr "Séparateur décimal"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/xrf/declared.ts:180
 msgid "declared %{level} in %{material}"
 msgstr "déclaré %{level} dans %{material}"
@@ -1674,6 +1760,10 @@ msgstr "dérivée"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/MapView.vue:1855
 msgid "Details"
 msgstr "Détails"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:447
+msgid "Detected reading:"
+msgstr "Lecture détectée :"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XrfLensMenu.vue:205
 msgid "Detector resolution"
@@ -1790,6 +1880,10 @@ msgstr "Télécharger l'image"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/MapView.vue:1225
 msgid "CSV: download the kept events"
 msgstr "CSV : télécharger les événements retenus"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:2531
+msgid "Drop to compare — the file stays in your browser"
+msgstr "Déposez pour comparer — le fichier reste dans votre navigateur"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/MapView.vue:1247
 msgid "GeoJSON: download the kept events"
@@ -2423,6 +2517,10 @@ msgstr "Identifier un pic"
 msgid "Ignore"
 msgstr "Ignorer"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:394
+msgid "ignored"
+msgstr "ignorée"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/ShareExportPanel.vue:406
 msgid "IIIF"
 msgstr "IIIF"
@@ -2448,6 +2546,10 @@ msgstr "Imagerie"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/LightTable.vue:589
 msgid "Imaging light table"
 msgstr "Table lumineuse d’imagerie"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:640
+msgid "In % (÷100)"
+msgstr "En % (÷100)"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/LayerThumb.vue:57
 msgid "in %{panes}"
@@ -2484,6 +2586,10 @@ msgstr "Dans la Sélection : %{slots} (avec %{others})"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/LayerThumb.vue:63
 msgid "in the stack"
 msgstr "dans la pile"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/CompareView.vue:682
+msgid "In which window?"
+msgstr "Dans quelle fenêtre ?"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/components/MapTimeline.vue:545
 msgid "Include approximate dates (“c.”)"
@@ -2687,6 +2793,10 @@ msgstr "Citron vert"
 msgid "Linear"
 msgstr "Linéaire"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:517
+msgid "Lines to skip"
+msgstr "Lignes à ignorer"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XrfLensMenu.vue:93
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:1948
 msgid "Lines: XrayDB %{version} (CC0), Elam, Ravel & Sieber 2002"
@@ -2733,6 +2843,18 @@ msgstr "Chargement des spectres…"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/SelectionPanel.vue:352
 msgid "Loading…"
 msgstr "Chargement…"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue:223
+msgid "local file"
+msgstr "fichier local"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue:165
+msgid "Local reference spectra"
+msgstr "Spectres de référence locaux"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:2344
+msgid "Local references"
+msgstr "Références locales"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XrfLensControls.vue:35
 msgid "Log"
@@ -3007,6 +3129,10 @@ msgstr ""
 "Aucune courbe de cette fenêtre n'est liée à la sélection ; activez une "
 "entrée de la légende pour l'ajouter."
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:217
+msgid "No columns of numbers were found with this reading."
+msgstr "Aucune colonne de nombres n'a été trouvée avec cette lecture."
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Corpus/components/PeriodFacet.vue:250
 msgid "No data for this event yet"
 msgstr "Aucune donnée pour cet événement pour l'instant"
@@ -3121,6 +3247,10 @@ msgstr "Aucun outil pour cette Sélection"
 msgid "No visualisation for this file: it can be downloaded."
 msgstr ""
 "Ce fichier n'a pas de visualisation : il est proposé au téléchargement."
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:245
+msgid "No X value in common with the window's curves (file %{file}, window %{window}): check the file's X unit."
+msgstr "Aucune valeur X en commun avec les courbes de la fenêtre (fichier %{file}, fenêtre %{window}) : vérifiez l'unité X du fichier."
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/ComponentCard.vue:111
 msgid "No zone"
@@ -3261,6 +3391,12 @@ msgstr ""
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/LightTable.vue:272
 msgid "One pane"
 msgstr "Un volet"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:301
+msgid "Only %{n} place is left in this window: the other Y columns are not added."
+msgid_plural "Only %{n} places are left in this window: the other Y columns are not added."
+msgstr[0] "Il ne reste que %{n} place dans cette fenêtre : les autres colonnes Y ne sont pas ajoutées."
+msgstr[1] "Il ne reste que %{n} places dans cette fenêtre : les autres colonnes Y ne sont pas ajoutées."
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/SelectionCapacityNotice.vue:46
 msgid "Only one place left in the Selection"
@@ -3490,6 +3626,10 @@ msgstr "Lieux"
 msgid "Places (%{n})"
 msgstr "Lieux (%{n})"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:509
+msgid "point"
+msgstr "point"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyCurveList.vue:62
 msgid "Points"
 msgstr "Points"
@@ -3558,6 +3698,10 @@ msgstr "Pseudo-absorbance log10(1/R)"
 msgid "Purple"
 msgstr "Violet"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts:233
+msgid "R%{n} removed"
+msgstr "R%{n} retirée"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/PeakIdentifier.vue:306
 msgid "Raise the energy by one channel"
 msgstr "Monter l'énergie d'un canal"
@@ -3588,6 +3732,10 @@ msgstr "Lecture du document…"
 msgid "Reading the Selection…"
 msgstr "Lecture de la Sélection…"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue:275
+msgid "Reading…"
+msgstr "Lecture…"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/WindowGrid.vue:782
 msgid "Rearrange"
 msgstr "Réorganiser"
@@ -3603,6 +3751,18 @@ msgstr "Localisation enregistrée"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/LayerStack.vue:174
 msgid "Red"
 msgstr "Rouge"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:2349
+msgid "Reference"
+msgstr "Référence"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue:210
+msgid "Reference name"
+msgstr "Nom de la référence"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue:324
+msgid "Reference spectrum"
+msgstr "Spectre de référence"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/viewers/ImagingPreview.vue:344
 msgid "Registered in this browser."
@@ -3694,6 +3854,10 @@ msgstr "Retirer : %{label}"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/composables/useSelectionToggle.ts:202
 msgid "Removed from the Selection (%{n}/%{limit})."
 msgstr "Retiré de la Sélection (%{n}/%{limit})."
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue:286
+msgid "Rename"
+msgstr "Renommer"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/SharedSelectionPrompt.vue:162
 msgid "Replace my Selection"
@@ -3933,6 +4097,14 @@ msgstr "Sélection %{n}/%{limit}"
 msgid "Selection: %{values}"
 msgstr "Sélection : %{values}"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:180
+msgid "semicolon"
+msgstr "point-virgule"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:467
+msgid "Separator"
+msgstr "Séparateur"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/LightTable.vue:402
 msgid "Several panes side by side need a wider screen"
 msgstr "Plusieurs volets côte à côte demandent un écran plus large"
@@ -4114,6 +4286,10 @@ msgstr "Source : ManuSpectrum, %{url}, %{date}"
 msgid "Sources"
 msgstr "Sources"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:182
+msgid "spaces"
+msgstr "espaces"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/CompareView.vue:210
 msgid "Spectra"
 msgstr "Spectres"
@@ -4185,6 +4361,10 @@ msgstr "Composant étudié"
 msgid "Studied components"
 msgstr "Composants étudiés"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:256
+msgid "Suggested: the file reaches %{file}, the window's curves %{window}."
+msgstr "Suggestion : le fichier atteint %{file}, les courbes de la fenêtre %{window}."
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/PeakIdentifier.vue:211
 msgid "Sum %{a} + %{b} keV"
 msgstr "Somme %{a} + %{b} keV"
@@ -4216,6 +4396,10 @@ msgstr "Échanger A/B"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/LightTable.vue:641
 msgid "Sync zoom and pan across panes"
 msgstr "Synchroniser le zoom et le déplacement des volets"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:181
+msgid "tab"
+msgstr "tabulation"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:1046
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:891
@@ -4295,6 +4479,10 @@ msgstr ""
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyCurveList.vue:51
 msgid "The curves drawn, one row per curve"
 msgstr "Les courbes tracées, une ligne par courbe"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:727
+msgid "The file stays in your browser: it is neither sent nor saved. It is gone if you reload the page."
+msgstr "Le fichier reste dans votre navigateur : il n'est ni envoyé, ni enregistré. Il disparaît si vous rechargez la page."
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/composables/useLinkedSelection.ts:321
 msgid "The focus holds %{n} items at most. Unpin one to add another."
@@ -4403,6 +4591,22 @@ msgstr "Cette configuration n’a pas pu être enregistrée."
 msgid "This document"
 msgstr "Ce document"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:227
+msgid "This file could not be read."
+msgstr "Ce fichier n'a pas pu être lu."
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:222
+msgid "This file holds more than %{count} points."
+msgstr "Ce fichier contient plus de %{count} points."
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:205
+msgid "This file is empty."
+msgstr "Ce fichier est vide."
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:212
+msgid "This file is larger than %{size} MB."
+msgstr "Ce fichier dépasse %{size} Mo."
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/LayerControls.vue:90
 msgid "This folio has no image service: it cannot be captured."
 msgstr "Ce folio n’a pas de service d’images : capture impossible."
@@ -4428,6 +4632,10 @@ msgstr ""
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/LayerControls.vue:85
 msgid "This layer has no image service: it cannot turn"
 msgstr "Cette couche n’a pas de service d’images : elle ne peut pas pivoter"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:207
+msgid "This looks like a binary file, which cannot be read here. Convert it to CSV or text first."
+msgstr "Ce fichier semble binaire et ne peut pas être lu ici. Convertissez-le d'abord en CSV ou en texte."
 
 #: manuspectrum/src/manuspectrum/functions/SummaryConfigForm/SummaryConfigForm.vue:402
 msgid "This model has no summary configuration yet. Saving creates one."
@@ -4478,6 +4686,18 @@ msgid ""
 msgstr ""
 "Cocher un matériau générique (par ex. pigment rouge) filtre désormais sur "
 "tous les matériaux qu'il couvre."
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:238
+msgid "This reference covers %{file}; the window's curves %{window}."
+msgstr "Cette référence couvre %{file} ; les courbes de la fenêtre %{window}."
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:297
+msgid "This window already holds as many references as it can take."
+msgstr "Cette fenêtre contient déjà autant de références qu'elle peut en accepter."
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:280
+msgid "This window plots %{y} against %{x}."
+msgstr "Cette fenêtre trace %{y} en fonction de %{x}."
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/components/MapTimeline.vue:525
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/MapView.vue:1796
@@ -4602,6 +4822,10 @@ msgstr "jusqu'à environ %{year}"
 msgid "Updating…"
 msgstr "Mise à jour…"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:611
+msgid "Use a column's tag to change it: X, Y or ignored. Several Y columns make several references."
+msgstr "Utilisez l'étiquette d'une colonne pour la modifier : X, Y ou ignorée. Plusieurs colonnes Y donnent plusieurs références."
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/MapView.vue:1599
 msgid "use with caution"
 msgstr "à utiliser avec prudence"
@@ -4665,6 +4889,12 @@ msgid_plural "Windows rearranged. %{n} windows stay hidden."
 msgstr[0] "Fenêtres réorganisées. %{n} fenêtre reste masquée."
 msgstr[1] "Fenêtres réorganisées. %{n} fenêtres restent masquées."
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:861
+msgid "With %{n} local reference spectrum."
+msgid_plural "With %{n} local reference spectra."
+msgstr[0] "Avec %{n} spectre de référence local."
+msgstr[1] "Avec %{n} spectres de référence locaux."
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/ComponentCard.vue:169
 msgid "With its %{analyses} and %{materials}"
 msgstr "Avec ses %{analyses} et %{materials}"
@@ -4698,6 +4928,10 @@ msgstr "Sans position sur l'image (%{n})"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/AnalysisCard.vue:401
 msgid "Without visualisation"
 msgstr "Sans visualisation"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:391
+msgid "X axis"
+msgstr "Axe X"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyCurveList.vue:65
 msgid "X range"
@@ -4733,6 +4967,14 @@ msgid ""
 msgstr ""
 "Votre Sélection est vide. Ajoutez des analyses ou des matériaux identifiés "
 "avec « + Sélection »."
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:393
+msgid "Y values"
+msgstr "Valeurs Y"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue:159
+msgid "Your references · local, outside ManuSpectrum"
+msgstr "Vos références · locales, hors ManuSpectrum"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/components/SharedSelectionPrompt.vue:81
 msgid "Your Selection now holds the %{n} shared item."

@@ -57,6 +57,8 @@ export type ReadFailure =
 
 export interface ReadSeries {
     name: string;
+    /** The file column this series was read from. */
+    column: number;
     x: number[];
     y: number[];
 }
@@ -200,6 +202,31 @@ const chooseSeparator = (text: string): Separator | null => {
     return best;
 };
 
+/**
+ * The column names under a reading: the header line (the last skipped line)
+ * when it names every column of the first data row, else `columnName`.
+ * Empty when no line after `skipLines` is a data row.
+ */
+export function columnNames(
+    text: string,
+    reading: Reading,
+    columnName: ColumnName,
+): string[] {
+    const lines = countedLines(text, reading.separator);
+    const row = lines[reading.skipLines];
+    const cells = row === undefined ? null : dataCells(row, reading.separator);
+    if (!cells) return [];
+    const names =
+        reading.skipLines > 0
+            ? headerOf(
+                  lines[reading.skipLines - 1],
+                  reading.separator,
+                  cells.length,
+              )
+            : null;
+    return cells.map((_, index) => names?.[index] || columnName(index));
+}
+
 export function sniff(
     text: string,
     columnName: ColumnName,
@@ -327,6 +354,7 @@ export function readReference(
         if (x.length > 0) {
             series.push({
                 name: headerCells[column] || columnName(column),
+                column,
                 x,
                 y,
             });
