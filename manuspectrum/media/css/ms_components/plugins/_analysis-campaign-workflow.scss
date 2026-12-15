@@ -793,6 +793,59 @@ $ac-typed: #7b4bb0;
     .select2-container {
         width: 100% !important;
         max-width: none !important;
+        height: auto;
+    }
+
+    // A multiple select: the choices wrap inside the box (floats and a
+    // nowrap list in select2's own style), the clear « × » sits at the right
+    // like a single select's, and the inline search field follows the last
+    // choice.
+    .select2-container .select2-selection--multiple {
+        position: relative;
+        height: auto;
+        min-height: 36px;
+
+        .select2-selection__rendered {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            overflow: visible;
+            padding: 0 44px 0 5px;
+            white-space: normal;
+        }
+
+        .select2-selection__choice {
+            float: none;
+            height: auto;
+            min-height: 26px;
+            min-width: 0;
+            max-width: calc(100% - 5em);
+            margin: 4px 5px 4px 0;
+            padding: 0 5px;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+            white-space: normal;
+        }
+
+        .select2-selection__clear {
+            position: absolute;
+            top: 0;
+            right: 20px;
+            float: none;
+            margin: 0;
+            line-height: 34px;
+        }
+
+        .select2-search--inline {
+            flex: 1 1 4em;
+            float: none;
+            min-width: 4em;
+
+            .select2-search__field {
+                width: 100% !important;
+                margin-top: 0;
+            }
+        }
     }
 }
 
