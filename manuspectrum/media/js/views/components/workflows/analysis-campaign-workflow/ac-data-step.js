@@ -656,11 +656,11 @@ const viewModel = function (params) {
     self.switchConfig = {
         label: t(
             "acIncludeExisting",
-            "Include the analyses already recorded for this document",
+            "Add the analyses already recorded for this document to the table",
         ),
         subtitle: t(
             "acIncludeExistingSentence",
-            "The analyses already recorded on this document join the table, to be completed or placed.",
+            "The document's existing analyses appear in the table, even without a file in this campaign: you can fill in their empty fields or place them on the image. No value already entered is replaced.",
         ),
         setvalue: (switchModel) => {
             if (self.editable() && !self.busy()) {

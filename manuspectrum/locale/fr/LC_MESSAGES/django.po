@@ -10982,8 +10982,8 @@ msgid "Take up the existing analyses of this document"
 msgstr "Reprendre les analyses de ce document"
 
 #: templates/javascript.htm
-msgid "The analyses already recorded on this document join the table, to be completed or placed."
-msgstr "Les analyses déjà enregistrées sur ce document rejoignent le tableau, pour être complétées ou placées."
+msgid "The document's existing analyses appear in the table, even without a file in this campaign: you can fill in their empty fields or place them on the image. No value already entered is replaced."
+msgstr "Les analyses existantes du document, même sans fichier dans cette campagne, apparaissent dans le tableau : vous pouvez compléter leurs champs vides ou les placer sur l'image. Aucune valeur déjà saisie n'est remplacée."
 
 #: templates/javascript.htm
 msgid "One measurement"
@@ -14231,8 +14231,8 @@ msgstr ""
 "les données de notre campagne et ne correspond à aucun terme des listes de "
 "référence du site. Pourriez-vous l'ajouter ?"
 
-msgid "Include the analyses already recorded for this document"
-msgstr "Inclure les analyses déjà enregistrées pour ce document"
+msgid "Add the analyses already recorded for this document to the table"
+msgstr "Ajouter au tableau les analyses déjà enregistrées pour ce document"
 
 msgid ""
 "These choices are saved in your settings: in your next campaigns they are "
