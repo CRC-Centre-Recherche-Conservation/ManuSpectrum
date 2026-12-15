@@ -252,7 +252,10 @@ export const BY_KEY_WITH_COMPONENT: ReadonlyMap<string, Item> = new Map(
     ITEMS.map((item) => [
         item.key,
         item.kind === "analysis" && item.analysis.id === AN1
-            ? { ...item, analysis: { ...item.analysis, component: COMPONENT } }
+            ? {
+                  ...item,
+                  analysis: { ...item.analysis, components: [COMPONENT] },
+              }
             : item,
     ]),
 );

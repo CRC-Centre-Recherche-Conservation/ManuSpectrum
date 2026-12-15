@@ -33,7 +33,10 @@ export function componentAnalyses(
     const seen = new Set<string>();
     const entries: ComponentAnalysis[] = [];
     for (const entry of [...view.annotations, ...view.unlocated]) {
-        if (entry.component !== componentId || seen.has(entry.analysis)) {
+        if (
+            !entry.components.includes(componentId) ||
+            seen.has(entry.analysis)
+        ) {
             continue;
         }
         seen.add(entry.analysis);

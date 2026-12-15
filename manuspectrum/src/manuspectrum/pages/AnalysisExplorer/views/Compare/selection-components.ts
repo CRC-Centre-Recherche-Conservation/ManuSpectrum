@@ -57,7 +57,7 @@ function gatherMaterial(
 
 /**
  * The components of the Selection: those its analyses observe
- * (`AnalysisHit.component`) and those its identified materials are linked
+ * (`AnalysisHit.components`) and those its identified materials are linked
  * to (`components`), the materials of the synthesis included. Their folios are the coverage rows counting them and the
  * canvases of the materials observing them. In the server's order of the
  * coverage rows, then by name in `locale` (accents and case aside), then id.
@@ -75,8 +75,7 @@ export function selectionComponents(
             gatherMaterial(found, item.characterization, []);
             continue;
         }
-        const component = item.analysis.component;
-        if (component) {
+        for (const component of item.analysis.components) {
             gather(found, component.id, component.name).analyses.add(
                 item.analysis.id,
             );

@@ -66,6 +66,7 @@ import {
     openingLayout,
     outOfRange,
     rangeUpdate,
+    joinedComponents,
     ranksInSlot,
     restyleUpdate,
     sharedViews,
@@ -665,7 +666,7 @@ const legendGroups = computed<LegendGroup[]>(() =>
             label: slotLabel(slot),
             analysis: analysis.name,
             technique: analysis.technique?.code ?? null,
-            component: analysis.component?.name ?? null,
+            component: joinedComponents(analysis.components),
             folio: analysis.canvas
                 ? linked?.labelOf(canvasNode(analysis.canvas))?.value ?? null
                 : null,

@@ -506,7 +506,7 @@ describe("CorpusDocument", () => {
                         technique: null,
                         dataKind: "xy",
                         unpublished: false,
-                        component: null,
+                        components: [],
                         match: false,
                     },
                 ],
@@ -903,7 +903,7 @@ describe("CorpusDocument", () => {
         function withComponents() {
             return {
                 annotations: [
-                    annotation(1, { component: OBSERVED }),
+                    annotation(1, { components: [OBSERVED] }),
                     annotation(2, { canvas: "https://iiif.example/c2" }),
                 ],
                 components: [
@@ -1136,7 +1136,7 @@ describe("CorpusDocument", () => {
                     technique: null,
                     dataKind: "xy" as const,
                     unpublished: false,
-                    component: null,
+                    components: [],
                     match: true,
                 },
             ],
@@ -1186,7 +1186,7 @@ describe("CorpusDocument", () => {
                 technique: null,
                 dataKind: "xy" as const,
                 unpublished: false,
-                component: null,
+                components: [],
                 match: true,
             },
         ];

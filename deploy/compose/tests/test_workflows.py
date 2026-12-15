@@ -230,6 +230,8 @@ class LockfileTests(unittest.TestCase):
             ".prettierrc",
             ".stylelintrc.json",
             "gettext.config.js",
+            "webpack.project.js",
+            "webpack-project/drop-remote-css-imports.js",
         ):
             with self.subTest(path=path):
                 self.assertEqual(self.triggers(path)["image"], "true")
@@ -310,6 +312,7 @@ class LockfileTests(unittest.TestCase):
             "manuspectrum/media/js/a.js",
             "package-lock.json",
             "webpack/webpack.common.js",
+            "webpack-project/drop-remote-css-imports.js",
             "vitest.config.mts",
             ".dockerignore",
             ".github/workflows/deploy-lint.yml",

@@ -390,8 +390,10 @@ class ReadRightsTests(ReadRightsCase):
 
         payload = self.analysis(self.analyses["open"].pk).json()
 
-        self.assertEqual(payload["component"]["id"], str(self.components["open"].pk))
-        self.assertNotIn("initial", payload["component"]["name"]["value"])
+        self.assertEqual(
+            [c["id"] for c in payload["components"]], [str(self.components["open"].pk)]
+        )
+        self.assertNotIn("initial", payload["components"][0]["name"]["value"])
 
     def test_a_document_of_a_model_the_visitor_cannot_read_is_not_listed(self):
         self.deny(*(role for role in self.nodes if role[0] == "document"))
@@ -621,10 +623,10 @@ class DocumentRouteTests(CorpusCase):
 
         by_id = self.by_id(payload)
         self.assertEqual(
-            by_id[str(self.analyses["open"].pk)]["component"],
-            str(self.components["open"].pk),
+            by_id[str(self.analyses["open"].pk)]["components"],
+            [str(self.components["open"].pk)],
         )
-        self.assertIsNone(by_id[str(self.analyses["on_document"].pk)]["component"])
+        self.assertEqual(by_id[str(self.analyses["on_document"].pk)]["components"], [])
         self.assertIn(
             str(self.components["open"].pk), [c["id"] for c in payload["components"]]
         )
@@ -644,6 +646,26 @@ class DocumentRouteTests(CorpusCase):
 
         self.assertEqual(filtered.content, plain.content)
         self.assertEqual(filtered["ETag"], plain["ETag"])
+
+    def test_an_identified_material_links_its_report_in_the_language_of_the_request(
+        self,
+    ):
+        material = str(self.characterization.pk)
+        with mock.patch(FETCH, return_value=MANIFEST_JSON):
+            french = self.client.get(
+                f"/fr/api/explorer/document/{self.documents['open'].pk}"
+            ).json()
+        english = self.get(self.documents["open"].pk).json()
+
+        def report_of(payload):
+            return next(
+                s["reportUrl"]
+                for s in payload["characterizations"]
+                if s["id"] == material
+            )
+
+        self.assertEqual(report_of(english), f"/en/report/{material}")
+        self.assertEqual(report_of(french), f"/fr/report/{material}")
 
     def test_an_identified_material_names_its_evidence(self):
         payload = self.get(self.documents["open"].pk).json()

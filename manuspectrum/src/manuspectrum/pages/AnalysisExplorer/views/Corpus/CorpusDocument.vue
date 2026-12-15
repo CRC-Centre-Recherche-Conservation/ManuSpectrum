@@ -400,7 +400,7 @@ const pageComponents = computed(() =>
 const listedComponents = computed(() => {
     const observed = new Set(
         [...pageAnnotations.value, ...(data.value?.unlocated ?? [])].flatMap(
-            (entry) => (entry.component ? [entry.component] : []),
+            (entry) => entry.components,
         ),
     );
     const placed = new Set(pageComponents.value.map((entry) => entry.id));

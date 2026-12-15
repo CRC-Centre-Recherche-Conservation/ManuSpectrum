@@ -304,8 +304,8 @@ def build_events(
     rows_of = defaultdict(set)
     for row in rows:
         rows_of[row["document"]].add(row["id"])
-        if row["component"]:
-            rows_of[row["component"]].add(row["id"])
+        for component in row["components"]:
+            rows_of[component].add(row["id"])
     part_of, places = links["part_of"], visible.places
     read = {
         model: Values(

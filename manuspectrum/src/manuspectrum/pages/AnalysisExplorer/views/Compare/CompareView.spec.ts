@@ -170,11 +170,13 @@ const COMPONENT_ITEM: Item = {
     excitation: null,
     analysis: {
         ...analysisHit(11),
-        component: {
-            id: uuid(951),
-            model: "component",
-            name: { value: "Initial T", lang: "en" },
-        },
+        components: [
+            {
+                id: uuid(951),
+                model: "component",
+                name: { value: "Initial T", lang: "en" },
+            },
+        ],
     },
     files: [spectrum(11, XRF)],
 };

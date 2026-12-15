@@ -4181,6 +4181,10 @@ msgstr "%{material} n’est plus suivi."
 msgid "Studied component"
 msgstr "Composant étudié"
 
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Corpus/document/AnalysisCard.vue:508
+msgid "Studied components"
+msgstr "Composants étudiés"
+
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/PeakIdentifier.vue:211
 msgid "Sum %{a} + %{b} keV"
 msgstr "Somme %{a} + %{b} keV"

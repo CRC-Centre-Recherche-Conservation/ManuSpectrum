@@ -224,7 +224,7 @@ SHAPES = {
         "name": "Label",
         "technique": ("Technique", None),
         "document": "Ref",
-        "component": ("Ref", None),
+        "components": list,
         "canvas": (str, type(None)),
         "date": (str, type(None)),
         "dataKinds": list,
@@ -255,7 +255,7 @@ SHAPES = {
         "dataKind": str,
         "unpublished": bool,
         "zones": list,
-        "component": (str, type(None)),
+        "components": list,
     },
     "AnalysisZone": {
         "canvas": int,
@@ -299,6 +299,7 @@ SHAPES = {
         "sources": list,
         "authors": list,
         "date": dict,
+        "reportUrl": str,
         "unpublished": bool,
     },
     "AnalysisPayload": {
@@ -310,7 +311,7 @@ SHAPES = {
         "projects": list,
         "date": dict,
         "document": "Ref",
-        "component": ("Ref", None),
+        "components": list,
         "sample": ("Ref", None),
         "files": list,
         "conditions": list,
@@ -460,6 +461,8 @@ ITEM_SHAPES = {
     ("DocumentPayload", "canvases"): "DocumentCanvas",
     ("CharacterizationSummary", "objects"): "Ref",
     ("CharacterizationSummary", "components"): "Ref",
+    ("AnalysisHit", "components"): "Ref",
+    ("AnalysisPayload", "components"): "Ref",
 }
 
 

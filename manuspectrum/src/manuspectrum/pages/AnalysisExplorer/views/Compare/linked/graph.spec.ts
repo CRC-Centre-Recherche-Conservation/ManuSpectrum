@@ -131,6 +131,53 @@ describe("buildGraph", () => {
         );
     });
 
+    it("relates an analysis observing two components to both, and to a cell of each", () => {
+        const second = {
+            id: "00000000-0000-4000-8000-0000000009a2",
+            model: "component",
+            name: { value: "Border", lang: "en" },
+        };
+        const byKey = new Map(
+            [...BY_KEY_WITH_COMPONENT].map(([key, item]) => [
+                key,
+                item.kind === "analysis" && item.analysis.id === AN1
+                    ? {
+                          ...item,
+                          analysis: {
+                              ...item.analysis,
+                              components: [...item.analysis.components, second],
+                          },
+                      }
+                    : item,
+            ]),
+        );
+        const synthesis = {
+            ...SYNTHESIS_WITH_COMPONENT,
+            coverage: SYNTHESIS_WITH_COMPONENT.coverage.map((row) =>
+                row.canvas === C1
+                    ? {
+                          ...row,
+                          components: [
+                              ...row.components,
+                              { component: second, counts: row.counts },
+                          ],
+                      }
+                    : row,
+            ),
+        };
+        const graph = buildGraph({ basket: BASKET, byKey, synthesis });
+        expect(around(graph, componentNode(K1))).toContain(analysisNode(AN1));
+        expect(around(graph, componentNode(second.id))).toEqual([
+            analysisNode(AN1),
+        ]);
+        expect(around(graph, cellNode(C1, K1, "xrf"))).toContain(
+            analysisNode(AN1),
+        );
+        expect(around(graph, cellNode(C1, second.id, "xrf"))).toContain(
+            analysisNode(AN1),
+        );
+    });
+
     it("links a component to the analyses observing it and to the materials whose summary names it, never to its cells", () => {
         const graph = buildGraph({
             basket: BASKET,

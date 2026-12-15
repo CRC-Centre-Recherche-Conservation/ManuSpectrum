@@ -88,9 +88,16 @@ function open(): void {
                 props.hit.document.name.value
             }}</span>
             <span
-                v-if="props.hit.component"
-                :lang="props.hit.component.name.lang"
-                >{{ props.hit.component.name.value }}</span
+                v-if="props.hit.components.length > 0"
+                class="components"
+                ><template
+                    v-for="(component, index) in props.hit.components"
+                    :key="component.id"
+                    ><span v-if="index > 0">, </span
+                    ><span :lang="component.name.lang">{{
+                        component.name.value
+                    }}</span></template
+                ></span
             >
             <span v-if="props.hit.date">{{ props.hit.date }}</span>
         </p>

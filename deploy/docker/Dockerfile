@@ -53,6 +53,7 @@ COPY --from=python-deps /app /app
 COPY .babelrc .browserslistrc tsconfig.json eslint.config.mjs .prettierrc .stylelintrc.json \
      gettext.config.js webpack.project.js ./
 COPY webpack ./webpack
+COPY webpack-project ./webpack-project
 RUN npm run build_production \
     && npm prune --omit=dev --no-audit --no-fund
 

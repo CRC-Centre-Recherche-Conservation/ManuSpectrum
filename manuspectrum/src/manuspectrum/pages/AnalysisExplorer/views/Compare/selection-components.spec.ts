@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+    AN1,
     BASKET,
     BY_KEY,
     BY_KEY_WITH_COMPONENT,
@@ -19,6 +20,32 @@ import { selectionComponents } from "@/manuspectrum/pages/AnalysisExplorer/views
 import type { Item } from "@/manuspectrum/pages/AnalysisExplorer/api/types.ts";
 
 describe("selectionComponents", () => {
+    it("lists each component an analysis observes, with that analysis", () => {
+        const second = {
+            id: "00000000-0000-4000-8000-0000000009a2",
+            model: "component",
+            name: { value: "Border", lang: "en" },
+        };
+        const byKey = new Map(
+            [...BY_KEY].map(([key, item]) => [
+                key,
+                item.kind === "analysis" && item.analysis.id === AN1
+                    ? {
+                          ...item,
+                          analysis: {
+                              ...item.analysis,
+                              components: [COMPONENT, second],
+                          },
+                      }
+                    : item,
+            ]),
+        );
+        const found = selectionComponents(BASKET, byKey, null);
+        expect(found.map((entry) => entry.id).sort()).toEqual(
+            [COMPONENT.id, second.id].sort(),
+        );
+    });
+
     it("is empty for a Selection observing no component", () => {
         expect(selectionComponents(BASKET, BY_KEY, SYNTHESIS)).toEqual([]);
     });
