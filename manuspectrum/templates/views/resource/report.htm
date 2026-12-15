@@ -8,10 +8,7 @@ the link preview of a shared report. Crawlers read this HTML only: the name
 comes from `resource_share_card`, not from the Knockout page. `graph_title`
 (base-manager.htm, inside the page <header>) and `pre_require_js` (base-root.htm)
 are appended to carry the IIIF links menu and its script when the record has links
-(`iiif_report_links`). Arches' `build_templates_config` reaches this file twice
-(TEMPLATES DIRS and the app's templates/ directory), so the chain can hold it
-twice: the outer copy sets `ms_iiif_inner` around `block.super`, and only the
-copy that sees it unset adds the menu and the script.
+(`iiif_report_links`).
 `tests/test_arches_pins.py` (CoreReportTemplateTests) pins what this relies on.
 {% endcomment %}
 
@@ -44,17 +41,13 @@ copy that sees it unset adds the menu and the script.
 {% endblock css %}
 
 {% block graph_title %}
-{% if ms_iiif_inner %}{{ block.super }}{% else %}
-{% with ms_iiif_inner=True %}{{ block.super }}{% endwith %}
+{{ block.super }}
 {% iiif_report_links as iiif_links %}
 {% if iiif_links %}{% include "includes/iiif_report_menu.htm" %}{% endif %}
-{% endif %}
 {% endblock graph_title %}
 
 {% block pre_require_js %}
-{% if ms_iiif_inner %}{{ block.super }}{% else %}
-{% with ms_iiif_inner=True %}{{ block.super }}{% endwith %}
+{{ block.super }}
 {% iiif_report_links as iiif_links %}
 {% if iiif_links %}<script type="module" src="{% static 'js/utils/iiif-report-menu.js' %}"></script>{% endif %}
-{% endif %}
 {% endblock pre_require_js %}

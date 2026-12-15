@@ -304,6 +304,14 @@ TEMPLATES = build_templates_config(
     debug=DEBUG,
     app_root=APP_ROOT,
 )
+# One loader for DIRS and the apps' templates/ (see utils/template_loader.py).
+TEMPLATES[0]["APP_DIRS"] = False
+TEMPLATES[0]["OPTIONS"]["loaders"] = [
+    (
+        "django.template.loaders.cached.Loader",
+        ["manuspectrum.utils.template_loader.Loader"],
+    )
+]
 
 # Arches only injects `show_language_swtich` (upstream typo) from its own
 # views; the public About pages are plain TemplateViews, so without this the
