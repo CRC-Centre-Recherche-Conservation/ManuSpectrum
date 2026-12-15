@@ -83,7 +83,6 @@ import {
     treat,
     undoZoom,
     processingStatement,
-    neutraliseText,
     workshopCsv,
     zoomedAfter,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/workshop.ts";
@@ -2053,15 +2052,12 @@ function exportSource(shapes: readonly Partial<Shape>[]): string {
 }
 
 /** « Local references: R1 name, … », without the closing words each export adds. */
-function referenceNames(neutralise = false): string {
+function referenceNames(): string {
     return interpolate(
         $gettext("Local references: %{names}"),
         {
             names: refs.drawnReferences.value
-                .map(
-                    (reference) =>
-                        `R${reference.number} ${neutralise ? neutraliseText(reference.name) : reference.name}`,
-                )
+                .map((reference) => `R${reference.number} ${reference.name}`)
                 .join(", "),
         },
         true,
@@ -2128,7 +2124,7 @@ async function downloadPng(): Promise<void> {
 function csvReferencesNote(): string {
     return interpolate(
         $gettext("%{names}, supplied by the user, not from ManuSpectrum"),
-        { names: referenceNames(true) },
+        { names: referenceNames() },
         true,
     );
 }
