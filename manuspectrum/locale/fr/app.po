@@ -5379,3 +5379,15 @@ msgstr "Matériau identifié"
 
 #~ msgid "normalised to max"
 #~ msgstr "normalisé au maximum"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "Local references: %{names}"
+msgstr "Références locales : %{names}"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "%{names} — supplied by the user, not from ManuSpectrum"
+msgstr "%{names} — fournies par l'utilisateur, hors ManuSpectrum"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "%{names}, supplied by the user, not from ManuSpectrum"
+msgstr "%{names}, fournies par l'utilisateur, hors ManuSpectrum"

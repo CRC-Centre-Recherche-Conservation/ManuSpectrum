@@ -4941,3 +4941,15 @@ msgstr ""
 
 #~ msgid "The zone on its folio, as a file to open in a IIIF viewer."
 #~ msgstr "The zone on its folio, as a file to open in a IIIF viewer."
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "Local references: %{names}"
+msgstr ""
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "%{names} — supplied by the user, not from ManuSpectrum"
+msgstr ""
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "%{names}, supplied by the user, not from ManuSpectrum"
+msgstr ""

@@ -4590,6 +4590,79 @@ describe("XyWorkshop local references", () => {
         );
     });
 
+    it("the PNG carries the references in their own legend group and a source line naming them", async () => {
+        addReference([2, 4, 8], "cobalt blue");
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view.find('[data-action="png"]').trigger("click");
+        await flushPromises();
+        const [figure] = plotly.toImage.mock.calls[0] as unknown as [
+            {
+                data: { legendgroup?: string }[];
+                layout: { title: { subtitle: { text: string } } };
+            },
+        ];
+        expect(
+            figure.data.some((trace) => trace.legendgroup === "references"),
+        ).toBe(true);
+        expect(figure.layout.title.subtitle.text).toContain(
+            "Local references: R1 cobalt blue \u2014 supplied by the user, not from ManuSpectrum",
+        );
+    });
+
+    it("the CSV holds one pair of columns per reference and a # line saying they are local", async () => {
+        vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+            () => undefined,
+        );
+        const blobs: Blob[] = [];
+        Object.assign(URL, {
+            createObjectURL: (blob: Blob) => {
+                blobs.push(blob);
+                return "blob:csv";
+            },
+            revokeObjectURL: () => undefined,
+        });
+        addReference([2, 4, 8], "=cmd()");
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view.find('[data-action="csv"]').trigger("click");
+        const lines = (await readBlob(blobs[0])).split("\r\n");
+        expect(lines).toContain(
+            "# Local references: R1 '=cmd(), supplied by the user, not from ManuSpectrum",
+        );
+        const header = lines.find((line) => line.includes("R1 \u00b7"));
+        expect(header).toContain("R1 \u00b7 =cmd() \u00b7 ");
+        expect(header?.split(",").every((cell) => !/^[=+\-@]/.test(cell))).toBe(
+            true,
+        );
+        expect(header?.split(",").length).toBe(4);
+    });
+
+    it("a hidden reference is left out of both", async () => {
+        vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+            () => undefined,
+        );
+        const blobs: Blob[] = [];
+        Object.assign(URL, {
+            createObjectURL: (blob: Blob) => {
+                blobs.push(blob);
+                return "blob:csv";
+            },
+            revokeObjectURL: () => undefined,
+        });
+        const [one] = addReference([2, 4, 8], "hidden one").added;
+        useLocalReferences(() => WINDOW_ID).toggle(one.id);
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view.find('[data-action="csv"]').trigger("click");
+        expect(await readBlob(blobs[0])).not.toContain("hidden one");
+        await view.find('[data-action="png"]').trigger("click");
+        await flushPromises();
+        const [figure] = plotly.toImage.mock.calls[0] as unknown as [
+            { layout: { title: { subtitle: { text: string } } } },
+        ];
+        expect(figure.layout.title.subtitle.text).not.toContain(
+            "Local references",
+        );
+    });
+
     it("refuses files beyond 5 references", async () => {
         for (let n = 0; n < 5; n += 1) addReference();
         const view = await mountWorkshop([curve(0, 1)]);

@@ -4748,3 +4748,15 @@ msgstr ""
 msgctxt "Group the identified materials by"
 msgid "Record"
 msgstr ""
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "Local references: %{names}"
+msgstr ""
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "%{names} — supplied by the user, not from ManuSpectrum"
+msgstr ""
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "%{names}, supplied by the user, not from ManuSpectrum"
+msgstr ""

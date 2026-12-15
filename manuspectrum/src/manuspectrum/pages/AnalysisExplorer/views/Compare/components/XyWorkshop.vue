@@ -83,6 +83,7 @@ import {
     treat,
     undoZoom,
     processingStatement,
+    neutraliseText,
     workshopCsv,
     zoomedAfter,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/workshop.ts";
@@ -2037,7 +2038,10 @@ function sourceLine(): string {
 
 /** The source line of the PNG, with the line table's source when the lens drew lines. */
 function exportSource(shapes: readonly Partial<Shape>[]): string {
-    const source = sourceLine();
+    const references = referencesSource();
+    const source = references
+        ? `${sourceLine()} · ${references}`
+        : sourceLine();
     const version = lens.table.value?.version;
     if (!version || shapes.length === 0) return source;
     const lines = interpolate(
@@ -2046,6 +2050,32 @@ function exportSource(shapes: readonly Partial<Shape>[]): string {
         true,
     );
     return `${source} · ${lines}`;
+}
+
+/** « Local references: R1 name, … », without the closing words each export adds. */
+function referenceNames(neutralise = false): string {
+    return interpolate(
+        $gettext("Local references: %{names}"),
+        {
+            names: refs.drawnReferences.value
+                .map(
+                    (reference) =>
+                        `R${reference.number} ${neutralise ? neutraliseText(reference.name) : reference.name}`,
+                )
+                .join(", "),
+        },
+        true,
+    );
+}
+
+/** The PNG's second line, naming the visible local references; empty without one. */
+function referencesSource(): string {
+    if (refs.drawnReferences.value.length === 0) return "";
+    return interpolate(
+        $gettext("%{names} \u2014 supplied by the user, not from ManuSpectrum"),
+        { names: referenceNames() },
+        true,
+    );
 }
 
 /**
@@ -2095,18 +2125,43 @@ async function downloadPng(): Promise<void> {
     }
 }
 
+function csvReferencesNote(): string {
+    return interpolate(
+        $gettext("%{names}, supplied by the user, not from ManuSpectrum"),
+        { names: referenceNames(true) },
+        true,
+    );
+}
+
 /** The values drawn, treatment included and offset left out, under a line saying so. */
 function downloadCsv(): void {
     const text = workshopCsv(
-        drawn.value.map((curve) => ({
-            label: curve.label,
-            x: curve.x,
-            y: curve.y,
-        })),
+        drawn.value
+            .map((curve) => ({
+                label: curve.label,
+                x: curve.x,
+                y: curve.y,
+            }))
+            .concat(
+                refs.drawnReferences.value.map((reference) => ({
+                    label: refs.labels.value.hover(
+                        reference.number,
+                        reference.name,
+                    ),
+                    x: reference.x,
+                    y: reference.y,
+                })),
+            ),
         titles.value.x || "X",
         titles.value.y || "Y",
         csvNote.value,
-        [...processingLines.value, ...mismatchLines.value],
+        [
+            ...processingLines.value,
+            ...mismatchLines.value,
+            ...(refs.drawnReferences.value.length > 0
+                ? [csvReferencesNote()]
+                : []),
+        ],
     );
     const url = URL.createObjectURL(
         new Blob([text], { type: "text/csv;charset=utf-8" }),
