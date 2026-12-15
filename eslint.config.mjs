@@ -123,4 +123,39 @@ export default [
             }],
         },
     },
+    {
+        // A local reference file never leaves the browser: no request, no storage.
+        "files": [`${APP_RELATIVE_PATH}/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/**/*.{ts,vue}`],
+        "rules": {
+            "no-restricted-imports": ["error", {
+                "paths": [
+                    "knockout",
+                    "jquery",
+                    "arches",
+                    {
+                        "name": "uuid",
+                        "message": "Arches aliases `uuid` to uuidjs in webpack; import the uuid package from `uuid-esm`.",
+                    },
+                ],
+                "patterns": [
+                    {
+                        "regex": "^(bindings|viewmodels|views|templates)/",
+                        "message": "Knockout-side modules are not available to public Vue pages.",
+                    },
+                    {
+                        "regex": "^utils/(renderer-cache|summary-popup)$",
+                        "message": "This module imports Knockout; public Vue pages cannot use it.",
+                    },
+                    {
+                        "regex": "^@/manuspectrum/pages/AnalysisExplorer/api/",
+                        "message": "A local reference never leaves the browser.",
+                    },
+                    {
+                        "regex": "^@/manuspectrum/public/safe-storage",
+                        "message": "A local reference never leaves the browser.",
+                    },
+                ],
+            }],
+        },
+    },
 ];

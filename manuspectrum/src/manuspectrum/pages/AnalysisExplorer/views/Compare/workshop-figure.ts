@@ -40,7 +40,8 @@ import type {
 import type { PlotTheme } from "@/manuspectrum/pages/AnalysisExplorer/xy/plot-theme.ts";
 
 type Annotation = Partial<Layout["annotations"][number]>;
-export type Trace = Partial<PlotData>;
+/** A Plotly trace; `meta.reference` marks a local reference's (plotly.js types omit `meta`). */
+export type Trace = Partial<PlotData> & { meta?: { reference?: number } };
 
 /** One curve as the figure draws it. */
 export interface FigureCurve {
@@ -83,6 +84,12 @@ export interface FigureInput {
      * one-row band.
      */
     lens?: boolean;
+    /**
+     * The extent of what a local reference draws under an Offset stack: the
+     * first Selection curve is lifted above its top, the references staying
+     * unlifted at the bottom.
+     */
+    floor?: Extent | null;
     /** The height (px) the lens's instrument ticks and band labels take at the foot of the plot (`LensDrawing.footPx`): a stacked chart's end labels stay above it. */
     instrumentBandPx?: number;
 }
@@ -374,11 +381,16 @@ function endLabels(
     return { annotations, follows: ends.map(({ index }) => [index]) };
 }
 
+/** The lift of each curve of `input` in an Offset stack, above `input.floor` when it is given. */
+function liftsOf(input: FigureInput): number[] {
+    const ranges = input.curves.map((curve) => curve.yRange);
+    if (!input.floor) return offsetLifts(ranges);
+    return offsetLifts([input.floor, ...ranges]).slice(1);
+}
+
 /** Overlaid, or offset: each curve lifted above the one before it, no Y tick labels, its real values kept for the hover. */
 export function stackedFigure(input: FigureInput, offset: boolean): Figure {
-    const lifts = offset
-        ? offsetLifts(input.curves.map((curve) => curve.yRange))
-        : [];
+    const lifts = offset ? liftsOf(input) : [];
     const ys = input.curves.map((curve, index) => {
         const lift = lifts[index] ?? 0;
         return offset ? curve.y.map((value) => value + lift) : curve.y;
@@ -674,9 +686,7 @@ export function yFitUpdate(
 ): Record<string, unknown> {
     const offset = kind === "offset";
     const log = logY(input, offset);
-    const lifts = offset
-        ? offsetLifts(input.curves.map((curve) => curve.yRange))
-        : [];
+    const lifts = offset ? liftsOf(input) : [];
     const slots =
         kind === "multiples"
             ? [...new Set(input.curves.map((curve) => curve.slot))].sort(
@@ -825,7 +835,9 @@ export function autorangeX(
  * on the right grouped by slot (`legendgroup`/`legendgrouptitle`, rebuilt
  * here from `legendrank` — the live chart's traces carry neither, so the
  * interactive hover box never shows a slot as its own group title), a
- * title and a source line above.
+ * title and a source line above. The traces beyond `paints` are local
+ * references: they keep their own style and share one legend group titled
+ * `referencesGroup`, each listed once however many panels repeat it.
  */
 export function exportFigure(
     figure: Figure,
@@ -833,9 +845,22 @@ export function exportFigure(
     theme: PlotTheme,
     text: { title: string; source: string },
     shapes?: readonly Partial<Shape>[],
+    referencesGroup = "",
 ): { data: Trace[]; layout: Partial<Layout> } {
+    const listed = new Set<number>();
     const data = figure.data.map((trace, position) => {
         const paint = paints[position];
+        if (!paint) {
+            const number = trace.meta?.reference;
+            const first = number === undefined || !listed.has(number);
+            if (number !== undefined) listed.add(number);
+            return {
+                ...trace,
+                showlegend: first,
+                legendgroup: "references",
+                legendgrouptitle: { text: escapePlotlyText(referencesGroup) },
+            };
+        }
         const slot = trace.legendrank as number;
         return {
             ...trace,
