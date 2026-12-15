@@ -17,6 +17,8 @@ import HelpTip from "@/manuspectrum/pages/AnalysisExplorer/components/HelpTip.vu
 import IconButton from "@/manuspectrum/pages/AnalysisExplorer/components/IconButton.vue";
 import LoadingSpinner from "@/manuspectrum/pages/AnalysisExplorer/components/LoadingSpinner.vue";
 import PeakIdentifier from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/PeakIdentifier.vue";
+import LocalReferenceLegend from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue";
+import LocalReferencePanel from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue";
 import XyCurveList from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyCurveList.vue";
 import XyLegend from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyLegend.vue";
 import XrfLensControls from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XrfLensControls.vue";
@@ -31,6 +33,8 @@ import {
     LINKED_SELECTION_KEY,
     WINDOW_RESIZE_KEY,
 } from "@/manuspectrum/pages/AnalysisExplorer/injection-keys.ts";
+import { useReferenceDrop } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useReferenceDrop.ts";
+import { useWorkshopReferences } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts";
 import { slotLabel } from "@/manuspectrum/pages/AnalysisExplorer/store/basket.ts";
 import { useExplorerStore } from "@/manuspectrum/pages/AnalysisExplorer/store/explorer.ts";
 import {
@@ -43,6 +47,7 @@ import {
     annotationLabels,
     viewLabels,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/treatment-labels.ts";
+import { withReferences } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/reference-figure.ts";
 import {
     EXPORT_TITLE_ROOM,
     annotationOpacities,
@@ -521,6 +526,14 @@ const offsetTitle = computed(() =>
           )
         : $gettext("Intensity (offset)"),
 );
+const refs = useWorkshopReferences({
+    windowId: () => windowKey.value,
+    view: () => view.value,
+    curves: () => drawn.value,
+    announce: (message) => announce(message),
+});
+const referenceInput = useTemplateRef<HTMLInputElement>("referenceInput");
+const { dragging } = useReferenceDrop(root, (files) => refs.accept(files));
 const flags = computed(() =>
     outOfRange(drawn.value.map((curve) => curve.xRange)),
 );
@@ -825,7 +838,7 @@ const loading = computed(
     () => results.status.value === "loading" && drawn.value.length === 0,
 );
 const chartLabel = computed(() => {
-    const label = interpolate(
+    let label = interpolate(
         $ngettext(
             "Chart of %{n} spectrum; the Table layout lists its range.",
             "Chart of %{n} spectra; the Table layout lists their ranges.",
@@ -834,6 +847,17 @@ const chartLabel = computed(() => {
         { n: drawn.value.length },
         true,
     );
+    if (refs.drawnReferences.value.length > 0) {
+        label += ` ${interpolate(
+            $ngettext(
+                "With %{n} local reference spectrum.",
+                "With %{n} local reference spectra.",
+                refs.drawnReferences.value.length,
+            ),
+            { n: refs.drawnReferences.value.length },
+            true,
+        )}`;
+    }
     if (!lens.active.value || lens.drawnSymbols.value.length === 0)
         return label;
     const lines = interpolate(
@@ -904,7 +928,7 @@ useWindowActions(() => {
     return actions;
 });
 
-watch([drawn, layout, chart, logShown], (now, before) => {
+watch([drawn, layout, chart, logShown, refs.drawnReferences], (now, before) => {
     const onlyLog =
         now[3] !== before[3] &&
         now.slice(0, 3).every((value, index) => value === before[index]);
@@ -1077,6 +1101,7 @@ function figureInput(
         yLog: logShown.value,
         lens: lens.active.value,
         instrumentBandPx: footPx,
+        floor: refs.floor.value,
     };
 }
 
@@ -1228,10 +1253,15 @@ async function draw(): Promise<void> {
                 ? keptRanges(element)
                 : null;
         const input = figureInput(theme, element, naturalHeight);
-        const figure =
+        const figure = withReferences(
             layout.value === "multiples"
                 ? multiplesFigure(input)
-                : stackedFigure(input, layout.value === "offset");
+                : stackedFigure(input, layout.value === "offset"),
+            input,
+            refs.drawnReferences.value,
+            layout.value,
+            refs.labels.value,
+        );
         if (kept) Object.assign(kept, keptLogTicks(figure, kept));
         const planned = lensShapesFor(theme, {
             views: plannedViews(
@@ -1838,8 +1868,30 @@ function hoveredCurve(event: PlotMouseEvent): Curve | null {
         }
         if (!Number.isFinite(nearest)) return null;
     }
+    const trace = chosen.data as { meta?: { reference?: number } };
+    if (trace?.meta?.reference !== undefined) {
+        return null;
+    }
     const index = figure.order[chosen.curveNumber];
     return index === undefined ? null : drawn.value[index] ?? null;
+}
+
+/** The picker's files, read from the input and the input emptied so the same file can be chosen again. */
+function onReferencePicked(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    refs.accept(files);
+}
+
+const rangeNumbers = new Intl.NumberFormat(lang, {
+    maximumSignificantDigits: 6,
+});
+
+function rangeText(span: Extent | null): string {
+    return span
+        ? `${rangeNumbers.format(span.min)}–${rangeNumbers.format(span.max)}`
+        : "–";
 }
 
 function toggle(node: NodeId): void {
@@ -2057,6 +2109,7 @@ function chooseView(event: Event): void {
     <section
         ref="root"
         class="xy-workshop"
+        :data-dropping="dragging || undefined"
         :aria-busy="results.status.value === 'loading' ? 'true' : 'false'"
     >
         <p
@@ -2225,12 +2278,61 @@ function chooseView(event: Event): void {
             >
                 <span>{{ line }}</span>
             </p>
+            <p
+                v-if="refs.statusLine.value"
+                class="note references-status"
+            >
+                <span>{{ refs.statusLine.value }}</span>
+            </p>
             <XyCurveList
                 v-if="layout === 'table'"
                 :rows="rows"
                 :x-title="titles.x"
                 :y-title="titles.y"
             />
+            <table
+                v-if="layout === 'table' && refs.tableRows.value.length > 0"
+                class="reference-list"
+            >
+                <caption>
+                    <span>{{ $gettext("Local references") }}</span>
+                </caption>
+                <thead>
+                    <tr>
+                        <th scope="col">
+                            <span>{{ $gettext("Reference") }}</span>
+                        </th>
+                        <th scope="col">
+                            <span>{{ $gettext("Points") }}</span>
+                        </th>
+                        <th scope="col">
+                            <span>{{ $gettext("X range") }}</span>
+                        </th>
+                        <th scope="col">
+                            <span>{{ $gettext("Y range") }}</span>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr
+                        v-for="row in refs.tableRows.value"
+                        :key="row.id"
+                    >
+                        <th scope="row">
+                            <span>{{ row.label }}</span>
+                        </th>
+                        <td>
+                            <span>{{ row.points }}</span>
+                        </td>
+                        <td>
+                            <span>{{ rangeText(row.x) }}</span>
+                        </td>
+                        <td>
+                            <span>{{ rangeText(row.y) }}</span>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
             <p
                 v-if="drawFailed && layout !== 'table'"
                 class="state draw-failed"
@@ -2261,6 +2363,15 @@ function chooseView(event: Event): void {
                     @preview="onLegendPreview"
                     @toggle-eye="onLegendToggleEye"
                     @show-all="onLegendShowAll"
+                />
+                <LocalReferenceLegend
+                    :references="refs.references.value"
+                    :add-disabled-reason="refs.addDisabledReason.value"
+                    @add="referenceInput?.click()"
+                    @reading="refs.reopen"
+                    @rename="refs.rename"
+                    @remove="refs.remove"
+                    @toggle="refs.toggle"
                 />
                 <p
                     v-if="allHidden"
@@ -2343,6 +2454,37 @@ function chooseView(event: Event): void {
                 }}</span>
             </p>
         </template>
+        <input
+            ref="referenceInput"
+            type="file"
+            class="reference-input"
+            accept=".csv,.txt,.tsv"
+            multiple
+            hidden
+            @change="onReferencePicked"
+        />
+        <LocalReferencePanel
+            v-if="refs.file.value"
+            :key="refs.panelKey.value"
+            :file="refs.file.value"
+            :destination="titles"
+            :window-x="refs.windowX.value"
+            :window-y-max="refs.windowYMax.value"
+            :initial="refs.initial.value"
+            :free="refs.free.value"
+            :numbers="refs.numbers.value"
+            @add="refs.onAdd"
+            @cancel="refs.onCancel"
+        />
+        <p
+            v-if="dragging"
+            class="drop-hint"
+            aria-hidden="true"
+        >
+            <span>{{
+                $gettext("Drop to compare — the file stays in your browser")
+            }}</span>
+        </p>
         <ul
             v-if="notes.length > 0"
             class="notes"
@@ -2385,6 +2527,7 @@ function chooseView(event: Event): void {
 .xy-workshop {
     --xy-chart-floor: 9rem;
     --xy-legend-stacked-max: 7.5rem;
+    position: relative;
 
     display: flex;
     flex-direction: column;
@@ -2585,6 +2728,40 @@ function chooseView(event: Event): void {
 
 .xy-workshop .notes {
     padding-inline-start: 1.25rem;
+}
+
+.xy-workshop[data-dropping] {
+    outline: 0.125rem dashed var(--ink);
+    outline-offset: -0.125rem;
+}
+
+.xy-workshop .drop-hint {
+    position: absolute;
+    inset-block-start: 0.5rem;
+    inset-inline: 0;
+    margin: 0;
+    text-align: center;
+    pointer-events: none;
+    font-size: 0.8125rem;
+}
+
+.xy-workshop .reference-list {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: 0.8125rem;
+}
+
+.xy-workshop .reference-list caption {
+    color: var(--ink-muted);
+    text-align: start;
+}
+
+.xy-workshop .reference-list th,
+.xy-workshop .reference-list td {
+    padding: 0.25rem 0.5rem;
+    border-block-end: 0.0625rem solid var(--border-hover);
+    text-align: start;
+    vertical-align: baseline;
 }
 
 .xy-workshop .empty-files {
