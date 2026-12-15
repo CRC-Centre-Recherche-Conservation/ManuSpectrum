@@ -5375,8 +5375,8 @@ msgid "Raw data"
 msgstr "Données brutes"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
-msgid "Calibrated and raw"
-msgstr "Calibrées et brutes"
+msgid "Mixed data"
+msgstr "Données mixtes"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
 msgid "Calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D) and referenced to the white standard (W)."

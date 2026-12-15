@@ -788,7 +788,7 @@ const processingTag = computed(() => {
     if (kind === "computed") return $gettext("Calibrated data");
     if (kind === "supplied") return $gettext("Raw data");
     const stated = computedNames.length + supplied.length + mismatches.length;
-    return stated > 0 ? $gettext("Calibrated and raw") : "";
+    return stated > 0 ? $gettext("Mixed data") : "";
 });
 const processingHelp = computed(() => processingLines.value.join(" "));
 const mismatchLines = computed(() =>

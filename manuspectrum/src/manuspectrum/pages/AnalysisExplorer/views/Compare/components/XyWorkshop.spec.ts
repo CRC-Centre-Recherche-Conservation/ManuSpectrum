@@ -742,7 +742,7 @@ describe("XyWorkshop", () => {
         );
     });
 
-    it("labels a window « Calibrated and raw » and names the files of each kind in the tip", async () => {
+    it("labels a window « Mixed data » and names the files of each kind in the tip", async () => {
         answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
         answer(2, jsonResponse({ ...SERIES, processing: "computed" }));
         answer(3, jsonResponse({ ...SERIES, processing: "mismatch" }));
@@ -751,7 +751,7 @@ describe("XyWorkshop", () => {
             curve(1, 2),
             curve(2, 3),
         ]);
-        expect(tag(view).text()).toBe("Calibrated and raw");
+        expect(tag(view).text()).toBe("Mixed data");
         expect(tipText(view)).toBe(
             `A2 · S2.csv — ${COMPUTED_SENTENCE} A1 · S1.csv — ${SUPPLIED_SENTENCE}`,
         );
