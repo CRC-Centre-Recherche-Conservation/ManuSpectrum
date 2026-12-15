@@ -10943,3 +10943,7 @@ msgstr "Copier le lien IIIF : %(label)s"
 #, python-format
 msgid "Copy the IIIF %(version)s link: %(label)s"
 msgstr "Copier le lien IIIF %(version)s : %(label)s"
+
+#: templates/views/pages/privacy.htm
+msgid "A reference spectrum you add in the Data Lab is read in your browser; it is never sent to ManuSpectrum."
+msgstr "Un spectre de référence ajouté dans le Laboratoire des données est lu dans votre navigateur ; il n'est jamais envoyé à ManuSpectrum."
