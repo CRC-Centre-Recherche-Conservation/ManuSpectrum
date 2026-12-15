@@ -2672,10 +2672,6 @@ msgstr ""
 msgid "Local references"
 msgstr ""
 
-#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts:249
-msgid "Local references: %{names}, as supplied"
-msgstr ""
-
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XrfLensControls.vue:35
 msgid "Log"
 msgstr ""
@@ -2969,10 +2965,6 @@ msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/components/MapTimeline.vue:428
 msgid "no followed material"
-msgstr ""
-
-#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:198
-msgid "no header line"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/components/SmallMultiples.vue:90

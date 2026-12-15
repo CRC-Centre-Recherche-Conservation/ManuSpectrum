@@ -2846,10 +2846,6 @@ msgstr "Spectres de référence locaux"
 msgid "Local references"
 msgstr "Références locales"
 
-#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts:249
-msgid "Local references: %{names}, as supplied"
-msgstr "Références locales : %{names}, telles quelles"
-
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XrfLensControls.vue:35
 msgid "Log"
 msgstr "Log"
@@ -3159,10 +3155,6 @@ msgstr "Aucun focus"
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/components/MapTimeline.vue:428
 msgid "no followed material"
 msgstr "aucun matériau suivi"
-
-#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:198
-msgid "no header line"
-msgstr "aucune ligne d'en-tête"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/components/SmallMultiples.vue:90
 msgid "No identified material in the kept events."

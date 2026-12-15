@@ -65,6 +65,73 @@ function merged(extents: readonly (Extent | null)[]): Extent | null {
 }
 
 /**
+ * `x`/`y` cut to the X extent `span`: the points inside, a point interpolated
+ * where the line crosses an edge, and a gap (NaN) where a run outside is
+ * skipped. A reference never widens the window's X axis, which autoranges on
+ * every trace it draws.
+ */
+export function clipToExtent(
+    x: readonly number[],
+    y: readonly number[],
+    span: Extent | null,
+): { x: number[]; y: number[] } {
+    if (!span) return { x: [...x], y: [...y] };
+    const outX: number[] = [];
+    const outY: number[] = [];
+    const inside = (value: number) => value >= span.min && value <= span.max;
+    const edge = (from: number, to: number) =>
+        from < span.min || to < span.min ? span.min : span.max;
+    let gap = false;
+    for (let i = 0; i < x.length; i += 1) {
+        if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) continue;
+        const previous = i > 0 ? i - 1 : null;
+        if (inside(x[i])) {
+            if (previous !== null && !inside(x[previous])) {
+                const at = edge(x[previous], x[i]);
+                const t = (at - x[previous]) / (x[i] - x[previous]);
+                outX.push(at);
+                outY.push(y[previous] + t * (y[i] - y[previous]));
+            } else if (gap && outX.length > 0) {
+                outX.push(Number.NaN);
+                outY.push(Number.NaN);
+            }
+            gap = false;
+            outX.push(x[i]);
+            outY.push(y[i]);
+        } else if (previous !== null && inside(x[previous])) {
+            const at = edge(x[i], x[previous]);
+            const t = (at - x[previous]) / (x[i] - x[previous]);
+            outX.push(at);
+            outY.push(y[previous] + t * (y[i] - y[previous]));
+            gap = true;
+        } else if (
+            previous !== null &&
+            x[previous] < span.min !== x[i] < span.min &&
+            x[previous] > span.max !== x[i] > span.max
+        ) {
+            const t0 = (span.min - x[previous]) / (x[i] - x[previous]);
+            const t1 = (span.max - x[previous]) / (x[i] - x[previous]);
+            const [first, second] = t0 < t1 ? [t0, t1] : [t1, t0];
+            const from = x[previous] < x[i] ? span.min : span.max;
+            const to = x[previous] < x[i] ? span.max : span.min;
+            if (outX.length > 0) {
+                outX.push(Number.NaN);
+                outY.push(Number.NaN);
+            }
+            outX.push(from, to);
+            outY.push(
+                y[previous] + first * (y[i] - y[previous]),
+                y[previous] + second * (y[i] - y[previous]),
+            );
+            gap = true;
+        } else {
+            gap = true;
+        }
+    }
+    return { x: outX, y: outY };
+}
+
+/**
  * What a XY window does with its local references: the ones it draws (the
  * window's view applied), the queue of files waiting to be read, the panel's
  * subject and the announcements. Several files, from the picker or a drop,
@@ -78,16 +145,23 @@ export function useWorkshopReferences(options: Options) {
     const replacing = ref<string | null>(null);
     const panelKey = ref(0);
 
+    const windowX = computed(() =>
+        merged(options.curves().map((curve) => curve.xRange)),
+    );
     const drawnReferences = computed<DrawnReference[]>(() =>
         store.references.value
             .filter((reference) => !reference.hidden)
-            .map((reference) => ({
-                number: reference.number,
-                name: reference.name,
-                x: reference.x,
-                y: treat(reference.x, reference.y, options.view()),
-                percent: reference.percent,
-            })),
+            .map((reference) => {
+                const y = treat(reference.x, reference.y, options.view());
+                const clipped = clipToExtent(reference.x, y, windowX.value);
+                return {
+                    number: reference.number,
+                    name: reference.name,
+                    x: clipped.x,
+                    y: clipped.y,
+                    percent: reference.percent,
+                };
+            }),
     );
     const floor = computed(() =>
         merged(drawnReferences.value.map((reference) => extent(reference.y))),
@@ -112,9 +186,6 @@ export function useWorkshopReferences(options: Options) {
 
     /** The panel's file: the head of the queue. */
     const file = computed(() => queue.value[0] ?? null);
-    const windowX = computed(() =>
-        merged(options.curves().map((curve) => curve.xRange)),
-    );
     const windowYMax = computed(
         () =>
             merged(options.curves().map((curve) => extent(curve.rawY)))?.max ??
@@ -238,22 +309,6 @@ export function useWorkshopReferences(options: Options) {
         }
     }
 
-    const statusLine = computed(() => {
-        const shown = drawnReferences.value;
-        if (shown.length === 0) return null;
-        const names = shown.map((r) => `R${r.number} · ${r.name}`).join(", ");
-        const percent = shown
-            .filter((r) => r.percent)
-            .map((r) => `R${r.number}`);
-        const line = interpolate(
-            $gettext("Local references: %{names}, as supplied"),
-            { names },
-            true,
-        );
-        return percent.length === 0
-            ? line
-            : `${line} · ${percent.join(", ")}: ${$gettext("% → 0–1")}`;
-    });
     const tableRows = computed(() =>
         store.references.value.map((reference) => ({
             id: reference.id,
@@ -277,7 +332,6 @@ export function useWorkshopReferences(options: Options) {
         numbers,
         free,
         initial,
-        statusLine,
         tableRows,
         accept,
         onAdd,

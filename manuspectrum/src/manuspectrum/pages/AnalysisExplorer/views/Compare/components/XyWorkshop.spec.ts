@@ -4335,12 +4335,31 @@ describe("XyWorkshop local references", () => {
         );
     });
 
-    it("says the references are shown as supplied, and which are read from %", async () => {
+    it("never widens the window's X range: a reference is cut to the Selection's", async () => {
+        useLocalReferences(() => WINDOW_ID).add(
+            [{ name: "Y", x: [0, 2, 4], y: [0, 2, 4] }],
+            "wide.csv",
+            READING,
+        );
+        await mountWorkshop([curve(0, 1)]);
+        const [trace] = referenceTraces();
+        expect(trace.x).toEqual([1, 2, 3]);
+        expect(trace.y).toEqual([1, 2, 3]);
+    });
+
+    it("keeps the legend column beside the chart, the references group and the add button in it", async () => {
+        addReference();
+        const view = await mountWorkshop([curve(0, 1)]);
+        const column = view.find(".plot-area > .legend-column");
+        expect(column.find(".xy-legend").exists()).toBe(true);
+        expect(column.find(".local-reference-legend").exists()).toBe(true);
+        expect(column.find('[data-action="add"]').exists()).toBe(true);
+    });
+
+    it("adds no status line above the chart for the references", async () => {
         addReference([20, 40, 80], "pct.csv", true);
         const view = await mountWorkshop([curve(0, 1)]);
-        expect(view.find(".references-status").text()).toBe(
-            "Local references: R1 · pct, as supplied · R1: % → 0–1",
-        );
+        expect(view.text()).not.toContain("Local references:");
     });
 
     it("the Table layout lists references with their ranges", async () => {

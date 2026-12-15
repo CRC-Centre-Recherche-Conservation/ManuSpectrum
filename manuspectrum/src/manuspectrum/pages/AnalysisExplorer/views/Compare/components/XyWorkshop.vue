@@ -2324,12 +2324,6 @@ function chooseView(event: Event): void {
             >
                 <span>{{ line }}</span>
             </p>
-            <p
-                v-if="refs.statusLine.value"
-                class="note references-status"
-            >
-                <span>{{ refs.statusLine.value }}</span>
-            </p>
             <XyCurveList
                 v-if="layout === 'table'"
                 :rows="rows"
@@ -2402,23 +2396,25 @@ function chooseView(event: Event): void {
                     role="img"
                     :aria-label="chartLabel"
                 ></div>
-                <XyLegend
-                    :groups="legendGroups"
-                    :hidden-ids="hiddenIds"
-                    @toggle="onLegendToggle"
-                    @preview="onLegendPreview"
-                    @toggle-eye="onLegendToggleEye"
-                    @show-all="onLegendShowAll"
-                />
-                <LocalReferenceLegend
-                    :references="refs.references.value"
-                    :add-disabled-reason="refs.addDisabledReason.value"
-                    @add="referenceInput?.click()"
-                    @reading="refs.reopen"
-                    @rename="refs.rename"
-                    @remove="refs.remove"
-                    @toggle="refs.toggle"
-                />
+                <div class="legend-column">
+                    <XyLegend
+                        :groups="legendGroups"
+                        :hidden-ids="hiddenIds"
+                        @toggle="onLegendToggle"
+                        @preview="onLegendPreview"
+                        @toggle-eye="onLegendToggleEye"
+                        @show-all="onLegendShowAll"
+                    />
+                    <LocalReferenceLegend
+                        :references="refs.references.value"
+                        :add-disabled-reason="refs.addDisabledReason.value"
+                        @add="referenceInput?.click()"
+                        @reading="refs.reopen"
+                        @rename="refs.rename"
+                        @remove="refs.remove"
+                        @toggle="refs.toggle"
+                    />
+                </div>
                 <p
                     v-if="allHidden"
                     class="note isolated"
@@ -2711,7 +2707,11 @@ function chooseView(event: Event): void {
     contain: size;
 }
 
-.xy-workshop .plot-area .xy-legend {
+.xy-workshop .plot-area .legend-column {
+    display: grid;
+    align-content: start;
+    gap: 0.5rem;
+    min-inline-size: 0;
     max-block-size: var(--xy-legend-stacked-max);
     overflow: auto;
 }
@@ -2723,7 +2723,7 @@ function chooseView(event: Event): void {
         min-block-size: var(--xy-chart-floor);
     }
 
-    .xy-workshop .plot-area .xy-legend {
+    .xy-workshop .plot-area .legend-column {
         align-self: start;
         max-block-size: 100%;
     }
