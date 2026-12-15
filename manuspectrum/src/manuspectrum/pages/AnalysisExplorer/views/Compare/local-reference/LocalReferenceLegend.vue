@@ -36,6 +36,7 @@ const TOGGLE_EVENT = "toggle" as const;
 const props = defineProps<{
     references: readonly LocalReference[];
     addDisabledReason: string | null;
+    notice?: string;
 }>();
 
 const emit = defineEmits<{
@@ -48,6 +49,7 @@ const emit = defineEmits<{
 
 const { $gettext, interpolate } = useGettext();
 const menuId = useId();
+const reasonId = useId();
 
 const openId = ref<string | null>(null);
 const editingId = ref<string | null>(null);
@@ -132,16 +134,31 @@ async function startRename(reference: LocalReference): Promise<void> {
     editor?.select();
 }
 
+/** After a rename ends, the focus goes back to the entry's menu button unless the reader already moved it elsewhere. */
+async function restoreFocus(id: string): Promise<void> {
+    await nextTick();
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    root.value
+        ?.querySelector<HTMLElement>(
+            `[data-reference="${id}"] [data-action="more"]`,
+        )
+        ?.focus();
+}
+
 function commitRename(): void {
     const id = editingId.value;
     if (id === null) return;
     editingId.value = null;
     const name = draft.value.trim();
     if (name) emit(RENAME_EVENT, id, name);
+    void restoreFocus(id);
 }
 
 function cancelRename(): void {
+    const id = editingId.value;
     editingId.value = null;
+    if (id !== null) void restoreFocus(id);
 }
 </script>
 
@@ -150,6 +167,13 @@ function cancelRename(): void {
         ref="root"
         class="local-reference-legend"
     >
+        <p
+            v-if="props.notice"
+            class="notice"
+            role="status"
+        >
+            {{ props.notice }}
+        </p>
         <div
             v-if="props.references.length > 0"
             class="head"
@@ -318,6 +342,7 @@ function cancelRename(): void {
             data-action="add"
             :aria-disabled="addDisabled ? 'true' : undefined"
             :title="props.addDisabledReason ?? undefined"
+            :aria-describedby="props.addDisabledReason ? reasonId : undefined"
             @click="!addDisabled && emit(ADD_EVENT)"
         >
             <span aria-hidden="true">+</span>
@@ -325,6 +350,7 @@ function cancelRename(): void {
         </button>
         <span
             v-if="props.addDisabledReason"
+            :id="reasonId"
             class="visually-hidden"
             data-part="add-reason"
             >{{ props.addDisabledReason }}</span
@@ -338,6 +364,11 @@ function cancelRename(): void {
     gap: var(--focus-room);
     min-inline-size: 0;
     font-size: 0.8125rem;
+}
+
+.local-reference-legend .notice {
+    margin: 0;
+    color: var(--ink);
 }
 
 .local-reference-legend .rule {

@@ -17,6 +17,8 @@ function reference(number: number, over: Partial<LocalReference> = {}) {
         x: [1, 2],
         y: [0.1, 0.2],
         percent: false,
+        column: 1,
+        autoName: null,
         reading: READING,
         hidden: false,
         ...over,
@@ -133,6 +135,25 @@ describe("LocalReferenceLegend", () => {
         await again.trigger("keydown", { key: "Enter" });
         expect(view.emitted("rename")).toEqual([["r1", "Ultramarine"]]);
         expect(view.find("input.rename").exists()).toBe(false);
+    });
+
+    it("returns the focus to the entry's menu button after a rename ends", async () => {
+        const view = mountLegend([reference(1)]);
+        for (const key of ["Enter", "Escape"]) {
+            await view.get("[data-action='more']").trigger("click");
+            await view.vm.$nextTick();
+            await view.get("[data-action='rename']").trigger("click");
+            await view.vm.$nextTick();
+            const input = view.get<HTMLInputElement>("input.rename");
+            input.element.focus();
+            await input.setValue("New");
+            await input.trigger("keydown", { key });
+            await view.vm.$nextTick();
+            await view.vm.$nextTick();
+            expect(document.activeElement).toBe(
+                view.get("[data-action='more']").element,
+            );
+        }
     });
 
     it("moves the focus after Remove to the next entry's menu, else the add button", async () => {

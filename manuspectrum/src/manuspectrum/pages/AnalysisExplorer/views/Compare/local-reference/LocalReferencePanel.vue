@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
+import {
+    computed,
+    onBeforeUnmount,
+    onMounted,
+    ref,
+    useId,
+    useTemplateRef,
+} from "vue";
 import { useGettext } from "vue3-gettext";
 
 import {
@@ -51,8 +58,11 @@ const SEPARATORS: readonly Separator[] = [",", ";", "\t", "whitespace"];
  *
  * `destination` titles the axes of the window the series join; `windowX` and
  * `windowYMax` describe its curves (null when it has none) and drive the
- * range line and the « In % » suggestion. `initial` is the reading last used
- * in that window. `numbers` are the next free reference numbers (named on
+ * range line and the « In % » suggestion. `initial` is a reading applied as
+ * it is (« Reading… » on a reference); `remembered` is the reading last used
+ * in the window, of which a new file keeps the column roles only, when they
+ * fit its width. `replacing` marks « Reading… » on a reference: the button
+ * says « Update » and only the first Y column is kept. `notice` is a line shown above the buttons (files refused). `numbers` are the next free reference numbers (named on
  * the button); `free` is how many references the window can still take, the
  * Y columns beyond it are not added.
  */
@@ -62,6 +72,9 @@ const props = defineProps<{
     windowX: Extent | null;
     windowYMax: number | null;
     initial: Reading | null;
+    remembered?: Reading | null;
+    notice?: string;
+    replacing?: boolean;
     free: number;
     numbers: number[];
 }>();
@@ -71,6 +84,9 @@ const emit = defineEmits<{
 }>();
 
 const { $gettext, $ngettext, interpolate } = useGettext();
+const titleId = useId();
+const optionsId = useId();
+const percentId = useId();
 
 const dialog = useTemplateRef<HTMLDialogElement>("dialog");
 const text = ref<string | null>(null);
@@ -313,7 +329,7 @@ const destinationParts = computed(() =>
 );
 
 const skippedNotice = computed(() => {
-    if (skipped.value === 0) return "";
+    if (props.replacing || skipped.value === 0) return "";
     if (props.free <= 0)
         return $gettext(
             "This window already holds as many references as it can take.",
@@ -334,11 +350,13 @@ const addLabel = computed(() => {
         .slice(0, Math.max(1, toAdd.value.length))
         .map((number) => `R${number}`)
         .join(", ");
-    const label = $ngettext(
-        "Add %{numbers}",
-        "Add %{numbers}",
-        Math.max(1, toAdd.value.length),
-    );
+    const label = props.replacing
+        ? $gettext("Update %{numbers}")
+        : $ngettext(
+              "Add %{numbers}",
+              "Add %{numbers}",
+              Math.max(1, toAdd.value.length),
+          );
     return fit.value === "none" && canAdd.value
         ? $gettext("Add anyway")
         : interpolate(label, { numbers: names }, true);
@@ -367,13 +385,24 @@ onMounted(async () => {
     const found = loaded.sniffed;
     text.value = loaded.text;
     sniffed.value = found;
-    const previous = props.initial;
-    const fits =
-        previous !== null &&
-        previous.xColumn < found.columns.length &&
-        previous.yColumns.every((column) => column < found.columns.length);
-    reading.value = fits ? { ...previous } : { ...found.reading };
-    if (fits) percentChoice.value = previous.percent;
+    const width = found.columns.length;
+    const fits = (candidate: Reading | null | undefined): boolean =>
+        !!candidate &&
+        candidate.xColumn < width &&
+        candidate.yColumns.every((column) => column < width);
+    const { initial, remembered } = props;
+    if (initial) {
+        reading.value = { ...initial };
+        percentChoice.value = initial.percent;
+    } else if (remembered && fits(remembered)) {
+        reading.value = {
+            ...found.reading,
+            xColumn: remembered.xColumn,
+            yColumns: [...remembered.yColumns],
+        };
+    } else {
+        reading.value = { ...found.reading };
+    }
 });
 
 onBeforeUnmount(() => {
@@ -428,7 +457,7 @@ function setPercent(value: boolean): void {
     <dialog
         ref="dialog"
         class="local-reference-panel"
-        aria-labelledby="local-reference-title"
+        :aria-labelledby="titleId"
         @cancel.prevent="cancel"
         @close="cancel"
     >
@@ -438,7 +467,7 @@ function setPercent(value: boolean): void {
                     $gettext("Reference spectrum")
                 }}</span>
                 <h2
-                    id="local-reference-title"
+                    :id="titleId"
                     class="file-name"
                 >
                     {{ props.file.name }}
@@ -472,7 +501,7 @@ function setPercent(value: boolean): void {
                         type="button"
                         class="link"
                         :aria-expanded="optionsOpen"
-                        aria-controls="local-reference-options"
+                        :aria-controls="optionsId"
                         @click="optionsOpen = !optionsOpen"
                     >
                         {{ $gettext("Change") }}
@@ -481,7 +510,7 @@ function setPercent(value: boolean): void {
 
                 <div
                     v-if="optionsOpen"
-                    id="local-reference-options"
+                    :id="optionsId"
                     class="options"
                 >
                     <label class="field">
@@ -636,13 +665,11 @@ function setPercent(value: boolean): void {
                     </p>
 
                     <div class="percent">
-                        <span id="local-reference-percent">{{
-                            $gettext("Y values")
-                        }}</span>
+                        <span :id="percentId">{{ $gettext("Y values") }}</span>
                         <span
                             class="pill"
                             role="group"
-                            aria-labelledby="local-reference-percent"
+                            :aria-labelledby="percentId"
                         >
                             <button
                                 type="button"
@@ -742,6 +769,14 @@ function setPercent(value: boolean): void {
                     </p>
                 </template>
             </template>
+
+            <p
+                v-if="props.notice"
+                class="notice refused"
+                role="status"
+            >
+                {{ props.notice }}
+            </p>
 
             <p class="privacy">
                 {{

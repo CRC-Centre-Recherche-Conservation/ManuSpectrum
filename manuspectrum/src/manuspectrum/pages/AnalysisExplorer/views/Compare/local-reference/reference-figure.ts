@@ -5,13 +5,13 @@ import {
     escapePlotlyText,
     unifiedHoverLine,
 } from "@/manuspectrum/pages/AnalysisExplorer/xy/plot-theme.ts";
-import { annotationLogY } from "utils/xy-scale";
-
-import type { Layout, PlotData } from "plotly.js";
 import {
     hoverMode,
     logTrace,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/workshop-figure.ts";
+import { annotationLogY } from "utils/xy-scale";
+
+import type { Layout, PlotData } from "plotly.js";
 
 import type {
     Figure,

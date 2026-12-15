@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { clipToExtent } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts";
+import {
+    mountedWindows,
+    offeredFiles,
+} from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/references.ts";
+import {
+    clipToExtent,
+    offerFiles,
+} from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts";
 
 const span = { min: 1, max: 3, count: 3 };
 
@@ -35,5 +42,19 @@ describe("clipToExtent", () => {
             x: [0, 9],
             y: [1, 2],
         });
+    });
+
+    it("leaves a gap where a line leaves and comes back on the same edge", () => {
+        const out = clipToExtent([2, 4, 5, 4, 2], [0, 10, 20, 30, 40], span);
+        expect(out.x).toEqual([2, 3, Number.NaN, 3, 2]);
+        expect(out.y).toEqual([0, 5, Number.NaN, 35, 40]);
+    });
+});
+
+describe("offerFiles", () => {
+    it("discards files offered to a window that is not mounted", () => {
+        mountedWindows.clear();
+        offerFiles("auto:xy:gone", [new File(["x"], "a.csv")]);
+        expect(offeredFiles.size).toBe(0);
     });
 });

@@ -1,4 +1,4 @@
-import { computed, shallowReactive, type ComputedRef } from "vue";
+import { computed, reactive, shallowReactive, type ComputedRef } from "vue";
 
 import type {
     Reading,
@@ -13,6 +13,10 @@ export interface LocalReference {
     number: number;
     name: string;
     fileName: string;
+    /** The column of the file this reference was read from. */
+    column: number;
+    /** The name generated from a multi-column file, or null; a renamed reference no longer follows its column. */
+    autoName: string | null;
     x: number[];
     y: number[];
     percent: boolean;
@@ -23,6 +27,13 @@ export interface LocalReference {
 const referencesByWindow = shallowReactive(new Map<string, LocalReference[]>());
 const readingsByWindow = shallowReactive(new Map<string, Reading>());
 let counter = 0;
+
+/** The file each reference was read from, kept in memory for « Reading… » and gone with the page. */
+export const referenceFiles = new Map<string, File>();
+/** The windows whose workshop is mounted, each with whether it is rendered now: the places a dropped file can be offered to. */
+export const mountedWindows = reactive(new Map<string, () => boolean>());
+/** Files offered to a window and not yet taken by its workshop; memory only. */
+export const offeredFiles = reactive(new Map<string, File[]>());
 
 function newId(): string {
     return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -82,6 +93,11 @@ export function useLocalReferences(windowId: () => string) {
                 number: lowestFreeNumber(list),
                 name: referenceName(fileName, series, i),
                 fileName,
+                column: one.column,
+                autoName:
+                    series.length > 1
+                        ? referenceName(fileName, series, i)
+                        : null,
                 x: one.x,
                 y: one.y,
                 percent: reading.percent,
@@ -101,13 +117,22 @@ export function useLocalReferences(windowId: () => string) {
     }
 
     function replace(id: string, series: ReadSeries, reading: Reading) {
-        change(id, (r) => ({
-            ...r,
-            x: series.x,
-            y: series.y,
-            percent: reading.percent,
-            reading,
-        }));
+        change(id, (r) => {
+            const follows = r.autoName !== null && r.name === r.autoName;
+            const name = follows
+                ? referenceName(r.fileName, [series, series], 0)
+                : r.name;
+            return {
+                ...r,
+                name,
+                autoName: follows ? name : r.autoName,
+                column: series.column,
+                x: series.x,
+                y: series.y,
+                percent: reading.percent,
+                reading,
+            };
+        });
         readingsByWindow.set(windowId(), reading);
     }
 
@@ -138,4 +163,7 @@ export function useLocalReferences(windowId: () => string) {
 export function clearLocalReferences(): void {
     referencesByWindow.clear();
     readingsByWindow.clear();
+    referenceFiles.clear();
+    mountedWindows.clear();
+    offeredFiles.clear();
 }

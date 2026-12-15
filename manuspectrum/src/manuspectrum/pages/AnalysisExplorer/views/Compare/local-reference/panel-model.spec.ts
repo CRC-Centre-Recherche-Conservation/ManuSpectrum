@@ -34,8 +34,8 @@ describe("tableRows", () => {
     it("places X and each other column, empty where missing", () => {
         const rows = tableRows(
             [
-                { name: "a", x: [1, 2], y: [10, 20] },
-                { name: "b", x: [2], y: [5] },
+                { name: "a", column: 1, x: [1, 2], y: [10, 20] },
+                { name: "b", column: 2, x: [2], y: [5] },
             ],
             reading,
             3,
@@ -52,7 +52,7 @@ describe("miniPath and rangeBars", () => {
     it("samples at most 200 points", () => {
         const x = Array.from({ length: 1000 }, (_, i) => i);
         const path = miniPath(
-            { name: "s", x, y: x },
+            { name: "s", column: 1, x, y: x },
             { min: 0, max: 999, count: 1000 },
             { min: 0, max: 999, count: 1000 },
         );

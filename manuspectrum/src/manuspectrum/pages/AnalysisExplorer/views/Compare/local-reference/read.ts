@@ -57,6 +57,8 @@ export type ReadFailure =
 
 export interface ReadSeries {
     name: string;
+    /** The file column this series was read from. */
+    column: number;
     x: number[];
     y: number[];
 }
@@ -352,6 +354,7 @@ export function readReference(
         if (x.length > 0) {
             series.push({
                 name: headerCells[column] || columnName(column),
+                column,
                 x,
                 y,
             });

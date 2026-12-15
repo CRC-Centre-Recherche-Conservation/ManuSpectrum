@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     MAX_REFERENCES,
     clearLocalReferences,
+    mountedWindows,
+    offeredFiles,
+    referenceFiles,
     useLocalReferences,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/references.ts";
 import type {
@@ -19,7 +22,12 @@ const reading = (over: Partial<Reading> = {}): Reading => ({
     percent: false,
     ...over,
 });
-const one = (name = "Y"): ReadSeries => ({ name, x: [1, 2], y: [0.1, 0.2] });
+const one = (name = "Y"): ReadSeries => ({
+    name,
+    column: 1,
+    x: [1, 2],
+    y: [0.1, 0.2],
+});
 const A = "auto:xy:a";
 const B = "auto:xy:b";
 
@@ -29,6 +37,16 @@ afterEach(() => {
 });
 
 describe("local references", () => {
+    it("clears the file, mounted-window and offer registries with the references", () => {
+        referenceFiles.set("id", new File(["x"], "a.csv"));
+        mountedWindows.set(A, () => true);
+        offeredFiles.set(A, [new File(["x"], "b.csv")]);
+        clearLocalReferences();
+        expect(referenceFiles.size).toBe(0);
+        expect(mountedWindows.size).toBe(0);
+        expect(offeredFiles.size).toBe(0);
+    });
+
     it("numbers references R1 to R5 and reuses a freed number", () => {
         const refs = useLocalReferences(() => A);
         const { added } = refs.add([one(), one(), one()], "f.csv", reading());
@@ -114,7 +132,7 @@ describe("local references", () => {
         refs.toggle(id);
         refs.replace(
             id,
-            { name: "Y", x: [5], y: [6] },
+            { name: "Y", column: 1, x: [5], y: [6] },
             reading({ skipLines: 2 }),
         );
         const r = refs.references.value[0];

@@ -29,6 +29,12 @@ msgstr[0] "%{n} ligne de commentaire"
 msgstr[1] "%{n} lignes de commentaire"
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts:100
+msgid "%{n} file not added: %{reason}"
+msgid_plural "%{n} files not added: %{reason}"
+msgstr[0] "%{n} fichier non ajouté : %{reason}"
+msgstr[1] "%{n} fichiers non ajoutés : %{reason}"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts:100
 msgid "%{n} references per window at most"
 msgstr "%{n} références par fenêtre au maximum"
 
@@ -969,6 +975,10 @@ msgid "Add %{numbers}"
 msgid_plural "Add %{numbers}"
 msgstr[0] "Ajouter %{numbers}"
 msgstr[1] "Ajouter %{numbers}"
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:355
+msgid "Update %{numbers}"
+msgstr "Mettre à jour %{numbers}"
 
 #: manuspectrum/src/manuspectrum/functions/SummaryConfigForm/SummaryConfigForm.vue:453
 msgid "Add a field"

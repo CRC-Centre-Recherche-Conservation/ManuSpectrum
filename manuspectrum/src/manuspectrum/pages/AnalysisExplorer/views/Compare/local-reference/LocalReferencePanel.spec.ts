@@ -194,6 +194,107 @@ describe("LocalReferencePanel", () => {
         expect(add(w).text()).toBe("Add anyway");
     });
 
+    const reading = (over: Record<string, unknown> = {}) => ({
+        separator: ",",
+        decimalComma: false,
+        skipLines: 0,
+        xColumn: 0,
+        yColumns: [1],
+        percent: false,
+        ...over,
+    });
+
+    async function added(w: VueWrapper) {
+        await add(w).trigger("click");
+        return w.emitted("add")![0] as [
+            { x: number[]; y: number[] }[],
+            { separator: string; skipLines: number; percent: boolean },
+        ];
+    }
+
+    it("reads a new file by its own sniff, not by the last file's separator", async () => {
+        const w = await open(file("x,y\n1,0.1\n2,0.2\n3,0.3\n"), {
+            remembered: reading({ separator: ";", decimalComma: true }),
+        });
+        const [series, used] = await added(w);
+        expect(used.separator).toBe(",");
+        expect(series[0].x).toEqual([1, 2, 3]);
+    });
+
+    it("takes the lines to skip from the new file, not from the last one", async () => {
+        const w = await open(file("1,2\n2,3\n3,4\n4,5"), {
+            remembered: reading({ skipLines: 3 }),
+        });
+        const [series] = await added(w);
+        expect(series[0].x).toEqual([1, 2, 3, 4]);
+    });
+
+    it("does not divide a 0–1 file by 100 because the last one was in %", async () => {
+        const w = await open(file("x,y\n1,0.1\n2,0.2\n3,0.3\n"), {
+            remembered: reading({ percent: true }),
+        });
+        const [series, used] = await added(w);
+        expect(used.percent).toBe(false);
+        expect(series[0].y).toEqual([0.1, 0.2, 0.3]);
+    });
+
+    it("keeps the remembered column roles when they fit the new file", async () => {
+        const w = await open(file("x,a,b\n1,10,20\n2,11,21\n3,12,22\n"), {
+            remembered: reading({ yColumns: [2] }),
+        });
+        const [series] = await added(w);
+        expect(series[0].y).toEqual([20, 21, 22].map((v) => v / 100));
+    });
+
+    it("applies a reference's full reading on « Reading… »", async () => {
+        const w = await open(file(FORS), {
+            initial: reading({
+                separator: ";",
+                decimalComma: true,
+                skipLines: 2,
+                percent: false,
+            }),
+        });
+        const [series, used] = await added(w);
+        expect(used).toMatchObject({
+            separator: ";",
+            skipLines: 2,
+            percent: false,
+        });
+        expect(series[0].y[0]).toBeCloseTo(8.41, 6);
+    });
+
+    it("applies the stored reading whole on « Reading… », even when the sniff sees fewer columns", async () => {
+        const text = "x;a;b\n1;1,5;2,5\n2;1,6;2,6\n3;1,7;2,7\n";
+        const w = await open(file(text), {
+            initial: reading({
+                separator: ";",
+                decimalComma: true,
+                skipLines: 1,
+                yColumns: [2],
+            }),
+            replacing: true,
+            windowX: null,
+            free: 1,
+            numbers: [1],
+        });
+        const [series, used] = await added(w);
+        expect(used.separator).toBe(";");
+        expect(series[0].y).toEqual([2.5, 2.6, 2.7]);
+    });
+
+    it("says Update and never the places-left notice when replacing", async () => {
+        const w = await open(file("x,a,b\n1,1,2\n2,3,4\n3,5,6\n"), {
+            initial: reading({ yColumns: [1, 2] }),
+            replacing: true,
+            windowX: null,
+            free: 1,
+            numbers: [2],
+        });
+        expect(add(w).text()).toBe("Update R2");
+        expect(w.find(".notice").exists()).toBe(false);
+    });
+
     it("emits the series and the reading on Add", async () => {
         const w = await open(file(FORS), { numbers: [3] });
         expect(add(w).text()).toBe("Add R3");

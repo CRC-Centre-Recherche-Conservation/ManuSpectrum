@@ -18,6 +18,7 @@ import IconButton from "@/manuspectrum/pages/AnalysisExplorer/components/IconBut
 import LoadingSpinner from "@/manuspectrum/pages/AnalysisExplorer/components/LoadingSpinner.vue";
 import PeakIdentifier from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/PeakIdentifier.vue";
 import LocalReferenceLegend from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue";
+import LocalReferenceTable from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceTable.vue";
 import LocalReferencePanel from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue";
 import XyCurveList from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyCurveList.vue";
 import XyLegend from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyLegend.vue";
@@ -940,7 +941,7 @@ useWindowActions(() => {
 watch([drawn, layout, chart, logShown, refs.drawnReferences], (now, before) => {
     const onlyLog =
         now[3] !== before[3] &&
-        now.slice(0, 3).every((value, index) => value === before[index]);
+        now.every((value, index) => index === 3 || value === before[index]);
     void (onlyLog ? redrawKeepingRange() : draw());
 });
 watch(layout, (name) => {
@@ -1914,10 +1915,6 @@ function hoveredCurve(event: PlotMouseEvent): Curve | null {
         }
         if (!Number.isFinite(nearest)) return null;
     }
-    const trace = chosen.data as { meta?: { reference?: number } };
-    if (trace?.meta?.reference !== undefined) {
-        return null;
-    }
     const index = figure.order[chosen.curveNumber];
     return index === undefined ? null : drawn.value[index] ?? null;
 }
@@ -1928,16 +1925,6 @@ function onReferencePicked(event: Event): void {
     const files = Array.from(input.files ?? []);
     input.value = "";
     refs.accept(files);
-}
-
-const rangeNumbers = new Intl.NumberFormat(lang, {
-    maximumSignificantDigits: 6,
-});
-
-function rangeText(span: Extent | null): string {
-    return span
-        ? `${rangeNumbers.format(span.min)}–${rangeNumbers.format(span.max)}`
-        : "–";
 }
 
 function toggle(node: NodeId): void {
@@ -2090,6 +2077,7 @@ async function downloadPng(): Promise<void> {
                 theme,
                 { title: exportTitle(), source: exportSource(shapes) },
                 lens.active.value ? shapes : undefined,
+                refs.labels.value.group,
             ),
             {
                 format: "png",
@@ -2330,49 +2318,10 @@ function chooseView(event: Event): void {
                 :x-title="titles.x"
                 :y-title="titles.y"
             />
-            <table
-                v-if="layout === 'table' && refs.tableRows.value.length > 0"
-                class="reference-list"
-            >
-                <caption>
-                    <span>{{ $gettext("Local references") }}</span>
-                </caption>
-                <thead>
-                    <tr>
-                        <th scope="col">
-                            <span>{{ $gettext("Reference") }}</span>
-                        </th>
-                        <th scope="col">
-                            <span>{{ $gettext("Points") }}</span>
-                        </th>
-                        <th scope="col">
-                            <span>{{ $gettext("X range") }}</span>
-                        </th>
-                        <th scope="col">
-                            <span>{{ $gettext("Y range") }}</span>
-                        </th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr
-                        v-for="row in refs.tableRows.value"
-                        :key="row.id"
-                    >
-                        <th scope="row">
-                            <span>{{ row.label }}</span>
-                        </th>
-                        <td>
-                            <span>{{ row.points }}</span>
-                        </td>
-                        <td>
-                            <span>{{ rangeText(row.x) }}</span>
-                        </td>
-                        <td>
-                            <span>{{ rangeText(row.y) }}</span>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
+            <LocalReferenceTable
+                v-if="layout === 'table'"
+                :rows="refs.tableRows.value"
+            />
             <p
                 v-if="drawFailed && layout !== 'table'"
                 class="state draw-failed"
@@ -2408,6 +2357,7 @@ function chooseView(event: Event): void {
                     <LocalReferenceLegend
                         :references="refs.references.value"
                         :add-disabled-reason="refs.addDisabledReason.value"
+                        :notice="refs.file.value ? '' : refs.notice.value"
                         @add="referenceInput?.click()"
                         @reading="refs.reopen"
                         @rename="refs.rename"
@@ -2513,6 +2463,9 @@ function chooseView(event: Event): void {
             :window-x="refs.windowX.value"
             :window-y-max="refs.windowYMax.value"
             :initial="refs.initial.value"
+            :remembered="refs.remembered.value"
+            :replacing="refs.replacing.value !== null"
+            :notice="refs.notice.value"
             :free="refs.free.value"
             :numbers="refs.numbers.value"
             @add="refs.onAdd"
@@ -2789,25 +2742,6 @@ function chooseView(event: Event): void {
     text-align: center;
     pointer-events: none;
     font-size: 0.8125rem;
-}
-
-.xy-workshop .reference-list {
-    inline-size: 100%;
-    border-collapse: collapse;
-    font-size: 0.8125rem;
-}
-
-.xy-workshop .reference-list caption {
-    color: var(--ink-muted);
-    text-align: start;
-}
-
-.xy-workshop .reference-list th,
-.xy-workshop .reference-list td {
-    padding: 0.25rem 0.5rem;
-    border-block-end: 0.0625rem solid var(--border-hover);
-    text-align: start;
-    vertical-align: baseline;
 }
 
 .xy-workshop .empty-files {

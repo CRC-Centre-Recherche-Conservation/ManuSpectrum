@@ -1,8 +1,11 @@
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useGettext } from "vue3-gettext";
 
 import {
     MAX_REFERENCES,
+    mountedWindows,
+    offeredFiles,
+    referenceFiles,
     useLocalReferences,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/references.ts";
 import {
@@ -32,14 +35,6 @@ interface Options {
     shown: () => boolean;
 }
 
-/** The file each reference was read from, kept in memory for « Reading… » and gone with the page. */
-const filesById = new Map<string, File>();
-
-/** The windows whose workshop is mounted, each with whether it is rendered now: the places a dropped file can be offered to. */
-const mountedWindows = reactive(new Map<string, () => boolean>());
-/** Files offered to a window and not yet taken by its workshop; memory only. */
-const offered = reactive(new Map<string, File[]>());
-
 /** The ids of the XY windows whose workshop is mounted and rendered (not inside a folded body), in no order. */
 export function referenceTargets(): string[] {
     return [...mountedWindows].flatMap(([id, shown]) => (shown() ? [id] : []));
@@ -47,8 +42,11 @@ export function referenceTargets(): string[] {
 
 /** Hands `files` to the workshop of `windowId`, which queues them as if picked there. */
 export function offerFiles(windowId: string, files: readonly File[]): void {
-    if (files.length === 0) return;
-    offered.set(windowId, [...(offered.get(windowId) ?? []), ...files]);
+    if (files.length === 0 || !referenceTargets().includes(windowId)) return;
+    offeredFiles.set(windowId, [
+        ...(offeredFiles.get(windowId) ?? []),
+        ...files,
+    ]);
 }
 
 function merged(extents: readonly (Extent | null)[]): Extent | null {
@@ -89,6 +87,10 @@ export function clipToExtent(
             if (previous !== null && !inside(x[previous])) {
                 const at = edge(x[previous], x[i]);
                 const t = (at - x[previous]) / (x[i] - x[previous]);
+                if (gap && outX.length > 0) {
+                    outX.push(Number.NaN);
+                    outY.push(Number.NaN);
+                }
                 outX.push(at);
                 outY.push(y[previous] + t * (y[i] - y[previous]));
             } else if (gap && outX.length > 0) {
@@ -139,11 +141,13 @@ export function clipToExtent(
  * Cancel; files beyond the places left are refused with an announcement.
  */
 export function useWorkshopReferences(options: Options) {
-    const { $gettext, interpolate } = useGettext();
+    const { $gettext, $ngettext, interpolate } = useGettext();
     const store = useLocalReferences(options.windowId);
     const queue = ref<File[]>([]);
     const replacing = ref<string | null>(null);
     const panelKey = ref(0);
+    /** What the last refusal said, shown where the reader is until the next add or remove. */
+    const notice = ref("");
 
     const windowX = computed(() =>
         merged(options.curves().map((curve) => curve.xRange)),
@@ -212,30 +216,48 @@ export function useWorkshopReferences(options: Options) {
             ? Math.max(0, MAX_REFERENCES - store.references.value.length)
             : 1,
     );
-    const initial = computed(() =>
-        replacing.value === null
-            ? store.lastReading.value
-            : store.references.value.find(
-                  (reference) => reference.id === replacing.value,
-              )?.reading ?? null,
+    /** « Reading… »: the reading of that reference, restricted to its own column. */
+    const initial = computed(() => {
+        const reference = store.references.value.find(
+            (one) => one.id === replacing.value,
+        );
+        return reference
+            ? { ...reference.reading, yColumns: [reference.column] }
+            : null;
+    });
+    /** The window's last reading, of which a new file takes the column roles only. */
+    const remembered = computed(() =>
+        replacing.value === null ? store.lastReading.value : null,
     );
 
     function accept(files: readonly File[]): void {
         if (files.length === 0) return;
         const places = Math.max(
             0,
-            MAX_REFERENCES - store.references.value.length - queue.value.length,
+            MAX_REFERENCES -
+                store.references.value.length -
+                (queue.value.length - (replacing.value === null ? 0 : 1)),
         );
-        if (replacing.value !== null) return;
         queue.value = [...queue.value, ...files.slice(0, places)];
-        if (files.length > places) options.announce(refusal.value);
+        if (files.length > places) {
+            notice.value = interpolate(
+                $ngettext(
+                    "%{n} file not added: %{reason}",
+                    "%{n} files not added: %{reason}",
+                    files.length - places,
+                ),
+                { n: files.length - places, reason: refusal.value },
+                true,
+            );
+            options.announce(refusal.value);
+        }
     }
 
     watch(
-        () => offered.get(options.windowId()),
+        () => offeredFiles.get(options.windowId()),
         (files) => {
             if (!files) return;
-            offered.delete(options.windowId());
+            offeredFiles.delete(options.windowId());
             accept(files);
         },
         { immediate: true },
@@ -260,15 +282,17 @@ export function useWorkshopReferences(options: Options) {
     function onAdd(series: ReadSeries[], reading: Reading): void {
         const current = file.value;
         if (!current) return;
+        notice.value = "";
         if (replacing.value !== null) {
             const id = replacing.value;
             store.replace(id, series[0], reading);
-            filesById.set(id, current);
+            referenceFiles.set(id, current);
             advance();
             return;
         }
         const { added } = store.add(series, current.name, reading);
-        for (const reference of added) filesById.set(reference.id, current);
+        for (const reference of added)
+            referenceFiles.set(reference.id, current);
         if (added.length > 0) {
             options.announce(
                 interpolate(
@@ -287,7 +311,7 @@ export function useWorkshopReferences(options: Options) {
 
     /** « Reading… »: the panel again on the file the reference came from. */
     function reopen(id: string): void {
-        const source = filesById.get(id);
+        const source = referenceFiles.get(id);
         if (!source) return;
         replacing.value = id;
         queue.value = [source, ...queue.value];
@@ -297,7 +321,8 @@ export function useWorkshopReferences(options: Options) {
     function remove(id: string): void {
         const reference = store.references.value.find((r) => r.id === id);
         store.remove(id);
-        filesById.delete(id);
+        referenceFiles.delete(id);
+        notice.value = "";
         if (reference) {
             options.announce(
                 interpolate(
@@ -332,6 +357,9 @@ export function useWorkshopReferences(options: Options) {
         numbers,
         free,
         initial,
+        replacing,
+        remembered,
+        notice,
         tableRows,
         accept,
         onAdd,

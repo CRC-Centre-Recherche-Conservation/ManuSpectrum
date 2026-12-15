@@ -36,6 +36,7 @@ import {
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/linked/node-id.ts";
 import {
     clearLocalReferences,
+    referenceFiles,
     useLocalReferences,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/references.ts";
 import { installDialog } from "@/manuspectrum/pages/AnalysisExplorer/testing/dialog.ts";
@@ -2260,7 +2261,7 @@ describe("XyWorkshop XRF lens", () => {
         await flushPromises();
         const before = lensOf();
         useLocalReferences(() => WINDOW_ID).add(
-            [{ name: "Y", x: [1, 2, 3], y: [2, 4, 8] }],
+            [{ name: "Y", column: 1, x: [1, 2, 3], y: [2, 4, 8] }],
             "ref.csv",
             {
                 separator: ",",
@@ -3530,7 +3531,7 @@ describe("XyWorkshop XRF lens", () => {
             answer(1, jsonResponse(peakAt(6.4)));
             answer(2, jsonResponse(flat));
             useLocalReferences(() => WINDOW_ID).add(
-                [{ name: "Y", x: [1, 2, 3], y: [2, 4, 8] }],
+                [{ name: "Y", column: 1, x: [1, 2, 3], y: [2, 4, 8] }],
                 "ref.csv",
                 {
                     separator: ",",
@@ -4146,7 +4147,7 @@ describe("XyWorkshop local references", () => {
 
     function addReference(y = [2, 4, 8], name = "ref.csv", percent = false) {
         return useLocalReferences(() => WINDOW_ID).add(
-            [{ name: "Y", x: [1, 2, 3], y }],
+            [{ name: "Y", column: 1, x: [1, 2, 3], y }],
             name,
             { ...READING, percent },
         );
@@ -4289,13 +4290,17 @@ describe("XyWorkshop local references", () => {
         await flushPromises();
         const chart = view.find(".chart").element;
         const reference = { meta: { reference: 1 } };
+        const axis = { c2p: (value: number) => value * 10, _offset: 0 };
         emitPlotly(chart, "plotly_click", {
-            points: [{ curveNumber: 0, y: 30, data: reference }],
+            points: [{ curveNumber: 2, y: 4, yaxis: axis, data: reference }],
             event: {},
         });
         emitPlotly(chart, "plotly_click", {
-            points: [{ curveNumber: 2, y: 4, data: reference }],
-            event: {},
+            points: [
+                { curveNumber: 0, y: 30, yaxis: axis, data: {} },
+                { curveNumber: 2, y: 4, yaxis: axis, data: reference },
+            ],
+            event: { clientY: 0 },
         });
         expect(fake.toggle).not.toHaveBeenCalled();
     });
@@ -4337,7 +4342,7 @@ describe("XyWorkshop local references", () => {
 
     it("never widens the window's X range: a reference is cut to the Selection's", async () => {
         useLocalReferences(() => WINDOW_ID).add(
-            [{ name: "Y", x: [0, 2, 4], y: [0, 2, 4] }],
+            [{ name: "Y", column: 1, x: [0, 2, 4], y: [0, 2, 4] }],
             "wide.csv",
             READING,
         );
@@ -4418,6 +4423,171 @@ describe("XyWorkshop local references", () => {
                 (reference) => reference.name,
             ),
         ).toEqual(["ref", "ref", "ref", "a", "b"]);
+    });
+
+    it("Reading… on one reference of a multi-column file replaces it with its own column", async () => {
+        const MULTI = "x,a,b,c\n1,10,20,30\n2,11,21,31\n3,12,22,32\n";
+        const reading: Reading = {
+            ...READING,
+            skipLines: 1,
+            yColumns: [1, 2, 3],
+        };
+        const { added } = useLocalReferences(() => WINDOW_ID).add(
+            [
+                { name: "a", column: 1, x: [1, 2, 3], y: [10, 11, 12] },
+                { name: "b", column: 2, x: [1, 2, 3], y: [20, 21, 22] },
+                { name: "c", column: 3, x: [1, 2, 3], y: [30, 31, 32] },
+            ],
+            "multi.csv",
+            reading,
+        );
+        referenceFiles.set(added[1].id, new File([MULTI], "multi.csv"));
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view
+            .find(`[data-reference="${added[1].id}"] [data-action="more"]`)
+            .trigger("click");
+        await view.find('[data-action="reading"]').trigger("click");
+        const panel = await panelFor(view, "multi.csv");
+        expect(panel.text()).not.toContain("places left");
+        await panel.find('[data-action="add"]').trigger("click");
+        await flushPromises();
+        const list = useLocalReferences(() => WINDOW_ID).references.value;
+        expect(list.map((reference) => reference.y)).toEqual([
+            [10, 11, 12],
+            [20, 21, 22],
+            [30, 31, 32],
+        ]);
+        expect(list[1].name).toBe("multi · b");
+    });
+
+    it("a re-read on another column moves the reference to it and renames it unless renamed", async () => {
+        const MULTI = "x,a,b,c\n1,10,20,30\n2,11,21,31\n3,12,22,32\n";
+        const reading: Reading = { ...READING, yColumns: [1, 2, 3] };
+        const refs = useLocalReferences(() => WINDOW_ID);
+        const { added } = refs.add(
+            [
+                { name: "a", column: 1, x: [1, 2, 3], y: [10, 11, 12] },
+                { name: "b", column: 2, x: [1, 2, 3], y: [20, 21, 22] },
+                { name: "c", column: 3, x: [1, 2, 3], y: [30, 31, 32] },
+            ],
+            "multi.csv",
+            reading,
+        );
+        refs.rename(added[2].id, "My own");
+        const series = (column: number, y: number[]) => ({
+            name: ["", "a", "b", "c"][column],
+            column,
+            x: [1, 2, 3],
+            y,
+        });
+        refs.replace(added[1].id, series(3, [30, 31, 32]), reading);
+        refs.replace(added[2].id, series(1, [10, 11, 12]), reading);
+        const list = refs.references.value;
+        expect(list[1]).toMatchObject({ column: 3, name: "multi · c" });
+        expect(list[2]).toMatchObject({ column: 1, name: "My own" });
+        expect(MULTI).toBeTruthy();
+    });
+
+    it("reads Reading… with the stored separator even when the sniff sees one column", async () => {
+        const SEMI = "x;a;b\n1;10;20\n2;11;21\n3;12;22\n";
+        const refs = useLocalReferences(() => WINDOW_ID);
+        const { added } = refs.add(
+            [{ name: "b", column: 2, x: [1, 2, 3], y: [20, 21, 22] }],
+            "semi.csv",
+            { ...READING, separator: ";", skipLines: 1, yColumns: [2] },
+        );
+        referenceFiles.set(added[0].id, new File([SEMI], "semi.csv"));
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view
+            .find(`[data-reference="${added[0].id}"] [data-action="more"]`)
+            .trigger("click");
+        await view.find('[data-action="reading"]').trigger("click");
+        const panel = await panelFor(view, "semi.csv");
+        expect(panel.find('[data-action="add"]').text()).toBe("Update R1");
+        await panel.find('[data-action="add"]').trigger("click");
+        await flushPromises();
+        expect(refs.references.value[0].y).toEqual([20, 21, 22]);
+    });
+
+    it("shows the refusal in the open panel, then in the legend, until the next add", async () => {
+        addReference();
+        addReference();
+        addReference();
+        const view = await mountWorkshop([curve(0, 1)]);
+        await pick(view, ["a.csv", "b.csv", "c.csv"]);
+        const panel = await panelFor(view, "a.csv");
+        expect(panel.find(".refused").text()).toBe(
+            "1 file not added: 5 references per window at most",
+        );
+        await panel.find('[data-action="cancel"]').trigger("click");
+        await (await panelFor(view, "b.csv"))
+            .find('[data-action="cancel"]')
+            .trigger("click");
+        await flushPromises();
+        expect(view.find(".local-reference-legend .notice").text()).toContain(
+            "1 file not added",
+        );
+        await view
+            .find('.local-reference-legend [data-action="more"]')
+            .trigger("click");
+        await view.find('[data-action="remove"]').trigger("click");
+        await flushPromises();
+        expect(view.find(".local-reference-legend .notice").exists()).toBe(
+            false,
+        );
+    });
+
+    it("shows the refusal in the legend when no panel opens", async () => {
+        for (let n = 0; n < 5; n += 1) addReference();
+        const view = await mountWorkshop([curve(0, 1)]);
+        await pick(view, ["a.csv", "b.csv"]);
+        expect(view.find(".local-reference-legend .notice").text()).toBe(
+            "2 files not added: 5 references per window at most",
+        );
+    });
+
+    it("queues files dropped during a re-read after it, never losing them", async () => {
+        const { added } = addReference([2, 4, 8], "one.csv");
+        referenceFiles.set(added[0].id, new File([PLAIN], "one.csv"));
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view
+            .find(`[data-reference="${added[0].id}"] [data-action="more"]`)
+            .trigger("click");
+        await view.find('[data-action="reading"]').trigger("click");
+        await pick(view, ["next.csv"]);
+        await (await panelFor(view, "one.csv"))
+            .find('[data-action="add"]')
+            .trigger("click");
+        await (await panelFor(view, "next.csv"))
+            .find('[data-action="add"]')
+            .trigger("click");
+        await flushPromises();
+        expect(
+            useLocalReferences(() => WINDOW_ID).references.value.map(
+                (reference) => reference.name,
+            ),
+        ).toEqual(["one", "next"]);
+    });
+
+    it("marks the references in the PNG export with their group", async () => {
+        addReference();
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view.find('[data-action="png"]').trigger("click");
+        await flushPromises();
+        const [figure] = plotly.toImage.mock.calls[0] as unknown as [
+            {
+                data: {
+                    meta?: { reference?: number };
+                    legendgrouptitle?: { text: string };
+                }[];
+            },
+        ];
+        const trace = figure.data.find(
+            (one) => one.meta?.reference !== undefined,
+        );
+        expect(trace?.legendgrouptitle?.text).toBe(
+            "Your references · local, outside ManuSpectrum",
+        );
     });
 
     it("refuses files beyond 5 references", async () => {
