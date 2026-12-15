@@ -96,6 +96,7 @@ NAMES = [
     "USE_X_FORWARDED_HOST",
     "X_FRAME_OPTIONS",
     "JWT_KEY",
+    "TEMPLATES",
 ]
 
 PROBE = textwrap.dedent("""
@@ -334,6 +335,10 @@ class SettingsDockerTests(SimpleTestCase):
             dict(BASE_ENV, PUBLIC_SERVER_ADDRESS="https://manuspectrum.test"),
             "end with a slash",
         )
+
+    def test_templates_are_not_in_debug_mode(self):
+        values = load(BASE_ENV)
+        self.assertIs(values["TEMPLATES"][0]["OPTIONS"]["debug"], False)
 
     def test_settings_local_is_refused(self):
         self.assertRefused(BASE_ENV, "settings_local", fake_local=True)
