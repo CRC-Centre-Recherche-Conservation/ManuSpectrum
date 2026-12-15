@@ -2,6 +2,13 @@ import { onBeforeUnmount, ref, watch } from "vue";
 
 import type { Ref } from "vue";
 
+const taken = new WeakSet<Event>();
+
+/** Whether a workshop took this drop event: the view above treats every other file drop as stray, whatever else prevented it. */
+export function takenByWindow(event: Event): boolean {
+    return taken.has(event);
+}
+
 function carriesFiles(event: DragEvent): boolean {
     return Array.from(event.dataTransfer?.types ?? []).includes("Files");
 }
@@ -47,6 +54,7 @@ export function useReferenceDrop(
     function onDrop(event: DragEvent): void {
         if (!carriesFiles(event)) return;
         event.preventDefault();
+        taken.add(event);
         end();
         const files = Array.from(event.dataTransfer?.files ?? []);
         if (files.length > 0) onFiles(files);

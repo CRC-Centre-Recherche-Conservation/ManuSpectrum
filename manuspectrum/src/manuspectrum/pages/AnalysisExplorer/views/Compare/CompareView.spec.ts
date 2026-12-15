@@ -1150,6 +1150,48 @@ describe("CompareView", () => {
             return view.find("dialog.window-chooser");
         }
 
+        it("a file dropped outside the Compare section never navigates away and asks which window", async () => {
+            select(XRF_ITEM);
+            const view = await mountView();
+            const drop = drag(
+                "drop",
+                ["Files"],
+                [new File(["1,2\n3,4"], "ref.csv")],
+            );
+            document.body.dispatchEvent(drop);
+            await flushPromises();
+            expect(drop.defaultPrevented).toBe(true);
+            expect(chooser(view).attributes("open")).toBeDefined();
+        });
+
+        it("a file dropped on an imaging pane that prevented the event still asks which window", async () => {
+            select(XRF_ITEM);
+            const view = await mountView();
+            const pane = document.createElement("div");
+            pane.addEventListener("drop", (event) => event.preventDefault());
+            view.find(".compare-view").element.appendChild(pane);
+            pane.dispatchEvent(
+                drag("drop", ["Files"], [new File(["1,2\n3,4"], "ref.csv")]),
+            );
+            await flushPromises();
+            expect(chooser(view).attributes("open")).toBeDefined();
+        });
+
+        it("styles the chooser buttons without Bootstrap classes", async () => {
+            select(XRF_ITEM);
+            const view = await mountView();
+            view.find(".compare-view h2").element.dispatchEvent(
+                drag("drop", ["Files"], [new File(["x"], "ref.csv")]),
+            );
+            await flushPromises();
+            const buttons = chooser(view).findAll("button");
+            expect(buttons.length).toBeGreaterThan(0);
+            expect(chooser(view).find(".btn").exists()).toBe(false);
+            expect(chooser(view).attributes("aria-labelledby")).toBe(
+                chooser(view).find("h3").attributes("id"),
+            );
+        });
+
         it("a dropped file never navigates away", async () => {
             select(XRF_ITEM);
             const view = await mountView();
@@ -1177,14 +1219,14 @@ describe("CompareView", () => {
             expect(chooser(view).attributes("open")).toBeDefined();
             expect(
                 chooser(view)
-                    .findAll("button.btn")
+                    .findAll("button")
                     .map((button) => button.text()),
             ).toEqual([
                 "XRF — energy / counts",
                 "Intensity against Raman shift (cm-1)",
                 "Cancel",
             ]);
-            await chooser(view).findAll("button.btn")[0].trigger("click");
+            await chooser(view).findAll("button")[0].trigger("click");
             await flushPromises();
             expect(chooser(view).attributes("open")).toBeUndefined();
             const panel = windowOf(view, `auto:xy:${XRF}`).find(
@@ -1212,7 +1254,7 @@ describe("CompareView", () => {
             await flushPromises();
             expect(
                 chooser(view)
-                    .findAll("button.btn")
+                    .findAll("button")
                     .map((button) => button.text()),
             ).toEqual(["Intensity against Raman shift (cm-1)", "Cancel"]);
         });
@@ -1228,7 +1270,7 @@ describe("CompareView", () => {
             expect(chooser(view).text()).toContain(
                 "Add a spectrum to the Selection first",
             );
-            await chooser(view).find("button.btn").trigger("click");
+            await chooser(view).find("button").trigger("click");
             expect(chooser(view).attributes("open")).toBeUndefined();
         });
 
