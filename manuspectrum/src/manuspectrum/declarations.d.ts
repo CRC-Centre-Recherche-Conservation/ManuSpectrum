@@ -46,6 +46,16 @@ declare module "utils/xy-transforms" {
     ): string;
 }
 
+declare module "papaparse" {
+    const Papa: {
+        parse(
+            text: string,
+            config?: { delimiter?: string; skipEmptyLines?: boolean | string },
+        ): { data: string[][] };
+    };
+    export default Papa;
+}
+
 declare module "utils/xy-parser" {
     export interface XyParseConfig {
         delimiterCharacter?: string;

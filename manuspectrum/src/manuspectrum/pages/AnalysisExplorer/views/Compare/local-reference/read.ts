@@ -3,9 +3,22 @@
  *
  * Nothing here touches the DOM or the network. `decodeFile` turns bytes into
  * text, `sniff` proposes how to read it, `readReference` applies a (possibly
- * corrected) reading. Line numbers (`skipLines`, `commentLines`) count
- * non-empty lines, the way `utils/xy-parser` counts rows.
+ * corrected) reading.
+ *
+ * Line numbers (`skipLines`, `commentLines`) count the lines that hold at
+ * least one non-empty cell under the reading's separator; a line made only of
+ * separators is blank. `readReference` hands the parser only the lines after
+ * `skipLines` and tells it to skip none, so the two counts never meet. Cells
+ * are split by PapaParse, one line at a time, as the parser splits them, so
+ * quotes mean the same in `sniff` and in the series.
+ *
+ * A data row has a numeric X cell (column 0 when sniffing) and at least one
+ * other cell that is numeric or a placeholder (`NaN`, `-`, `NA`); empty cells
+ * and placeholders become NaN and are dropped from the series. The
+ * header is the last line before the data whose width is the data width and
+ * which is not a data row; any other line before the data is a comment.
  */
+import Papa from "papaparse";
 import XyParser from "utils/xy-parser";
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -13,6 +26,8 @@ export const MAX_POINTS = 200_000;
 
 const PREVIEW_ROWS = 6;
 const SNIFF_LINES = 20;
+const VOTE_LINES = 100;
+const SCAN_LINES = 1000;
 
 export type Separator = "," | ";" | "\t" | "whitespace";
 
@@ -49,8 +64,12 @@ export interface ReadSeries {
 type ColumnName = (index: number) => string;
 
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
-const DECIMAL_COMMA = /^-?\d+,\d+$/;
-const defaultColumnName: ColumnName = (index) => `Column ${index + 1}`;
+const DECIMAL_COMMA = /^[+-]?\d+,\d+([eE][+-]?\d+)?$/;
+const PLACEHOLDER = /^(nan|na|n\/a|-+)$/i;
+const COMMA_BETWEEN_DIGITS = /\d,\d/;
+
+const decoderFor = (encoding: string, fatal: boolean) =>
+    new TextDecoder(encoding, { fatal });
 
 export function decodeFile(
     bytes: ArrayBuffer,
@@ -68,23 +87,45 @@ export function decodeFile(
         encoding = "utf-16be";
         offset = 2;
     }
-    const text = new TextDecoder(encoding).decode(view.subarray(offset));
+    const body = view.subarray(offset);
+    let text: string;
+    try {
+        text = decoderFor(encoding, true).decode(body);
+    } catch {
+        text = decoderFor("windows-1252", false).decode(body);
+    }
     if (text.includes("\0")) return { failure: "binary" };
     if (text.trim() === "") return { failure: "empty" };
     return { text };
 }
 
-const nonEmptyLines = (text: string): string[] =>
+const textLines = (text: string): string[] =>
     text.split(/\r\n|\n|\r/).filter((line) => line.trim() !== "");
 
+const isComment = (line: string): boolean => line.trimStart().startsWith("#");
+
+/** Cells of one line, trailing empty cells dropped. */
 const splitCells = (line: string, separator: Separator): string[] => {
-    const cells =
-        separator === "whitespace"
-            ? line.trim().split(/\s+/)
-            : line.split(separator).map((cell) => cell.trim());
+    let cells: string[];
+    if (separator === "whitespace") {
+        cells = line.trim().split(/\s+/);
+    } else {
+        const rows = Papa.parse(line, { delimiter: separator }).data;
+        cells = (rows[0] ?? []).map((cell) => cell.trim());
+    }
     while (cells.length > 0 && cells[cells.length - 1] === "") cells.pop();
     return cells;
 };
+
+/** A line made only of separators and blanks. */
+const isBlank = (line: string, separator: Separator): boolean =>
+    separator === "whitespace"
+        ? line.trim() === ""
+        : line.split(separator).every((cell) => cell.trim() === "");
+
+/** The lines of a text that count, under one separator. */
+const countedLines = (text: string, separator: Separator): string[] =>
+    textLines(text).filter((line) => !isBlank(line, separator));
 
 /**
  * Names from a header line. A whitespace header is split on tabs or runs of
@@ -102,42 +143,57 @@ const headerNames = (
     return splitCells(line, separator);
 };
 
+/** The names a line gives the columns, or null when it is not a header of `width` columns. */
+const headerOf = (
+    line: string | undefined,
+    separator: Separator,
+    width: number,
+): string[] | null => {
+    if (line === undefined || isComment(line)) return null;
+    if (dataCells(line, separator) !== null) return null;
+    const names = headerNames(line, separator, width);
+    return names.length === width ? names : null;
+};
+
 const toNumber = (cell: string, decimalComma: boolean): number => {
-    const text = decimalComma ? cell.replace(",", ".") : cell;
+    const text =
+        decimalComma && DECIMAL_COMMA.test(cell)
+            ? cell.replace(",", ".")
+            : cell;
     return NUMBER.test(text) ? Number(text) : NaN;
 };
 
 const isNumericCell = (cell: string, separator: Separator): boolean =>
     NUMBER.test(cell) || (separator !== "," && DECIMAL_COMMA.test(cell));
 
-const numericCells = (line: string, separator: Separator): string[] | null => {
+/** The cells of a data row, or null when the line is not one. */
+const dataCells = (line: string, separator: Separator): string[] | null => {
+    if (isComment(line)) return null;
     const cells = splitCells(line, separator);
-    if (cells.length < 2) return null;
-    return cells.every((cell) => isNumericCell(cell, separator)) ? cells : null;
+    if (cells.length < 2 || !isNumericCell(cells[0], separator)) return null;
+    const others = cells.slice(1);
+    const filled = (cell: string) =>
+        isNumericCell(cell, separator) || PLACEHOLDER.test(cell);
+    return others.every((cell) => cell === "" || filled(cell)) &&
+        others.some(filled)
+        ? cells
+        : null;
 };
 
 const SEPARATORS: Separator[] = [";", "\t", ",", "whitespace"];
 
-/** First separator, in priority order, under which numeric rows appear. */
-const chooseSeparator = (lines: string[]): Separator | null => {
-    for (const separator of SEPARATORS) {
-        if (lines.some((line) => numericCells(line, separator) !== null)) {
-            return separator;
-        }
-    }
-    return null;
-};
-
-/** Most frequent cell count among the numeric rows. */
-const modalWidth = (rows: string[][]): number => {
-    const counts = new Map<number, number>();
-    for (const row of rows)
-        counts.set(row.length, (counts.get(row.length) ?? 0) + 1);
-    let best = 0;
+/** The separator under which most of the first lines are data rows. */
+const chooseSeparator = (text: string): Separator | null => {
+    let best: Separator | null = null;
     let bestCount = 0;
-    for (const [width, count] of counts) {
+    for (const separator of SEPARATORS) {
+        const count = countedLines(text, separator)
+            .filter((line) => !isComment(line))
+            .slice(0, VOTE_LINES)
+            .filter((line) => dataCells(line, separator) !== null)
+            .slice(0, SNIFF_LINES).length;
         if (count > bestCount) {
-            best = width;
+            best = separator;
             bestCount = count;
         }
     }
@@ -146,44 +202,49 @@ const modalWidth = (rows: string[][]): number => {
 
 export function sniff(
     text: string,
-    columnName: ColumnName = defaultColumnName,
+    columnName: ColumnName,
 ): Sniffed | { failure: ReadFailure } {
-    const lines = nonEmptyLines(text);
-    if (lines.length === 0) return { failure: "empty" };
-
-    const candidates = lines.filter(
-        (line) => !line.trimStart().startsWith("#"),
-    );
-    const separator = chooseSeparator(candidates.slice(0, SNIFF_LINES * 5));
+    if (textLines(text).length === 0) return { failure: "empty" };
+    const separator = chooseSeparator(text);
     if (separator === null) return { failure: "no-numbers" };
 
-    const firstData = lines.findIndex(
-        (line) =>
-            !line.trimStart().startsWith("#") &&
-            numericCells(line, separator) !== null,
+    const lines = countedLines(text, separator);
+    const scan = lines.slice(0, SCAN_LINES);
+    const rows = scan.map((line) => dataCells(line, separator));
+    // A lone numeric-looking line among metadata is not where the data starts.
+    let firstData = rows.findIndex(
+        (row, i) => row !== null && rows[i + 1] !== null && i + 1 < rows.length,
     );
-    const dataRows = lines
-        .slice(firstData, firstData + SNIFF_LINES)
-        .map((line) => numericCells(line, separator))
-        .filter((cells): cells is string[] => cells !== null);
-    const width = modalWidth(dataRows);
+    if (firstData < 0) firstData = rows.findIndex((row) => row !== null);
+    if (firstData < 0) return { failure: "no-numbers" };
+
+    const width = (rows[firstData] as string[]).length;
     const decimalComma =
         separator !== "," &&
-        dataRows.some((row) => row.some((cell) => DECIMAL_COMMA.test(cell)));
+        lines
+            .slice(firstData)
+            .some(
+                (line) => !isComment(line) && COMMA_BETWEEN_DIGITS.test(line),
+            );
 
     const before = lines.slice(0, firstData);
     const last = before[before.length - 1];
-    const headerLine = last !== undefined && !last.trimStart().startsWith("#");
+    const lastNames = headerOf(last, separator, width);
+    const headerLine = lastNames !== null;
     const commentLines = headerLine ? before.length - 1 : before.length;
-    const headerCells = headerLine ? headerNames(last, separator, width) : [];
 
     const columns = Array.from({ length: width }, (_, index) =>
-        headerCells[index] ? headerCells[index] : columnName(index),
+        lastNames?.[index] ? lastNames[index] : columnName(index),
     );
-    const preview = dataRows
-        .filter((row) => row.length === width)
-        .slice(0, PREVIEW_ROWS)
-        .map((row) => row.map((cell) => toNumber(cell, decimalComma)));
+    const preview: number[][] = [];
+    for (
+        let i = firstData;
+        i < rows.length && preview.length < PREVIEW_ROWS;
+        i++
+    ) {
+        const row = rows[i];
+        if (row) preview.push(row.map((cell) => toNumber(cell, decimalComma)));
+    }
 
     return {
         reading: {
@@ -202,15 +263,14 @@ export function sniff(
 }
 
 /**
- * Rewrites the data lines so the parser sees one explicit separator: decimal
+ * Rewrites data lines so the parser sees one explicit separator: decimal
  * commas become points (never when the separator is a comma) and whitespace
- * runs become tabs. Lines before `skipLines` are kept as they are.
+ * runs become tabs.
  */
 const prepare = (lines: string[], reading: Reading): string => {
-    const { separator, decimalComma, skipLines } = reading;
+    const { separator, decimalComma } = reading;
     return lines
-        .map((line, index) => {
-            if (index < skipLines) return line;
+        .map((line) => {
             let out = line;
             if (decimalComma && separator !== ",") {
                 out = out.replace(/(\d),(\d)/g, "$1.$2");
@@ -225,18 +285,21 @@ const prepare = (lines: string[], reading: Reading): string => {
 export function readReference(
     text: string,
     reading: Reading,
-    columnName: ColumnName = defaultColumnName,
+    columnName: ColumnName,
 ): { series: ReadSeries[] } | { failure: ReadFailure } {
-    const lines = nonEmptyLines(text);
+    const lines = countedLines(text, reading.separator);
     if (lines.length === 0) return { failure: "empty" };
 
     const delimiter =
         reading.separator === "whitespace" ? "\t" : reading.separator;
-    const parsed = XyParser.parse(prepare(lines, reading), {
-        delimiterCharacter: delimiter,
-        headerFixedLines: String(reading.skipLines),
-        xColumnIndex: reading.xColumn,
-    });
+    const parsed = XyParser.parse(
+        prepare(lines.slice(reading.skipLines), reading),
+        {
+            delimiterCharacter: delimiter,
+            headerFixedLines: "0",
+            xColumnIndex: reading.xColumn,
+        },
+    );
     if (parsed.x.length === 0) return { failure: "no-numbers" };
     if (parsed.x.length > MAX_POINTS) return { failure: "too-many-points" };
 
@@ -244,13 +307,11 @@ export function readReference(
     const columns = "ys" in parsed ? parsed.ys : [parsed.y];
     const lastSkipped = lines[reading.skipLines - 1];
     const headerCells =
-        lastSkipped !== undefined && !lastSkipped.trimStart().startsWith("#")
-            ? headerNames(lastSkipped, reading.separator, columns.length + 1)
-            : [];
+        headerOf(lastSkipped, reading.separator, columns.length + 1) ?? [];
     const divisor = reading.percent ? 100 : 1;
 
     const series: ReadSeries[] = [];
-    for (const column of reading.yColumns) {
+    for (const column of new Set(reading.yColumns)) {
         if (column === reading.xColumn) continue;
         const values = columns[column < reading.xColumn ? column : column - 1];
         if (!values) continue;
