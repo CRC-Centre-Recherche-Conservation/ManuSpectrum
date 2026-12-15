@@ -774,22 +774,9 @@ $ac-typed: #7b4bb0;
 
 // ---- Style of the steps ----
 
-// Step 1: place and operators sit on the grid of Project and Document, label
-// above, full width. Arches' resource-instance select is an inline-block
-// select2 container beside an inline label otherwise.
-.ac-fields {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0 28px;
-
-    .form-group {
-        min-width: 0;
-    }
-
-    label.control-label {
-        display: block;
-    }
-
+// The select2 boxes of the campaign: full width of their field, a multiple
+// select wrapping its choices inside the box.
+@mixin ac-select2 {
     .select2-container {
         width: 100% !important;
         max-width: none !important;
@@ -847,6 +834,37 @@ $ac-typed: #7b4bb0;
             }
         }
     }
+}
+
+// Step 1: place and operators sit on the grid of Project and Document, label
+// above, full width. Arches' resource-instance select is an inline-block
+// select2 container beside an inline label otherwise.
+.ac-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0 28px;
+
+    .form-group {
+        min-width: 0;
+    }
+
+    label.control-label {
+        display: block;
+    }
+
+    @include ac-select2;
+}
+
+// A searchable choice list: the answers of « To resolve », the table columns.
+.ac-pick {
+    width: 100%;
+    max-width: 28rem;
+
+    @include ac-select2;
+}
+
+.ac-pick-column {
+    width: 16rem;
 }
 
 @container mf-step (min-width: 800px) {
@@ -937,10 +955,6 @@ $ac-typed: #7b4bb0;
     .mf-crow-detail {
         justify-items: start;
         padding-left: 12px;
-    }
-
-    select.mf-code-select {
-        max-width: 100%;
     }
 }
 

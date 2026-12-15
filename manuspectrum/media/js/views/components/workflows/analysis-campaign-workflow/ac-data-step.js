@@ -11,6 +11,7 @@
  */
 import ko from "knockout";
 import arches from "arches";
+import "bindings/select2-query";
 import "views/components/simple-switch";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
@@ -89,6 +90,16 @@ const READABLE = new Set(["review", "writing", "written"]);
 const TABLE_KINDS = new Set(["unknown_column", "table_header"]);
 const NOTICES_SHOWN = 20;
 let steps = 0;
+
+/** The select2 settings of a searchable choice list: the empty entry is the placeholder. */
+const pickerConfig = (options, placeholder) => ({
+    data: [
+        { id: "", text: "" },
+        ...options.map(({ value, text }) => ({ id: value, text })),
+    ],
+    placeholder,
+    minimumResultsForSearch: 0,
+});
 
 const viewModel = function (params) {
     const self = this;
@@ -614,8 +625,17 @@ const viewModel = function (params) {
             : false;
     self.columnOptions = columnChoices();
     self.columnCaption = t("acColumnCaption", "Unrecognised: map to…");
-    self.changeColumn = (column, event) => {
-        const body = columnBody(column, event.target.value);
+    self.columnConfig = (column) => ({
+        ...pickerConfig(self.columnOptions, self.columnCaption),
+        value: ko.observable(column.choice),
+        onSelect: (picked) => self.changeColumn(column, picked.id),
+    });
+    self.controlConfig = (view) => ({
+        ...pickerConfig(view.control.options, view.control.caption),
+        value: self.choiceFor(view),
+    });
+    self.changeColumn = (column, choice) => {
+        const body = columnBody(column, choice);
         if (body && self.editable() && !self.busy()) {
             perform(body, { tables: true });
         }

@@ -131,7 +131,9 @@
                         <span class="d-inline-flex align-items-center gap-4 text-nowrap">
                             <span class="mf-tag mf-mono ac-wrap" data-bind="text: header"></span>
                             <!-- ko if: choosable -->
-                            <select class="form-control input-sm mf-code-select" data-bind="options: $component.columnOptions, optionsText: 'text', optionsValue: 'value', optionsCaption: $component.columnCaption, value: choice, enable: $component.editable() && !$component.busy(), event: { change: $component.changeColumn }, attr: { 'aria-label': header }"></select>
+                            <span class="ac-pick ac-pick-column">
+                                <select class="form-control input-sm" data-bind="select2Query: { select2Config: $component.columnConfig($data) }, enable: $component.editable() && !$component.busy(), attr: { 'aria-label': header }"></select>
+                            </span>
                             <!-- /ko -->
                             <!-- ko ifnot: choosable -->
                             <span class="mf-count" data-bind="text: fieldLabel"></span>
@@ -178,7 +180,9 @@
                         </div>
                         <!-- /ko -->
                         <!-- ko if: control -->
-                        <select class="form-control input-sm mf-code-select" data-bind="options: control.options, optionsText: 'text', optionsValue: 'value', optionsCaption: control.caption, value: $component.choiceFor($data), enable: $component.editable() && !$component.busy(), attr: { 'aria-label': control.label }"></select>
+                        <div class="ac-pick">
+                            <select class="form-control input-sm" data-bind="select2Query: { select2Config: $component.controlConfig($data) }, enable: $component.editable() && !$component.busy(), attr: { 'aria-label': control.label }"></select>
+                        </div>
                         <!-- /ko -->
                         <!-- ko if: $component.canRemember($data) -->
                         <div>

@@ -56,6 +56,7 @@ vi.mock(
         default: await read("measurement-files-workflow/mf-deposit.htm"),
     }),
 );
+vi.mock("bindings/select2-query", () => ({ default: {} }));
 vi.mock("views/components/simple-switch", () => ({ default: {} }));
 vi.mock(
     "views/components/workflows/analysis-campaign-workflow/ac-files-panel",
@@ -75,6 +76,22 @@ import { createCampaignApi } from "utils/analysis-campaign/api";
 import { campaignStores } from "utils/analysis-campaign/run-store";
 import { resetReference } from "utils/measurement-files/reference";
 import "./ac-data-step";
+
+const pickerConfigs = [];
+ko.bindingHandlers.select2Query = {
+    init: (el, valueAccessor) => {
+        const config = valueAccessor().select2Config;
+        pickerConfigs.push(config);
+        for (const { id, text } of config.data) {
+            el.appendChild(new Option(text, id));
+        }
+        el.value = config.value();
+        el.addEventListener("change", () => {
+            if (config.onSelect) config.onSelect({ id: el.value });
+            config.value(el.value);
+        });
+    },
+};
 
 ko.components.register("views/components/simple-switch", {
     viewModel: function (params) {
@@ -465,6 +482,60 @@ describe("the Data step of the analysis campaign", () => {
         ];
         const { el } = await mount();
         expect(el.textContent).toContain("corresponds to « FTIR »");
+    });
+
+    it("offers the candidate techniques in a searchable list, in the order sent, answered by the same button", async () => {
+        world.fields = { families: { ftir: { en: "FTIR" } } };
+        world.items = [
+            {
+                kind: "technique",
+                key: "ftir",
+                rows: [],
+                label: "Which technique?",
+                detail: {
+                    candidates: [
+                        { id: "t-b", labels: { en: "Beta" } },
+                        { id: "t-a", labels: { en: "Alpha" } },
+                    ],
+                },
+            },
+        ];
+        pickerConfigs.length = 0;
+        const { el } = await mount();
+        const select = el.querySelector(
+            'select[aria-label="Reference technique"]',
+        );
+        const config = pickerConfigs.find(
+            (c) => c.placeholder === "Choose a technique…",
+        );
+        expect(config.minimumResultsForSearch).toBe(0);
+        expect(config.data).toEqual([
+            { id: "", text: "" },
+            { id: "t-b", text: "Beta" },
+            { id: "t-a", text: "Alpha" },
+        ]);
+        expect(select.closest(".ac-pick")).not.toBeNull();
+        select.value = "t-a";
+        select.dispatchEvent(new Event("change"));
+        await settle();
+        calls.length = 0;
+        await press(el, "Choose");
+        expect(calls.find((c) => c.method === "POST").body).toMatchObject({
+            kind: "technique",
+            key: "ftir",
+            action: "choose",
+            value: "t-a",
+        });
+    });
+
+    it("disables the searchable list of a decision while the run is not editable", async () => {
+        world.run = { ...RUN, state: "done" };
+        world.items = NOTICES;
+        const { el } = await mount();
+        const select = el.querySelector(
+            'select[aria-label="Field of the column"]',
+        );
+        expect(select === null || select.disabled).toBe(true);
     });
 
     it("closes the error of a refused decision with its Close button", async () => {
