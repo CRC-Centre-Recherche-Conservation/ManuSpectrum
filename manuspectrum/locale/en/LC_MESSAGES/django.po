@@ -8352,12 +8352,8 @@ msgstr ""
 #: templates/views/components/cards/file-renderers/afs-reader.htm:47
 #: templates/views/components/widgets/file-xy.htm:125
 #: utils/xy_transforms.py:43
-msgid ""
-"Values as supplied in the file. The configuration expects a white reference "
-"column this file does not hold."
-msgstr ""
-"Values as supplied in the file. The configuration expects a white reference "
-"column this file does not hold."
+msgid "Values as deposited in the file. The configuration expects a white standard column this file does not hold."
+msgstr "Values as deposited in the file. The configuration expects a white standard column this file does not hold."
 
 #: templates/views/components/functions/xy-technique-config.htm:19
 msgid ""
@@ -8370,14 +8366,6 @@ msgstr ""
 "            reference column, but that holds only a wavelength and values\n"
 "            between 0 and 1, is moved to the matching \"already computed\"\n"
 "            configuration when it is saved."
-
-#: utils/xy_transforms.py:37
-msgid "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)"
-msgstr "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)"
-
-#: utils/xy_transforms.py:40
-msgid "Values as supplied in the file, no calculation by ManuSpectrum"
-msgstr "Values as supplied in the file, no calculation by ManuSpectrum"
 
 #: views/explorer/series.py:108
 #, python-format
@@ -8642,3 +8630,15 @@ msgstr "Copy the IIIF link: %(label)s"
 #, python-format
 msgid "Copy the IIIF %(version)s link: %(label)s"
 msgstr "Copy the IIIF %(version)s link: %(label)s"
+
+#: templates/views/pages/privacy.htm
+msgid "A reference spectrum you add in the Data Lab is read in your browser; it is never sent to ManuSpectrum."
+msgstr "A reference spectrum you add in the Data Lab is read in your browser; it is never sent to ManuSpectrum."
+
+#: utils/xy_transforms.py
+msgid "Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W)."
+msgstr "Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W)."
+
+#: utils/xy_transforms.py
+msgid "Values as deposited in the file, not processed by ManuSpectrum."
+msgstr "Values as deposited in the file, not processed by ManuSpectrum."

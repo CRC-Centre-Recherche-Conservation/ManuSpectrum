@@ -10651,12 +10651,8 @@ msgstr ""
 #: templates/views/components/cards/file-renderers/afs-reader.htm:47
 #: templates/views/components/widgets/file-xy.htm:125
 #: utils/xy_transforms.py:43
-msgid ""
-"Values as supplied in the file. The configuration expects a white reference "
-"column this file does not hold."
-msgstr ""
-"Valeurs telles que fournies dans le fichier. La configuration attend une "
-"colonne de référence blanche que ce fichier ne contient pas."
+msgid "Values as deposited in the file. The configuration expects a white standard column this file does not hold."
+msgstr "Valeurs telles que déposées dans le fichier. La configuration attend une colonne d'étalon blanc que ce fichier ne contient pas."
 
 #: templates/views/components/functions/xy-technique-config.htm:19
 msgid ""
@@ -10669,16 +10665,6 @@ msgstr ""
 "mais qui ne contient qu'une longueur d'onde et des valeurs entre 0 et 1, "
 "passe à la configuration « déjà calculée » correspondante à son "
 "enregistrement."
-
-#: utils/xy_transforms.py:37
-msgid "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)"
-msgstr ""
-"Calculé par ManuSpectrum : (cible − noir) ÷ (référence blanche − noir)"
-
-#: utils/xy_transforms.py:40
-msgid "Values as supplied in the file, no calculation by ManuSpectrum"
-msgstr ""
-"Valeurs telles que fournies dans le fichier, sans calcul par ManuSpectrum"
 
 #: views/explorer/series.py:108
 #, python-format
@@ -10943,3 +10929,15 @@ msgstr "Copier le lien IIIF : %(label)s"
 #, python-format
 msgid "Copy the IIIF %(version)s link: %(label)s"
 msgstr "Copier le lien IIIF %(version)s : %(label)s"
+
+#: templates/views/pages/privacy.htm
+msgid "A reference spectrum you add in the Data Lab is read in your browser; it is never sent to ManuSpectrum."
+msgstr "Un spectre de référence ajouté dans le Laboratoire des données est lu dans votre navigateur ; il n'est jamais envoyé à ManuSpectrum."
+
+#: utils/xy_transforms.py
+msgid "Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W)."
+msgstr "Données calibrées par ManuSpectrum : réflectance R = (S − N) / (B − N), signal de l'échantillon (S) corrigé du noir (N, pris égal à 0 si le fichier n'en fournit pas) et rapporté à l'étalon blanc (B)."
+
+#: utils/xy_transforms.py
+msgid "Values as deposited in the file, not processed by ManuSpectrum."
+msgstr "Valeurs telles que déposées dans le fichier, sans traitement par ManuSpectrum."

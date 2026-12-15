@@ -8,6 +8,7 @@ import {
     ICONS,
     ICON_VIEW_BOX,
 } from "@/manuspectrum/pages/AnalysisExplorer/components/icons.ts";
+import { useAnchoredPopover } from "@/manuspectrum/pages/AnalysisExplorer/composables/useAnchoredPopover.ts";
 import { useMenuButton } from "@/manuspectrum/pages/AnalysisExplorer/composables/useMenuButton.ts";
 import { referenceDash } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/rules.ts";
 import { dashArray } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/workshop.ts";
@@ -26,7 +27,7 @@ const TOGGLE_EVENT = "toggle" as const;
  * legend: a dashed rule and a title naming them as local, outside
  * ManuSpectrum (both only while the window holds one), one entry each (an
  * eye, a dash-dot sample in the ink colour, **R n** and the name, then
- * « local file », plus « % → 0–1 » when the percentage was declared, and a
+ * « local file », plus « converted from % » when the percentage was declared, and a
  * « ⋯ » menu: Reading, Rename, Remove), then the « + Reference spectrum »
  * button, always shown. `addDisabledReason` (the parent's rule, such as the
  * limit) disables the button and is its description. The eye emits `toggle`
@@ -60,6 +61,13 @@ const menuControl = ref<InstanceType<typeof IconButton> | null>(null);
 const menuButton = computed(() => menuControl.value?.element ?? null);
 const { expanded, closeMenu, toggle, onButtonKeydown, onMenuKeydown } =
     useMenuButton(menuRoot, menuButton);
+const menuElement = ref<HTMLElement | null>(null);
+const { style: menuStyle } = useAnchoredPopover(
+    computed(() => expanded.value && openId.value !== null),
+    menuElement,
+    menuButton,
+    { align: "end", onLost: () => closeMenu(false) },
+);
 let editor = null as HTMLInputElement | null;
 
 const addDisabled = computed(() => props.addDisabledReason !== null);
@@ -248,7 +256,7 @@ function cancelRename(): void {
                         <template v-if="reference.percent">
                             <span aria-hidden="true">·</span>
                             <span data-part="percent">{{
-                                $gettext("% → 0–1")
+                                $gettext("converted from %")
                             }}</span>
                         </template>
                     </span>
@@ -279,7 +287,13 @@ function cancelRename(): void {
                     <ul
                         v-if="expanded && openId === reference.id"
                         :id="menuId"
+                        :ref="
+                            (element) =>
+                                (menuElement = element as HTMLElement | null)
+                        "
                         class="menu"
+                        popover="manual"
+                        :style="menuStyle"
                         role="menu"
                         :aria-label="moreLabel(reference)"
                         @keydown="onMenuKeydown"
@@ -469,16 +483,11 @@ function cancelRename(): void {
     outline-offset: 0.0625rem;
 }
 
-.local-reference-legend .more {
-    position: relative;
-}
-
 .local-reference-legend .menu {
-    position: absolute;
-    z-index: 110;
-    inset-block-start: 100%;
-    inset-inline-end: 0;
-    display: grid;
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    overflow: auto;
     min-inline-size: 11rem;
     padding: 0.25rem;
     border: 0.0625rem solid var(--border-hover);
@@ -486,6 +495,10 @@ function cancelRename(): void {
     background: var(--surface);
     box-shadow: var(--shadow-md);
     list-style: none;
+}
+
+.local-reference-legend .menu:popover-open {
+    display: grid;
 }
 
 .local-reference-legend .menu button {

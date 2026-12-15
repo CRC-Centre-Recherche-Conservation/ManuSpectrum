@@ -65,7 +65,7 @@ function merged(extents: readonly (Extent | null)[]): Extent | null {
 /**
  * `x`/`y` cut to the X extent `span`: the points inside, a point interpolated
  * where the line crosses an edge, and a gap (NaN) where a run outside is
- * skipped. A reference never widens the window's X axis, which autoranges on
+ * skipped; no point is interpolated on an edge a point already sits on. A reference never widens the window's X axis, which autoranges on
  * every trace it draws.
  */
 export function clipToExtent(
@@ -91,8 +91,10 @@ export function clipToExtent(
                     outX.push(Number.NaN);
                     outY.push(Number.NaN);
                 }
-                outX.push(at);
-                outY.push(y[previous] + t * (y[i] - y[previous]));
+                if (at !== x[i]) {
+                    outX.push(at);
+                    outY.push(y[previous] + t * (y[i] - y[previous]));
+                }
             } else if (gap && outX.length > 0) {
                 outX.push(Number.NaN);
                 outY.push(Number.NaN);
@@ -103,8 +105,10 @@ export function clipToExtent(
         } else if (previous !== null && inside(x[previous])) {
             const at = edge(x[i], x[previous]);
             const t = (at - x[previous]) / (x[i] - x[previous]);
-            outX.push(at);
-            outY.push(y[previous] + t * (y[i] - y[previous]));
+            if (at !== x[previous]) {
+                outX.push(at);
+                outY.push(y[previous] + t * (y[i] - y[previous]));
+            }
             gap = true;
         } else if (
             previous !== null &&

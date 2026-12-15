@@ -672,22 +672,52 @@ describe("XyWorkshop", () => {
         expect(view.find(".mixed").exists()).toBe(false);
     });
 
-    it("states how the values were obtained when every drawn file agrees", async () => {
+    const COMPUTED_SENTENCE =
+        "Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W).";
+    const SUPPLIED_SENTENCE =
+        "Values as deposited in the file, not processed by ManuSpectrum.";
+
+    function tag(view: VueWrapper) {
+        return view.find(".toolbar .processing-tag");
+    }
+
+    function tipText(view: VueWrapper): string {
+        return view.find(".toolbar .processing-tip [role=tooltip]").text();
+    }
+
+    it("labels the window « Calibrated data » when every drawn file is computed, the sentence in its tip", async () => {
         answer(1, jsonResponse({ ...SERIES, processing: "computed" }));
         const view = await mountWorkshop([curve(0, 1)]);
-        expect(view.find(".processing").text()).toBe(
-            "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
+        expect(tag(view).text()).toBe("Calibrated data");
+        expect(tipText(view)).toBe(COMPUTED_SENTENCE);
+        expect(view.find(".note.processing").exists()).toBe(false);
+    });
+
+    it("labels the window « As deposited » when every drawn file is supplied", async () => {
+        answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
+        const view = await mountWorkshop([curve(0, 1)]);
+        expect(tag(view).text()).toBe("As deposited");
+        expect(tipText(view)).toBe(SUPPLIED_SENTENCE);
+    });
+
+    it("makes the label a keyboard-reachable button described by its tip", async () => {
+        answer(1, jsonResponse({ ...SERIES, processing: "computed" }));
+        const view = await mountWorkshop([curve(0, 1)]);
+        const button = tag(view);
+        expect(button.element.tagName).toBe("BUTTON");
+        const tip = view.find(".processing-tip [role=tooltip]");
+        expect(button.attributes("aria-describedby")).toBe(
+            tip.attributes("id"),
         );
     });
 
-    it("warns for a file whose white reference column is missing", async () => {
+    it("warns for a file whose white reference column is missing, the warning staying a visible line", async () => {
         answer(1, jsonResponse({ ...SERIES, processing: "mismatch" }));
         const view = await mountWorkshop([curve(0, 1)]);
-        expect(view.find(".processing").text()).toBe(
-            "Values as supplied in the file, no calculation by ManuSpectrum",
-        );
+        expect(tag(view).text()).toBe("As deposited");
+        expect(tipText(view)).toBe(SUPPLIED_SENTENCE);
         expect(view.find(".mismatch").text()).toBe(
-            "A1 · S1.csv: values as supplied in the file. The configuration expects a white reference column this file does not hold.",
+            "A1 · S1.csv: Values as deposited in the file. The configuration expects a white standard column this file does not hold.",
         );
     });
 
@@ -704,16 +734,15 @@ describe("XyWorkshop", () => {
             curve(1, 2),
             curve(2, 3),
         ]);
-        expect(view.find(".processing").text()).toBe(
-            "Values as supplied in the file, no calculation by ManuSpectrum",
-        );
+        expect(tag(view).text()).toBe("As deposited");
+        expect(tipText(view)).toBe(SUPPLIED_SENTENCE);
         expect(view.findAll(".mismatch")).toHaveLength(1);
         expect(view.find(".mismatch").text()).toContain(
-            "A2 · S2.csv: values as supplied",
+            "A2 · S2.csv: Values as deposited",
         );
     });
 
-    it("names the files of each kind when a window mixes computed and supplied curves", async () => {
+    it("labels a window « Mixed data » and names the files of each kind in the tip", async () => {
         answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
         answer(2, jsonResponse({ ...SERIES, processing: "computed" }));
         answer(3, jsonResponse({ ...SERIES, processing: "mismatch" }));
@@ -722,33 +751,32 @@ describe("XyWorkshop", () => {
             curve(1, 2),
             curve(2, 3),
         ]);
-        expect(view.findAll(".processing").map((line) => line.text())).toEqual([
-            "A2 · S2.csv — Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
-            "A1 · S1.csv — Values as supplied in the file, no calculation by ManuSpectrum",
-        ]);
+        expect(tag(view).text()).toBe("Mixed data");
+        expect(tipText(view)).toBe(
+            `A2 · S2.csv — ${COMPUTED_SENTENCE} A1 · S1.csv — ${SUPPLIED_SENTENCE}`,
+        );
         expect(view.findAll(".mismatch")).toHaveLength(1);
     });
 
-    it("puts the statement and the warning above the plot, with no notes list", async () => {
+    it("puts the label on the toolbar and the warning above the plot, with no notes list", async () => {
         answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
         answer(2, jsonResponse({ ...SERIES, processing: "mismatch" }));
         const view = await mountWorkshop([curve(0, 1), curve(1, 2)]);
         const plot = view.find(".plot-area").element;
-        for (const line of [
-            view.find(".processing").element,
-            view.find(".mismatch").element,
-        ]) {
-            expect(
-                line.compareDocumentPosition(plot) &
-                    Node.DOCUMENT_POSITION_FOLLOWING,
-            ).toBeTruthy();
-        }
+        expect(view.find(".toolbar").element.contains(tag(view).element)).toBe(
+            true,
+        );
+        expect(
+            view.find(".mismatch").element.compareDocumentPosition(plot) &
+                Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
         expect(view.find("ul.notes").exists()).toBe(false);
     });
 
-    it("states nothing for a file whose answer carries no processing", async () => {
+    it("shows no label for a file whose answer carries no processing", async () => {
         const view = await mountWorkshop([curve(0, 1)]);
-        expect(view.find(".processing").exists()).toBe(false);
+        expect(view.find(".processing-tag").exists()).toBe(false);
+        expect(view.find(".processing-tip").exists()).toBe(false);
     });
 
     it("offers no treatment menu for a preset without views", async () => {
@@ -769,13 +797,6 @@ describe("XyWorkshop", () => {
         ]);
         await view.find('[data-action="table"]').trigger("click");
         expect(view.findAll(".xy-curve-list .flag")).toHaveLength(1);
-    });
-
-    it("notes that intensities are not comparable across instruments", async () => {
-        const view = await mountWorkshop([curve(0, 1)]);
-        expect(view.text()).toContain(
-            "Intensities are not comparable in absolute value across instruments.",
-        );
     });
 
     it("keeps a reversed X axis reversed on reset", async () => {
@@ -4570,6 +4591,9 @@ describe("XyWorkshop local references", () => {
     });
 
     it("marks the references in the PNG export with their group", async () => {
+        vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+            () => undefined,
+        );
         addReference();
         const view = await mountWorkshop([curve(0, 1)]);
         await view.find('[data-action="png"]').trigger("click");
@@ -4587,6 +4611,175 @@ describe("XyWorkshop local references", () => {
         );
         expect(trace?.legendgrouptitle?.text).toBe(
             "Your references · local, outside ManuSpectrum",
+        );
+    });
+
+    function captureCsv(): Blob[] {
+        vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+            () => undefined,
+        );
+        const blobs: Blob[] = [];
+        Object.assign(URL, {
+            createObjectURL: (blob: Blob) => {
+                blobs.push(blob);
+                return "blob:csv";
+            },
+            revokeObjectURL: () => undefined,
+        });
+        return blobs;
+    }
+
+    it("still writes the processing sentences as # notes in the CSV", async () => {
+        const blobs = captureCsv();
+        answer(1, jsonResponse({ ...SERIES, processing: "supplied" }));
+        answer(2, jsonResponse({ ...SERIES, processing: "computed" }));
+        const view = await mountWorkshop([curve(0, 1), curve(1, 2)]);
+        await view.find('[data-action="csv"]').trigger("click");
+        const lines = (await readBlob(blobs[0])).split("\r\n");
+        expect(
+            lines.some(
+                (l) =>
+                    l.startsWith("# ") &&
+                    l.includes(
+                        `A2 · S2.csv — Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W).`,
+                    ),
+            ),
+        ).toBe(true);
+        expect(
+            lines.some(
+                (l) =>
+                    l.startsWith("# ") &&
+                    l.includes(
+                        `A1 · S1.csv — Values as deposited in the file, not processed by ManuSpectrum.`,
+                    ),
+            ),
+        ).toBe(true);
+    });
+
+    function subtitleOf(): string {
+        const [figure] = plotly.toImage.mock.calls[0] as unknown as [
+            { layout: { title: { subtitle: { text: string } } } },
+        ];
+        return figure.layout.title.subtitle.text;
+    }
+
+    it("the PNG carries the references in their own legend group and a source line naming them", async () => {
+        vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+            () => undefined,
+        );
+        addReference([2, 4, 8], "cobalt blue");
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view.find('[data-action="png"]').trigger("click");
+        await flushPromises();
+        const [figure] = plotly.toImage.mock.calls[0] as unknown as [
+            { data: { legendgroup?: string }[] },
+        ];
+        expect(
+            figure.data.some((trace) => trace.legendgroup === "references"),
+        ).toBe(true);
+        expect(subtitleOf()).toContain(
+            "Local references: R1 cobalt blue \u2014 supplied by the user, not from ManuSpectrum",
+        );
+    });
+
+    it("escapes a hostile reference name in the PNG source line", async () => {
+        vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+            () => undefined,
+        );
+        addReference([2, 4, 8], "<img src=x onerror=alert(1)> %{x}");
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view.find('[data-action="png"]').trigger("click");
+        await flushPromises();
+        const text = subtitleOf();
+        expect(text).not.toContain("<img");
+        expect(text).toContain("&lt;img src=x onerror=alert(1)&gt; %&#123;x}");
+    });
+
+    it("the CSV holds one pair of columns per reference and a # line saying they are local", async () => {
+        const blobs = captureCsv();
+        addReference([2, 4, 8], "cobalt");
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view.find('[data-action="csv"]').trigger("click");
+        const lines = (await readBlob(blobs[0])).split("\r\n");
+        expect(lines).toContain(
+            "# Local references: R1 cobalt, supplied by the user, not from ManuSpectrum",
+        );
+        const header = lines.find((line) => line.includes("R1 \u00b7"));
+        expect(header?.split(",").length).toBe(4);
+        expect(header).toContain("R1 \u00b7 cobalt \u00b7 ");
+    });
+
+    it("writes the reference values as drawn, after the curves, with empty cells under a shorter series", async () => {
+        const blobs = captureCsv();
+        const store = useLocalReferences(() => WINDOW_ID);
+        store.add(
+            [
+                {
+                    name: "Y",
+                    column: 1,
+                    x: [0, 1, 2, 3, 4],
+                    y: [1, 2, 4, 8, 16],
+                },
+            ],
+            "long",
+            { ...READING },
+        );
+        store.add([{ name: "Y", column: 1, x: [1, 2], y: [5, 10] }], "short", {
+            ...READING,
+        });
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view.find('[data-layout="offset"]').trigger("click");
+        await view.find("select").setValue("normalize-max");
+        await view.find('[data-action="csv"]').trigger("click");
+        const lines = (await readBlob(blobs[0])).split("\r\n");
+        const at = lines.findIndex((line) => line.includes("R1 \u00b7"));
+        expect(
+            lines[at].split(",").map((cell) => cell.split(" \u00b7 ")[0]),
+        ).toEqual(["A1", "A1", "R1", "R1", "R2", "R2"]);
+        expect(lines.slice(at + 1, at + 4)).toEqual([
+            `1,${1 / 3},1,0.125,1,0.5`,
+            `2,1,2,0.25,2,1`,
+            `3,${2 / 3},3,0.5,,`,
+        ]);
+    });
+
+    it("neutralises a formula in a reference name in the # line and the header", async () => {
+        const blobs = captureCsv();
+        addReference([2, 4, 8], "x,=cmd()");
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view.find('[data-action="csv"]').trigger("click");
+        const lines = (await readBlob(blobs[0])).split("\r\n");
+        const note = lines.find((line) => line.startsWith("# Local"));
+        expect(note).toContain("R1 x,'=cmd()");
+        expect(note).not.toMatch(/[,;]\s*=/);
+        const header = lines.find((line) => line.includes("R1 \u00b7"));
+        expect(header).not.toMatch(/(^|[,;])\s*[=+\-@]/);
+    });
+
+    it("a hidden reference is left out of both", async () => {
+        vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+            () => undefined,
+        );
+        const blobs: Blob[] = [];
+        Object.assign(URL, {
+            createObjectURL: (blob: Blob) => {
+                blobs.push(blob);
+                return "blob:csv";
+            },
+            revokeObjectURL: () => undefined,
+        });
+        const [one] = addReference([2, 4, 8], "hidden one").added;
+        useLocalReferences(() => WINDOW_ID).toggle(one.id);
+        const view = await mountWorkshop([curve(0, 1)]);
+        await view.find('[data-action="csv"]').trigger("click");
+        expect(await readBlob(blobs[0])).not.toContain("hidden one");
+        await view.find('[data-action="png"]').trigger("click");
+        await flushPromises();
+        const [figure] = plotly.toImage.mock.calls[0] as unknown as [
+            { layout: { title: { subtitle: { text: string } } } },
+        ];
+        expect(figure.layout.title.subtitle.text).not.toContain(
+            "Local references",
         );
     });
 

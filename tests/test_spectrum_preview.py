@@ -256,7 +256,7 @@ class ProcessingTests(SimpleTestCase):
         self.assertEqual(len(statements), 3)
         self.assertEqual(
             processing_statement("supplied"),
-            "Values as supplied in the file, no calculation by ManuSpectrum",
+            "Values as deposited in the file, not processed by ManuSpectrum.",
         )
 
 

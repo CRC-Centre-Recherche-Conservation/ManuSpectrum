@@ -761,10 +761,10 @@ const processing = computed(() =>
 );
 const COMPUTED_STATEMENT = () =>
     $gettext(
-        "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
+        "Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W).",
     );
 const SUPPLIED_STATEMENT = () =>
-    $gettext("Values as supplied in the file, no calculation by ManuSpectrum");
+    $gettext("Values as deposited in the file, not processed by ManuSpectrum.");
 const processingLines = computed(() => {
     const { kind, computed: computedNames, supplied } = processing.value;
     if (kind === "computed") return [COMPUTED_STATEMENT()];
@@ -778,11 +778,24 @@ const processingLines = computed(() => {
     }
     return lines;
 });
+const processingTag = computed(() => {
+    const {
+        kind,
+        computed: computedNames,
+        supplied,
+        mismatches,
+    } = processing.value;
+    if (kind === "computed") return $gettext("Calibrated data");
+    if (kind === "supplied") return $gettext("As deposited");
+    const stated = computedNames.length + supplied.length + mismatches.length;
+    return stated > 0 ? $gettext("Mixed data") : "";
+});
+const processingHelp = computed(() => processingLines.value.join(" "));
 const mismatchLines = computed(() =>
     processing.value.mismatches.map((name) =>
         interpolate(
             $gettext(
-                "%{name}: values as supplied in the file. The configuration expects a white reference column this file does not hold.",
+                "%{name}: Values as deposited in the file. The configuration expects a white standard column this file does not hold.",
             ),
             { name },
             true,
@@ -2037,7 +2050,10 @@ function sourceLine(): string {
 
 /** The source line of the PNG, with the line table's source when the lens drew lines. */
 function exportSource(shapes: readonly Partial<Shape>[]): string {
-    const source = sourceLine();
+    const references = referencesSource();
+    const source = references
+        ? `${sourceLine()} · ${references}`
+        : sourceLine();
     const version = lens.table.value?.version;
     if (!version || shapes.length === 0) return source;
     const lines = interpolate(
@@ -2046,6 +2062,29 @@ function exportSource(shapes: readonly Partial<Shape>[]): string {
         true,
     );
     return `${source} · ${lines}`;
+}
+
+/** « Local references: R1 name, … », without the closing words each export adds. */
+function referenceNames(): string {
+    return interpolate(
+        $gettext("Local references: %{names}"),
+        {
+            names: refs.drawnReferences.value
+                .map((reference) => `R${reference.number} ${reference.name}`)
+                .join(", "),
+        },
+        true,
+    );
+}
+
+/** The PNG's second line, naming the visible local references; empty without one. */
+function referencesSource(): string {
+    if (refs.drawnReferences.value.length === 0) return "";
+    return interpolate(
+        $gettext("%{names} \u2014 supplied by the user, not from ManuSpectrum"),
+        { names: referenceNames() },
+        true,
+    );
 }
 
 /**
@@ -2095,18 +2134,43 @@ async function downloadPng(): Promise<void> {
     }
 }
 
+function csvReferencesNote(): string {
+    return interpolate(
+        $gettext("%{names}, supplied by the user, not from ManuSpectrum"),
+        { names: referenceNames() },
+        true,
+    );
+}
+
 /** The values drawn, treatment included and offset left out, under a line saying so. */
 function downloadCsv(): void {
     const text = workshopCsv(
-        drawn.value.map((curve) => ({
-            label: curve.label,
-            x: curve.x,
-            y: curve.y,
-        })),
+        drawn.value
+            .map((curve) => ({
+                label: curve.label,
+                x: curve.x,
+                y: curve.y,
+            }))
+            .concat(
+                refs.drawnReferences.value.map((reference) => ({
+                    label: refs.labels.value.hover(
+                        reference.number,
+                        reference.name,
+                    ),
+                    x: reference.x,
+                    y: reference.y,
+                })),
+            ),
         titles.value.x || "X",
         titles.value.y || "Y",
         csvNote.value,
-        [...processingLines.value, ...mismatchLines.value],
+        [
+            ...processingLines.value,
+            ...mismatchLines.value,
+            ...(refs.drawnReferences.value.length > 0
+                ? [csvReferencesNote()]
+                : []),
+        ],
     );
     const url = URL.createObjectURL(
         new Blob([text], { type: "text/csv;charset=utf-8" }),
@@ -2287,6 +2351,24 @@ function chooseView(event: Event): void {
                         />
                     </template>
                 </XrfLensControls>
+                <HelpTip
+                    v-if="processingTag"
+                    class="processing-tip"
+                    :text="processingHelp"
+                    placement="below"
+                    align="end"
+                    toggle
+                >
+                    <template #default="{ describedby }">
+                        <button
+                            type="button"
+                            class="processing-tag"
+                            :aria-describedby="describedby"
+                        >
+                            {{ processingTag }}
+                        </button>
+                    </template>
+                </HelpTip>
             </div>
             <p
                 v-if="treatments.mixed"
@@ -2297,13 +2379,6 @@ function chooseView(event: Event): void {
                         "These spectra come from different configurations: only the treatments they share are offered.",
                     )
                 }}</span>
-            </p>
-            <p
-                v-for="(line, index) in processingLines"
-                :key="`processing-${index}`"
-                class="note processing"
-            >
-                <span>{{ line }}</span>
             </p>
             <p
                 v-for="(line, index) in mismatchLines"
@@ -2438,13 +2513,6 @@ function chooseView(event: Event): void {
                     @toggle-element="lens.toggleElement($event.symbol)"
                 />
             </div>
-            <p class="note">
-                <span>{{
-                    $gettext(
-                        "Intensities are not comparable in absolute value across instruments.",
-                    )
-                }}</span>
-            </p>
         </template>
         <input
             ref="referenceInput"
@@ -2567,6 +2635,22 @@ function chooseView(event: Event): void {
     cursor: pointer;
 }
 
+.xy-workshop .processing-tip {
+    margin-inline-start: auto;
+}
+
+.xy-workshop .processing-tag {
+    min-block-size: 1.5rem;
+    padding-inline: 0.5rem;
+    border: 0.0625rem solid var(--border-hover);
+    border-radius: 999rem;
+    background: transparent;
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: 0.75rem;
+    cursor: help;
+}
+
 .xy-workshop .treatment {
     display: inline-flex;
     align-items: center;
@@ -2627,6 +2711,7 @@ function chooseView(event: Event): void {
 
 .xy-workshop .retry:focus-visible,
 .xy-workshop select:focus-visible,
+.xy-workshop .processing-tag:focus-visible,
 .xy-workshop .segmented button:focus-visible {
     outline: 0.125rem solid var(--blue-text);
     outline-offset: 0.125rem;

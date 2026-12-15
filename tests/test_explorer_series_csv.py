@@ -381,13 +381,15 @@ class SeriesCsvTests(CorpusCase):
         (computed,) = [c for c in comments if "A.csv" in c]
         (supplied,) = [c for c in comments if "B.csv" in c]
         self.assertIn(
-            "; processing Computed by ManuSpectrum: (target \u2212 dark) \u00f7 "
-            "(white reference \u2212 dark)",
+            "; processing Data calibrated by ManuSpectrum: reflectance "
+            "R = (S \u2212 D) / (W \u2212 D), the sample signal (S) corrected "
+            "for the dark signal (D, 0 when the file gives none) and "
+            "referenced to the white standard (W).",
             computed,
         )
         self.assertIn(
-            "; processing Values as supplied in the file, no calculation by "
-            "ManuSpectrum",
+            "; processing Values as deposited in the file, not processed by "
+            "ManuSpectrum.",
             supplied,
         )
 

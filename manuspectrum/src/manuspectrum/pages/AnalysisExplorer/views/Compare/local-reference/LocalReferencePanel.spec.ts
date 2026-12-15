@@ -148,7 +148,14 @@ describe("LocalReferencePanel", () => {
         expect(w.findAll("tbody tr")).toHaveLength(5);
     });
 
-    it("pre-sets In % when the file tops out near 100", async () => {
+    it("names the Y unit choice « fraction (0–1) / percent (%) »", async () => {
+        const w = await open(file(FORS));
+        expect(w.find(".percent").text()).toContain("Y unit");
+        expect(w.find("[data-percent='off']").text()).toBe("Fraction (0–1)");
+        expect(w.find("[data-percent='on']").text()).toBe("Percent (%)");
+    });
+
+    it("pre-sets Percent (%) when the file tops out near 100", async () => {
         const w = await open(file(FORS));
         const on = w.find("[data-percent='on']");
         expect(on.attributes("aria-pressed")).toBe("true");
@@ -158,7 +165,7 @@ describe("LocalReferencePanel", () => {
         expect(on.attributes("aria-pressed")).toBe("false");
     });
 
-    it("does not suggest In % when the file is already 0-1", async () => {
+    it("does not suggest Percent (%) when the file is already 0-1", async () => {
         const w = await open(file(PLAIN));
         expect(w.find("[data-percent='off']").attributes("aria-pressed")).toBe(
             "true",
@@ -315,7 +322,7 @@ describe("LocalReferencePanel", () => {
         expect(w.emitted("cancel")).toBeUndefined();
     });
 
-    it("emits the values as supplied when In % is switched off", async () => {
+    it("emits the values as supplied when Percent (%) is switched off", async () => {
         const w = await open(file(FORS));
         await w.find("[data-percent='off']").trigger("click");
         await add(w).trigger("click");
