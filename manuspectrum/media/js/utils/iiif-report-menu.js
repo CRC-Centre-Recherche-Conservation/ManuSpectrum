@@ -14,9 +14,6 @@ export function init(root) {
     let latest = 0;
 
     function say(text) {
-        if (!status) {
-            return;
-        }
         const turn = ++latest;
         status.textContent = "";
         if (!text) {
@@ -27,11 +24,7 @@ export function init(root) {
                 status.textContent = text;
             }
         };
-        if (typeof requestAnimationFrame === "function") {
-            requestAnimationFrame(write);
-        } else {
-            setTimeout(write, 0);
-        }
+        requestAnimationFrame(write);
     }
 
     async function copy(url) {
@@ -45,7 +38,7 @@ export function init(root) {
 
     function onClick(event) {
         const button = event.target.closest("[data-ms-copy-url]");
-        if (button && root.contains(button)) {
+        if (button) {
             copy(button.dataset.msCopyUrl);
         }
     }
@@ -53,7 +46,7 @@ export function init(root) {
     function onKeydown(event) {
         if (event.key === "Escape" && root.open) {
             root.open = false;
-            root.querySelector("summary")?.focus();
+            root.querySelector("summary").focus();
         }
     }
 
@@ -84,8 +77,4 @@ export function init(root) {
     };
 }
 
-if (typeof document !== "undefined") {
-    document
-        .querySelectorAll("[data-ms-iiif-menu]")
-        .forEach((root) => init(root));
-}
+document.querySelectorAll("[data-ms-iiif-menu]").forEach((root) => init(root));

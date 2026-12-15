@@ -128,4 +128,17 @@ describe("iiif-report-menu", () => {
         expect(writeText).not.toHaveBeenCalled();
         expect(root.open).toBe(true);
     });
+
+    it("wires every menu already in the page when it is loaded", async () => {
+        destroy();
+        vi.resetModules();
+        await import("./iiif-report-menu.js");
+
+        root.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        );
+
+        expect(root.open).toBe(false);
+        expect(document.activeElement).toBe(root.querySelector("summary"));
+    });
 });
