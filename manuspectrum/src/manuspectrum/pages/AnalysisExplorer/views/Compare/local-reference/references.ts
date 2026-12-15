@@ -30,11 +30,16 @@ function newId(): string {
         : `local-reference-${++counter}`;
 }
 
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
+const CONTROL =
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 function clean(text: string): string {
     return text.replace(CONTROL, "").trim();
+}
+
+function bound(text: string): string {
+    return Array.from(text).slice(0, MAX_NAME).join("").trim();
 }
 
 function referenceName(fileName: string, series: ReadSeries[], i: number) {
@@ -42,7 +47,7 @@ function referenceName(fileName: string, series: ReadSeries[], i: number) {
     const base = clean(dot > 0 ? fileName.slice(0, dot) : fileName);
     const full =
         series.length > 1 ? `${base} · ${clean(series[i].name)}` : base;
-    return full.slice(0, MAX_NAME).trim();
+    return bound(full);
 }
 
 function lowestFreeNumber(list: readonly LocalReference[]): number {
@@ -107,10 +112,8 @@ export function useLocalReferences(windowId: () => string) {
     }
 
     function rename(id: string, name: string) {
-        change(id, (r) => ({
-            ...r,
-            name: clean(name).slice(0, MAX_NAME).trim(),
-        }));
+        const next = bound(clean(name));
+        change(id, (r) => ({ ...r, name: next || r.name }));
     }
 
     function remove(id: string) {

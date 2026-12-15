@@ -69,6 +69,28 @@ describe("local references", () => {
         ]);
     });
 
+    it("removes bidi controls from a name", () => {
+        const refs = useLocalReferences(() => A);
+        refs.add([one()], "ab\u202ecd\u2066ef\u200fgh.csv", reading());
+        expect(refs.references.value[0].name).toBe("abcdefgh");
+    });
+
+    it("never splits a surrogate pair when bounding a name", () => {
+        const refs = useLocalReferences(() => A);
+        refs.add([one()], `${"a".repeat(79)}\u{1F600}b.csv`, reading());
+        const name = refs.references.value[0].name;
+        expect(Array.from(name)).toHaveLength(80);
+        expect(name.endsWith("\u{1F600}")).toBe(true);
+    });
+
+    it("keeps the previous name when renamed to nothing", () => {
+        const refs = useLocalReferences(() => A);
+        const id = refs.add([one()], "blue.csv", reading()).added[0].id;
+        refs.rename(id, "   ");
+        refs.rename(id, "\u0001");
+        expect(refs.references.value[0].name).toBe("blue");
+    });
+
     it("remembers the last reading per window", () => {
         const refs = useLocalReferences(() => A);
         expect(refs.lastReading.value).toBeNull();
