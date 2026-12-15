@@ -251,4 +251,117 @@ describe("LocalReferenceLegend", () => {
         expect(view.find("[role='menu']").exists()).toBe(false);
         expect(document.activeElement).toBe(more.element);
     });
+
+    describe("with the menu in the top layer", () => {
+        function withPopover<T>(run: () => Promise<T>): Promise<T> {
+            const proto = HTMLElement.prototype as {
+                showPopover?: () => void;
+                hidePopover?: () => void;
+            };
+            proto.showPopover = vi.fn();
+            proto.hidePopover = vi.fn();
+            return run().finally(() => {
+                delete proto.showPopover;
+                delete proto.hidePopover;
+            });
+        }
+
+        async function openMenu(view: VueWrapper, id = 0) {
+            await view.findAll("[data-action='more']")[id].trigger("click");
+            await view.vm.$nextTick();
+            await view.vm.$nextTick();
+        }
+
+        it("closes on a press outside the menu", () =>
+            withPopover(async () => {
+                const view = mountLegend([reference(1)]);
+                await openMenu(view);
+                expect(view.find("[role='menu']").exists()).toBe(true);
+                document.body.dispatchEvent(
+                    new Event("pointerdown", { bubbles: true }),
+                );
+                await view.vm.$nextTick();
+                expect(view.find("[role='menu']").exists()).toBe(false);
+            }));
+
+        it("moves the focus to the next entry's menu button after Remove", () =>
+            withPopover(async () => {
+                const view = mountLegend([reference(1), reference(2)]);
+                await openMenu(view);
+                await view.get("[data-action='remove']").trigger("click");
+                await view.vm.$nextTick();
+                await view.vm.$nextTick();
+                expect(view.find("[role='menu']").exists()).toBe(false);
+                expect(document.activeElement).toBe(
+                    view.get('[data-reference="r2"] [data-action="more"]')
+                        .element,
+                );
+            }));
+
+        it("puts the focus in the name field after Rename", () =>
+            withPopover(async () => {
+                const view = mountLegend([reference(1)]);
+                await openMenu(view);
+                await view.get("[data-action='rename']").trigger("click");
+                await view.vm.$nextTick();
+                await view.vm.$nextTick();
+                expect(view.find("[role='menu']").exists()).toBe(false);
+                expect(document.activeElement).toBe(
+                    view.get("[data-action='rename-input']").element,
+                );
+            }));
+
+        it("places the menu again when the window is resized", () =>
+            withPopover(async () => {
+                const view = mountLegend([reference(1)]);
+                const button = view.get("[data-action='more']").element;
+                let top = 100;
+                button.getBoundingClientRect = () =>
+                    ({
+                        left: 100,
+                        right: 130,
+                        top,
+                        bottom: top + 30,
+                        width: 30,
+                    }) as DOMRect;
+                await openMenu(view);
+                const menu = view.get("[role='menu']").element as HTMLElement;
+                const before = menu.style.insetBlockStart;
+                top = 200;
+                window.dispatchEvent(new Event("resize"));
+                await view.vm.$nextTick();
+                expect(menu.style.insetBlockStart).not.toBe(before);
+            }));
+
+        it("closes when its button scrolls out of sight", () =>
+            withPopover(async () => {
+                let report: IntersectionObserverCallback = () => undefined;
+                vi.stubGlobal(
+                    "IntersectionObserver",
+                    class {
+                        constructor(callback: IntersectionObserverCallback) {
+                            report = callback;
+                        }
+                        observe() {}
+                        disconnect() {}
+                    },
+                );
+                try {
+                    const view = mountLegend([reference(1)]);
+                    await openMenu(view);
+                    report(
+                        [
+                            {
+                                isIntersecting: false,
+                            } as IntersectionObserverEntry,
+                        ],
+                        {} as IntersectionObserver,
+                    );
+                    await view.vm.$nextTick();
+                    expect(view.find("[role='menu']").exists()).toBe(false);
+                } finally {
+                    vi.unstubAllGlobals();
+                }
+            }));
+    });
 });

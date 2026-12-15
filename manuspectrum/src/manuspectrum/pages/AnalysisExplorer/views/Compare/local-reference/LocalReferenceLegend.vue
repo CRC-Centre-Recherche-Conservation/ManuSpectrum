@@ -486,7 +486,6 @@ function cancelRename(): void {
 .local-reference-legend .menu {
     position: fixed;
     inset: auto;
-    display: grid;
     margin: 0;
     overflow: auto;
     min-inline-size: 11rem;
@@ -496,6 +495,10 @@ function cancelRename(): void {
     background: var(--surface);
     box-shadow: var(--shadow-md);
     list-style: none;
+}
+
+.local-reference-legend .menu:popover-open {
+    display: grid;
 }
 
 .local-reference-legend .menu button {
