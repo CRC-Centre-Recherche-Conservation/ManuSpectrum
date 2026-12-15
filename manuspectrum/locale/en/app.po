@@ -10,10 +10,6 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue:227
-msgid "% → 0–1"
-msgstr ""
-
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts:204
 msgid "%{names} added"
 msgstr ""
@@ -1178,10 +1174,6 @@ msgstr ""
 msgid "As measured"
 msgstr ""
 
-#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:632
-msgid "As supplied"
-msgstr ""
-
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/MapView.vue:563
 msgid "at least %{n} attestation"
 msgid_plural "at least %{n} attestations"
@@ -1477,10 +1469,6 @@ msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/PeakIdentifier.vue:202
 msgid "Compton scatter"
-msgstr ""
-
-#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:740
-msgid "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/functions/SummaryConfigForm/SummaryConfigForm.vue:391
@@ -2462,10 +2450,6 @@ msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/LightTable.vue:589
 msgid "Imaging light table"
-msgstr ""
-
-#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue:640
-msgid "In % (÷100)"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/LayerThumb.vue:57
@@ -4676,10 +4660,6 @@ msgstr ""
 msgid "use with caution"
 msgstr ""
 
-#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue:745
-msgid "Values as supplied in the file, no calculation by ManuSpectrum"
-msgstr ""
-
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Map/components/MaterialsControl.vue:248
 msgid "via its Component"
 msgstr ""
@@ -4951,14 +4931,41 @@ msgid "%{names}, supplied by the user, not from ManuSpectrum"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
-msgid "Computed"
+msgid "Calibrated data"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
-msgid "Mixed"
+msgid "Raw data"
 msgstr ""
 
 #: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
-msgctxt "processing of the values"
-msgid "As supplied"
+msgid "Calibrated and raw"
+msgstr ""
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "Calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D) and referenced to the white standard (W)."
+msgstr ""
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "Values as deposited in the file, not processed by ManuSpectrum."
+msgstr ""
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "%{name}: values as deposited in the file. The configuration expects a white standard column this file does not hold."
+msgstr ""
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "Y unit"
+msgstr ""
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "Fraction (0–1)"
+msgstr ""
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "Percent (%)"
+msgstr ""
+
+#: manuspectrum/src/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyWorkshop.vue
+msgid "converted from %"
 msgstr ""

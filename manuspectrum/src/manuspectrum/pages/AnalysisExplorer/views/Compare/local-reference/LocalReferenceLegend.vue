@@ -26,7 +26,7 @@ const TOGGLE_EVENT = "toggle" as const;
  * legend: a dashed rule and a title naming them as local, outside
  * ManuSpectrum (both only while the window holds one), one entry each (an
  * eye, a dash-dot sample in the ink colour, **R n** and the name, then
- * « local file », plus « % → 0–1 » when the percentage was declared, and a
+ * « local file », plus « converted from % » when the percentage was declared, and a
  * « ⋯ » menu: Reading, Rename, Remove), then the « + Reference spectrum »
  * button, always shown. `addDisabledReason` (the parent's rule, such as the
  * limit) disables the button and is its description. The eye emits `toggle`
@@ -248,7 +248,7 @@ function cancelRename(): void {
                         <template v-if="reference.percent">
                             <span aria-hidden="true">·</span>
                             <span data-part="percent">{{
-                                $gettext("% → 0–1")
+                                $gettext("converted from %")
                             }}</span>
                         </template>
                     </span>

@@ -53,12 +53,12 @@ const SEPARATORS: readonly Separator[] = [",", ";", "\t", "whitespace"];
  * Shows how a local CSV or text file will be read as reference spectra, and
  * emits what to add. A native modal `<dialog>` opened on mount; Escape and
  * « Cancel » emit `cancel`, « Add » emits `add` with the series (Y divided by
- * 100 when « In % » is on) and the reading used. The file is read here, in
+ * 100 when « Percent (%) » is on) and the reading used. The file is read here, in
  * the browser, and never leaves it.
  *
  * `destination` titles the axes of the window the series join; `windowX` and
  * `windowYMax` describe its curves (null when it has none) and drive the
- * range line and the « In % » suggestion. `initial` is a reading applied as
+ * range line and the « Percent (%) » suggestion. `initial` is a reading applied as
  * it is (« Reading… » on a reference); `remembered` is the reading last used
  * in the window, of which a new file keeps the column roles only, when they
  * fit its width. `replacing` marks « Reading… » on a reference: the button
@@ -665,7 +665,7 @@ function setPercent(value: boolean): void {
                     </p>
 
                     <div class="percent">
-                        <span :id="percentId">{{ $gettext("Y values") }}</span>
+                        <span :id="percentId">{{ $gettext("Y unit") }}</span>
                         <span
                             class="pill"
                             role="group"
@@ -677,7 +677,7 @@ function setPercent(value: boolean): void {
                                 :aria-pressed="!percent"
                                 @click="setPercent(false)"
                             >
-                                {{ $gettext("As supplied") }}
+                                {{ $gettext("Fraction (0–1)") }}
                             </button>
                             <button
                                 type="button"
@@ -685,7 +685,7 @@ function setPercent(value: boolean): void {
                                 :aria-pressed="percent"
                                 @click="setPercent(true)"
                             >
-                                {{ $gettext("In % (÷100)") }}
+                                {{ $gettext("Percent (%)") }}
                             </button>
                         </span>
                         <span

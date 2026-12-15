@@ -57,14 +57,14 @@ describe("LocalReferenceLegend", () => {
         ).toBe("10 3 2 3");
     });
 
-    it("shows % → 0–1 when declared", () => {
+    it("shows converted from % when declared", () => {
         const view = mountLegend([
             reference(1, { percent: true }),
             reference(2),
         ]);
         const [first, second] = view.findAll("[data-reference]");
-        expect(first.text()).toContain("% → 0–1");
-        expect(second.text()).not.toContain("% → 0–1");
+        expect(first.text()).toContain("converted from %");
+        expect(second.text()).not.toContain("converted from %");
     });
 
     it("shows the add button alone, without a title, when there is no reference", () => {

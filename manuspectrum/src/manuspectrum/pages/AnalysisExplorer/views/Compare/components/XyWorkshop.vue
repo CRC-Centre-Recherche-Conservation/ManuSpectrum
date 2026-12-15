@@ -292,7 +292,7 @@ const resizeTick = inject(WINDOW_RESIZE_KEY, null);
 const linked = inject(LINKED_SELECTION_KEY, null);
 const announce = inject(ANNOUNCE_KEY, () => undefined);
 
-const { $gettext, $pgettext, $ngettext, interpolate } = useGettext();
+const { $gettext, $ngettext, interpolate } = useGettext();
 const store = useExplorerStore();
 const fallbackWindowId = useId();
 const windowKey = computed(() => props.windowId ?? fallbackWindowId);
@@ -761,10 +761,10 @@ const processing = computed(() =>
 );
 const COMPUTED_STATEMENT = () =>
     $gettext(
-        "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
+        "Calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D) and referenced to the white standard (W).",
     );
 const SUPPLIED_STATEMENT = () =>
-    $gettext("Values as supplied in the file, no calculation by ManuSpectrum");
+    $gettext("Values as deposited in the file, not processed by ManuSpectrum.");
 const processingLines = computed(() => {
     const { kind, computed: computedNames, supplied } = processing.value;
     if (kind === "computed") return [COMPUTED_STATEMENT()];
@@ -785,18 +785,17 @@ const processingTag = computed(() => {
         supplied,
         mismatches,
     } = processing.value;
-    if (kind === "computed") return $gettext("Computed");
-    if (kind === "supplied")
-        return $pgettext("processing of the values", "As supplied");
+    if (kind === "computed") return $gettext("Calibrated data");
+    if (kind === "supplied") return $gettext("Raw data");
     const stated = computedNames.length + supplied.length + mismatches.length;
-    return stated > 0 ? $gettext("Mixed") : "";
+    return stated > 0 ? $gettext("Calibrated and raw") : "";
 });
-const processingHelp = computed(() => processingLines.value.join("; "));
+const processingHelp = computed(() => processingLines.value.join(" "));
 const mismatchLines = computed(() =>
     processing.value.mismatches.map((name) =>
         interpolate(
             $gettext(
-                "%{name}: values as supplied in the file. The configuration expects a white reference column this file does not hold.",
+                "%{name}: values as deposited in the file. The configuration expects a white standard column this file does not hold.",
             ),
             { name },
             true,
