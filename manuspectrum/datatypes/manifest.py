@@ -72,73 +72,52 @@ class ManifestDataType(BaseDataType):
             return url
         return url
 
-    def validate(self, value, **kwargs):
+    def validate(self, value, row_number=None, source=None, **kwargs):
         """Validate the manifest value without creating any DB records or fetching anything.
 
-        A local reference (``manifest_registry.local_row`` after
-        ``_to_relative_path``, the rule ``pre_tile_save`` applies) must name a
-        stored globalid; any other URL is format-checked only. Creation is
-        handled exclusively in pre_tile_save().
+        An empty value is accepted; any other value must be one string. A
+        UUID must name a stored globalid; a local reference
+        (``manifest_registry.local_row`` after ``_to_relative_path``, the rule
+        ``pre_tile_save`` applies) must name a stored row; any other URL is
+        format-checked only. Creation is handled exclusively in pre_tile_save().
         """
-        errors = []
 
-        if value:
-            manifest_id = None
-            manifest_url = None
+        def error(message):
+            return self.create_error_message(
+                value, source, row_number, message, title=_("Invalid IIIF manifest")
+            )
 
-            if isinstance(value, dict):
-                manifest_id = value.get("manifest_id")
-                manifest_url = value.get("manifest_url")
-                if not manifest_id and not manifest_url:
-                    errors.append(
-                        {
-                            "type": "ERROR",
-                            "message": _("Manifest must have a URL or ID"),
-                        }
-                    )
-                    return errors
+        if not value:
+            return []
+        if not isinstance(value, str):
+            return [error(_("A IIIF manifest is one URL."))]
 
-            elif isinstance(value, str):
-                try:
-                    uuid.UUID(value)
-                    manifest_id = value
-                except ValueError:
-                    manifest_url = value
+        try:
+            uuid.UUID(value)
+        except ValueError:
+            pass
+        else:
+            try:
+                IIIFManifest.objects.get(globalid=value)
+            except IIIFManifest.DoesNotExist:
+                return [error(_("Manifest ID does not exist"))]
+            return []
 
-            if manifest_id:
-                try:
-                    IIIFManifest.objects.get(globalid=manifest_id)
-                except IIIFManifest.DoesNotExist:
-                    errors.append(
-                        {"type": "ERROR", "message": _("Manifest ID does not exist")}
-                    )
+        manifest_url = self._normalize_url(value)
 
-            elif manifest_url:
-                manifest_url = self._normalize_url(manifest_url)
+        # Local manifest reference.
+        lookup = self._to_relative_path(manifest_url) or manifest_url
+        is_local, row = manifest_registry.local_row(lookup)
+        if is_local:
+            return [error(_("Manifest not found"))] if row is None else []
 
-                # Case 1: local manifest reference.
-                lookup = self._to_relative_path(manifest_url) or manifest_url
-                is_local, row = manifest_registry.local_row(lookup)
-                if is_local:
-                    if row is None:
-                        errors.append(
-                            {
-                                "type": "ERROR",
-                                "message": _("Manifest not found"),
-                            }
-                        )
-                    return errors
-
-                # Case 2: external URL — cheap FORMAT gate only, NO network.
-                # validate() must stay pure (it is also skipped on user-less
-                # server saves), so reachability + IIIF compliance are checked
-                # in pre_tile_save(), the side-effecting lifecycle hook.
-                try:
-                    manifest_registry.check_url_format(manifest_url)
-                except ValidationError:
-                    errors.append({"type": "ERROR", "message": _("Invalid URL format")})
-
-        return errors
+        # External URL: format gate only, no network (validate() is skipped on
+        # user-less saves; reachability is checked in pre_tile_save()).
+        try:
+            manifest_registry.check_url_format(manifest_url)
+        except ValidationError:
+            return [error(_("Invalid URL format"))]
+        return []
 
     def pre_tile_save(self, tile, nodeid):
         """Ensure the IIIFManifest DB record exists and store its local path.
@@ -155,8 +134,12 @@ class ManifestDataType(BaseDataType):
         manifest.
         """
         value = tile.data.get(str(nodeid))
-        if not value or not isinstance(value, str):
+        if not value:
             return
+        if not isinstance(value, str):
+            raise FailParsingManifestIIIF(
+                f"A IIIF manifest is one URL, not {type(value).__name__}"
+            )
 
         # Skip UUIDs (legacy manifest_id references)
         try:

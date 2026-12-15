@@ -17,6 +17,7 @@ from django.utils import translation
 import requests
 
 from manuspectrum.utils.http import UnsafeURLError
+from manuspectrum.utils.manifest_registry import FailParsingManifestIIIF
 
 
 def resolves_publicly():
@@ -583,27 +584,18 @@ class TestManifestValidation(TestCase):
             self.datatype.validate("https://example.org/iiif/book1/manifest")
             mock_manifest_model.objects.create.assert_not_called()
 
-    def test_validate_dict_without_id_or_url_returns_error(self):
-        """Validating a dict without manifest_id or manifest_url should error."""
-        errors = self.datatype.validate({"invalid_key": "value"})
+    def test_validate_refuses_a_value_that_is_not_one_string(self):
+        for value in (["javascript:alert(1)"], {"manifest_id": "x"}, 42, True):
+            with self.subTest(value=value):
+                errors = self.datatype.validate(value)
+                self.assertEqual(len(errors), 1)
+                self.assertIn("A IIIF manifest is one URL.", str(errors[0]["message"]))
+                self.assertTrue(errors[0]["title"])
+
+    def test_validate_malformed_url_error_has_a_title(self):
+        errors = self.datatype.validate("not a url")
         self.assertEqual(len(errors), 1)
-        self.assertIn("must have a URL or ID", str(errors[0]["message"]))
-
-    @patch("manuspectrum.datatypes.manifest.IIIFManifest")
-    def test_validate_dict_with_manifest_id(self, mock_manifest_model):
-        """Validating a dict with manifest_id should check existence."""
-        test_uuid = str(uuid.uuid4())
-        mock_manifest_model.objects.get.return_value = MagicMock()
-
-        errors = self.datatype.validate({"manifest_id": test_uuid})
-        self.assertEqual(errors, [])
-
-    def test_validate_dict_with_manifest_url(self):
-        """Validating a dict with a well-formed manifest_url passes (format only)."""
-        errors = self.datatype.validate(
-            {"manifest_url": "https://example.org/iiif/book1/manifest"}
-        )
-        self.assertEqual(errors, [])
+        self.assertTrue(errors[0]["title"])
 
     @patch("manuspectrum.utils.manifest_registry.IIIFManifest")
     def test_validate_local_path_passes_when_exists(self, mock_manifest_model):
@@ -1121,16 +1113,16 @@ class TestPreTileSave(TestCase):
         self.datatype.pre_tile_save(tile, nodeid)
         self.assertEqual(tile.data[nodeid], test_uuid)
 
-    def test_pre_tile_save_skips_dict_value(self):
-        """pre_tile_save should skip non-string values (dict)."""
-        nodeid = str(uuid.uuid4())
-        original_value = {"manifest_id": str(uuid.uuid4())}
-        tile = MagicMock()
-        tile.data = {nodeid: original_value}
+    def test_pre_tile_save_refuses_a_value_that_is_not_one_string(self):
+        for original_value in (["javascript:alert(1)"], {"manifest_id": "x"}, 42):
+            with self.subTest(value=original_value):
+                nodeid = str(uuid.uuid4())
+                tile = MagicMock()
+                tile.data = {nodeid: original_value}
 
-        self.datatype.pre_tile_save(tile, nodeid)
-        # Value should be untouched — pre_tile_save only handles strings
-        self.assertEqual(tile.data[nodeid], original_value)
+                with self.assertRaises(FailParsingManifestIIIF):
+                    self.datatype.pre_tile_save(tile, nodeid)
+                self.assertEqual(tile.data[nodeid], original_value)
 
     @patch("manuspectrum.utils.manifest_registry.fetch_iiif_manifest")
     @patch("manuspectrum.utils.manifest_registry.IIIFManifest")
