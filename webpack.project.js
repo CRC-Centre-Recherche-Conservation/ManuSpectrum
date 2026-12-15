@@ -16,10 +16,15 @@
  *   token keeps it, in front of the CSS minimizer. Each stylesheet
  *   entry of webpack/webpack-utils/build-filepath-lookup.js also emits its
  *   JavaScript stub under a .css name in `css/css/`; those are left alone.
+ * - Remote `@import`s are dropped from the emitted stylesheets
+ *   (webpack-project/drop-remote-css-imports.js): Arches' `app.css` imports Open Sans
+ *   from Google Fonts, and the local copy ships with `css/arches`.
  */
 const CssMinimizerPlugin = require('css-minimizer-webpack-plugin');
+const { DropRemoteCssImportsPlugin } = require('./webpack-project/drop-remote-css-imports');
 
 module.exports = {
+    plugins: [new DropRemoteCssImportsPlugin()],
     optimization: {
         minimizer: ['...', new CssMinimizerPlugin({ exclude: /^css\/css\// })],
         splitChunks: {

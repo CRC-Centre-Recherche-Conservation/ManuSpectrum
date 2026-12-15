@@ -299,6 +299,7 @@ SHAPES = {
         "sources": list,
         "authors": list,
         "date": dict,
+        "reportUrl": str,
         "unpublished": bool,
     },
     "AnalysisPayload": {
