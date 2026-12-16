@@ -330,10 +330,11 @@ group_forwarded() {
 # Each header nginx or Django owns appears exactly once, on every class of response.
 assert_one_of_each() { # assert_one_of_each LABEL RESPONSE-HEADERS
   local label="$1" out="$2" header
-  for header in Strict-Transport-Security Permissions-Policy Content-Security-Policy-Report-Only \
+  for header in Strict-Transport-Security Permissions-Policy Content-Security-Policy \
     X-Content-Type-Options X-Frame-Options Referrer-Policy Reporting-Endpoints; do
     equals "$label: exactly one $header" 1 "$(header_count "$header" <<<"$out")"
   done
+  equals "$label: no report-only policy" 0 "$(header_count Content-Security-Policy-Report-Only <<<"$out")"
   equals "$label: HSTS value" "max-age=3600" "$(header_value strict-transport-security <<<"$out")"
   equals "$label: no Server version" "nginx" "$(header_value server <<<"$out")"
 }
@@ -801,8 +802,13 @@ group_stream() {
 group_csp_report() {
   local out
   out="$(headers /page)"
-  equals "the policy names the report endpoint" 1 \
-    "$(grep -ic '^content-security-policy-report-only:.*report-uri /api/csp-report; report-to csp-endpoint' <<<"$out")"
+  equals "the enforced policy names the report endpoint" 1 \
+    "$(grep -ic "^content-security-policy: default-src 'self';.*report-uri /api/csp-report; report-to csp-endpoint" <<<"$out")"
+  out="$(headers /iiif/auth/2/token)"
+  equals "a page that sends its own policy keeps it alone (IIIF token page)" 1 \
+    "$(header_count Content-Security-Policy <<<"$out")"
+  equals "the IIIF token page's own frame-ancestors reaches the browser" "frame-ancestors *" \
+    "$(header_value content-security-policy <<<"$out")"
   equals "Reporting-Endpoints names the same endpoint" 'csp-endpoint="/api/csp-report"' \
     "$(header_value reporting-endpoints <<<"$out")"
   equals "csp-report: exactly one Reporting-Endpoints" 1 "$(header_count Reporting-Endpoints <<<"$out")"

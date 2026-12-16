@@ -496,7 +496,7 @@ print(",".join(sorted(found)))
 
   headers="$(edge_headers /en/)"
   expect "/en/ through nginx" "HTTP/2 200" "$(status_line "$headers")"
-  for name in strict-transport-security permissions-policy content-security-policy-report-only \
+  for name in strict-transport-security permissions-policy content-security-policy \
     x-content-type-options x-frame-options referrer-policy; do
     expect "header $name sent once" 1 "$(header_count "$name" "$headers")"
   done
