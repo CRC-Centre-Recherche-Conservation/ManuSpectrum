@@ -849,7 +849,7 @@ change shows within a minute (reload after waiting). Browser in a private window
   parties of the privacy policy (`tiles.openfreemap.org`, the holding institutions' IIIF servers,
   `iiif.unicaen.fr` on the homepage), and no 4xx or 5xx except the expected ones; the console lists
   no Content-Security-Policy refusal (any one is a page the enforced policy breaks: record it in the issue for F5).
-- [ ] *CSP reports reach the server*: on any page, force a violation of `object-src 'none'` from the console:
+- [ ] *CSP reports reach the server*: on any page, force a violation of `object-src 'self' blob:` (an object from another origin) from the console:
   `document.body.append(Object.assign(document.createElement('object'), {data: 'https://csp-test.invalid/x?k=1'}))`.
   Run it in Chromium AND in Firefox: Chromium sends the Reporting API body to `report-to`, Firefox the legacy body to
   `report-uri`. In Chromium also open DevTools → Application → Reporting API: the endpoint `csp-endpoint` is listed
