@@ -40,7 +40,7 @@
             <div class="mf-pv-desc" data-bind="visible: hasDescription, text: descriptionText"></div>
             <p class="mf-pv-none text-muted text-sm" data-bind="visible: !hasDescription()">{% trans "No description for this file." %}</p>
             <!-- ko if: facts().length -->
-            <h5 class="mf-pv-h">{% trans "Facts read from the file" %}</h5>
+            <h5 class="mf-pv-h">{% trans "Metadata read from the file header" %}</h5>
             <dl class="mf-pv-facts" data-bind="foreach: facts">
                 <dt data-bind="text: label"></dt>
                 <dd data-bind="text: text"></dd>

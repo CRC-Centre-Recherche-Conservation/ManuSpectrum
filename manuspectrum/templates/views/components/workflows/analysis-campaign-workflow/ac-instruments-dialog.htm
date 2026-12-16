@@ -1,0 +1,33 @@
+{% load i18n %}
+
+<dialog class="mf-modal" data-bind="mfModal: close, modalOpener: opener, attr: { 'aria-labelledby': titleId, id: dialogId }">
+    <div class="modal-header">
+        <button type="button" class="close" aria-label="{% trans 'Close' %}" data-bind="click: close"><span aria-hidden="true">&times;</span></button>
+        <h4 class="modal-title" data-bind="attr: { id: titleId }">{% trans "Instruments of the campaign" %}</h4>
+    </div>
+
+    <div class="modal-body mf-codes-body">
+        <p class="help-block" data-bind="text: intro"></p>
+        <p class="mf-note" role="alert" data-bind="visible: error, text: error"></p>
+        <p class="mf-note" role="status" data-bind="visible: notice, text: notice"></p>
+        <p class="mf-empty" data-bind="visible: empty">{% trans "No measurement has a technique yet." %}</p>
+
+        <!-- ko if: ready -->
+        <!-- ko foreach: entries -->
+        <div class="form-group">
+            <label class="control-label" data-bind="attr: { for: selectId }, text: label"></label>
+            <select class="form-control" data-bind="select2Query: { select2Config: $parent.configOf($data) }, attr: { id: selectId }">
+                <!-- ko with: initial -->
+                <option selected data-bind="value: id, text: name"></option>
+                <!-- /ko -->
+            </select>
+        </div>
+        <!-- /ko -->
+        <!-- /ko -->
+    </div>
+
+    <div class="mf-modal-foot">
+        <button type="button" class="btn btn-primary btn-sm" data-bind="enable: !locked() && ready() && !empty, click: save">{% trans "Save" %}</button>
+        <button type="button" class="btn btn-default btn-sm" data-bind="click: close">{% trans "Cancel" %}</button>
+    </div>
+</dialog>

@@ -192,7 +192,7 @@ describe("documentsMoreHint", () => {
     it("names the number of listed documents when more matched", () => {
         const documents = Array.from({ length: 7 }, (_, i) => ({ id: `${i}` }));
         expect(documentsMoreHint({ documents, more: true })).toBe(
-            "The first 7 by name: type part of the name",
+            "First 7 by name: type part of the name to narrow the list",
         );
     });
 
@@ -247,6 +247,21 @@ describe("documentsAjax", () => {
         const { ajax, documents } = setup({ documents: [] }, null);
         ajax.transport({ data: ajax.data({}) }, vi.fn(), vi.fn());
         expect(documents).toHaveBeenCalledWith({ project: undefined, q: "" });
+    });
+
+    it("passes the holding it was built with", () => {
+        const documents = vi.fn().mockResolvedValue({ documents: [] });
+        const ajax = documentsAjax({
+            api: { documents },
+            getProject: () => null,
+            holding: "any",
+        });
+        ajax.transport({ data: ajax.data({}) }, vi.fn(), vi.fn());
+        expect(documents).toHaveBeenCalledWith({
+            project: undefined,
+            q: "",
+            holding: "any",
+        });
     });
 
     it("drops the answer of an abandoned query", async () => {
@@ -453,7 +468,7 @@ describe("statusCard", () => {
             },
         );
         expect(c.techniques.map((r) => r.stored)).toEqual([
-            "none stored",
+            "none attached",
             "raw file and CSV",
         ]);
     });

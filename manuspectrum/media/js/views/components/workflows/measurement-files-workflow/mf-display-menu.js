@@ -6,7 +6,9 @@
  * `tableRows` (the whole table, for « used in this batch »), `trigger` (the
  * element focus returns to and the menu is placed under), `onApply(choice)`
  * resolving to `{ok, text}` (`choice` is `"technique"` or a configuration
- * id), `onCreate(name)`, `onClose`.
+ * id), `onCreate(name)`, `onClose`. `restoreTechnique: false` leaves out
+ * « Restore the technique's display » (a host whose decision cannot reset a
+ * display to its technique's).
  */
 import ko from "knockout";
 import { t, tv } from "utils/i18n";
@@ -45,6 +47,7 @@ const viewModel = function (params) {
     this.listId = `mf-dmenu-list-${uid}`;
     this.position = { top: `${place.top}px`, left: `${place.left}px` };
     this.heading = menuHeading(params.rows.length);
+    this.canRestore = params.restoreTechnique !== false;
     this.q = ko.observable("");
     this.othersOpen = ko.observable(false);
     this.active = ko.observable(0);

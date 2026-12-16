@@ -30,6 +30,12 @@ describe("foldText", () => {
     it("drops accents and case", () => {
         expect(foldText("Réflexion ÉNERGIE")).toBe("reflexion energie");
     });
+
+    it("keeps the spaces, writes ß as ss and gives an empty text for null", () => {
+        expect(foldText("  Éléphant ")).toBe("  elephant ");
+        expect(foldText("Straße")).toBe("strasse");
+        expect(foldText(null)).toBe("");
+    });
 });
 
 describe("displayGroups", () => {

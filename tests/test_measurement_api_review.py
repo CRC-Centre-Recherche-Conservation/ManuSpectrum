@@ -25,6 +25,7 @@ from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.measurement_files import (
     catalogue,
     decisions,
+    matching,
     prepare,
     staging,
     undo,
@@ -838,7 +839,8 @@ class ActionValidationTests(ReviewCase):
         self.assertEqual(MeasurementNameCode.objects.get(code="k1").family, "xrf")
 
     def test_the_common_codes_are_listed_next_to_the_users_own(self):
-        body = self.client.get(reverse("api-measurement-codes")).json()
+        with mock.patch.object(matching, "_list_codes", return_value={"fors": "fors"}):
+            body = self.client.get(reverse("api-measurement-codes")).json()
         self.assertIn({"code": "FORS", "family": "fors"}, body["common"])
         self.assertIn({"code": "X", "family": "xrf"}, body["common"])
         self.assertEqual(
@@ -846,6 +848,10 @@ class ActionValidationTests(ReviewCase):
             sorted(c["code"] for c in body["common"]),
         )
         self.assertEqual(body["codes"], [])
+        self.assertEqual(
+            body["family_words"]["mass_spec"]["fr"], "Spectrométrie de masse"
+        )
+        self.assertEqual(set(body["family_words"]), set(decisions.FAMILIES))
 
     def test_deleting_a_code_needs_its_name(self):
         response = self.client.delete(reverse("api-measurement-codes"))
@@ -1619,7 +1625,8 @@ class ReadingTests(ReviewCase):
         self.assertEqual((rows[0]["pending"], rows[0]["settled"]), (2, 0))
         self.assertIn("keep_replicas", rows[0]["actions"])
         self.assertEqual(
-            rows[0]["label"], "Several files target the same analysis and role."
+            rows[0]["label"],
+            "Several files are assigned to the same analysis and role.",
         )
         pending = [r["pending"] for r in rows]
         self.assertEqual(pending, sorted(pending, reverse=True))
@@ -1677,7 +1684,7 @@ class ReadingTests(ReviewCase):
         rows = self.client.get(self.url("causes")).json()
         self.assertEqual(
             rows[0]["label"],
-            "Plusieurs fichiers visent la même analyse et le même rôle.",
+            "Plusieurs fichiers sont affectés à la même analyse pour le même rôle.",
         )
 
     def test_ready_to_write_when_nothing_is_pending(self):
@@ -1850,7 +1857,7 @@ def _error_literals():
     root = __import__("pathlib").Path(writer.__file__).parent
     found = set(writer.WRITE_ERRORS) | set(prepare.TIMEOUT_ERRORS.values())
     found.add(undo.UNDO_FAILED)
-    pattern = re.compile(r"(?:error\s*=\s*|_Refused\(|\"failed\",\s*)\"([a-z_]+)\"")
+    pattern = re.compile(r"(?:error\s*=\s*|Refused\(|\"failed\",\s*)\"([a-z_]+)\"")
     for name in SOURCES:
         found |= set(pattern.findall((root / name).read_text()))
     found -= {"", "failed"}
@@ -2095,6 +2102,132 @@ class AnalysisViewTests(ReviewCase):
         some = self.listing(q="C raw")
         self.assertEqual([r["name"] for r in some["analyses"]], ["C raw"])
         self.assertEqual(some["totals"], every["totals"])
+
+
+class GoldenTests(ReviewCase):
+    """The review rows and the preview as the measurement routes answered before their builders were shared."""
+
+    def answers(self):
+        item = self.upload("X7_f1r.mca", ELIO)
+        lone = self.upload("lone.csv", (base.CONTRACT / "xrf.csv").read_bytes())
+        self.reviewed()
+        listed = self.client.get(self.url("items")).json()
+        preview = self.client.get(
+            reverse("api-measurement-preview", args=[self.run.id, item.id])
+        ).json()
+        text = json.dumps([listed, preview])
+        for key, stand_in in (
+            (item.id, "<item>"),
+            (lone.id, "<lone>"),
+            (self.item(item).proposed_analysis_id, "<analysis>"),
+        ):
+            text = text.replace(str(key), stand_in)
+        listed, preview = json.loads(text)
+        return item, listed, preview
+
+    def test_the_review_rows_keep_their_shape(self):
+        _, listed, _ = self.answers()
+        self.assertEqual(
+            listed,
+            {
+                "items": [
+                    {
+                        "analysis": None,
+                        "assignable": True,
+                        "cause": "no_analysis",
+                        "cause_label": "No analysis matches this file.",
+                        "content_family": None,
+                        "decision": "pending",
+                        "display": {
+                            "auto": False,
+                            "config_id": None,
+                            "name": None,
+                            "source": "none",
+                        },
+                        "error": "",
+                        "error_label": "",
+                        "format": "csv",
+                        "group": "",
+                        "group_folio": "",
+                        "id": "<lone>",
+                        "name": "lone.csv",
+                        "origin": "upload",
+                        "outcome": "csv",
+                        "paired_item_id": None,
+                        "proposed_analysis_id": None,
+                        "reason": "",
+                        "reason_label": "",
+                        "relative_dir": "",
+                        "state": "prepared",
+                        "technique": None,
+                        "tokens": [
+                            {"meaning": "word", "piece": "lone", "source": "name"}
+                        ],
+                    },
+                    {
+                        "analysis": {"id": "<analysis>", "label": "X 7"},
+                        "assignable": True,
+                        "cause": "",
+                        "cause_label": "",
+                        "content_family": "xrf",
+                        "decision": "ready",
+                        "display": {
+                            "auto": True,
+                            "config_id": XY_PRESETS["xrf"]["config_id"],
+                            "name": XY_PRESETS["xrf"]["name"],
+                            "source": "technique",
+                        },
+                        "error": "",
+                        "error_label": "",
+                        "format": "elio_mca",
+                        "group": "",
+                        "group_folio": "f1r",
+                        "id": "<item>",
+                        "name": "X7_f1r.mca",
+                        "origin": "upload",
+                        "outcome": "csv",
+                        "paired_item_id": None,
+                        "proposed_analysis_id": "<analysis>",
+                        "reason": "",
+                        "reason_label": "",
+                        "relative_dir": "",
+                        "state": "prepared",
+                        "technique": {"label": "xrf", "preset": "xrf"},
+                        "tokens": [
+                            {"meaning": "code", "piece": "X7", "source": "common"},
+                            {"meaning": "folio", "piece": "f1r", "source": "name"},
+                        ],
+                    },
+                ],
+                "last_action": None,
+                "page": 1,
+                "pages": 1,
+                "ready_to_write": False,
+                "total": 2,
+            },
+        )
+
+    def test_the_preview_keeps_its_shape(self):
+        item, _, preview = self.answers()
+        self.assertEqual(
+            set(preview), {"csv", "description", "display", "facts", "warnings"}
+        )
+        self.assertEqual(
+            preview["csv"],
+            staging.read(self.run.id, f"{item.id}-converted.csv").decode(),
+        )
+        self.assertEqual(
+            preview["display"],
+            {
+                "config_id": XY_PRESETS["xrf"]["config_id"],
+                "name": XY_PRESETS["xrf"]["name"],
+                "config": preview["display"]["config"],
+                "source": "technique",
+            },
+        )
+        self.assertIsInstance(preview["display"]["config"], dict)
+        self.assertEqual(preview["facts"], self.item(item).facts)
+        self.assertEqual(preview["warnings"], self.item(item).warnings)
 
 
 class ChoicesCase(ReviewCase):
@@ -2678,7 +2811,7 @@ class ToConfirmTests(FileMakers, ChoicesCase):
         )
         self.assertEqual(
             rows["to_confirm"]["label"],
-            "The name is close to one analysis: to be confirmed.",
+            "The file name closely matches one analysis: confirmation required.",
         )
 
     def test_a_validation_is_replayed_after_an_earlier_removal(self):

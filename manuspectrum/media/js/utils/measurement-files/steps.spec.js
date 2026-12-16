@@ -41,3 +41,10 @@ describe("stepNameOf", () => {
         expect(stepNameOf("review")).toBe("mf-review");
     });
 });
+
+describe("stepNameOf prefix", () => {
+    it("defaults to mf and takes another workflow's prefix", () => {
+        expect(stepNameOf("review")).toBe("mf-review");
+        expect(stepNameOf("table", "ac")).toBe("ac-table");
+    });
+});

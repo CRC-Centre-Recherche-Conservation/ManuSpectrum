@@ -5,8 +5,9 @@
 worker heartbeat refreshes):
 
 - a run that is not ``written`` or ``undone`` loses its staging directory and
-  its rows, unless an item of it is ``written`` (its rows hold what an undo
-  needs: only its staging goes);
+  its rows, unless an item of it is ``written`` or a row of it is ``written``
+  or ``kept`` or failed its undo (its rows hold what an undo needs: only its
+  staging goes);
 - a run in ``preparing``, ``writing`` or ``undoing`` whose heartbeat is
   younger than that age is left alone;
 - a ``written`` or ``undone`` run loses its staging directory only. Its rows
@@ -15,6 +16,8 @@ worker heartbeat refreshes):
   (a write could use it once decided) or ``failed`` with an error a retry puts
   back, until twice that age after its last change; then it is purged like any
   other run (the writer answers ``bytes_missing``);
+- a purged analyses run also loses the manifest it started for its Document
+  that no tile names;
 - a name under ``uploadedfiles/`` that starts with the id of an item of a known
   run, that no ``File`` row references and that is older than ``ORPHAN_GRACE``,
   is a leftover of a write that rolled back and is removed.
@@ -39,6 +42,8 @@ from django.utils import timezone
 from arches.app.models.models import File
 
 from manuspectrum.accounts.embargo import single_pass
+from manuspectrum.analysis_batches import manifests
+from manuspectrum.constants.analysis_batches import RUN_KIND, UNDO_FAILED
 from manuspectrum.measurement_files import staging, writer
 from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
@@ -74,11 +79,14 @@ def _old_runs(cutoff):
 
 
 def _holds_written(run):
-    """Whether *run* keeps what an undo needs: written items, or an undo that failed."""
+    """Whether *run* keeps what an undo needs: written or kept items or rows, or an undo that failed."""
     return (
         run.state == "undoing"
         or run.items.filter(
             Q(state="written") | Q(state="failed", error="undo_failed")
+        ).exists()
+        or run.rows.filter(
+            Q(state__in=("written", "kept")) | Q(error=UNDO_FAILED)
         ).exists()
     )
 
@@ -131,6 +139,8 @@ def _purge_run(run, cutoff, limit, report, apply):
             drop_rows = False
             report.runs_deleted.remove(str(run.id))
         if drop_rows:
+            if locked.kind == RUN_KIND:
+                manifests.remove_unattached(locked)
             locked.delete()
             metrics.measurement_run("purged")
         elif _needs_staging(locked, limit):

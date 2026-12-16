@@ -530,7 +530,7 @@ def component_index():
 
 def analysis_index():
     index = make_index(
-        component_observed=("resource-instance",),
+        component_observed=("resource-instance-list",),
         analysis_technique_used=("reference",),
         label_of_name=("string",),
     )

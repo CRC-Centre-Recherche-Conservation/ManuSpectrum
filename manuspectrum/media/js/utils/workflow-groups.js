@@ -5,7 +5,10 @@
 export const WORKFLOW_GROUPS = [
     {
         key: "measurement",
-        pluginids: ["aaf54d75-ec9c-48da-84d8-de3b2d13745a"],
+        pluginids: [
+            "aaf54d75-ec9c-48da-84d8-de3b2d13745a",
+            "4063bed5-134e-4bec-89df-b3d65084d42b",
+        ],
     },
 ];
 

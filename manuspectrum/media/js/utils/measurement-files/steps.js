@@ -16,5 +16,8 @@ export const goToStep = (workflow, name) => {
     return true;
 };
 
-/** The name of the workflow step of a step key such as `review` or `run`. */
-export const stepNameOf = (key) => `mf-${key}`;
+/**
+ * The name of the workflow step of a step key such as `review` or `run`, under
+ * the workflow's prefix (`mf`: measurement files).
+ */
+export const stepNameOf = (key, prefix = "mf") => `${prefix}-${key}`;

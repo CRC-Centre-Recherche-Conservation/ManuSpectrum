@@ -206,6 +206,7 @@ WORKFLOW_KINDS = (
     "create-project-workflow",
     "import-biblissima-workflow",
     "measurement-files-workflow",
+    "analysis-campaign-workflow",
 )
 WORKFLOW_STATES = ("open", "stale")
 WORKFLOW_CLEANUP_OUTCOMES = ("cleaned", "kept_resources", "failed")
@@ -248,6 +249,8 @@ MEASUREMENT_FILE_OUTCOMES = (
     "kept",
 )
 MEASUREMENT_RUN_OUTCOMES = ("written", "undone", "purged")
+ANALYSIS_ROW_OUTCOMES = ("created", "completed", "failed", "removed", "kept")
+ANALYSIS_IMAGE_OUTCOMES = ("published", "failed", "removed", "kept")
 
 
 ZONE_STATES = ("measured", "estimated", "unstamped")
@@ -279,6 +282,22 @@ def measurement_run(outcome):
         ).inc()
     except Exception:
         logger.warning("metrics: measurement run not counted", exc_info=True)
+
+
+def analysis_row(outcome):
+    """Count one analyses-campaign row that changed state; never raises."""
+    try:
+        ANALYSIS_ROWS.labels(outcome=bounded(outcome, ANALYSIS_ROW_OUTCOMES)).inc()
+    except Exception:
+        logger.warning("metrics: analysis row not counted", exc_info=True)
+
+
+def analysis_image(outcome):
+    """Count one analyses-campaign image step (a published image, a row's failed images phase, a removed or kept manifest); never raises."""
+    try:
+        ANALYSIS_IMAGES.labels(outcome=bounded(outcome, ANALYSIS_IMAGE_OUTCOMES)).inc()
+    except Exception:
+        logger.warning("metrics: analysis image not counted", exc_info=True)
 
 
 def language_label(code):
@@ -536,6 +555,18 @@ MEASUREMENT_RUNS = Counter(
     "Measurement-files runs written, undone or purged as abandoned.",
     ["outcome"],
 )
+ANALYSIS_ROWS = Counter(
+    "manuspectrum_analysis_rows",
+    "Analyses-campaign rows by outcome: created or completed by the write, "
+    "failed, removed or kept by an undo.",
+    ["outcome"],
+)
+ANALYSIS_IMAGES = Counter(
+    "manuspectrum_analysis_images",
+    "Analyses-campaign images by outcome: published on the image server, a row's "
+    "images phase failed, manifests removed or kept by an undo or a cleanup.",
+    ["outcome"],
+)
 MEASUREMENT_PURGE_TIMESTAMP = gauge(
     "manuspectrum_measurement_purge_timestamp_seconds",
     "Unix time of the last completed measurement staging purge.",
@@ -687,6 +718,8 @@ def _vocabularies(tasks):
             },
         ),
         (MEASUREMENT_RUNS, {"outcome": MEASUREMENT_RUN_OUTCOMES}),
+        (ANALYSIS_ROWS, {"outcome": ANALYSIS_ROW_OUTCOMES}),
+        (ANALYSIS_IMAGES, {"outcome": ANALYSIS_IMAGE_OUTCOMES}),
     )
 
 

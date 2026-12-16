@@ -29,6 +29,7 @@ from arches.app.utils.permission_backend import assign_perm
 
 from manuspectrum.constants.measurement_files import REFUSAL_LABELS
 from manuspectrum.constants.xy_presets import DATA_FILE_NODE_ID
+from manuspectrum.measurement_files import catalogue as catalogue_module
 from manuspectrum.measurement_files import intake, prepare, staging
 from manuspectrum.permissions import memo
 from manuspectrum.models import MeasurementItem, MeasurementRun
@@ -119,6 +120,12 @@ class RunCreationTests(IntakeCase):
         )
         self.assertEqual(again.status_code, 200)
         self.assertEqual(MeasurementRun.objects.count(), 1)
+
+    def test_a_repeated_workflow_id_of_another_kind_is_not_found(self):
+        run = self.make_run(kind="analyses")
+        response, _ = self.create_run(workflow_id=str(run.pk))
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.content, b"")
 
     def test_another_users_workflow_id_is_a_bodyless_404(self):
         other = User.objects.create_user("other_ed", password="pw")
@@ -234,6 +241,12 @@ class RunViewTests(IntakeCase):
             size=1,
             **extra,
         )
+
+    def test_a_run_of_another_kind_is_not_found(self):
+        run = self.make_run(kind="analyses")
+        response = self.client.get(self.url("run", run))
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.content, b"")
 
     def test_the_run_names_its_stop_and_its_end(self):
         run = self.make_run(state="writing", stop_requested=True)
@@ -524,6 +537,17 @@ class MaxFileBytesTests(IntakeCase):
         self.set_widget({})
         self.assertEqual(intake.max_file_bytes(), 10 * 1024 * 1024)
         self.set_widget({"maxFilesize": "many"})
+        self.assertEqual(intake.max_file_bytes(), 10 * 1024 * 1024)
+
+    def test_the_byte_size_of_the_node_applies_with_the_widget_size(self):
+        self.set_widget({"maxFilesize": 10})
+        models.Node.objects.filter(pk=DATA_FILE_NODE_ID).update(
+            config={"maxFileSize": 3 * 1024 * 1024}
+        )
+        self.assertEqual(intake.max_file_bytes(), 3 * 1024 * 1024)
+        models.Node.objects.filter(pk=DATA_FILE_NODE_ID).update(
+            config={"maxFileSize": 30 * 1024 * 1024}
+        )
         self.assertEqual(intake.max_file_bytes(), 10 * 1024 * 1024)
 
 
@@ -1054,6 +1078,7 @@ class UploadPacketTests(IntakeCase):
         self.assertEqual(len(self.locks(queries)), 1)
 
     def test_the_query_count_of_a_packet_does_not_grow_with_its_files(self):
+        self.packet(self.make_run(), 1)
         small, large = self.make_run(), self.make_run()
         _, few = self.packet(small, 3)
         _, many = self.packet(large, 12)
@@ -1617,6 +1642,17 @@ class RouteEdgeTests(IntakeCase):
         )
         self.assertFalse(MeasurementRun.objects.exists())
 
+    def test_a_create_body_nested_beyond_the_parser_is_a_bad_request(self):
+        response = self.client.post(
+            reverse("api-measurement-run-create"),
+            "[" * 100000,
+            content_type="application/json",
+        )
+        self.assertEqual(
+            (response.status_code, response.json()["error"]), (400, "bad_request")
+        )
+        self.assertFalse(MeasurementRun.objects.exists())
+
     def test_an_empty_run_moved_to_a_document_without_editable_analysis_is_refused(
         self,
     ):
@@ -2087,3 +2123,55 @@ class ConcurrentRemoveTests(TransactionTestCase):
             removed = intake.remove_items(self.run, item_ids=[item.id])
         self.assertEqual(removed, 1)
         self.assertFalse(MeasurementItem.objects.filter(pk=item.pk).exists())
+
+
+class AnyDocumentPickerTests(IntakeCase):
+    def bare_document(self, name="Bare manuscript"):
+        return self.new_resource("document", name)
+
+    def listed(self, **query):
+        return self.client.get(reverse("api-measurement-documents"), query)
+
+    def test_the_default_list_omits_a_document_without_analysis(self):
+        bare = self.bare_document()
+        ids = {d["id"] for d in self.listed().json()["documents"]}
+        self.assertNotIn(str(bare.pk), ids)
+        self.assertIn(str(self.document.pk), ids)
+
+    def test_holding_any_lists_it_too_with_the_same_shape(self):
+        bare = self.bare_document()
+        body = self.listed(holding="any").json()
+        found = {d["id"]: d["name"] for d in body["documents"]}
+        self.assertEqual(found[str(bare.pk)], "Bare manuscript")
+        self.assertIn(str(self.document.pk), found)
+        self.assertEqual(set(body), {"documents", "more"})
+        self.assertEqual(set(body["documents"][0]), {"id", "name"})
+
+    def test_holding_editable_is_the_default(self):
+        bare = self.bare_document()
+        ids = {d["id"] for d in self.listed(holding="editable").json()["documents"]}
+        self.assertNotIn(str(bare.pk), ids)
+
+    def test_any_other_value_is_a_400(self):
+        self.assertEqual(self.listed(holding="all").status_code, 400)
+
+    def test_any_keeps_the_name_filter_the_cap_and_the_order(self):
+        for name in ("Ydoc 1", "Ydoc 2", "Ydoc 3"):
+            self.bare_document(name)
+        with mock.patch.object(views.catalogue, "EDITABLE_DOCUMENTS_LIMIT", 2):
+            body = self.listed(holding="any", q="ydoc").json()
+        self.assertEqual(
+            ([d["name"] for d in body["documents"]], body["more"]),
+            (["Ydoc 1", "Ydoc 2"], True),
+        )
+
+    def test_any_lists_only_the_documents_the_user_reads(self):
+        hidden = self.bare_document("Hidden manuscript")
+        with mock.patch.object(
+            catalogue_module,
+            "user_can_read_resource",
+            side_effect=lambda user, resource=None, **kw: resource.pk != hidden.pk,
+        ):
+            ids = {d["id"] for d in self.listed(holding="any").json()["documents"]}
+        self.assertNotIn(str(hidden.pk), ids)
+        self.assertIn(str(self.document.pk), ids)

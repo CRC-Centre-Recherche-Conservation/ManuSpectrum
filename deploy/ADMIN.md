@@ -109,7 +109,7 @@ IIIF manifest widget, which then shows « An error occurred while creating the m
 Arches opens a tool page only for a holder of `view_plugin` on that tool, and lists a bulk data
 manager module only for a holder of `view_etlmodule` on that module; a superuser holds both
 everywhere. Behind the pages, Arches lets only `Resource Editor` write records, keep a
-workflow's progress and run the bulk data manager. The grants (migration `0016`, `0021` for the measurement files workflow, and `0018` for
+workflow's progress and run the bulk data manager. The grants (migration `0016`, `0021` for the measurement files workflow, `0025` for the analysis campaign workflow, and `0018` for
 the Arches JSON importer) are the reference:
 
 | Tool | Groups |
@@ -118,6 +118,7 @@ the Arches JSON importer) are the reference:
 | New Project (`create-project-workflow`) | `Resource Editor` |
 | Import Biblissima (`import-biblissima-workflow`) and its API (`api/biblissima/*`) | `Resource Editor` |
 | Measurement files (`measurement-files-workflow`) and its API (`api/measurement-files/*`) | `Resource Editor` |
+| Analysis campaign (`analysis-campaign-workflow`) and its API (`api/analysis-batches/*`) | `Resource Editor` |
 | Bulk Data Manager (`bulk-data-manager`) | `Resource Editor` |
 | Image Service Manager (`image-service-manager`) | open: everyone; create, edit, delete: `Resource Editor`, `Resource Reviewer` |
 | Controlled List Manager (`controlled-list-manager`) | `RDM Administrator` (set by Arches) |
@@ -530,6 +531,56 @@ The screens are the workflow « Measurement files » (slug `measurement-files-wo
 0016 pattern); a run is seen only by its creator. « Delete » on a batch removes only the tiles the batch
 added and that are unchanged; a tile edited since is kept and reported, and nothing is removed while the
 batch is writing. The uploaded bytes stay in the staging area for 30 days (daily purge above).
+
+### Analysis campaign workflow
+
+The screens are the workflow « Analysis campaign » (slug `analysis-campaign-workflow`, same group of
+the workflows page; migration 0025 registers it and grants `view_plugin` to `Resource Editor`).
+A campaign run is seen only by its creator, like a measurement batch, and shares its staging area and
+daily purge. The cleanup of abandoned workflows and the monthly report know it by its slug. « Delete »
+acts on what the write journalled: a resource the campaign created is deleted unless something was
+added to it, it was published, or another record refers to it; a tile it added to an existing record
+is removed if unchanged; a field it filled is emptied if it still holds the written value. What is kept
+is listed with its reason. A reviewer (`Resource Reviewer`) can publish what a run created from its summary.
+
+- **Who.** `Resource Editor` opens the workflow and calls the API (`view_plugin` through migration 0025; every
+  view of `api/analysis-batches/` is limited to a run's creator). The table to fill in is
+  `GET /api/analysis-batches/runs/<run uuid>/workbook`, an `.xlsx` attachment served `private, no-store` while the run is collecting or
+  in review (409 otherwise).
+- **Staging purge.** The same daily pass (05:15, `purge_measurement_staging [--apply]`, `MEASUREMENT_STAGING_DAYS`)
+  covers campaign runs; it also removes the Document manifest a purged run started and no tile names.
+- **Settings** (`settings.py`, no environment variable):
+  - `ANALYSIS_IMAGE_MAX_BYTES` (100 MB): largest image accepted, see below.
+  - `ANALYSIS_BATCH_BULK_WRITE` (`True`): the writer inserts the tiles of the resources it creates in bulk; `False`
+    saves each with `Tile.save`, the slower reference path.
+  - `MEASUREMENT_*` (file size, files and bytes per request and per run, ZIP size, staging days) bound the
+    deposit of files, as for measurement files; a campaign takes at most 500 files and 500 MB per run.
+
+#### Images of a campaign
+
+- **What is public, and when.** The images of the Document and of the analyses are published on the image
+  server (Arches' Image Service Manager, one manifest per analysis) while the campaign is written, and are public from
+  then on: the embargo of an analysis does not cover its manifest. A row whose images fail stays written without
+  them, with the error shown; the workflow's retry action publishes them again.
+- **Staging disk.** The uploaded images sit in `MEDIA_ROOT/measurement-staging/` until the campaign is written and
+  for 30 days after (`MEASUREMENT_STAGING_DAYS`, daily purge above). The purge keeps the rows of a run that holds written
+  or kept rows, so the summary and « Delete » still work; only the bytes go. Size the disk for the deposit cap, 500 MB
+  per campaign, times the campaigns of a month.
+- **Per-image cap.** `ANALYSIS_IMAGE_MAX_BYTES` (100 MB, in `settings.py`) refuses a larger image with
+  `image_too_large`; nginx's `client_max_body_size 100m` on the upload routes is the same figure, so raising one
+  without the other changes nothing.
+- **What « Delete » removes.** For each analysis it created, the manifest, its `File` rows and the stored bytes under
+  `uploadedfiles/`. It keeps a manifest whose canvas carries an annotation (`manifest_annotated`), that another tile
+  names (`kept_linked`) or whose canvases changed since (`kept_modified`), and lists it. The Document's own manifest,
+  made at the Document step, is removed only when no tile names it.
+- **Cantaloupe's cache.** Cantaloupe keeps derivative tiles for 30 days
+  (`CANTALOUPE_CACHE_SERVER_DERIVATIVE_TTL_SECONDS`) in the `ms_cantaloupe_cache` volume, so a removed image can still
+  be served from it until it expires. The admin API is disabled in `compose.yaml`
+  (`CANTALOUPE_ENDPOINT_ADMIN_ENABLED=false`), so there is no purge call and a restart does not empty the cache. To
+  clear it by hand, as the restore does: `docker compose run --rm --no-deps -T --entrypoint sh cantaloupe -c 'find
+  /var/cache/cantaloupe -mindepth 1 -delete'` from the compose directory, then `make -C deploy restart`.
+- **Monitoring.** `manuspectrum_analysis_images_total{outcome}` (`published`, `failed`, `removed`, `kept`); no alert
+  reads it yet.
 
 ## Annotation zone frames
 

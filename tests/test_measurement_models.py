@@ -37,6 +37,13 @@ class MeasurementModelTests(TestCase):
         self.assertIsNotNone(run.transaction_id)
         self.assertIsNone(run.finished_at)
 
+    def test_run_kind_defaults_to_files(self):
+        run = MeasurementRun.objects.create(
+            id=uuid.uuid4(), user=self.user, document_id=uuid.uuid4(), language="fr"
+        )
+        self.assertEqual(run.kind, "files")
+        self.assertEqual(run.options, {})
+
     def test_transaction_id_unique(self):
         with self.assertRaises(IntegrityError), transaction.atomic():
             MeasurementRun.objects.create(

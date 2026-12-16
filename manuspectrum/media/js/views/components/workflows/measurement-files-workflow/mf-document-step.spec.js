@@ -31,6 +31,24 @@ vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-document-step.htm",
     async () => ({ default: await tpl() }),
 );
+vi.mock(
+    "templates/views/components/workflows/measurement-files-workflow/mf-document-picker.htm",
+    async () => {
+        const fs = await import("fs");
+        return {
+            default: fs
+                .readFileSync(
+                    "manuspectrum/templates/views/components/workflows/measurement-files-workflow/mf-document-picker.htm",
+                    "utf8",
+                )
+                .replace("{% load i18n %}", "")
+                .replace(
+                    /\{%\s*trans\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*%\}/g,
+                    (m, a, b) => a || b,
+                ),
+        };
+    },
+);
 vi.mock("bindings/select2-query", () => ({ default: {} }));
 vi.mock("utils/resource", () => ({
     default: { lookupResourceInstanceData: async () => null },
@@ -225,7 +243,7 @@ describe("document step on a run gone from the server", () => {
             return form;
         }, runStore);
         expect(el.querySelector(".mf-alert").textContent).toBe(
-            "This batch no longer exists on the server. « Delete », top right, erases it; then start the workflow again.",
+            "This import no longer exists on the server. Use « Delete » (top right) to close this workflow, then start a new one.",
         );
     });
 });
@@ -281,7 +299,7 @@ describe("document step draws what the document already holds", () => {
         ).toEqual([0, 66.67, 0]);
         expect([...el.querySelectorAll("tbody tr")].map(cells)).toEqual([
             ["XRF", "2", "raw file but no CSV"],
-            ["FTIR", "1", "none stored"],
+            ["FTIR", "1", "none attached"],
         ]);
         expect(hint(el).style.display).toBe("");
     });

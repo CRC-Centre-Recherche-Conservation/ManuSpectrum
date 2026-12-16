@@ -20,8 +20,10 @@ import copy
 import fnmatch
 import hashlib
 import importlib.metadata
+import inspect
 import json
 import re
+import textwrap
 import tomllib
 import unittest
 from pathlib import Path
@@ -532,13 +534,15 @@ def leaflet_iiif_problems(raw):
         "_this.maxNativeZoom=",
         "_this._infoPromise=",
         "_this._imageSizes=",
+        "this._infoUrl=url",
         "_getZoomForUrl",
         "_isValidTile",
     ):
         if needle not in source:
             problems.append(
                 REVISIT + f"leaflet-iiif no longer has `{needle}`; the Data Lab "
-                "reads these layer members (folio/page-layer.ts)."
+                "reads these layer members (folio/page-layer.ts, "
+                "utils/analysis-campaign/place.js and gestures.js)."
             )
     return problems
 
@@ -724,6 +728,7 @@ class ZoneFrameContractTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("_getInfo", problems[0])
         for old, needle in (
+            (b"this._infoUrl = ", "this._infoUrl=url"),
             (b"_this.x = ", "_this.x=data.width"),
             (b"_this._imageSizes = ", "_this._imageSizes="),
         ):
@@ -1062,6 +1067,55 @@ class CoreWidgetTemplateTests(unittest.TestCase):
         )
 
 
+TILE_SAVE_SHA256 = {
+    "Tile.save": "4a3c7d1f611ee5112710f9a19cc98ec359dda5100a84c54609eb735ce13a686f",
+    "Tile._getFunctionClassInstances": "1968d277e7217ab39975a5c6dbe832097d418542801311c4038195e991dd39ee",
+    "Tile.datatype_post_save_actions": "31e0233b5353f56276ff0ca4b57c90ab71a5f4f55deb095580b78fa1c0837b92",
+    "Tile.save_edit": "febb9d3527d06957e726f0020aa324ca6df096ae158dfec319cf3f13d4719767",
+    "TileModel.save": "4d055ec1e7f4d669a4c77e8c0fb08e0fdf765836107888c1fbc135e575b53a1a",
+}
+
+
+class TileSaveContractTests(unittest.TestCase):
+    """The bulk write of the analyses campaign replays what ``Tile.save`` does.
+
+    ``utils/bulk_tiles.py`` and ``analysis_batches/writer.py`` (``_bulk_tile``,
+    ``_stage_tile``, ``_insert_staged``, ``_finish_bulk``) copy the order of
+    ``Tile.save`` for a tile saved without user and request, the rule of
+    ``Tile._getFunctionClassInstances`` that keeps a tile on ``Tile.save``,
+    and replace two bodies of its insert: ``TileModel.save`` (missing nodes,
+    sort order) and ``Tile.save_edit`` (the edit-log row).
+    """
+
+    def test_the_methods_the_bulk_write_replays_are_unchanged(self):
+        from arches.app.models.models import TileModel
+        from arches.app.models.tile import Tile
+
+        owners = {"Tile": Tile, "TileModel": TileModel}
+        found = {}
+        for qualified in TILE_SAVE_SHA256:
+            owner, name = qualified.split(".")
+            found[qualified] = hashlib.sha256(
+                textwrap.dedent(
+                    inspect.getsource(getattr(owners[owner], name))
+                ).encode()
+            ).hexdigest()
+        moved = sorted(name for name in found if found[name] != TILE_SAVE_SHA256[name])
+        self.assertEqual(
+            moved,
+            [],
+            f"Arches' {', '.join(moved)} changed: re-read the contract "
+            "of manuspectrum/utils/bulk_tiles.py and the campaign writer's bulk "
+            "path (analysis_batches/writer.py) against the new source (the steps "
+            "run before the insert, the insert itself and the edit-log row, what "
+            "runs after it, the graph and global "
+            "functions that keep a tile on Tile.save, and the "
+            "descriptor refresh), run tests.test_analysis_bulk_write with "
+            "ANALYSIS_BATCH_BULK_WRITE both ways, then update TILE_SAVE_SHA256 "
+            f"with {found}.",
+        )
+
+
 class ControlledListUriContractTests(unittest.TestCase):
     """What the public concept URIs (`views/concept_uris.py`) rely on."""
 
@@ -1300,6 +1354,306 @@ class PermissionTabPayloadTests(unittest.TestCase):
             r'r"\^resource/permissions\$",\s+ResourcePermissionDataView\.as_view\(\),\s+'
             r'name="resource_permission_data"',
             self.RECHECK,
+        )
+
+
+IIIF_VIEWER_TEMPLATE = (
+    Path(arches.__file__).parent
+    / "app"
+    / "templates"
+    / "views"
+    / "components"
+    / "iiif-viewer.htm"
+)
+WORKBENCH_TEMPLATE = IIIF_VIEWER_TEMPLATE.with_name("workbench.htm")
+IMAGE_STEP_VIEWER_SNIPPETS = (
+    "this.map = ko.observable();",
+    "this.manifest = ko.observable(params.manifest);",
+    "this.editManifest = ko.observable(!params.manifest);",
+    "this.canvas = ko.observable(params.canvas);",
+    "this.manifestData = ko.observable();",
+    "this.annotationNodes = ko.observableArray();",
+    "this.canvases = ko.pureComputed(",
+    "this.showModeSelector = ko.observable(true);",
+    "this.zoomToCanvas = !(params.zoom && params.center);",
+    "this.buildAnnotationNodes = params.buildAnnotationNodes ||",
+    "params.onEachFeature(feature, layer);",
+    "active: ko.observable(false),",
+    "this.getManifestData = function() {",
+    "this.expandGallery = ko.observable(params.expandGallery);",
+    "afterRender: this.map",
+    'className: "iiif-layer-primary"',
+    "this.selectCanvas = function(canvas) {",
+    "this.getCanvasService = function(canvas) {",
+    "canvas.id = self.getCanvasService(canvas);",
+    "self.zoomToCanvas = true;",
+    "self.canvas(service);",
+)
+IMAGE_STEP_VIEWER_BLOCKS = ("tabs", "sidepanel", "content_management", "gallery_header")
+
+
+def image_step_viewer_problems(viewer, template, workbench):
+    """What the step « Location » relies on in Arches' IIIF viewer, its template and `workbench.htm`.
+
+    The viewmodel: the observables the step reads or sets (`map`, `manifest`,
+    `editManifest`, `canvas`, `manifestData`, `annotationNodes` with an
+    observable `active` per node, `canvases` whose entries carry the image
+    service as `id`, `showModeSelector`, `expandGallery`, `zoomToCanvas`),
+    `selectCanvas`, `getCanvasService`, `getManifestData`, the host hooks
+    `params.buildAnnotationNodes` and `params.onEachFeature`, the map handed
+    back by `afterRender` and the primary layer's class. The templates: the
+    blocks the step overrides (`tabs`, `sidepanel`, `content_management` and
+    `gallery_header` inside it, `workbench` of the base template).
+    """
+    problems = []
+    source = bare(strip_comments(viewer))
+    for snippet in IMAGE_STEP_VIEWER_SNIPPETS:
+        if bare(snippet) not in source:
+            problems.append(
+                f"iiif-viewer.js no longer contains `{snippet}`: check the step "
+                "« Location » (`ac-image-step.js`) still finds what it reads or sets."
+            )
+    for block in IMAGE_STEP_VIEWER_BLOCKS:
+        if "{% block " + block + " %}" not in template or (
+            "{% endblock " + block + " %}" not in template
+        ):
+            problems.append(
+                f"iiif-viewer.htm no longer has the block `{block}`: the step's "
+                "template (`ac-image-step.htm`) overrides it."
+            )
+    start = template.find("{% block content_management %}")
+    inner = template.find("{% block gallery_header %}")
+    end = template.find("{% endblock content_management %}")
+    if not 0 <= start < inner < end:
+        problems.append(
+            "iiif-viewer.htm no longer nests `gallery_header` in "
+            "`content_management`: check what `ac-image-step.htm` overrides."
+        )
+    if '{% extends "views/components/workbench.htm" %}' not in template:
+        problems.append(
+            "iiif-viewer.htm no longer extends workbench.htm: the step overrides "
+            "its `workbench` block."
+        )
+    if "{% block workbench %}" not in workbench or (
+        "{% endblock workbench %}" not in workbench
+    ):
+        problems.append(
+            "workbench.htm no longer has the block `workbench`: "
+            "`ac-image-step.htm` overrides it."
+        )
+    return problems
+
+
+class ImageStepViewerContractTests(unittest.TestCase):
+    """What the campaign's step « Location » relies on in Arches' IIIF viewer.
+
+    The step applies `IIIFViewerViewmodel` and extends its template through
+    blocks (`manuspectrum/templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm`,
+    `ac-image-step.js`); the pins fail when an Arches upgrade moves one of them.
+    """
+
+    def test_arches_viewer_keeps_what_the_image_step_relies_on(self):
+        problems = image_step_viewer_problems(
+            IIIF_VIEWER.read_text(),
+            IIIF_VIEWER_TEMPLATE.read_text(),
+            WORKBENCH_TEMPLATE.read_text(),
+        )
+        self.assertEqual(problems, [], "\n" + "\n".join(problems))
+
+    def test_a_viewer_that_loses_what_the_step_relies_on_fails(self):
+        viewer = IIIF_VIEWER.read_text()
+        for old, new in (
+            ("this.map = ko.observable();", "this.map = null;"),
+            ("this.canvas = ko.observable(params.canvas);", "this.canvas = null;"),
+            ("this.canvases = ko.pureComputed(", "this.canvases = ko.computed("),
+            (
+                "this.selectCanvas = function(canvas) {",
+                "this.pick = function(canvas) {",
+            ),
+            (
+                "this.getCanvasService = function(canvas) {",
+                "this.service = function(canvas) {",
+            ),
+            (
+                "this.buildAnnotationNodes = params.buildAnnotationNodes ||",
+                "this.buildAnnotationNodes = ",
+            ),
+            ("params.onEachFeature(feature, layer);", "noop(feature, layer);"),
+            ('className: "iiif-layer-primary"', 'className: "other"'),
+            ("afterRender: this.map", "afterRender: noop"),
+            (
+                "this.annotationNodes = ko.observableArray();",
+                "this.annotationNodes = [];",
+            ),
+            ("active: ko.observable(false),", "active: false,"),
+            (
+                "this.zoomToCanvas = !(params.zoom && params.center);",
+                "this.zoomToCanvas = true;",
+            ),
+            (
+                "this.showModeSelector = ko.observable(true);",
+                "this.showModeSelector = true;",
+            ),
+            (
+                "this.editManifest = ko.observable(!params.manifest);",
+                "this.editManifest = false;",
+            ),
+            (
+                "this.expandGallery = ko.observable(params.expandGallery);",
+                "this.expandGallery = false;",
+            ),
+            ("this.getManifestData = function() {", "this.load = function() {"),
+            (
+                "this.manifest = ko.observable(params.manifest);",
+                "this.manifest = null;",
+            ),
+        ):
+            self.assertIn(old, viewer, old)
+            self.assertTrue(
+                image_step_viewer_problems(
+                    viewer.replace(old, new),
+                    IIIF_VIEWER_TEMPLATE.read_text(),
+                    WORKBENCH_TEMPLATE.read_text(),
+                ),
+                old,
+            )
+
+    def test_a_template_that_loses_a_block_the_step_overrides_fails(self):
+        template = IIIF_VIEWER_TEMPLATE.read_text()
+        workbench = WORKBENCH_TEMPLATE.read_text()
+        for block in ("tabs", "sidepanel", "content_management", "gallery_header"):
+            self.assertIn("{% block " + block + " %}", template, block)
+            self.assertTrue(
+                image_step_viewer_problems(
+                    IIIF_VIEWER.read_text(),
+                    template.replace("{% block " + block + " %}", "", 1),
+                    workbench,
+                ),
+                block,
+            )
+        self.assertTrue(
+            image_step_viewer_problems(
+                IIIF_VIEWER.read_text(),
+                template,
+                workbench.replace("{% block workbench %}", "", 1),
+            )
+        )
+        self.assertTrue(
+            image_step_viewer_problems(
+                IIIF_VIEWER.read_text(),
+                template.replace(
+                    '{% extends "views/components/workbench.htm" %}', "", 1
+                ),
+                workbench,
+            )
+        )
+
+
+MANIFEST_VIEW_SNIPPETS = {
+    "reads the files": 'request.FILES.getlist("files")',
+    "reads the title": 'request.POST.get("manifest_title")',
+    "reads the operation": 'request.POST.get("operation")',
+    "reads the manifest url": 'request.POST.get("manifest")',
+    "reads the transaction id": 'request.POST.get("transaction_id", uuid.uuid4())',
+    "keeps the transaction id": "transactionid=transaction_id",
+    "takes the scheme from the request": "request.scheme",
+    "takes the host from the request": "request.get_host()",
+    "builds the manifest id from them": 'pres_dict["@id"] = f"{request.scheme}://{request.get_host()}{json_url}"',
+    "reads info.json through fetch": "image_json = self.fetch(file_json_url)",
+    "canvas label is the file stem": "os.path.splitext(f.name)[0]",
+    "canvas id embeds the File id": 'f"{self.cantaloupe_uri}/manifest/canvas/{image_id}.json"',
+    "skips other extensions": 'logger.warning("filetype unacceptable: " + f.name)',
+    "indexes the first canvas": 'file_url=canvases[0]["thumbnail"]["service"]["@id"]',
+    "extensions": '".jpg",".jpeg",".tiff",".tif",".png",',
+}
+"""What ``analysis_batches/manifests.py`` relies on in Arches' ``manifest_manager``
+view (whitespace removed before the comparison)."""
+
+
+def missing_manifest_view_snippets(source):
+    squeezed = "".join(source.split())
+    return sorted(
+        label
+        for label, snippet in MANIFEST_VIEW_SNIPPETS.items()
+        if "".join(snippet.split()) not in squeezed
+    )
+
+
+class ManifestViewContractTests(unittest.TestCase):
+    """The analyses campaign calls the Image Service Manager view from a task.
+
+    ``analysis_batches/manifests.py`` builds the request the view reads (files,
+    title, operation, transaction id, scheme and host), counts on the file stem
+    as canvas label, on the ``File`` id in the canvas id, on the silent skip of
+    other extensions, on the ``IndexError`` of a create without an accepted file,
+    on the manifest being created without its credit, and on ``IIIFManifest.delete``
+    leaving ``File`` rows and bytes alone.
+    """
+
+    RECHECK = (
+        "re-read analysis_batches/manifests.py and views/manifest_manager.py "
+        "against the new view, then update MANIFEST_VIEW_SNIPPETS"
+    )
+
+    def source(self):
+        from arches.app.views import manifest_manager
+
+        return inspect.getsource(manifest_manager)
+
+    def test_the_view_still_reads_and_does_what_the_campaign_relies_on(self):
+        self.assertEqual(
+            missing_manifest_view_snippets(self.source()),
+            [],
+            f"Arches' manifest_manager view changed: {self.RECHECK}.",
+        )
+
+    def test_the_suffixes_the_core_view_takes_are_the_ones_the_campaign_sends(self):
+        from manuspectrum.constants.analysis_batches import MANIFEST_SUFFIXES
+
+        source = self.source()
+        listed = source.partition("acceptable_types = [")[2].partition("]")[0]
+        self.assertEqual(
+            sorted(re.findall(r'"(\.[a-z]+)"', listed)),
+            sorted(MANIFEST_SUFFIXES),
+            f"Arches' manifest_manager accepts other image types: {self.RECHECK}, "
+            "and MANIFEST_SUFFIXES.",
+        )
+
+    def test_the_credit_is_not_passed_when_a_manifest_is_created(self):
+        source = "".join(self.source().split())
+        call = source.partition("pres_dict=create_manifest(")[2].partition(")")[0]
+        self.assertIn("name=name", call, self.RECHECK)
+        self.assertNotIn("attribution", call, self.RECHECK)
+
+    def test_the_core_fetch_has_no_timeout_so_the_project_view_adds_one(self):
+        from arches.app.views.manifest_manager import ManifestManagerView as Core
+
+        from manuspectrum.views.manifest_manager import ManifestManagerView
+
+        self.assertNotIn("timeout", inspect.getsource(Core.fetch), self.RECHECK)
+        self.assertIn("fetch", ManifestManagerView.__dict__)
+
+    def test_deleting_a_manifest_leaves_its_file_rows_and_bytes(self):
+        from arches.app.models.models import IIIFManifest
+
+        body = inspect.getsource(IIIFManifest.delete)
+
+        for name in ("File", "storage", "unlink", "os.remove"):
+            self.assertNotIn(name, body, self.RECHECK)
+
+    def test_a_bare_request_exposes_the_attributes_the_view_reads(self):
+        from django.http import HttpRequest
+
+        request = HttpRequest()
+
+        for name in ("POST", "FILES", "META"):
+            self.assertTrue(hasattr(request, name), name)
+
+    def test_a_missing_snippet_is_named(self):
+        source = self.source().replace("self.fetch(file_json_url)", "fetch_it(url)")
+
+        self.assertEqual(
+            missing_manifest_view_snippets(source), ["reads info.json through fetch"]
         )
 
 

@@ -8,12 +8,18 @@
 
 const MARGIN = 8;
 
-/** NFKD, combining marks removed, case-folded. */
+/**
+ * Case- and accent-insensitive form of a text: NFKD, combining marks removed,
+ * case-folded, `ß` as `ss` and a final sigma as `σ`. The form the lists,
+ * grids and searches of the lab workflows compare in.
+ */
 export const foldText = (text) =>
     String(text ?? "")
         .normalize("NFKD")
         .replace(/\p{M}/gu, "")
-        .toLowerCase();
+        .toLowerCase()
+        .replace(/ß/g, "ss")
+        .replace(/ς/g, "σ");
 
 const option = (config) => ({
     configid: config.configid,

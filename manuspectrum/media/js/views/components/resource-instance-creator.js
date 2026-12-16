@@ -13,6 +13,8 @@ const viewModel = function(params) {
     params.renderContext = 'workflow';
     params.datatype = 'resource-instance';
     params.disabled = params.disabled || ko.observable(false);
+    // Text of the « new » button; empty keeps the default « New Document ».
+    this.newLabel = params.newLabel || null;
     ResourceInstanceSelectViewModel.apply(this, [params]);
 
     this.newResource = function() {

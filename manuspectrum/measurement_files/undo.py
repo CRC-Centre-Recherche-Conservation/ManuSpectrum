@@ -135,7 +135,8 @@ def _outcome(written):
     return "removed", list(present.values())
 
 
-def _delete_tile(run, tile, tx):
+def delete_tile(run, tile, tx):
+    """Delete *tile* inside transaction *tx* and name the run's user on its edit-log row."""
     tile_id = tile.tileid
     tile.delete(index=False, transaction_id=tx)
     attribute(tx, tile_id, run.user, "tile delete")
@@ -170,7 +171,7 @@ def _drop_parents(run, analysis_id, tx):
         parent = Tile.objects.filter(pk=parent_id).first()
         if parent is None or recorded != digest(parent.data):
             continue
-        _delete_tile(run, parent, tx)
+        delete_tile(run, parent, tx)
         gone = True
     return gone
 
@@ -231,7 +232,7 @@ def undo_analysis(run, analysis_id, items, touched=None):
                 files = written.get("files", [])
                 File.objects.filter(pk__in=files).update(tile=None)
                 for tile in present:
-                    _delete_tile(run, tile, tx)
+                    delete_tile(run, tile, tx)
                 received = True
                 transaction.on_commit(lambda ids=files: _drop_files(ids))
             state = OUTCOME_STATE[outcome]
@@ -267,7 +268,7 @@ def _analysis_of(item):
     return analysis_id
 
 
-def _settle_partners(run):
+def settle_partners(run):
     """Move written partners whose root is gone to their root's state."""
     for partner in run.items.filter(state="written", written__has_key="with"):
         root = run.items.filter(pk=partner.written["with"]).first()
@@ -295,7 +296,7 @@ def _finish(run):
     Decided under the run's row lock, where a retry (``POST undo``) cannot
     slip in between the checks. Returns whether the run is ``undone``.
     """
-    _settle_partners(run)
+    settle_partners(run)
     with transaction.atomic():
         MeasurementRun.objects.select_for_update().get(pk=run.pk)
         if failed_items(run).exists() or roots_left(run):
@@ -347,7 +348,7 @@ def _undo_chunk(run, chunk):
     """
     touched = set()
     try:
-        more = _undo_items(run, chunk, touched)
+        more = undo_items(run, chunk, touched)
     finally:
         index_touched(sorted(touched))
     if more is _FINISH:
@@ -356,7 +357,8 @@ def _undo_chunk(run, chunk):
     return more
 
 
-def _undo_items(run, chunk, touched):
+def undo_items(run, chunk, touched):
+    """Undo one chunk of written root items, adding the Analyses touched to *touched*; returns the chunk verdict (``True`` while items remain, else ``intake.WAIT`` or the finish marker)."""
     roots = [i for i in run.items.filter(state="written").order_by("id") if _is_root(i)]
     items = roots[: chunk or WRITE_CHUNK]
     groups = defaultdict(list)

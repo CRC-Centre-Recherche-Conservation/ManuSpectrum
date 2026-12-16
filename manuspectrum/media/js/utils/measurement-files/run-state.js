@@ -64,6 +64,23 @@ export const prepareProgress = (counts, recent) => {
     };
 };
 
+/**
+ * Progress of an undo from per-state counts (`counts` of a measurement run,
+ * `rows` of a campaign run): `done` is the sum of the *settled* states, `total`
+ * those plus what is still `written`; null without anything to undo.
+ */
+export const undoProgress = (counts, settled = ["removed", "kept"]) => {
+    const count = (key) => (counts && counts[key]) || 0;
+    const done = settled.reduce((sum, key) => sum + count(key), 0);
+    const total = done + count("written");
+    if (!total) return null;
+    return {
+        done,
+        total,
+        percent: Math.min(100, Math.floor((done * 100) / total)),
+    };
+};
+
 /** `n` of `total` as a CSS percentage with two decimals; 0% for an empty total. */
 export const pct = (n, total) =>
     `${(total ? (n * 100) / total : 0).toFixed(2)}%`;

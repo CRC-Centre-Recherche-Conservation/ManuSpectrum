@@ -835,6 +835,10 @@ change shows within a minute (reload after waiting). Browser in a private window
 - [ ] one French page (`/fr/…`) and the language switch;
 - [ ] the login page and a login;
 - [ ] a Biblissima import of one item as an editor (the Biblissima workflow);
+- [ ] the measurement files workflow as an editor: choose a Document, drop two instrument files, write the batch, read the
+  summary, then « Delete » and see the added files gone;
+- [ ] the analysis campaign workflow as an editor: choose a Document, download the table to fill in, complete it and drop
+  it back, write the campaign, read the summary with its links, then « Delete » and see what it created gone;
 - [ ] the maps (OpenFreeMap Bright basemap, no Mapbox key):
   - the search map (`/fr/search`, map tab) and a Place or Document report map show the
     basemap with its credit (« OpenFreeMap © OpenMapTiles, Data from OpenStreetMap »);

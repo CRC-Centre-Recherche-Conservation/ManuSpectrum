@@ -40,6 +40,24 @@ vi.mock(
     "templates/views/components/workflows/measurement-files-workflow/mf-files-step.htm",
     async () => ({ default: await tpl() }),
 );
+vi.mock(
+    "templates/views/components/workflows/measurement-files-workflow/mf-deposit.htm",
+    async () => {
+        const fs = await import("fs");
+        return {
+            default: fs
+                .readFileSync(
+                    "manuspectrum/templates/views/components/workflows/measurement-files-workflow/mf-deposit.htm",
+                    "utf8",
+                )
+                .replace("{% load i18n %}", "")
+                .replace(
+                    /\{%\s*trans\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*%\}/g,
+                    (m, a, b) => a || b,
+                ),
+        };
+    },
+);
 
 import ko from "knockout";
 import $ from "jquery";
@@ -104,6 +122,39 @@ const answer = (url, init) => {
 const settle = async () => {
     for (let i = 0; i < 40; i += 1) await vi.advanceTimersByTimeAsync(1);
 };
+
+// Packets travel through XMLHttpRequest; this stand-in hands each request to
+// the `window.fetch` fake of the test, whatever it is at send time.
+class FetchBackedXhr {
+    constructor() {
+        this.headers = {};
+        this.upload = {};
+    }
+    open(method, url) {
+        Object.assign(this, { method, url });
+    }
+    setRequestHeader(name, value) {
+        this.headers[name] = value;
+    }
+    send(body) {
+        window
+            .fetch(this.url, {
+                method: this.method,
+                headers: this.headers,
+                body,
+                credentials: "same-origin",
+            })
+            .then(
+                async (response) => {
+                    this.status = response.status;
+                    this.responseText = await response.text();
+                    this.onload();
+                },
+                () => this.onerror(),
+            );
+    }
+}
+const realXhr = window.XMLHttpRequest;
 
 class FakeAlert {
     constructor(type, title, text) {
@@ -273,6 +324,7 @@ describe("files step", () => {
     let el;
     beforeEach(() => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        window.XMLHttpRequest = FetchBackedXhr;
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
         run = { state: "collecting", counts: { total: 0 }, recent: [] };
         limitsFail = false;
@@ -289,6 +341,7 @@ describe("files step", () => {
     });
     afterEach(() => {
         if (el) ko.removeNode(el);
+        window.XMLHttpRequest = realXhr;
         vi.useRealTimers();
     });
 
@@ -470,7 +523,7 @@ describe("files step", () => {
         ).toEqual(["msUnsent"]);
     });
 
-    it("a refusal on a run that is not reading is not taken for a start", async () => {
+    it("a refusal on a run that is not reading is refused for a start", async () => {
         files = [{ id: "i1", name: "a.asd" }];
         const mounted = await mount();
         el = mounted.el;
@@ -499,7 +552,7 @@ describe("files step", () => {
         const mounted = await mount();
         el = mounted.el;
         expect(el.querySelector(".mf-closed").textContent).toContain(
-            "can no longer be changed",
+            "can no longer be modified",
         );
     });
 
@@ -510,7 +563,7 @@ describe("files step", () => {
         const help = el.querySelector(".mf-read-help");
         expect(help.style.display).not.toBe("none");
         expect(help.textContent).toContain(
-            "Saving this step, at the bottom of the page",
+            "Saving this step (bottom of the page)",
         );
         mounted.vm.sending(true);
         expect(help.style.display).toBe("none");
@@ -676,9 +729,9 @@ describe("files step", () => {
         expect(rail.getAttribute("role")).toBe("status");
         expect(rail.textContent).toContain("150 files to read");
         expect(rail.textContent).toContain("5 folders");
-        expect(rail.textContent).toContain("1 not taken");
+        expect(rail.textContent).toContain("1 file refused");
         expect(el.querySelector(".mf-read-help").textContent).toContain(
-            "Saving this step, at the bottom of the page",
+            "Saving this step (bottom of the page)",
         );
         const toggle = el.querySelector(".mf-grp-toggle");
         expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -703,7 +756,7 @@ describe("files step", () => {
         mounted.vm.sending(true);
         const rail = el.querySelector(".mf-intake");
         expect(rail.textContent).toContain(
-            "Sending: 64 / 150 files · package 2 / 3",
+            "Sending: 64 / 150 files · part 2 / 3",
         );
         expect(rail.textContent).toContain("Stay on this step");
         expect(
@@ -818,7 +871,7 @@ describe("files step", () => {
         await settle();
         const well = el.querySelector(".mf-refusals");
         expect(well.classList.contains("well")).toBe(true);
-        expect(well.textContent).toContain("3 files not taken:");
+        expect(well.textContent).toContain("3 files refused:");
         expect(well.textContent).toContain("Type refused. (2)");
         expect(well.textContent).toContain("Already here. (1)");
         const names = el.querySelector(".mf-refusal-names");
@@ -1482,8 +1535,8 @@ describe("files step", () => {
                 await mountDrop();
                 dropOn(el, [fileEntry("a.asd")]);
                 await settle();
-                expect(sendSpy).not.toHaveBeenCalled();
-                expect(openSpy).not.toHaveBeenCalled();
+                expect(sendSpy).toHaveBeenCalledTimes(1);
+                expect(openSpy).toHaveBeenCalledTimes(1);
                 expect(calls.filter((c) => c.startsWith("POST ")).length).toBe(
                     1,
                 );

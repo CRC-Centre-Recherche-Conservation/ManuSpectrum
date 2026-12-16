@@ -26,7 +26,7 @@ PATTERNS = (
     re.compile(r"""\bRejection\([^\n]*,\s*""" + CODE + r"""\s*\)"""),
     re.compile(r"""\bSkip\(\s*""" + CODE),
     re.compile(r"""\bActionError\(\s*""" + CODE),
-    re.compile(r"""\b_Refused\(\s*""" + CODE),
+    re.compile(r"""\bRefused\(\s*""" + CODE),
     re.compile(r"""["']reason["']:\s*""" + CODE),
 )
 INSERT = re.compile(r"def _insert\(.*?(?=\ndef )", re.DOTALL)

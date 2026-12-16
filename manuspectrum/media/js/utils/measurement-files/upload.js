@@ -5,6 +5,7 @@
  */
 import { ApiError } from "./api";
 import { tooLargeText } from "./messages";
+import { byteProgress } from "./upload-progress";
 
 const KIB = 1024;
 export const FILE_MARGIN = KIB;
@@ -48,6 +49,12 @@ export const entryOfDropped = (file) => ({
  * is the file bytes plus the multipart framing and the `paths` fields, with
  * `request_bytes` / `zip_bytes`: a margin of 1 KiB per file and 64 KiB per
  * request (64 KiB for a ZIP) is kept under each limit. A ZIP travels alone.
+ *
+ * `limits.file_bytes` is a number, or a function of the entry for a workflow
+ * whose limit depends on the file. `limits.alone_bytes(entry)` (optional) is
+ * the size up to which a non-ZIP entry too big for a shared request may travel
+ * alone (0: it may not); such a chunk carries `alone: true`. An entry over its
+ * own `file_bytes` is refused either way.
  */
 export const planChunks = (entries, limits) => {
     const chunks = [];
@@ -76,7 +83,23 @@ export const planChunks = (entries, limits) => {
             continue;
         }
         const cost = size + FILE_MARGIN;
-        if (size > limits.file_bytes || cost > budget) {
+        const own =
+            typeof limits.file_bytes === "function"
+                ? limits.file_bytes(entry)
+                : limits.file_bytes;
+        const aloneBytes = limits.alone_bytes ? limits.alone_bytes(entry) : 0;
+        if (
+            size <= own &&
+            cost > budget &&
+            size + REQUEST_MARGIN <= aloneBytes
+        ) {
+            flush();
+            const lone = [entry];
+            lone.alone = true;
+            chunks.push(lone);
+            continue;
+        }
+        if (size > own || cost > budget) {
             refused.push({
                 name,
                 reason: "too_large",
@@ -129,12 +152,17 @@ const splitReadable = async (chunk) => {
  * bytes, not the server): the first byte of each file of that chunk is read
  * once, the files that cannot be read are listed in `unreadable` and left out,
  * and the rest of the chunk is sent once more.
+ *
+ * `onBytes({sentBytes, totalBytes})`, when given, follows the bytes: at the
+ * start, as each request's body is sent and when each chunk ends (the file
+ * bytes of the chunks, the packet in flight counted by the share of its
+ * request already sent).
  */
 export const sendChunks = async (
     api,
     runId,
     chunks,
-    { onProgress, shouldStop = () => false } = {},
+    { onProgress, onBytes, shouldStop = () => false } = {},
 ) => {
     const plan = [...chunks];
     const totalFiles = plan.reduce((n, chunk) => n + chunk.length, 0);
@@ -145,7 +173,18 @@ export const sendChunks = async (
     let stopped = null;
     let stoppedError = null;
     let done = 0;
+    const reportBytes = (fraction = 0, finished = done) => {
+        if (!onBytes) return;
+        const sizes = plan.map((c) => c.reduce((n, e) => n + e.file.size, 0));
+        onBytes(byteProgress(sizes, finished, fraction));
+    };
     const attempt = async (chunk) => {
+        const zip = chunk.length === 1 && isZip(chunk[0]);
+        const options = chunk.alone ? { zip, alone: true } : { zip };
+        if (onBytes) {
+            options.onProgress = ({ loaded, total }) =>
+                reportBytes(total ? loaded / total : 0);
+        }
         try {
             return {
                 answer: await api.uploadFiles(
@@ -154,7 +193,7 @@ export const sendChunks = async (
                         file,
                         path: relativeDir,
                     })),
-                    { zip: chunk.length === 1 && isZip(chunk[0]) },
+                    options,
                 ),
             };
         } catch (error) {
@@ -162,6 +201,7 @@ export const sendChunks = async (
             return { error };
         }
     };
+    reportBytes();
     for (; done < plan.length; done += 1) {
         if (shouldStop()) {
             stopped = "step_left";
@@ -200,6 +240,7 @@ export const sendChunks = async (
             rejected.push(...(outcome.answer.rejected || []));
         }
         sentFiles += planned;
+        reportBytes(0, done + 1);
         if (onProgress) {
             onProgress({
                 sentFiles,

@@ -88,3 +88,11 @@ export const createSerial = () => {
         },
     };
 };
+
+/**
+ * View model of a markup-only component: the host's model (`params.model`)
+ * without its `dispose`, since Knockout disposes the view model of a component
+ * it unmounts and the model belongs to the host.
+ */
+export const hostedModel = (params) =>
+    Object.create(params.model, { dispose: { value: undefined } });

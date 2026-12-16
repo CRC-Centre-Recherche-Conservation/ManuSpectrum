@@ -8,7 +8,10 @@ The Analyses of the Document are read once, when the first chunk runs, into
 (the writer re-checks rights later). When no item is left, ``finish_run``
 pairs the CSV files the lab dropped next to the raws (decision 21), computes
 the causes that need the whole run (``already_provided``, ``same_target``),
-settles every decision and moves the run to ``review``.
+settles every decision and moves the run to ``review``. A run of kind
+``analyses`` also builds its rows (``analysis_batches.rows``) before moving, and
+matches its files against ``existing.candidates`` instead of the document's
+Analyses.
 
 An item is ``ready`` only with a proposed Analysis, no cause and something to
 write; otherwise it is ``pending`` (a cause or a missing choice) or ``aside``
@@ -34,7 +37,8 @@ from django.db.models.functions import Greatest
 from django.utils import timezone
 
 
-from manuspectrum.constants.measurement_files import DOCUMENT_EXTENSIONS
+from manuspectrum.constants.analysis_batches import RUN_KIND
+from manuspectrum.constants.measurement_files import document_extensions
 from manuspectrum.constants.xy_presets import XY_PRESETS
 from manuspectrum.iiif.data import files_readable
 from manuspectrum.measurement_files import catalogue, matching, staging
@@ -50,7 +54,7 @@ from manuspectrum.measurement_files.converters import (
 from manuspectrum.measurement_files.converters.metadata import describe
 from manuspectrum.measurement_files import intake
 from manuspectrum.measurement_files.intake import CLAIM_STALE
-from manuspectrum.models import MeasurementItem, MeasurementNameCode, MeasurementRun
+from manuspectrum.models import MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
 from manuspectrum.utils.public_visibility import (
     hidden_resource_ids,
@@ -143,6 +147,7 @@ def _cards_from_json(rows):
                 "technique_ids": tuple(row["technique_ids"]),
                 "folio_sources": tuple(row["folio_sources"]),
                 "projects": tuple(row["projects"]),
+                "identifiers": tuple(row.get("identifiers", ())),
                 "files": tuple(catalogue.StoredFile(**f) for f in row["files"]),
             }
         )
@@ -226,9 +231,14 @@ def _stored_snapshot(run):
         if undone:
             return [], ""
         try:
-            cards = catalogue.document_analyses(
-                run.document_id, run.user, run.project_id
-            )
+            if run.kind == RUN_KIND:
+                from manuspectrum.analysis_batches.sources import existing
+
+                cards = existing.candidates(run, run.user)
+            else:
+                cards = catalogue.document_analyses(
+                    run.document_id, run.user, run.project_id
+                )
             shelfmark = document_shelfmark(run.document_id, run.user, run.language)
         except PermissionDenied:
             return [], ""
@@ -310,7 +320,7 @@ def _format_key(name):
 def _is_document(data):
     """Whether the bytes carry the signature of an image or a document type, whatever the file is called."""
     kind = filetype.guess(data)
-    return kind is not None and f".{kind.extension}" in DOCUMENT_EXTENSIONS
+    return kind is not None and f".{kind.extension}" in document_extensions()
 
 
 def _convert(item, data):
@@ -320,7 +330,9 @@ def _convert(item, data):
     except UnsupportedFormat as error:
         if error.format is None:
             item.outcome, item.reason = "not_measure", (
-                "document_content" if _is_document(data) else "no_reader"
+                "empty"
+                if not data.strip()
+                else "document_content" if _is_document(data) else "no_reader"
             )
         else:
             item.outcome, item.reason = "unsupported", "no_reader"
@@ -581,11 +593,14 @@ def prepare_run(run, *, chunk=None):
 
 
 def _prepare_chunk(run, chunk):
+    with matching.one_version():
+        return _prepare_chunk_read(run, chunk)
+
+
+def _prepare_chunk_read(run, chunk):
     cards, shelfmark = load_snapshot(run)
     may_read = stored_guard(run)
-    codes = {
-        c.code: c.family for c in MeasurementNameCode.objects.filter(user=run.user)
-    }
+    codes = matching.user_codes(run.user)
     keyed = matching.keyed_cards(cards, codes, shelfmark)
     items = claim(run, ("queued",), chunk or PREPARE_CHUNK)
     hashes = {}
@@ -664,6 +679,10 @@ def finish_run(run, cards=None):
     """
     if cards is None:
         cards, _ = load_snapshot(run)
+    if run.kind == RUN_KIND and not _remaining(run):
+        from manuspectrum.analysis_batches import previews
+
+        previews.build_all(run)
     by_id = {c.id: c for c in cards}
     with transaction.atomic():
         locked = MeasurementRun.objects.select_for_update().get(pk=run.pk)
@@ -709,5 +728,17 @@ def finish_run(run, cards=None):
                 item.cause = "unreadable_raw"
             settle(item)
             item.save()
+        if run.kind == RUN_KIND:
+            from manuspectrum.analysis_batches import rows
+
+            try:
+                with transaction.atomic():
+                    rows.build_rows(run, cards)
+            except SoftTimeLimitExceeded:
+                logger.exception("analyses batch %s: rows not built in time", run.id)
+                rows.set_options(run, build_failed="time_limit")
+            except Exception:
+                logger.exception("analyses batch %s: rows not built", run.id)
+                rows.set_options(run, build_failed="unexpected")
         intake.transition(run.pk, "preparing", "review")
     run.refresh_from_db()

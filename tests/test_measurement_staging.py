@@ -156,14 +156,15 @@ class StagingDirTests(SimpleTestCase):
 
 
 class VocabularyTests(SimpleTestCase):
-    def test_common_codes(self):
-        self.assertEqual(vocab.COMMON_CODES["IRTF"], "ftir")
-        self.assertEqual(vocab.COMMON_CODES["MALDI"], "mass_spec")
-        self.assertEqual(vocab.COMMON_CODES["F"], "fors")
-        self.assertNotIn("MS", vocab.COMMON_CODES)
+    def test_lab_short_forms(self):
+        self.assertEqual(vocab.LAB_SHORT_FORMS["IRTF"], "ftir")
+        self.assertEqual(vocab.LAB_SHORT_FORMS["MALDI"], "mass_spec")
+        self.assertEqual(vocab.LAB_SHORT_FORMS["F"], "fors")
+        self.assertNotIn("MS", vocab.LAB_SHORT_FORMS)
+        self.assertIn("MS", vocab.CODE_EXCLUSIONS)
 
     def test_causes_closed(self):
-        self.assertEqual(len(vocab.CAUSES), 17)
+        self.assertEqual(len(vocab.CAUSES), 19)
         for code in ("too_large", "unreadable_raw", "csv_contract", "to_confirm"):
             self.assertIn(code, vocab.CAUSES)
 

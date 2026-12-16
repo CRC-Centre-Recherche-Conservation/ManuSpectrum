@@ -63,6 +63,7 @@ KIND_LABELS = {
     "create-project-workflow": _("Create a project"),
     "import-biblissima-workflow": _("Import from Biblissima"),
     "measurement-files-workflow": _("Add measurement files"),
+    "analysis-campaign-workflow": _("Create the analyses of a campaign"),
 }
 
 CLEANED, KEPT_RESOURCES, FAILED = metrics.WORKFLOW_CLEANUP_OUTCOMES

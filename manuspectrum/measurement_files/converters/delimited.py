@@ -16,11 +16,17 @@ run) and ends at the first non-numeric row; a numeric row after that is
 ascending by x.
 """
 
-import codecs
 import math
 import re
 
-from .base import MAX_CHANNELS, Reading, Series, UnreadableFile
+from .base import (
+    MAX_CHANNELS,
+    UTF16_BOMS,
+    Reading,
+    Series,
+    UnreadableFile,
+    decode_text,
+)
 
 FORMAT = "delimited"
 READER_VERSION = 1
@@ -28,7 +34,6 @@ READER_VERSION = 1
 MIN_RUN = 5
 PROBE_LINES = 2000
 _NUMBER = re.compile(r"[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?")
-_UTF16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 _SEPARATORS = ("\t", ";", ",", None)
 
 
@@ -37,14 +42,14 @@ def sniff(head: bytes, truncated: bool = False) -> bool:
 
     `truncated` says the head stops before the end of the file: its last line
     may be cut and is not read."""
-    if not head.startswith(_UTF16_BOMS) and b"\x00" in head:
+    if not head.startswith(UTF16_BOMS) and b"\x00" in head:
         return False
-    if head.startswith(_UTF16_BOMS):
+    if head.startswith(UTF16_BOMS):
         text = head.decode("utf-16", errors="ignore")
     else:
         text = head.decode("utf-8-sig", errors="replace")
     lines = [ln for ln in text.splitlines() if ln.strip()]
-    if truncated and not head.startswith(_UTF16_BOMS):
+    if truncated and not head.startswith(UTF16_BOMS):
         lines = lines[:-1]
     return any(
         sum(_is_row(_fields(ln, sep), sep) for ln in lines) >= 2 for sep in _SEPARATORS
@@ -53,12 +58,7 @@ def sniff(head: bytes, truncated: bool = False) -> bool:
 
 def _decode(data: bytes) -> str:
     try:
-        if data.startswith(_UTF16_BOMS):
-            return data.decode("utf-16")
-        try:
-            return data.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            return data.decode("cp1252")
+        return decode_text(data)
     except UnicodeDecodeError:
         raise UnreadableFile("malformed") from None
 

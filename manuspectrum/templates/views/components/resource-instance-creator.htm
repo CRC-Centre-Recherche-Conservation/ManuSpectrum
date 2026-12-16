@@ -223,6 +223,6 @@
     <!-- /ko -->
 </div>
 <button class="btn btn-primary" data-bind="click: function(){newResource();}">
-    <i class="fa fa-plus" aria-hidden="true"></i> {% trans "New Document" %}
+    <i class="fa fa-plus" aria-hidden="true"></i> <!-- ko if: newLabel --><span data-bind="text: newLabel"></span><!-- /ko --><!-- ko ifnot: newLabel -->{% trans "New Document" %}<!-- /ko -->
 </button>
 {% endblock form %}

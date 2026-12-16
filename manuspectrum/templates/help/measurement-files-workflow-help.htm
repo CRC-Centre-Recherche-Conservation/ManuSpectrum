@@ -1,4 +1,5 @@
-{% load i18n %}
+{% load i18n manuspectrum_settings %}
+{% lab_batch_limits as limits %}
 
 <div class="ep-help-content">
     <div>
@@ -6,27 +7,28 @@
 
         <p>
             {% blocktrans trimmed %}
-                This workflow adds the raw files of the analyses of one document
-                and converts them to readable CSV files. It only adds: nothing
-                that already exists is changed or removed.
+                This workflow attaches raw measurement files to the analyses of one
+                document and converts them to CSV files for the XY viewer. It only
+                adds: nothing that already exists is changed or removed.
             {% endblocktrans %}
         </p>
 
         <p>
             {% blocktrans trimmed %}
                 The five steps: choose the document (and a project to restrict
-                the analyses); drop the files, or a ZIP, or a folder; check how
-                each file was recognised and which analysis it goes to; run the
-                batch; read the summary.
+                the analyses); upload the files, a ZIP archive or a folder;
+                review how each file was recognised and which analysis it is
+                assigned to; start the import; read the summary.
             {% endblocktrans %}
         </p>
 
         <p>
             {% blocktrans trimmed %}
-                A file name is read for the document reference, the technique
-                and the position of the measurement. A code your lab uses can be
-                taught once: it is kept in your personal dictionary and applies
-                to your next batches. A code of one letter (F, X, R) counts only
+                The file name is parsed for the document's shelfmark, the
+                technique and the position of the measurement. A
+                laboratory-specific code can be defined once: it is saved in your
+                personal code dictionary and applies to your next imports. A code
+                of one letter (F, X, R) counts only
                 when it is followed by a number (F3, X12); codes of several
                 letters that are in common use (FORS, FT-IR, UV-VIS, ...) stand
                 alone.
@@ -35,13 +37,14 @@
 
         <p>
             {% blocktrans trimmed %}
-                A CSV made by your lab is written as it is when it meets this
-                contract: <code>UTF-8 without BOM, comma separator, dot decimal, one line of column names with units (energy_keV,counts), then only numbers, x ascending, all rows of the same length, line ending \n, no comment line</code>,
-                with the columns the display of the technique expects. A CSV
-                alone is checked, then written, or set aside with the reason. A
-                CSV next to a raw file we convert is set aside and listed: one
-                raw file gives one CSV, ours. A CSV next to a raw file we cannot
-                read is written with it, without conversion.
+                A laboratory CSV is attached unchanged when it meets this
+                specification: <code>UTF-8 without BOM, comma separator, dot decimal, one line of column names with units (energy_keV,counts), then only numbers, x ascending, all rows of the same length, line ending \n, no comment line</code>,
+                with the columns the display configuration of the technique
+                expects. A CSV alone is validated, then attached, or excluded
+                with the reason. A CSV next to a raw file in a supported format
+                is excluded and listed: each raw file has a single CSV, the
+                converted one. A CSV next to a raw file in an unsupported format
+                is attached with it, without conversion.
             {% endblocktrans %}
         </p>
 
@@ -55,49 +58,50 @@
         </p>
 
         <p>
-            {% blocktrans trimmed %}
-                Sizes: each file is limited by the file card of the analysis; a
-                batch holds at most 500 files and 500 MB; a ZIP alone may reach
-                100 MB. Files that were not written are kept for 30 days.
+            {% blocktrans trimmed with files=limits.run_files run_mb=limits.run_mb zip_mb=limits.zip_mb days=limits.days %}
+                Sizes: each file is limited to the maximum file size of an
+                analysis; an import holds at most {{ files }} files and
+                {{ run_mb }} MB; a ZIP archive alone may reach {{ zip_mb }} MB.
+                Files that were not attached are kept for {{ days }} days.
             {% endblocktrans %}
         </p>
 
         <p>
             {% blocktrans trimmed %}
-                Files are sent in packages; their sha256 fingerprint is computed on receipt.
+                Files are sent in several parts; their SHA-256 checksum is computed on receipt.
             {% endblocktrans %}
         </p>
 
         <p>
             {% blocktrans trimmed %}
-                « Delete » removes only what the batch added. An addition that
-                someone changed since is kept and reported, including a CSV whose
-                display was recomputed because the technique of its analysis
-                changed.
+                « Delete » removes only what the import added. An addition
+                modified since by someone else is kept and reported, including a
+                CSV whose display configuration was recomputed because the
+                technique of its analysis changed.
             {% endblocktrans %}
         </p>
 
         <p>
             {% blocktrans trimmed %}
-                An analysis created from the Review step stays in the database when the batch is deleted.
+                An analysis created from the « Review » step is kept when the import is deleted.
             {% endblocktrans %}
         </p>
 
         <p>
             {% blocktrans trimmed %}
-                At the Review step, a pencil next to the technique of an analysis
-                changes that technique for the whole site, at once. It is offered
-                only to a Resource Reviewer and to the person who created the
-                analysis. To go back, choose the previous technique again; the
-                decisions made before the change can no longer be removed, and
-                « Delete » does not touch the technique.
+                At the « Review » step, a pencil next to the technique of an
+                analysis changes that technique for the whole site, at once. It
+                is offered only to a Resource Reviewer and to the person who
+                created the analysis. To go back, choose the previous technique
+                again; the decisions made before the change can no longer be
+                removed, and « Delete » does not change the technique.
             {% endblocktrans %}
         </p>
 
         <p>
             {% blocktrans trimmed %}
-                You may close the page while the batch works: a notification in
-                the bell tells you when it is done.
+                You may close the page while the import is in progress; a
+                notification (bell icon) is sent when it ends.
             {% endblocktrans %}
         </p>
     </div>

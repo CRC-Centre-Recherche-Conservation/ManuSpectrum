@@ -21,11 +21,11 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from prometheus_client import REGISTRY
 
-from arches.app.models.models import File
+from arches.app.models.models import File, IIIFManifest
 
 from manuspectrum.measurement_files import purge, staging, undo, writer
 from manuspectrum.measurement_files.purge import LOCK_KEY
-from manuspectrum.models import MeasurementItem, MeasurementRun
+from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.observability import metrics
 from tests.observability_helpers import delta, sample
 from tests.test_measurement_prepare import ELIO, PrepareCase
@@ -124,6 +124,51 @@ class WhatGoesTests(PurgeCase):
         purge.purge()
         self.assertFalse(self.staged(stuck))
         self.assertTrue(MeasurementItem.objects.filter(pk=item.pk).exists())
+
+    def test_partially_written_rows_survive_purge(self):
+        for state, error in (
+            ("written", ""),
+            ("written", "image_service"),
+            ("kept", ""),
+            ("ready", "undo_failed"),
+        ):
+            with self.subTest(state=state, error=error):
+                run = self.run_of("review", 60)
+                run.kind = "analyses"
+                run.save(update_fields=["kind"])
+                MeasurementRun.objects.filter(pk=run.pk).update(
+                    updated_at=timezone.now() - timedelta(days=60)
+                )
+                row = AnalysisRow.objects.create(
+                    run=run,
+                    position=1,
+                    key="k",
+                    origin="typed",
+                    state=state,
+                    error=error,
+                )
+                purge.purge()
+                self.assertTrue(MeasurementRun.objects.filter(pk=run.pk).exists())
+                self.assertTrue(AnalysisRow.objects.filter(pk=row.pk).exists())
+
+    def test_a_purged_analyses_run_takes_the_manifest_it_started_for_its_document(self):
+        run = self.run_of("review", 60)
+        run.kind = "analyses"
+        run.save(update_fields=["kind"])
+        MeasurementRun.objects.filter(pk=run.pk).update(
+            updated_at=timezone.now() - timedelta(days=60)
+        )
+        globalid = uuid.uuid4()
+        started = IIIFManifest.objects.create(
+            label="Document",
+            url=f"/manifest/{globalid}",
+            globalid=globalid,
+            manifest={"sequences": [{"canvases": []}]},
+            transactionid=uuid.uuid5(run.transaction_id, "document-manifest"),
+        )
+        purge.purge()
+        self.assertFalse(MeasurementRun.objects.filter(pk=run.pk).exists())
+        self.assertFalse(IIIFManifest.objects.filter(pk=started.pk).exists())
 
     def test_a_run_that_still_has_items_to_write_keeps_its_staging(self):
         for state, extra in (
