@@ -13,7 +13,7 @@ from collections import defaultdict
 from django.conf import settings
 from django.db.models import Q
 
-from arches.extensions.controlled_lists.models import ListItem
+from arches.extensions.controlled_lists.models import ListItem, ListItemValue
 
 from manuspectrum.analysis_batches import geometry, placement, settings_store
 from manuspectrum.analysis_batches.merge import ToDecide
@@ -406,14 +406,25 @@ def imaging_techniques():
     """``{letters and digits of a label, folded: item id}``: the techniques of the list that stand for an imaging acquisition.
 
     An item is imaging when it has no XY configuration (a point technique has
-    one): its family is ``None`` or ``MACRO_MICRO``. A label two items share
-    names none.
+    one): its family is ``None`` or ``MACRO_MICRO``. Its labels are its
+    preferred and alternate labels in every language (``MA-XRF``, ``MSI``). A
+    label two items share names none.
     """
+    imaging = {
+        item
+        for item in items_of("technique")
+        if technique_family(item) in (None, MACRO_MICRO)
+    }
+    labels = defaultdict(set)
+    for item, text in ListItemValue.objects.filter(
+        list_item_id__in=imaging, valuetype_id__in=("prefLabel", "altLabel")
+    ).values_list("list_item_id", "value"):
+        labels[str(item)].add(text)
     found, shared = {}, set()
-    for item, labels in items_of("technique").items():
-        if technique_family(item) not in (None, MACRO_MICRO):
-            continue
-        for key in {re.sub(r"\W+", "", fold(text)) for text in labels.values() if text}:
+    for item, texts in labels.items():
+        for key in {re.sub(r"\W+", "", fold(text)) for text in texts if text}:
+            if not key:
+                continue
             if key in found and found[key] != item:
                 shared.add(key)
             found[key] = item

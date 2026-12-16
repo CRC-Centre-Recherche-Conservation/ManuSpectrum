@@ -4,6 +4,8 @@ from dataclasses import replace
 from django.contrib.auth.models import User
 from django.test import TestCase
 
+from arches.extensions.controlled_lists.models import ListItemValue
+
 from manuspectrum.analysis_batches import closeups
 from manuspectrum.analysis_batches.sources import images
 from manuspectrum.analysis_batches.sources.base import Partial
@@ -354,12 +356,26 @@ class FolderTechniqueTests(CatalogueCase):
             cls,
             ("analysis", "analysis_technique_used"),
             [
-                (MAXRF_ITEM, "MA-XRF", "MA-XRF"),
-                (MSI_ITEM, "MSI", "MSI"),
+                (
+                    MAXRF_ITEM,
+                    "macro X-ray fluorescence imaging",
+                    "imagerie par fluorescence X macro",
+                ),
+                (MSI_ITEM, "multispectral imaging", "imagerie multispectrale"),
                 (XRF_POINT_ITEM, "XRF", "FX"),
                 (POINT_ITEM, "Other", "Autre"),
             ],
         )
+        for item, text in (
+            (MAXRF_ITEM, "MA-XRF"),
+            (MSI_ITEM, "MSI"),
+            (MSI_ITEM, "SHARED"),
+            (MAXRF_ITEM, "SHARED"),
+            (XRF_POINT_ITEM, "XRF-PT"),
+        ):
+            ListItemValue.objects.create(
+                list_item_id=item, valuetype_id="altLabel", language_id="en", value=text
+            )
 
     def setUp(self):
         super().setUp()
@@ -415,3 +431,11 @@ class FolderTechniqueTests(CatalogueCase):
     def test_a_segment_is_matched_without_hyphens_case_or_spaces(self):
         partial = self.folder_partial("scans/ma xrf/f3")
         self.assertEqual(self.claims(partial, "technique"), [MAXRF_ITEM])
+
+    def test_an_alternate_label_shared_by_two_items_names_none(self):
+        partial = self.folder_partial("SHARED/f1")
+        self.assertEqual(self.claims(partial, "technique"), [])
+
+    def test_an_alternate_label_of_a_point_technique_claims_nothing(self):
+        partial = self.folder_partial("XRF-PT/f1")
+        self.assertEqual(self.claims(partial, "technique"), [])
