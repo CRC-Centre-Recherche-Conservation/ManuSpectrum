@@ -179,7 +179,14 @@ def _typed_claims(row):
                 if not locator.startswith(merge.TYPED_ANCHOR):
                     locator = f"{merge.TYPED_ANCHOR}{row.id}"
                 found.setdefault(field, []).append(
-                    Claim(field, claim["value"], claim.get("raw", ""), TYPED, locator)
+                    Claim(
+                        field,
+                        claim["value"],
+                        claim.get("raw", ""),
+                        TYPED,
+                        locator,
+                        claim.get("rule") or "",
+                    )
                 )
     return found
 
@@ -234,16 +241,32 @@ HAND_IDENTITY_FIELDS = ("code", "folio")
 
 
 def hand_part(row, skip=()):
-    """The part of a hand group that *row* stands for: ``{"row", "anchors", "claims"}``, its typed claims as ``{"field", "value", "raw"}`` but those whose locator names a row in *skip*."""
+    """The part of a hand group that *row* stands for: ``{"row", "anchors", "claims"}``, its typed claims as ``{"field", "value", "raw"}`` but those whose locator names a row in *skip*.
+
+    A position the row holds from an annotation export is a claim of its own,
+    marked ``rule: "to_check"``, so that a separation gives it back to check.
+    """
     skipped = {f"{merge.TYPED_ANCHOR}{r}" for r in skip}
+    claims = [
+        c
+        for held in _typed_claims(row).values()
+        for c in held
+        if c.locator not in skipped
+    ]
+    exported = _exported_position(row)
+    if exported and not any(c.field == "position" for c in claims):
+        claims.append(exported)
     return {
         "row": str(row.id),
         "anchors": list(row.anchors or ()),
         "claims": [
-            {"field": c.field, "value": c.value, "raw": c.raw}
-            for claims in _typed_claims(row).values()
+            {
+                "field": c.field,
+                "value": c.value,
+                "raw": c.raw,
+                **({"rule": c.rule} if c.rule == placement.CHECK_RULE else {}),
+            }
             for c in claims
-            if c.locator not in skipped
         ],
     }
 
@@ -259,6 +282,7 @@ def _part_claims(part):
                 held.get("raw", ""),
                 TYPED,
                 f"{merge.TYPED_ANCHOR}{part['row']}",
+                held.get("rule") or "",
             )
         )
     return found
@@ -273,8 +297,69 @@ def _group_of(groups):
     return found
 
 
+def _gathered(claims):
+    """The typed position claim that holds the positions of *claims* (the head's first, no duplicate, at most ``MAX_FRAMES``): the first claim when it already holds them all, else one at its locator.
+
+    The claim is to check (``placement.CHECK_RULE``) when any of *claims* is.
+    """
+    frames = []
+    for claim in claims:
+        for frame in frames_of(claim.value):
+            if frame not in frames:
+                frames.append(frame)
+    first = claims[0]
+    rule = (
+        placement.CHECK_RULE
+        if any(c.rule == placement.CHECK_RULE for c in claims)
+        else first.rule
+    )
+    if not frames or frames == frames_of(first.value):
+        return dataclasses.replace(first, rule=rule)
+    frames = frames[:MAX_FRAMES]
+    value = frames[0] if len(frames) == 1 else {placement.FRAMES_KEY: frames}
+    return dataclasses.replace(first, value=value, raw=_raw(value), rule=rule)
+
+
+def _exported_position(row):
+    """The position claim, to check, standing for the position *row* holds from an annotation export (its cell's value), else ``None``."""
+    cell = row.cells.get("position") or {}
+    if cell.get("source") != "annotations" or not placement.is_position(
+        cell.get("value")
+    ):
+        return None
+    return Claim(
+        "position",
+        cell["value"],
+        _raw(cell["value"]),
+        TYPED,
+        f"{merge.TYPED_ANCHOR}{row.id}",
+        placement.CHECK_RULE,
+    )
+
+
+def _without_positions(claims, parts):
+    """*claims* (typed position claims) without the positions the *parts* of an undone grouping held; a claim left with none is dropped."""
+    gone = [
+        frame
+        for part in parts
+        for held in part.get("claims", ())
+        if held["field"] == "position"
+        for frame in frames_of(held["value"])
+    ]
+    kept = []
+    for claim in claims:
+        frames = frames_of(claim.value)
+        left = [f for f in frames if f not in gone]
+        if len(left) == len(frames):
+            kept.append(claim)
+        elif left:
+            value = left[0] if len(left) == 1 else {placement.FRAMES_KEY: left}
+            kept.append(dataclasses.replace(claim, value=value, raw=_raw(value)))
+    return kept
+
+
 def _with_typed_rows(partials, old_rows, codes, shelfmark, options=None):
-    """``(partials, successors)``: the typed rows fed in, the typed claims carried.
+    """``(partials, successors, followers)``: the typed rows fed in, the typed claims carried, and the ids of the rows that follow the head of a hand group (never the head itself).
 
     A row of origin ``typed`` is a partial of its own. Every typed claim of an
     old row is added to the first partial of the group that follows it, a value
@@ -286,12 +371,22 @@ def _with_typed_rows(partials, old_rows, codes, shelfmark, options=None):
     person's groupings in *options* included. In a group the person joined, the
     head row's values come first, a field a row typed is not typed again by
     the next, and the identity fields (``HAND_IDENTITY_FIELDS``) are the head's
-    alone.
+    alone, but the positions of every row are gathered, those of an annotation
+    export included: the head's first, then each row's in order, without
+    duplicates (``_gathered``). The gathered claim is to check when an export
+    position went in. It is written only when a part brought a position the
+    head lacks; otherwise the head keeps its own claims, and an export position
+    of its own stays an export claim, so a corrected export reaches it.
 
     A grouping the person has just undone (``options["unjoined"]``, entries
     with their ``head`` anchors and the ``parts`` they absorbed) gives the row
     that held it only its head's anchors and the typed claims of its own, and
-    gives each part's typed claims back to the group holding the part's anchors.
+    gives each part's typed claims back to the group holding the part's anchors;
+    the positions a part held are taken out of the typed position of the row
+    that held it. A part's position is given back as it was at the join, to
+    check when it came from an export. A position is taken out when it equals
+    one the part held: a frame of the part moved after the join stays on the
+    head.
     """
     unjoined = targets.anchor_sets((options or {}).get("unjoined"), 2)
     typed_of = {row.id: _typed_claims(row) for row in old_rows}
@@ -316,6 +411,12 @@ def _with_typed_rows(partials, old_rows, codes, shelfmark, options=None):
                     for field, claims in typed_of[row.id].items()
                     if (kept := [c for c in claims if c.locator not in locators])
                 }
+                if "position" in typed_of[row.id]:
+                    typed_of[row.id]["position"] = _without_positions(
+                        typed_of[row.id]["position"], entry.get("parts", ())
+                    )
+                    if not typed_of[row.id]["position"]:
+                        del typed_of[row.id]["position"]
         for part in entry.get("parts", ()):
             if part["claims"] and not sources & set(part["anchors"]):
                 partial = _typed_partial(
@@ -341,14 +442,27 @@ def _with_typed_rows(partials, old_rows, codes, shelfmark, options=None):
         rid: successors[rid]
         for rid in sorted(successors, key=lambda rid: not is_head(by_id[rid]))
     }
+    followers = {
+        rid
+        for rid, key in successors.items()
+        if key in by_hand and not is_head(by_id[rid])
+    }
 
     added = {}
+    gathered = {}
     for row in sorted(old_rows, key=lambda r: not is_head(r)):
         key = successors.get(row.id)
         if key is None:
             continue
         slot = added.setdefault(key, {})
+        if key in by_hand and (exported := _exported_position(row)):
+            gathered.setdefault(key, []).append((is_head(row), exported, False))
         for field, claims in typed_of[row.id].items():
+            if key in by_hand and field == "position":
+                gathered.setdefault(key, []).extend(
+                    (is_head(row), c, True) for c in claims
+                )
+                continue
             if key in by_hand and (
                 field in slot or (field in HAND_IDENTITY_FIELDS and not is_head(row))
             ):
@@ -356,6 +470,25 @@ def _with_typed_rows(partials, old_rows, codes, shelfmark, options=None):
             by_value = slot.setdefault(field, {})
             for claim in claims:
                 by_value.setdefault(merge.normal(claim.value), claim)
+    for key, entries in gathered.items():
+        head_frames = [
+            f for head, c, _typed_claim in entries if head for f in frames_of(c.value)
+        ]
+        brought = any(
+            f not in head_frames
+            for head, c, _typed_claim in entries
+            if not head
+            for f in frames_of(c.value)
+        )
+        if brought:
+            claim = _gathered([c for _, c, _typed_claim in entries])
+            added[key].setdefault("position", {})[merge.normal(claim.value)] = claim
+            continue
+        for head, claim, typed_claim in entries:
+            if head and typed_claim:
+                added[key].setdefault("position", {}).setdefault(
+                    merge.normal(claim.value), claim
+                )
     where = _group_of(groups)
     for entry in unjoined:
         for part in entry.get("parts", ()):
@@ -376,32 +509,15 @@ def _with_typed_rows(partials, old_rows, codes, shelfmark, options=None):
         head = groups[key][0]
         carried = tuple(c for by_value in fields.values() for c in by_value.values())
         result[at[id(head)]] = dataclasses.replace(head, claims=head.claims + carried)
-    return result, successors
+    return result, successors, followers
 
 
-def _unplace_misfits(drafts, options, priority):
-    """*drafts* without the typed position that does not fit the row's kind: frames on a point row (a single position stands for one frame on an imaging row)."""
-    result = []
-    for draft in drafts:
-        cell = draft.cells.get("position") or {}
-        value = cell.get("value")
-        if (
-            cell.get("source") == TYPED
-            and draft.kind == "point"
-            and placement.is_frames(value)
-        ):
-            cells, _state = _unplaced(
-                SimpleNamespace(cells=draft.cells, state="draft", analysis_id=None),
-                options,
-                priority,
-            )
-            draft = dataclasses.replace(draft, cells=cells)
-        result.append(draft)
-    return result
+def _unplace_moved(drafts, old_rows, successors, followers, options, priority):
+    """*drafts* with the position a person typed or placed dropped from a row whose page changed: it was of the other page.
 
-
-def _unplace_moved(drafts, old_rows, successors, options, priority):
-    """*drafts* with the position a person typed or placed dropped from a row whose page changed: it was of the other page."""
+    A row that follows the head of a hand group (*followers*) never moves: it
+    joined the head's page by the person's choice and keeps its positions.
+    """
     by_key = {d.key: d for d in drafts}
     moved = set()
     for row in old_rows:
@@ -410,6 +526,7 @@ def _unplace_moved(drafts, old_rows, successors, options, priority):
         before = _value_of(row, "folio")
         if (
             draft is not None
+            and row.id not in followers
             and row.state not in FIXED_STATES
             and before is not None
             and before != _value_of(draft, "folio")
@@ -882,7 +999,7 @@ def build_rows(run, cards=None):
         )
 
         old_rows = list(AnalysisRow.objects.filter(run=run).order_by("position"))
-        partials, successors = _with_typed_rows(
+        partials, successors, followers = _with_typed_rows(
             partials, old_rows, codes, shelfmark, run.options
         )
         drafts, merged = merge.merge(
@@ -891,8 +1008,9 @@ def build_rows(run, cards=None):
             priority,
             keep_unreferenced=bool(run.options.get("include_existing")),
         )
-        drafts = _unplace_moved(drafts, old_rows, successors, run.options, priority)
-        drafts = _unplace_misfits(drafts, run.options, priority)
+        drafts = _unplace_moved(
+            drafts, old_rows, successors, followers, run.options, priority
+        )
 
         cleaned = targets.validate(
             run, pending_pairs=[d.key for d in merged if d.kind == "ambiguous_pair"]
@@ -1066,7 +1184,12 @@ def _clean_shape(value, shapes):
 
 
 def _clean_position(value):
-    """A point, a rectangle, ``{"shape": "none"}`` or ``{"frames": [rect, ...]}``; a frame on a canvas an earlier one names replaces it (one per canvas)."""
+    """A point, a rectangle, ``{"shape": "none"}`` or ``{"frames": [point | rect, ...]}``, whatever the row's kind.
+
+    A list holds 1 to ``MAX_FRAMES`` items, kept in order, several per canvas
+    and any mix of points and rectangles; an exact duplicate is dropped, and
+    a list left with one item is that item, plain.
+    """
     if not isinstance(value, dict):
         raise ValueError("bad_value")
     if value.get("shape") == placement.NONE_SHAPE:
@@ -1081,19 +1204,12 @@ def _clean_position(value):
             or not 0 < len(held) <= MAX_FRAMES
         ):
             raise ValueError("bad_value")
-        per_canvas = {}
+        kept = []
         for frame in held:
-            per_canvas[geometry.service_of(_clean_shape(frame, ("rect",))["image"])] = (
-                frame
-            )
-        return {placement.FRAMES_KEY: list(per_canvas.values())}
+            if _clean_shape(frame, ("point", "rect")) not in kept:
+                kept.append(frame)
+        return kept[0] if len(kept) == 1 else {placement.FRAMES_KEY: kept}
     return _clean_shape(value, ("point", "rect"))
-
-
-def _frames_only_on_imaging(value, kinds):
-    """``ValueError("bad_value")`` when *value* is a list of frames and one of *kinds* is not an imaging row."""
-    if placement.is_frames(value) and any(kind != "imaging" for kind in kinds):
-        raise ValueError("bad_value")
 
 
 def _clean_instrument(value):
@@ -1196,15 +1312,18 @@ def editable_run(run_id):
     return run
 
 
-def _typed(current, field, value, options, priority):
-    """The cells of *current* with *value* typed into *field* (``None`` removes the typed claim), and the row state that follows."""
+def _typed(current, field, value, options, priority, rule=""):
+    """The cells of *current* with *value* typed into *field* (``None`` removes the typed claim), and the row state that follows.
+
+    *rule* marks the typed claim (``placement.CHECK_RULE``: still to check).
+    """
     kept = [
         Claim(field, c["value"], c["raw"], c["source"], c["locator"], c["rule"])
         for c in (current.cells.get(field) or {}).get("claims", ())
         if c["source"] not in (TYPED, merge.CAMPAIGN_SOURCE)
     ]
     if value is not None:
-        kept.append(Claim(field, value, _raw(value), TYPED, TYPED))
+        kept.append(Claim(field, value, _raw(value), TYPED, TYPED, rule))
     cells = dict(current.cells)
     cell = merge.cell_of(field, kept, options, priority)
     if cell["claims"]:
@@ -1278,7 +1397,6 @@ def _set_cells(run_id, row_ids, field, value):
             raise ValueError("busy")
         if field == "type" and any(r.analysis_id for r in found):
             raise ValueError("type_stored")
-        _frames_only_on_imaging(value, [r.kind for r in found])
         priority = settings_store.for_run(locked, "priority")
         now = timezone.now()
         for row in found:
@@ -1393,9 +1511,11 @@ def place(run, items, zones=None):
     """Write the position, point and folio of several rows, one value per row: a ``typed`` claim each.
 
     *items* (at most ``MAX_BULK_ROWS``) are ``{"row", "position"?, "point"?,
-    "folio"?, "confirm"?}``. A ``position`` is a position, ``{"shape":
+    "folio"?, "confirm"?}``. A ``position`` is a position or a list of
+    positions (``{"frames": [...]}``, the row's whole new value), ``{"shape":
     "none"}`` (decided: no position) or ``None`` (the typed value is taken
-    away: an export position comes back to be checked). ``confirm: true``
+    away: an export position comes back to be checked; the value a row
+    holds to check, sent back, stays to check). ``confirm: true``
     copies the row's own position (an export one) into a typed claim and
     takes no ``position``. A position's ``image`` must be an image service or
     a canvas of the Document's manifest, a confirmed one included, and so
@@ -1436,8 +1556,6 @@ def place(run, items, zones=None):
                     raise ValueError("bad_value")
                 fields = {**fields, "position": held}
             resolved.append((row_id, fields))
-        for row_id, fields in resolved:
-            _frames_only_on_imaging(fields.get("position"), [by_id[row_id].kind])
         positions = _zone_positions(locked)
         _on_document(
             locked,
@@ -1446,17 +1564,46 @@ def place(run, items, zones=None):
         )
         priority = settings_store.for_run(locked, "priority")
         now = timezone.now()
+        confirmed = {e[0] for e in entries if e[2]}
         for row_id, fields in resolved:
             row = by_id[row_id]
             for field, value in fields.items():
                 row.cells, row.state = _typed(
-                    row, field, value, locked.options, priority
+                    row,
+                    field,
+                    value,
+                    locked.options,
+                    priority,
+                    (
+                        _position_rule(row, value, row_id in confirmed)
+                        if field == "position"
+                        else ""
+                    ),
                 )
             row.updated_at = now
         AnalysisRow.objects.bulk_update(found, ["cells", "state", "updated_at"])
         _confirm_zones(locked, choices)
         touch(locked)
     return found
+
+
+def _position_rule(row, value, confirming):
+    """The rule of the typed position claim *value* of *row*: ``placement.CONFIRMED_RULE`` when a typed position still to check is confirmed, ``placement.CHECK_RULE`` when *value* is the one the row holds to check, or the one a confirmation of it just took, sent back (an undo), else none."""
+    cell = row.cells.get("position") or {}
+    typed = [
+        c
+        for c in cell.get("claims") or ()
+        if c["source"] == TYPED and c["value"] == cell.get("value")
+    ]
+    to_check = placement.state_of(row.cells, None, frozenset()) == "to_check"
+    if confirming:
+        held = to_check and any(c["rule"] == placement.CHECK_RULE for c in typed)
+        return placement.CONFIRMED_RULE if held else ""
+    if cell.get("value") != value:
+        return ""
+    if to_check or any(c["rule"] == placement.CONFIRMED_RULE for c in typed):
+        return placement.CHECK_RULE
+    return ""
 
 
 def _on_document(run, positions):

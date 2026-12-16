@@ -302,6 +302,20 @@ const errorDetail = (row, imagesFailed) => {
     return row.state === "failed" && row.error ? row.error.label : "";
 };
 
+/** « 3 positions · f. 1r, f. 2v » for a row holding two or more positions (`positions`, `position_pages` of `GET rows`), `""` otherwise. */
+export const positionsLine = (row) => {
+    const n = row && Number.isInteger(row.positions) ? row.positions : 0;
+    if (n < 2) return "";
+    const pages = [...new Set((row.position_pages || []).filter(Boolean))];
+    const count = plural(
+        n,
+        "acPositionsCount",
+        "{n} position",
+        "{n} positions",
+    );
+    return pages.length ? `${count} · ${pages.join(", ")}` : count;
+};
+
 /**
  * One line per row, by position: `{id, code, name, state, badge: {css, icon,
  * label}, detail}`. Before the write a ready row carries the plan's
@@ -363,6 +377,7 @@ export const rowLines = (plan, rows, run) => {
             state: row.state,
             badge,
             detail: errorDetail(row, imagesFailed),
+            positions: positionsLine(row),
         };
     });
 };

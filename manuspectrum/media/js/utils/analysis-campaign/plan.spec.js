@@ -24,6 +24,7 @@ import {
     planMetrics,
     publicNotice,
     progressLine,
+    positionsLine,
     rowLines,
     statusTitle,
     uncheckedText,
@@ -890,5 +891,44 @@ describe("the blockers of a missing field", () => {
         expect(goToLabel(step("date_missing"))).toBe(
             "Go to the « Document » step",
         );
+    });
+});
+
+describe("positionsLine", () => {
+    it("names the count and the distinct pages of a row holding two or more positions", () => {
+        expect(
+            positionsLine({
+                positions: 3,
+                position_pages: ["f. 1r", "f. 1r", "f. 2v"],
+            }),
+        ).toBe("3 positions · f. 1r, f. 2v");
+        expect(positionsLine({ positions: 2, position_pages: [] })).toBe(
+            "2 positions",
+        );
+    });
+
+    it("says nothing for one position, none or an old answer", () => {
+        expect(positionsLine({ positions: 1, position_pages: ["f. 1r"] })).toBe(
+            "",
+        );
+        expect(positionsLine({})).toBe("");
+        expect(positionsLine(null)).toBe("");
+    });
+
+    it("rides on the row line", () => {
+        const [line] = rowLines(
+            { rows: [] },
+            [
+                {
+                    id: "a",
+                    state: "ready",
+                    cells: {},
+                    positions: 2,
+                    position_pages: ["f. 1r"],
+                },
+            ],
+            { language: "en" },
+        );
+        expect(line.positions).toBe("2 positions · f. 1r");
     });
 });

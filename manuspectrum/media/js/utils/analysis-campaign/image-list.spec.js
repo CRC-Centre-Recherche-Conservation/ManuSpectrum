@@ -8,6 +8,8 @@ import {
     pageOfCanvas,
     nextToPlace,
     pagesOfRow,
+    positionCount,
+    positionsOf,
     rovingOrder,
     stateOf,
 } from "./image-list";
@@ -376,5 +378,46 @@ describe("pagesOfRow and framesOnPage", () => {
         };
         expect(framesOnPage(single, PAGES[1].canvas)).toEqual([placedOn(2)]);
         expect(framesOnPage(single, PAGES[0].canvas)).toEqual([]);
+    });
+});
+
+describe("positionsOf", () => {
+    const pt = (x) => ({ shape: "point", image: "i", x, y: 1 });
+    const held = (frames, extra = {}) => ({
+        ...row("m", "12r", "placed", extra),
+        cells: { position: { value: { frames } } },
+    });
+
+    it("lists the positions in order with the canvas the server lays each on", () => {
+        const list = positionsOf(
+            held([pt(1), pt(2)], { frame_pages: ["c-a", null], page: "c-row" }),
+        );
+        expect(
+            list.map((one) => [one.index, one.position.x, one.canvas]),
+        ).toEqual([
+            [0, 1, "c-a"],
+            [1, 2, "c-row"],
+        ]);
+    });
+
+    it("counts a lone position as one, none and the decision none as zero", () => {
+        expect(positionCount(held([pt(1), pt(2), pt(3)]))).toBe(3);
+        expect(positionCount({ cells: { position: { value: pt(1) } } })).toBe(
+            1,
+        );
+        expect(
+            positionCount({
+                cells: { position: { value: { shape: "none" } } },
+            }),
+        ).toBe(0);
+        expect(positionCount(row("x", "12r", "to_place"))).toBe(0);
+    });
+
+    it("keeps several positions of one row on the same page", () => {
+        const list = framesOnPage(
+            held([pt(1), pt(2)], { frame_pages: ["c-a", "c-a"] }),
+            "c-a",
+        );
+        expect(list.map((one) => one.x)).toEqual([1, 2]);
     });
 });

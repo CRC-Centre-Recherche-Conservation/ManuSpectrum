@@ -384,7 +384,12 @@ const server = ({
                 );
                 world.rows = world.rows.filter((r) => !others.includes(r));
                 Object.assign(head, {
-                    grouping: { count: names.length, names, by: "hand" },
+                    grouping: {
+                        count: names.length,
+                        names,
+                        by: "hand",
+                        ...(world.gathered ? { positions_gathered: true } : {}),
+                    },
                 });
             } else {
                 const head = world.rows.find((r) => r.id === body.value.row);
@@ -2405,6 +2410,21 @@ describe("the table step of the analysis campaign", () => {
                 field: "type",
                 value: "macro_micro",
             });
+        });
+
+        it("says the positions were gathered and to check them at Location, only then", async () => {
+            const { world } = server({
+                rows: [typed(1, "point"), typed(2, "point")],
+                toDecide: [],
+            });
+            world.gathered = true;
+            const { el } = await mount();
+            await check(boxes(el)[1]);
+            await check(boxes(el)[0]);
+            await click(groupButton(el));
+            expect(el.querySelector(".mf-toast").textContent).toContain(
+                "2 measurements grouped. Positions gathered: check them at « Location ».",
+            );
         });
 
         it("groups two checked rows of one type, reloads, clears the selection and offers Undo, which separates", async () => {

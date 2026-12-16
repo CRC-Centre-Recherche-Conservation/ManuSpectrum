@@ -192,7 +192,12 @@ export const rowView = (row, context) => {
     const component = componentOf(row, context.options, context.targets);
     const badge = stateBadge(row);
     const files = row.files || [];
-    const textContext = { ...context, placement: row.placement };
+    const textContext = {
+        ...context,
+        placement: row.placement,
+        positions: row.positions,
+        gathered: Boolean(row.grouping && row.grouping.positions_gathered),
+    };
     const entries = COLUMNS.map((column) => {
         const cell = column.field ? cellOf(row, column.field) : undefined;
         let text;

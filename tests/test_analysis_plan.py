@@ -661,6 +661,15 @@ class ZoneTests(PlanCase):
         self.assertIn("zone_estimated", found.warnings)
         self.assertEqual(found.zone_state, "estimated")
 
+    def test_unchecked_zones_count_every_position_of_the_row(self):
+        run = self.run_of()
+        self.new_row(run, position={"frames": [position(), position(5, 6)]})
+        with mock.patch.object(units, "known_info", return_value=None):
+            result = plan.plan_run(run)
+        self.assertEqual(
+            (result.counts["zones"], result.counts["zones_unchecked"]), (2, 2)
+        )
+
     def test_the_dry_run_without_a_kept_read_leaves_the_zone_unchecked_and_counts_it(
         self,
     ):
@@ -789,6 +798,15 @@ class UncheckedPositionTests(PlanCase):
         self.assertEqual(result.counts["zones_to_check"], 2)
         self.assertEqual(result.counts["zones"], 1)
         self.assertEqual(result.counts["blocked"], 2)
+
+    def test_a_row_holding_several_positions_counts_each_one(self):
+        run = self.run_of()
+        several = {"frames": [position(), position(5, 6), position(7, 8)]}
+        self.exported(self.new_row(run, position=several))
+        self.new_row(run, code="X05", position={"frames": [position(), position(1, 2)]})
+        result = plan.plan_run(run, frames=self.frames())
+        self.assertEqual(result.counts["zones_to_check"], 3)
+        self.assertEqual(result.counts["zones"], 2)
 
     def test_no_position_is_created_without_zone_and_without_warning(self):
         run = self.run_of()
@@ -2234,6 +2252,51 @@ class FramesPlanTests(PlanCase):
         self.assertEqual(zone["properties"]["canvas"], SERVICE)
         self.assertEqual(found.zone_state, "placed")
 
+    def test_a_point_row_writes_one_feature_per_position_points_and_polygons_mixed(
+        self,
+    ):
+        run = self.run_of()
+        row = self.new_row(
+            run,
+            position={"frames": [position(), frame_of(), position(x=300, y=400)]},
+        )
+        known = {SERVICE: FRAME, SERVICE_B: FRAME_B}
+        found = plan.plan_row(plan.context(run, frames=known), row)
+        zone = found.ops_for("observed")[0].values["zone"]
+        self.assertEqual(
+            [f["geometry"]["type"] for f in zone], ["Point", "Polygon", "Point"]
+        )
+        self.assertEqual(len({f["id"] for f in zone}), 3)
+        self.assertEqual(found.zone_state, "placed")
+
+    def test_several_positions_on_one_page_keep_the_folio_in_the_name(self):
+        found = self.plan_frames([frame_of(), frame_of(x=300)])
+        self.assertIn("12v", found.ops_for("name")[0].values["an_name"]["en"])
+
+    def test_the_counts_say_positions_not_rows(self):
+        run = self.run_of()
+        self.new_row(run, position={"frames": [position(), frame_of(), frame_of(x=9)]})
+        self.new_row(run, position=position(x=500, y=700), point="b")
+        known = {SERVICE: FRAME, SERVICE_B: FRAME_B}
+        self.assertEqual(plan.plan_run(run, frames=known).counts["zones"], 4)
+
+    def test_the_sample_zone_is_the_first_position(self):
+        run = self.run_of()
+        row = self.new_row(
+            run,
+            position={"frames": [position(x=7, y=8), position(x=300, y=400)]},
+            sample=True,
+        )
+        known = {SERVICE: FRAME, SERVICE_B: FRAME_B}
+        found = plan.plan_row(plan.context(run, frames=known), row)
+        taking = {op.role: op for op in found.ops}["taking"]
+        zone = taking.values["sample_zone"]
+        self.assertIsInstance(zone, dict)
+        self.assertEqual(
+            zone["geometry"]["coordinates"],
+            found.ops_for("observed")[0].values["zone"][0]["geometry"]["coordinates"],
+        )
+
     def test_close_spots_read_every_frame(self):
         run = self.run_of()
         self.new_row(run, position={"frames": [frame_of()]}, point="a")
@@ -2290,6 +2353,13 @@ class PointInOtherComponentTests(PlanCase):
     def test_a_point_inside_the_zone_of_its_own_component_says_nothing(self):
         self.stored_zone(self.part)
         self.assertNotIn("point_in_other_component", self.planned().warnings)
+
+    def test_any_position_of_the_row_inside_another_zone_is_a_warning(self):
+        self.stored_zone(self.other)
+        found = self.planned(
+            at=None, position={"frames": [position(600, 900), position(100, 200)]}
+        )
+        self.assertIn("point_in_other_component", found.warnings)
 
     def test_a_point_outside_every_zone_says_nothing(self):
         self.stored_zone(self.other)

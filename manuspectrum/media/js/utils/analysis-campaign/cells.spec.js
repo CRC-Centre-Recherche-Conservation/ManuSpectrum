@@ -177,6 +177,56 @@ describe("cellText", () => {
         expect(cellText("sample", undefined)).toBe("");
     });
 
+    it("says how many positions a placed cell holds from two, from the row's count or the cell", () => {
+        const pt = {
+            image: "i",
+            width: 1,
+            height: 1,
+            x: 0,
+            y: 0,
+            shape: "point",
+        };
+        const many = cell({ frames: [pt, { ...pt, x: 1 }] }, "typed");
+        expect(cellText("position", many)).toBe("2 positions");
+        expect(cellText("position", cell(pt, "typed"), { positions: 3 })).toBe(
+            "3 positions",
+        );
+        expect(cellText("position", cell(pt, "typed"), { positions: 1 })).toBe(
+            "placed",
+        );
+        expect(cellText("position", cell(pt, "typed"))).toBe("placed");
+    });
+
+    it("says the positions were gathered by a join and to check them at Location, in one sentence", () => {
+        const pt = {
+            image: "i",
+            width: 1,
+            height: 1,
+            x: 0,
+            y: 0,
+            shape: "point",
+        };
+        const many = cell({ frames: [pt, { ...pt, x: 1 }, { ...pt, x: 2 }] });
+        expect(
+            cellText("position", many, {
+                gathered: true,
+                placement: "to_check",
+            }),
+        ).toBe("3 positions gathered: check them at « Location »");
+        expect(
+            cellText("position", many, {
+                gathered: true,
+                placement: "placed",
+            }),
+        ).toBe("3 positions");
+        expect(cellText("position", many, { gathered: false })).toBe(
+            "3 positions",
+        );
+        expect(cellText("position", cell(pt), { gathered: true })).toBe(
+            "placed",
+        );
+    });
+
     it("says the placement state of the position cell", () => {
         const placed = {
             image: "i",

@@ -16387,3 +16387,132 @@ msgstr "Le type d'analyse ne correspond pas à la technique : choisissez une tec
 # analysis campaign grouping fix3: front
 msgid "Undoes the grouping: each file becomes its own row again."
 msgstr "Défait le regroupement : chaque fichier redevient sa propre ligne."
+
+# analysis campaign positions: front
+msgid "The position from the export is still to check: validate the page (V) or move it before adding another."
+msgstr "La position issue de l'export est encore à vérifier : validez la page (V) ou déplacez-la avant d'en ajouter une autre."
+
+msgid "Position {k} of {code} selected."
+msgstr "Position {k} de {code} sélectionnée."
+
+msgid "{code}: position {k} removed, {n} left; the next ones are renumbered."
+msgstr "{code} : position {k} retirée, {n} restante(s) ; les suivantes sont renumérotées."
+
+msgid "{code}: position {k} kept, the others removed."
+msgstr "{code} : position {k} conservée, les autres retirées."
+
+msgid "{code}: position {k} added on {page} ({n} position)."
+msgstr "{code} : position {k} ajoutée sur {page} ({n} position)."
+
+msgid "{code}: position {k} added on {page} ({n} positions)."
+msgstr "{code} : position {k} ajoutée sur {page} ({n} positions)."
+
+msgid "{code}: position {k} moved to {page}."
+msgstr "{code} : position {k} déplacée sur {page}."
+
+msgid "Moving position {k}: click the new place (Esc to cancel)."
+msgstr "Déplacement de la position {k} : cliquez au nouvel endroit (Échap pour annuler)."
+
+msgid "Multiple positions: a click adds position {n}."
+msgstr "Positions multiples : un clic ajoute la position {n}."
+
+msgid "A click places or moves the position."
+msgstr "Un clic place ou déplace la position."
+
+msgid "zone"
+msgstr "zone"
+
+msgid "{k} · {shape} · {page}"
+msgstr "{k} · {shape} · {page}"
+
+msgid "Move position {k} ({shape}, {page})"
+msgstr "Déplacer la position {k} ({shape}, {page})"
+
+msgid "Remove position {k} ({shape}, {page})"
+msgstr "Retirer la position {k} ({shape}, {page})"
+
+msgid "Placed · {n} position"
+msgstr "Placée · {n} position"
+
+msgid "Placed · {n} positions"
+msgstr "Placée · {n} positions"
+
+msgid "Remove the {n} positions of {code} and record « No position »? Press N again to confirm."
+msgstr "Retirer les {n} positions de {code} et enregistrer « Sans position » ? Appuyez de nouveau sur N pour confirmer."
+
+msgid "Positions of {code}"
+msgstr "Positions de {code}"
+
+msgid "Move cancelled."
+msgstr "Déplacement annulé."
+
+msgid "Back to a single position keeps one."
+msgstr "Revenir à une position unique en garde une seule."
+
+msgid "Multiple positions on for {code}: each click adds a position."
+msgstr "Positions multiples activées pour {code} : chaque clic ajoute une position."
+
+msgid "Multiple positions off for {code}: one position kept."
+msgstr "Positions multiples désactivées pour {code} : une position gardée."
+
+msgid "{n} position"
+msgstr "{n} position"
+
+msgid "{n} positions"
+msgstr "{n} positions"
+
+msgid "{n} measurements grouped. Positions gathered: check them at « Location »."
+msgstr "{n} mesures regroupées. Positions réunies : vérifiez-les à la « Localisation »."
+
+msgid "This measurement is already placed on another page: choose it in the list to go back to that page, or turn on « Multiple positions » (M) to add one here."
+msgstr "Cette mesure est déjà placée sur une autre page : choisissez-la dans la liste pour revenir à cette page, ou activez « Positions multiples » (M) pour en ajouter une ici."
+
+msgid "Positions per measurement"
+msgstr "Positions par mesure"
+
+msgid "Single position"
+msgstr "Position unique"
+
+msgid "Multiple positions"
+msgstr "Positions multiples"
+
+msgid "Next measurement to place"
+msgstr "Mesure suivante à placer"
+
+msgid "Back to a single position keeps one. Keep:"
+msgstr "Revenir à une position unique en garde une seule. Garder :"
+
+msgid "Keep this one and remove the others"
+msgstr "Garder celle-ci et retirer les autres"
+
+msgid "Remove them"
+msgstr "Les retirer"
+
+# analysis campaign positions fixes: front
+msgid "{n} positions gathered: check them at « Location »"
+msgstr "{n} positions réunies : vérifiez-les à la « Localisation »"
+
+msgid "{code}: position {k} removed; the positions of the export come back to check."
+msgstr "{code} : position {k} retirée ; les positions de l'export reviennent à vérifier."
+
+msgid "Recorded positions are changed in the analysis record."
+msgstr "Les positions enregistrées se modifient dans la fiche de l'analyse."
+
+msgid "Edit the position of {code}"
+msgstr "Modifier la position de {code}"
+
+msgid "Edit the positions of {code}"
+msgstr "Modifier les positions de {code}"
+
+msgid "Delete the position of {code}"
+msgstr "Supprimer la position de {code}"
+
+msgid "Delete the positions of {code}"
+msgstr "Supprimer les positions de {code}"
+
+# analysis campaign positions fixes 2: front
+msgid "{code}: {n} position removed."
+msgstr "{code} : {n} position retirée."
+
+msgid "{code}: {n} positions removed."
+msgstr "{code} : {n} positions retirées."

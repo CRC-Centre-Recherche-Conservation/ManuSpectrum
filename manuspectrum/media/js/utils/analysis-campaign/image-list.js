@@ -44,13 +44,27 @@ export const pagesOfRow = (row) => {
 };
 
 /** The positions (points or rectangles) of *row* drawn on the page whose canvas is *canvas*: each frame on the page the server lays it on, a frame it lays on none on the row's own page. */
-export const framesOnPage = (row, canvas) => {
+export const framesOnPage = (row, canvas) =>
+    positionsOf(row)
+        .filter((one) => one.canvas === canvas)
+        .map((one) => one.position);
+
+/**
+ * The positions of *row*, in the order it holds them: `[{index, position,
+ * canvas}]`, `index` 0-based, `canvas` the page the server lays the position
+ * on (`frame_pages`, else the row's own page), `null` when it has none.
+ */
+export const positionsOf = (row) => {
     const held = cellOf(row, "position");
-    return framesOf(held && held.value).filter(
-        (_, at) =>
-            ((row.frame_pages && row.frame_pages[at]) || row.page) === canvas,
-    );
+    return framesOf(held && held.value).map((position, index) => ({
+        index,
+        position,
+        canvas: (row.frame_pages && row.frame_pages[index]) || row.page || null,
+    }));
 };
+
+/** How many positions *row* holds (a stored Analysis's zone is not one). */
+export const positionCount = (row) => positionsOf(row).length;
 
 /**
  * The rows laid under the pages of the Document (`GET pages`), as

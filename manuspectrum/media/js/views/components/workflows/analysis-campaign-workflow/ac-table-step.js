@@ -824,13 +824,24 @@ const viewModel = function (params) {
                 });
                 await reloadAfterGroup();
                 self.selected(new Set());
+                const head = self.rows().find((row) => row.id === ids[0]);
+                const gathered = Boolean(
+                    head && head.grouping && head.grouping.positions_gathered,
+                );
+                const grouped = plural(
+                    ids.length,
+                    "acToastGrouped",
+                    "{n} measurement grouped",
+                    "{n} measurements grouped",
+                );
                 notify(
-                    plural(
-                        ids.length,
-                        "acToastGrouped",
-                        "{n} measurement grouped",
-                        "{n} measurements grouped",
-                    ),
+                    gathered
+                        ? tv(
+                              "acToastGroupedGathered",
+                              "{n} measurements grouped. Positions gathered: check them at « Location ».",
+                              { n: ids.length },
+                          )
+                        : grouped,
                     { separate: ids[0] },
                 );
             } catch (error) {

@@ -577,6 +577,135 @@ $ac-typed: #7b4bb0;
     fill-opacity: 0.5;
 }
 
+.ac-image-mode {
+    flex: 1 0 100%;
+}
+
+.ac-image-mode-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border: 1px solid $mf-border;
+    border-radius: 3px;
+
+    .radio-inline {
+        margin: 0;
+    }
+}
+
+.ac-image-mode-sentence {
+    flex: 1 1 200px;
+}
+
+.ac-image-mode-locked {
+    flex: 1 0 100%;
+}
+
+.ac-mark-tag {
+    font-weight: 700;
+}
+
+.ac-positions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 2px 0 6px 12px;
+    padding-left: 8px;
+    border-left: 2px solid $mf-ink;
+}
+
+.ac-positions-badge {
+    font-weight: 600;
+}
+
+.ac-positions-list {
+    margin: 0;
+    padding: 0;
+}
+
+.ac-position {
+    min-height: 24px;
+}
+
+.ac-position--selected .ac-position-text {
+    font-weight: 700;
+    text-decoration: underline;
+}
+
+.ac-position--moving .ac-position-text {
+    border: 1px dashed $mf-ink;
+}
+
+.ac-icon-btn {
+    min-width: 24px;
+    min-height: 24px;
+}
+
+.ac-image-row-tools {
+    display: inline-flex;
+    gap: 2px;
+    padding: 0 8px;
+}
+
+.ac-confirm {
+    padding: 4px 0;
+}
+
+.ac-image-row-many {
+    display: block;
+    padding: 0 8px;
+}
+
+.ac-mark-icon {
+    background: none;
+    border: 0;
+}
+
+.ac-mark-disc {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: $mf-ink;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.ac-mark-disc.ac-mark--placed {
+    background: $mf-success;
+}
+
+.ac-mark-disc.ac-mark--to_check {
+    background: $mf-warn-ink;
+}
+
+.ac-mark-disc.ac-mark--selected {
+    outline: 2px solid $mf-accent;
+}
+
+.ac-mark-disc.ac-mark--moving {
+    outline: 2px dashed #d9480f;
+    outline-offset: 2px;
+}
+
+.ac-mark--moving {
+    stroke: #d9480f;
+    stroke-dasharray: 6 4;
+}
+
+.ac-mark-tooltip {
+    padding: 0 4px;
+    background: $mf-ink;
+    color: #fff;
+    font-weight: 700;
+}
+
 .ac-aim {
     &::before,
     &::after {

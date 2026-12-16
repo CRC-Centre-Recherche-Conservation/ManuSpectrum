@@ -74,6 +74,10 @@ TEMPLATE_GLOBS = tuple(g for w in WORKFLOWS.values() for g in w["templates"])
 PREFIXES = "|".join(WORKFLOWS)
 SAME_IN_FRENCH = {
     "CSV",
+    "zone",
+    "{k} · {shape} · {page}",
+    "{n} position",
+    "{n} positions",
     "Analyses",
     "Document",
     "Import",

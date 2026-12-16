@@ -266,6 +266,7 @@ class RowPlan:
     warnings: list = field(default_factory=list)
     analysis_id: str | None = None
     zone_state: str = ""
+    positions: int = 0
     images: int = 0
 
     @property
@@ -754,7 +755,7 @@ def _in_other_component(ctx, feature, target):
 
 
 def _zones(ctx, draft, frames, role):
-    """``(zone, state)`` of the *frames* of a row: the feature of one frame, the list of features of several (one per canvas, each stamped for its own), ``None`` unless every frame is placed.
+    """``(zone, state)`` of the *frames* of a row: the feature of one frame, the list of features of several (one per position, each stamped for its canvas; points and polygons mixed), ``None`` unless every frame is placed.
 
     The state is the worst of the frames: ``unplaced``, else ``unchecked``,
     else ``estimated``, else ``placed``.
@@ -1090,7 +1091,8 @@ def _zones_of(ctx, component, folio_text):
 def _sample(ctx, draft, spot, code, zone, folio_text, target, feature_of, date):
     """The Sample a row asks for: its link and, for the first row of its spot, the Sample itself.
 
-    Returns the id or placeholder to link, or ``None``.
+    A row with several positions gives the Sample its first one (*feature_of*
+    reads position 1). Returns the id or placeholder to link, or ``None``.
     """
     row = draft.row
     ask = _cell(row, "sample")
@@ -1151,15 +1153,20 @@ def _build_new(ctx, draft):
     elif _no_position(row):
         state = "none"
     draft.plan.zone_state = state
+    draft.plan.positions = len(frames)
     images = ctx.images.get(str(row.id))
     if row.kind == "imaging" and not images:
         draft.warn(WARN_IMAGING_WITHOUT_IMAGES)
     elif row.kind == "point" and images and str(row.id) not in ctx.with_files:
         draft.warn(WARN_POINT_IMAGES_ONLY)
-    if target != ctx.document_id and _in_other_component(ctx, feature, target):
+    if target != ctx.document_id and any(
+        _in_other_component(ctx, one, target)
+        for one in (feature if isinstance(feature, list) else [feature])
+    ):
         draft.warn(WARN_POINT_IN_OTHER_COMPONENT)
 
     def feature_of(role):
+        """The feature of the first position: the Sample and the Component zone take position 1."""
         if not frames:
             return None
         return _zone(ctx, _Draft(ctx, row), frames[0], role)[0]
@@ -1308,6 +1315,7 @@ def _build_existing(ctx, draft):
                 draft.warn(WARN_ZONE_DIFFERS)
         elif observed:
             plan.zone_state = state
+            plan.positions = len(frames)
             if feature is not None:
                 draft.op(
                     "fill",
@@ -1569,6 +1577,9 @@ def plan_row(ctx, row):
             blockers=list(dict.fromkeys(blockers)),
             analysis_id=draft.plan.analysis_id,
             zone_state="to_check" if BLOCK_POSITION_UNCHECKED in blockers else "",
+            positions=(
+                len(_frames(row)) if BLOCK_POSITION_UNCHECKED in blockers else 0
+            ),
         )
     draft.commit()
     return draft.plan
@@ -1657,13 +1668,13 @@ def plan_run(run, frames=None):
         counts["manifests"] += bool(found.images)
         counts["images"] += found.images
         if found.zone_state in ("placed", "estimated", "unchecked"):
-            counts["zones"] += 1
+            counts["zones"] += found.positions
         if found.zone_state == "estimated":
-            counts["zones_estimated"] += 1
+            counts["zones_estimated"] += found.positions
         if found.zone_state == "unchecked":
-            counts["zones_unchecked"] += 1
+            counts["zones_unchecked"] += found.positions
         if found.zone_state == "to_check":
-            counts["zones_to_check"] += 1
+            counts["zones_to_check"] += found.positions
     counts["written"] = sum(1 for row in ctx.rows if row.state == "written")
     result = RunPlan(plans, counts, [])
     attached = MeasurementItem.objects.filter(run=run, row__isnull=False).exclude(

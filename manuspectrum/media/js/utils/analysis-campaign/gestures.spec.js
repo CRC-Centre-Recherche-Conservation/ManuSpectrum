@@ -6,6 +6,7 @@ vi.mock("arches", () => ({
 
 import {
     arrowTarget,
+    clearGesture,
     coordinateGesture,
     countsText,
     dropGone,
@@ -13,14 +14,19 @@ import {
     foreignRows,
     foreignText,
     groupLabel,
+    keepGesture,
     liveText,
+    manyText,
+    modeText,
     noneForeignGesture,
     noneGesture,
     placeable,
     pointGesture,
+    positionLines,
     pushUndo,
     readOnlyZone,
     refusalText,
+    removeGesture,
     rowLine,
     shortcutOf,
     snapshot,
@@ -111,7 +117,7 @@ describe("toleranceOf", () => {
     });
 });
 
-describe("a point on an imaging row that holds frames", () => {
+describe("a row holding two positions asked in mode single", () => {
     const frame = (x) => ({
         image: FRAME.image,
         width: FRAME.width,
@@ -122,48 +128,35 @@ describe("a point on an imaging row that holds frames", () => {
         w: 100,
         h: 100,
     });
-    const imaging = row(
+    const held = row(
         "i",
         { position: cell({ frames: [frame(5), frame(500)] }) },
         { kind: "imaging", placement: "placed" },
     );
 
-    it("is refused with a sentence, by click and by typed coordinates, and keeps the frames", () => {
+    it("takes a point and a typed point as added positions, never replacing the others", () => {
         const click = pointGesture({
-            rows: [imaging],
-            row: imaging,
+            rows: [held],
+            row: held,
             page: PAGE,
             pages: PAGES,
             frame: FRAME,
             latlng: latlng(320, 640),
             zoom: 5,
         });
-        expect(click).toEqual({ refusal: "frames_held" });
-        expect(
-            coordinateGesture({
-                row: imaging,
-                page: PAGE,
-                pages: PAGES,
-                frame: FRAME,
-                text: "320 640",
-            }),
-        ).toEqual({ refusal: "frames_held" });
-        expect(refusalText("frames_held")).toMatch(/frames/);
-    });
-
-    it("still takes a zone, and a point on an imaging row without frame", () => {
-        const bare = row("b", {}, { kind: "imaging" });
-        expect(
-            pointGesture({
-                rows: [bare],
-                row: bare,
-                page: PAGE,
-                pages: PAGES,
-                frame: FRAME,
-                latlng: latlng(320, 640),
-                zoom: 5,
-            }).kind,
-        ).toBe("point");
+        expect(click.action).toBe("add");
+        expect(click.items[0].position.frames).toHaveLength(3);
+        expect(click.items[0].position.frames[2].shape).toBe("point");
+        const typed = coordinateGesture({
+            row: held,
+            page: PAGE,
+            pages: PAGES,
+            frame: FRAME,
+            text: "320 640",
+        });
+        expect(typed.items[0].position.frames).toHaveLength(3);
+        expect(typed.items[0].position.frames[2].shape).toBe("point");
+        expect(refusalText("frames_held")).toBe("");
     });
 });
 
@@ -822,7 +815,8 @@ describe("shortcutOf", () => {
         ...extra,
     });
 
-    it("maps P, Z, N and V, in either case", () => {
+    it("maps P, Z, N, V and M, in either case", () => {
+        expect(shortcutOf(event("m"))).toBe("mode");
         expect(shortcutOf(event("p"))).toBe("point");
         expect(shortcutOf(event("Z"))).toBe("zone");
         expect(shortcutOf(event("n"))).toBe("none");
@@ -945,13 +939,15 @@ describe("the list", () => {
                 { placement: "to_check" },
             ),
         );
-        expect(line).toEqual({
+        expect(line).toMatchObject({
             id: "a",
             code: "code-a",
             hint: "Red, Blue · seen under the ink",
             state: "to_check",
             stateText: "To check",
             placeable: true,
+            many: "",
+            tools: false,
         });
         expect(
             rowLine(row("x", {}, { placement: "to_check", page_by: "folio" }))
@@ -1022,8 +1018,9 @@ describe("an imaging row", () => {
             ...extra,
         });
     };
-    const draw = (target, frame = FRAME, page = PAGE) =>
+    const draw = (target, frame = FRAME, page = PAGE, mode = "single") =>
         zoneGesture({
+            mode,
             row: target,
             page,
             pages: PAGES,
@@ -1032,46 +1029,26 @@ describe("an imaging row", () => {
             b: latlng(500, 900),
         });
 
-    it("sends its first rectangle as a list of one frame, with the folio of the page", () => {
+    it("sends its zone as the plain rectangle, with the folio of the page", () => {
         const result = draw(imaging(null));
-        expect(result.items[0].position.frames).toHaveLength(1);
-        expect(result.items[0].position.frames[0]).toMatchObject({
+        expect(result.items[0].position).toMatchObject({
             image: FRAME.image,
             shape: "rect",
             x: 300,
         });
+        expect(result.items[0].position.frames).toBeUndefined();
         expect(result.items[0].folio).toBe("31v");
     });
 
-    it("adds a frame when the page shown holds none, keeping the others, and types no folio then", () => {
-        const held = { frames: [rect(OTHER)] };
-        const result = draw(imaging(held));
-        expect(result.refusal).toBeUndefined();
-        const frames = result.items[0].position.frames;
-        expect(frames.map((f) => f.image)).toEqual([OTHER, FRAME.image]);
-        expect(result.items[0].folio).toBeUndefined();
-    });
-
-    it("replaces the frame of the page shown", () => {
+    it("adds to the positions it holds in mode single, which it treats as multiple", () => {
         const held = { frames: [rect(FRAME.image), rect(OTHER)] };
-        const frames = draw(imaging(held)).items[0].position.frames;
-        expect(frames.map((f) => f.image)).toEqual([FRAME.image, OTHER]);
-        expect(frames[0].x).toBe(300);
+        const result = draw(imaging(held, { page: PAGE.canvas }));
+        expect(result.action).toBe("add");
+        expect(result.items[0].position.frames).toHaveLength(3);
+        expect(result.items[0].position.frames[2].x).toBe(300);
     });
 
-    it("adds typed pixels as a frame too", () => {
-        const result = coordinateGesture({
-            row: imaging({ frames: [rect(OTHER)] }),
-            page: PAGE,
-            pages: PAGES,
-            frame: FRAME,
-            text: "10 20 30 40",
-        });
-        expect(result.kind).toBe("zone");
-        expect(result.items[0].position.frames).toHaveLength(2);
-    });
-
-    const click = (target, others = [], at = latlng(50, 50)) =>
+    const click = (target, others = [], at = latlng(50, 50), extra = {}) =>
         pointGesture({
             rows: [target, ...others],
             row: target,
@@ -1080,23 +1057,27 @@ describe("an imaging row", () => {
             frame: FRAME,
             latlng: at,
             zoom: 5,
+            ...extra,
         });
 
-    it("keeps a point as a point and refuses it on another page than its frames", () => {
+    it("refuses a point on another page than its position in mode single, and takes it in mode multiple", () => {
         const held = imaging({ frames: [rect(OTHER)] });
         expect(click(held).refusal).toBe("elsewhere");
-    });
-
-    it("refuses a point on a page that holds one of its frames: it would replace them all", () => {
-        const held = imaging({ frames: [rect(OTHER), rect(FRAME.image)] });
-        expect(click(held).refusal).toBe("frames_held");
+        const added = click(held, [], latlng(50, 50), { mode: "multiple" });
+        expect(added.action).toBe("add");
+        expect(added.items[0].position.frames.map((f) => f.shape)).toEqual([
+            "rect",
+            "point",
+        ]);
     });
 
     it("undoes by putting the typed value back", () => {
-        const held = imaging({ frames: [rect(OTHER)] });
-        const result = draw(held);
+        const held = imaging({ frames: [rect(FRAME.image), rect(OTHER)] });
+        const result = draw(held, FRAME, PAGE, "multiple");
         const entry = snapshot([held], result.items, "x");
-        expect(entry.items[0].position).toEqual({ frames: [rect(OTHER)] });
+        expect(entry.items[0].position).toEqual({
+            frames: [rect(FRAME.image), rect(OTHER)],
+        });
     });
 
     it("leaves a point row's rectangle a single shape", () => {
@@ -1179,5 +1160,386 @@ describe("rows drawn on another image", () => {
         expect(foreignText(86)).toBe(
             "No position for the 86 measurements drawn on another image",
         );
+    });
+});
+
+describe("mode multiple", () => {
+    const two = () =>
+        row(
+            "m",
+            { position: cell({ frames: [point(100, 100), point(900, 900)] }) },
+            {
+                placement: "placed",
+                frame_pages: [PAGE.canvas, OTHER_PAGE.canvas],
+            },
+        );
+    const click = (target, at, extra = {}) =>
+        pointGesture({
+            rows: [target, ...(extra.others || [])],
+            row: target,
+            page: PAGE,
+            pages: PAGES,
+            frame: FRAME,
+            latlng: at,
+            zoom: 5,
+            mode: "multiple",
+            ...extra,
+        });
+
+    it("adds a position last, on any page, and does not ask the list to advance", () => {
+        const result = click(two(), latlng(2000, 2000));
+        expect(result).toMatchObject({
+            kind: "point",
+            action: "add",
+            index: 2,
+            count: 3,
+        });
+        expect(result.items[0].position.frames).toHaveLength(3);
+        expect(result.items[0].position.frames[2].x).toBeCloseTo(2000);
+    });
+
+    it("sends the lone position of a row without any as a plain point", () => {
+        const result = click(row("a"), latlng(50, 50));
+        expect(result.items[0].position.shape).toBe("point");
+        expect(result.count).toBe(1);
+    });
+
+    it("selects the row's own point within the tolerance instead of adding", () => {
+        const result = click(two(), latlng(104, 100));
+        expect(result).toEqual({ kind: "select", index: 0, items: [] });
+    });
+
+    it("selects only a point of the page shown", () => {
+        const result = click(two(), latlng(900, 900));
+        expect(result.action).toBe("add");
+    });
+
+    it("never declares the same measurement point: a click on another row's point adds a plain point", () => {
+        const other = placed("o", 500, 500);
+        const result = click(row("a"), latlng(502, 500), { others: [other] });
+        expect(result.kind).toBe("point");
+        expect(result.items).toHaveLength(1);
+    });
+
+    it("moves position k, on any page, replacing it in place", () => {
+        const result = click(two(), latlng(104, 100), { moving: 1 });
+        expect(result).toMatchObject({ action: "move", index: 1, count: 2 });
+        const frames = result.items[0].position.frames;
+        expect(frames[0].x).toBe(100);
+        expect(frames[1].x).toBeCloseTo(104);
+    });
+
+    it("refuses an add while the export's position is still to check, not a move", () => {
+        const waiting = row(
+            "w",
+            { position: cell(point(100, 100), "existing", "annotations") },
+            { placement: "to_check" },
+        );
+        expect(click(waiting, latlng(700, 700)).refusal).toBe("check_first");
+        expect(refusalText("check_first")).toMatch(/still to check/);
+        expect(click(waiting, latlng(700, 700), { moving: 0 }).action).toBe(
+            "move",
+        );
+    });
+
+    it("adds a zone and typed pixels the same way", () => {
+        const zone = zoneGesture({
+            row: two(),
+            page: PAGE,
+            pages: PAGES,
+            frame: FRAME,
+            a: latlng(300, 400),
+            b: latlng(500, 900),
+            mode: "multiple",
+        });
+        expect(zone).toMatchObject({ kind: "zone", action: "add", count: 3 });
+        const typed = coordinateGesture({
+            row: two(),
+            page: PAGE,
+            pages: PAGES,
+            frame: FRAME,
+            text: "10 20",
+            mode: "multiple",
+        });
+        expect(typed).toMatchObject({ kind: "point", action: "add", index: 2 });
+    });
+
+    it("lets any row kind hold several positions", () => {
+        const sample = row("p", {}, { kind: "point" });
+        const result = click(sample, latlng(50, 50));
+        expect(result.action).toBe("add");
+    });
+});
+
+describe("removeGesture and keepGesture", () => {
+    const three = row(
+        "m",
+        {
+            position: cell({
+                frames: [point(1, 1), point(2, 2), point(3, 3)],
+            }),
+        },
+        { placement: "placed" },
+    );
+
+    it("removes one position and sends the rest", () => {
+        const result = removeGesture({ row: three, index: 1 });
+        expect(result).toMatchObject({ kind: "remove", index: 1, count: 2 });
+        expect(result.items[0].position.frames.map((f) => f.x)).toEqual([1, 3]);
+    });
+
+    it("sends the last one left plain and null when none is left", () => {
+        const one = row("o", {
+            position: cell({ frames: [point(1, 1), point(2, 2)] }),
+        });
+        expect(removeGesture({ row: one, index: 0 }).items[0].position.x).toBe(
+            2,
+        );
+        const lone = placed("l", 5, 5);
+        expect(
+            removeGesture({ row: lone, index: 0 }).items[0].position,
+        ).toBeNull();
+    });
+
+    it("refuses an unknown position and a row that cannot be placed", () => {
+        expect(removeGesture({ row: three, index: 3 }).refusal).toBe("no_row");
+        expect(removeGesture({ row: null, index: 0 }).refusal).toBe("no_row");
+        const stored = row("s", {}, { placement: "stored" });
+        expect(removeGesture({ row: stored, index: 0 }).refusal).toBe(
+            "not_placeable",
+        );
+    });
+
+    it("keeps one position only, as the plain item", () => {
+        const result = keepGesture({ row: three, index: 2 });
+        expect(result).toMatchObject({ kind: "keep", count: 1 });
+        expect(result.items[0].position).toEqual(point(3, 3));
+        expect(keepGesture({ row: three, index: 7 }).refusal).toBe("no_row");
+    });
+
+    it("undoes by putting the typed value back", () => {
+        const result = removeGesture({ row: three, index: 0 });
+        const entry = snapshot([three], result.items, "x");
+        expect(entry.items[0].position.frames).toHaveLength(3);
+    });
+});
+
+describe("texts of the positions", () => {
+    const held = row(
+        "m",
+        {
+            position: cell({
+                frames: [
+                    point(1, 1),
+                    { ...point(2, 2), shape: "rect", w: 5, h: 5 },
+                ],
+            }),
+        },
+        { placement: "placed", frame_pages: [PAGE.canvas, OTHER_PAGE.canvas] },
+    );
+
+    it("lists the positions with their shape and page, and names the buttons in full", () => {
+        const lines = positionLines(held, PAGES);
+        expect(lines.map((line) => line.text)).toEqual([
+            "1 · point · f. 31v",
+            "2 · zone · f. 32r",
+        ]);
+        expect(lines[1].moveLabel).toBe("Move position 2 (zone, f. 32r)");
+        expect(lines[0].removeLabel).toBe("Remove position 1 (point, f. 31v)");
+    });
+
+    it("says the mode, the next number and the move", () => {
+        expect(modeText("single")).toBe(
+            "A click places or moves the position.",
+        );
+        expect(modeText("multiple", { count: 2 })).toBe(
+            "Multiple positions: a click adds position 3.",
+        );
+        expect(modeText("multiple", { count: 2, moving: 0 })).toBe(
+            "Moving position 1: click the new place (Esc to cancel).",
+        );
+    });
+
+    it("counts a row's positions in the list from two", () => {
+        expect(manyText(held)).toBe("Placed · 2 positions");
+        expect(manyText(placed("a", 1, 1))).toBe("");
+        expect(rowLine(held).many).toBe("Placed · 2 positions");
+    });
+
+    it("announces each gesture", () => {
+        const at = { label: "f. 31v" };
+        const text = (result) => liveText(result, held, at);
+        expect(text({ kind: "point", action: "add", index: 1, count: 2 })).toBe(
+            "code-m: position 2 added on f. 31v (2 positions).",
+        );
+        expect(text({ kind: "point", action: "move", index: 0 })).toBe(
+            "code-m: position 1 moved to f. 31v.",
+        );
+        expect(text({ kind: "remove", index: 0, count: 1 })).toMatch(
+            /position 1 removed, 1 left/,
+        );
+        expect(text({ kind: "select", index: 1 })).toBe(
+            "Position 2 of code-m selected.",
+        );
+        expect(text({ kind: "keep", index: 0 })).toMatch(/position 1 kept/);
+    });
+});
+
+describe("the review's fixes", () => {
+    const event = (key, target) => ({
+        key,
+        ctrlKey: false,
+        metaKey: false,
+        altKey: false,
+        target,
+    });
+
+    it("lets M act on a focused radio or checkbox, not on a text field", () => {
+        expect(
+            shortcutOf(event("m", { tagName: "INPUT", type: "radio" })),
+        ).toBe("mode");
+        expect(
+            shortcutOf(event("m", { tagName: "INPUT", type: "checkbox" })),
+        ).toBe("mode");
+        expect(
+            shortcutOf(event("m", { tagName: "INPUT", type: "text" })),
+        ).toBeNull();
+        expect(shortcutOf(event("m", { tagName: "INPUT" }))).toBeNull();
+    });
+
+    describe("the same measurement point of a row holding two points on the page", () => {
+        const target = () =>
+            row(
+                "t",
+                {
+                    point: cell("P1"),
+                    position: cell({
+                        frames: [point(100, 100), point(900, 900)],
+                    }),
+                },
+                {
+                    placement: "placed",
+                    frame_pages: [PAGE.canvas, PAGE.canvas],
+                },
+            );
+        const click = (at) => {
+            const other = target();
+            return pointGesture({
+                rows: [row("a"), other],
+                row: row("a"),
+                page: PAGE,
+                pages: PAGES,
+                frame: FRAME,
+                latlng: at,
+                zoom: 5,
+            });
+        };
+
+        it("copies the position that was clicked, not the first", () => {
+            const result = click(latlng(902, 900));
+            expect(result.kind).toBe("same");
+            expect(result.items[0].position.x).toBe(900);
+            expect(click(latlng(101, 100)).items[0].position.x).toBe(100);
+        });
+    });
+
+    describe("removing the last position of a row that came from an export", () => {
+        const exported = row(
+            "x",
+            { position: cell(point(1, 1), "existing", "annotations") },
+            { placement: "to_check" },
+        );
+
+        it("sends null and says the export positions come back to check", () => {
+            const result = removeGesture({ row: exported, index: 0 });
+            expect(result.items[0].position).toBeNull();
+            expect(liveText(result, exported, { label: "f. 31v" })).toBe(
+                "code-x: position 1 removed; the positions of the export come back to check.",
+            );
+        });
+
+        it("keeps the usual sentence for a typed position", () => {
+            const lone = placed("l", 5, 5);
+            const result = removeGesture({ row: lone, index: 0 });
+            expect(liveText(result, lone, { label: "f. 31v" })).toMatch(
+                /position 1 removed, 0 left/,
+            );
+        });
+    });
+});
+
+describe("the edit and delete buttons of a row", () => {
+    it("are offered for a row that holds a position and can be placed", () => {
+        const one = rowLine(placed("a", 1, 1));
+        expect(one.tools).toBe(true);
+        expect(one.editLabel).toBe("Edit the position of code-a");
+        expect(one.deleteLabel).toBe("Delete the position of code-a");
+        const many = rowLine(
+            row(
+                "m",
+                { position: cell({ frames: [point(1, 1), point(2, 2)] }) },
+                { placement: "placed" },
+            ),
+        );
+        expect(many.tools).toBe(true);
+        expect(many.deleteLabel).toBe("Delete the positions of code-m");
+    });
+
+    it("are not offered without a position, nor on a written or stored row", () => {
+        expect(rowLine(row("a")).tools).toBe(false);
+        expect(
+            rowLine(
+                row(
+                    "n",
+                    { position: cell({ shape: "none" }) },
+                    { placement: "none" },
+                ),
+            ).tools,
+        ).toBe(false);
+        expect(rowLine({ ...placed("w", 1, 1), state: "written" }).tools).toBe(
+            false,
+        );
+        expect(
+            rowLine({ ...placed("s", 1, 1), placement: "stored" }).tools,
+        ).toBe(false);
+    });
+});
+
+describe("clearGesture", () => {
+    const pt = (x) => ({
+        image: FRAME.image,
+        width: FRAME.width,
+        height: FRAME.height,
+        shape: "point",
+        x,
+        y: 5,
+    });
+    const held = row(
+        "m",
+        { position: cell({ frames: [pt(1), pt(2), pt(3)] }) },
+        { placement: "placed" },
+    );
+
+    it("takes every position away with null and says how many", () => {
+        const result = clearGesture({ row: held });
+        expect(result.items).toEqual([{ row: "m", position: null }]);
+        expect(result.count).toBe(0);
+        expect(liveText(result, held, PAGE)).toBe(
+            "code-m: 3 positions removed.",
+        );
+    });
+
+    it("refuses a row without a position", () => {
+        expect(clearGesture({ row: row("z", {}) }).refusal).toBe("no_row");
+    });
+
+    it("offers no trash on a row whose position comes from the export", () => {
+        const exported = row(
+            "x",
+            { position: cell(pt(1), "read", "annotations") },
+            { placement: "to_check" },
+        );
+        expect(rowLine(exported).canDelete).toBe(false);
+        expect(rowLine(held).canDelete).toBe(true);
     });
 });

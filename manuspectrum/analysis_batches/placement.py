@@ -1,8 +1,9 @@
 """Where a campaign row stands on the page image.
 
 A row's ``position`` cell holds a position (``{"image", "width", "height",
-"shape": "point"|"rect", ...}``), for an imaging row a list of rectangles, one
-per page (``{"frames": [position, ...]}``), ``{"shape": "none"}`` (a person
+"shape": "point"|"rect", ...}``), for a row with several positions a list of
+points and rectangles, on one page or several, in the order the person numbers
+them (``{"frames": [position, ...]}``), ``{"shape": "none"}`` (a person
 decided the measurement has no position) or nothing. ``frames_of`` is the one
 reader of the two shapes; ``state_of`` names what the row shows; the dry run
 and the writer read the same cell through ``is_none``.
@@ -18,6 +19,9 @@ from manuspectrum.utils.roles import ROLES
 
 NONE_SHAPE = "none"
 FRAMES_KEY = "frames"
+CHECK_RULE = "to_check"
+CONFIRMED_RULE = "confirmed"
+"""The ``rule`` of a typed position claim that carries positions of an annotation export nobody confirmed: the row stays « to check » until a person types its position."""
 PLACEMENTS = ("to_place", "placed", "to_check", "none", "stored")
 
 
@@ -27,7 +31,7 @@ def is_none(value):
 
 
 def is_frames(value):
-    """Whether *value* is a list of frames (the position of an imaging row), whatever it holds."""
+    """Whether *value* is a list of frames (the positions of a row holding several), whatever it holds."""
     return isinstance(value, Mapping) and FRAMES_KEY in value
 
 
@@ -68,7 +72,12 @@ def state_of(cells, analysis_id, stored):
         return "none"
     if not is_position(value):
         return "to_place"
-    return "to_check" if cell.get("source") == "annotations" else "placed"
+    if cell.get("source") == "annotations" or any(
+        claim.get("source") == "typed" and claim.get("rule") == CHECK_RULE
+        for claim in cell.get("claims") or ()
+    ):
+        return "to_check"
+    return "placed"
 
 
 def holds_zone(value):

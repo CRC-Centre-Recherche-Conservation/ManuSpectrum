@@ -71,6 +71,36 @@
                     <span class="ac-image-row-hint text-muted text-sm" data-bind="text: hint"></span>
                     <!-- /ko -->
                 </button>
+                <!-- ko if: tools -->
+                <span class="ac-image-row-tools">
+                    <button type="button" class="btn btn-link btn-xs ac-icon-btn" data-bind="attr: { 'aria-label': editLabel, title: editLabel, tabindex: $component.tabId() === id ? 0 : -1 }, enable: $component.editable() && !$component.busy(), click: function() { $component.editRow(id); }, clickBubble: false"><i class="fa fa-pencil map-card-feature-edit" aria-hidden="true"></i></button>
+                    <button type="button" class="btn btn-link btn-xs ac-icon-btn" data-bind="visible: canDelete, attr: { 'aria-label': deleteLabel, title: deleteLabel, tabindex: $component.tabId() === id ? 0 : -1 }, enable: $component.editable() && !$component.busy(), click: function() { $component.deleteRow(id); }, clickBubble: false"><i class="fa fa-trash map-card-feature-delete" aria-hidden="true"></i></button>
+                </span>
+                <!-- /ko -->
+                <!-- ko if: many && !panel -->
+                <span class="ac-image-row-many text-muted text-sm" data-bind="text: many"></span>
+                <!-- /ko -->
+                <!-- ko if: panel && $component.panelOpen() -->
+                <div class="ac-positions" role="group" data-bind="attr: { 'aria-label': $component.positionsLabel }">
+                    <!-- ko if: $component.multiple -->
+                    <span class="ac-positions-badge text-sm">{% trans "Multiple positions" %}</span>
+                    <!-- /ko -->
+                    <!-- ko if: $component.listShown -->
+                    <ol class="ac-positions-list list-unstyled" data-bind="attr: { 'aria-label': $component.positionsLabel }, event: { keydown: $component.onPositionKey }">
+                        <!-- ko foreach: $component.positionLines -->
+                        <li class="ac-position d-flex flex-wrap align-items-center gap-8" data-bind="css: { 'ac-position--selected': $component.selectedPosition() === index, 'ac-position--moving': $component.moving() === index }">
+                            <button type="button" class="ac-position-text btn btn-link btn-xs" data-bind="text: text, attr: { id: $component.positionId(index), tabindex: $component.positionTab() === index ? 0 : -1, 'aria-current': $component.selectedPosition() === index ? 'true' : null }, click: function() { $component.showPosition(index); }"></button>
+                            <button type="button" class="btn btn-link btn-xs ac-icon-btn" data-bind="attr: { 'aria-label': moveLabel, title: moveLabel }, enable: $component.modeEnabled() && !$component.busy(), click: function() { $component.movePosition(index); }, clickBubble: false"><i class="fa fa-pencil map-card-feature-edit" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-link btn-xs ac-icon-btn" data-bind="attr: { 'aria-label': removeLabel, title: removeLabel }, enable: $component.modeEnabled() && !$component.busy(), click: function() { $component.removePosition(index); }, clickBubble: false"><i class="fa fa-trash map-card-feature-delete" aria-hidden="true"></i></button>
+                        </li>
+                        <!-- /ko -->
+                    </ol>
+                    <!-- /ko -->
+                    <!-- ko if: $component.multiple -->
+                    <button type="button" class="btn btn-default btn-xs" data-bind="enable: !$component.busy(), click: $component.nextToPlace">{% trans "Next measurement to place" %}</button>
+                    <!-- /ko -->
+                </div>
+                <!-- /ko -->
             </li>
             <!-- /ko -->
         </ul>
@@ -83,6 +113,30 @@
 
 {% block content_management %}
 <div class="ac-image-toolbar" role="toolbar" aria-label="{% trans 'Where is the measurement on the page?' %}">
+    <div class="ac-image-mode d-flex flex-wrap align-items-center gap-8">
+        <div class="ac-image-mode-choice" role="radiogroup" aria-label="{% trans 'Positions per measurement' %}">
+            <label class="radio-inline"><input type="radio" value="single" data-bind="attr: { name: modeName, id: modeId('single') }, checked: modeChoice, enable: modeEnabled"> {% trans "Single position" %}</label>
+            <label class="radio-inline"><input type="radio" value="multiple" data-bind="attr: { name: modeName, id: modeId('multiple') }, checked: modeChoice, enable: modeEnabled"> {% trans "Multiple positions" %}</label>
+            <kbd>M</kbd>
+        </div>
+        <span class="ac-image-mode-sentence text-sm text-muted" data-bind="text: modeSentence"></span>
+        <span class="ac-image-mode-locked text-sm text-muted" data-bind="visible: modeLockedText, text: modeLockedText"></span>
+    </div>
+    <!-- ko with: $component.keepConfirm -->
+    <div class="ac-confirm d-flex flex-wrap align-items-center gap-8" role="group">
+        <label class="text-sm" data-bind="attr: { for: $component.modeName + '-keep-select' }">{% trans "Back to a single position keeps one. Keep:" %}</label>
+        <select class="form-control input-sm" data-bind="attr: { id: $component.modeName + '-keep-select' }, options: choices, optionsText: 'text', optionsValue: 'index', value: keep"></select>
+        <button type="button" class="btn btn-primary btn-xs" data-bind="enable: !$component.busy(), click: $component.confirmKeep">{% trans "Keep this one and remove the others" %}</button>
+        <button type="button" class="btn btn-default btn-xs" data-bind="click: $component.cancelKeep">{% trans "Cancel" %}</button>
+    </div>
+    <!-- /ko -->
+    <!-- ko if: $component.noneConfirm -->
+    <div class="ac-confirm d-flex flex-wrap align-items-center gap-8" role="group">
+        <span class="text-sm" data-bind="text: $component.noneQuestion"></span>
+        <button type="button" class="btn btn-primary btn-xs" data-bind="attr: { id: $component.modeName + '-none-confirm' }, enable: !$component.busy(), click: $component.placeNone">{% trans "Remove them" %}</button>
+        <button type="button" class="btn btn-default btn-xs" data-bind="click: $component.cancelNone">{% trans "Cancel" %}</button>
+    </div>
+    <!-- /ko -->
     <div class="btn-group" role="group">
         <button type="button" class="btn btn-default btn-sm" data-bind="attr: { 'aria-pressed': tool() === 'point' ? 'true' : 'false' }, css: { active: tool() === 'point' }, enable: editable, click: function() { chooseTool('point'); }"><i class="fa fa-map-marker" aria-hidden="true"></i> {% trans "Mark a point" %} <kbd>P</kbd></button>
         <button type="button" class="btn btn-default btn-sm" data-bind="attr: { 'aria-pressed': tool() === 'zone' ? 'true' : 'false' }, css: { active: tool() === 'zone' }, enable: editable, click: function() { chooseTool('zone'); }"><i class="fa fa-square-o" aria-hidden="true"></i> {% trans "Draw a zone" %} <kbd>Z</kbd></button>

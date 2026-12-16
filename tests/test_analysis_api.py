@@ -1020,6 +1020,85 @@ class GroupingTests(ApiCase):
         self.assertEqual(again[first]["cells"]["type"]["value"], "chemical_imaging")
         self.assertEqual([f["name"] for f in again[first]["files"]], names[head])
 
+    def placed(self, run, row_id, value):
+        self.type_cell(run, row_id, "position", value)
+
+    POINT = {
+        "image": "https://h/iiif/3/p1",
+        "width": 100,
+        "height": 200,
+        "shape": "point",
+        "x": 10,
+        "y": 20,
+    }
+
+    def test_a_hand_join_gives_the_head_every_position_head_first(self):
+        run, found = self.spectra()
+        head, other = (r["id"] for r in found)
+        first, second = self.POINT, {**self.POINT, "x": 50}
+        self.placed(run, head, first)
+        self.placed(run, other, second)
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.assertEqual(
+            joined["cells"]["position"]["value"], {"frames": [first, second]}
+        )
+        self.assertEqual(joined["positions"], 2)
+        self.assertTrue(joined["grouping"]["positions_gathered"])
+
+    def test_one_position_among_the_joined_rows_is_not_a_gathering(self):
+        run, found = self.spectra()
+        head, other = (r["id"] for r in found)
+        self.placed(run, other, self.POINT)
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.assertEqual(joined["cells"]["position"]["value"], self.POINT)
+        self.assertFalse(joined["grouping"]["positions_gathered"])
+
+    def test_the_head_holding_two_positions_alone_is_not_a_gathering(self):
+        run, found = self.spectra()
+        head, other = (r["id"] for r in found)
+        self.placed(run, head, {"frames": [self.POINT, {**self.POINT, "x": 50}]})
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.assertEqual(joined["positions"], 2)
+        self.assertFalse(joined["grouping"]["positions_gathered"])
+
+    def test_a_join_across_folios_keeps_every_position(self):
+        run = self.reviewed(names=("X3_f12v.mca", "X4_f13r.mca"))
+        head, other = (r["id"] for r in self.listed(run))
+        first, second = self.POINT, {**self.POINT, "x": 50}
+        self.placed(run, head, first)
+        self.placed(run, other, second)
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.assertEqual(joined["positions"], 2)
+        self.assertTrue(joined["grouping"]["positions_gathered"])
+
+    def test_a_rebuild_does_not_gather_twice(self):
+        run, found = self.spectra()
+        head, other = (r["id"] for r in found)
+        self.placed(run, head, self.POINT)
+        self.placed(run, other, {**self.POINT, "x": 50})
+        self.decide(run, "join", {"rows": [head, other]})
+        batch_rows.build_rows(run)
+        (joined,) = self.listed(run)
+        self.assertEqual(joined["positions"], 2)
+
+    def test_separate_gives_each_row_back_its_own_position(self):
+        run, found = self.spectra()
+        names = {r["id"]: r["files"][0]["name"] for r in found}
+        head, other = names
+        first, second = self.POINT, {**self.POINT, "x": 50}
+        self.placed(run, head, first)
+        self.placed(run, other, second)
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.decide(run, "separate", {"row": joined["id"]})
+        again = {r["files"][0]["name"]: r for r in self.listed(run)}
+        self.assertEqual(again[names[head]]["cells"]["position"]["value"], first)
+        self.assertEqual(again[names[other]]["cells"]["position"]["value"], second)
+
     def three_photos(self):
         run = self.make_batch(state="review", **CAMPAIGN)
         for name in ("alpha.jpg", "beta.jpg", "gamma.jpg"):
@@ -5505,7 +5584,60 @@ class PlacementRouteTests(ApiCase):
             shown[str(frames.id)]["frame_pages"],
             ["https://h/canvas/3", None, "https://h/canvas/1"],
         )
-        self.assertEqual(shown[str(single.id)]["frame_pages"], [])
+        self.assertEqual(shown[str(single.id)]["frame_pages"], ["https://h/canvas/2"])
+
+    def test_a_row_says_how_many_positions_it_holds_and_on_which_pages(self):
+        rect = {**self.POINT, "shape": "rect", "w": 5, "h": 6}
+        several = self.row(
+            9,
+            position={
+                "frames": [
+                    {**self.POINT, "image": "https://h/iiif/3/p3"},
+                    {**rect, "image": "https://h/iiif/3/p3"},
+                    {**rect, "image": "https://h/iiif/3/other"},
+                    {**rect, "image": "https://h/iiif/3/p1"},
+                ]
+            },
+        )
+        single = self.row(10, position=self.POINT)
+        none = self.row(11, position={"shape": "none"})
+        empty = self.row(12)
+        shown = self.listed()
+        found = {
+            n: (shown[str(r.id)]["positions"], shown[str(r.id)]["position_pages"])
+            for n, r in (
+                ("several", several),
+                ("single", single),
+                ("none", none),
+                ("empty", empty),
+            )
+        }
+        self.assertEqual(
+            found,
+            {
+                "several": (4, ["f3r", "f1r"]),
+                "single": (1, ["f2r"]),
+                "none": (0, []),
+                "empty": (0, []),
+            },
+        )
+
+    def test_positions_of_any_row_are_placed_through_the_route_and_come_back(self):
+        value = {
+            "frames": [self.POINT, {**self.POINT, "shape": "rect", "w": 5, "h": 6}]
+        }
+        response = self.post(
+            {"items": [{"row": str(self.rows[0].id), "position": value}]}
+        )
+        self.assertEqual(response.status_code, 200)
+        (row,) = response.json()["rows"]
+        self.assertEqual(row["cells"]["position"]["value"], value)
+        self.assertEqual(row["positions"], 2)
+        self.assertEqual(row["position_pages"], ["f2r"])
+        bad = self.post(
+            {"items": [{"row": str(self.rows[0].id), "position": {"frames": []}}]}
+        )
+        self.assertEqual(bad.status_code, 400)
 
     def test_a_placed_row_keeps_the_page_of_its_image_in_every_spelling(self):
         for n, image in enumerate(

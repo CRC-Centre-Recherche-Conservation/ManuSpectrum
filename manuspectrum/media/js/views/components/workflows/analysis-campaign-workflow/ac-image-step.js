@@ -26,6 +26,7 @@ import IIIFViewerViewmodel from "views/components/iiif-viewer";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
     arrowTarget,
+    clearGesture,
     coordinateGesture,
     countsText,
     dropGone,
@@ -33,15 +34,22 @@ import {
     foreignRows,
     foreignText,
     groupLabel,
+    keepGesture,
     liveText,
+    modeOf,
+    modeText,
+    MULTIPLE,
     noneForeignGesture,
     noneGesture,
     placeable,
     pointGesture,
+    positionLines,
     pushUndo,
     readOnlyZone,
+    removeGesture,
     rowLine,
     shortcutOf,
+    SINGLE,
     snapshot,
     validateGesture,
     zoneGesture,
@@ -52,6 +60,8 @@ import {
     groupsOf,
     nextToPlace,
     pageOfCanvas,
+    positionCount,
+    positionsOf,
     rovingOrder,
     stateOf,
 } from "utils/analysis-campaign/image-list";
@@ -73,10 +83,10 @@ import {
     overlayOf,
 } from "utils/analysis-campaign/map-overlay";
 import { imageNote, imageValue } from "utils/analysis-campaign/image-step";
-import { frameOf } from "utils/analysis-campaign/place";
+import { frameOf, framesOf } from "utils/analysis-campaign/place";
 import { editable, stepComplete, whereTo } from "utils/analysis-campaign/run";
 import { campaignStoreFor } from "utils/analysis-campaign/run-store";
-import { t } from "utils/i18n";
+import { t, tv } from "utils/i18n";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
 import { campaignErrorText } from "utils/analysis-campaign/messages";
 import { phase as phaseOf } from "utils/measurement-files/run-state";
@@ -138,6 +148,7 @@ const viewModel = function (params) {
     // Held on the form: Arches rebuilds the step's component around a save.
     const held = heldOn(form, "msCampaignImage", () => ({
         tool: ko.observable("point"),
+        mode: ko.observable(SINGLE),
         currentId: ko.observable(null),
         canvas: null,
         view: null,
@@ -212,6 +223,15 @@ const viewModel = function (params) {
     self.togglePrecise = () => self.preciseOpen(!self.preciseOpen());
     self.frame = ko.observable(null);
     self.tool = held.tool;
+    self.mode = held.mode;
+    self.moving = ko.observable(null);
+    self.selectedPosition = ko.observable(null);
+    // The rectangle a map drag adjusts: only a position the person chose.
+    self.adjustTarget = ko.observable(null);
+    self.positionFocus = ko.observable(null);
+    self.keepConfirm = ko.observable(null);
+    self.noneConfirm = ko.observable(false);
+    self.modeName = `campaign-image-mode-${instances}`;
     self.currentId = held.currentId;
     self.undoStack = ko.observable(held.undo);
     self.coordinatesId = `campaign-image-coordinates-${instances}`;
@@ -249,16 +269,32 @@ const viewModel = function (params) {
     const groupViews = ko.pureComputed(() =>
         groupsOf(self.rows(), self.pages()),
     );
-    self.groups = ko.pureComputed(() =>
-        groupViews().map((group) => ({
+    // A row listed under several pages carries its positions panel under the page shown, else under its first.
+    const panelGroup = () => {
+        const groups = groupViews();
+        const id = self.currentId();
+        const holding = groups.filter((group) =>
+            group.rows.some((row) => row.id === id),
+        );
+        const shown = currentPage();
+        return (
+            holding.find((group) => group.page === shown) || holding[0] || null
+        );
+    };
+    self.groups = ko.pureComputed(() => {
+        const home = panelGroup();
+        return groupViews().map((group) => ({
             key: group.key,
             page: group.page,
             label: groupLabel(group),
             countsLine: countsText(group.counts),
             noImage: Boolean(group.page && !group.page.placeable),
-            lines: group.rows.map(rowLine),
-        })),
-    );
+            lines: group.rows.map((row) => ({
+                ...rowLine(row),
+                panel: group === home && row.id === self.currentId(),
+            })),
+        }));
+    });
     const foreignOfPage = () => {
         const group = pageGroup();
         return group ? foreignRows(group.rows) : [];
@@ -294,6 +330,72 @@ const viewModel = function (params) {
               ).length
             : 0;
         return rows + zonesToCheck(self.componentZones(), currentPage()).length;
+    });
+
+    // Positions -----------------------------------------------------------
+
+    self.positionCount = ko.pureComputed(() =>
+        positionCount(currentRow() || {}),
+    );
+    self.positionLines = ko.pureComputed(() =>
+        positionLines(currentRow(), self.pages()),
+    );
+    self.modeSentence = ko.pureComputed(() =>
+        modeText(self.mode(), {
+            count: self.positionCount(),
+            moving: self.moving(),
+        }),
+    );
+    self.multiple = ko.pureComputed(
+        () => modeOf(currentRow() || {}, self.mode()) === MULTIPLE,
+    );
+    self.panelOpen = ko.pureComputed(
+        () => self.multiple() || self.positionCount() >= 2,
+    );
+    self.modeLocked = ko.pureComputed(() => {
+        const row = currentRow();
+        return Boolean(row) && !placeable(row);
+    });
+    self.modeLockedText = ko.pureComputed(() =>
+        self.modeLocked()
+            ? t(
+                  "acImageModeLocked",
+                  "Recorded positions are changed in the analysis record.",
+              )
+            : "",
+    );
+    self.modeEnabled = ko.pureComputed(
+        () => self.editable() && !self.modeLocked(),
+    );
+    self.listShown = ko.pureComputed(
+        () =>
+            self.positionCount() > 0 &&
+            (self.multiple() || self.positionCount() >= 2),
+    );
+    self.positionsLabel = ko.pureComputed(() =>
+        tv("acImagePositionsOf", "Positions of {code}", {
+            code: (currentRow() && rowLine(currentRow()).code) || "—",
+        }),
+    );
+    self.noneQuestion = ko.pureComputed(() =>
+        tv(
+            "acImageNoneConfirm",
+            "Remove the {n} positions of {code} and record « No position »? Press N again to confirm.",
+            {
+                n: self.positionCount(),
+                code: (currentRow() && rowLine(currentRow()).code) || "—",
+            },
+        ),
+    );
+    self.positionId = (index) => `ac-position-${instances}-${index}`;
+    self.modeId = (mode) => `${self.modeName}-${mode}`;
+    self.modeChoice = ko.pureComputed({
+        read: () => self.mode(),
+        write: (next) => {
+            self.setMode(next);
+            // A refused switch puts the radio back where the mode is.
+            self.mode.valueHasMutated();
+        },
     });
 
     // Reading -------------------------------------------------------------
@@ -474,6 +576,24 @@ const viewModel = function (params) {
 
     let following = false;
     const subscriptions = [];
+    /** A row holding two or more positions is in mode « multiple », whatever made it current. */
+    const syncMode = () => {
+        if (positionCount(currentRow() || {}) >= 2) self.mode(MULTIPLE);
+    };
+    // Another measurement starts in « Single position », unless it already holds two or more.
+    subscriptions.push(
+        self.currentId.subscribe(() => {
+            self.moving(null);
+            self.selectedPosition(null);
+            self.keepConfirm(null);
+            self.noneConfirm(false);
+            self.positionFocus(null);
+            self.adjustTarget(null);
+            self.mode(SINGLE);
+            syncMode();
+        }),
+    );
+    subscriptions.push(self.rows.subscribe(syncMode));
     subscriptions.push(
         self.canvas.subscribe((canvas) => {
             if (following) held.canvas = canvas || null;
@@ -565,14 +685,116 @@ const viewModel = function (params) {
         }
     };
 
-    const afterGesture = (result, row, before) => {
-        const text = liveText(result, row, currentPage());
-        const entry = snapshot(before, result.items, text, result.zones);
-        held.undo = pushUndo(held.undo, entry);
-        self.undoStack(held.undo);
-        toaster.show({ text, undo: true });
+    const cellSourceOf = (row) =>
+        row && row.cells && row.cells.position && row.cells.position.source;
+
+    const focusPosition = (index) =>
+        setTimeout(() => {
+            const button = document.getElementById(self.positionId(index));
+            if (button) button.focus();
+        }, 0);
+
+    const focusMode = () =>
+        setTimeout(() => {
+            const radio = document.getElementById(self.modeId(self.mode()));
+            if (radio) radio.focus();
+        }, 0);
+
+    /** Focus and selection after a position was added, moved, removed or kept: an add leaves the focus where it is. */
+    const leavePositions = (result) => {
+        self.positionFocus(null);
+        self.moving(null);
+        self.keepConfirm(null);
+        self.noneConfirm(false);
+        if (result.action === "add") {
+            self.selectedPosition(result.index);
+        } else if (result.action === "move") {
+            self.selectedPosition(result.index);
+            focusPosition(result.index);
+        } else if (result.kind === "keep") {
+            self.adjustTarget(null);
+            self.mode(SINGLE);
+            self.selectedPosition(null);
+            focusMode();
+        } else if (result.count > 0) {
+            const next = Math.min(result.index, result.count - 1);
+            self.adjustTarget(null);
+            self.selectedPosition(null);
+            self.positionFocus(next);
+            focusPosition(next);
+        } else {
+            self.adjustTarget(null);
+            self.selectedPosition(null);
+            focusMode();
+        }
+    };
+
+    const FRAME_KEYS = ["image", "shape", "x", "y", "w", "h"];
+    const sameFrame = (one, other) =>
+        Boolean(one) &&
+        Boolean(other) &&
+        FRAME_KEYS.every((key) => one[key] === other[key]);
+
+    /**
+     * *result* with the count of positions the server answered for *row*; an
+     * add or a move the server dropped as a duplicate of a position the row
+     * held reads as that position selected: the frame sent is looked up in
+     * the answer, and `deduped` says it was dropped.
+     */
+    const answered = (result, row) => {
+        const held = row && self.rows().find((other) => other.id === row.id);
+        if (!held || !["add", "move"].includes(result.action)) return result;
+        const count = positionCount(held);
+        const sentFrame = framesOf(result.items[0].position)[result.index];
+        const found = positionsOf(held).find((one) =>
+            sameFrame(one.position, sentFrame),
+        );
+        const index = found
+            ? found.index
+            : Math.min(result.index, Math.max(count - 1, 0));
+        return { ...result, count, index, deduped: count < result.count };
+    };
+    const saidOf = (result) =>
+        result.deduped
+            ? { kind: "select", index: result.index, items: [] }
+            : result;
+
+    /** Whether the server's answer left the positions of *row* as they were before the gesture. */
+    const unchangedPositions = (before, row) => {
+        const of = (rows) => {
+            const found = rows.find((other) => other.id === row.id);
+            return JSON.stringify(
+                framesOf(found && found.cells.position?.value),
+            );
+        };
+        return of(before) === of(self.rows());
+    };
+
+    const afterGesture = (sent, row, before) => {
+        const result = answered(sent, row);
+        const text = liveText(saidOf(result), row, currentPage());
+        const unchanged =
+            ["add", "move"].includes(result.action) &&
+            row &&
+            unchangedPositions(before, row);
+        if (unchanged) {
+            toaster.show({ text, undo: false });
+        } else {
+            const entry = snapshot(before, result.items, text, result.zones);
+            held.undo = pushUndo(held.undo, entry);
+            self.undoStack(held.undo);
+            toaster.show({ text, undo: true });
+        }
         say(text);
-        if (["point", "zone", "same", "none"].includes(result.kind)) {
+        const added = result.action === "add";
+        const moved = result.action === "move";
+        if (
+            moved ||
+            added ||
+            ["remove", "keep", "clear"].includes(result.kind)
+        ) {
+            leavePositions(result);
+        } else if (["point", "zone", "same", "none"].includes(result.kind)) {
             advance(row ? row.id : null);
         } else {
             focusRow(row ? row.id : self.tabId());
@@ -593,6 +815,13 @@ const viewModel = function (params) {
 
     /** Sends a gesture's items in one call; a refusal is said, not sent. `true` when the server took it. */
     const apply = async (result, row) => {
+        if (result.kind === "select") {
+            self.selectedPosition(result.index);
+            self.adjustTarget(result.index);
+            say(liveText(result, row, currentPage()));
+            focusPosition(result.index);
+            return true;
+        }
         if (result.refusal) {
             errors.action(
                 mapRefusalText(result.refusal, result.reason, result.names),
@@ -631,6 +860,9 @@ const viewModel = function (params) {
         page: currentPage(),
         pages: self.pages(),
         frame: self.frame(),
+        mode: modeOf(currentRow() || {}, self.mode()),
+        moving: self.moving(),
+        selected: self.adjustTarget(),
     });
 
     const place = (result) => apply(result, currentRow());
@@ -696,7 +928,28 @@ const viewModel = function (params) {
     );
 
     // The handlers return nothing: a truthy value would let the browser act.
+    const codeOfRow = () => (currentRow() && rowLine(currentRow()).code) || "—";
+    const focusById = (id) =>
+        setTimeout(() => {
+            const element = document.getElementById(id);
+            if (element) element.focus();
+        }, 0);
+
     self.placeNone = () => {
+        const row = currentRow();
+        if (
+            row &&
+            placeable(row) &&
+            self.positionCount() >= 2 &&
+            !self.noneConfirm()
+        ) {
+            self.keepConfirm(null);
+            self.noneConfirm(true);
+            say(self.noneQuestion());
+            focusById(`${self.modeName}-none-confirm`);
+            return;
+        }
+        self.noneConfirm(false);
         const result = noneGesture(context());
         if (result.refusal === "already_none") {
             say(mapRefusalText(result.refusal));
@@ -768,6 +1021,186 @@ const viewModel = function (params) {
         takeBack();
     };
 
+    // Positions: the mode, the panel ----------------------------------------
+
+    const cancelPending = () => {
+        const wasMoving = self.moving() !== null;
+        const asking = Boolean(self.keepConfirm()) || self.noneConfirm();
+        const pending = wasMoving || asking;
+        self.moving(null);
+        self.keepConfirm(null);
+        self.noneConfirm(false);
+        self.adjustTarget(null);
+        if (wasMoving) say(t("acImageMoveCancelled", "Move cancelled."));
+        if (asking) focusMode();
+        return pending;
+    };
+    self.cancelNone = () => {
+        self.noneConfirm(false);
+        focusMode();
+    };
+
+    /** Mode « multiple » turns on at once; « single » with two or more positions first asks which one to keep. */
+    self.setMode = (next) => {
+        if (next === self.mode() || ![SINGLE, MULTIPLE].includes(next)) return;
+        if (!self.modeEnabled()) {
+            if (self.modeLocked()) say(self.modeLockedText());
+            return;
+        }
+        self.moving(null);
+        self.noneConfirm(false);
+        if (next === SINGLE && self.positionCount() >= 2) {
+            const lines = self.positionLines();
+            self.keepConfirm({
+                choices: lines.map((line) => ({
+                    index: line.index,
+                    text: line.text,
+                })),
+                keep: ko.observable(
+                    self.selectedPosition() !== null
+                        ? self.selectedPosition()
+                        : 0,
+                ),
+            });
+            say(
+                t(
+                    "acImageKeepQuestion",
+                    "Back to a single position keeps one.",
+                ),
+            );
+            focusById(`${self.modeName}-keep-select`);
+            return;
+        }
+        self.keepConfirm(null);
+        self.mode(next);
+        say(
+            next === MULTIPLE
+                ? tv(
+                      "acImageModeOn",
+                      "Multiple positions on for {code}: each click adds a position.",
+                      { code: codeOfRow() },
+                  )
+                : t(
+                      "acImageModeSingle",
+                      "A click places or moves the position.",
+                  ),
+        );
+    };
+    self.toggleMode = () =>
+        self.setMode(self.mode() === MULTIPLE ? SINGLE : MULTIPLE);
+    self.confirmKeep = () => {
+        const confirm = self.keepConfirm();
+        if (!confirm) return;
+        const result = keepGesture({
+            row: currentRow(),
+            index: Number(confirm.keep()),
+        });
+        place(result).then((done) => {
+            if (done) {
+                say(
+                    tv(
+                        "acImageModeOff",
+                        "Multiple positions off for {code}: one position kept.",
+                        { code: codeOfRow() },
+                    ),
+                );
+            }
+        });
+    };
+    self.cancelKeep = () => {
+        self.keepConfirm(null);
+        focusMode();
+    };
+
+    self.showPosition = (index) => {
+        self.positionFocus(null);
+        self.selectedPosition(index);
+        self.adjustTarget(index);
+        say(
+            tv("acImagePositionSelected", "Position {k} of {code} selected.", {
+                k: index + 1,
+                code: codeOfRow(),
+            }),
+        );
+    };
+    self.movePosition = (index, { later = false } = {}) => {
+        if (!self.editable() || !placeable(currentRow())) return;
+        self.selectedPosition(index);
+        self.moving(index);
+        say(modeText(self.mode(), { moving: index }));
+        const focusMap = () => {
+            const map = self.map();
+            const container = map && map.getContainer && map.getContainer();
+            if (container && container.focus) container.focus();
+        };
+        if (later) setTimeout(focusMap, 0);
+        else focusMap();
+    };
+    self.removePosition = (index) => {
+        place(removeGesture({ row: currentRow(), index }));
+    };
+    /** The pencil of a row of the list: the row's one position is moved by the next gesture; with two or more, its positions list opens. */
+    self.editRow = (id) => {
+        self.selectRow(id);
+        const row = currentRow();
+        if (!row || !self.editable() || !placeable(row)) return;
+        if (positionCount(row) >= 2) {
+            focusPosition(self.positionTab());
+        } else if (positionCount(row) === 1) {
+            self.movePosition(0, { later: true });
+        }
+    };
+    /** The trash of a row of the list: takes every position of the row away (never « No position », which is the job of N). */
+    self.deleteRow = (id) => {
+        self.selectRow(id);
+        const row = currentRow();
+        if (!row || !self.editable() || !placeable(row)) return;
+        if (cellSourceOf(row) === "annotations") return;
+        if (positionCount(row) >= 2) {
+            place(clearGesture({ row }));
+        } else if (positionCount(row) === 1) {
+            self.removePosition(0);
+        }
+    };
+    self.nextToPlace = () => {
+        self.moving(null);
+        advance(self.currentId());
+    };
+    self.positionTab = ko.pureComputed(() => {
+        const wanted =
+            self.positionFocus() !== null
+                ? self.positionFocus()
+                : self.selectedPosition() !== null
+                  ? self.selectedPosition()
+                  : 0;
+        return Math.min(wanted, Math.max(self.positionCount() - 1, 0));
+    });
+    self.onPositionKey = (data, event) => {
+        const line = ko.dataFor(event.target);
+        if (!line || typeof line.index !== "number") return true;
+        if (!event.target.closest?.(".ac-position-text")) return true;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            const next = Math.min(
+                Math.max(line.index + step, 0),
+                self.positionCount() - 1,
+            );
+            self.positionFocus(next);
+            focusPosition(next);
+            return false;
+        }
+        if (event.key === "Enter") {
+            event.preventDefault();
+            self.showPosition(line.index);
+            return false;
+        }
+        if (event.key !== "Delete" && event.key !== "Backspace") return true;
+        event.preventDefault();
+        self.removePosition(line.index);
+        return false;
+    };
+
     // The list ------------------------------------------------------------
 
     self.selectRow = (id) => {
@@ -782,12 +1215,17 @@ const viewModel = function (params) {
         if (group.page) showPage(group.page);
     };
     self.onListKey = (data, event) => {
+        if (event.key === "Escape" && cancelPending()) {
+            event.preventDefault();
+            return false;
+        }
         if (event.key === "Enter" && event.target.closest?.(".ac-image-row")) {
             event.preventDefault();
             if (!self.currentId()) self.currentId(self.tabId());
             self.placeAtCentre();
             return false;
         }
+        if (event.target.closest?.(".ac-positions")) return true;
         const target = arrowTarget(order(), self.currentId(), event.key);
         if (target === null) return true;
         event.preventDefault();
@@ -795,6 +1233,10 @@ const viewModel = function (params) {
         return false;
     };
     self.onKey = (data, event) => {
+        if (event.key === "Escape" && cancelPending()) {
+            event.preventDefault();
+            return false;
+        }
         if (
             event.key === "Enter" &&
             event.target.closest?.(".leaflet-container")
@@ -813,6 +1255,8 @@ const viewModel = function (params) {
                     ? t("acImageToolPoint", "Point tool")
                     : t("acImageToolZone", "Zone tool"),
             );
+        } else if (shortcut === "mode") {
+            self.toggleMode();
         } else if (shortcut === "none") {
             self.placeNone();
         } else {
@@ -832,6 +1276,8 @@ const viewModel = function (params) {
                 marksOf(self.rows(), self.frame(), {
                     current: self.currentId(),
                     page: page ? page.canvas : null,
+                    selected: self.selectedPosition(),
+                    moving: self.moving(),
                 }),
             );
         }
@@ -854,6 +1300,7 @@ const viewModel = function (params) {
                       frame: self.frame(),
                       page: page ? page.canvas : null,
                       choice: self.imageChoice(),
+                      selected: self.selectedPosition(),
                       urlOf: (id, width) => api.imageUrl(runId, id, width),
                   })
                 : null;

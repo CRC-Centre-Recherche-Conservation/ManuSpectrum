@@ -170,10 +170,16 @@ vi.mock("leaflet", () => {
             },
             circleMarker: layer("point"),
             rectangle: layer("rect"),
-            marker: () => ({
+            marker: (geometry, options) => ({
+                kind: "marker",
+                geometry,
+                options,
                 setLatLng: vi.fn(),
                 addTo: vi.fn(),
                 remove: vi.fn(),
+                bindTooltip() {
+                    return this;
+                },
             }),
             divIcon: (options) => options,
             imageOverlay: (url, bounds, options) => {
@@ -346,7 +352,23 @@ const server = ({
                     : undefined;
                 target.placement = target.export ? "to_check" : "to_place";
             } else {
-                cells.position = cell(item.position);
+                const position = item.position.frames
+                    ? {
+                          frames: item.position.frames.filter(
+                              (frame, at, all) =>
+                                  all.findIndex(
+                                      (other) =>
+                                          JSON.stringify(other) ===
+                                          JSON.stringify(frame),
+                                  ) === at,
+                          ),
+                      }
+                    : item.position;
+                cells.position = cell(
+                    position.frames && position.frames.length === 1
+                        ? position.frames[0]
+                        : position,
+                );
                 target.placement =
                     item.position.shape === "none" ? "none" : "placed";
             }
@@ -836,9 +858,7 @@ describe("the step « Location »", () => {
                     items: [
                         {
                             row: "m",
-                            position: {
-                                frames: [frameOn(1, 300, 400, 200, 500)],
-                            },
+                            position: frameOn(1, 300, 400, 200, 500),
                         },
                     ],
                 },
@@ -848,15 +868,15 @@ describe("the step « Location »", () => {
             );
         });
 
-        it("keeps one frame per page: a second drag on the page replaces its frame", async () => {
+        it("replaces the position with a second drag in mode single", async () => {
             const { calls, map } = await open([imagingRow("m")]);
             await drag(map, 300, 400, 500, 900);
             await drag(map, 100, 100, 200, 300);
             const sent = placementsOf(calls).map(
-                (c) => c.body.items[0].position.frames,
+                (c) => c.body.items[0].position,
             );
-            expect(sent[0]).toEqual([frameOn(1, 300, 400, 200, 500)]);
-            expect(sent[1]).toEqual([frameOn(1, 100, 100, 100, 200)]);
+            expect(sent[0]).toEqual(frameOn(1, 300, 400, 200, 500));
+            expect(sent[1]).toEqual(frameOn(1, 100, 100, 100, 200));
         });
 
         it("lays the chosen image from the private preview in the frame, never from the image service", async () => {
@@ -927,7 +947,7 @@ describe("the step « Location »", () => {
             expect(placementsOf(calls).map((c) => c.body.items[0])).toEqual([
                 {
                     row: "m",
-                    position: { frames: [frameOn(1, 300, 400, 200, 500)] },
+                    position: frameOn(1, 300, 400, 200, 500),
                 },
             ]);
         });
@@ -1407,7 +1427,10 @@ describe("the step « Location »", () => {
             ]);
             expect(stateOf(model, "c")).toBe("placed");
             expect(marks()).toHaveLength(1);
-            expect(marks()[0].options.className).toContain("ac-mark--placed");
+            const mark = marks()[0];
+            expect(
+                mark.options.className || mark.options.icon.html.className,
+            ).toContain("ac-mark--placed");
             model.selectRow("c");
             await clickAt(map, 4000, 5000);
             expect(placementsOf(calls)).toHaveLength(2);
@@ -2085,6 +2108,794 @@ describe("the step « Location »", () => {
                 expect(text, name).toContain(name);
                 expect(model[name], name).toBeDefined();
             }
+        });
+    });
+
+    describe("several positions", () => {
+        const several = (id, points) =>
+            makeRow(
+                id,
+                {
+                    folio: cell("31v", "read", "name"),
+                    position: cell({ frames: points }),
+                },
+                { placement: "placed" },
+            );
+        const rows = () => [
+            makeRow("a", { folio: cell("31v", "read", "name") }),
+            several("m", [spot(100, 100), spot(900, 900)]),
+            makeRow("e", { folio: cell("32r", "read", "name") }),
+        ];
+        const open = async () => {
+            const fake = server({ rows: rows() });
+            const mounted = await mount();
+            const map = await giveMap(mounted.model);
+            return { ...fake, ...mounted, map };
+        };
+        const key = (name, extra = {}) => ({
+            key: name,
+            ctrlKey: false,
+            metaKey: false,
+            altKey: false,
+            target: { tagName: "DIV" },
+            preventDefault: vi.fn(),
+            ...extra,
+        });
+        const sent = (calls) => placementsOf(calls).map((c) => c.body.items[0]);
+
+        it("starts in a single position and M switches it, with the sentence beside the choice", async () => {
+            const { model } = await open();
+            model.selectRow("a");
+            expect(model.mode()).toBe("single");
+            expect(model.modeSentence()).toBe(
+                "A click places or moves the position.",
+            );
+            model.onKey({}, key("m"));
+            expect(model.mode()).toBe("multiple");
+            expect(model.modeSentence()).toBe(
+                "Multiple positions: a click adds position 1.",
+            );
+            expect(model.live()).toContain("Multiple positions on for code-a");
+            model.onKey({}, key("M"));
+            expect(model.mode()).toBe("single");
+        });
+
+        it("toggles once per M pressed in the list, whose keydown bubbles to the step", async () => {
+            const { model } = await open();
+            model.selectRow("a");
+            const root = document.createElement("div");
+            root.innerHTML =
+                '<div data-bind="event: { keydown: onKey }"><div data-bind="event: { keydown: onListKey }"><button type="button" class="row">a</button></div></div>';
+            document.body.appendChild(root);
+            ko.applyBindings(model, root);
+            const press = (name) =>
+                root.querySelector(".row").dispatchEvent(
+                    new KeyboardEvent("keydown", {
+                        key: name,
+                        bubbles: true,
+                        cancelable: true,
+                    }),
+                );
+            press("m");
+            expect(model.mode()).toBe("multiple");
+            press("m");
+            expect(model.mode()).toBe("single");
+        });
+
+        it("reads the positions of the row chosen even while the mode sentence is bound", async () => {
+            const { model } = await open();
+            model.selectRow("a");
+            model.modeSentence.subscribe(() => {});
+            model.selectRow("m");
+            expect(model.mode()).toBe("multiple");
+            model.selectRow("a");
+            expect(model.mode()).toBe("single");
+        });
+
+        it("adds a position per click, stays on the row and never advances", async () => {
+            const { calls, model, map } = await open();
+            model.selectRow("a");
+            model.toggleMode();
+            await clickAt(map, 400, 500);
+            await clickAt(map, 2000, 3000);
+            expect(model.currentId()).toBe("a");
+            const [first, second] = sent(calls);
+            expect(first.position.shape).toBe("point");
+            expect(second.position.frames.map((f) => f.x)).toEqual([400, 2000]);
+            expect(model.positionCount()).toBe(2);
+            expect(model.live()).toBe(
+                "code-a: position 2 added on f. 31v (2 positions).",
+            );
+            expect(model.mode()).toBe("multiple");
+        });
+
+        it("selects the row's own point within 10 px and sends nothing", async () => {
+            const { calls, model, map } = await open();
+            model.selectRow("m");
+            await clickAt(map, 104, 100);
+            expect(placementsOf(calls)).toEqual([]);
+            expect(model.selectedPosition()).toBe(0);
+            expect(model.live()).toBe("Position 1 of code-m selected.");
+        });
+
+        it("opens in multiple when the row holds two positions, back to single on another row", async () => {
+            const { model } = await open();
+            model.selectRow("m");
+            expect(model.mode()).toBe("multiple");
+            expect(model.positionLines().map((line) => line.text)).toEqual([
+                "1 · point · f. 31v",
+                "2 · point · f. 31v",
+            ]);
+            model.selectRow("a");
+            expect(model.mode()).toBe("single");
+            model.toggleMode();
+            model.selectRow("e");
+            expect(model.mode()).toBe("single");
+        });
+
+        it("lists the row's positions in the panel of the list, under its line", async () => {
+            const { model } = await open();
+            model.selectRow("m");
+            const lines = model.groups().flatMap((g) => g.lines);
+            expect(lines.filter((line) => line.panel).map((l) => l.id)).toEqual(
+                ["m"],
+            );
+            expect(lines.find((l) => l.id === "m").many).toBe(
+                "Placed · 2 positions",
+            );
+        });
+
+        it("asks which position to keep before turning back to a single position, and sends the plain one", async () => {
+            const { calls, model } = await open();
+            model.selectRow("m");
+            model.setMode("single");
+            expect(model.mode()).toBe("multiple");
+            expect(model.keepConfirm().choices).toHaveLength(2);
+            model.keepConfirm().keep(1);
+            model.confirmKeep();
+            await settle();
+            expect(sent(calls)[0]).toEqual({
+                row: "m",
+                position: spot(900, 900),
+            });
+            expect(model.mode()).toBe("single");
+            expect(model.keepConfirm()).toBeNull();
+            expect(model.live()).toContain("Multiple positions off for code-m");
+        });
+
+        it("cancels the keep question with Esc and keeps the positions", async () => {
+            const { calls, model } = await open();
+            model.selectRow("m");
+            model.setMode("single");
+            const event = key("Escape");
+            expect(model.onListKey({}, event)).toBe(false);
+            expect(model.keepConfirm()).toBeNull();
+            expect(placementsOf(calls)).toEqual([]);
+            expect(model.mode()).toBe("multiple");
+        });
+
+        it("removes a position, renumbers, and takes it back with Undo", async () => {
+            const { calls, model } = await open();
+            model.selectRow("m");
+            model.removePosition(0);
+            await settle();
+            expect(sent(calls)[0]).toEqual({
+                row: "m",
+                position: spot(900, 900),
+            });
+            expect(model.positionCount()).toBe(1);
+            expect(model.live()).toMatch(/position 1 removed, 1 left/);
+            model.undoLast();
+            await settle();
+            expect(sent(calls)[1].position.frames).toHaveLength(2);
+            expect(model.mode()).toBe("multiple");
+        });
+
+        it("moves position k with the next click, on any page, and Esc cancels the move", async () => {
+            const { calls, model, map } = await open();
+            model.selectRow("m");
+            model.movePosition(1);
+            expect(model.modeSentence()).toBe(
+                "Moving position 2: click the new place (Esc to cancel).",
+            );
+            model.onKey({}, key("Escape"));
+            expect(model.moving()).toBeNull();
+            expect(model.live()).toBe("Move cancelled.");
+            model.movePosition(1);
+            await clickAt(map, 3000, 3000);
+            const [call] = sent(calls);
+            expect(call.position.frames.map((f) => f.x)).toEqual([100, 3000]);
+            expect(model.moving()).toBeNull();
+            expect(model.live()).toBe("code-m: position 2 moved to f. 31v.");
+        });
+
+        it("asks before « No position » on two positions, N again confirms, Cancel keeps them", async () => {
+            const { calls, model } = await open();
+            model.selectRow("m");
+            model.onKey({}, key("n"));
+            expect(model.noneConfirm()).toBe(true);
+            expect(model.live()).toContain("Remove the 2 positions of code-m");
+            expect(placementsOf(calls)).toEqual([]);
+            model.cancelNone();
+            expect(model.noneConfirm()).toBe(false);
+            model.onKey({}, key("n"));
+            model.onKey({}, key("n"));
+            await settle();
+            expect(sent(calls)[0]).toEqual({
+                row: "m",
+                position: { shape: "none" },
+            });
+        });
+
+        it("refuses an add on a position still to check and names the way out", async () => {
+            const { calls, model, map } = await open();
+            model.selectRow("m");
+            model.rows(
+                model
+                    .rows()
+                    .map((row) =>
+                        row.id === "m"
+                            ? { ...row, placement: "to_check" }
+                            : row,
+                    ),
+            );
+            await clickAt(map, 3000, 3000);
+            expect(placementsOf(calls)).toEqual([]);
+            expect(model.error()).toContain("still to check");
+        });
+
+        it("says the count the server answered, once a duplicate was dropped", async () => {
+            const { model } = await open();
+            model.selectRow("a");
+            model.toggleMode();
+            model.coordinates("400 500");
+            await model.placeTyped();
+            await settle();
+            expect(model.live()).toBe(
+                "code-a: position 1 added on f. 31v (1 position).",
+            );
+            model.coordinates("400 500");
+            await model.placeTyped();
+            await settle();
+            expect(model.live()).toBe("Position 1 of code-a selected.");
+            expect(model.positionCount()).toBe(1);
+        });
+
+        it("says the positions of an export come back to check when the last one is removed", async () => {
+            const exported = makeRow(
+                "x",
+                {
+                    folio: cell("31v", "read", "name"),
+                    position: cell(spot(300, 300), "read", "annotations"),
+                },
+                { placement: "to_check", export: spot(300, 300) },
+            );
+            server({ rows: [exported] });
+            const { model } = await mount();
+            await giveMap(model);
+            model.selectRow("x");
+            model.removePosition(0);
+            await settle();
+            expect(model.live()).toBe(
+                "code-x: position 1 removed; the positions of the export come back to check.",
+            );
+        });
+
+        it("refocuses the mode choice when Esc cancels a confirmation", async () => {
+            const { model } = await open();
+            const radio = document.createElement("input");
+            radio.type = "radio";
+            document.body.appendChild(radio);
+            model.selectRow("m");
+            radio.id = model.modeId("multiple");
+            model.setMode("single");
+            expect(model.keepConfirm()).not.toBeNull();
+            model.onKey({}, key("Escape"));
+            await settle();
+            expect(document.activeElement).toBe(radio);
+            model.onKey({}, key("n"));
+            expect(model.noneConfirm()).toBe(true);
+            radio.blur();
+            model.onKey({}, key("Escape"));
+            await settle();
+            expect(document.activeElement).toBe(radio);
+        });
+
+        it("asks the keep question about the mode and says it", async () => {
+            const { model } = await open();
+            model.selectRow("m");
+            model.setMode("single");
+            expect(model.live()).toBe("Back to a single position keeps one.");
+        });
+
+        it("disables the mode choice on a written row, with the reason", async () => {
+            const written = makeRow(
+                "w",
+                {
+                    folio: cell("31v", "read", "name"),
+                    position: cell(spot(300, 300)),
+                },
+                { placement: "placed", state: "written" },
+            );
+            server({ rows: [written, makeRow("a", {})] });
+            const { model } = await mount();
+            await giveMap(model);
+            model.selectRow("w");
+            expect(model.modeLocked()).toBe(true);
+            expect(model.modeLockedText()).toBe(
+                "Recorded positions are changed in the analysis record.",
+            );
+            model.setMode("multiple");
+            expect(model.mode()).toBe("single");
+            model.selectRow("a");
+            expect(model.modeLocked()).toBe(false);
+            expect(model.modeLockedText()).toBe("");
+        });
+
+        it("keeps the position of a stored analysis read-only too", async () => {
+            const storedRow = makeRow(
+                "s",
+                { folio: cell("31v", "read", "name") },
+                { placement: "stored", stored_position: spot(10, 10) },
+            );
+            server({ rows: [storedRow] });
+            const { model } = await mount();
+            await giveMap(model);
+            model.selectRow("s");
+            expect(model.modeLocked()).toBe(true);
+        });
+
+        describe("the edit and delete buttons", () => {
+            it("show next to a row holding a position, as buttons beside the row's own button, with the Arches icon classes", async () => {
+                const fs = await import("fs");
+                const text = fs.readFileSync(
+                    "manuspectrum/templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm",
+                    "utf8",
+                );
+                expect(text).toContain("fa fa-pencil map-card-feature-edit");
+                expect(text).toContain("fa fa-trash map-card-feature-delete");
+                expect(text).toContain("editRow(id)");
+                expect(text).toContain("deleteRow(id)");
+                expect(text).toContain("editLabel");
+                expect(text).toContain("moveLabel");
+                expect(text).toContain("removeLabel");
+                expect(text).not.toContain('trans "Move"');
+                expect(text).not.toContain('trans "Remove"');
+                const row = text.slice(
+                    text.indexOf('class="ac-image-row"'),
+                    text.indexOf(
+                        "</button>",
+                        text.indexOf('class="ac-image-row"'),
+                    ),
+                );
+                expect(row).not.toContain("<button");
+            });
+
+            it("list the tools only on rows holding a position", async () => {
+                const { model } = await open();
+                const lines = model.groups().flatMap((g) => g.lines);
+                expect(lines.filter((l) => l.tools).map((l) => l.id)).toEqual([
+                    "m",
+                ]);
+            });
+
+            it("arm the move of the one position of a row with the pencil", async () => {
+                const { calls, model, map } = await open();
+                model.selectRow("a");
+                await clickAt(map, 400, 500);
+                model.editRow("a");
+                await settle();
+                expect(model.moving()).toBe(0);
+                await clickAt(map, 2000, 2000);
+                const [, second] = placementsOf(calls);
+                expect(second.body.items[0].position.x).toBe(2000);
+            });
+
+            it("open the positions list with the pencil when the row holds several", async () => {
+                const { model } = await open();
+                model.editRow("m");
+                expect(model.currentId()).toBe("m");
+                expect(model.moving()).toBeNull();
+                expect(model.panelOpen()).toBe(true);
+            });
+
+            it("remove the one position with the trash, and offer Cancel", async () => {
+                const { calls, model, map } = await open();
+                model.selectRow("a");
+                await clickAt(map, 400, 500);
+                model.deleteRow("a");
+                await settle();
+                expect(placementsOf(calls)[1].body.items[0]).toEqual({
+                    row: "a",
+                    position: null,
+                });
+                expect(model.toast().undo).toBe(true);
+            });
+
+            it("remove all the positions with the trash when the row holds several, without recording « No position »", async () => {
+                const { calls, model } = await open();
+                model.deleteRow("m");
+                await settle();
+                expect(model.noneConfirm()).toBe(false);
+                expect(placementsOf(calls)[0].body.items[0]).toEqual({
+                    row: "m",
+                    position: null,
+                });
+                expect(stateOf(model, "m")).toBe("to_place");
+            });
+        });
+
+        describe("the confirmations", () => {
+            const blocks = async () => {
+                const fs = await import("fs");
+                const text = fs.readFileSync(
+                    "manuspectrum/templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm",
+                    "utf8",
+                );
+                const block = (name) =>
+                    text.slice(
+                        text.indexOf(`{% block ${name} %}`),
+                        text.indexOf(`{% endblock ${name} %}`),
+                    );
+                return {
+                    toolbar: block("content_management"),
+                    panel: block("sidepanel"),
+                };
+            };
+
+            it("sit next to the mode choice in the toolbar, which shows with the Measurements tab closed", async () => {
+                const { toolbar, panel } = await blocks();
+                for (const name of [
+                    "keepConfirm",
+                    "noneConfirm",
+                    "-keep-select",
+                    "-none-confirm",
+                ]) {
+                    expect(toolbar).toContain(name);
+                    expect(panel).not.toContain(name);
+                }
+                expect(toolbar.indexOf("keepConfirm")).toBeGreaterThan(
+                    toolbar.indexOf("modeChoice"),
+                );
+            });
+
+            it("open from the toolbar whatever tab is shown", async () => {
+                const { model } = await open();
+                model.selectRow("m");
+                model.setMode("single");
+                expect(model.keepConfirm()).not.toBeNull();
+                model.cancelKeep();
+                model.onKey({}, key("n"));
+                expect(model.noneConfirm()).toBe(true);
+            });
+        });
+
+        describe("the positions of the panel by keyboard", () => {
+            const mountedLines = async () => {
+                const mounted = await open();
+                mounted.model.selectRow("m");
+                const root = document.createElement("div");
+                root.innerHTML =
+                    '<ol data-bind="event: { keydown: onPositionKey }"><!-- ko foreach: positionLines --><li><button type="button" class="ac-position-text" data-bind="attr: { id: $root.positionId(index), tabindex: $root.positionTab() === index ? 0 : -1 }, text: text"></button></li><!-- /ko --></ol>';
+                document.body.appendChild(root);
+                ko.applyBindings(mounted.model, root);
+                return { ...mounted, root };
+            };
+            const press = (target, name) => {
+                const event = new KeyboardEvent("keydown", {
+                    key: name,
+                    bubbles: true,
+                    cancelable: true,
+                });
+                target.dispatchEvent(event);
+                return event;
+            };
+
+            it("moves between the lines with the arrows, one tab stop that follows", async () => {
+                const { root, model } = await mountedLines();
+                const [first, second] = root.querySelectorAll("button");
+                expect(first.tabIndex).toBe(0);
+                expect(second.tabIndex).toBe(-1);
+                first.focus();
+                press(first, "ArrowDown");
+                await settle();
+                expect(document.activeElement).toBe(second);
+                expect(second.tabIndex).toBe(0);
+                expect(first.tabIndex).toBe(-1);
+                press(second, "ArrowDown");
+                await settle();
+                expect(document.activeElement).toBe(second);
+                press(second, "ArrowUp");
+                await settle();
+                expect(document.activeElement).toBe(first);
+                expect(model.selectedPosition()).toBeNull();
+            });
+
+            it("shows the focused line with Enter and removes it with Delete", async () => {
+                const { calls, root, model } = await mountedLines();
+                const [, second] = root.querySelectorAll("button");
+                const enter = press(second, "Enter");
+                expect(enter.defaultPrevented).toBe(true);
+                expect(model.selectedPosition()).toBe(1);
+                press(second, "Delete");
+                await settle();
+                expect(placementsOf(calls)).toHaveLength(1);
+                expect(model.positionCount()).toBe(1);
+            });
+        });
+
+        describe("after the second review", () => {
+            const read = async () => {
+                const fs = await import("fs");
+                return fs.readFileSync(
+                    "manuspectrum/templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm",
+                    "utf8",
+                );
+            };
+
+            it("raises the mode when the rows change under a held row", async () => {
+                const fake = server({ rows: [several("m", [spot(100, 100)])] });
+                const first = await mount();
+                first.model.selectRow("m");
+                expect(first.model.mode()).toBe("single");
+                [...document.body.childNodes].forEach((node) =>
+                    ko.removeNode(node),
+                );
+                fake.world.rows = [
+                    several("m", [spot(100, 100), spot(900, 900)]),
+                ];
+                const again = await mount({ form: first.form });
+                const map = await giveMap(again.model);
+                expect(again.model.mode()).toBe("multiple");
+                await clickAt(map, 2000, 3000);
+                const [call] = placementsOf(fake.calls);
+                expect(call.body.items[0].position.frames).toHaveLength(3);
+            });
+
+            it("treats a single mode on a row holding two positions as multiple", async () => {
+                const { calls, model, map } = await open();
+                model.selectRow("m");
+                model.mode("single");
+                await clickAt(map, 2000, 3000);
+                expect(
+                    placementsOf(calls)[0].body.items[0].position.frames,
+                ).toHaveLength(3);
+            });
+
+            it("gives the edit and delete icons of the rows the roving tabindex of the rows", async () => {
+                const text = await read();
+                const tools = text.slice(
+                    text.indexOf('<span class="ac-image-row-tools">'),
+                    text.indexOf("</span>", text.indexOf("ac-image-row-tools")),
+                );
+                expect(
+                    tools.match(
+                        /tabindex: \$component.tabId\(\) === id \? 0 : -1/g,
+                    ),
+                ).toHaveLength(2);
+            });
+
+            it("hides the trash on a row whose position comes from the export", async () => {
+                server({ rows: rowsOf() });
+                const { model } = await mount();
+                const lines = model.groups().flatMap((g) => g.lines);
+                const line = (id) => lines.find((l) => l.id === id);
+                expect(line("c").tools).toBe(true);
+                expect(line("c").canDelete).toBe(false);
+                expect(line("b").canDelete).toBe(true);
+                expect(await read()).toContain("canDelete");
+            });
+
+            it("leaves the focus on the map after the pencil of a one-position row", async () => {
+                const { model, map } = await open();
+                const container = document.createElement("div");
+                container.tabIndex = -1;
+                document.body.appendChild(container);
+                map.getContainer = () => container;
+                const button = document.createElement("button");
+                button.id = model.rowId("a", 0);
+                document.body.appendChild(button);
+                model.selectRow("a");
+                await clickAt(map, 400, 500);
+                model.editRow("a");
+                await settle();
+                expect(model.moving()).toBe(0);
+                expect(document.activeElement).toBe(container);
+            });
+
+            it("selects the position a deduplicated add hit, and pushes no undo entry", async () => {
+                const { calls, model } = await open();
+                model.selectRow("m");
+                model.coordinates("100 100");
+                model.placeTyped();
+                await settle();
+                expect(placementsOf(calls)).toHaveLength(1);
+                expect(model.positionCount()).toBe(2);
+                expect(model.selectedPosition()).toBe(0);
+                expect(model.live()).toContain("Position 1 of code-m selected");
+                expect(model.undoStack()).toHaveLength(0);
+            });
+
+            it("says why M does nothing on a locked row", async () => {
+                const stored = makeRow(
+                    "s",
+                    { folio: cell("31v", "read", "name") },
+                    { placement: "stored", stored_position: spot(5, 5) },
+                );
+                server({ rows: [stored] });
+                const { model } = await mount();
+                await giveMap(model);
+                model.selectRow("s");
+                model.onKey({}, key("m"));
+                expect(model.mode()).toBe("single");
+                expect(model.live()).toBe(
+                    "Recorded positions are changed in the analysis record.",
+                );
+            });
+
+            it("keeps the focused line index after a deletion in the list", async () => {
+                const fake = server({
+                    rows: [
+                        several("m", [
+                            spot(100, 100),
+                            spot(500, 500),
+                            spot(900, 900),
+                        ]),
+                    ],
+                });
+                const mounted = await mount();
+                await giveMap(mounted.model);
+                mounted.model.selectRow("m");
+                mounted.model.removePosition(2);
+                await settle();
+                expect(fake.calls.some((c) => c.method === "POST")).toBe(true);
+                expect(mounted.model.positionCount()).toBe(2);
+                expect(mounted.model.positionFocus()).toBe(1);
+            });
+
+            it("enables the Move and Remove icons of the panel only when the mode can change", async () => {
+                const text = await read();
+                const panel = text.slice(
+                    text.indexOf('<ol class="ac-positions-list'),
+                    text.indexOf("</ol>"),
+                );
+                expect(
+                    panel.match(
+                        /enable: \$component.modeEnabled\(\) && !\$component.busy\(\)/g,
+                    ),
+                ).toHaveLength(2);
+            });
+        });
+
+        describe("the map tool", () => {
+            const framesRow = () =>
+                makeRow(
+                    "i",
+                    {
+                        folio: cell("31v", "read", "name"),
+                        position: cell({
+                            frames: [
+                                {
+                                    image: IMAGE(1),
+                                    width: FRAME.width,
+                                    height: FRAME.height,
+                                    shape: "rect",
+                                    x: 100,
+                                    y: 100,
+                                    w: 200,
+                                    h: 200,
+                                },
+                                {
+                                    image: IMAGE(1),
+                                    width: FRAME.width,
+                                    height: FRAME.height,
+                                    shape: "rect",
+                                    x: 1000,
+                                    y: 1000,
+                                    w: 200,
+                                    h: 200,
+                                },
+                            ],
+                        }),
+                    },
+                    {
+                        kind: "imaging",
+                        placement: "placed",
+                        files: [{ id: "f1", name: "a.png", nature: "image" }],
+                    },
+                );
+            const draw = async (map, x1, y1, x2, y2) => {
+                map.handlers["draw:created"]({
+                    layer: {
+                        getBounds: () => ({
+                            getSouthWest: () => ({
+                                lat: -y2 / UNIT,
+                                lng: x1 / UNIT,
+                            }),
+                            getNorthEast: () => ({
+                                lat: -y1 / UNIT,
+                                lng: x2 / UNIT,
+                            }),
+                        }),
+                    },
+                });
+                await settle();
+            };
+
+            it("adjusts the selected rectangle with a drag and lays the image in it", async () => {
+                const { calls } = server({ rows: [framesRow()] });
+                fakes.overlays.length = 0;
+                const { model } = await mount();
+                const map = await giveMap(model);
+                model.selectRow("i");
+                model.chooseTool("map");
+                model.showPosition(1);
+                await settle();
+                const bounds = fakes.overlays
+                    .filter((o) => !o.removed)
+                    .pop().bounds;
+                expect(bounds[0][1]).toBe(1000 / UNIT);
+                await draw(map, 2000, 2000, 2500, 2600);
+                const [call] = placementsOf(calls);
+                const frames = call.body.items[0].position.frames;
+                expect(frames).toHaveLength(2);
+                expect(frames[0].x).toBe(100);
+                expect(frames[1].x).toBe(2000);
+            });
+
+            it("adds the second map frame after an add, never moving the new one", async () => {
+                const { calls } = server({ rows: [framesRow()] });
+                const { model } = await mount();
+                const map = await giveMap(model);
+                model.selectRow("i");
+                model.chooseTool("map");
+                await draw(map, 2000, 2000, 2500, 2600);
+                await draw(map, 3000, 3000, 3500, 3600);
+                const sent = placementsOf(calls).map((c) =>
+                    c.body.items[0].position.frames.map((f) => f.x),
+                );
+                expect(sent).toEqual([
+                    [100, 1000, 2000],
+                    [100, 1000, 2000, 3000],
+                ]);
+            });
+
+            it("lets Esc end the adjusting of a position chosen in the panel", async () => {
+                const { calls } = server({ rows: [framesRow()] });
+                const { model } = await mount();
+                const map = await giveMap(model);
+                model.selectRow("i");
+                model.chooseTool("map");
+                model.showPosition(0);
+                model.onKey({}, key("Escape"));
+                await draw(map, 2000, 2000, 2500, 2600);
+                expect(
+                    placementsOf(calls)[0].body.items[0].position.frames,
+                ).toHaveLength(3);
+            });
+
+            it("adds a rectangle when no position is selected", async () => {
+                const { calls } = server({ rows: [framesRow()] });
+                const { model } = await mount();
+                const map = await giveMap(model);
+                model.selectRow("i");
+                model.chooseTool("map");
+                await draw(map, 2000, 2000, 2500, 2600);
+                const [call] = placementsOf(calls);
+                expect(call.body.items[0].position.frames).toHaveLength(3);
+            });
+        });
+
+        it("exposes the mode choice and the panel in the template", async () => {
+            const fs = await import("fs");
+            const text = fs.readFileSync(
+                "manuspectrum/templates/views/components/workflows/analysis-campaign-workflow/ac-image-step.htm",
+                "utf8",
+            );
+            expect(text).toContain('role="radiogroup"');
+            expect(text).toContain("modeChoice");
+            expect(text).toContain("positionLines");
+            expect(text).toContain("onPositionKey");
         });
     });
 });

@@ -250,6 +250,46 @@ describe("stateBadge", () => {
     });
 });
 
+describe("rowView positions", () => {
+    it("shows « n positions » in the position cell when the row holds two or more", () => {
+        const view = rowView(
+            row(1, { placement: "placed", positions: 2 }),
+            context(),
+        );
+        expect(view.cells.find((cell) => cell.column === "position").text).toBe(
+            "2 positions",
+        );
+    });
+});
+
+describe("rowView gathered positions", () => {
+    const text = (extra) =>
+        rowView(
+            row(1, { placement: "placed", positions: 3, ...extra }),
+            context(),
+        ).cells.find((cell) => cell.column === "position").text;
+
+    it("adds the check at Location to the position cell of a joined row to check only", () => {
+        expect(
+            text({
+                placement: "to_check",
+                grouping: { count: 2, by: "hand", positions_gathered: true },
+            }),
+        ).toBe("3 positions gathered: check them at « Location »");
+        expect(
+            text({
+                grouping: { count: 2, by: "hand", positions_gathered: true },
+            }),
+        ).toBe("3 positions");
+        expect(
+            text({
+                grouping: { count: 2, by: "hand", positions_gathered: false },
+            }),
+        ).toBe("3 positions");
+        expect(text({})).toBe("3 positions");
+    });
+});
+
 describe("rowView", () => {
     it("builds one cell per column, with text, degree and editability", () => {
         const view = rowView(row(1), context());

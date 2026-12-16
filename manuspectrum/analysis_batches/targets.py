@@ -77,8 +77,9 @@ def _anchor_list(value):
 def _part(entry):
     """*entry* as a part of a hand group, ``{"row", "anchors", "claims"}``, or ``None`` when it is malformed.
 
-    A claim is ``{"field", "value", "raw"}`` of a field of ``FIELDS`` or
-    ``TYPED_ONLY_FIELDS``; its value comes from a validated cell.
+    A claim is ``{"field", "value", "raw"}`` (and ``"rule"`` for a position
+    still to check) of a field of ``FIELDS`` or ``TYPED_ONLY_FIELDS``; its
+    value comes from a validated cell.
     """
     if not (isinstance(entry, dict) and isinstance(entry.get("row"), str)):
         return None
@@ -90,13 +91,14 @@ def _part(entry):
             *TYPED_ONLY_FIELDS,
         ):
             raw = claim.get("raw")
-            claims.append(
-                {
-                    "field": claim["field"],
-                    "value": claim.get("value"),
-                    "raw": raw if isinstance(raw, str) else "",
-                }
-            )
+            held = {
+                "field": claim["field"],
+                "value": claim.get("value"),
+                "raw": raw if isinstance(raw, str) else "",
+            }
+            if claim.get("rule") == placement.CHECK_RULE:
+                held["rule"] = placement.CHECK_RULE
+            claims.append(held)
     if not anchors or len(entry["row"]) > ANCHOR_MAX:
         return None
     return {"row": entry["row"], "anchors": anchors, "claims": claims[:MAX_PART_CLAIMS]}
@@ -106,8 +108,9 @@ def anchor_sets(value, least, nested=True):
     """*value* as a list of ``{"anchors": [...]}`` of the well-formed entries, at most ``MAX_GROUPS``, each with at least *least* distinct anchor texts (``ANCHOR_MAX`` characters at most).
 
     An entry may also hold ``head`` (the anchors of the row that heads a hand
-    group, among its anchors) and ``parts`` (what the other rows held, see
-    ``rows.hand_part``); both are kept only when well-formed. A hand group
+    group, among its anchors), ``parts`` (what the other rows held, see
+    ``rows.hand_part``) and ``positions_gathered`` (the join brought positions
+    from the other rows); each is kept only when well-formed. A hand group
     also holds the entries it replaced (``replaced``, one level: *nested*
     false reads none).
     """
@@ -132,6 +135,8 @@ def anchor_sets(value, least, nested=True):
         ]
         if parts:
             kept["parts"] = parts
+        if entry.get("positions_gathered") is True:
+            kept["positions_gathered"] = True
         replaced = anchor_sets(entry.get("replaced"), least, False) if nested else []
         if replaced:
             kept["replaced"] = replaced

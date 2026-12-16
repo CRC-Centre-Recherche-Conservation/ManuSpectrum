@@ -8,6 +8,7 @@ write while the run is not ``collecting`` or ``review`` is 409 ``busy``.
 Nothing here writes an Arches resource.
 """
 
+import json
 import logging
 import uuid
 from collections import Counter
@@ -309,20 +310,33 @@ def _row_error(row, language):
         return {"code": row.error, "label": _worded(msgid)}
 
 
-def _row(row, items, stored, claims=False, language=None, index=None, grouped=None):
+def _row(
+    row,
+    items,
+    stored,
+    claims=False,
+    language=None,
+    index=None,
+    grouped=None,
+    gathered=frozenset(),
+):
     """The row's payload; *stored* the analyses that hold a zone (``placement.stored_zones``), *index* the pages of the Document (``geometry.page_index``).
 
     ``page`` is the canvas of the page the row sits on and ``page_by`` what
     says so, ``"image"`` (its position, or the zone a stored Analysis holds,
     names that page's image) or ``"folio"``, both ``null`` when it sits on
     none (``geometry.page_of``); ``frame_pages`` is, for a row holding
-    frames (an imaging row), the canvas of the page of each frame in order
-    (``null`` for one that sits on none), else empty; ``stored_position`` is the centre of the
+    positions, the canvas of the page of each position in order
+    (``null`` for one that sits on none), empty without a position;
+    ``positions`` counts the positions the row holds and ``position_pages`` the
+    labels of the pages they sit on, once each in order; ``stored_position`` is the centre of the
     zone a stored Analysis holds, a position in the pixels of its frame,
     else ``null``. ``type`` is the analysis type (``targets.row_type``);
-    ``grouping`` is ``{count, names, by}`` for a row that gathers files the
-    campaign grouped (*grouped*, ``options["grouped"]``: ``by`` is ``hand`` or
-    ``folder``), else ``null`` (``group`` is the Component group key).
+    ``grouping`` is ``{count, names, by, positions_gathered}`` for a row that
+    gathers files the campaign grouped (*grouped*, ``options["grouped"]``: ``by``
+    is ``hand`` or ``folder``; ``positions_gathered`` is true when the hand
+    join brought positions from the rows it joined (*gathered*, the row ids
+    of ``_gathered_rows``), which the person checks at Location), else ``null`` (``group`` is the Component group key).
     """
     centre = stored.get(str(row.analysis_id)) if isinstance(stored, dict) else None
     held = (row.cells.get("position") or {}).get("value")
@@ -335,9 +349,18 @@ def _row(row, items, stored, claims=False, language=None, index=None, grouped=No
         if index
         else (None, None)
     )
+    held_positions = placement.frames_of(held)
     frame_pages = (
-        [geometry.page_of(frame, None, index)[0] for frame in placement.frames_of(held)]
-        if index and placement.is_frames(held)
+        [geometry.page_of(frame, None, index)[0] for frame in held_positions]
+        if index
+        else []
+    )
+    position_pages = (
+        [
+            index.labels[canvas]
+            for canvas in dict.fromkeys(c for c in frame_pages if index.labels.get(c))
+        ]
+        if index
         else []
     )
     return {
@@ -356,6 +379,7 @@ def _row(row, items, stored, claims=False, language=None, index=None, grouped=No
                 "count": len(items),
                 "names": [i.source_name for i in items],
                 "by": (grouped or {}).get(str(row.id)),
+                "positions_gathered": str(row.id) in gathered,
             }
             if (grouped or {}).get(str(row.id))
             else None
@@ -365,6 +389,8 @@ def _row(row, items, stored, claims=False, language=None, index=None, grouped=No
         "placement": placement.state_of(row.cells, row.analysis_id, stored),
         "page": page,
         "page_by": page_by,
+        "positions": len(held_positions),
+        "position_pages": position_pages,
         "frame_pages": frame_pages,
         "stored_position": centre,
         "files": [
@@ -383,6 +409,7 @@ def _rows(run, found, claims=False, language=None):
     """The payloads of *found* rows: their files and the zones their analyses hold read once for all; the sentences are in *language* (the run's by default)."""
     items = _items_by_row(run, [r.id for r in found])
     stored = placement.stored_zones(r.analysis_id for r in found)
+    gathered = _gathered_rows(run, found)
     index = _page_index(run, found, stored)
     return [
         _row(
@@ -393,9 +420,24 @@ def _rows(run, found, claims=False, language=None):
             language or run.language,
             index,
             run.options.get("grouped"),
+            gathered,
         )
         for r in found
     ]
+
+
+def _gathered_rows(run, found):
+    """The ids (text) of the rows of *found* whose hand grouping brought positions from the rows it joined (``positions_gathered`` of its group entry)."""
+    entries = [
+        set(e["anchors"])
+        for e in targets.anchor_sets(run.options.get("groups"), 2)
+        if e.get("positions_gathered")
+    ]
+    return frozenset(
+        str(r.id)
+        for r in found
+        if any(set(r.anchors or ()) & anchors for anchors in entries)
+    )
 
 
 def _page_index(run, found, stored=None):
@@ -1424,10 +1466,16 @@ class BatchRowsView(BatchBase):
 class BatchPlacementsView(BatchBase):
     """``POST {items: [{row, position?, point?, folio?, confirm?}]}``: place several rows, one value per row, at most 500, all or nothing.
 
-    ``position`` is a position in pixels of the full-size image
-    (``{image, width, height, shape, x, y[, w, h]}``), ``{"shape": "none"}``
+    ``position`` is the row's whole new value, whatever the gesture (add,
+    remove, move or keep one of several positions: the client sends the list
+    it wants): a position in pixels of the full-size image
+    (``{image, width, height, shape, x, y[, w, h]}``), ``{"frames": [position,
+    ...]}`` for several (points and rectangles mixed, several per page, in
+    order, at most 500; an exact duplicate is dropped and a list left with one
+    position is that position), ``{"shape": "none"}``
     (decided: no position) or ``null`` (the typed value is taken away: an
-    export position comes back, to check). ``confirm: true`` makes the row's
+    export position comes back, to check). Any kind of row takes either form.
+    The value replaces the typed one as sent; a stale client overwrites. ``confirm: true`` makes the row's
     own export position a typed one (it takes no ``position``); its image must
     be one of the Document's. ``point`` and ``folio`` type those cells in the
     same call. ``zones`` (``{key: bool}``, the ``key`` of the ``pages``
@@ -1948,8 +1996,9 @@ class BatchPlanView(BatchBase):
     online (served by the image server, embargo or not) once the row is
     written; ``zone_state`` is what became of the row's position
     (``placed``, ``estimated``, ``unchecked``, ``unplaced``, ``to_check``,
-    ``none`` or empty) and ``counts.zones_to_check`` the rows blocked by an
-    export position nobody confirmed; a
+    ``none`` or empty); ``counts.zones``, ``zones_estimated``,
+    ``zones_unchecked`` and ``zones_to_check`` count positions (the last the
+    positions of rows blocked by an export position nobody confirmed); a
     difference on ``operators``, ``place`` or ``target`` also holds ``stored_names`` and
     ``yours_names``, the names parallel to ``stored`` and ``yours`` (``""`` for
     a record the user may not read);
@@ -2575,7 +2624,8 @@ def _joined(run, value):
     replaces every grouping it meets; the entry keeps the head's own anchors
     (``head``) and what the other rows held (``parts``) so that a separation
     gives each row back, and the entries it replaced (``replaced``) so that the
-    separation reinstates them.
+    separation reinstates them. ``positions_gathered`` records that the join
+    brought positions from the other rows and that the group holds two or more.
     """
     chosen = _group_rows(run, value.get("rows") if isinstance(value, dict) else None, 2)
     if chosen is None:
@@ -2616,6 +2666,16 @@ def _joined(run, value):
         return False
     if len(kept) >= MAX_GROUPS:
         raise ValueError("too_many")
+    brought = [
+        frame
+        for part in parts
+        for claim in part["claims"]
+        if claim["field"] == "position"
+        for frame in placement.frames_of(claim["value"])
+    ]
+    own = placement.frames_of((head.cells.get("position") or {}).get("value"))
+    distinct = {json.dumps(f, sort_keys=True) for f in (*own, *brought)}
+    gathered = bool(brought) and len(distinct) >= 2
     rows.set_options(
         run,
         groups=[
@@ -2624,6 +2684,7 @@ def _joined(run, value):
                 "anchors": anchors,
                 "head": head_anchors,
                 "parts": parts,
+                **({"positions_gathered": True} if gathered else {}),
                 "replaced": [
                     {k: v for k, v in e.items() if k != "replaced"} for e in dropped
                 ],

@@ -11,6 +11,7 @@ placed. Nothing here writes a tile: a zone written in bulk carries no stamp.
 import re
 import uuid
 from collections.abc import Mapping
+from typing import NamedTuple
 
 from arches.app.models.models import TileModel
 
@@ -141,8 +142,16 @@ def document_pages(document_id):
     }
 
 
+class PageIndex(NamedTuple):
+    """What ``page_of`` reads: ``by_image`` and ``by_folio`` map to a canvas, ``labels`` maps a canvas to its label."""
+
+    by_image: dict
+    by_folio: dict
+    labels: dict
+
+
 def page_index(pages):
-    """The lookup ``page_of`` reads: the canvas of each image (service or canvas id, as ``sources.CanvasIndex`` names them: the last page of a repeated image wins) and of each folio of *pages* (the first page wins)."""
+    """The lookup ``page_of`` reads: the canvas of each image (service or canvas id, as ``sources.CanvasIndex`` names them: the last page of a repeated image wins) and of each folio of *pages* (the first page wins), and the label of each canvas."""
     by_image = {
         name: entry[0]
         for name, entry in canvas_index(
@@ -157,7 +166,7 @@ def page_index(pages):
     for page in pages:
         if page["folio"]:
             by_folio.setdefault(str(page["folio"]).strip().lower(), page["canvas"])
-    return by_image, by_folio
+    return PageIndex(by_image, by_folio, {p["canvas"]: p.get("label") for p in pages})
 
 
 def page_of(position, folio, index):
@@ -169,7 +178,7 @@ def page_of(position, folio, index):
     position holding frames (``{"frames": [...]}``, an imaging row) sits on
     the page of its first frame that names one.
     """
-    by_image, by_folio = index
+    by_image, by_folio = index.by_image, index.by_folio
     for frame in placement.frames_of(position):
         if frame.get("shape") in ("point", "rect"):
             canvas = by_image.get(service_of(frame.get("image")))

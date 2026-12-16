@@ -4,8 +4,9 @@ import {
     techniqueName,
     familyKeys,
 } from "../measurement-files/reference";
+import { plural } from "../measurement-files/messages";
 import { familyLabel } from "../measurement-files/review-step";
-import { stateOf } from "./image-list";
+import { positionCount, stateOf } from "./image-list";
 import { booleanLabel, fieldLabel, has, sourceLabel } from "./labels";
 
 const EDITORS = {
@@ -141,7 +142,8 @@ const sampleText = (value, context) => {
  * place », « placed », « to check », « no position » when decided, « stored »),
  * the words joined. A value is text, whatever it holds. `context.samples` maps a
  * stored sample's id to its name; `context.placement` is the row's `placement`
- * (read off the cell when absent).
+ * (read off the cell when absent); `context.gathered` says a join brought the
+ * row's positions together.
  */
 export const cellText = (field, cell, context) => {
     const value = cell ? cell.value : null;
@@ -149,6 +151,25 @@ export const cellText = (field, cell, context) => {
         const state =
             (context && context.placement) ||
             stateOf({ cells: { position: cell } });
+        const held =
+            context && Number.isInteger(context.positions)
+                ? context.positions
+                : positionCount({ cells: { position: cell } });
+        if (held >= 2 && ["placed", "to_check"].includes(state)) {
+            if (context && context.gathered && state === "to_check") {
+                return tv(
+                    "acPositionsGathered",
+                    "{n} positions gathered: check them at « Location »",
+                    { n: held },
+                );
+            }
+            return plural(
+                held,
+                "acPositionMany",
+                "{n} position",
+                "{n} positions",
+            );
+        }
         return (POSITION_TEXT[state] || POSITION_TEXT.to_place)();
     }
     if (value === null || value === undefined) return "";
