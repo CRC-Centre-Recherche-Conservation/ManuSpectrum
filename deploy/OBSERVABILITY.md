@@ -86,10 +86,11 @@ a mount root.
 
 ## CSP violations
 
-nginx sends the policy as `Content-Security-Policy-Report-Only` with
-`report-uri /api/csp-report; report-to csp-endpoint` and a
+nginx enforces the policy (`$edge_csp`, `nginx.conf`) as `Content-Security-Policy`
+with `report-uri /api/csp-report; report-to csp-endpoint` and a
 `Reporting-Endpoints: csp-endpoint="/api/csp-report"` header (a relative URL is
-resolved against the page). Browsers post their violations to
+resolved against the page). A response that carries its own policy (the IIIF
+auth pages, uploaded bytes) keeps it alone: nginx adds none. Browsers post their violations to
 `POST /api/csp-report` (legacy `application/csp-report` and Reporting API
 `application/reports+json`), which nginx limits to 30 requests a minute per
 address, 16 KiB and POST only.
@@ -97,7 +98,8 @@ address, 16 KiB and POST only.
 - Metric: `manuspectrum_csp_violations_total{directive}`, the effective
   directive from a closed list (`script-src`, `img-src`, ... , else `other`). Panel
   « CSP violations by directive » of the Application dashboard (Guards row). No
-  alert: the policy is not enforced, the numbers decide what it may block.
+  alert: a violation is something the browser blocked (`disposition` `enforce`); a
+  rise after an update names the directive a new page needs.
 - Log line, logger `manuspectrum.csp`, INFO, one per violation, fields
   `directive`, `blocked` (`inline`, `eval`, `wasm-eval`, `data`, `blob`, `self`,
   `scheme://host`, else `other`; never a path or query), `document` (the route

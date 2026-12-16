@@ -657,7 +657,7 @@ Rows marked **(CI too)** repeat a CI check on purpose.
 - [ ] (workstation) `curl -sI https://manuspectrum.test/en/ | grep -ci '^strict-transport-security'` → `1`
   and the value is `max-age=3600`; the same count with `x-content-type-options` and
   `referrer-policy` → `1` each, `x-frame-options` → `1` (SAMEORIGIN), `permissions-policy` → `1`,
-  `content-security-policy-report-only` → `1`.
+  `content-security-policy` → `1`, `content-security-policy-report-only` → `0`.
   - On failure: two lines for one header = a header set both by nginx and Django (Django owns
     X-Frame-Options, nosniff and Referrer-Policy; nginx owns the others); fix the snippet.
 - [ ] (workstation) `openssl s_client -connect <vm>:443 -servername manuspectrum.test -tls1_1 </dev/null` fails
@@ -851,9 +851,9 @@ change shows within a minute (reload after waiting). Browser in a private window
     `*.mapbox.com` nor `nominatim.openstreetmap.org`;
 - [ ] the Network tab shows no request outside the domain (spec §6.2) except the expected third
   parties of the privacy policy (`tiles.openfreemap.org`, the holding institutions' IIIF servers,
-  `iiif.unicaen.fr` on the homepage; Google Fonts on the thesaurus page), and no 4xx or 5xx except the expected ones; the console lists
-  the CSP Report-Only violations: copy them into the issue for F5.
-- [ ] *CSP reports reach the server*: on any page, force a violation of `object-src 'none'` from the console:
+  `iiif.unicaen.fr` on the homepage), and no 4xx or 5xx except the expected ones; the console lists
+  no Content-Security-Policy refusal (any one is a page the enforced policy breaks: record it in the issue for F5).
+- [ ] *CSP reports reach the server*: on any page, force a violation of `object-src 'self' blob:` (an object from another origin) from the console:
   `document.body.append(Object.assign(document.createElement('object'), {data: 'https://csp-test.invalid/x?k=1'}))`.
   Run it in Chromium AND in Firefox: Chromium sends the Reporting API body to `report-to`, Firefox the legacy body to
   `report-uri`. In Chromium also open DevTools → Application → Reporting API: the endpoint `csp-endpoint` is listed

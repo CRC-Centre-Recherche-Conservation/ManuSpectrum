@@ -1,5 +1,5 @@
 """``POST /api/csp-report``: where browsers send the violations of the nginx
-Content-Security-Policy-Report-Only header.
+Content-Security-Policy header.
 
 Both wire formats are read, whatever the declared content type (browsers send
 ``application/csp-report`` for ``report-uri`` and ``application/reports+json``

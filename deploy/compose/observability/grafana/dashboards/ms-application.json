@@ -1287,7 +1287,7 @@
       "id": 29,
       "type": "timeseries",
       "title": "CSP violations by directive",
-      "description": "Content-Security-Policy-Report-Only violations reported by browsers (per hour), by effective directive. Blocked targets are in the web log (logger manuspectrum.csp).",
+      "description": "Content-Security-Policy violations (refused by the browser) reported by browsers (per hour), by effective directive. Blocked targets are in the web log (logger manuspectrum.csp).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
