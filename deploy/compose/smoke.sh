@@ -496,11 +496,13 @@ print(",".join(sorted(found)))
 
   headers="$(edge_headers /en/)"
   expect "/en/ through nginx" "HTTP/2 200" "$(status_line "$headers")"
-  for name in strict-transport-security permissions-policy content-security-policy-report-only \
+  for name in strict-transport-security permissions-policy content-security-policy \
     x-content-type-options x-frame-options referrer-policy; do
     expect "header $name sent once" 1 "$(header_count "$name" "$headers")"
   done
   expect "HSTS max-age" "max-age=$(env_value HSTS_MAX_AGE)" "$(header_value strict-transport-security "$headers")"
+  expect "the CSP is the site policy" "default-src 'self';" \
+    "$(header_value content-security-policy "$headers" | cut -d' ' -f1-2)"
 
   for name in /en/api/resource/x /en/api/tile/x/y /en/api/tile-list-create/x/y/z /en/api/tile-new-resource/x/y /en/silk/requests/; do
     headers="$(edge_headers "$name")"

@@ -13,6 +13,7 @@ Special routes:
   /en/files/<uuid>        FileView stand-ins (see FILE_REDIRECTS): 302 or 403
   /api/explorer/series.csv  three chunks, two seconds apart
   paths under /iiif/        add Access-Control-Allow-Origin: *
+  paths under /iiif/auth/   also add Content-Security-Policy: frame-ancestors *, as the token page
   X-Request-ID              echoed on every web answer, as Django does
   /big.csv                  2 KB of text/csv
   /api/site-notice          answers with the status of X-Stub-Status when it is sent
@@ -138,6 +139,13 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(0.5)
         if "slow=1" in self.path:
             time.sleep(0.5)
+        if path.startswith("/iiif/auth/"):
+            return self.echo(
+                [
+                    ("Access-Control-Allow-Origin", "*"),
+                    ("Content-Security-Policy", "frame-ancestors *"),
+                ]
+            )
         if path.startswith("/iiif/"):
             return self.echo([("Access-Control-Allow-Origin", "*")])
         return self.echo()
