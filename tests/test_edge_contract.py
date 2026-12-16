@@ -618,10 +618,39 @@ class EdgeContractTests(SimpleTestCase):
         self.assertRegex(zones, r"zone=csp_report:\w+\s+rate=30r/m;")
 
     def test_csp_report_endpoint_is_named_by_the_policy_and_the_reporting_header(self):
-        text = (NGINX_DIR / "snippets/security-headers.conf").read_text()
-        self.assertIn("report-uri /api/csp-report;", text)
-        self.assertIn("report-to csp-endpoint", text)
-        self.assertIn("Reporting-Endpoints 'csp-endpoint=\"/api/csp-report\"'", text)
+        policy = (NGINX_DIR / "nginx.conf").read_text()
+        self.assertIn("report-uri /api/csp-report;", policy)
+        self.assertIn("report-to csp-endpoint", policy)
+        headers = (NGINX_DIR / "snippets/security-headers.conf").read_text()
+        self.assertIn("Reporting-Endpoints 'csp-endpoint=\"/api/csp-report\"'", headers)
+
+    def test_csp_is_enforced_unless_the_response_carries_its_own(self):
+        headers = (NGINX_DIR / "snippets/security-headers.conf").read_text()
+        self.assertIn("add_header Content-Security-Policy $edge_csp always;", headers)
+        self.assertNotIn("Report-Only", headers)
+        text = (NGINX_DIR / "nginx.conf").read_text()
+        block = re.search(
+            r"map \$upstream_http_content_security_policy \$edge_csp \{(.*?)\n    \}",
+            text,
+            re.S,
+        )
+        self.assertIsNotNone(block)
+        self.assertRegex(block.group(1), r'\n\s*""\s+"default-src \'self\';')
+        self.assertRegex(block.group(1), r'\n\s*default\s+"";')
+
+    def test_only_the_iiif_auth_views_send_their_own_csp(self):
+        app = Path(settings.APP_ROOT)
+        senders = sorted(
+            str(path.relative_to(app))
+            for path in app.rglob("*.py")
+            if 'Content-Security-Policy"]' in path.read_text(encoding="utf-8")
+        )
+        self.assertEqual(senders, ["views/iiif/auth.py"])
+        self.assertFalse(getattr(settings, "SECURE_CSP", None))
+        self.assertFalse(getattr(settings, "SECURE_CSP_REPORT_ONLY", None))
+        self.assertFalse(
+            [m for m in settings.MIDDLEWARE if "csp" in m.lower()],
+        )
 
     def test_reporting_endpoints_is_nginx_only(self):
         text = (NGINX_DIR / "snippets/proxy-web-core.conf").read_text()
