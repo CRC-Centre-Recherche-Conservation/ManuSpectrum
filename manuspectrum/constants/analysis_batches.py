@@ -7,6 +7,11 @@ from django.utils.translation import gettext_noop, pgettext_lazy
 RUN_KIND = "analyses"
 NATURES = ("measure", "table", "annotations", "image", "document", "ignored")
 ROW_KINDS = ("point", "imaging")
+ROW_TYPES = ("point", "chemical_imaging", "macro_micro")
+"""What an analysis of the campaign is: a point measurement, a chemical imaging
+(an acquisition of maps) or a macro/micro imaging (photographs)."""
+TYPED_ONLY_FIELDS = ("type",)
+"""Cell fields no source claims: only a person types them."""
 ROW_ORIGINS = ("sources", "existing", "typed")
 ROW_STATES = ("draft", "ready", "written", "failed", "undone", "kept")
 DEGREES = ("typed", "read", "deduced", "assumed")
@@ -49,6 +54,7 @@ CLAIM_RULES = (
 the screen words each one."""
 MAX_EXCLUDED_WORDS = 500
 MAX_PAIRS = 500
+MAX_GROUPS = 500
 MAX_TYPED_ROWS = 1000
 MAX_BULK_ROWS = 500
 IDENTIFIER_INTERNAL_ITEM = "55801709-9719-473f-9608-949f08b32eb7"
@@ -129,6 +135,22 @@ REFUSAL_LABELS = {
 ERROR_LABELS = {
     "busy": gettext_noop("The campaign is being processed: try again in a moment."),
     "not_typed": gettext_noop("Only a row you typed can be deleted."),
+    "group_kinds": gettext_noop(
+        "Only measurements of the same analysis type can be grouped."
+    ),
+    "group_analyses": gettext_noop(
+        "Two analyses already recorded cannot be grouped into one."
+    ),
+    "group_typed": gettext_noop("A measurement added by hand cannot be grouped."),
+    "group_written": gettext_noop(
+        "A measurement already written cannot be grouped or separated."
+    ),
+    "type_stored": gettext_noop(
+        "The analysis type of an analysis already recorded cannot be changed."
+    ),
+    "group_not_separable": gettext_noop(
+        "The files of this measurement belong together and cannot be separated."
+    ),
     "unknown_field": gettext_noop("This field does not exist."),
     "unknown_kind": gettext_noop("This kind of row does not exist."),
     "wrong_kind": gettext_noop("This workflow is not an analysis campaign."),
@@ -231,6 +253,9 @@ PLAN_BLOCKERS = {
     ),
     "code_missing": gettext_noop("The code of this measurement is missing."),
     "technique_missing": gettext_noop("The technique of this measurement is missing."),
+    "type_technique": gettext_noop(
+        "The analysis type does not match the technique: choose a technique of this type, or change the type."
+    ),
     "date_missing": gettext_noop(
         "The date of this measurement is missing: type it in the table, or give "
         "the campaign's dates at the « Document » step."
@@ -307,6 +332,12 @@ PLAN_WARNINGS = {
         "Two measurements on one image are very close but not declared the same spot."
     ),
     "names_shared": gettext_noop("Several analyses will have the same name."),
+    "imaging_without_images": gettext_noop(
+        "This imaging analysis has no image: nothing will be shown."
+    ),
+    "point_images_only": gettext_noop(
+        "This point measurement holds images only: they become views of the analysis."
+    ),
 }
 """English wording of the blockers and warnings of the dry run (msgids, French in
 the catalogue). A blocked row writes nothing; a warning leaves the row written."""

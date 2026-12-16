@@ -249,6 +249,26 @@ describe("warningLines", () => {
         ]);
     });
 
+    it("words the grouping warnings with the server's sentences", () => {
+        const lines = warningLines({
+            rows: [
+                planned("a", { warnings: ["imaging_without_images"] }),
+                planned("b", { warnings: ["point_images_only"] }),
+            ],
+            warnings: [],
+            labels: {
+                warnings: {
+                    imaging_without_images: "An imaging analysis has no image.",
+                    point_images_only: "Only images: they become views.",
+                },
+            },
+        });
+        expect(lines.map((line) => [line.code, line.label])).toEqual([
+            ["imaging_without_images", "An imaging analysis has no image."],
+            ["point_images_only", "Only images: they become views."],
+        ]);
+    });
+
     it("is empty for a plan without a warning", () => {
         expect(
             warningLines({ rows: [planned("a")], warnings: [], labels: {} }),

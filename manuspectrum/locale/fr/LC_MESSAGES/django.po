@@ -16311,3 +16311,79 @@ msgstr "Quel échantillon pour {code}"
 
 msgid "Choose an instrument"
 msgstr "Choisir un instrument"
+
+# analysis campaign grouping: front
+msgctxt "analysis campaign column"
+msgid "Analysis type"
+msgstr "Type d'analyse"
+
+msgid "Macro/micro imaging"
+msgstr "Imagerie macro/micro"
+
+msgid "Group into one analysis"
+msgstr "Regrouper en une analyse"
+
+msgid ""
+"Joins the checked measurements into one analysis: the first keeps its code "
+"and receives the others' files."
+msgstr ""
+"Réunit les mesures cochées en une seule analyse : la première garde son code "
+"et reçoit les fichiers des autres."
+
+msgid "The checked measurements are not of the same analysis type."
+msgstr "Les mesures cochées ne sont pas du même type d'analyse."
+
+msgid "A measurement already created cannot be grouped."
+msgstr "Une mesure déjà créée ne peut pas être regroupée."
+
+msgid "Grouped by hand: {names}"
+msgstr "Regroupé à la main : {names}"
+
+msgid "Grouped automatically (folder): {names}"
+msgstr "Regroupé automatiquement (dossier) : {names}"
+
+msgid "{n} measurements grouped"
+msgstr "{n} mesures regroupées"
+
+msgid "{n} measurement grouped"
+msgstr "{n} mesure regroupée"
+
+msgid "Files separated"
+msgstr "Fichiers séparés"
+
+msgid "Separate"
+msgstr "Séparer"
+
+# analysis campaign grouping: server
+msgid "Only measurements of the same analysis type can be grouped."
+msgstr "Seules des mesures du même type d'analyse peuvent être regroupées."
+
+msgid "Two analyses already recorded cannot be grouped into one."
+msgstr "Deux analyses déjà enregistrées ne peuvent pas être regroupées en une seule."
+
+msgid "The files of this measurement belong together and cannot be separated."
+msgstr "Les fichiers de cette mesure vont ensemble et ne peuvent pas être séparés."
+
+msgid "This imaging analysis has no image: nothing will be shown."
+msgstr "Cette analyse d'imagerie n'a aucune image : rien ne sera affiché."
+
+msgid "This point measurement holds images only: they become views of the analysis."
+msgstr "Cette mesure ponctuelle ne contient que des images : elles deviennent des vues de l'analyse."
+
+# analysis campaign grouping fixes: front
+msgid "A measurement added by hand cannot be grouped."
+msgstr "Une mesure ajoutée à la main ne peut pas être regroupée."
+
+# analysis campaign grouping fixes: server
+msgid "A measurement already written cannot be grouped or separated."
+msgstr "Une mesure déjà écrite ne peut pas être regroupée ni séparée."
+
+msgid "The analysis type of an analysis already recorded cannot be changed."
+msgstr "Le type d'analyse d'une analyse déjà enregistrée ne peut pas être modifié."
+
+msgid "The analysis type does not match the technique: choose a technique of this type, or change the type."
+msgstr "Le type d'analyse ne correspond pas à la technique : choisissez une technique de ce type, ou changez le type."
+
+# analysis campaign grouping fix3: front
+msgid "Undoes the grouping: each file becomes its own row again."
+msgstr "Défait le regroupement : chaque fichier redevient sa propre ligne."

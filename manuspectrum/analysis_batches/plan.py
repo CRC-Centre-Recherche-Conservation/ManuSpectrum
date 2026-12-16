@@ -45,6 +45,7 @@ from manuspectrum.constants.analysis_batches import (
     IDENTIFIER_INTERNAL_ITEM,
     NAME_TYPE_PREFERRED_ITEM,
     REQUIRED_FIELDS,
+    ROW_TYPES,
     UNDO_FAILED,
 )
 from manuspectrum.iiif import language as lang
@@ -67,6 +68,7 @@ MAX_SHARED_NAMES = 100
 BLOCK_CONFLICT = "conflict"
 BLOCK_CODE_MISSING = "code_missing"
 BLOCK_TECHNIQUE_MISSING = "technique_missing"
+BLOCK_TYPE_TECHNIQUE = "type_technique"
 BLOCK_DATE_MISSING = "date_missing"
 BLOCK_PAIR_UNDECIDED = "pair_undecided"
 BLOCK_TECHNIQUE_UNDECIDED = "technique_undecided"
@@ -91,6 +93,8 @@ WARN_ZONE_DIFFERS = "zone_differs"
 WARN_POINT_IN_OTHER_COMPONENT = "point_in_other_component"
 WARN_SPOTS_CLOSE = "spots_close"
 WARN_NAMES_SHARED = "names_shared"
+WARN_IMAGING_WITHOUT_IMAGES = "imaging_without_images"
+WARN_POINT_IMAGES_ONLY = "point_images_only"
 
 WRITTEN_ROLES = (
     "an_name",
@@ -344,6 +348,7 @@ class Context:
     component_zones: dict = field(default_factory=dict)
     planned_components: set = field(default_factory=set)
     macro_micro: frozenset = frozenset()
+    with_files: frozenset = frozenset()
     planned_samples: set = field(default_factory=set)
     planned_spots: dict = field(default_factory=dict)
     resolved: dict = field(default_factory=dict)
@@ -489,6 +494,7 @@ def context(run, frames=None):
         parents=parents,
         readable=readable,
         images=_row_images(run),
+        with_files=_rows_with_files(run),
         limits=closeups.limits(),
         samples=document_samples(user, document, component_ids, nodes["sample_from"]),
         component_zones=_component_zones(component_ids, nodes["comp_zone"], readable),
@@ -521,6 +527,16 @@ def _row_images(run):
     ).order_by("relative_dir", "source_name", "id"):
         found[str(item.row_id)].append(item)
     return found
+
+
+def _rows_with_files(run):
+    """The ids (text) of the rows of *run* that hold a prepared measurement file."""
+    return frozenset(
+        str(row)
+        for row in MeasurementItem.objects.filter(
+            run=run, row__isnull=False, state="prepared", nature="measure"
+        ).values_list("row_id", flat=True)
+    )
 
 
 def read_tiles(analyses, groups):
@@ -858,11 +874,28 @@ def missing_fields(row):
     ]
 
 
+def _type_misfits_technique(row):
+    """Whether the analysis type a person typed contradicts the technique of the row.
+
+    A macro/micro type needs a macro/micro technique; a chemical imaging or a
+    point type needs one outside that family. A row without a technique
+    contradicts nothing.
+    """
+    typed = _cell(row, "type")
+    technique = _cell(row, "technique")
+    if typed not in ROW_TYPES or not isinstance(technique, str):
+        return False
+    macro = targets.technique_family(technique) == MACRO_MICRO
+    return macro != (typed == "macro_micro")
+
+
 def _blockers(ctx, row, existing):
     found = []
     if any((cell or {}).get("conflict") for cell in row.cells.values()):
         found.append(BLOCK_CONFLICT)
     found.extend(MISSING_BLOCKERS[f] for f in missing_fields(row))
+    if _type_misfits_technique(row):
+        found.append(BLOCK_TYPE_TECHNIQUE)
     if row.key in ctx.undecided:
         found.append(BLOCK_PAIR_UNDECIDED)
     if any(
@@ -1118,6 +1151,11 @@ def _build_new(ctx, draft):
     elif _no_position(row):
         state = "none"
     draft.plan.zone_state = state
+    images = ctx.images.get(str(row.id))
+    if row.kind == "imaging" and not images:
+        draft.warn(WARN_IMAGING_WITHOUT_IMAGES)
+    elif row.kind == "point" and images and str(row.id) not in ctx.with_files:
+        draft.warn(WARN_POINT_IMAGES_ONLY)
     if target != ctx.document_id and _in_other_component(ctx, feature, target):
         draft.warn(WARN_POINT_IN_OTHER_COMPONENT)
 

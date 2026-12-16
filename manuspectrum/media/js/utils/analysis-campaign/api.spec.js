@@ -381,11 +381,11 @@ describe("the campaign's own routes", () => {
         expect(await api.deleteRow("r1", "w")).toBeNull();
         const calls = fetchImpl.mock.calls.map((_c, n) => sent(fetchImpl, n));
         expect(calls.map((c) => [c.method, c.url])).toEqual([
-            ["GET", `${RUNS}/r1/rows`],
-            ["GET", `${RUNS}/r1/rows?row=w&claims=1`],
-            ["POST", `${RUNS}/r1/rows`],
-            ["PATCH", `${RUNS}/r1/rows/w`],
-            ["PATCH", `${RUNS}/r1/rows`],
+            ["GET", `${RUNS}/r1/rows?lang=en`],
+            ["GET", `${RUNS}/r1/rows?row=w&claims=1&lang=en`],
+            ["POST", `${RUNS}/r1/rows?lang=en`],
+            ["PATCH", `${RUNS}/r1/rows/w?lang=en`],
+            ["PATCH", `${RUNS}/r1/rows?lang=en`],
             ["DELETE", `${RUNS}/r1/rows/w`],
         ]);
         expect(calls[2].body).toEqual({ kind: "imaging" });
@@ -434,7 +434,7 @@ describe("the campaign's own routes", () => {
             ["GET", `${RUNS}/r1/to-decide?lang=en`],
             ["GET", `${RUNS}/r1/tables`],
             ["GET", `${RUNS}/r1/targets`],
-            ["GET", `${RUNS}/r1/plan`],
+            ["GET", `${RUNS}/r1/plan?lang=en`],
             ["GET", `${RUNS}/r1/report?lang=en`],
         ]);
     });
@@ -458,7 +458,7 @@ describe("the campaign's own routes", () => {
         });
         expect(sent(fetchImpl, 1)).toMatchObject({
             method: "POST",
-            url: `${RUNS}/r1/placements`,
+            url: `${RUNS}/r1/placements?lang=en`,
             body: { items },
             csrf: "tok",
         });
@@ -554,6 +554,67 @@ describe("the campaign's own routes", () => {
             `${RUNS}/r1/decisions?lang=fr`,
             "/api/analysis-batches/techniques?family=xrf&lang=fr",
         ]);
+    });
+
+    it("the answers worded for the screen name the page language", async () => {
+        const { api, fetchImpl } = make(
+            json({ rows: [] }),
+            json({ blockers: [] }),
+            json(RUN, 202),
+        );
+        arches.activeLanguage = "fr";
+        try {
+            await api.rows("r1");
+            await api.plan("r1");
+            await api.write("r1");
+        } finally {
+            arches.activeLanguage = "en";
+        }
+        expect(
+            fetchImpl.mock.calls.map((_c, n) => sent(fetchImpl, n).url),
+        ).toEqual([
+            `${RUNS}/r1/rows?lang=fr`,
+            `${RUNS}/r1/plan?lang=fr`,
+            `${RUNS}/r1/write?lang=fr`,
+        ]);
+    });
+
+    it("decide posts a grouping without a key", async () => {
+        const { api, fetchImpl } = make(json({ rows: [] }), json({ rows: [] }));
+        await api.decide("r1", {
+            kind: "group",
+            action: "join",
+            value: { rows: ["a", "b"] },
+        });
+        await api.decide("r1", {
+            kind: "group",
+            action: "separate",
+            value: { row: "a" },
+        });
+        expect(sent(fetchImpl, 0).body).toEqual({
+            kind: "group",
+            action: "join",
+            value: { rows: ["a", "b"] },
+        });
+        expect(sent(fetchImpl, 1).body).toEqual({
+            kind: "group",
+            action: "separate",
+            value: { row: "a" },
+        });
+    });
+
+    it("decide posts the forget of a grouping with the row and no action", async () => {
+        const { api, fetchImpl } = make(json({ rows: [] }));
+        await api.decide("r1", {
+            kind: "group",
+            forget: true,
+            value: { row: "a" },
+        });
+        expect(sent(fetchImpl, 0).body).toEqual({
+            kind: "group",
+            value: { row: "a" },
+            forget: true,
+        });
     });
 
     it("decide sends remember only when it is true", async () => {
@@ -666,7 +727,7 @@ describe("the routes taken from the measurement client", () => {
                 return [s.method, s.url, s.csrf];
             }),
         ).toEqual([
-            ["POST", `${RUNS}/r1/write`, "tok"],
+            ["POST", `${RUNS}/r1/write?lang=en`, "tok"],
             ["POST", `${RUNS}/r1/retry`, "tok"],
             ["POST", `${RUNS}/r1/undo`, "tok"],
         ]);

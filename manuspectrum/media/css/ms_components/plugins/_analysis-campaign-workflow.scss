@@ -96,7 +96,7 @@ $ac-typed: #7b4bb0;
 // The table never shrinks below its columns: the box (`.mf-table`) scrolls
 // sideways instead, the checkbox and code columns staying in view.
 .ac-grid.table {
-    min-width: 1376px;
+    min-width: 1474px;
 
     .ac-sort {
         display: block;
@@ -658,7 +658,7 @@ $ac-typed: #7b4bb0;
     }
 
     .ac-c-kind {
-        width: 140px;
+        width: 176px;
     }
 
     .ac-c-tech {
@@ -1022,4 +1022,9 @@ $ac-typed: #7b4bb0;
         font-size: 1rem;
         white-space: nowrap;
     }
+}
+
+.ac-grid.table .ac-grouped {
+    margin-left: 6px;
+    white-space: nowrap;
 }

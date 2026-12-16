@@ -1,4 +1,4 @@
-import { inputOf, valueToSend } from "./cells";
+import { cellOf, inputOf, valueToSend } from "./cells";
 
 /** The fields « Add a measurement like this one » carries over: never the code, never the files. */
 export const LIKE_FIELDS = [
@@ -17,7 +17,7 @@ export const LIKE_FIELDS = [
  * typed value).
  */
 export const fillValue = (field, view) =>
-    valueToSend(field, inputOf(field, view.row.cells[field]));
+    valueToSend(field, inputOf(field, cellOf(view.row, field)));
 
 /**
  * What « Copy the first row to the others » does with a selection:
@@ -61,7 +61,7 @@ export const valueChanges = (field, value, targets) => {
         else changing.push(view);
     }
     const replaced = changing.filter((view) => {
-        const cell = view.row.cells[field];
+        const cell = view.row.cells && view.row.cells[field];
         return (
             cell &&
             REPLACED_DEGREES.includes(cell.degree) &&

@@ -58,6 +58,7 @@ from manuspectrum.constants.analysis_batches import (
     MANIFEST_SUFFIXES,
     MAX_BULK_ROWS,
     MAX_EXCLUDED_WORDS,
+    MAX_GROUPS,
     MAX_PAIRS,
     PLAN_BLOCKERS,
     PLAN_WARNINGS,
@@ -145,6 +146,10 @@ SHOWN_OPTIONS = OPTION_KEYS + (
 )
 ALERT_TOKEN = {"meaning": "alert"}
 REBUILDING_KEYS = ("date_start", "date_end", "include_existing")
+ROW_EDIT_ERRORS = frozenset(
+    {"bad_request", "bad_value", "unknown_field", "type_stored", "too_many"}
+)
+"""The refusals of a typed edit that are an error code of the API."""
 SETTING_KEY_MAX = 200
 
 
@@ -221,12 +226,12 @@ def _span_valid(options):
     return not (start and end and end < start)
 
 
-def _build_failure(run):
-    """``(reason, label)`` of the last failed build, ``("", None)`` after a good one."""
+def _build_failure(run, language=None):
+    """``(reason, label)`` of the last failed build, ``("", None)`` after a good one; the label is in *language* (the run's by default)."""
     reason = run.options.get("build_failed") or ""
     if not reason:
         return "", None
-    with translation.override(run.language):
+    with translation.override(language or run.language):
         return reason, _label(f"build_{reason}")
 
 
@@ -265,8 +270,9 @@ def _publishable(run):
     }
 
 
-def _run(run):
-    reason, label = _build_failure(run)
+def _run(run, language=None):
+    """The run's payload; its sentences are in *language* (the run's by default)."""
+    reason, label = _build_failure(run, language)
     counts, phase = _write_progress(run)
     shown = _publishable(run) if run.state == "written" else {}
     return {
@@ -303,7 +309,7 @@ def _row_error(row, language):
         return {"code": row.error, "label": _worded(msgid)}
 
 
-def _row(row, items, stored, claims=False, language=None, index=None):
+def _row(row, items, stored, claims=False, language=None, index=None, grouped=None):
     """The row's payload; *stored* the analyses that hold a zone (``placement.stored_zones``), *index* the pages of the Document (``geometry.page_index``).
 
     ``page`` is the canvas of the page the row sits on and ``page_by`` what
@@ -313,7 +319,10 @@ def _row(row, items, stored, claims=False, language=None, index=None):
     frames (an imaging row), the canvas of the page of each frame in order
     (``null`` for one that sits on none), else empty; ``stored_position`` is the centre of the
     zone a stored Analysis holds, a position in the pixels of its frame,
-    else ``null``.
+    else ``null``. ``type`` is the analysis type (``targets.row_type``);
+    ``grouping`` is ``{count, names, by}`` for a row that gathers files the
+    campaign grouped (*grouped*, ``options["grouped"]``: ``by`` is ``hand`` or
+    ``folder``), else ``null`` (``group`` is the Component group key).
     """
     centre = stored.get(str(row.analysis_id)) if isinstance(stored, dict) else None
     held = (row.cells.get("position") or {}).get("value")
@@ -336,11 +345,21 @@ def _row(row, items, stored, claims=False, language=None, index=None):
         "position": row.position,
         "key": row.key,
         "kind": row.kind,
+        "type": targets.row_type(row.kind, row.cells),
         "origin": row.origin,
         "state": row.state,
         "error": _row_error(row, language),
         "analysis_id": str(row.analysis_id) if row.analysis_id else None,
         "group": targets.group_of(row.cells, row.analysis_id),
+        "grouping": (
+            {
+                "count": len(items),
+                "names": [i.source_name for i in items],
+                "by": (grouped or {}).get(str(row.id)),
+            }
+            if (grouped or {}).get(str(row.id))
+            else None
+        ),
         "cells": {f: _cell(c, claims) for f, c in row.cells.items()},
         "missing": plan.missing_fields(row),
         "placement": placement.state_of(row.cells, row.analysis_id, stored),
@@ -360,13 +379,22 @@ def _row(row, items, stored, claims=False, language=None, index=None):
     }
 
 
-def _rows(run, found, claims=False):
-    """The payloads of *found* rows: their files and the zones their analyses hold read once for all."""
+def _rows(run, found, claims=False, language=None):
+    """The payloads of *found* rows: their files and the zones their analyses hold read once for all; the sentences are in *language* (the run's by default)."""
     items = _items_by_row(run, [r.id for r in found])
     stored = placement.stored_zones(r.analysis_id for r in found)
     index = _page_index(run, found, stored)
     return [
-        _row(r, items.get(r.id, ()), stored, claims, run.language, index) for r in found
+        _row(
+            r,
+            items.get(r.id, ()),
+            stored,
+            claims,
+            language or run.language,
+            index,
+            run.options.get("grouped"),
+        )
+        for r in found
     ]
 
 
@@ -562,7 +590,7 @@ class BatchView(BatchBase):
             AnalysisRow.objects.filter(run=run).values_list("state", flat=True)
         )
         payload = {
-            "run": _run(run),
+            "run": _run(run, _shown_language(request, run)),
             "counts": batch_intake.counts(run),
             "rows": {"total": len(states), "ready": states.count("ready")},
             "to_decide": len(run.options.get("to_decide", ())),
@@ -617,7 +645,7 @@ class BatchOptionsView(BatchBase):
                     rows.build_rows(run)
         except OSError:
             return self.storage_unavailable(run)
-        return _json({"run": _run(run)})
+        return _json({"run": _run(run, _shown_language(request, run))})
 
 
 class BatchFilesView(BatchBase):
@@ -1338,7 +1366,7 @@ class BatchRowsView(BatchBase):
                 return HttpResponseNotFound()
         else:
             found = list(query)
-        return _json({"rows": _rows(run, found, claims)})
+        return _json({"rows": _rows(run, found, claims, _shown_language(request, run))})
 
     def post(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -1355,7 +1383,10 @@ class BatchRowsView(BatchBase):
             if str(refused) == "too_many":
                 return _error("too_many", 400, run.language)
             return _error("bad_request", 400, run.language)
-        return _json({"row": _row(row, (), frozenset(), language=run.language)}, 201)
+        return _json(
+            {"row": _row(row, (), frozenset(), language=_shown_language(request, run))},
+            201,
+        )
 
     def patch(self, request, run_id):
         run = self.own_run(request, run_id)
@@ -1374,13 +1405,20 @@ class BatchRowsView(BatchBase):
                     run, data.get("rows"), data["field"], data["value"]
                 )
                 _refresh_notices(run, data["field"])
+                found = _rebuilt(run, data["field"], found)
+        except OSError:
+            return self.storage_unavailable(run)
         except AnalysisRow.DoesNotExist:
             return HttpResponseNotFound()
         except ValueError as refused:
             if str(refused) == "busy":
                 return self.busy(run)
+            if str(refused) not in ROW_EDIT_ERRORS:
+                raise
             return _error(str(refused), 400, run.language)
-        return _json({"rows": _rows(run, found)})
+        return _json(
+            {"rows": _rows(run, found, language=_shown_language(request, run))}
+        )
 
 
 class BatchPlacementsView(BatchBase):
@@ -1426,7 +1464,7 @@ class BatchPlacementsView(BatchBase):
         run.refresh_from_db(fields=["options"])
         return _json(
             {
-                "rows": _rows(run, found),
+                "rows": _rows(run, found, language=_shown_language(request, run)),
                 "confirmed_zones": sorted(
                     {
                         targets.zone_key(z)
@@ -1436,6 +1474,19 @@ class BatchPlacementsView(BatchBase):
                 ),
             }
         )
+
+
+def _rebuilt(run, field, found):
+    """*found* rows read again after a typed edit of *field*: a ``type`` edit on a run in ``review`` rebuilds the rows (the row kind, technique and position follow the type), else they are returned as they are."""
+    if field != "type" or run.state != "review":
+        return found
+    run.refresh_from_db(fields=["options"])
+    rows.build_rows(run)
+    return list(
+        AnalysisRow.objects.filter(pk__in=[r.pk for r in found]).order_by(
+            "position", "id"
+        )
+    )
 
 
 def _refresh_notices(run, field):
@@ -1469,13 +1520,19 @@ class BatchRowView(BatchBase):
             with transaction.atomic():
                 rows.set_cell(row, data["field"], data["value"])
                 _refresh_notices(run, data["field"])
+                _rebuilt(run, data["field"], [row])
+                row = AnalysisRow.objects.get(pk=row.pk)
+        except OSError:
+            return self.storage_unavailable(run)
         except AnalysisRow.DoesNotExist:
             return HttpResponseNotFound()
         except ValueError as refused:
             if str(refused) == "busy":
                 return self.busy(run)
+            if str(refused) not in ROW_EDIT_ERRORS:
+                raise
             return _error(str(refused), 400, run.language)
-        (shown,) = _rows(run, [row])
+        (shown,) = _rows(run, [row], language=_shown_language(request, run))
         return _json({"row": shown})
 
     def delete(self, request, run_id, row_id):
@@ -1896,8 +1953,8 @@ class BatchPlanView(BatchBase):
     difference on ``operators``, ``place`` or ``target`` also holds ``stored_names`` and
     ``yours_names``, the names parallel to ``stored`` and ``yours`` (``""`` for
     a record the user may not read);
-    the labels are the sentences of the codes the answer holds, in the run's
-    language. ``name`` is the ``{en, fr}`` name an Analysis to create will get
+    the labels are the sentences of the codes the answer holds, in the
+    language of the page (``?lang=``, the run's by default). ``name`` is the ``{en, fr}`` name an Analysis to create will get
     (``null`` for a row that does not create). Only while the run is in review (409 ``busy`` otherwise).
     Nothing is written and no image description is requested: a position whose
     image has no kept read is counted in ``zones_unchecked``.
@@ -1909,10 +1966,11 @@ class BatchPlanView(BatchBase):
             return HttpResponseNotFound()
         if run.state != "review":
             return self.busy(run)
+        language = _shown_language(request, run)
         try:
             result = plan.plan_run(run)
         except PermissionDenied:
-            return _error("document_unavailable", 404, run.language)
+            return _error("document_unavailable", 404, language)
         names = _difference_names(run, result.rows)
         rows = [_planned_row(found, names) for found in result.rows]
         blockers = _unique(code for r in rows for code in r["blockers"])
@@ -1920,7 +1978,7 @@ class BatchPlanView(BatchBase):
             [code for r in rows for code in r["warnings"]]
             + [w["code"] for w in result.warnings]
         )
-        with translation.override(run.language):
+        with translation.override(language):
             formats = _formats_text()
             labels = {
                 "blockers": {c: _worded(PLAN_BLOCKERS[c], formats) for c in blockers},
@@ -1977,12 +2035,13 @@ class BatchWriteView(BatchBase):
             return HttpResponseNotFound()
         if run.state != "review":
             return self.busy(run)
+        language = _shown_language(request, run)
         try:
             result = plan.plan_run(run)
         except PermissionDenied:
-            return _error("document_unavailable", 404, run.language)
+            return _error("document_unavailable", 404, language)
         if not (_ready_to_write(run, result) or _written_rows(run)):
-            return _error("nothing_to_write", 409, run.language)
+            return _error("nothing_to_write", 409, language)
         with transaction.atomic():
             moved = intake.transition(
                 run.pk,
@@ -1998,7 +2057,7 @@ class BatchWriteView(BatchBase):
                 lambda: intake.send(intake.ANALYSIS_WRITE_TASK, run.id)
             )
         run.refresh_from_db()
-        return _json(_run(run), 202)
+        return _json(_run(run, language), 202)
 
 
 class BatchStopView(BatchBase, measurement_views.RunStopView):
@@ -2169,6 +2228,14 @@ def _reader_language(request, run):
         return asked if asked in known else None
     active = (translation.get_language() or "").split("-")[0]
     return active if active in known else run.language
+
+
+def _shown_language(request, run):
+    """The language the screen words its sentences in: ``_reader_language``, the run's for a ``?lang=`` that is no site language.
+
+    What is written into records keeps the run's language.
+    """
+    return _reader_language(request, run) or run.language
 
 
 def _created_csv(run, user):
@@ -2450,6 +2517,8 @@ def _forget(run, kind, key):
     if kind == "naming_rule" and key == "files":
         rows.set_options(run, naming_rule_confirmed=False)
         return True
+    if kind == "group":
+        return _forget_group(run, key)
     if kind == "ambiguous_pair":
         rows.set_options(
             run,
@@ -2480,6 +2549,142 @@ def _forget(run, kind, key):
             **settings_store.dropped(o, setting, *keys),
             **(_without_word(o, key) if kind in ("unknown_word", "word") else {}),
         },
+    )
+    return True
+
+
+def _group_rows(run, ids, least):
+    """The rows of *run* named by *ids* (``least`` to ``MAX_BULK_ROWS`` distinct row ids), in the order *ids* gives them; ``None`` when the list is malformed or names a row the run lacks."""
+    found = [as_uuid(i) for i in ids] if isinstance(ids, list) else []
+    if not least <= len(found) <= MAX_BULK_ROWS or None in found:
+        return None
+    found = list(dict.fromkeys(found))
+    held = {
+        r.pk: r
+        for r in AnalysisRow.objects.select_for_update().filter(run=run, pk__in=found)
+    }
+    if len(held) != len(found) or len(found) < least:
+        return None
+    return [held[pk] for pk in found]
+
+
+def _joined(run, value):
+    """Record the grouping of the rows ``value["rows"]``; ``False`` for a malformed value, ``ValueError`` ``group_written``, ``group_typed``, ``group_kinds``, ``group_analyses`` or ``too_many`` otherwise.
+
+    The first row of the list is the head. The set of anchors of the rows
+    replaces every grouping it meets; the entry keeps the head's own anchors
+    (``head``) and what the other rows held (``parts``) so that a separation
+    gives each row back, and the entries it replaced (``replaced``) so that the
+    separation reinstates them.
+    """
+    chosen = _group_rows(run, value.get("rows") if isinstance(value, dict) else None, 2)
+    if chosen is None:
+        return False
+    if any(r.state in rows.FIXED_STATES for r in chosen):
+        raise ValueError("group_written")
+    if any(r.origin == "typed" for r in chosen):
+        raise ValueError("group_typed")
+    if len({targets.row_type(r.kind, r.cells) for r in chosen}) > 1:
+        raise ValueError("group_kinds")
+    if len({str(r.analysis_id) for r in chosen if r.analysis_id}) > 1:
+        raise ValueError("group_analyses")
+    held = {a for r in chosen for a in r.anchors or ()}
+    if len(held) < 2:
+        return False
+    entries = targets.anchor_sets(run.options.get("groups"), 2)
+    kept = [e for e in entries if not held & set(e["anchors"])]
+    dropped = [e for e in entries if held & set(e["anchors"])]
+    old_parts = [p for e in dropped for p in e.get("parts", ())]
+    absorbed = {a for p in old_parts for a in p["anchors"]}
+    skip = [p["row"] for p in old_parts]
+    head, others = chosen[0], chosen[1:]
+    head_anchors = [a for a in head.anchors or () if a not in absorbed]
+    parts = [
+        *old_parts,
+        *(
+            {
+                **rows.hand_part(r, skip),
+                "anchors": [a for a in r.anchors or () if a not in absorbed],
+            }
+            for r in others
+        ),
+    ]
+    anchors = list(
+        dict.fromkeys([*head_anchors, *(a for p in parts for a in p["anchors"])])
+    )
+    if len(anchors) < 2:
+        return False
+    if len(kept) >= MAX_GROUPS:
+        raise ValueError("too_many")
+    rows.set_options(
+        run,
+        groups=[
+            *kept,
+            {
+                "anchors": anchors,
+                "head": head_anchors,
+                "parts": parts,
+                "replaced": [
+                    {k: v for k, v in e.items() if k != "replaced"} for e in dropped
+                ],
+            },
+        ],
+    )
+    return True
+
+
+def _separated(run, value):
+    """Undo the grouping of the row ``value["row"]``: a hand grouping is dropped and the groupings it replaced come back (it is kept in ``options["unjoined"]`` until the next build gives every row back its files and typed values), a folder acquisition is added to ``options["splits"]``; ``False`` for a malformed value, ``ValueError`` ``group_written``, ``group_not_separable`` (a row that is no grouping) or ``too_many``."""
+    chosen = _group_rows(
+        run, [value.get("row")] if isinstance(value, dict) else None, 1
+    )
+    if chosen is None:
+        return False
+    (row,) = chosen
+    if row.state in rows.FIXED_STATES:
+        raise ValueError("group_written")
+    by = (run.options.get("grouped") or {}).get(str(row.id))
+    held = set(row.anchors or ())
+    if by == "hand":
+        entries = targets.anchor_sets(run.options.get("groups"), 2)
+        undone = [e for e in entries if held & set(e["anchors"])]
+        rows.set_options(
+            run,
+            groups=[
+                *(e for e in entries if not held & set(e["anchors"])),
+                *(r for e in undone for r in e.get("replaced", ())),
+            ][:MAX_GROUPS],
+            unjoined=[{k: v for k, v in e.items() if k != "replaced"} for e in undone],
+        )
+    elif by == "folder":
+        splits = targets.anchor_sets(run.options.get("splits"), 1)
+        if len(splits) >= MAX_GROUPS:
+            raise ValueError("too_many")
+        mine = [a for a in row.anchors if a.startswith("item:")]
+        rows.set_options(run, splits=[*splits, {"anchors": mine}])
+    else:
+        raise ValueError("group_not_separable")
+    return True
+
+
+def _forget_group(run, key):
+    """Drop the groupings and separations that meet the row *key* (a row id of the run); ``False`` when no such row."""
+    chosen = _group_rows(run, [key], 1)
+    if chosen is None:
+        return False
+    held = set(chosen[0].anchors or ())
+    rows.set_options(
+        run,
+        groups=[
+            e
+            for e in targets.anchor_sets(run.options.get("groups"), 2)
+            if not held & set(e["anchors"])
+        ],
+        splits=[
+            e
+            for e in targets.anchor_sets(run.options.get("splits"), 1)
+            if not held & set(e["anchors"])
+        ],
     )
     return True
 
@@ -2586,6 +2791,10 @@ def _decide(run, user, kind, key, action, value, remember=False):
         rows.set_options(run, lambda o: _add_word(o, key))
     elif kind == "conflict" and action == "keep" and key in FIELDS and text in SOURCES:
         return _answer(run, user, "priority", key, _priority_after(key, text), remember)
+    elif kind == "group" and action == "join":
+        return _joined(run, value)
+    elif kind == "group" and action == "separate":
+        return _separated(run, value)
     elif kind == "ambiguous_pair" and action in ("join", "separate"):
         entry = {"action": action, "value": text if action == "join" else None}
         rows.set_options(run, lambda o: _add_pair(o, key, entry))
@@ -2638,6 +2847,19 @@ class BatchDecisionsView(BatchBase):
     (a family) or ``exclude``;
     ``conflict``/``keep`` (a source, put right after ``existing`` and ``typed``
     for that field);
+    ``group``/``join`` (value ``{rows: [row ids]}``, at least two, none written,
+    none typed, of one analysis type, at most one stored analysis: the head is
+    the first id sent; recorded as a set of anchors in ``options["groups"]``,
+    with the head's anchors, what the other rows held and the groupings it
+    replaced) and ``group``/``separate`` (value ``{row: id}``: a hand grouping
+    is dropped, the groupings it replaced come back and it goes to
+    ``options["unjoined"]`` until the next build; a folder acquisition goes to
+    ``options["splits"]``); refused with 409 ``group_written`` (a row is
+    written) or 400 ``group_typed``, ``group_kinds``, ``group_analyses``,
+    ``group_not_separable``, ``too_many``; a field ``type`` typed on a stored
+    analysis is refused with 400 ``type_stored`` by the row routes;
+    ``forget`` with ``kind: "group"`` and a row id as key drops the
+    groupings and separations that row meets;
     ``ambiguous_pair``/``join`` or ``separate`` (recorded in
     ``options["pairs"]``, not applied to the merge);
     ``technique``/``choose`` (value: an item of the technique list,
@@ -2671,8 +2893,15 @@ class BatchDecisionsView(BatchBase):
         value = (data or {}).get("value")
         remember = (data or {}).get("remember", False)
         forget = (data or {}).get("forget", False)
+        if kind == "group" and key is None:
+            key = (
+                str(value["row"])
+                if forget is True and isinstance(value, dict) and value.get("row")
+                else ""
+            )
         if (
-            not all(isinstance(v, str) and v for v in (kind, key))
+            not (isinstance(kind, str) and kind and isinstance(key, str))
+            or not (key or kind == "group")
             or not (isinstance(action, str) and action or forget is True)
             or len(key) > DECISION_KEY_MAX
             or (value is not None and not isinstance(value, (str, dict)))
@@ -2698,7 +2927,16 @@ class BatchDecisionsView(BatchBase):
                 except ValueError as refused:
                     if str(refused) == "busy":
                         return self.busy(run)
-                    if str(refused) not in ("bad_value", "too_many"):
+                    if str(refused) == "group_written":
+                        return _error("group_written", 409, run.language)
+                    if str(refused) not in (
+                        "bad_value",
+                        "too_many",
+                        "group_kinds",
+                        "group_analyses",
+                        "group_typed",
+                        "group_not_separable",
+                    ):
                         raise
                     return _error(str(refused), 400, run.language)
                 if not decided:

@@ -1,5 +1,6 @@
 """Merge the partial records of every source into rows, keeping every claim."""
 
+import dataclasses
 import hashlib
 import re
 from collections import defaultdict
@@ -7,20 +8,23 @@ from dataclasses import dataclass
 from typing import Mapping, Sequence
 
 from manuspectrum.analysis_batches.sources.base import Claim, Partial, row_key
+from manuspectrum.analysis_batches.sources.images import ISOLATED_RULE
 from manuspectrum.constants.analysis_batches import (
     DEFAULT_PRIORITY,
     FIELD_PRIORITY,
     FIELDS,
     REQUIRED_FIELDS,
+    ROW_TYPES,
 )
 from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
 from manuspectrum.measurement_files import matching
 from manuspectrum.measurement_files.catalogue import fold
+from manuspectrum.measurement_files.decisions import MACRO_MICRO
 from manuspectrum.utils.dates import valid_day
 from manuspectrum.utils.values import present
 
 MULTI_VALUED = ("word",)
-NEVER_CONFLICTING = ("code", "position", "instrument", "file")
+NEVER_CONFLICTING = ("code", "position", "instrument", "file", "type")
 CAMPAIGN_SOURCE = "campaign"
 CAMPAIGN_LOCATOR = "campaign"
 TYPED_ANCHOR = "typed:"
@@ -37,6 +41,7 @@ class RowDraft:
     cells: dict
     item_ids: tuple
     anchors: tuple = ()
+    grouped: str = ""
 
 
 @dataclass(frozen=True)
@@ -523,9 +528,59 @@ def _sort_key(folio, family, number):
     return (folio is None, _natural(folio), _text(family) or "", _natural(number))
 
 
-def grouped(partials: Sequence[Partial]) -> dict:
-    """``{row key: [partials]}`` as ``merge`` groups them (before ``stored_key``)."""
-    return _group(partials)[0]
+def _hand_sets(campaign):
+    """``[(anchors, head)]`` of the well-formed ``campaign["groups"]``: the anchors of each entry, duplicates dropped, and the anchors of its head row (the first anchors when the entry names none)."""
+    entries = (campaign or {}).get("groups")
+    if not isinstance(entries, (list, tuple)):
+        return []
+    found = []
+    for entry in entries:
+        if not (isinstance(entry, Mapping) and isinstance(entry.get("anchors"), list)):
+            continue
+        anchors = list(dict.fromkeys(a for a in entry["anchors"] if isinstance(a, str)))
+        head = entry.get("head")
+        head = [a for a in head if a in anchors] if isinstance(head, list) else []
+        found.append((anchors, head))
+    return found
+
+
+def _joined_by_hand(groups, campaign):
+    """Join in *groups* the rows the person grouped (``campaign["groups"]``, a list of ``{"anchors": [...], "head": [...]}``); returns ``({key of a joined group: anchors of its head row}, {absorbed key: key that took it})``.
+
+    The groups whose anchors meet one set become one, held by the group of the
+    head's first anchor that still exists (its key, its first member), else of
+    the set's first. A set keeps only the anchors some group still holds; under
+    two it is ignored.
+    """
+    owner = {}
+    for key, members in groups.items():
+        for anchor in anchors_of(members):
+            owner.setdefault(anchor, key)
+    joined, absorbed = {}, {}
+    for anchors, head_anchors in _hand_sets(campaign):
+        known = [a for a in anchors if a in owner]
+        held = list(dict.fromkeys(owner[a] for a in known))
+        if len(known) < 2 or len(held) < 2:
+            continue
+        first = next((owner[a] for a in head_anchors if a in owner), held[0])
+        held = [first, *(k for k in held if k != first)]
+        head = held[0]
+        own = set(anchors_of(groups[head]))
+        for key in held[1:]:
+            moved_members = groups.pop(key)
+            groups[head].extend(moved_members)
+            joined.pop(key, None)
+            absorbed[key] = head
+            for anchor in anchors_of(moved_members):
+                owner[anchor] = head
+        joined[head] = own | joined.get(head, set())
+    return joined, absorbed
+
+
+def grouped(partials: Sequence[Partial], campaign: Mapping | None = None) -> tuple:
+    """``({row key: [partials]}, {key: head anchors})`` as ``merge`` groups them (before ``stored_key``), with the person's groupings of *campaign* applied; the second is ``_joined_by_hand``'s answer."""
+    groups = _group(partials)[0]
+    return groups, _joined_by_hand(groups, campaign)[0]
 
 
 def anchors_of(members) -> tuple:
@@ -552,16 +607,96 @@ def _choices(sources):
     ]
 
 
+def _typed_type(members):
+    """``(members, kind)``: the *members* adjusted to the analysis type a person typed, and the row kind.
+
+    With no typed ``type`` claim the kind is ``imaging`` when a member is, else
+    ``point`` and the members are returned as they are. ``point`` gives a
+    ``point`` row and ``chemical_imaging`` an ``imaging`` row; both drop the
+    technique claim the isolated-photo rule made (``ISOLATED_RULE``).
+    ``macro_micro`` gives an ``imaging`` row and, when the row has no technique
+    claim at all, adds the technique claim of the macro/micro family.
+    """
+    claims = [c for m in members for c in m.claims]
+    typed = next(
+        (
+            c.value
+            for c in claims
+            if c.field == "type" and c.source == "typed" and c.value in ROW_TYPES
+        ),
+        None,
+    )
+    if typed is None:
+        return members, (
+            "imaging" if any(m.kind == "imaging" for m in members) else "point"
+        )
+    if typed in ("point", "chemical_imaging"):
+        return [
+            dataclasses.replace(
+                m,
+                claims=tuple(
+                    c
+                    for c in m.claims
+                    if not (c.field == "technique" and c.rule == ISOLATED_RULE)
+                ),
+            )
+            for m in members
+        ], ("point" if typed == "point" else "imaging")
+    if not any(c.field == "technique" for c in claims):
+        members = [
+            dataclasses.replace(
+                members[0],
+                claims=(
+                    *members[0].claims,
+                    Claim(
+                        "technique",
+                        MACRO_MICRO,
+                        MACRO_MICRO,
+                        "images",
+                        "type",
+                        ISOLATED_RULE,
+                    ),
+                ),
+            ),
+            *members[1:],
+        ]
+    return members, "imaging"
+
+
 def _joined(groups, names, decision):
-    """Gather the groups *names* into one when the person's *decision* is ``join``: into the one it names, else the first that exists."""
+    """Gather the groups *names* into one when the person's *decision* is ``join``: into the one it names, else the first that exists. Returns ``{absorbed key: key that took it}``."""
+    absorbed = {}
     if not isinstance(decision, Mapping) or decision.get("action") != "join":
-        return
+        return absorbed
     held = [n for n in names if n in groups]
     target = decision.get("value")
     target = target if target in held else (held[0] if held else None)
     for name in held:
         if name != target:
             groups[target].extend(groups.pop(name))
+            absorbed[name] = target
+    return absorbed
+
+
+def _holder(key, absorbed):
+    """The key that holds what *key* held, following *absorbed* to its end."""
+    while key in absorbed:
+        key = absorbed[key]
+    return key
+
+
+def _after_hand_joins(names, detail, absorbed):
+    """The *names* of an ambiguity once the person's grouping *absorbed* some rows, or ``()`` when it no longer asks anything.
+
+    The candidate the ambiguity is about (its last name, unless the detail names an analysis) is
+    gone when absorbed: nothing is left to decide. The others are replaced by
+    the rows now holding them, once each.
+    """
+    own = None if "analysis" in (detail or {}) else names[-1]
+    if own in absorbed:
+        return ()
+    held = tuple(dict.fromkeys(_holder(n, absorbed) for n in names))
+    return held if len(held) > 1 else ()
 
 
 def merge(
@@ -598,12 +733,19 @@ def merge(
     """
     campaign = campaign or {}
     groups, ambiguous = _group(partials)
+    by_hand, absorbed = _joined_by_hand(groups, campaign)
     pairs = campaign.get("pairs") if isinstance(campaign.get("pairs"), Mapping) else {}
     to_decide = []
     named = set()
+    pair_moves = {}
     for names, detail in ambiguous:
+        names = _after_hand_joins(names, detail, absorbed) if absorbed else names
+        if len(names) < 2:
+            continue
         named.update(names)
-        _joined(groups, names, (pairs or {}).get(stored_key(" | ".join(names))))
+        pair_moves.update(
+            _joined(groups, names, (pairs or {}).get(stored_key(" | ".join(names))))
+        )
         detail = detail or {
             "candidates": [stored_key(n) for n in names[:-1]],
             "names": list(names),
@@ -615,6 +757,11 @@ def merge(
                 tuple(stored_key(n) for n in names),
                 detail,
             )
+        )
+    for key in [k for k in by_hand if k in pair_moves]:
+        heads = by_hand.pop(key)
+        by_hand[_holder(key, pair_moves)] = heads | by_hand.get(
+            _holder(key, pair_moves), set()
         )
     sortable = []
     for key, members in groups.items():
@@ -634,6 +781,7 @@ def merge(
         ):
             continue
         item_ids = tuple(dict.fromkeys(i for m in members for i in m.item_ids))
+        members, kind = _typed_type(members)
         cells = _cells(members, campaign, priority)
         folio = next((m.folio for m in members if m.folio), None)
         if folio is None:
@@ -646,12 +794,17 @@ def merge(
             origin = "sources"
         draft = RowDraft(
             key=stored_key(key),
-            kind="imaging" if any(m.kind == "imaging" for m in members) else "point",
+            kind=kind,
             origin=origin,
             analysis_id=analysis_id,
             cells=cells,
             item_ids=item_ids,
             anchors=anchors_of(members),
+            grouped=(
+                "hand"
+                if key in by_hand
+                else "folder" if any(m.grouping == "folder" for m in members) else ""
+            ),
         )
         head = members[0]
         sortable.append((_sort_key(folio, head.family, head.number), draft))

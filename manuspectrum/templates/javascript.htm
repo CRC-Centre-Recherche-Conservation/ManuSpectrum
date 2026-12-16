@@ -811,7 +811,6 @@
     ac-claim-source-images='{% trans "image files" as acClaimSourceImages %} "{{ acClaimSourceImages|escapejs }}"'
     ac-claim-source-campaign='{% trans "campaign" as acClaimSourceCampaign %} "{{ acClaimSourceCampaign|escapejs }}"'
     ac-column-code='{% trans "Laboratory code" as acColumnCode %} "{{ acColumnCode|escapejs }}"'
-    ac-column-kind='{% trans "Measurement type" as acColumnKind %} "{{ acColumnKind|escapejs }}"'
     ac-column-technique='{% trans "Technique" as acColumnTechnique %} "{{ acColumnTechnique|escapejs }}"'
     ac-column-folio='{% trans "Folio or view" as acColumnFolio %} "{{ acColumnFolio|escapejs }}"'
     ac-column-date='{% trans "Measurement date" as acColumnDate %} "{{ acColumnDate|escapejs }}"'
@@ -844,8 +843,6 @@
     ac-create-option='{% trans "+ Create “{name}”" as acCreateOption %} "{{ acCreateOption|escapejs }}"'
     ac-pick-placeholder='{% trans "Choose a component…" as acPickPlaceholder %} "{{ acPickPlaceholder|escapejs }}"'
     ac-type-placeholder='{% trans "Choose a type…" as acTypePlaceholder %} "{{ acTypePlaceholder|escapejs }}"'
-    ac-kind-point='{% trans "point" as acKindPoint %} "{{ acKindPoint|escapejs }}"'
-    ac-kind-imaging='{% trans "imaging" as acKindImaging %} "{{ acKindImaging|escapejs }}"'
     ac-state-all='{% trans "All" as acStateAll %} "{{ acStateAll|escapejs }}"'
     ac-state-create='{% trans "To create" as acStateCreate %} "{{ acStateCreate|escapejs }}"'
     ac-state-existing='{% trans "Existing, to be completed" as acStateExisting %} "{{ acStateExisting|escapejs }}"'
@@ -1076,6 +1073,21 @@
     ac-answer-same-name='{% trans "Name found in several folders" as acAnswerSameName %} "{{ acAnswerSameName|escapejs }}"'
     ac-answer-naming-rule='{% trans "File naming convention" as acAnswerNamingRule %} "{{ acAnswerNamingRule|escapejs }}"'
     ac-answer-confirmed='{% trans "confirmed" as acAnswerConfirmed %} "{{ acAnswerConfirmed|escapejs }}"'
+
+    {% comment %} Grouping and analysis type of the table step. {% endcomment %}
+    ac-column-analysis-type='{% trans "Analysis type" context "analysis campaign column" as acColumnAnalysisType %} "{{ acColumnAnalysisType|escapejs }}"'
+    ac-type-chemical-imaging='{% trans "Chemical imaging" as acTypeChemicalImaging %} "{{ acTypeChemicalImaging|escapejs }}"'
+    ac-type-macro-micro='{% trans "Macro/micro imaging" as acTypeMacroMicro %} "{{ acTypeMacroMicro|escapejs }}"'
+    ac-group-hint='{% trans "Joins the checked measurements into one analysis: the first keeps its code and receives the others' files." as acGroupHint %} "{{ acGroupHint|escapejs }}"'
+    ac-group-why-types='{% trans "The checked measurements are not of the same analysis type." as acGroupWhyTypes %} "{{ acGroupWhyTypes|escapejs }}"'
+    ac-group-why-created='{% trans "A measurement already created cannot be grouped." as acGroupWhyCreated %} "{{ acGroupWhyCreated|escapejs }}"'
+    ac-group-why-typed='{% trans "A measurement added by hand cannot be grouped." as acGroupWhyTyped %} "{{ acGroupWhyTyped|escapejs }}"'
+    ac-group-why-stored='{% trans "Two analyses already recorded cannot be grouped into one." as acGroupWhyStored %} "{{ acGroupWhyStored|escapejs }}"'
+    ac-group-title-hand='{% trans "Grouped by hand: {names}" as acGroupTitleHand %} "{{ acGroupTitleHand|escapejs }}"'
+    ac-group-title-folder='{% trans "Grouped automatically (folder): {names}" as acGroupTitleFolder %} "{{ acGroupTitleFolder|escapejs }}"'
+    ac-toast-grouped='{% trans "{n} measurements grouped" as acToastGrouped %} "{{ acToastGrouped|escapejs }}"'
+    ac-toast-grouped-one='{% trans "{n} measurement grouped" as acToastGroupedOne %} "{{ acToastGroupedOne|escapejs }}"'
+    ac-toast-separated='{% trans "Files separated" as acToastSeparated %} "{{ acToastSeparated|escapejs }}"'
 
     {% comment %} File licences — catalogue of the licence picker and notice (utils/file-license.js). {% endcomment %}
     license-catalogue='{% license_catalogue_json %}'

@@ -13,6 +13,8 @@ from manuspectrum.analysis_batches.sources.base import (
     plain_stem_of,
 )
 from manuspectrum.measurement_files import decisions, matching
+from manuspectrum.measurement_files.catalogue import fold
+from manuspectrum.utils.imaging_layers import ELEMENT_SYMBOLS
 
 MIN_MAPS = 3
 _LAST_SEGMENT = re.compile(r"[-_][^-_]*$")
@@ -61,7 +63,102 @@ def _counter(members, kinds):
     return numbers == list(range(numbers[0], numbers[0] + len(numbers)))
 
 
-def partials(items, shelfmark, codes):
+def _folder_technique(folder):
+    """The imaging technique item a segment of *folder* names, else ``None``.
+
+    Every segment of the relative path is read against the labels of the
+    imaging techniques (``targets.imaging_techniques``), ignoring case,
+    accents, spaces and hyphens; the innermost match wins.
+    """
+    from manuspectrum.analysis_batches import targets
+
+    held = targets.imaging_techniques()
+    for segment in reversed([p for p in re.split(r"[\\/]+", folder) if p]):
+        found = held.get(re.sub(r"\W+", "", fold(segment)))
+        if found:
+            return found
+    return None
+
+
+def _acquisition(folder, key, members, shelfmark, codes, grouping=""):
+    """The ``imaging`` partial of *members*, the images of one acquisition *key* in *folder*.
+
+    The technique of a file-name group is the family its code names. A folder
+    group takes none from its names (its leaf, ``f1``, reads as a family code
+    and a number): its technique is the imaging technique a segment of its
+    path names, if any, and its folio is read from the leaf.
+    """
+    locator = folder or members[0].source_name
+    reading = matching.read_name(key, folder, shelfmark, codes)
+    folio = folio_key(reading.folio)
+    claims = [Claim("code", key, key, "images", locator)]
+    if folio:
+        raw = next((t.piece for t in reading.tokens if t.meaning == "folio"), folio)
+        claims.append(Claim("folio", folio, raw, "images", locator))
+    family, number = reading.family, reading.number
+    if grouping == "folder":
+        family = number = None
+        item = _folder_technique(folder)
+        if item:
+            claims.append(Claim("technique", item, folder, "images", locator))
+    elif family:
+        raw = next((t.piece for t in reading.tokens if t.meaning == "code"), family)
+        claims.append(Claim("technique", family, raw, "images", locator))
+    return Partial(
+        code=key,
+        family=family,
+        number=number,
+        folio=folio,
+        kind="imaging",
+        claims=tuple(claims),
+        item_ids=tuple(str(m.id) for m in members),
+        anchors=tuple(f"item:{m.id}" for m in members),
+        grouping=grouping,
+    )
+
+
+def _split_anchors(splits):
+    """The set of every anchor named by the well-formed *splits*."""
+    return {
+        a
+        for entry in splits or ()
+        if isinstance(entry, dict) and isinstance(entry.get("anchors"), list)
+        for a in entry["anchors"]
+        if isinstance(a, str)
+    }
+
+
+def _is_map(item, kind, shelfmark, codes):
+    """Whether *item* is named as a map of an acquisition: its last segment is a band or an element symbol, and its name and folder do not already read as a measurement (a family and a number)."""
+    if kind == "label" and _segment(item.source_name) not in ELEMENT_SYMBOLS:
+        return False
+    if kind not in ("label", "band"):
+        return False
+    reading = matching.read_name(item.source_name, item.relative_dir, shelfmark, codes)
+    return not (reading.family and reading.number)
+
+
+def _folder_groups(ungrouped, kinds, splits, shelfmark, codes):
+    """``(ungrouped, partials)``: the sub-folders' leftover images named by a label or a band, three or more, as one acquisition each.
+
+    A folder with any of its candidates in *splits* is left alone.
+    """
+    held = _split_anchors(splits)
+    by_folder = defaultdict(list)
+    for item in ungrouped:
+        if item.relative_dir and _is_map(item, kinds[item.id], shelfmark, codes):
+            by_folder[item.relative_dir].append(item)
+    taken, found = set(), []
+    for folder, members in by_folder.items():
+        if len(members) < MIN_MAPS or any(f"item:{m.id}" in held for m in members):
+            continue
+        key = re.split(r"[\\/]+", folder.strip("/\\"))[-1]
+        found.append(_acquisition(folder, key, members, shelfmark, codes, "folder"))
+        taken.update(m.id for m in members)
+    return [i for i in ungrouped if i.id not in taken], found
+
+
+def partials(items, shelfmark, codes, splits=()):
     """``(partials, ungrouped_ids)`` of the items of nature ``image``.
 
     Images sharing a folder and an acquisition key, three or more, are one
@@ -72,6 +169,12 @@ def partials(items, shelfmark, codes):
     label (an element) or plain numbers that are not consecutive; a zero-padded
     number, consecutive numbers and a segment read as a measurement code stay
     apart (``IMG_0001.jpg``, ``P_1.jpg``, ``S1_f1v_X01.jpg``).
+
+    The images left after that rule, in one sub-folder (not the drop root),
+    three or more whose last segment is a band or an element symbol and whose name does not read a family and a number, are one ``imaging``
+    partial coded by the folder's last name (``grouping == "folder"``), unless
+    one of their anchors is in a set of *splits* (``[{"anchors": [...]}]``,
+    the person's separations).
     """
     ordered = sorted(
         (i for i in items if i.nature == "image"),
@@ -97,30 +200,9 @@ def partials(items, shelfmark, codes):
         if len(members) < MIN_MAPS:
             ungrouped.extend(members)
             continue
-        locator = folder or members[0].source_name
-        reading = matching.read_name(key, folder, shelfmark, codes)
-        folio = folio_key(reading.folio)
-        claims = [Claim("code", key, key, "images", locator)]
-        if folio:
-            raw = next((t.piece for t in reading.tokens if t.meaning == "folio"), folio)
-            claims.append(Claim("folio", folio, raw, "images", locator))
-        if reading.family:
-            raw = next(
-                (t.piece for t in reading.tokens if t.meaning == "code"), reading.family
-            )
-            claims.append(Claim("technique", reading.family, raw, "images", locator))
-        grouped.append(
-            Partial(
-                code=key,
-                family=reading.family,
-                number=reading.number,
-                folio=folio,
-                kind="imaging",
-                claims=tuple(claims),
-                item_ids=tuple(str(m.id) for m in members),
-                anchors=tuple(f"item:{m.id}" for m in members),
-            )
-        )
+        grouped.append(_acquisition(folder, key, members, shelfmark, codes))
+    ungrouped, by_folder = _folder_groups(ungrouped, kinds, splits, shelfmark, codes)
+    grouped.extend(by_folder)
     ungrouped.sort(key=lambda i: (i.relative_dir, i.source_name, str(i.id)))
     return grouped, [str(i.id) for i in ungrouped]
 

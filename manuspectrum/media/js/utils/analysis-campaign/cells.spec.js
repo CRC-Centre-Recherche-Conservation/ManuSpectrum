@@ -6,6 +6,8 @@ const mocked = vi.hoisted(() => ({
 vi.mock("arches", () => mocked);
 
 import {
+    ANALYSIS_TYPES,
+    cellOf,
     cellText,
     columnLabel,
     dateProblem,
@@ -19,6 +21,9 @@ import {
     sampleOn,
     sampleOptions,
     techniqueChoices,
+    typeChoices,
+    typeOf,
+    typeText,
     typedOf,
     undoGroups,
     valueToSend,
@@ -74,12 +79,56 @@ describe("editorOf", () => {
         ["folio", "folio"],
         ["date", "date"],
         ["sample", "sample"],
+        ["type", "type"],
         ["position", "none"],
         ["instrument", "none"],
         ["file", "none"],
         ["unknown", "none"],
     ])("%s is edited as %s", (field, editor) => {
         expect(editorOf(field)).toBe(editor);
+    });
+});
+
+describe("the analysis type", () => {
+    it("lists the three types with their words", () => {
+        expect(ANALYSIS_TYPES).toEqual([
+            "point",
+            "chemical_imaging",
+            "macro_micro",
+        ]);
+        expect(typeChoices().map((choice) => choice.label)).toEqual([
+            "Point measurement",
+            "Chemical imaging",
+            "Macro/micro imaging",
+        ]);
+        expect(typeText("other")).toBe("other");
+    });
+
+    it("reads the row's type, else its kind", () => {
+        expect(typeOf({ type: "macro_micro", kind: "imaging" })).toBe(
+            "macro_micro",
+        );
+        expect(typeOf({ kind: "imaging" })).toBe("chemical_imaging");
+        expect(typeOf({ kind: "point" })).toBe("point");
+    });
+
+    it("carries the row's type in the cell of the field `type`, keeping the typed degree", () => {
+        const row = {
+            type: "macro_micro",
+            cells: { type: { value: "point", degree: "typed" } },
+        };
+        expect(cellOf(row, "type")).toEqual({
+            value: "macro_micro",
+            degree: "typed",
+        });
+        expect(cellOf({ kind: "point", cells: {} }, "type").value).toBe(
+            "point",
+        );
+        expect(cellText("type", { value: "chemical_imaging" })).toBe(
+            "Chemical imaging",
+        );
+        expect(columnLabel("kind")).toBe("Analysis type");
+        expect(columnLabel("type")).toBe("Analysis type");
     });
 });
 

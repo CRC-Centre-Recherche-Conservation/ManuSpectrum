@@ -716,7 +716,9 @@ describe("the Data step of the analysis campaign", () => {
     it("adds a measurement by hand and goes to the table step", async () => {
         const { el, goToStep } = await mount();
         await press(el, "Add a measurement");
-        expect(calls.find((c) => c.method === "POST").url).toMatch(/rows$/);
+        expect(calls.find((c) => c.method === "POST").url).toMatch(
+            /rows\?lang=en$/,
+        );
         expect(goToStep).toHaveBeenCalledWith("ac-table");
     });
 

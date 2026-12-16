@@ -353,6 +353,45 @@ const server = ({
             world.rows = [...world.rows, added];
             return reply(201, { row: added });
         }
+        if (
+            method === "POST" &&
+            path === "/runs/r1/decisions" &&
+            body.kind === "group"
+        ) {
+            const refusal = fail.get("group");
+            if (refusal) {
+                fail.delete("group");
+                return reply(400, {
+                    error: "group_kinds",
+                    message: "These measurements are not of the same type.",
+                });
+            }
+            if (body.forget) {
+                const back = world.rows.find((r) => r.id === body.value.row);
+                Object.assign(back, {
+                    grouping: {
+                        count: 3,
+                        names: ["a", "b", "c"],
+                        by: "folder",
+                    },
+                });
+            } else if (body.action === "join") {
+                const [head, ...others] = body.value.rows.map((id) =>
+                    world.rows.find((r) => r.id === id),
+                );
+                const names = [head, ...others].flatMap((r) =>
+                    r.files.map((f) => f.name),
+                );
+                world.rows = world.rows.filter((r) => !others.includes(r));
+                Object.assign(head, {
+                    grouping: { count: names.length, names, by: "hand" },
+                });
+            } else {
+                const head = world.rows.find((r) => r.id === body.value.row);
+                Object.assign(head, { grouping: null });
+            }
+            return reply(200, { rows: world.rows, run: run() });
+        }
         if (method === "POST" && path === "/runs/r1/decisions") {
             world.options = {
                 ...world.options,
@@ -1330,7 +1369,7 @@ describe("the table step of the analysis campaign", () => {
             release = resolve;
         });
         window.fetch = vi.fn(async (url, init) => {
-            if (/\/runs\/r1\/rows$/.test(url)) await gate;
+            if (/\/runs\/r1\/rows$/.test(url.split("?")[0])) await gate;
             return original(url, init);
         });
         const first = await mount();
@@ -2291,6 +2330,314 @@ describe("the table step of the analysis campaign", () => {
             const closed = await mount();
             expect(closed.el.querySelector("a[download]")).toBeNull();
             expect(folio).toBeDefined();
+        });
+    });
+
+    describe("the analysis type and the grouping of rows", () => {
+        const boxes = (el) => [
+            ...el.querySelectorAll(
+                "tr.mf-row .ac-sticky-sel input[type=checkbox]",
+            ),
+        ];
+        const groupButton = (el) =>
+            [...el.querySelectorAll(".mf-bulk button")].find(
+                (b) => b.textContent.trim() === "Group into one analysis",
+            );
+        const typed = (n, type, extra = {}) => makeRow(n, { type, ...extra });
+
+        it("shows the type of each row, edits it in a native select and sends the field `type`", async () => {
+            const { calls } = server({
+                rows: [typed(1, "point"), typed(2, "macro_micro")],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            expect(cellOf(el, 1, "kind").textContent).toContain(
+                "Point measurement",
+            );
+            expect(cellOf(el, 2, "kind").textContent).toContain(
+                "Macro/micro imaging",
+            );
+            await click(cellOf(el, 1, "kind"));
+            const select = el.querySelector(".ac-editor select");
+            expect([...select.options].map((o) => o.value)).toEqual([
+                "point",
+                "chemical_imaging",
+                "macro_micro",
+            ]);
+            expect(select.value).toBe("point");
+            await type(select, "chemical_imaging");
+            calls.length = 0;
+            await submit(el.querySelector(".ac-editor"));
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                field: "type",
+                value: "chemical_imaging",
+            });
+        });
+
+        it("does not open the type of a written row", async () => {
+            server({
+                rows: [typed(1, "point", { state: "written" })],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            await click(cellOf(el, 1, "kind"));
+            expect(el.querySelector(".ac-editor")).toBeNull();
+        });
+
+        it("offers the type in the bulk « Enter a value » form", async () => {
+            const { calls } = server({
+                rows: [typed(1, "point"), typed(2, "point")],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            for (const box of boxes(el)) await check(box);
+            const open = [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+                b.textContent.includes("Enter a value"),
+            );
+            await click(open);
+            const form = el.querySelector(".ac-copy");
+            await type(form.querySelector("select:not([aria-label])"), "type");
+            await type(form.querySelector(".ac-field select"), "macro_micro");
+            calls.length = 0;
+            await submit(form);
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                rows: ["row-1", "row-2"],
+                field: "type",
+                value: "macro_micro",
+            });
+        });
+
+        it("groups two checked rows of one type, reloads, clears the selection and offers Undo, which separates", async () => {
+            const { calls, world } = server({
+                rows: [typed(1, "point"), typed(2, "point")],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            expect(groupButton(el)).toBeUndefined();
+            await check(boxes(el)[1]);
+            await check(boxes(el)[0]);
+            expect(groupButton(el).disabled).toBe(false);
+            expect(groupButton(el).title).toContain("the first keeps its code");
+            calls.length = 0;
+            await click(groupButton(el));
+            const post = calls.find((c) => c.path === "/runs/r1/decisions");
+            expect(post.body).toEqual({
+                kind: "group",
+                action: "join",
+                value: { rows: ["row-1", "row-2"] },
+            });
+            expect(rowsShown(el)).toHaveLength(1);
+            expect(el.querySelector(".mf-bulk")).toBeNull();
+            const toast = el.querySelector(".mf-toast");
+            expect(toast.textContent).toContain("2 measurements grouped");
+            calls.length = 0;
+            await click(toast.querySelector("button"));
+            const undo = calls.find((c) => c.path === "/runs/r1/decisions");
+            expect(undo.body).toEqual({
+                kind: "group",
+                action: "separate",
+                value: { row: "row-1" },
+            });
+            expect(world.rows[0].grouping).toBeNull();
+        });
+
+        it("keeps the button visible but disabled, with the reason, for rows of two types, a created row and two stored analyses", async () => {
+            server({
+                rows: [
+                    typed(1, "point"),
+                    typed(2, "macro_micro"),
+                    typed(3, "point", { state: "written" }),
+                    typed(4, "point", {
+                        origin: "existing",
+                        analysis_id: "a-4",
+                    }),
+                    typed(5, "point", {
+                        origin: "existing",
+                        analysis_id: "a-5",
+                    }),
+                ],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            const only = async (...numbers) => {
+                for (const box of boxes(el)) await check(box, false);
+                for (const n of numbers) await check(boxes(el)[n - 1]);
+            };
+            await only(1, 2);
+            expect(groupButton(el).disabled).toBe(true);
+            expect(groupButton(el).title).toBe(
+                "The checked measurements are not of the same analysis type.",
+            );
+            await only(1, 3);
+            expect(groupButton(el).disabled).toBe(true);
+            expect(groupButton(el).title).toBe(
+                "A measurement already created cannot be grouped.",
+            );
+            await only(4, 5);
+            expect(groupButton(el).disabled).toBe(true);
+            expect(groupButton(el).title).toBe(
+                "Two analyses already recorded cannot be grouped into one.",
+            );
+            await only(1, 4);
+            expect(groupButton(el).disabled).toBe(false);
+        });
+
+        it("shows the server's refusal of a grouping", async () => {
+            const { fail } = server({
+                rows: [typed(1, "point"), typed(2, "point")],
+                toDecide: [],
+            });
+            fail.set("group", true);
+            const { el } = await mount();
+            for (const box of boxes(el)) await check(box);
+            await click(groupButton(el));
+            expect(el.querySelector(".alert").textContent).toContain(
+                "These measurements are not of the same type.",
+            );
+        });
+
+        it("badges a grouped row with its file count and names, and separates it", async () => {
+            const { calls } = server({
+                rows: [
+                    typed(1, "chemical_imaging", {
+                        grouping: {
+                            count: 3,
+                            names: ["Fe.png", "Cu.png", "Pb.png"],
+                            by: "folder",
+                        },
+                    }),
+                    typed(2, "point"),
+                ],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            const badge = el.querySelector(".ac-grouped .mf-badge");
+            expect(badge.textContent.trim()).toBe("3 files");
+            expect(badge.title).toBe(
+                "Grouped automatically (folder): Fe.png, Cu.png, Pb.png",
+            );
+            expect(el.querySelectorAll(".ac-grouped")).toHaveLength(1);
+            calls.length = 0;
+            await click(el.querySelector(".ac-grouped button"));
+            expect(
+                calls.find((c) => c.path === "/runs/r1/decisions").body,
+            ).toEqual({
+                kind: "group",
+                action: "separate",
+                value: { row: "row-1" },
+            });
+            expect(el.querySelector(".ac-grouped")).toBeNull();
+            expect(el.querySelector(".mf-toast").textContent).toContain(
+                "Files separated",
+            );
+        });
+
+        it("sends the checked rows in the order the table shows and Undo separates the first", async () => {
+            const { calls } = server({
+                rows: [typed(1, "point"), typed(2, "point")],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            const sort = el.querySelector("th .ac-sort");
+            await click(sort);
+            if (rowsShown(el)[0].textContent.includes("FORS1")) {
+                await click(sort);
+            }
+            expect(rowsShown(el)[0].textContent).toContain("FORS2");
+            for (const box of boxes(el)) await check(box);
+            calls.length = 0;
+            await click(groupButton(el));
+            expect(
+                calls.find((c) => c.path === "/runs/r1/decisions").body,
+            ).toEqual({
+                kind: "group",
+                action: "join",
+                value: { rows: ["row-2", "row-1"] },
+            });
+            calls.length = 0;
+            await click(el.querySelector(".mf-toast button"));
+            expect(
+                calls.find((c) => c.path === "/runs/r1/decisions").body.value,
+            ).toEqual({ row: "row-2" });
+        });
+
+        it("says why the button is disabled in small text beside it, and for a row added by hand", async () => {
+            server({
+                rows: [
+                    typed(1, "point"),
+                    typed(2, "point", { origin: "typed" }),
+                ],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            for (const box of boxes(el)) await check(box);
+            expect(groupButton(el).disabled).toBe(true);
+            const note = el.querySelector(".mf-bulk .text-muted.small");
+            expect(note.textContent).toBe(
+                "A measurement added by hand cannot be grouped.",
+            );
+        });
+
+        it("keeps the type of a stored analysis read-only", async () => {
+            server({
+                rows: [typed(1, "point", { analysis_id: "a-1" })],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            await click(cellOf(el, 1, "kind"));
+            expect(el.querySelector(".ac-editor")).toBeNull();
+        });
+
+        it("shows the badge and Separate for a one-file group, and Undo of a folder separation posts forget", async () => {
+            const { calls, world } = server({
+                rows: [
+                    typed(1, "chemical_imaging", {
+                        grouping: { count: 1, names: ["Fe.png"], by: "hand" },
+                    }),
+                    typed(2, "chemical_imaging", {
+                        grouping: {
+                            count: 3,
+                            names: ["Fe.png", "Cu.png", "Pb.png"],
+                            by: "folder",
+                        },
+                    }),
+                ],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            expect(el.querySelectorAll(".ac-grouped")).toHaveLength(2);
+            expect(el.querySelector(".ac-grouped button").title).toBe(
+                "Undoes the grouping: each file becomes its own row again.",
+            );
+            calls.length = 0;
+            await click(el.querySelectorAll(".ac-grouped button")[0]);
+            expect(el.querySelector(".mf-toast button").style.display).toBe(
+                "none",
+            );
+            await click(el.querySelector(".ac-grouped button"));
+            const toast = el.querySelector(".mf-toast");
+            expect(toast.textContent).toContain("Files separated");
+            calls.length = 0;
+            await click(toast.querySelector("button"));
+            expect(
+                calls.find((c) => c.path === "/runs/r1/decisions").body,
+            ).toEqual({ kind: "group", forget: true, value: { row: "row-2" } });
+            expect(world.rows[1].grouping.by).toBe("folder");
+        });
+
+        it("offers no Separate on a written row", async () => {
+            server({
+                rows: [
+                    typed(1, "point", {
+                        state: "written",
+                        grouping: { count: 2, names: ["a", "b"], by: "hand" },
+                    }),
+                ],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            expect(el.querySelector(".ac-grouped .mf-badge")).not.toBeNull();
+            expect(el.querySelector(".ac-grouped button")).toBeNull();
         });
     });
 

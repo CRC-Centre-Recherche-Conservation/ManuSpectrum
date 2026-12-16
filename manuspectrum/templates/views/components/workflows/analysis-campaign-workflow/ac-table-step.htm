@@ -88,6 +88,10 @@
                             <button type="button" class="btn btn-default btn-sm" title="{% trans 'Writes the same value, in the chosen column, to every checked measurement.' %}" data-bind="visible: bulk().copy, enable: !busy(), click: openCopy">{% trans "Enter a value for the selection…" %}</button>
                             <button type="button" class="btn btn-default btn-sm" title="{% trans 'Copies the value of the first checked measurement, in the chosen column, to the other checked measurements. Measurements already created do not change.' %}" data-bind="visible: canFill, enable: !busy(), click: openFill">{% trans "Copy the first row to the others…" %}</button>
                             <button type="button" class="btn btn-default btn-sm" title="{% trans 'Adds a row with the date, folio, technique and note of the checked measurement, without its code or files.' %}" data-bind="visible: canLike, enable: !busy(), click: addLike">{% trans "Add a similar measurement" %}</button>
+                            <!-- ko with: groupState -->
+                            <button type="button" class="btn btn-default btn-sm" data-bind="visible: visible, enable: enabled && !$component.busy(), click: $component.groupSelected, attr: { title: title }">{% trans "Group into one analysis" %}</button>
+                            <span class="text-muted small" data-bind="visible: visible && !enabled, text: reason"></span>
+                            <!-- /ko -->
                             <button type="button" class="btn btn-default btn-sm" title="{% trans 'Removes the rows added by hand; the rows read from files stay.' %}" data-bind="visible: bulk().removable > 0, enable: !busy(), click: removeSelected">{% trans "Delete the typed rows" %}</button>
                             <button type="button" class="mf-bulk-x" aria-label="{% trans 'Clear the selection' %}" data-bind="click: clearSelection"><i class="fa fa-times" aria-hidden="true"></i></button>
                         </div>
@@ -183,6 +187,14 @@
                                     <button type="button" class="ac-cell" data-bind="attr: { id: $component.cellId($parent, $data), title: text }, click: function() { $component.activate($parent, $data); }">
                                         <span class="ac-pv" aria-hidden="true" data-bind="visible: degree !== 'empty', css: 'ac-pv-' + degree"></span><span data-bind="text: text || '—'"></span>
                                     </button>
+                                    <!-- /ko -->
+                                    <!-- ko if: column === 'code' && $parent.grouped -->
+                                    <span class="ac-grouped d-inline-flex align-items-center gap-4">
+                                        <span class="mf-badge" tabindex="0" data-bind="attr: { title: $component.groupTitle($parent.grouped) }"><i class="fa fa-object-group" aria-hidden="true"></i> <span data-bind="text: $component.groupBadgeText($parent.grouped)"></span></span>
+                                        <!-- ko ifnot: $parent.fixed -->
+                                        <button type="button" class="btn btn-link btn-xs" title="{% trans 'Undoes the grouping: each file becomes its own row again.' %}" data-bind="enable: !$component.busy() && $component.editable(), click: function() { $component.separate($parent); }">{% trans "Separate" %}</button>
+                                        <!-- /ko -->
+                                    </span>
                                     <!-- /ko -->
                                     <!-- ko if: column !== 'state' && column !== 'files' && column !== 'sample' && !field -->
                                     <span data-bind="text: text"></span>

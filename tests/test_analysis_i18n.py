@@ -127,6 +127,7 @@ class AnalysisLabelTests(SimpleTestCase):
                 "image_format",
                 "image_range",
                 "view_limits",
+                "type_technique",
             },
         )
         self.assertEqual(
@@ -143,6 +144,8 @@ class AnalysisLabelTests(SimpleTestCase):
                 "point_in_other_component",
                 "spots_close",
                 "names_shared",
+                "imaging_without_images",
+                "point_images_only",
             },
         )
 

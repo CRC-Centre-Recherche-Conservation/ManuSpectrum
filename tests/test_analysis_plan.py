@@ -32,6 +32,7 @@ from manuspectrum.constants.analysis_batches import (
 )
 from manuspectrum.iiif import units
 from manuspectrum.iiif.units import Frame
+from manuspectrum.measurement_files import decisions
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
@@ -1882,6 +1883,93 @@ class ImagingPlanTests(PlanCase):
         found = self.plan_of(self.imaging_row(run, images=()))
         self.assertEqual(found.ops_for("imaging"), [])
         self.assertEqual((found.images, found.public_at_creation), (0, False))
+
+    def test_an_imaging_row_without_image_warns(self):
+        run = self.run_of()
+        found = self.plan_of(self.imaging_row(run, images=()))
+        self.assertIn("imaging_without_images", found.warnings)
+        found = self.plan_of(self.imaging_row(run, point="b"))
+        self.assertNotIn("imaging_without_images", found.warnings)
+
+    def test_a_point_row_with_images_only_warns(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        self.image(run, row, "close-up.jpg")
+        self.assertIn("point_images_only", self.plan_of(row).warnings)
+
+    def test_a_point_row_with_a_measurement_file_and_images_does_not_warn(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        self.image(run, row, "close-up.jpg")
+        MeasurementItem.objects.create(
+            run=run,
+            origin="upload",
+            source_name="X3.mca",
+            sha256=uuid.uuid4().hex * 2,
+            size=1,
+            nature="measure",
+            state="prepared",
+            outcome="csv",
+            decision="ready",
+            row=row,
+            touched_at=timezone.now(),
+        )
+        self.assertNotIn("point_images_only", self.plan_of(row).warnings)
+
+    def test_a_failed_file_does_not_make_a_point_row_a_measurement(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        self.image(run, row, "close-up.jpg")
+        MeasurementItem.objects.create(
+            run=run,
+            origin="upload",
+            source_name="X3.mca",
+            sha256=uuid.uuid4().hex * 2,
+            size=1,
+            nature="measure",
+            state="failed",
+            row=row,
+            touched_at=timezone.now(),
+        )
+        self.assertIn("point_images_only", self.plan_of(row).warnings)
+
+    def blockers_of(self, kind, technique, typed):
+        run = self.run_of(techniques={"xrf": XRF_ITEMS[0]})
+        row = self.new_row(run, technique=technique, type=typed)
+        row.kind = kind
+        row.save()
+        return self.plan_of(row).blockers
+
+    def test_a_typed_macro_micro_type_with_an_xrf_technique_is_blocked(self):
+        self.assertIn(
+            "type_technique", self.blockers_of("imaging", "xrf", "macro_micro")
+        )
+
+    def test_a_typed_chemical_imaging_or_point_type_with_a_macro_technique_is_blocked(
+        self,
+    ):
+        for typed, kind in (("chemical_imaging", "imaging"), ("point", "point")):
+            self.assertIn(
+                "type_technique",
+                self.blockers_of(kind, decisions.MACRO_MICRO, typed),
+                typed,
+            )
+
+    def test_a_type_that_fits_its_technique_is_not_blocked(self):
+        for typed, kind, technique in (
+            ("macro_micro", "imaging", decisions.MACRO_MICRO),
+            ("chemical_imaging", "imaging", "xrf"),
+            ("point", "point", "xrf"),
+        ):
+            self.assertNotIn(
+                "type_technique", self.blockers_of(kind, technique, typed), typed
+            )
+
+    def test_a_point_row_without_images_does_not_warn(self):
+        run = self.run_of()
+        found = self.plan_of(self.new_row(run))
+        self.assertNotIn("point_images_only", found.warnings)
+        self.assertNotIn("imaging_without_images", found.warnings)
 
     def test_a_point_row_plans_no_manifest_whatever_its_images(self):
         run = self.run_of()

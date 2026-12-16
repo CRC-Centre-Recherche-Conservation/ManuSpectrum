@@ -18,6 +18,7 @@ const FIELDS = {
     date: ["acColumnDate", "Measurement date"],
     word: ["acColumnComponent", "Component", ["acLabWord", "Zone"]],
     sample: ["acColumnSampling", "Sample"],
+    type: ["acColumnAnalysisType", "Analysis type"],
     position: ["acColumnPosition", "Position on the image"],
     point: ["acFieldPoint", "Measurement spot"],
     note: ["acFieldNote", "Note"],

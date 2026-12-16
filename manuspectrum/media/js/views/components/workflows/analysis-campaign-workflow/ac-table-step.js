@@ -17,12 +17,14 @@ import ko from "knockout";
 import arches from "arches";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
+    cellOf,
     cellText,
     changesDecisions,
     columnLabel,
     dateProblem,
     degreeLabel,
     techniqueChoices,
+    typeChoices,
     inputOf,
     rowCode,
     sampleChoice,
@@ -52,6 +54,9 @@ import {
     chooseText,
     filterCounts,
     filterRows,
+    groupBadgeText,
+    groupState,
+    groupTitle,
     pageOf,
     rowView,
     selectAllCount,
@@ -538,7 +543,9 @@ const viewModel = function (params) {
                     ? sampleOptions(self.targets().samples)
                     : kind === "technique"
                       ? techniqueChoices(initial)
-                      : [],
+                      : kind === "type"
+                        ? typeChoices()
+                        : [],
             inputId: `campaign-editor-${editors}`,
         };
         if (kind === "sample") {
@@ -592,16 +599,24 @@ const viewModel = function (params) {
 
     self.canEdit = (view, cell) =>
         self.editable() && !view.fixed && cell.editor !== "none";
+    /** Whether a bulk write of *field* reaches *view*: a created row, and the type of a stored analysis, never. */
+    const writable = (view, field) =>
+        !view.fixed && !(field === "type" && view.row.analysis_id);
     self.activate = (view, cell) => {
         if (!cell.field) return;
-        showWhy(view, cell);
+        if (cell.field !== "type" || view.row.cells.type) showWhy(view, cell);
         if (!self.canEdit(view, cell)) return;
         self.closeCopy();
         self.editing(
-            createEditor(cell.field, cell.editor, view.row.cells[cell.field], {
-                id: view.id,
-                column: cell.column,
-            }),
+            createEditor(
+                cell.field,
+                cell.editor,
+                cellOf(view.row, cell.field),
+                {
+                    id: view.id,
+                    column: cell.column,
+                },
+            ),
         );
     };
     self.isEditing = (view, cell) => {
@@ -743,11 +758,106 @@ const viewModel = function (params) {
             self.busy(true);
             reset();
             try {
+                if (toast.undo.separate || toast.undo.regroup) {
+                    await api.decide(
+                        runId,
+                        toast.undo.separate
+                            ? {
+                                  kind: "group",
+                                  action: "separate",
+                                  value: { row: toast.undo.separate },
+                              }
+                            : {
+                                  kind: "group",
+                                  forget: true,
+                                  value: { row: toast.undo.regroup },
+                              },
+                    );
+                    await reloadAfterGroup();
+                    notify(t("mfToastUndone", "Last action undone"));
+                    return;
+                }
                 for (const group of toast.undo.groups) {
                     await restore(toast.undo.field, group);
                 }
                 await readDecisions(toast.undo.field);
                 notify(t("mfToastUndone", "Last action undone"));
+            } catch (error) {
+                await failure(error);
+            } finally {
+                self.busy(false);
+            }
+        });
+
+    // Grouping ------------------------------------------------------------
+
+    self.groupState = ko.pureComputed(() =>
+        groupState(selectedViews(), self.editable()),
+    );
+    self.groupBadgeText = groupBadgeText;
+    self.groupTitle = groupTitle;
+
+    /** Reads the run, the rows and the decisions again after a grouping decision. */
+    const reloadAfterGroup = async () => {
+        store.forgetRun();
+        await readRun();
+        updateComplete();
+        await loadTable({ fresh: true });
+    };
+
+    /** « Group into one analysis »: the first checked row in the order the table shows keeps its code and receives the others' files; Undo separates that head. */
+    self.groupSelected = () =>
+        serial.run(async () => {
+            if (self.busy() || !self.editable() || !self.groupState().enabled) {
+                return;
+            }
+            const ids = sortRows(views(), self.sort())
+                .filter((view) => self.selected().has(view.id))
+                .map((view) => view.id);
+            self.busy(true);
+            reset();
+            try {
+                await api.decide(runId, {
+                    kind: "group",
+                    action: "join",
+                    value: { rows: ids },
+                });
+                await reloadAfterGroup();
+                self.selected(new Set());
+                notify(
+                    plural(
+                        ids.length,
+                        "acToastGrouped",
+                        "{n} measurement grouped",
+                        "{n} measurements grouped",
+                    ),
+                    { separate: ids[0] },
+                );
+            } catch (error) {
+                await failure(error);
+            } finally {
+                self.busy(false);
+            }
+        });
+
+    /** « Separate »: gives a grouped row's files back to their own rows. */
+    self.separate = (view) =>
+        serial.run(async () => {
+            if (self.busy() || !self.editable() || view.fixed) return;
+            const folder = view.grouped && view.grouped.by === "folder";
+            self.busy(true);
+            reset();
+            try {
+                await api.decide(runId, {
+                    kind: "group",
+                    action: "separate",
+                    value: { row: view.id },
+                });
+                await reloadAfterGroup();
+                notify(
+                    t("acToastSeparated", "Files separated"),
+                    folder ? { regroup: view.id } : null,
+                );
             } catch (error) {
                 await failure(error);
             } finally {
@@ -841,7 +951,10 @@ const viewModel = function (params) {
             ? null
             : ko.computed(() => {
                   const editor = model.editor();
-                  const targets = selectedViews().filter((view) => !view.fixed);
+                  const field = editor ? editor.field : "";
+                  const targets = selectedViews().filter((view) =>
+                      writable(view, field),
+                  );
                   const value =
                       editor &&
                       (editor.kind !== "date" ||
@@ -853,12 +966,10 @@ const viewModel = function (params) {
                           }))
                           ? valueOf(editor)
                           : null;
-                  describe(
-                      valueChanges(editor ? editor.field : "", value, targets),
-                  );
+                  describe(valueChanges(field, value, targets));
               });
         const rebuild = (field) => {
-            const cell = source ? source.row.cells[field] : undefined;
+            const cell = source ? cellOf(source.row, field) : undefined;
             model.sourceText(
                 cellText(field, cell, { samples: context().samples }),
             );
@@ -919,8 +1030,13 @@ const viewModel = function (params) {
             const editor = model.editor();
             const planned = new Set(model.targetIds);
             const targets = model.fill
-                ? views().filter((view) => planned.has(view.id) && !view.fixed)
-                : selectedViews().filter((view) => !view.fixed);
+                ? views().filter(
+                      (view) =>
+                          planned.has(view.id) && writable(view, editor.field),
+                  )
+                : selectedViews().filter((view) =>
+                      writable(view, editor.field),
+                  );
             if (!targets.length || self.busy()) return;
             if (!model.fill && refused(editor)) return;
             reset();
