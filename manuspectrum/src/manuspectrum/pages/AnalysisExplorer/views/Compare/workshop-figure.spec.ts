@@ -672,6 +672,20 @@ describe("workshop figure", () => {
         });
     });
 
+    describe("Offset above a floor", () => {
+        it("takes the gap from the Selection's spans, not the floor's", () => {
+            const given = {
+                ...input([curve(0, [0, 1]), curve(1, [0, 1])]),
+                floor: { min: 0, max: 100, count: 2 },
+            };
+            const figure = stackedFigure(given, true);
+            const first = figure.data[0].y as number[];
+            const second = figure.data[1].y as number[];
+            expect(first[0]).toBeCloseTo(100.1, 6);
+            expect(second[0] - first[1]).toBeCloseTo(0.1, 6);
+        });
+    });
+
     describe("yFitUpdate", () => {
         it("fits a linear axis from zero to the highest value inside the window, plus 5 %", () => {
             const flat = curve(0, [0, 10, 100, 40, 90, 3]);
@@ -773,6 +787,61 @@ describe("workshop figure", () => {
             ] as number[];
             expect(range[1]).toBeGreaterThan(10);
             expect(range[0]).toBeLessThan(0);
+        });
+
+        it("lifts the fitted range above the floor of the references", () => {
+            const base = input([curve(0, [0, 10]), curve(1, [0, 10])]);
+            const floor = { min: 0, max: 100, count: 2 };
+            const plain = yFitUpdate(base, "offset", [0, 1])[
+                "yaxis.range"
+            ] as number[];
+            const lifted = yFitUpdate({ ...base, floor }, "offset", [0, 1])[
+                "yaxis.range"
+            ] as number[];
+            expect(plain[0]).toBeLessThan(0);
+            expect(lifted[0]).toBeGreaterThan(90);
+        });
+
+        it("counts the references in the fitted range, unlifted, in every layout", () => {
+            const high = { x: [0, 1], y: [400, 500] };
+            const overlay = input([curve(0, [0, 10])], { references: [high] });
+            const update = yFitUpdate(overlay, "overlay", [0, 1]);
+            expect(update["yaxis.range"]).toEqual([0, 525]);
+            const grid = input([curve(0, [0, 10]), curve(1, [0, 20])], {
+                references: [high],
+            });
+            const panels = yFitUpdate(grid, "multiples", [0, 1]);
+            expect(panels["yaxis.range"]).toEqual([0, 525]);
+            expect(panels["yaxis2.range"]).toEqual([0, 525]);
+            const stack = input([curve(0, [0, 10]), curve(1, [0, 10])], {
+                references: [{ x: [0, 1], y: [1, 2] }],
+                floor: { min: 1, max: 2, count: 2 },
+            });
+            const [low] = yFitUpdate(stack, "offset", [0, 1])[
+                "yaxis.range"
+            ] as number[];
+            expect(low).toBeLessThanOrEqual(1);
+        });
+
+        it("fits only the references inside the window", () => {
+            const given = input([curve(0, [0, 10, 20])], {
+                references: [{ x: [0, 1, 9], y: [1, 2, 900] }],
+            });
+            expect(yFitUpdate(given, "overlay", [0, 2])["yaxis.range"]).toEqual(
+                [0, 21],
+            );
+        });
+
+        it("counts the references on a log axis, positive values only", () => {
+            const given = input([curve(0, [1, 10])], {
+                yLog: true,
+                references: [{ x: [0, 1], y: [0, 10000] }],
+            });
+            const [from, to] = yFitUpdate(given, "overlay", [0, 1])[
+                "yaxis.range"
+            ] as number[];
+            expect(from).toBeLessThan(0);
+            expect(to).toBeGreaterThan(4);
         });
 
         it("never touches the curves it reads, nor the figures built from them", () => {

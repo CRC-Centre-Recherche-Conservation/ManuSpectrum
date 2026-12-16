@@ -40,7 +40,8 @@ import type {
 import type { PlotTheme } from "@/manuspectrum/pages/AnalysisExplorer/xy/plot-theme.ts";
 
 type Annotation = Partial<Layout["annotations"][number]>;
-export type Trace = Partial<PlotData>;
+/** A Plotly trace; `meta.reference` marks a local reference's (plotly.js types omit `meta`). */
+export type Trace = Partial<PlotData> & { meta?: { reference?: number } };
 
 /** One curve as the figure draws it. */
 export interface FigureCurve {
@@ -83,6 +84,18 @@ export interface FigureInput {
      * one-row band.
      */
     lens?: boolean;
+    /**
+     * The extent of what a local reference draws under an Offset stack: the
+     * first Selection curve is lifted above its top, the references staying
+     * unlifted at the bottom.
+     */
+    floor?: Extent | null;
+    /**
+     * The local references drawn in the window (the view applied), unlifted
+     * in every layout and repeated on each panel of small multiples: they
+     * count in the hover mode, the log axis and the Y fit.
+     */
+    references?: readonly { x: number[]; y: number[] }[];
     /** The height (px) the lens's instrument ticks and band labels take at the foot of the plot (`LensDrawing.footPx`): a stacked chart's end labels stay above it. */
     instrumentBandPx?: number;
 }
@@ -142,9 +155,11 @@ export function paintOf(input: FigureInput, index: number): CurvePaint {
     return curvePaint(input.theme, input.curves[index], input.states[index]);
 }
 
-/** The hover mode this figure draws under: unified up to the curves currently answering hover, closest beyond. */
-function hoverMode(input: FigureInput): "x unified" | "closest" {
-    return hoverModeFor(visibleCurveCount(input.states));
+/** The hover mode this figure draws under: unified up to the curves and references currently answering hover, closest beyond. */
+export function hoverMode(input: FigureInput): "x unified" | "closest" {
+    return hoverModeFor(
+        visibleCurveCount(input.states) + (input.references?.length ?? 0),
+    );
 }
 
 /**
@@ -248,7 +263,7 @@ export function hoverValueFor(input: FigureInput, offset: boolean): string {
 }
 
 /** A trace laid on a log axis by the shared rule: non-positive values clamped, the real ones in `customdata` for the hover template. */
-function logTrace(trace: Trace): Trace {
+export function logTrace(trace: Trace): Trace {
     const [laid] = logScaleFigure([{ y: trace.y as number[] }]).traces;
     return { ...trace, y: laid.y, customdata: laid.customdata } as Trace;
 }
@@ -374,11 +389,21 @@ function endLabels(
     return { annotations, follows: ends.map(({ index }) => [index]) };
 }
 
+/**
+ * The lift of each curve of `input` in an Offset stack. The gap between
+ * curves comes from the Selection's spans only; `input.floor` sets the level
+ * the first curve starts above.
+ */
+function liftsOf(input: FigureInput): number[] {
+    const ranges = input.curves.map((curve) => curve.yRange);
+    if (!input.floor) return offsetLifts(ranges);
+    const start = { min: input.floor.max, max: input.floor.max, count: 0 };
+    return offsetLifts([start, ...ranges]).slice(1);
+}
+
 /** Overlaid, or offset: each curve lifted above the one before it, no Y tick labels, its real values kept for the hover. */
 export function stackedFigure(input: FigureInput, offset: boolean): Figure {
-    const lifts = offset
-        ? offsetLifts(input.curves.map((curve) => curve.yRange))
-        : [];
+    const lifts = offset ? liftsOf(input) : [];
     const ys = input.curves.map((curve, index) => {
         const lift = lifts[index] ?? 0;
         return offset ? curve.y.map((value) => value + lift) : curve.y;
@@ -400,7 +425,12 @@ export function stackedFigure(input: FigureInput, offset: boolean): Figure {
     const base = baseLayout(input);
     const yaxis: Record<string, unknown> = {
         ...(base.yaxis as Record<string, unknown>),
-        ...(log ? logAxis(input, logExtent(input.curves)) : {}),
+        ...(log
+            ? logAxis(
+                  input,
+                  logExtent([...input.curves, ...(input.references ?? [])]),
+              )
+            : {}),
         ...(input.lens && !log && !offset ? { rangemode: "tozero" } : {}),
     };
     const margin = base.margin as { t: number };
@@ -542,9 +572,12 @@ export function multiplesFigure(input: FigureInput): Figure {
             ...(logY(input, false)
                 ? logAxis(
                       input,
-                      logExtent(
-                          input.curves.filter((curve) => curve.slot === slot),
-                      ),
+                      logExtent([
+                          ...input.curves.filter(
+                              (curve) => curve.slot === slot,
+                          ),
+                          ...(input.references ?? []),
+                      ]),
                   )
                 : {}),
             title: { text: "" },
@@ -659,7 +692,8 @@ const LOG_FLAT_PAD = 0.5;
 /**
  * The relayout that fits the counts axes to the energy window `xRange`: for
  * each Y axis, from zero (or the lowest value when negative) to the highest
- * value of the curves shown there inside the window, plus `FIT_HEADROOM`;
+ * value of the curves shown there and of the references (unlifted) inside
+ * the window, plus `FIT_HEADROOM`;
  * on a log axis from the smallest positive value to the highest, in log10, with
  * the same share on both ends. Offset adds each curve's lift first. A curve
  * hidden by its state is ignored. `null` or a window holding no value gives
@@ -674,9 +708,7 @@ export function yFitUpdate(
 ): Record<string, unknown> {
     const offset = kind === "offset";
     const log = logY(input, offset);
-    const lifts = offset
-        ? offsetLifts(input.curves.map((curve) => curve.yRange))
-        : [];
+    const lifts = offset ? liftsOf(input) : [];
     const slots =
         kind === "multiples"
             ? [...new Set(input.curves.map((curve) => curve.slot))].sort(
@@ -704,14 +736,29 @@ export function yFitUpdate(
                 if (y > max) max = y;
             }
         });
+        if (xRange) {
+            for (const reference of input.references ?? []) {
+                for (let at = 0; at < reference.x.length; at += 1) {
+                    const x = reference.x[at];
+                    const y = reference.y[at];
+                    if (!(x >= low && x <= high) || !Number.isFinite(y)) {
+                        continue;
+                    }
+                    if (log && !(y > 0)) continue;
+                    if (y < min) min = y;
+                    if (y > max) max = y;
+                }
+            }
+        }
         if (max === -Infinity || (!log && !(max > 0 || min < 0))) {
             update[`${name}.autorange`] = true;
             if (log) {
-                const extent = logExtent(
-                    input.curves.filter(
+                const extent = logExtent([
+                    ...input.curves.filter(
                         (curve) => slot === null || curve.slot === slot,
                     ),
-                );
+                    ...(input.references ?? []),
+                ]);
                 Object.assign(update, logTickUpdate(name, extent, input.lang));
             }
             return;
@@ -825,7 +872,9 @@ export function autorangeX(
  * on the right grouped by slot (`legendgroup`/`legendgrouptitle`, rebuilt
  * here from `legendrank` — the live chart's traces carry neither, so the
  * interactive hover box never shows a slot as its own group title), a
- * title and a source line above.
+ * title and a source line above. The traces beyond `paints` are local
+ * references: they keep their own style and share one legend group titled
+ * `referencesGroup`, each listed once however many panels repeat it.
  */
 export function exportFigure(
     figure: Figure,
@@ -833,9 +882,22 @@ export function exportFigure(
     theme: PlotTheme,
     text: { title: string; source: string },
     shapes?: readonly Partial<Shape>[],
+    referencesGroup = "",
 ): { data: Trace[]; layout: Partial<Layout> } {
+    const listed = new Set<number>();
     const data = figure.data.map((trace, position) => {
         const paint = paints[position];
+        if (!paint) {
+            const number = trace.meta?.reference;
+            const first = number === undefined || !listed.has(number);
+            if (number !== undefined) listed.add(number);
+            return {
+                ...trace,
+                showlegend: first,
+                legendgroup: "references",
+                legendgrouptitle: { text: escapePlotlyText(referencesGroup) },
+            };
+        }
         const slot = trace.legendrank as number;
         return {
             ...trace,

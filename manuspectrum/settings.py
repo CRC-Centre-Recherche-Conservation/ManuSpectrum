@@ -298,6 +298,14 @@ TEMPLATES = build_templates_config(
     debug=DEBUG,
     app_root=APP_ROOT,
 )
+# One loader for DIRS and the apps' templates/ (see utils/template_loader.py).
+TEMPLATES[0]["APP_DIRS"] = False
+TEMPLATES[0]["OPTIONS"]["loaders"] = [
+    (
+        "django.template.loaders.cached.Loader",
+        ["manuspectrum.utils.template_loader.Loader"],
+    )
+]
 
 # Arches only injects `show_language_swtich` (upstream typo) from its own
 # views; the public About pages are plain TemplateViews, so without this the
@@ -977,6 +985,11 @@ BIBLISSIMA_SLOT_TIMEOUT = 15
 # and no call starts once it is spent: the answer then carries the results
 # already in hand. Calls on this path are never retried.
 BIBLISSIMA_SUGGEST_DEADLINE = 4
+
+# Seconds the resource report may spend reading source manifests to list the
+# IIIF links of a record (manuspectrum/iiif/report_links.py); once spent, the
+# links that need an unread manifest are left out.
+IIIF_REPORT_LINKS_DEADLINE = 4
 
 # Backstop, in seconds, of the Biblissima calls one interactive view makes
 # (entity, searches, illuminations). Under it calls never retry, connect within

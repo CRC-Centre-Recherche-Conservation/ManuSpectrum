@@ -148,6 +148,8 @@ def env_web_url(name):
 
 
 DEBUG = False
+# settings.py built TEMPLATES with its own DEBUG.
+TEMPLATES[0]["OPTIONS"]["debug"] = DEBUG
 
 SECRET_KEY = read_secret("MANUSPECTRUM_SECRET_KEY")
 if SECRET_KEY.startswith("django-insecure-") or len(SECRET_KEY) < 50:

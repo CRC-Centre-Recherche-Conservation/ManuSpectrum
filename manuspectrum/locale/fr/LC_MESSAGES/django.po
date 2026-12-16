@@ -652,6 +652,14 @@ msgstr "Manifeste introuvable"
 msgid "Invalid URL format"
 msgstr "Format d'URL invalide"
 
+#: datatypes/manifest.py:93
+msgid "A IIIF manifest is one URL."
+msgstr "Un manifeste IIIF est une seule URL."
+
+#: datatypes/manifest.py:87
+msgid "Invalid IIIF manifest"
+msgstr "Manifeste IIIF invalide"
+
 #: functions/multi_descriptor.py:167
 msgid "Undefined"
 msgstr "Indéfini"
@@ -12460,12 +12468,8 @@ msgstr ""
 #: templates/views/components/cards/file-renderers/afs-reader.htm:47
 #: templates/views/components/widgets/file-xy.htm:125
 #: utils/xy_transforms.py:43
-msgid ""
-"Values as supplied in the file. The configuration expects a white reference "
-"column this file does not hold."
-msgstr ""
-"Valeurs telles que fournies dans le fichier. La configuration attend une "
-"colonne de référence blanche que ce fichier ne contient pas."
+msgid "Values as deposited in the file. The configuration expects a white standard column this file does not hold."
+msgstr "Valeurs telles que déposées dans le fichier. La configuration attend une colonne d'étalon blanc que ce fichier ne contient pas."
 
 #: templates/views/components/functions/xy-technique-config.htm:19
 msgid ""
@@ -12478,16 +12482,6 @@ msgstr ""
 "mais qui ne contient qu'une longueur d'onde et des valeurs entre 0 et 1, "
 "passe à la configuration « déjà calculée » correspondante à son "
 "enregistrement."
-
-#: utils/xy_transforms.py:37
-msgid "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)"
-msgstr ""
-"Calculé par ManuSpectrum : (cible − noir) ÷ (référence blanche − noir)"
-
-#: utils/xy_transforms.py:40
-msgid "Values as supplied in the file, no calculation by ManuSpectrum"
-msgstr ""
-"Valeurs telles que fournies dans le fichier, sans calcul par ManuSpectrum"
 
 #: views/explorer/series.py:108
 #, python-format
@@ -13552,6 +13546,7 @@ msgstr "Image"
 msgid "The image could not be read. Nothing was added."
 msgstr "L'image n'a pas pu être lue. Rien n'a été ajouté."
 
+#: templatetags/iiif_report.py
 msgid "Manifest"
 msgstr "Manifeste"
 
@@ -16220,3 +16215,50 @@ msgstr "Nom présent dans plusieurs dossiers"
 
 msgid "confirmed"
 msgstr "confirmée"
+
+#: templatetags/iiif_report.py
+msgid "Annotations (analyses)"
+msgstr "Annotations (analyses)"
+
+#: templatetags/iiif_report.py
+#, python-format
+msgid "Zone %(number)s · view %(position)s"
+msgstr "Zone %(number)s · vue %(position)s"
+
+#: templatetags/iiif_report.py
+msgid "Imaging manifest"
+msgstr "Manifeste d'imagerie"
+
+#: templates/includes/iiif_report_menu.htm
+msgid "Link copied"
+msgstr "Lien copié"
+
+#: templates/includes/iiif_report_menu.htm
+msgid "Copy failed: open the link instead"
+msgstr "Échec de la copie : ouvrez le lien"
+
+#: templates/includes/iiif_report_menu.htm
+msgid "IIIF links"
+msgstr "Liens IIIF"
+
+#: templates/includes/iiif_report_menu.htm
+#, python-format
+msgid "Copy the IIIF link: %(label)s"
+msgstr "Copier le lien IIIF : %(label)s"
+
+#: templates/includes/iiif_report_menu.htm
+#, python-format
+msgid "Copy the IIIF %(version)s link: %(label)s"
+msgstr "Copier le lien IIIF %(version)s : %(label)s"
+
+#: templates/views/pages/privacy.htm
+msgid "A reference spectrum you add in the Data Lab is read in your browser; it is never sent to ManuSpectrum."
+msgstr "Un spectre de référence ajouté dans le Laboratoire des données est lu dans votre navigateur ; il n'est jamais envoyé à ManuSpectrum."
+
+#: utils/xy_transforms.py
+msgid "Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W)."
+msgstr "Données calibrées par ManuSpectrum : réflectance R = (S − N) / (B − N), signal de l'échantillon (S) corrigé du noir (N, pris égal à 0 si le fichier n'en fournit pas) et rapporté à l'étalon blanc (B)."
+
+#: utils/xy_transforms.py
+msgid "Values as deposited in the file, not processed by ManuSpectrum."
+msgstr "Valeurs telles que déposées dans le fichier, sans traitement par ManuSpectrum."

@@ -1189,6 +1189,22 @@ class CoreReportTemplateTests(unittest.TestCase):
             recheck,
         )
 
+    def test_core_manager_header_keeps_the_graph_title_block(self):
+        recheck = "re-check templates/views/resource/report.htm at an Arches upgrade"
+        manager = (self.TEMPLATES / "base-manager.htm").read_text()
+        header = manager[manager.index("<header") : manager.index("</header>")]
+        self.assertIn("{% block graph_title %}", header, recheck)
+        self.assertNotIn(
+            "block graph_title",
+            (self.TEMPLATES / "views/resource/report.htm").read_text(),
+            recheck,
+        )
+        self.assertIn(
+            "{% block pre_require_js %}",
+            (self.TEMPLATES / "base-root.htm").read_text(),
+            recheck,
+        )
+
     def test_core_report_view_checks_the_read_permission(self):
         source = (Path(arches.__file__).parent / "app/views/resource.py").read_text()
         self.assertRegex(

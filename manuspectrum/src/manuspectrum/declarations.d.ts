@@ -46,6 +46,33 @@ declare module "utils/xy-transforms" {
     ): string;
 }
 
+declare module "papaparse" {
+    const Papa: {
+        parse(
+            text: string,
+            config?: { delimiter?: string; skipEmptyLines?: boolean | string },
+        ): { data: string[][] };
+    };
+    export default Papa;
+}
+
+declare module "utils/xy-parser" {
+    export interface XyParseConfig {
+        delimiterCharacter?: string;
+        headerFixedLines?: string | number;
+        xColumnIndex?: number | string;
+        xColumnMode?: string;
+        transformation?: string;
+    }
+    export type XyParsed =
+        | { x: number[]; y: number[] }
+        | { x: number[]; ys: number[][]; seriesNames: string[] };
+    const XyParser: {
+        parse(text: string, config?: XyParseConfig | null): XyParsed;
+    };
+    export default XyParser;
+}
+
 declare module "utils/xy-scale" {
     export const SCALE_LINEAR: string;
     export const SCALE_LOG: string;

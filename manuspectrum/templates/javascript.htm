@@ -1072,9 +1072,7 @@
 
 
 {% comment %}
-This template is found twice (TEMPLATES["DIRS"] and as an app directory) and
-extends itself once: a block that appended to its parent would emit the banner
-module twice. The Arches block is empty, so this one replaces it.
+The Arches block is empty, so this one replaces it.
 {% endcomment %}
 {% block project_modules %}
 {# Must stay a synchronous classic script (no type="module", defer or async): Knockout bindings of the text widgets call msLangFallback. #}

@@ -17,6 +17,9 @@ import HelpTip from "@/manuspectrum/pages/AnalysisExplorer/components/HelpTip.vu
 import IconButton from "@/manuspectrum/pages/AnalysisExplorer/components/IconButton.vue";
 import LoadingSpinner from "@/manuspectrum/pages/AnalysisExplorer/components/LoadingSpinner.vue";
 import PeakIdentifier from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/PeakIdentifier.vue";
+import LocalReferenceLegend from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceLegend.vue";
+import LocalReferenceTable from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferenceTable.vue";
+import LocalReferencePanel from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/LocalReferencePanel.vue";
 import XyCurveList from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyCurveList.vue";
 import XyLegend from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XyLegend.vue";
 import XrfLensControls from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/XrfLensControls.vue";
@@ -31,6 +34,8 @@ import {
     LINKED_SELECTION_KEY,
     WINDOW_RESIZE_KEY,
 } from "@/manuspectrum/pages/AnalysisExplorer/injection-keys.ts";
+import { useReferenceDrop } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useReferenceDrop.ts";
+import { useWorkshopReferences } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts";
 import { slotLabel } from "@/manuspectrum/pages/AnalysisExplorer/store/basket.ts";
 import { useExplorerStore } from "@/manuspectrum/pages/AnalysisExplorer/store/explorer.ts";
 import {
@@ -44,11 +49,16 @@ import {
     viewLabels,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/treatment-labels.ts";
 import {
+    referenceTemplates,
+    withReferences,
+} from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/reference-figure.ts";
+import {
     EXPORT_TITLE_ROOM,
     annotationOpacities,
     autorangeX,
     endLabelsFor,
     exportFigure,
+    hoverMode,
     hoverTemplatesFor,
     hoverValueFor,
     logTickUpdate,
@@ -62,7 +72,6 @@ import {
     curveLook,
     curveState,
     extent,
-    hoverModeFor,
     openingLayout,
     outOfRange,
     rangeUpdate,
@@ -73,7 +82,6 @@ import {
     slipZoom,
     treat,
     undoZoom,
-    visibleCurveCount,
     processingStatement,
     workshopCsv,
     zoomedAfter,
@@ -521,6 +529,21 @@ const offsetTitle = computed(() =>
           )
         : $gettext("Intensity (offset)"),
 );
+const refs = useWorkshopReferences({
+    windowId: () => windowKey.value,
+    view: () => view.value,
+    curves: () => drawn.value,
+    announce: (message) => announce(message),
+    shown: () => {
+        const element = root.value;
+        if (!element) return false;
+        return typeof element.checkVisibility === "function"
+            ? element.checkVisibility()
+            : element.closest("[hidden]") === null;
+    },
+});
+const referenceInput = useTemplateRef<HTMLInputElement>("referenceInput");
+const { dragging } = useReferenceDrop(root, (files) => refs.accept(files));
 const flags = computed(() =>
     outOfRange(drawn.value.map((curve) => curve.xRange)),
 );
@@ -738,10 +761,10 @@ const processing = computed(() =>
 );
 const COMPUTED_STATEMENT = () =>
     $gettext(
-        "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)",
+        "Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), the sample signal (S) corrected for the dark signal (D, 0 when the file gives none) and referenced to the white standard (W).",
     );
 const SUPPLIED_STATEMENT = () =>
-    $gettext("Values as supplied in the file, no calculation by ManuSpectrum");
+    $gettext("Values as deposited in the file, not processed by ManuSpectrum.");
 const processingLines = computed(() => {
     const { kind, computed: computedNames, supplied } = processing.value;
     if (kind === "computed") return [COMPUTED_STATEMENT()];
@@ -755,11 +778,24 @@ const processingLines = computed(() => {
     }
     return lines;
 });
+const processingTag = computed(() => {
+    const {
+        kind,
+        computed: computedNames,
+        supplied,
+        mismatches,
+    } = processing.value;
+    if (kind === "computed") return $gettext("Calibrated data");
+    if (kind === "supplied") return $gettext("As deposited");
+    const stated = computedNames.length + supplied.length + mismatches.length;
+    return stated > 0 ? $gettext("Mixed data") : "";
+});
+const processingHelp = computed(() => processingLines.value.join(" "));
 const mismatchLines = computed(() =>
     processing.value.mismatches.map((name) =>
         interpolate(
             $gettext(
-                "%{name}: values as supplied in the file. The configuration expects a white reference column this file does not hold.",
+                "%{name}: Values as deposited in the file. The configuration expects a white standard column this file does not hold.",
             ),
             { name },
             true,
@@ -825,7 +861,7 @@ const loading = computed(
     () => results.status.value === "loading" && drawn.value.length === 0,
 );
 const chartLabel = computed(() => {
-    const label = interpolate(
+    let label = interpolate(
         $ngettext(
             "Chart of %{n} spectrum; the Table layout lists its range.",
             "Chart of %{n} spectra; the Table layout lists their ranges.",
@@ -834,6 +870,17 @@ const chartLabel = computed(() => {
         { n: drawn.value.length },
         true,
     );
+    if (refs.drawnReferences.value.length > 0) {
+        label += ` ${interpolate(
+            $ngettext(
+                "With %{n} local reference spectrum.",
+                "With %{n} local reference spectra.",
+                refs.drawnReferences.value.length,
+            ),
+            { n: refs.drawnReferences.value.length },
+            true,
+        )}`;
+    }
     if (!lens.active.value || lens.drawnSymbols.value.length === 0)
         return label;
     const lines = interpolate(
@@ -904,10 +951,10 @@ useWindowActions(() => {
     return actions;
 });
 
-watch([drawn, layout, chart, logShown], (now, before) => {
+watch([drawn, layout, chart, logShown, refs.drawnReferences], (now, before) => {
     const onlyLog =
         now[3] !== before[3] &&
-        now.slice(0, 3).every((value, index) => value === before[index]);
+        now.every((value, index) => index === 3 || value === before[index]);
     void (onlyLog ? redrawKeepingRange() : draw());
 });
 watch(layout, (name) => {
@@ -1077,6 +1124,8 @@ function figureInput(
         yLog: logShown.value,
         lens: lens.active.value,
         instrumentBandPx: footPx,
+        floor: refs.floor.value,
+        references: refs.drawnReferences.value,
     };
 }
 
@@ -1228,10 +1277,15 @@ async function draw(): Promise<void> {
                 ? keptRanges(element)
                 : null;
         const input = figureInput(theme, element, naturalHeight);
-        const figure =
+        const figure = withReferences(
             layout.value === "multiples"
                 ? multiplesFigure(input)
-                : stackedFigure(input, layout.value === "offset");
+                : stackedFigure(input, layout.value === "offset"),
+            input,
+            refs.drawnReferences.value,
+            layout.value,
+            refs.labels.value,
+        );
         if (kept) Object.assign(kept, keptLogTicks(figure, kept));
         const planned = lensShapesFor(theme, {
             views: plannedViews(
@@ -1250,7 +1304,9 @@ async function draw(): Promise<void> {
                 figure,
                 layout.value,
             );
-            if (labels) figure.layout.annotations = labels;
+            if (labels) {
+                figure.layout.annotations = withKeptNotes(figure, labels);
+            }
         }
         chartHeight.value =
             figure.height === null ? null : `${figure.height / REM}rem`;
@@ -1266,7 +1322,7 @@ async function draw(): Promise<void> {
         shownHidden = hiddenKeyOf(effectiveStates.value);
         shownShapesKey = shapesKey(shapes);
         shownOpacities = opacities;
-        shownHoverMode = hoverModeFor(visibleCurveCount(effectiveStates.value));
+        shownHoverMode = hoverMode(input);
         await plotly.react(
             element,
             figure.data,
@@ -1412,6 +1468,22 @@ function scheduleShapes(): void {
 }
 
 /**
+ * `labels` (the Selection's end labels, laid again) followed by the
+ * annotations of `figure` that are not the Selection's: the local
+ * references' `R<n>` notes, which no lens rebuild moves. The Selection's
+ * labels are the annotations that follow a curve.
+ */
+function withKeptNotes(
+    figure: Figure,
+    labels: NonNullable<ReturnType<typeof endLabelsFor>>,
+): NonNullable<ReturnType<typeof endLabelsFor>> {
+    const kept = (figure.layout.annotations ?? []).filter(
+        (_, index) => (figure.follows[index] ?? []).length === 0,
+    );
+    return [...labels, ...kept] as typeof labels;
+}
+
+/**
  * Shows the lens shapes now due on the drawn chart by replacing the layout's
  * `shapes`, only when they are not the ones shown: a focus change that
  * moves no line makes no call. Through `Plotly.update` with no trace
@@ -1441,6 +1513,7 @@ async function updateShapes(): Promise<void> {
     labels?.forEach((note, index) => {
         note.opacity = shownOpacities[index];
     });
+    const notes = labels ? withKeptNotes(figure, labels) : null;
     if (key === shownShapesKey && !labels) {
         footPx = live.footPx;
         return;
@@ -1449,13 +1522,13 @@ async function updateShapes(): Promise<void> {
         await plotly.update(
             element,
             {},
-            labels
-                ? { shapes: live.shapes, annotations: labels }
+            notes
+                ? { shapes: live.shapes, annotations: notes }
                 : { shapes: live.shapes },
         );
         shownShapesKey = key;
         footPx = live.footPx;
-        if (labels && lastFigure === figure) figure.layout.annotations = labels;
+        if (notes && lastFigure === figure) figure.layout.annotations = notes;
     } catch (error: unknown) {
         console.error("The XRF lines could not be drawn", error);
     }
@@ -1470,7 +1543,9 @@ async function updateShapes(): Promise<void> {
  * with the hovertemplates that name it (a unified box's compact line, or
  * closest's two-line one; empty for a curve that does not answer hover).
  * Everything here counts as shown once Plotly has taken it: after a failure
- * the next restyle tries it again.
+ * the next restyle tries it again. Only the Selection's traces are
+ * targeted, by index: the local references appended after them keep their own
+ * style.
  */
 async function restyle(): Promise<void> {
     const element = drawnOn;
@@ -1482,7 +1557,7 @@ async function restyle(): Promise<void> {
     if (key === shownStates) return;
     const input = figureInput(theme, element);
     const paints = figure.order.map((index) => paintOf(input, index));
-    const mode = hoverModeFor(visibleCurveCount(effectiveStates.value));
+    const mode = hoverMode(input);
     const templates = hoverTemplatesFor(
         input,
         figure.order,
@@ -1495,8 +1570,26 @@ async function restyle(): Promise<void> {
             restyleUpdate(paints, templates) as unknown as Parameters<
                 PlotlyModule["restyle"]
             >[1],
+            figure.order.map((_, position) => position),
         );
         if (mode !== shownHoverMode) {
+            const onReferences = referenceTemplates(
+                figure,
+                input,
+                refs.drawnReferences.value,
+                layout.value === "table" ? "overlay" : layout.value,
+                refs.labels.value,
+                mode,
+            );
+            if (onReferences.indices.length > 0) {
+                await plotly.restyle(
+                    element,
+                    {
+                        hovertemplate: onReferences.templates,
+                    } as unknown as Parameters<PlotlyModule["restyle"]>[1],
+                    onReferences.indices,
+                );
+            }
             await plotly.relayout(element, { hovermode: mode });
             shownHoverMode = mode;
         }
@@ -1839,6 +1932,14 @@ function hoveredCurve(event: PlotMouseEvent): Curve | null {
     return index === undefined ? null : drawn.value[index] ?? null;
 }
 
+/** The picker's files, read from the input and the input emptied so the same file can be chosen again. */
+function onReferencePicked(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    refs.accept(files);
+}
+
 function toggle(node: NodeId): void {
     linked?.toggle(node);
 }
@@ -1949,7 +2050,10 @@ function sourceLine(): string {
 
 /** The source line of the PNG, with the line table's source when the lens drew lines. */
 function exportSource(shapes: readonly Partial<Shape>[]): string {
-    const source = sourceLine();
+    const references = referencesSource();
+    const source = references
+        ? `${sourceLine()} · ${references}`
+        : sourceLine();
     const version = lens.table.value?.version;
     if (!version || shapes.length === 0) return source;
     const lines = interpolate(
@@ -1958,6 +2062,29 @@ function exportSource(shapes: readonly Partial<Shape>[]): string {
         true,
     );
     return `${source} · ${lines}`;
+}
+
+/** « Local references: R1 name, … », without the closing words each export adds. */
+function referenceNames(): string {
+    return interpolate(
+        $gettext("Local references: %{names}"),
+        {
+            names: refs.drawnReferences.value
+                .map((reference) => `R${reference.number} ${reference.name}`)
+                .join(", "),
+        },
+        true,
+    );
+}
+
+/** The PNG's second line, naming the visible local references; empty without one. */
+function referencesSource(): string {
+    if (refs.drawnReferences.value.length === 0) return "";
+    return interpolate(
+        $gettext("%{names} \u2014 supplied by the user, not from ManuSpectrum"),
+        { names: referenceNames() },
+        true,
+    );
 }
 
 /**
@@ -1989,6 +2116,7 @@ async function downloadPng(): Promise<void> {
                 theme,
                 { title: exportTitle(), source: exportSource(shapes) },
                 lens.active.value ? shapes : undefined,
+                refs.labels.value.group,
             ),
             {
                 format: "png",
@@ -2006,18 +2134,43 @@ async function downloadPng(): Promise<void> {
     }
 }
 
+function csvReferencesNote(): string {
+    return interpolate(
+        $gettext("%{names}, supplied by the user, not from ManuSpectrum"),
+        { names: referenceNames() },
+        true,
+    );
+}
+
 /** The values drawn, treatment included and offset left out, under a line saying so. */
 function downloadCsv(): void {
     const text = workshopCsv(
-        drawn.value.map((curve) => ({
-            label: curve.label,
-            x: curve.x,
-            y: curve.y,
-        })),
+        drawn.value
+            .map((curve) => ({
+                label: curve.label,
+                x: curve.x,
+                y: curve.y,
+            }))
+            .concat(
+                refs.drawnReferences.value.map((reference) => ({
+                    label: refs.labels.value.hover(
+                        reference.number,
+                        reference.name,
+                    ),
+                    x: reference.x,
+                    y: reference.y,
+                })),
+            ),
         titles.value.x || "X",
         titles.value.y || "Y",
         csvNote.value,
-        [...processingLines.value, ...mismatchLines.value],
+        [
+            ...processingLines.value,
+            ...mismatchLines.value,
+            ...(refs.drawnReferences.value.length > 0
+                ? [csvReferencesNote()]
+                : []),
+        ],
     );
     const url = URL.createObjectURL(
         new Blob([text], { type: "text/csv;charset=utf-8" }),
@@ -2054,6 +2207,7 @@ function chooseView(event: Event): void {
     <section
         ref="root"
         class="xy-workshop"
+        :data-dropping="dragging || undefined"
         :aria-busy="results.status.value === 'loading' ? 'true' : 'false'"
     >
         <p
@@ -2197,6 +2351,24 @@ function chooseView(event: Event): void {
                         />
                     </template>
                 </XrfLensControls>
+                <HelpTip
+                    v-if="processingTag"
+                    class="processing-tip"
+                    :text="processingHelp"
+                    placement="below"
+                    align="end"
+                    toggle
+                >
+                    <template #default="{ describedby }">
+                        <button
+                            type="button"
+                            class="processing-tag"
+                            :aria-describedby="describedby"
+                        >
+                            {{ processingTag }}
+                        </button>
+                    </template>
+                </HelpTip>
             </div>
             <p
                 v-if="treatments.mixed"
@@ -2207,13 +2379,6 @@ function chooseView(event: Event): void {
                         "These spectra come from different configurations: only the treatments they share are offered.",
                     )
                 }}</span>
-            </p>
-            <p
-                v-for="(line, index) in processingLines"
-                :key="`processing-${index}`"
-                class="note processing"
-            >
-                <span>{{ line }}</span>
             </p>
             <p
                 v-for="(line, index) in mismatchLines"
@@ -2227,6 +2392,10 @@ function chooseView(event: Event): void {
                 :rows="rows"
                 :x-title="titles.x"
                 :y-title="titles.y"
+            />
+            <LocalReferenceTable
+                v-if="layout === 'table'"
+                :rows="refs.tableRows.value"
             />
             <p
                 v-if="drawFailed && layout !== 'table'"
@@ -2251,14 +2420,26 @@ function chooseView(event: Event): void {
                     role="img"
                     :aria-label="chartLabel"
                 ></div>
-                <XyLegend
-                    :groups="legendGroups"
-                    :hidden-ids="hiddenIds"
-                    @toggle="onLegendToggle"
-                    @preview="onLegendPreview"
-                    @toggle-eye="onLegendToggleEye"
-                    @show-all="onLegendShowAll"
-                />
+                <div class="legend-column">
+                    <XyLegend
+                        :groups="legendGroups"
+                        :hidden-ids="hiddenIds"
+                        @toggle="onLegendToggle"
+                        @preview="onLegendPreview"
+                        @toggle-eye="onLegendToggleEye"
+                        @show-all="onLegendShowAll"
+                    />
+                    <LocalReferenceLegend
+                        :references="refs.references.value"
+                        :add-disabled-reason="refs.addDisabledReason.value"
+                        :notice="refs.file.value ? '' : refs.notice.value"
+                        @add="referenceInput?.click()"
+                        @reading="refs.reopen"
+                        @rename="refs.rename"
+                        @remove="refs.remove"
+                        @toggle="refs.toggle"
+                    />
+                </div>
                 <p
                     v-if="allHidden"
                     class="note isolated"
@@ -2332,14 +2513,41 @@ function chooseView(event: Event): void {
                     @toggle-element="lens.toggleElement($event.symbol)"
                 />
             </div>
-            <p class="note">
-                <span>{{
-                    $gettext(
-                        "Intensities are not comparable in absolute value across instruments.",
-                    )
-                }}</span>
-            </p>
         </template>
+        <input
+            ref="referenceInput"
+            type="file"
+            class="reference-input"
+            accept=".csv,.txt,.tsv"
+            multiple
+            hidden
+            @change="onReferencePicked"
+        />
+        <LocalReferencePanel
+            v-if="refs.file.value"
+            :key="refs.panelKey.value"
+            :file="refs.file.value"
+            :destination="titles"
+            :window-x="refs.windowX.value"
+            :window-y-max="refs.windowYMax.value"
+            :initial="refs.initial.value"
+            :remembered="refs.remembered.value"
+            :replacing="refs.replacing.value !== null"
+            :notice="refs.notice.value"
+            :free="refs.free.value"
+            :numbers="refs.numbers.value"
+            @add="refs.onAdd"
+            @cancel="refs.onCancel"
+        />
+        <p
+            v-if="dragging"
+            class="drop-hint"
+            aria-hidden="true"
+        >
+            <span>{{
+                $gettext("Drop to compare — the file stays in your browser")
+            }}</span>
+        </p>
         <ul
             v-if="notes.length > 0"
             class="notes"
@@ -2382,6 +2590,7 @@ function chooseView(event: Event): void {
 .xy-workshop {
     --xy-chart-floor: 9rem;
     --xy-legend-stacked-max: 7.5rem;
+    position: relative;
 
     display: flex;
     flex-direction: column;
@@ -2424,6 +2633,22 @@ function chooseView(event: Event): void {
     font: inherit;
     font-size: 0.8125rem;
     cursor: pointer;
+}
+
+.xy-workshop .processing-tip {
+    margin-inline-start: auto;
+}
+
+.xy-workshop .processing-tag {
+    min-block-size: 1.5rem;
+    padding-inline: 0.5rem;
+    border: 0.0625rem solid var(--border-hover);
+    border-radius: 999rem;
+    background: transparent;
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: 0.75rem;
+    cursor: help;
 }
 
 .xy-workshop .treatment {
@@ -2486,6 +2711,7 @@ function chooseView(event: Event): void {
 
 .xy-workshop .retry:focus-visible,
 .xy-workshop select:focus-visible,
+.xy-workshop .processing-tag:focus-visible,
 .xy-workshop .segmented button:focus-visible {
     outline: 0.125rem solid var(--blue-text);
     outline-offset: 0.125rem;
@@ -2519,7 +2745,11 @@ function chooseView(event: Event): void {
     contain: size;
 }
 
-.xy-workshop .plot-area .xy-legend {
+.xy-workshop .plot-area .legend-column {
+    display: grid;
+    align-content: start;
+    gap: 0.5rem;
+    min-inline-size: 0;
     max-block-size: var(--xy-legend-stacked-max);
     overflow: auto;
 }
@@ -2531,7 +2761,7 @@ function chooseView(event: Event): void {
         min-block-size: var(--xy-chart-floor);
     }
 
-    .xy-workshop .plot-area .xy-legend {
+    .xy-workshop .plot-area .legend-column {
         align-self: start;
         max-block-size: 100%;
     }
@@ -2582,6 +2812,21 @@ function chooseView(event: Event): void {
 
 .xy-workshop .notes {
     padding-inline-start: 1.25rem;
+}
+
+.xy-workshop[data-dropping] {
+    outline: 0.125rem dashed var(--ink);
+    outline-offset: -0.125rem;
+}
+
+.xy-workshop .drop-hint {
+    position: absolute;
+    inset-block-start: 0.5rem;
+    inset-inline: 0;
+    margin: 0;
+    text-align: center;
+    pointer-events: none;
+    font-size: 0.8125rem;
 }
 
 .xy-workshop .empty-files {
