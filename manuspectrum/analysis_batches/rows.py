@@ -1583,8 +1583,38 @@ def place(run, items, zones=None):
             row.updated_at = now
         AnalysisRow.objects.bulk_update(found, ["cells", "state", "updated_at"])
         _confirm_zones(locked, choices)
+        _positions_checked(
+            locked,
+            [by_id[row_id] for row_id, fields in resolved if "position" in fields],
+        )
         touch(locked)
     return found
+
+
+def _positions_checked(run, placed):
+    """Clear ``positions_gathered`` on the group entries of the *placed* rows: the person changed the positions a join gathered."""
+    anchors = {a for r in placed for a in r.anchors or ()}
+    if not anchors:
+        return
+
+    def cleared(options):
+        entries = targets.anchor_sets(options.get("groups"), 2)
+        if not any(
+            e.get("positions_gathered") and anchors & set(e["anchors"]) for e in entries
+        ):
+            return {}
+        return {
+            "groups": [
+                (
+                    {k: v for k, v in e.items() if k != "positions_gathered"}
+                    if anchors & set(e["anchors"])
+                    else e
+                )
+                for e in entries
+            ]
+        }
+
+    set_options(run, cleared)
 
 
 def _position_rule(row, value, confirming):

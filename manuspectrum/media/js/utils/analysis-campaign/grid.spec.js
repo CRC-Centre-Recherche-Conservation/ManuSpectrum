@@ -269,7 +269,7 @@ describe("rowView gathered positions", () => {
             context(),
         ).cells.find((cell) => cell.column === "position").text;
 
-    it("adds the check at Location to the position cell of a joined row to check only", () => {
+    it("adds the check at Location to the position cell of a joined row that gathered positions", () => {
         expect(
             text({
                 placement: "to_check",
@@ -280,7 +280,7 @@ describe("rowView gathered positions", () => {
             text({
                 grouping: { count: 2, by: "hand", positions_gathered: true },
             }),
-        ).toBe("3 positions");
+        ).toBe("3 positions gathered: check them at « Location »");
         expect(
             text({
                 grouping: { count: 2, by: "hand", positions_gathered: false },

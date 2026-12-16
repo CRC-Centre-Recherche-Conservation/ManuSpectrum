@@ -112,7 +112,7 @@
 {% endblock sidepanel %}
 
 {% block content_management %}
-<div class="ac-image-toolbar" role="toolbar" aria-label="{% trans 'Where is the measurement on the page?' %}">
+<div class="ac-image-toolbar" role="toolbar" aria-label="{% trans 'Where is the measurement on the page?' %}" data-bind="event: { keydown: onToolbarKey }">
     <div class="ac-image-mode d-flex flex-wrap align-items-center gap-8">
         <div class="ac-image-mode-choice" role="radiogroup" aria-label="{% trans 'Positions per measurement' %}">
             <label class="radio-inline"><input type="radio" value="single" data-bind="attr: { name: modeName, id: modeId('single') }, checked: modeChoice, enable: modeEnabled"> {% trans "Single position" %}</label>

@@ -1075,6 +1075,60 @@ class GroupingTests(ApiCase):
         self.assertEqual(joined["positions"], 2)
         self.assertTrue(joined["grouping"]["positions_gathered"])
 
+    def gathered_head(self):
+        canvases = mock.patch.object(
+            geometry,
+            "document_canvases",
+            return_value=(MANIFEST, geometry.canvases_of(manifest_of(3))),
+        )
+        canvases.start()
+        self.addCleanup(canvases.stop)
+        run, found = self.spectra()
+        head, other = (r["id"] for r in found)
+        self.placed(run, head, self.POINT)
+        self.placed(run, other, {**self.POINT, "x": 50})
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.assertTrue(joined["grouping"]["positions_gathered"])
+        return run, joined["id"]
+
+    def test_a_placement_on_the_head_ends_the_gathering(self):
+        for position in (
+            {"frames": [self.POINT]},
+            {**self.POINT, "x": 70},
+            {"shape": "none"},
+            None,
+        ):
+            with self.subTest(position=position):
+                run, head = self.gathered_head()
+                self.send(
+                    "post",
+                    self.name("placements", run),
+                    {"items": [{"row": head, "position": position}]},
+                )
+                (joined,) = self.listed(run)
+                self.assertFalse(joined["grouping"]["positions_gathered"])
+
+    def test_a_confirmation_on_the_head_ends_the_gathering(self):
+        run, head = self.gathered_head()
+        self.send(
+            "post",
+            self.name("placements", run),
+            {"items": [{"row": head, "confirm": True}]},
+        )
+        (joined,) = self.listed(run)
+        self.assertFalse(joined["grouping"]["positions_gathered"])
+
+    def test_a_point_or_folio_alone_keeps_the_gathering(self):
+        run, head = self.gathered_head()
+        self.send(
+            "post",
+            self.name("placements", run),
+            {"items": [{"row": head, "folio": "12r"}]},
+        )
+        (joined,) = self.listed(run)
+        self.assertTrue(joined["grouping"]["positions_gathered"])
+
     def test_a_rebuild_does_not_gather_twice(self):
         run, found = self.spectra()
         head, other = (r["id"] for r in found)

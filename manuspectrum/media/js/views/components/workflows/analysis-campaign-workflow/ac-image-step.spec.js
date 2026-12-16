@@ -2401,6 +2401,41 @@ describe("the step « Location »", () => {
             expect(document.activeElement).toBe(radio);
         });
 
+        it("closes the keep question with Esc in the toolbar: the radio goes back to multiple, the mode stays, the focus returns, and it says so", async () => {
+            const { model } = await open();
+            model.selectRow("m");
+            const radios = ["single", "multiple"].map((mode) => {
+                const radio = document.createElement("input");
+                radio.type = "radio";
+                radio.id = model.modeId(mode);
+                radio.name = model.modeName;
+                document.body.appendChild(radio);
+                return radio;
+            });
+            radios[0].checked = true;
+            model.setMode("single");
+            expect(model.keepConfirm()).not.toBeNull();
+            const event = key("Escape");
+            expect(model.onToolbarKey({}, event)).toBe(false);
+            await settle();
+            expect(model.keepConfirm()).toBeNull();
+            expect(model.mode()).toBe("multiple");
+            expect(radios[1].checked).toBe(true);
+            expect(document.activeElement).toBe(radios[1]);
+            expect(model.live()).toBe("Return cancelled.");
+            radios.forEach((radio) => radio.remove());
+        });
+
+        it("closes the keep question with Cancel, and says so", async () => {
+            const { model } = await open();
+            model.selectRow("m");
+            model.setMode("single");
+            model.cancelKeep();
+            expect(model.keepConfirm()).toBeNull();
+            expect(model.mode()).toBe("multiple");
+            expect(model.live()).toBe("Return cancelled.");
+        });
+
         it("asks the keep question about the mode and says it", async () => {
             const { model } = await open();
             model.selectRow("m");

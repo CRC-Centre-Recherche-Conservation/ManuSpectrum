@@ -16516,3 +16516,7 @@ msgstr "{code} : {n} position retirée."
 
 msgid "{code}: {n} positions removed."
 msgstr "{code} : {n} positions retirées."
+
+# analysis campaign positions: keep question
+msgid "Return cancelled."
+msgstr "Retour annulé."

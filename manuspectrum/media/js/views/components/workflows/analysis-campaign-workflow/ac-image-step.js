@@ -694,10 +694,13 @@ const viewModel = function (params) {
             if (button) button.focus();
         }, 0);
 
+    /** Puts the focus on the radio of the current mode and checks it: a refused switch leaves the DOM radio on the mode asked for, which no observable change redraws. */
     const focusMode = () =>
         setTimeout(() => {
             const radio = document.getElementById(self.modeId(self.mode()));
-            if (radio) radio.focus();
+            if (!radio) return;
+            radio.checked = true;
+            radio.focus();
         }, 0);
 
     /** Focus and selection after a position was added, moved, removed or kept: an add leaves the focus where it is. */
@@ -1023,15 +1026,20 @@ const viewModel = function (params) {
 
     // Positions: the mode, the panel ----------------------------------------
 
+    const keepCancelledText = () =>
+        t("acImageKeepCancelled", "Return cancelled.");
+
     const cancelPending = () => {
         const wasMoving = self.moving() !== null;
-        const asking = Boolean(self.keepConfirm()) || self.noneConfirm();
+        const keeping = Boolean(self.keepConfirm());
+        const asking = keeping || self.noneConfirm();
         const pending = wasMoving || asking;
         self.moving(null);
         self.keepConfirm(null);
         self.noneConfirm(false);
         self.adjustTarget(null);
         if (wasMoving) say(t("acImageMoveCancelled", "Move cancelled."));
+        if (keeping) say(keepCancelledText());
         if (asking) focusMode();
         return pending;
     };
@@ -1109,7 +1117,16 @@ const viewModel = function (params) {
     };
     self.cancelKeep = () => {
         self.keepConfirm(null);
+        say(keepCancelledText());
         focusMode();
+    };
+    /** Esc in the toolbar closes the question being asked. */
+    self.onToolbarKey = (data, event) => {
+        if (event.key === "Escape" && cancelPending()) {
+            event.preventDefault();
+            return false;
+        }
+        return true;
     };
 
     self.showPosition = (index) => {

@@ -197,7 +197,7 @@ describe("cellText", () => {
         expect(cellText("position", cell(pt, "typed"))).toBe("placed");
     });
 
-    it("says the positions were gathered by a join and to check them at Location, in one sentence", () => {
+    it("says the positions were gathered by a join and to check them at Location, whatever the placement state, in one sentence", () => {
         const pt = {
             image: "i",
             width: 1,
@@ -218,7 +218,7 @@ describe("cellText", () => {
                 gathered: true,
                 placement: "placed",
             }),
-        ).toBe("3 positions");
+        ).toBe("3 positions gathered: check them at « Location »");
         expect(cellText("position", many, { gathered: false })).toBe(
             "3 positions",
         );

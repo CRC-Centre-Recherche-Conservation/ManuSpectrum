@@ -156,7 +156,7 @@ export const cellText = (field, cell, context) => {
                 ? context.positions
                 : positionCount({ cells: { position: cell } });
         if (held >= 2 && ["placed", "to_check"].includes(state)) {
-            if (context && context.gathered && state === "to_check") {
+            if (context && context.gathered) {
                 return tv(
                     "acPositionsGathered",
                     "{n} positions gathered: check them at « Location »",
