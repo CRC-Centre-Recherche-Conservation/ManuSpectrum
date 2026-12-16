@@ -721,6 +721,23 @@ def annotated_zone(access, feature_id):
     return None
 
 
+def annotated_zones(access):
+    """Every ``Zone`` of the ``Annotated`` *access*, one per feature: the placements in order, the zones of each in the order of its fact, a feature kept at its first occurrence."""
+    found = {}
+    for _, _, _, zones in access.placements():
+        for zone in _in_order(access.kind, zones):
+            found.setdefault(zone.feature, zone)
+    return list(found.values())
+
+
+def imaging_manifests(access):
+    """``(manifest id, label map)`` of each imaging manifest of the analysis *access* (an ``Annotated`` of kind ``analysis``); ``()`` for any other kind."""
+    if access.kind != "analysis":
+        return ()
+    values = _tiles([access.id], ["imaging"], readable_nodegroup_ids(access.reader))
+    return _imaging(values[access.id])
+
+
 def analysis_fact(analysis_id, reader):
     """``(DocumentFacts, AnalysisFact)`` of one analysis; None when unknown or not an analysis, ``REFUSED`` when unreadable."""
     access = annotated_access(analysis_id, reader)

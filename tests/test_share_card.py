@@ -325,3 +325,15 @@ class DataLabCardTests(ShareCardCase):
     def test_the_generic_page_is_unchanged(self):
         html = self.page("")
         self.assertEqual(meta(html, "og:url"), "http://testserver/en/discover")
+
+
+class ReportHeadTests(ShareCardCase):
+    def test_each_link_preview_tag_is_written_once(self):
+        doc = self.documents["open"]
+        self.describe(doc, en={"name": "N", "description": "D"})
+        html = self.report(doc)
+        for key in ("og:title", "og:description", "og:type", "twitter:card"):
+            with self.subTest(key=key):
+                self.assertEqual(
+                    len(re.findall(r'(?:property|name)="%s"' % key, html)), 1
+                )

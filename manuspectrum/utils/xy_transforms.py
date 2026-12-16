@@ -34,14 +34,16 @@ _ROLE_KEYS = {"x": "x", "yLeft": "y", "reference": "reference", "dark": "dark"}
 # statement each key is worded with (``processing_statement``).
 PROCESSING_STATEMENTS = {
     "computed": gettext_noop(
-        "Computed by ManuSpectrum: (target − dark) ÷ (white reference − dark)"
+        "Data calibrated by ManuSpectrum: reflectance R = (S − D) / (W − D), "
+        "the sample signal (S) corrected for the dark signal (D, 0 when the "
+        "file gives none) and referenced to the white standard (W)."
     ),
     "supplied": gettext_noop(
-        "Values as supplied in the file, no calculation by ManuSpectrum"
+        "Values as deposited in the file, not processed by ManuSpectrum."
     ),
     "mismatch": gettext_noop(
-        "Values as supplied in the file. The configuration expects a white "
-        "reference column this file does not hold."
+        "Values as deposited in the file. The configuration expects a white "
+        "standard column this file does not hold."
     ),
 }
 

@@ -37,6 +37,46 @@ try {
     );
 }
 
+const PUBLIC_PAGE_IMPORT_PATHS = [
+        "knockout",
+        "jquery",
+        "arches",
+        {
+            "name": "uuid",
+            "message": "Arches aliases `uuid` to uuidjs in webpack; import the uuid package from `uuid-esm`.",
+        },
+    ];
+
+const PUBLIC_PAGE_IMPORT_PATTERNS = [
+        {
+            "regex": "^(bindings|viewmodels|views|templates)/",
+            "message": "Knockout-side modules are not available to public Vue pages.",
+        },
+        {
+            "regex": "^utils/(renderer-cache|summary-popup)$",
+            "message": "This module imports Knockout; public Vue pages cannot use it.",
+        },
+    ];
+
+const LOCAL_ONLY_MESSAGE = "A local reference never leaves the browser.";
+
+const LOCAL_ONLY_GLOBALS = [
+    "fetch",
+    "XMLHttpRequest",
+    "localStorage",
+    "sessionStorage",
+    "indexedDB",
+    "WebSocket",
+    "EventSource",
+].map((name) => ({ name, "message": LOCAL_ONLY_MESSAGE }));
+
+const LOCAL_ONLY_PROPERTIES = [
+    ["navigator", "sendBeacon"],
+    ["window", "fetch"],
+    ["window", "localStorage"],
+    ["window", "sessionStorage"],
+].map(([object, property]) => ({ object, property, "message": LOCAL_ONLY_MESSAGE }));
+
 export default [
     js.configs.recommended,
     ...pluginVue.configs['flat/recommended'],
@@ -101,26 +141,37 @@ export default [
         "files": [`${APP_RELATIVE_PATH}/src/manuspectrum/pages/**/*.{ts,vue}`],
         "rules": {
             "no-restricted-imports": ["error", {
-                "paths": [
-                    "knockout",
-                    "jquery",
-                    "arches",
-                    {
-                        "name": "uuid",
-                        "message": "Arches aliases `uuid` to uuidjs in webpack; import the uuid package from `uuid-esm`.",
-                    },
-                ],
+                "paths": PUBLIC_PAGE_IMPORT_PATHS,
+                "patterns": PUBLIC_PAGE_IMPORT_PATTERNS,
+            }],
+        },
+    },
+    {
+        // A local reference file never leaves the browser: no request, no storage.
+        "files": [`${APP_RELATIVE_PATH}/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/**/*.{ts,vue}`],
+        // Specs spy on these very APIs to prove they are never called.
+        "ignores": [`${APP_RELATIVE_PATH}/src/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/**/*.spec.ts`],
+        "rules": {
+            "no-restricted-imports": ["error", {
+                "paths": PUBLIC_PAGE_IMPORT_PATHS,
                 "patterns": [
+                    ...PUBLIC_PAGE_IMPORT_PATTERNS,
                     {
-                        "regex": "^(bindings|viewmodels|views|templates)/",
-                        "message": "Knockout-side modules are not available to public Vue pages.",
+                        "regex": "^@/manuspectrum/pages/AnalysisExplorer/api/",
+                        "message": LOCAL_ONLY_MESSAGE,
                     },
                     {
-                        "regex": "^utils/(renderer-cache|summary-popup)$",
-                        "message": "This module imports Knockout; public Vue pages cannot use it.",
+                        "regex": "^@/manuspectrum/public/safe-storage",
+                        "message": LOCAL_ONLY_MESSAGE,
+                    },
+                    {
+                        "regex": "^(\\.\\./)+.*(api/|public/safe-storage)",
+                        "message": LOCAL_ONLY_MESSAGE,
                     },
                 ],
             }],
+            "no-restricted-globals": ["error", ...LOCAL_ONLY_GLOBALS],
+            "no-restricted-properties": ["error", ...LOCAL_ONLY_PROPERTIES],
         },
     },
 ];

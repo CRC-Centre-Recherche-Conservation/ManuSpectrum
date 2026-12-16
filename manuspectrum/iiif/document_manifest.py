@@ -41,12 +41,12 @@ from manuspectrum.utils.public_visibility import (
 KINDS = ("analysis", "characterization")
 
 
-def _kept_pages(analysis_facts, material_facts):
-    counts = {
+def _page_sets(analysis_facts, material_facts):
+    """``{kind: set of page numbers}`` of the zones placed on the Document."""
+    return {
         kind: set(doc.page_counts(kind))
         for kind, doc in zip(KINDS, (analysis_facts, material_facts))
     }
-    return sorted(counts["analysis"] | counts["characterization"]), counts
 
 
 def _summary(reader, version, analysis_facts, material_facts, kept, name):
@@ -121,18 +121,17 @@ def _explorer_links(resource_id, subject, version):
     return homepage, rendering
 
 
-def build(resource_id, reader, *, version, subject, embed=False, api=3, read=None):
-    """The manifest of *resource_id* for *reader*; None without a readable source manifest or kept page.
+def kept_pages(resource_id, reader, *, version, subject, read):
+    """``(analysis facts, material facts, kept page numbers)`` of the manifest of *resource_id*.
 
-    *api* 2 answers the same manifest as Presentation 2.1 (``v2.manifest``).
-    *read* is the caller's ``ManifestReader``, else a new one for this build.
-    Raises ``ManifestTooLarge`` over ``EXPLORER_MANIFEST_MAX_CANVASES`` pages.
+    The kept pages are the union of both ``page_counts``, ascending; they are
+    ``[]`` without a source manifest URL or a kept page, the one case where
+    ``build`` answers None for want of content. The facts are None when the
+    Document has none.
     """
-    resource_id = str(resource_id)
-    read = read or sources.ManifestReader()
     built = {
         kind: facts.document_facts(
-            resource_id,
+            str(resource_id),
             reader,
             kind=kind,
             read=read,
@@ -144,10 +143,30 @@ def build(resource_id, reader, *, version, subject, embed=False, api=3, read=Non
     }
     analysis_facts, material_facts = built["analysis"], built["characterization"]
     if analysis_facts is None or not analysis_facts.source_url:
-        return None
-    kept, counts = _kept_pages(analysis_facts, material_facts)
+        return analysis_facts, material_facts, []
+    counts = _page_sets(analysis_facts, material_facts)
+    return (
+        analysis_facts,
+        material_facts,
+        sorted(counts["analysis"] | counts["characterization"]),
+    )
+
+
+def build(resource_id, reader, *, version, subject, embed=False, api=3, read=None):
+    """The manifest of *resource_id* for *reader*; None without a readable source manifest or kept page.
+
+    *api* 2 answers the same manifest as Presentation 2.1 (``v2.manifest``).
+    *read* is the caller's ``ManifestReader``, else a new one for this build.
+    Raises ``ManifestTooLarge`` over ``EXPLORER_MANIFEST_MAX_CANVASES`` pages.
+    """
+    resource_id = str(resource_id)
+    read = read or sources.ManifestReader()
+    analysis_facts, material_facts, kept = kept_pages(
+        resource_id, reader, version=version, subject=subject, read=read
+    )
     if not kept:
         return None
+    counts = _page_sets(analysis_facts, material_facts)
     if len(kept) > settings.EXPLORER_MANIFEST_MAX_CANVASES:
         raise ManifestTooLarge()
 

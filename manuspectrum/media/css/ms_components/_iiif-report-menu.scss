@@ -1,0 +1,84 @@
+// IIIF links menu in the resource report header (templates/includes/iiif_report_menu.htm)
+
+.ms-iiif-menu {
+  position: relative;
+  align-self: center;
+  margin: 0 12px;
+
+  &__toggle {
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    img {
+      display: block;
+      width: 25px;
+      height: 22px;
+    }
+
+    &:focus-visible {
+      outline: 2px solid #337ab7;
+      outline-offset: 3px;
+    }
+  }
+
+  &__panel {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: 1000;
+    min-width: 320px;
+    max-height: 60vh;
+    margin-top: 6px;
+    padding: 8px 10px;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    box-shadow: 0 6px 12px rgba(0, 0, 0, 0.175);
+  }
+
+  &__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 0;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #333;
+  }
+
+  &__label {
+    flex: 1;
+  }
+
+  &__links {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+
+    a {
+      color: #337ab7;
+    }
+
+    a:focus-visible,
+    .btn:focus-visible {
+      outline: 2px solid #337ab7;
+      outline-offset: 2px;
+    }
+  }
+
+}

@@ -4,6 +4,7 @@ import {
     inject,
     nextTick,
     onBeforeUnmount,
+    onMounted,
     provide,
     ref,
     shallowRef,
@@ -23,6 +24,7 @@ import HiddenWindowsMenu from "@/manuspectrum/pages/AnalysisExplorer/views/Compa
 import SelectionIndicator from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/SelectionIndicator.vue";
 import ToolMenu from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/ToolMenu.vue";
 import ToolWindowBody from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/ToolWindowBody.vue";
+import ReferenceWindowChooser from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/ReferenceWindowChooser.vue";
 import WindowGrid from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/components/WindowGrid.vue";
 
 import { useLinkedSelection } from "@/manuspectrum/pages/AnalysisExplorer/composables/useLinkedSelection.ts";
@@ -55,6 +57,11 @@ import {
     materialsTitle,
 } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/materials.ts";
 import { toolTitles } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/tool-labels.ts";
+import { takenByWindow } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useReferenceDrop.ts";
+import {
+    offerFiles,
+    referenceTargets,
+} from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/local-reference/useWorkshopReferences.ts";
 import { selectionComponents } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/selection-components.ts";
 import { offeredTools } from "@/manuspectrum/pages/AnalysisExplorer/views/Compare/tools.ts";
 import {
@@ -325,6 +332,67 @@ watch(windows, (next) => {
 });
 
 onBeforeUnmount(() => setFullSeriesRoom(0));
+
+/** Files dropped outside every XY window, waiting for the window the reader names. */
+const strays = ref<File[]>([]);
+const chooser =
+    useTemplateRef<InstanceType<typeof ReferenceWindowChooser>>("chooser");
+/** The XY windows offered by the chooser, read when it opens. */
+const targets = ref<{ id: string; title: string }[]>([]);
+
+/** The XY windows shown and rendered (a folded body is not), with their titles. */
+function openXyWindows(): { id: string; title: string }[] {
+    return windows.value.flatMap((window) =>
+        window.kind === "xy" &&
+        !hidden.value.includes(window.id) &&
+        referenceTargets().includes(window.id)
+            ? [{ id: window.id, title: titleOf(window) }]
+            : [],
+    );
+}
+
+function carriesFiles(event: DragEvent): boolean {
+    return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+}
+
+function keepFileOver(event: DragEvent): void {
+    if (carriesFiles(event)) event.preventDefault();
+}
+
+/**
+ * A file dropped anywhere on the page never opens in the tab; one no XY
+ * window took (`takenByWindow`, whatever else prevented the event) asks
+ * which window.
+ */
+function keepFileDrop(event: DragEvent): void {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    if (takenByWindow(event)) return;
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length === 0) return;
+    strays.value = files;
+    targets.value = openXyWindows();
+    chooser.value?.show();
+}
+
+function dismissChooser(): void {
+    strays.value = [];
+    chooser.value?.close();
+}
+
+function chooseWindow(id: string): void {
+    offerFiles(id, strays.value);
+    dismissChooser();
+}
+
+onMounted(() => {
+    window.addEventListener("dragover", keepFileOver);
+    window.addEventListener("drop", keepFileDrop);
+});
+onBeforeUnmount(() => {
+    window.removeEventListener("dragover", keepFileOver);
+    window.removeEventListener("drop", keepFileDrop);
+});
 
 function xyTitle(window: XyWindow): string {
     if (window.configName) return window.configName;
@@ -605,6 +673,12 @@ async function chooseTool({ kind }: { kind: ToolKind }): Promise<void> {
             </WindowGrid>
             <FocusTrail />
         </template>
+        <ReferenceWindowChooser
+            ref="chooser"
+            :targets="targets"
+            @choose="chooseWindow"
+            @cancel="dismissChooser"
+        />
     </section>
 </template>
 
