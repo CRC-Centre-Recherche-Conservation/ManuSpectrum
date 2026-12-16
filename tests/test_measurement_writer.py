@@ -133,6 +133,17 @@ def build_real_nodes(cls):
         datatype="semantic",
         istopnode=False,
     )
+    cls.data_nodes = {}
+    for alias, name in (("filename", "Filename"), ("format_mime_type_", "Format")):
+        cls.data_nodes[alias] = Node.objects.create(
+            nodeid=uuid.uuid4(),
+            graph=cls.graphs["analysis"],
+            nodegroup=parent,
+            name=name,
+            alias=alias,
+            datatype="non-localized-string",
+            istopnode=False,
+        )
     group = NodeGroup.objects.create(
         nodegroupid=DATA_FILE_NODEGROUP_ID, cardinality="n", parentnodegroup=parent
     )
@@ -350,9 +361,12 @@ class AddOnlyTests(WriterCase):
         rows = EditLog.objects.filter(resourceinstanceid=str(self.target.pk))
         self.assertFalse(rows.filter(edittype="create").exists())
         created = rows.filter(transactionid=self.run.transaction_id)
-        self.assertEqual(created.count(), 3)
+        self.assertEqual(created.count(), 4)
+        self.assertEqual(
+            sorted(created.values_list("edittype", flat=True)),
+            ["tile create"] * 3 + ["tile edit"],
+        )
         for row in created:
-            self.assertEqual(row.edittype, "tile create")
             self.assertEqual(row.userid, str(self.editor.pk))
             self.assertEqual(row.user_username, self.editor.username)
             self.assertNotEqual(row.note, "resource creation")
@@ -444,6 +458,98 @@ def digest_of(data):
     return hashlib.sha1(
         json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+class DataResourceTests(WriterCase):
+    def parent_data(self, analysis=None):
+        (parent,) = self.tiles(analysis or self.target, self.parent_group.pk)
+        return {
+            alias: parent.data.get(str(node.pk))
+            for alias, node in self.data_nodes.items()
+        }
+
+    def existing_parent(self, **values):
+        data = {str(self.data_nodes[a].pk): v for a, v in values.items()}
+        return TileModel.objects.create(
+            resourceinstance=self.target, nodegroup=self.parent_group, data=data
+        )
+
+    def test_a_raw_and_its_csv_name_the_raw_file_and_its_type(self):
+        self.make_item(self.target, "X7_f1r.mca")
+        self.write()
+        self.assertEqual(
+            self.parent_data(),
+            {"filename": "X7_f1r.mca", "format_mime_type_": "application/octet-stream"},
+        )
+
+    def test_two_originals_are_joined_in_file_order_each_type_once(self):
+        self.make_item(self.target, "A.mca")
+        self.make_item(self.target, "B.txt")
+        self.make_item(self.target, "C.mca")
+        self.write()
+        self.assertEqual(
+            self.parent_data(),
+            {
+                "filename": "A.mca; B.txt; C.mca",
+                "format_mime_type_": "application/octet-stream; text/plain",
+            },
+        )
+
+    def test_a_name_written_twice_is_listed_once(self):
+        self.make_item(self.target, "A.mca")
+        self.make_item(self.target, "A.mca", raw=b"other")
+        self.write()
+        self.assertEqual(self.parent_data()["filename"], "A.mca")
+
+    def test_a_lone_csv_names_itself(self):
+        self.make_item(self.target, "lab.csv", lone=True, outcome="csv")
+        self.write()
+        self.assertEqual(
+            self.parent_data(),
+            {"filename": "lab.csv", "format_mime_type_": "text/csv"},
+        )
+
+    def test_a_value_the_parent_holds_is_never_replaced_an_empty_node_is_filled(self):
+        parent = self.existing_parent(filename="chosen.xyz")
+        self.make_item(self.target, "A.mca")
+        self.write()
+        self.assertEqual(self.tiles(self.target, self.parent_group.pk), [parent])
+        self.assertEqual(
+            self.parent_data(),
+            {"filename": "chosen.xyz", "format_mime_type_": "application/octet-stream"},
+        )
+
+    def test_a_parent_holding_both_values_is_not_saved(self):
+        parent = self.existing_parent(filename="x", format_mime_type_="y")
+        before = digest_of(TileModel.objects.get(pk=parent.pk).data)
+        self.make_item(self.target, "A.mca")
+        with mock.patch.object(writer, "save_tile", wraps=writer.save_tile) as saved:
+            self.write()
+        self.assertEqual(
+            digest_of(TileModel.objects.get(pk=parent.pk).data),
+            before,
+        )
+        self.assertNotIn(
+            str(parent.pk), [str(c.args[0].tileid) for c in saved.call_args_list]
+        )
+
+    def test_the_created_parent_is_journaled_with_its_final_digest(self):
+        item = self.make_item(self.target, "A.mca")
+        self.write()
+        written = self.fresh(item).written
+        (parent,) = self.tiles(self.target, self.parent_group.pk)
+        self.assertEqual(
+            written["digests"][written["parent_tile"]["id"]], digest_of(parent.data)
+        )
+
+    def test_an_item_the_analysis_already_holds_names_nothing(self):
+        self.make_item(self.target, "A.mca")
+        self.write()
+        self.prepare_run()
+        again = self.make_item(self.target, "A2.mca", raw=b"RAW A.mca")
+        self.write()
+        self.assertEqual(self.fresh(again).written, {"skipped": writer.ALREADY_WRITTEN})
+        self.assertEqual(self.parent_data()["filename"], "A.mca")
 
 
 class DisplayTests(WriterCase):
