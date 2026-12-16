@@ -90,7 +90,7 @@ nginx enforces the policy (`$edge_csp`, `nginx.conf`) as `Content-Security-Polic
 with `report-uri /api/csp-report; report-to csp-endpoint` and a
 `Reporting-Endpoints: csp-endpoint="/api/csp-report"` header (a relative URL is
 resolved against the page). A response that carries its own policy (the IIIF
-token page, uploaded bytes) keeps it alone: nginx adds none. Browsers post their violations to
+auth pages, uploaded bytes) keeps it alone: nginx adds none. Browsers post their violations to
 `POST /api/csp-report` (legacy `application/csp-report` and Reporting API
 `application/reports+json`), which nginx limits to 30 requests a minute per
 address, 16 KiB and POST only.

@@ -638,6 +638,20 @@ class EdgeContractTests(SimpleTestCase):
         self.assertRegex(block.group(1), r'\n\s*""\s+"default-src \'self\';')
         self.assertRegex(block.group(1), r'\n\s*default\s+"";')
 
+    def test_only_the_iiif_auth_views_send_their_own_csp(self):
+        app = Path(settings.APP_ROOT)
+        senders = sorted(
+            str(path.relative_to(app))
+            for path in app.rglob("*.py")
+            if 'Content-Security-Policy"]' in path.read_text(encoding="utf-8")
+        )
+        self.assertEqual(senders, ["views/iiif/auth.py"])
+        self.assertFalse(getattr(settings, "SECURE_CSP", None))
+        self.assertFalse(getattr(settings, "SECURE_CSP_REPORT_ONLY", None))
+        self.assertFalse(
+            [m for m in settings.MIDDLEWARE if "csp" in m.lower()],
+        )
+
     def test_reporting_endpoints_is_nginx_only(self):
         text = (NGINX_DIR / "snippets/proxy-web-core.conf").read_text()
         self.assertIn("proxy_hide_header Reporting-Endpoints;", text)

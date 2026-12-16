@@ -527,6 +527,9 @@ group_media() {
   equals "files/<F> (file missing on disk): 404" 404 "$(head -1 <<<"$out" | cut -d' ' -f2)"
   check "files/<F>: the site page, no attachment header" bash -c '! grep -qi "^Content-Disposition" <<<"$1"' _ "$out"
   check "files/<F>: the site 404 body" grep -q 'Page not found' <<<"$(get "/en/files/$FILE_F")"
+  assert_one_of_each "files/<F>" "$out"
+  equals "files/<F>: the site policy, not the sandbox of the missing file" 1 \
+    "$(grep -ic "^content-security-policy: default-src 'self';" <<<"$out")"
   equals "files/<B>: the 403 of Django passes through" 403 "$(code "/en/files/$FILE_B")"
   equals "files/<C> (archestemp): 404" 404 "$(code "/en/files/$FILE_C")"
   equals "files/<D> (encoded slashes): 404" 404 "$(code "/en/files/$FILE_D")"
@@ -804,14 +807,14 @@ group_csp_report() {
   out="$(headers /page)"
   equals "the enforced policy names the report endpoint" 1 \
     "$(grep -ic "^content-security-policy: default-src 'self';.*report-uri /api/csp-report; report-to csp-endpoint" <<<"$out")"
+  equals "Reporting-Endpoints names the same endpoint" 'csp-endpoint="/api/csp-report"' \
+    "$(header_value reporting-endpoints <<<"$out")"
+  equals "csp-report: exactly one Reporting-Endpoints" 1 "$(header_count Reporting-Endpoints <<<"$out")"
   out="$(headers /iiif/auth/2/token)"
   equals "a page that sends its own policy keeps it alone (IIIF token page)" 1 \
     "$(header_count Content-Security-Policy <<<"$out")"
   equals "the IIIF token page's own frame-ancestors reaches the browser" "frame-ancestors *" \
     "$(header_value content-security-policy <<<"$out")"
-  equals "Reporting-Endpoints names the same endpoint" 'csp-endpoint="/api/csp-report"' \
-    "$(header_value reporting-endpoints <<<"$out")"
-  equals "csp-report: exactly one Reporting-Endpoints" 1 "$(header_count Reporting-Endpoints <<<"$out")"
   equals "csp-report: a POST reaches web with its path unchanged" /api/csp-report \
     "$(get /api/csp-report -X POST -H 'Content-Type: application/csp-report' -d '{}' | jget path)"
   equals "csp-report: a GET is refused by the edge (405)" 405 "$(code /api/csp-report)"
