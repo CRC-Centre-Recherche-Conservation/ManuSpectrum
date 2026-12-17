@@ -549,8 +549,8 @@ class LegalPagesTests(TestCase):
 
     def test_privacy_says_openfreemap_is_served_through_cloudflare_for_every_map(self):
         for lang, maps, transfer in (
-            ("en", "the search map", "OpenFreeMap (served through Cloudflare"),
-            ("fr", "carte de la recherche", "OpenFreeMap (servi par Cloudflare"),
+            ("en", "the search map", "exception is OpenFreeMap"),
+            ("fr", "carte de la recherche", "exception est OpenFreeMap"),
         ):
             html = self.get("about-privacy", lang)
             self.assertIn("Cloudflare", html)
