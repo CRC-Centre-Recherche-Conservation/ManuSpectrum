@@ -569,6 +569,9 @@ class LegalPagesTests(TestCase):
             for gone in ("fonts.googleapis.com", "fonts.gstatic.com", "Google Fonts"):
                 self.assertNotIn(gone, html, f"{lang}: {gone}")
             self.assertNotIn("CKEditor", html)
+            self.assertIn("HARICA", html, lang)
+            self.assertNotIn("Let&#x27;s Encrypt", html, lang)
+            self.assertNotIn("Let's Encrypt", html, lang)
             self.assertNotIn("No other page and no other Explorer view", html)
             self.assertNotIn("Aucune autre page", html)
 
