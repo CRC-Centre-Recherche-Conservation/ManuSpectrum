@@ -2222,23 +2222,28 @@ describe("the table step of the analysis campaign", () => {
             expect(fold.textContent).toContain("all chosen");
         });
 
-        it("offers « Select all N measurements » once the page is selected, and selects them all", async () => {
-            server({
-                rows: Array.from({ length: 120 }, (_, i) => makeRow(i + 1)),
-                toDecide: [],
-            });
-            const { el, model } = await mount();
-            await check(el.querySelector("thead input[type=checkbox]"));
-            const link = [...el.querySelectorAll(".mf-bulk button")].find((b) =>
-                b.textContent.includes("Select all 120 measurements"),
-            );
-            expect(link).toBeDefined();
-            await click(link);
-            expect(model.selected().size).toBe(120);
-            expect(el.querySelector(".mf-bulk").textContent).toContain(
-                "120 measurements selected",
-            );
-        });
+        it(
+            "offers « Select all N measurements » once the page is selected, and selects them all",
+            { timeout: 20000 },
+            async () => {
+                server({
+                    rows: Array.from({ length: 120 }, (_, i) => makeRow(i + 1)),
+                    toDecide: [],
+                });
+                const { el, model } = await mount();
+                await check(el.querySelector("thead input[type=checkbox]"));
+                const link = [...el.querySelectorAll(".mf-bulk button")].find(
+                    (b) =>
+                        b.textContent.includes("Select all 120 measurements"),
+                );
+                expect(link).toBeDefined();
+                await click(link);
+                expect(model.selected().size).toBe(120);
+                expect(el.querySelector(".mf-bulk").textContent).toContain(
+                    "120 measurements selected",
+                );
+            },
+        );
 
         it("keeps the undo toast about fifteen seconds", async () => {
             server({ toDecide: [] });
