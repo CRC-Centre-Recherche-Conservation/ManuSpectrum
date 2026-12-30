@@ -653,7 +653,7 @@ class UploadTests(IntakeCase):
             ["a/b/c", "abs/dir", "x"],
         )
 
-    def test_run_full(self):
+    def test_run_full_files(self):
         run = self.make_run()
         with override_settings(MEASUREMENT_MAX_RUN_FILES=1):
             body = self.upload(
@@ -661,7 +661,7 @@ class UploadTests(IntakeCase):
                 [SimpleUploadedFile("a.mca", b"1"), SimpleUploadedFile("b.mca", b"2")],
             ).json()
         self.assertEqual(
-            bare(body["rejected"]), [{"name": "b.mca", "reason": "run_full"}]
+            bare(body["rejected"]), [{"name": "b.mca", "reason": "run_full_files"}]
         )
 
     def test_upload_is_for_the_owner_of_a_collecting_run(self):
@@ -1046,7 +1046,7 @@ class CollectingTests(IntakeCase):
                 first = intake.accept_upload(run, "a.mca", "", io.BytesIO(b"a"))
                 second = intake.accept_upload(run, "b.mca", "", io.BytesIO(b"b"))
         self.assertIsInstance(first, MeasurementItem)
-        self.assertEqual(second, intake.Rejection("b.mca", "run_full"))
+        self.assertEqual(second, intake.Rejection("b.mca", "run_full_files"))
 
 
 class UploadPacketTests(IntakeCase):
@@ -1109,7 +1109,7 @@ class UploadPacketTests(IntakeCase):
             [kept.staged_name],
         )
 
-    def test_run_full_falls_on_the_files_past_the_cap_in_order(self):
+    def test_run_full_files_falls_on_the_files_past_the_cap_in_order(self):
         run = self.make_run()
         with override_settings(MEASUREMENT_MAX_RUN_FILES=2):
             body = self.upload(
@@ -1118,7 +1118,7 @@ class UploadPacketTests(IntakeCase):
             ).json()
         self.assertEqual([i["name"] for i in body["accepted"]], ["a.mca", "b.mca"])
         self.assertEqual(
-            bare(body["rejected"]), [{"name": "c.mca", "reason": "run_full"}]
+            bare(body["rejected"]), [{"name": "c.mca", "reason": "run_full_files"}]
         )
         self.assertEqual(len(os.listdir(staging.run_dir(run.id))), 2)
 
@@ -1377,7 +1377,7 @@ class ZipTests(IntakeCase):
             bare(body["rejected"]), [{"name": "locked.mca", "reason": "encrypted"}]
         )
 
-    def test_members_past_the_file_cap_of_the_run_are_rejected_as_run_full(self):
+    def test_members_past_the_file_cap_of_the_run_are_rejected_as_run_full_files(self):
         run = self.make_run()
         with override_settings(MEASUREMENT_MAX_RUN_FILES=4):
             self.upload(run, [SimpleUploadedFile("x.mca", b"7")])
@@ -1385,7 +1385,9 @@ class ZipTests(IntakeCase):
             archive = zip_bytes([("a.mca", b"1"), ("b.mca", b"2"), ("c.mca", b"3")])
             body = self.upload(run, [SimpleUploadedFile("p.zip", archive)]).json()
         self.assertEqual(len(body["accepted"]), 2)
-        self.assertEqual({r["reason"] for r in bare(body["rejected"])}, {"run_full"})
+        self.assertEqual(
+            {r["reason"] for r in bare(body["rejected"])}, {"run_full_files"}
+        )
         self.assertEqual(len(bare(body["rejected"])), 1)
 
     def test_a_member_stream_refuses_to_outgrow_its_declared_size_or_budget(self):
@@ -1439,7 +1441,7 @@ class InsertTests(IntakeCase):
         self.new_item(run, "a").save()
         with override_settings(MEASUREMENT_MAX_RUN_FILES=1):
             reason = intake._insert(run, self.new_item(run, "b"))
-        self.assertEqual(reason, "run_full")
+        self.assertEqual(reason, "run_full_files")
         self.assertEqual(run.items.count(), 1)
 
     def test_insert_refuses_an_item_over_the_byte_cap(self):
@@ -1447,7 +1449,7 @@ class InsertTests(IntakeCase):
         self.new_item(run, "a", size=5).save()
         with override_settings(MEASUREMENT_MAX_RUN_BYTES=10):
             reason = intake._insert(run, self.new_item(run, "b", size=6))
-        self.assertEqual(reason, "run_full")
+        self.assertEqual(reason, "run_full_bytes")
         self.assertEqual(run.items.count(), 1)
 
     def test_insert_reports_a_duplicate_and_keeps_the_first_row(self):
@@ -1537,7 +1539,7 @@ class StoredTests(IntakeCase):
         with override_settings(MEASUREMENT_MAX_RUN_BYTES=2):
             with mock.patch.object(intake.catalogue, "stored_sha256") as hashing:
                 accepted, rejected = self.select(run, file_id)
-        self.assertEqual([r.reason for r in rejected], ["run_full"])
+        self.assertEqual([r.reason for r in rejected], ["run_full_bytes"])
         hashing.assert_not_called()
 
     def test_a_stored_file_that_grew_after_selection_fails_its_item(self):
@@ -1823,13 +1825,17 @@ class ConcurrentIntakeTests(TransactionTestCase):
         self.assertEqual(MeasurementItem.objects.filter(run=self.run).count(), 2)
         self.assertEqual(
             [r.reason for r in results if isinstance(r, intake.Rejection)],
-            ["run_full"],
+            ["run_full_files"],
         )
 
     def test_parallel_uploads_cannot_exceed_the_byte_cap(self):
         results = self.race(2, MEASUREMENT_MAX_RUN_BYTES=10)
         accepted = [r for r in results if isinstance(r, MeasurementItem)]
         self.assertEqual(len(accepted), 1, results)
+        self.assertEqual(
+            [r.reason for r in results if isinstance(r, intake.Rejection)],
+            ["run_full_bytes"],
+        )
         self.assertLessEqual(
             MeasurementItem.objects.filter(run=self.run).aggregate(s=Sum("size"))["s"],
             10,
@@ -1979,11 +1985,24 @@ class RunLimitsTests(IntakeCase):
                 "file_bytes": 10485760,
                 "run_files": 500,
                 "run_bytes": 524288000,
+                "used_files": 0,
+                "used_bytes": 0,
             },
         )
         self.set_widget({"maxFilesize": 4})
         body = self.client.get(self.url("run", run), {"with": "limits"}).json()
         self.assertEqual(body["limits"]["file_bytes"], 4194304)
+
+    def test_the_limits_report_what_the_run_holds(self):
+        run = self.make_run()
+        self.upload(
+            run,
+            [SimpleUploadedFile("a.mca", b"abc"), SimpleUploadedFile("b.mca", b"de")],
+        )
+        body = self.client.get(self.url("run", run), {"with": "limits"}).json()
+        self.assertEqual(
+            (body["limits"]["used_files"], body["limits"]["used_bytes"]), (2, 5)
+        )
 
     def test_settings_changes_are_reported(self):
         run = self.make_run()

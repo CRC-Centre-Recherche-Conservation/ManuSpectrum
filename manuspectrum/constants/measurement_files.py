@@ -158,7 +158,8 @@ ERROR_LABELS = {
 REFUSAL_LABELS = {
     "not_measure": gettext_noop("Not a measurement file."),
     "too_large": gettext_noop("The file is too large."),
-    "run_full": gettext_noop("This import has reached its file limit."),
+    "run_full_bytes": gettext_noop("This import has reached its size limit."),
+    "run_full_files": gettext_noop("This import has reached its file limit."),
     "duplicate": gettext_noop("Already in this import."),
     "zip_alone": gettext_noop("A ZIP archive must be sent on its own."),
     "not_in_document": gettext_noop("Not attached to this document."),

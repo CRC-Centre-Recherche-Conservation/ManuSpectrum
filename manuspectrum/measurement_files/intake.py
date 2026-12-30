@@ -127,6 +127,38 @@ def _run_usage(run):
     return totals["count"], totals["size"] or 0
 
 
+def run_caps(run):
+    """``(files, bytes)`` *run* may hold: a campaign has its own byte cap."""
+    size = (
+        settings.ANALYSIS_BATCH_MAX_RUN_BYTES
+        if run.kind == RUN_KIND
+        else settings.MEASUREMENT_MAX_RUN_BYTES
+    )
+    return settings.MEASUREMENT_MAX_RUN_FILES, size
+
+
+def run_limits(run):
+    """The caps of *run* (``run_files``, ``run_bytes``) and what it holds (``used_files``, ``used_bytes``)."""
+    max_files, max_bytes = run_caps(run)
+    used_files, used_bytes = _run_usage(run)
+    return {
+        "run_files": max_files,
+        "run_bytes": max_bytes,
+        "used_files": used_files,
+        "used_bytes": used_bytes,
+    }
+
+
+def _over_cap(run, count, used, size):
+    """The refusal of a file of *size* bytes on a *run* holding *count* files and *used* bytes, or ``None``."""
+    max_files, max_bytes = run_caps(run)
+    if count >= max_files:
+        return "run_full_files"
+    if used + size > max_bytes:
+        return "run_full_bytes"
+    return None
+
+
 def _suffix(name):
     return re.sub(r"\.{2,}", ".", staging.bounded_name(name))
 
@@ -195,11 +227,8 @@ def _insert(run, item):
         if not accepts_files(locked):
             return "run_not_collecting"
         count, used = _run_usage(locked)
-        if (
-            count >= settings.MEASUREMENT_MAX_RUN_FILES
-            or used + item.size > settings.MEASUREMENT_MAX_RUN_BYTES
-        ):
-            return "run_full"
+        if full := _over_cap(locked, count, used, item.size):
+            return full
         MeasurementRun.objects.filter(pk=locked.pk).update(updated_at=timezone.now())
         try:
             with transaction.atomic():
@@ -293,8 +322,8 @@ def insert_staged(run, items):
 
     Each result is the item or a ``Rejection``: ``run_not_collecting`` for
     every item when the run no longer takes files (``accepts_files``), else ``duplicate`` (the run
-    already holds the bytes, or an earlier item of the list does), ``run_full``
-    (file or byte cap, counted with the items kept before it). The kept items
+    already holds the bytes, or an earlier item of the list does), ``run_full_files``
+    or ``run_full_bytes`` (file or byte cap, counted with the items kept before it). The kept items
     go in with one ``bulk_create``. The staged bytes of the refused items are
     removed once the transaction is over; a failure there is logged, never
     raised, so a caller's cleanup only ever sees items that were not inserted.
@@ -317,11 +346,8 @@ def insert_staged(run, items):
             for item in items:
                 if item.sha256 in held:
                     results.append(Rejection(item.source_name, "duplicate"))
-                elif (
-                    count >= settings.MEASUREMENT_MAX_RUN_FILES
-                    or used + item.size > settings.MEASUREMENT_MAX_RUN_BYTES
-                ):
-                    results.append(Rejection(item.source_name, "run_full"))
+                elif full := _over_cap(locked, count, used, item.size):
+                    results.append(Rejection(item.source_name, full))
                 else:
                     kept.append(item)
                     held.add(item.sha256)
@@ -396,13 +422,14 @@ class _Member:
         return data
 
 
-def check_zip(archive):
-    """Check a ZIP's central directory; returns its file entries or raises ``ZipRefused``."""
+def check_zip(archive, run):
+    """Check a ZIP's central directory against *run*'s caps; returns its file entries or raises ``ZipRefused``."""
     entries = [i for i in archive.infolist() if not i.is_dir()]
-    if len(entries) > settings.MEASUREMENT_MAX_RUN_FILES:
+    max_files, max_bytes = run_caps(run)
+    if len(entries) > max_files:
         raise ZipRefused("too_many_entries")
     total = sum(i.file_size for i in entries)
-    if total > settings.MEASUREMENT_MAX_RUN_BYTES:
+    if total > max_bytes:
         raise ZipRefused("too_large_uncompressed")
     packed = sum(i.compress_size for i in entries)
     if total > ZIP_MAX_RATIO * max(packed, 1):
@@ -423,7 +450,7 @@ def expand_zip(run, stream, *, limit=None, admit=None):
     is not a decoding failure and surfaces. Members are staged one by one and
     inserted in batches of at most ``MEASUREMENT_MAX_REQUEST_FILES`` items or
     ``MEASUREMENT_MAX_REQUEST_BYTES`` bytes; a member past the run's file cap
-    is refused as ``run_full`` before it is read. The staged bytes of a batch
+    is refused as ``run_full_files`` before it is read. The staged bytes of a batch
     not yet inserted are removed when the expansion stops on an error. *admit*
     is handed to ``stage_upload`` for every member.
     """
@@ -443,8 +470,9 @@ def expand_zip(run, stream, *, limit=None, admit=None):
         pending, slots, pending_bytes = [], [], 0
 
     with archive:
-        entries = check_zip(archive)
-        budget = {"left": settings.MEASUREMENT_MAX_RUN_BYTES}
+        entries = check_zip(archive, run)
+        max_files, max_bytes = run_caps(run)
+        budget = {"left": max_bytes}
         limit = max_file_bytes() if limit is None else limit
         held = _run_usage(run)[0]
         try:
@@ -453,8 +481,8 @@ def expand_zip(run, stream, *, limit=None, admit=None):
                 if info.flag_bits & 0x1:
                     results.append(Rejection(staging.safe_name(base), "encrypted"))
                     continue
-                if held + len(pending) >= settings.MEASUREMENT_MAX_RUN_FILES:
-                    results.append(Rejection(staging.safe_name(base), "run_full"))
+                if held + len(pending) >= max_files:
+                    results.append(Rejection(staging.safe_name(base), "run_full_files"))
                     continue
                 try:
                     with archive.open(info) as handle:
@@ -515,7 +543,8 @@ def select_stored(run, user, file_ids):
     Reasons: ``not_in_document`` (not a raw file without twin of an Analysis
     of the run's Document), ``not_editable``, ``duplicate``, ``missing`` (the
     bytes cannot be read), ``too_large`` (over ``max_file_bytes()``, judged
-    from the stored size before any byte is read), ``run_full``,
+    from the stored size before any byte is read), ``run_full_files``,
+    ``run_full_bytes``,
     ``run_not_collecting``. The caps and the ``collecting`` state are checked
     under the run's row lock when each item is inserted.
     """
@@ -569,11 +598,8 @@ def _stored_item(run, card, stored, file_id, size):
     """
     name = staging.safe_name(stored.name)
     count, used = _run_usage(run)
-    if (
-        count >= settings.MEASUREMENT_MAX_RUN_FILES
-        or used + size > settings.MEASUREMENT_MAX_RUN_BYTES
-    ):
-        return Rejection(name, "run_full")
+    if full := _over_cap(run, count, used, size):
+        return Rejection(name, full)
     sha = catalogue.stored_sha256(file_id, card.id)
     if sha is None:
         return Rejection(name, "missing")

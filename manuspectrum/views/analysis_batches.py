@@ -533,7 +533,7 @@ class BatchView(BatchBase):
     and ``total``) while the run is ``preparing``, ``null`` otherwise.
 
     ``?with=limits`` adds ``limits``: the measurement bounds
-    (``measurement_views.limits()``) plus ``image_bytes`` (a lone image) and
+    (``measurement_views.limits(run)``) plus ``image_bytes`` (a lone image) and
     ``table_bytes``. Other ``with`` values are ignored.
     """
 
@@ -557,7 +557,7 @@ class BatchView(BatchBase):
         }
         if "limits" in request.GET.get("with", "").split(","):
             payload["limits"] = {
-                **measurement_views.limits(),
+                **measurement_views.limits(run),
                 "image_bytes": settings.ANALYSIS_IMAGE_MAX_BYTES,
                 "table_bytes": TABLE_MAX_BYTES,
             }

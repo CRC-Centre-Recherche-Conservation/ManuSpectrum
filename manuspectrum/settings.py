@@ -1057,7 +1057,8 @@ SPECTRUM_PREVIEW_MAX_BYTES = 20 * 1024 * 1024
 # none, in MB); one request by MAX_REQUEST_FILES / MAX_REQUEST_BYTES (a lone
 # ZIP, announced by `?zip=1` on the upload, is bounded by MAX_ZIP_BYTES
 # instead); one run, ZIP entries included, by
-# MAX_RUN_FILES / MAX_RUN_BYTES. MAX_ZIP_BYTES must not exceed nginx
+# MAX_RUN_FILES / MAX_RUN_BYTES (an analysis campaign keeps MAX_RUN_FILES and
+# takes ANALYSIS_BATCH_MAX_RUN_BYTES instead). MAX_ZIP_BYTES must not exceed nginx
 # `client_max_body_size` on the measurement upload location (100m).
 # STAGING_DAYS is the age at which an untouched run's staged bytes are purged.
 MEASUREMENT_DEFAULT_MAX_FILE_MB = 10
@@ -1066,6 +1067,7 @@ MEASUREMENT_MAX_REQUEST_BYTES = 25 * 1024 * 1024
 MEASUREMENT_MAX_ZIP_BYTES = 100 * 1024 * 1024
 MEASUREMENT_MAX_RUN_FILES = 500
 MEASUREMENT_MAX_RUN_BYTES = 500 * 1024 * 1024
+ANALYSIS_BATCH_MAX_RUN_BYTES = 1024 * 1024 * 1024
 MEASUREMENT_STAGING_DAYS = 30
 # Words in a file name that flag a test or a reference measurement (compared
 # folded, as a whole token).

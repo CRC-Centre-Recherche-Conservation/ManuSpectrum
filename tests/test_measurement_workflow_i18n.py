@@ -275,7 +275,7 @@ class AnalysisCampaignHelpTests(SimpleTestCase):
 
     @override_settings(
         MEASUREMENT_MAX_RUN_FILES=321,
-        MEASUREMENT_MAX_RUN_BYTES=654 * 1024 * 1024,
+        ANALYSIS_BATCH_MAX_RUN_BYTES=654 * 1024 * 1024,
         MEASUREMENT_MAX_ZIP_BYTES=87 * 1024 * 1024,
         ANALYSIS_IMAGE_MAX_BYTES=76 * 1024 * 1024,
         MEASUREMENT_STAGING_DAYS=17,

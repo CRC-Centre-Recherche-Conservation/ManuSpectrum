@@ -72,6 +72,16 @@ class ImagesSourceTests(ImagesCase):
             [c.value for c in partial.claims if c.field == "code"], ["S1_f1v_map2"]
         )
 
+    def test_names_differing_only_in_case_share_one_acquisition(self):
+        items = [
+            self.image(n) for n in ("F12R_UVF2.TIF", "f12r_VIS.tif", "f12r_IR.tif")
+        ]
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(left, [])
+        (partial,) = partials
+        self.assertEqual((partial.code, partial.folio), ("F12R", "12r"))
+        self.assertEqual(len(partial.item_ids), 3)
+
     def test_a_group_anchors_every_image_in_order(self):
         items = [self.image(f"S1_f1v_map2-{e}.png") for e in ("As", "Ca", "Cu")]
         (partial,) = images.partials(items, "", CODES)[0]

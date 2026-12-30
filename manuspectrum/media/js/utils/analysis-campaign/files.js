@@ -38,6 +38,38 @@ const NATURE_LABELS = {
 const RAW_CAUSES = ["unreadable_raw", "too_large", "format_vs_technique"];
 const IMAGE_SUFFIX = /\.(jpe?g|png|tiff?|bmp)$/i;
 const XLSX_SUFFIX = /\.xlsx$/i;
+const TABLE_SUFFIX = /\.(xlsx|xls|ods|csv|tsv|txt)$/i;
+
+/** The wording of the two campaign caps by refusal reason (`wordRunFull`). */
+export const CAMPAIGN_RUN_FULL_TEXTS = {
+    run_full_bytes: [
+        "acRunFullBytes",
+        "This campaign has reached its size limit ({size}).",
+    ],
+    run_full_files: [
+        "acRunFullFiles",
+        "This campaign has reached its limit of {files} files.",
+    ],
+};
+
+const sendRank = (name) => {
+    if (TABLE_SUFFIX.test(name)) return 0;
+    return IMAGE_SUFFIX.test(name) ? 2 : 1;
+};
+
+/**
+ * The entries (`{file, relativeDir}`) of a drop in the order the campaign sends
+ * them, as a new array: tables and text files, then the other files, then
+ * images, each group by name then folder. A run that reaches a cap has then
+ * taken its tables.
+ */
+export const sendOrder = (entries) =>
+    [...entries].sort(
+        (a, b) =>
+            sendRank(a.file.name) - sendRank(b.file.name) ||
+            a.file.name.localeCompare(b.file.name) ||
+            (a.relativeDir || "").localeCompare(b.relativeDir || ""),
+    );
 
 /** The label of a files-panel filter. */
 export const filterLabel = (filter) => labelOf(FILTER_LABELS, filter);

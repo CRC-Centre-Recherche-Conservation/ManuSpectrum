@@ -112,6 +112,28 @@ class AnalysisIntakeTests(IntakeCase):
             self.deposit(run, "S1_f1v_X30.mca", b"one")
         self.assertEqual(limit.call_count, 1)
 
+    def test_a_campaign_has_its_own_size_cap(self):
+        run = self.analyses_run()
+        with override_settings(
+            MEASUREMENT_MAX_RUN_BYTES=1, ANALYSIS_BATCH_MAX_RUN_BYTES=10
+        ):
+            kept = self.deposit(run, "S1_f1v_X01.mca", b"123456")
+            refused = self.deposit(run, "S1_f1v_X02.mca", b"abcdef")
+        self.assertEqual(kept.size, 6)
+        self.assertEqual(refused, intake.Rejection("S1_f1v_X02.mca", "run_full_bytes"))
+
+    def test_the_campaign_cap_bounds_the_members_of_a_zip(self):
+        run = self.analyses_run()
+        archive = zip_bytes([("S1_f1v_X01.mca", b"123"), ("S1_f1v_X02.mca", b"456")])
+        with override_settings(
+            MEASUREMENT_MAX_RUN_BYTES=1, ANALYSIS_BATCH_MAX_RUN_BYTES=100
+        ):
+            items, rejected = analysis_intake.expand(run, io.BytesIO(archive))
+        self.assertEqual((len(items), rejected), (2, []))
+        with override_settings(ANALYSIS_BATCH_MAX_RUN_BYTES=5):
+            with self.assertRaises(intake.ZipRefused):
+                analysis_intake.expand(run, io.BytesIO(archive))
+
     def test_set_aside_names_are_capped(self):
         run = self.analyses_run()
         for number in range(analysis_intake.SET_ASIDE_MAX + 3):

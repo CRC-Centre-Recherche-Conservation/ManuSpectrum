@@ -29,7 +29,7 @@ PATTERNS = (
     re.compile(r"""\bRefused\(\s*""" + CODE),
     re.compile(r"""["']reason["']:\s*""" + CODE),
 )
-INSERT = re.compile(r"def _insert\(.*?(?=\ndef )", re.DOTALL)
+INSERT = re.compile(r"def (?:_insert|_over_cap)\(.*?(?=\ndef )", re.DOTALL)
 RETURN = re.compile(r"""\breturn\s+""" + CODE)
 ZIP = re.compile(r"""\bZipRefused\(\s*""" + CODE)
 WRITE_ERRORS = re.compile(r"""WRITE_ERRORS\s*=\s*\((.*?)\)""", re.DOTALL)
@@ -43,8 +43,7 @@ def server_codes():
         for pattern in PATTERNS:
             for code in pattern.findall(text):
                 found.setdefault(code, path.name)
-        insert = INSERT.search(text)
-        if insert:
+        for insert in INSERT.finditer(text):
             for code in RETURN.findall(insert.group(0)):
                 found.setdefault(code, path.name)
         for code in ZIP.findall(text):
@@ -101,6 +100,8 @@ class ReasonCodeTests(SimpleTestCase):
             "unknown_item",
             "encrypted",
             "duplicate",
+            "run_full_bytes",
+            "run_full_files",
             "writing",
         ):
             self.assertIn(code, found)

@@ -123,8 +123,10 @@ REFUSAL_LABELS = {
     "table_too_large": gettext_noop("This table is too large to be read."),
     "empty": gettext_noop("This file is empty."),
     "not_an_image": gettext_noop("This file is not a readable image."),
+    "run_full_bytes": gettext_noop("This campaign has reached its size limit."),
+    "run_full_files": gettext_noop("This campaign has reached its file limit."),
 }
-"""Wording of the refusals the analyses intake adds to the measurement ones."""
+"""Wording of the refusals the analyses intake adds to the measurement ones, or words differently."""
 
 ERROR_LABELS = {
     "busy": gettext_noop("The campaign is being processed: try again in a moment."),

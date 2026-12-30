@@ -70,11 +70,13 @@ const build = (options = {}) => {
         ...host,
         fileBytes: options.fileBytes,
         aloneBytes: options.aloneBytes,
+        order: options.order,
+        runFullTexts: options.runFullTexts,
     });
     model.canRead = ko.pureComputed(() => false);
     model.ready = ko.observable(true);
     model.hasStored = ko.pureComputed(() => false);
-    model.setLimits(LIMITS);
+    model.setLimits({ ...LIMITS, ...options.limits });
     return { model, api, calls, phase, host };
 };
 
@@ -103,6 +105,42 @@ describe("mf-deposit mounted alone on a model of the factory", () => {
         expect(el.querySelector(".mf-limits").textContent).toContain(
             "Up to 100 files, 5 MB per file",
         );
+        model.dispose();
+    });
+
+    it("sends the files in the order the host gives, and as dropped without one", async () => {
+        const reversed = (entries) => [...entries].reverse();
+        const ordered = build({ order: reversed });
+        await ordered.model.send([entry("a.txt"), entry("b.txt")]);
+        expect(ordered.calls.map((c) => c.names)).toEqual([
+            ["b.txt"],
+            ["a.txt"],
+        ]);
+        ordered.model.dispose();
+        const plain = build();
+        await plain.model.send([entry("b.txt"), entry("a.txt")]);
+        expect(plain.calls.map((c) => c.names)).toEqual([["b.txt"], ["a.txt"]]);
+        plain.model.dispose();
+    });
+
+    it.each([
+        ["run_full_bytes", "This import has reached its size limit (500 MB)."],
+        ["run_full_files", "This import has reached its limit of 100 files."],
+    ])("words %s with the figure of the limits", async (reason, text) => {
+        const { model } = build({
+            limits: { run_bytes: 500 * 1024 * KIB },
+            answer: (entries) => ({
+                accepted: [],
+                rejected: [
+                    { name: entries[0].file.name, reason, label: "Server." },
+                ],
+            }),
+        });
+        const el = await mount(model);
+        await model.send([entry("a.txt")]);
+        await settle();
+        expect(el.textContent).toContain(text);
+        expect(el.textContent).not.toContain("Server.");
         model.dispose();
     });
 

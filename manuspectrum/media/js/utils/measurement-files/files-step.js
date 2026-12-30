@@ -1,5 +1,6 @@
 import { tv } from "../i18n";
 import { errorText, plural } from "./messages";
+import { sizeText } from "./upload-progress";
 
 /**
  * The two sources of step 2: `a` (upload) and `b` (files already stored).
@@ -126,6 +127,34 @@ export const refusalSummary = (rows) => ({
         names: g.names,
     })),
 });
+
+/** The wording of the two run caps by refusal reason, for the measurement files workflow. */
+export const RUN_FULL_TEXTS = {
+    run_full_bytes: [
+        "mfRunFullBytes",
+        "This import has reached its size limit ({size}).",
+    ],
+    run_full_files: [
+        "mfRunFullFiles",
+        "This import has reached its limit of {files} files.",
+    ],
+};
+
+/**
+ * *rows* with the refusals of *texts* worded with the caps of *limits*
+ * (`run_bytes`, `run_files`); every other row, and all of them while the
+ * limits are unknown, keep the server's label.
+ */
+export const wordRunFull = (rows, limits, texts = RUN_FULL_TEXTS) =>
+    rows.map((row) => {
+        const text = limits && texts[row.reason];
+        if (!text) return row;
+        const label = tv(text[0], text[1], {
+            size: sizeText(limits.run_bytes),
+            files: limits.run_files,
+        });
+        return { ...row, label };
+    });
 
 /** « Envoi : N / M fichiers · paquet k / m » from the progress of `sendChunks`. */
 export const sendLine = ({ sentFiles, totalFiles, chunksDone, chunks }) =>

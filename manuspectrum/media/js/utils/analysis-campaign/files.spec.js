@@ -10,6 +10,7 @@ import {
     filterLabel,
     newFiles,
     pageQuery,
+    sendOrder,
 } from "./files";
 
 const REVIEW = { state: "review" };
@@ -382,5 +383,52 @@ describe("images in the files panel", () => {
         expect(
             fileView(isolated("own", null, { closeup: null })).notes,
         ).toEqual([]);
+    });
+});
+
+describe("sendOrder", () => {
+    const names = (entries) => entries.map((e) => e.file.name);
+    const entries = (...list) =>
+        list.map((name) => ({ file: { name }, relativeDir: "" }));
+
+    it("sends tables first, then measurement files, then images, each by name", () => {
+        const dropped = entries(
+            "b.TIF",
+            "z.mca",
+            "points.xlsx",
+            "a.jpg",
+            "export.CSV",
+            "maps.zip",
+            "a.spx",
+            "old.xls",
+            "sheet.ods",
+            "rows.tsv",
+            "list.txt",
+        );
+        expect(names(sendOrder(dropped))).toEqual([
+            "export.CSV",
+            "list.txt",
+            "old.xls",
+            "points.xlsx",
+            "rows.tsv",
+            "sheet.ods",
+            "a.spx",
+            "maps.zip",
+            "z.mca",
+            "a.jpg",
+            "b.TIF",
+        ]);
+    });
+
+    it("orders same names by folder and leaves the drop untouched", () => {
+        const dropped = [
+            { file: { name: "a.mca" }, relativeDir: "y" },
+            { file: { name: "a.mca" }, relativeDir: "x" },
+        ];
+        expect(sendOrder(dropped).map((e) => e.relativeDir)).toEqual([
+            "x",
+            "y",
+        ]);
+        expect(dropped.map((e) => e.relativeDir)).toEqual(["y", "x"]);
     });
 });

@@ -171,6 +171,8 @@ class AnalysisLabelTests(SimpleTestCase):
                 "table_too_large",
                 "empty",
                 "not_an_image",
+                "run_full_bytes",
+                "run_full_files",
             },
         )
 

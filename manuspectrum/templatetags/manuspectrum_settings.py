@@ -78,7 +78,8 @@ def contact_email():
 def lab_batch_limits():
     """The bounds of a lab batch, as the server applies them.
 
-    ``run_files`` files and ``run_mb`` MB for one batch, ``zip_mb`` for a lone
+    ``run_files`` files for one batch, ``run_mb`` MB for one of measurement
+    files and ``campaign_mb`` MB for a campaign, ``zip_mb`` for a lone
     ZIP, ``image_mb`` for one image, ``table_mb`` for a table or an Annotate-On
     export; ``days`` is how long an untouched batch keeps its deposit.
     """
@@ -86,6 +87,7 @@ def lab_batch_limits():
     return {
         "run_files": settings.MEASUREMENT_MAX_RUN_FILES,
         "run_mb": settings.MEASUREMENT_MAX_RUN_BYTES // megabyte,
+        "campaign_mb": settings.ANALYSIS_BATCH_MAX_RUN_BYTES // megabyte,
         "zip_mb": settings.MEASUREMENT_MAX_ZIP_BYTES // megabyte,
         "image_mb": settings.ANALYSIS_IMAGE_MAX_BYTES // megabyte,
         "table_mb": TABLE_MAX_BYTES // megabyte,
