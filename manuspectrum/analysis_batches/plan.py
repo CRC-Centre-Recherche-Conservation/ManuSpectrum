@@ -461,6 +461,7 @@ def context(run, frames=None):
     parents = _group_parents(groups)
     wanted = groups | {p for p in parents.values() if p}
     tiles = read_tiles(analyses, wanted)
+    images, with_files = _row_items(run)
     ctx = Context(
         run=run,
         user=user,
@@ -493,8 +494,8 @@ def context(run, frames=None):
         undecided=_undecided(options),
         parents=parents,
         readable=readable,
-        images=_row_images(run),
-        with_files=_rows_with_files(run),
+        images=images,
+        with_files=with_files,
         limits=closeups.limits(),
         samples=document_samples(user, document, component_ids, nodes["sample_from"]),
         component_zones=_component_zones(component_ids, nodes["comp_zone"], readable),
@@ -519,24 +520,17 @@ def _component_zones(component_ids, node, readable):
     return dict(found)
 
 
-def _row_images(run):
-    """``{row id: [image item]}``: the deposited images each row of *run* holds, in name order, one query."""
-    found = defaultdict(list)
+def _row_items(run):
+    """``({row id: [image item]}, row ids)``: the deposited images each row of *run* holds, in name order, and the ids (text) of the rows that hold a prepared measurement file; one query."""
+    images, with_files = defaultdict(list), set()
     for item in MeasurementItem.objects.filter(
-        run=run, nature="image", state="prepared", row__isnull=False
+        run=run, nature__in=("image", "measure"), state="prepared", row__isnull=False
     ).order_by("relative_dir", "source_name", "id"):
-        found[str(item.row_id)].append(item)
-    return found
-
-
-def _rows_with_files(run):
-    """The ids (text) of the rows of *run* that hold a prepared measurement file."""
-    return frozenset(
-        str(row)
-        for row in MeasurementItem.objects.filter(
-            run=run, row__isnull=False, state="prepared", nature="measure"
-        ).values_list("row_id", flat=True)
-    )
+        if item.nature == "image":
+            images[str(item.row_id)].append(item)
+        else:
+            with_files.add(str(item.row_id))
+    return images, frozenset(with_files)
 
 
 def read_tiles(analyses, groups):
