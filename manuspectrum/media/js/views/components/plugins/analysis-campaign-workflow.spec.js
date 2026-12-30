@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const captured = vi.hoisted(() => ({
     options: null,
@@ -87,6 +87,7 @@ vi.mock(
 );
 
 import ViewModel from "views/components/plugins/analysis-campaign-workflow";
+import { forget, isNew } from "utils/measurement-files/new-workflows";
 import { campaignRead } from "utils/analysis-campaign/messages";
 
 const build = (saved) => {
@@ -99,6 +100,25 @@ const build = (saved) => {
 };
 
 const configOf = (step) => step.layoutSections[0].componentConfigs[0];
+
+describe("telling a new campaign from one opened again", () => {
+    afterEach(() => {
+        forget("wf-1");
+        window.history.replaceState(null, "", "/");
+    });
+
+    it("records a workflow built from an address that names none", () => {
+        window.history.replaceState(null, "", "/");
+        build();
+        expect(isNew("wf-1")).toBe(true);
+    });
+
+    it("records nothing for a page opened again with its workflow id", () => {
+        window.history.replaceState(null, "", "/?workflow-id=wf-1");
+        build();
+        expect(isNew("wf-1")).toBe(false);
+    });
+});
 
 describe("resuming a campaign", () => {
     const resume = async ({ state, rows = 3, url = "", saved, moveTo }) => {

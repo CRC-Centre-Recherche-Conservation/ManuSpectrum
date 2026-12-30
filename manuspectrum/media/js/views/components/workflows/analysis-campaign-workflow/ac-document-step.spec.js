@@ -1,3 +1,4 @@
+import { forget, markNew } from "utils/measurement-files/new-workflows";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const read = vi.hoisted(() => async (path) => {
@@ -558,9 +559,14 @@ describe("the Document step of the analysis campaign", () => {
         expect(form.error()).toBeNull();
     });
 
-    it("asks the server for no run when the page names no workflow yet", async () => {
+    it("asks the server for no run for a workflow this page opened new, though Arches has written its id into the address", async () => {
         const calls = server();
-        await mount();
+        markNew("r1");
+        try {
+            await mount({ search: "?workflow-id=r1" });
+        } finally {
+            forget("r1");
+        }
         expect(calls.filter((c) => /runs\/r1$/.test(c.url))).toHaveLength(0);
     });
 
