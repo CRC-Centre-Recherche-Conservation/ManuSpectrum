@@ -39,7 +39,8 @@ vi.mock(
             ...module,
             createDeposit: (options) => {
                 deposit.options = options;
-                return module.createDeposit(options);
+                deposit.model = module.createDeposit(options);
+                return deposit.model;
             },
         };
     },
@@ -106,6 +107,7 @@ const LIMITS = {
     zip_bytes: 1000000,
     file_bytes: 500000,
     run_files: 500,
+    run_bytes: 1024 * 1024 * 1024,
     image_bytes: 900000,
     table_bytes: 400000,
 };
@@ -667,6 +669,44 @@ describe("the Data step of the analysis campaign", () => {
         await deposit.options.onSent();
         await settle();
         expect(requests()).toContain("POST runs/r1/prepare");
+    });
+
+    it("sends tables first and words each cap of the campaign with its figure", async () => {
+        world.run = { ...RUN, state: "collecting" };
+        world.counts = {
+            measure: 0,
+            image: 0,
+            table: 0,
+            annotations: 0,
+            set_aside: 0,
+        };
+        world.rows = [];
+        world.items = [];
+        const { el } = await mount();
+        const sent = [];
+        deposit.options.api.uploadFiles = vi.fn(async (runId, entries) => {
+            sent.push(...entries.map((e) => e.file.name));
+            return {
+                accepted: [],
+                rejected: [
+                    { name: "a.jpg", reason: "run_full_bytes" },
+                    { name: "b.mca", reason: "run_full_files" },
+                ],
+            };
+        });
+        const dropped = (name) => ({
+            file: { name, size: 10 },
+            relativeDir: "",
+        });
+        await deposit.model.send(["a.jpg", "b.mca", "points.csv"].map(dropped));
+        await settle();
+        expect(sent).toEqual(["points.csv", "b.mca", "a.jpg"]);
+        expect(el.textContent).toContain(
+            "This campaign has reached its size limit (1 GB).",
+        );
+        expect(el.textContent).toContain(
+            "This campaign has reached its limit of 500 files.",
+        );
     });
 
     it("does not read when the upload left nothing new to read", async () => {

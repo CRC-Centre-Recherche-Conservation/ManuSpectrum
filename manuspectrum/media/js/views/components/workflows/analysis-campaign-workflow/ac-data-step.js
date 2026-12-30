@@ -34,7 +34,12 @@ import {
     formOf,
     optionsOf,
 } from "utils/analysis-campaign/document";
-import { depositLimits, depositPhase } from "utils/analysis-campaign/files";
+import {
+    depositLimits,
+    depositPhase,
+    CAMPAIGN_RUN_FULL_TEXTS,
+    sendOrder,
+} from "utils/analysis-campaign/files";
 import { natureLines, statusLine } from "utils/analysis-campaign/natures";
 import {
     editable as isEditable,
@@ -503,6 +508,8 @@ const viewModel = function (params) {
         },
         unsent: heldOn(form, "msUnsent", () => ko.observable(null)),
         ...depositLimits(() => limits),
+        order: sendOrder,
+        runFullTexts: CAMPAIGN_RUN_FULL_TEXTS,
     });
     Object.assign(self, deposit);
     self.hasStored = ko.observable(true);

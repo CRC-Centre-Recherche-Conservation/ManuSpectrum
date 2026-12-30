@@ -64,10 +64,10 @@ def _counter(members, kinds):
 def partials(items, shelfmark, codes):
     """``(partials, ungrouped_ids)`` of the items of nature ``image``.
 
-    Images sharing a folder and an acquisition key, three or more, are one
-    ``imaging`` partial whose ``code`` is the key and whose ``item_ids`` are in
-    file-name order; the others are returned as ids, in file-name order. The
-    technique is claimed only when the key holds a known code. A group forms
+    Images sharing a folder and an acquisition key (compared case-folded), three
+    or more, are one ``imaging`` partial whose ``code`` is the key as the first
+    file name writes it and whose ``item_ids`` are in file-name order; the others
+    are returned as ids, in file-name order. The technique is claimed only when the key holds a known code. A group forms
     only from names whose last segment is a band label (``365nm``, ``UV``), a
     label (an element) or plain numbers that are not consecutive; a zero-padded
     number, consecutive numbers and a segment read as a measurement code stay
@@ -86,17 +86,20 @@ def partials(items, shelfmark, codes):
         ):
             ungrouped.append(item)
         else:
-            candidates[(item.relative_dir, _key(item.source_name))].append(item)
+            candidates[(item.relative_dir, _key(item.source_name).casefold())].append(
+                item
+            )
     groups = {}
     for group, members in candidates.items():
         if _counter(members, kinds):
             ungrouped.extend(members)
         else:
             groups[group] = members
-    for (folder, key), members in groups.items():
+    for (folder, _), members in groups.items():
         if len(members) < MIN_MAPS:
             ungrouped.extend(members)
             continue
+        key = _key(members[0].source_name)
         locator = folder or members[0].source_name
         reading = matching.read_name(key, folder, shelfmark, codes)
         folio = folio_key(reading.folio)

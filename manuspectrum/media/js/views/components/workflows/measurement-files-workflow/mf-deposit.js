@@ -25,6 +25,7 @@ import {
     sendLine,
     stepState,
     uploadPercent,
+    wordRunFull,
     zipLine,
 } from "utils/measurement-files/files-step";
 import {
@@ -67,6 +68,8 @@ const CLOCK_MS = 1000;
  * @param {object} [options.ready] host observable: false until the host has loaded its run (default: true)
  * @param {Function} [options.fileBytes] `(entry) => bytes`, replaces the limits' `file_bytes`
  * @param {Function} [options.aloneBytes] `(entry) => bytes`, the limits' `alone_bytes`
+ * @param {Function} [options.order] `(entries) => entries`, the order a batch is sent in (default: as collected)
+ * @param {object} [options.runFullTexts] the wording of the run caps (default: the measurement files' `RUN_FULL_TEXTS`)
  *
  * Returns the members the markup binds (`state`, `locked`, `dragging`,
  * `collecting`, `progress`, `sending`, `refusals`, `refusalView`,
@@ -95,6 +98,8 @@ export const createDeposit = ({
     ready = ko.observable(true),
     fileBytes,
     aloneBytes,
+    order = (entries) => entries,
+    runFullTexts,
 }) => {
     const self = {};
     const guard = createUnloadGuard(window);
@@ -134,7 +139,9 @@ export const createDeposit = ({
             received: received(),
         }),
     );
-    self.refusalView = ko.pureComputed(() => refusalSummary(self.refusals()));
+    self.refusalView = ko.pureComputed(() =>
+        refusalSummary(wordRunFull(self.refusals(), limits, runFullTexts)),
+    );
     self.refusedHead = ko.pureComputed(() =>
         plural(
             self.refusalView().total,
@@ -226,7 +233,7 @@ export const createDeposit = ({
         ticker = setInterval(() => clock(Date.now()), CLOCK_MS);
         self.sending(true);
         try {
-            const plan = planChunks(entries, planLimits());
+            const plan = planChunks(order(entries), planLimits());
             const refused = [...plan.refused];
             let extracted = 0;
             const chunks = plan.chunks;

@@ -230,6 +230,14 @@ def document_of(resource_id):
         ),
         key=lambda t: UUID.sub(EPHEMERAL, json.dumps(t, sort_keys=True, default=str)),
     )
+    for name in ("ids", "strings"):
+        if isinstance(doc.get(name), list):
+            doc[name] = sorted(
+                doc[name],
+                key=lambda v: UUID.sub(
+                    EPHEMERAL, json.dumps(v, sort_keys=True, default=str)
+                ),
+            )
     return json.loads(
         json.dumps(
             {

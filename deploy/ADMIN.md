@@ -554,7 +554,8 @@ is listed with its reason. A reviewer (`Resource Reviewer`) can publish what a r
   - `ANALYSIS_BATCH_BULK_WRITE` (`True`): the writer inserts the tiles of the resources it creates in bulk; `False`
     saves each with `Tile.save`, the slower reference path.
   - `MEASUREMENT_*` (file size, files and bytes per request and per run, ZIP size, staging days) bound the
-    deposit of files, as for measurement files; a campaign takes at most 500 files and 500 MB per run.
+    deposit of files, as for measurement files; a campaign takes at most 500 files and, through
+    `ANALYSIS_BATCH_MAX_RUN_BYTES`, 1 GB per run (500 MB for a measurement-files run).
 
 #### Images of a campaign
 
@@ -564,7 +565,7 @@ is listed with its reason. A reviewer (`Resource Reviewer`) can publish what a r
   them, with the error shown; the workflow's retry action publishes them again.
 - **Staging disk.** The uploaded images sit in `MEDIA_ROOT/measurement-staging/` until the campaign is written and
   for 30 days after (`MEASUREMENT_STAGING_DAYS`, daily purge above). The purge keeps the rows of a run that holds written
-  or kept rows, so the summary and « Delete » still work; only the bytes go. Size the disk for the deposit cap, 500 MB
+  or kept rows, so the summary and « Delete » still work; only the bytes go. Size the disk for the deposit cap, 1 GB
   per campaign, times the campaigns of a month.
 - **Per-image cap.** `ANALYSIS_IMAGE_MAX_BYTES` (100 MB, in `settings.py`) refuses a larger image with
   `image_too_large`; nginx's `client_max_body_size 100m` on the upload routes is the same figure, so raising one

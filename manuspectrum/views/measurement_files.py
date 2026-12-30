@@ -405,15 +405,14 @@ def move_empty_run(run, document_id, project_id, error, check):
     return locked, None
 
 
-def limits():
-    """The bounds that apply to the uploads of a run: the six measurement keys."""
+def limits(run):
+    """The bounds that apply to the uploads of *run*, and what it already holds (``intake.run_limits``)."""
     return {
         "request_files": settings.MEASUREMENT_MAX_REQUEST_FILES,
         "request_bytes": settings.MEASUREMENT_MAX_REQUEST_BYTES,
         "zip_bytes": settings.MEASUREMENT_MAX_ZIP_BYTES,
         "file_bytes": intake.max_file_bytes(),
-        "run_files": settings.MEASUREMENT_MAX_RUN_FILES,
-        "run_bytes": settings.MEASUREMENT_MAX_RUN_BYTES,
+        **intake.run_limits(run),
     }
 
 
@@ -424,7 +423,8 @@ class RunView(RunBase):
     comes with ``undoing`` and ``undone``. ``?with=`` takes a comma list:
     ``status`` adds ``document_status`` (about five queries per Analysis, so
     polls leave it out), ``limits`` adds the bounds that apply to this run's
-    uploads (``request_*``, ``zip_bytes``, ``file_bytes``, ``run_*``).
+    uploads (``request_*``, ``zip_bytes``, ``file_bytes``, ``run_*``) and what
+    it holds (``used_*``).
     """
 
     def get(self, request, run_id):
@@ -457,7 +457,7 @@ class RunView(RunBase):
             except PermissionDenied:
                 payload["document_status"] = None
         if "limits" in wanted:
-            payload["limits"] = limits()
+            payload["limits"] = limits(run)
         return _json(payload)
 
 

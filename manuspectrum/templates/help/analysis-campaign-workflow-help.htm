@@ -183,7 +183,7 @@
         </p>
 
         <p>
-            {% blocktrans trimmed with files=limits.run_files run_mb=limits.run_mb zip_mb=limits.zip_mb image_mb=limits.image_mb table_mb=limits.table_mb days=limits.days %}
+            {% blocktrans trimmed with files=limits.run_files run_mb=limits.campaign_mb zip_mb=limits.zip_mb image_mb=limits.image_mb table_mb=limits.table_mb days=limits.days %}
                 Sizes: each file is limited to the maximum file size of an
                 analysis; a campaign holds at most {{ files }} files and
                 {{ run_mb }} MB; a ZIP alone may reach {{ zip_mb }} MB, an

@@ -15896,6 +15896,15 @@ msgstr "Suit le fichier qui lui est associé."
 msgid "This import has reached its file limit."
 msgstr "Cet import a atteint sa limite de fichiers."
 
+msgid "This import has reached its size limit."
+msgstr "Cet import a atteint sa limite de taille."
+
+msgid "This import has reached its size limit ({size})."
+msgstr "Cet import a atteint sa limite de taille ({size})."
+
+msgid "This import has reached its limit of {files} files."
+msgstr "Cet import a atteint sa limite de {files} fichiers."
+
 msgid "Already in this import."
 msgstr "Déjà dans cet import."
 
@@ -16208,6 +16217,18 @@ msgstr "Notes à traduire"
 
 msgid "This file is not a readable image."
 msgstr "Ce fichier n'est pas une image lisible."
+
+msgid "This campaign has reached its size limit."
+msgstr "Cette campagne a atteint sa limite de taille."
+
+msgid "This campaign has reached its file limit."
+msgstr "Cette campagne a atteint sa limite de fichiers."
+
+msgid "This campaign has reached its size limit ({size})."
+msgstr "Cette campagne a atteint sa limite de taille ({size})."
+
+msgid "This campaign has reached its limit of {files} files."
+msgstr "Cette campagne a atteint sa limite de {files} fichiers."
 
 
 # analysis campaign: last defects

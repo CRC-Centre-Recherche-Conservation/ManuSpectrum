@@ -3390,7 +3390,9 @@ class LimitsTests(ApiCase):
                 "zip_bytes": settings.MEASUREMENT_MAX_ZIP_BYTES,
                 "file_bytes": intake.max_file_bytes(),
                 "run_files": settings.MEASUREMENT_MAX_RUN_FILES,
-                "run_bytes": settings.MEASUREMENT_MAX_RUN_BYTES,
+                "run_bytes": settings.ANALYSIS_BATCH_MAX_RUN_BYTES,
+                "used_files": 0,
+                "used_bytes": 0,
                 "image_bytes": settings.ANALYSIS_IMAGE_MAX_BYTES,
                 "table_bytes": batch_constants.TABLE_MAX_BYTES,
             },
@@ -3408,7 +3410,55 @@ class LimitsTests(ApiCase):
         self.assertEqual(body["limits"]["request_bytes"], 1234)
         self.assertEqual(body["limits"]["image_bytes"], 5678)
 
-    def test_the_measurement_limits_keep_their_six_keys(self):
+    def test_a_campaign_holds_one_gigabyte_and_a_measurement_run_half(self):
+        campaign, files = self.make_batch(), self.make_run()
+        sizes = [
+            self.client.get(url, {"with": "limits"}).json()["limits"]["run_bytes"]
+            for url in (
+                self.name("run", campaign),
+                reverse("api-measurement-run", args=[files.id]),
+            )
+        ]
+        self.assertEqual(sizes, [1024**3, 500 * 1024 * 1024])
+
+    def test_the_limits_report_what_the_campaign_holds(self):
+        run = self.make_batch()
+        self.measure(run, "a.mca")
+        self.measure(run, "b.mca")
+        body = self.client.get(self.name("run", run), {"with": "limits"}).json()
+        self.assertEqual(
+            (body["limits"]["used_files"], body["limits"]["used_bytes"]), (2, 2)
+        )
+
+    def test_the_two_campaign_caps_are_worded_without_import(self):
+        for language, size, files in (
+            ("en", "This campaign has reached its size limit.", "file limit"),
+            (
+                "fr",
+                "Cette campagne a atteint sa limite de taille.",
+                "limite de fichiers",
+            ),
+        ):
+            run = self.make_batch()
+            run.language = language
+            run.save(update_fields=["language"])
+            with override_settings(ANALYSIS_BATCH_MAX_RUN_BYTES=1):
+                by_size = self.post_files(run, [SimpleUploadedFile("a.mca", b"12")])
+            with override_settings(MEASUREMENT_MAX_RUN_FILES=0):
+                by_count = self.post_files(run, [SimpleUploadedFile("b.mca", b"12")])
+            with self.subTest(language=language):
+                self.assertEqual(
+                    [r["reason"] for r in by_size.json()["rejected"]],
+                    ["run_full_bytes"],
+                )
+                self.assertEqual(by_size.json()["rejected"][0]["label"], size)
+                self.assertEqual(
+                    [r["reason"] for r in by_count.json()["rejected"]],
+                    ["run_full_files"],
+                )
+                self.assertIn(files, by_count.json()["rejected"][0]["label"])
+
+    def test_the_measurement_limits_keep_their_eight_keys(self):
         run = self.make_run()
         body = self.client.get(
             reverse("api-measurement-run", args=[run.id]), {"with": "limits"}
@@ -3422,6 +3472,8 @@ class LimitsTests(ApiCase):
                 "file_bytes",
                 "run_files",
                 "run_bytes",
+                "used_files",
+                "used_bytes",
             },
         )
 
