@@ -6,7 +6,7 @@ from django.utils import timezone
 from arches.extensions.controlled_lists.models import ListItem, ListItemValue
 from openpyxl import load_workbook
 
-from manuspectrum.analysis_batches import geometry, rows, workbook
+from manuspectrum.analysis_batches import geometry, rows, targets, workbook
 from manuspectrum.analysis_batches.sources import table
 from manuspectrum.analysis_batches.sources.base import folio_key
 from manuspectrum.measurement_files.decisions import FAMILIES, MACRO_MICRO
@@ -116,7 +116,7 @@ class HeaderTests(WorkbookCase):
 class TechniqueListTests(WorkbookCase):
     def column(self, run):
         book, _ = self.sheets(run)
-        return [c.value for c in book.worksheets[1]["A"] if c.value][1:]
+        return [c.value for c in book.worksheets[3]["A"] if c.value][1:]
 
     def test_no_hand_written_technique_vocabulary_is_left(self):
         self.assertFalse(hasattr(workbook, "TECHNIQUE_WORDS"))
@@ -195,7 +195,7 @@ class BlankWorkbookTests(WorkbookCase):
                 answer = self.get(run)
                 self.assertEqual(answer.status_code, 200)
                 book = load_workbook(io.BytesIO(answer.content))
-                data, lists, notice = book.worksheets
+                data, example, notice, lists = book.worksheets
                 self.assertEqual(
                     [c.value for c in data[1]],
                     [h for _, h in workbook.HEADERS["en"]],
@@ -367,12 +367,15 @@ class BuildTests(WorkbookCase):
             [c.value for c in first[1]], [h for _, h in workbook.HEADERS["en"]]
         )
         self.assertEqual(first.freeze_panes, "A2")
-        self.assertEqual(len(book.worksheets), 3)
+        self.assertEqual(len(book.worksheets), 4)
 
-    def test_the_lists_are_on_the_second_sheet_and_the_notice_on_the_third(self):
+    def test_the_sheets_are_measurements_example_notice_and_lists(self):
         run = self.run_with()
         book, _ = self.sheets(run, LABELS)
-        lists, notice = book.worksheets[1], book.worksheets[2]
+        self.assertEqual(
+            book.sheetnames, ["Measurements", "Example", "Notice", "Lists"]
+        )
+        notice, lists = book.worksheets[2], book.worksheets[3]
         column = [c.value for c in lists["A"] if c.value]
         self.assertEqual(column[1:], MAIN_FIRST)
         self.assertGreater(len([c for c in notice["A"] if c.value]), 2)
@@ -408,6 +411,7 @@ class BuildTests(WorkbookCase):
         found = {
             str(v.sqref)[0]: v
             for v in book.worksheets[0].data_validations.dataValidation
+            if v.type == "list"
         }
         by_header = {c.value: c.column_letter for c in book.worksheets[0][1] if c.value}
         technique = found[by_header["Technique"]]
@@ -419,7 +423,7 @@ class BuildTests(WorkbookCase):
         self.assertEqual(folio.errorStyle, "warning")
         self.assertEqual(technique.errorStyle, "warning")
         self.assertEqual(
-            [c.value for c in book.worksheets[1]["C"] if c.value][1:],
+            [c.value for c in book.worksheets[3]["C"] if c.value][1:],
             ["1r", "1v", "f. 2r", "Garde 3"],
         )
 
@@ -439,10 +443,11 @@ class BuildTests(WorkbookCase):
         self.make_row(run, 0, code="X1")
         book, _ = self.sheets(run, ())
         validations = book.worksheets[0].data_validations.dataValidation
-        columns = {str(v.sqref)[0] for v in validations}
+        columns = {str(v.sqref)[0] for v in validations if v.formula1}
         header = {c.value: c.column_letter for c in book.worksheets[0][1] if c.value}
         self.assertNotIn(header["Folio"], columns)
-        self.assertEqual(len(validations), 2)
+        self.assertEqual({v.type for v in validations if v.formula1}, {"list"})
+        self.assertEqual(len([v for v in validations if v.formula1]), 2)
 
     def test_five_hundred_lines_are_written_and_read_back(self):
         run = self.run_with()
@@ -474,6 +479,140 @@ class BuildTests(WorkbookCase):
         )
         _, data = self.sheets(run)
         self.assertEqual(len(self.lines_of(data)), 500)
+
+
+class HelpTests(WorkbookCase):
+    def build(self, language="en", labels=LABELS):
+        run = self.run_with()
+        run.language = language
+        self.make_row(run, 0, code="X1")
+        book, data = self.sheets(run, labels)
+        return book, data
+
+    def test_every_column_of_both_languages_has_an_input_message_within_excel_limits(
+        self,
+    ):
+        for language in ("en", "fr"):
+            with self.subTest(language=language):
+                book, _ = self.build(language)
+                data = book.worksheets[0]
+                headers = [c.value for c in data[1]]
+                shown = {}
+                for v in data.data_validations.dataValidation:
+                    self.assertTrue(v.showInputMessage)
+                    shown[v.promptTitle] = v.prompt
+                    self.assertLessEqual(len(v.promptTitle), 32)
+                    self.assertLessEqual(len(v.prompt), 255)
+                    self.assertEqual(
+                        str(v.sqref),
+                        f"{data[1][headers.index(v.promptTitle)].column_letter}2:{data[1][headers.index(v.promptTitle)].column_letter}501",
+                    )
+                self.assertEqual(sorted(shown), sorted(headers))
+                for text in shown.values():
+                    self.assertTrue(text)
+
+    def test_the_input_message_names_an_example_and_french_is_translated(self):
+        book, _ = self.build("fr")
+        data = book.worksheets[0]
+        prompts = {
+            v.promptTitle: v.prompt for v in data.data_validations.dataValidation
+        }
+        self.assertIn("Exemple : ", prompts["Date"])
+        self.assertIn("14/03/2026", prompts["Date"])
+        self.assertIn("oui ou non", prompts["Prélèvement"])
+        self.assertNotIn("Example", prompts["Fichier"])
+
+    def test_the_list_columns_keep_their_list_and_get_the_message_on_it(self):
+        book, _ = self.build()
+        data = book.worksheets[0]
+        by_title = {v.promptTitle: v for v in data.data_validations.dataValidation}
+        for header in ("Technique", "Sample", "Folio"):
+            self.assertEqual(by_title[header].type, "list")
+            self.assertTrue(by_title[header].showInputMessage)
+        self.assertIsNone(by_title["Code"].type)
+
+    def test_each_header_carries_the_same_text_as_a_comment(self):
+        book, _ = self.build()
+        data = book.worksheets[0]
+        prompts = {
+            v.promptTitle: v.prompt for v in data.data_validations.dataValidation
+        }
+        for cell in data[1]:
+            self.assertEqual(cell.comment.text, prompts[cell.value])
+            self.assertEqual(cell.comment.author, "ManuSpectrum")
+            self.assertGreaterEqual(cell.comment.height, 78)
+
+    def test_the_notice_adds_one_line_per_column_after_the_general_lines(self):
+        book, _ = self.build()
+        notice = [c.value for c in book.worksheets[2]["A"] if c.value]
+        data = book.worksheets[0]
+        prompts = {
+            v.promptTitle: v.prompt for v in data.data_validations.dataValidation
+        }
+        self.assertEqual(
+            notice[-9:], [f"{h}: {prompts[h]}" for h in [c.value for c in data[1]]]
+        )
+        self.assertEqual(notice[0], "Enter the information the files do not provide.")
+
+    def test_the_example_sheet_has_the_headers_four_lines_and_a_grey_note_below(self):
+        for language, note in (
+            ("en", "This sheet is an example: it is never read."),
+            ("fr", "Cette feuille est un exemple"),
+        ):
+            with self.subTest(language=language):
+                book, _ = self.build(language)
+                sheet = book.worksheets[1]
+                self.assertEqual(
+                    [c.value for c in sheet[1]],
+                    [c.value for c in book.worksheets[0][1]],
+                )
+                filled = [r for r in sheet.iter_rows(min_row=2) if r[0].value]
+                self.assertEqual(len(filled), 5)
+                last = filled[-1][0]
+                self.assertIn(note, last.value)
+                self.assertTrue(last.font.i)
+                self.assertGreater(last.row, 5)
+                self.assertTrue(all(c.value is None for c in sheet[sheet.max_row][1:]))
+
+    def test_the_example_lines_use_the_lists_of_the_run_language(self):
+        book, _ = self.build("fr")
+        sheet = book.worksheets[1]
+        lists = book.worksheets[3]
+        techniques = [c.value for c in lists["A"] if c.value][1:]
+        folios = [c.value for c in lists["C"] if c.value][1:]
+        rows = [[c.value for c in r] for r in sheet.iter_rows(min_row=2, max_row=5)]
+        self.assertTrue(all(r[2] in techniques for r in rows))
+        self.assertTrue(all(r[3] in folios for r in rows))
+        self.assertEqual(rows[0][3], folios[0])
+        self.assertEqual(rows[1][6], "oui")
+        self.assertEqual(rows[2][6], "non")
+        self.assertTrue(rows[2][8])
+        self.assertIn("/", rows[3][1])
+        self.assertEqual(rows[0][4], "14/03/2026")
+
+    def test_the_example_without_a_manifest_or_a_list_uses_generic_labels(self):
+        book, _ = self.build(labels=())
+        rows = [
+            [c.value for c in r]
+            for r in book.worksheets[1].iter_rows(min_row=2, max_row=5)
+        ]
+        self.assertEqual([r[3] for r in rows], ["12r", "12r", "12v", "12v"])
+        with mock.patch.object(targets, "items_of", return_value={}):
+            book, _ = self.build()
+        rows = [
+            [c.value for c in r]
+            for r in book.worksheets[1].iter_rows(min_row=2, max_row=5)
+        ]
+        self.assertEqual({r[2] for r in rows}, {None})
+
+    def test_example_lines_are_never_read_back(self):
+        run = self.run_with()
+        self.make_row(run, 0, code="Z9", name="Z9_f1r.mca")
+        _, data = self.sheets(run, LABELS)
+        found = self.lines_of(data)
+        self.assertEqual([line["code"] for line in found], ["Z9"])
+        book = load_workbook(io.BytesIO(data))
+        self.assertGreater(book.worksheets[1].max_row, 4)
 
 
 class FolioChoiceTests(WorkbookCase):

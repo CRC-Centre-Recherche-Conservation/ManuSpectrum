@@ -14345,6 +14345,39 @@ msgstr "ponctuelle"
 msgid "Measurement spot"
 msgstr "Point de mesure"
 
+msgid "The analysis code; the family, the number and the page are read from it"
+msgstr "Le code de l'analyse ; la famille, le numéro et la page en sont lus"
+
+msgid "The name of the measurement file as uploaded, with its folder only when two files share a name"
+msgstr "Le nom du fichier de mesure tel que déposé, avec son dossier seulement quand deux fichiers portent le même nom"
+
+msgid "A technique of the Lists sheet"
+msgstr "Une technique de la feuille Listes"
+
+msgid "The page, as the manifest of the document names it when it has one (Lists sheet)"
+msgstr "La page, telle que le manifeste du document la nomme s'il en a un (feuille Listes)"
+
+msgid "The day of the measurement, written {date_form}"
+msgstr "Le jour de la mesure, écrit {date_form}"
+
+msgid "A word locating the measurement: a colour, a motif, a place on the page"
+msgstr "Un mot qui situe la mesure : une couleur, un motif, un endroit de la page"
+
+msgid "Whether a sample was taken: {yes} or {no}"
+msgstr "Si un prélèvement a été fait : {yes} ou {no}"
+
+msgid "The identifier of the measurement point"
+msgstr "L'identifiant du point de mesure"
+
+msgid "Free text"
+msgstr "Texte libre"
+
+msgid "Example: {value}"
+msgstr "Exemple : {value}"
+
+msgid "This sheet is an example: it is never read. Fill in the « Measurements » sheet."
+msgstr "Cette feuille est un exemple : elle n'est jamais lue. Remplissez la feuille « Mesures »."
+
 msgid "Enter the information the files do not provide."
 msgstr "Renseignez les informations que les fichiers ne fournissent pas."
 
