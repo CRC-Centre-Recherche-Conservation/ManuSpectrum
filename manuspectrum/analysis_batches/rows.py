@@ -52,7 +52,9 @@ from manuspectrum.constants.analysis_batches import (
     MAX_BULK_ROWS,
     MAX_TYPED_ROWS,
     ROW_KINDS,
+    ROW_TYPES,
     TABLE_SCAN_ROWS,
+    TYPED_ONLY_FIELDS,
 )
 from manuspectrum.measurement_files import matching, prepare, staging
 from manuspectrum.measurement_files.catalogue import fold
@@ -227,15 +229,71 @@ def _successors(rows, anchors_of_row, groups):
     return found
 
 
-def _with_typed_rows(partials, old_rows, codes, shelfmark):
+HAND_IDENTITY_FIELDS = ("code", "folio")
+"""The fields a hand group takes from its head row alone."""
+
+
+def hand_part(row, skip=()):
+    """The part of a hand group that *row* stands for: ``{"row", "anchors", "claims"}``, its typed claims as ``{"field", "value", "raw"}`` but those whose locator names a row in *skip*."""
+    skipped = {f"{merge.TYPED_ANCHOR}{r}" for r in skip}
+    return {
+        "row": str(row.id),
+        "anchors": list(row.anchors or ()),
+        "claims": [
+            {"field": c.field, "value": c.value, "raw": c.raw}
+            for claims in _typed_claims(row).values()
+            for c in claims
+            if c.locator not in skipped
+        ],
+    }
+
+
+def _part_claims(part):
+    """``{field: [Claim]}``: the typed claims a hand group's *part* held, located at its row."""
+    found = {}
+    for held in part.get("claims", ()):
+        found.setdefault(held["field"], []).append(
+            Claim(
+                held["field"],
+                held["value"],
+                held.get("raw", ""),
+                TYPED,
+                f"{merge.TYPED_ANCHOR}{part['row']}",
+            )
+        )
+    return found
+
+
+def _group_of(groups):
+    """``{anchor: group key}`` of *groups*, the first group naming an anchor."""
+    found = {}
+    for key, members in groups.items():
+        for anchor in merge.anchors_of(members):
+            found.setdefault(anchor, key)
+    return found
+
+
+def _with_typed_rows(partials, old_rows, codes, shelfmark, options=None):
     """``(partials, successors)``: the typed rows fed in, the typed claims carried.
 
     A row of origin ``typed`` is a partial of its own. Every typed claim of an
     old row is added to the first partial of the group that follows it, a value
     already carried for a field once. A row holding typed claims whose sources
     are gone becomes a typed row. ``successors`` maps a row id to the key of its
-    group (``merge.grouped`` keys).
+    group (``merge.grouped`` keys), the rows holding a hand group's head first:
+    the first row to follow a group is the one whose id the group's row keeps.
+    The groups are those ``merge`` makes, the
+    person's groupings in *options* included. In a group the person joined, the
+    head row's values come first, a field a row typed is not typed again by
+    the next, and the identity fields (``HAND_IDENTITY_FIELDS``) are the head's
+    alone.
+
+    A grouping the person has just undone (``options["unjoined"]``, entries
+    with their ``head`` anchors and the ``parts`` they absorbed) gives the row
+    that held it only its head's anchors and the typed claims of its own, and
+    gives each part's typed claims back to the group holding the part's anchors.
     """
+    unjoined = targets.anchor_sets((options or {}).get("unjoined"), 2)
     typed_of = {row.id: _typed_claims(row) for row in old_rows}
     anchors = {}
     result = list(partials)
@@ -246,28 +304,100 @@ def _with_typed_rows(partials, old_rows, codes, shelfmark):
         else:
             anchors[row.id] = set(row.anchors or ())
     sources = {a for p in result for a in p.anchors}
+    for entry in unjoined:
+        head = set(entry.get("head") or ())
+        locators = {f"{merge.TYPED_ANCHOR}{p['row']}" for p in entry.get("parts", ())}
+        for row in old_rows:
+            if row.origin != TYPED and anchors[row.id] & set(entry["anchors"]):
+                if head and anchors[row.id] & head:
+                    anchors[row.id] &= head
+                typed_of[row.id] = {
+                    field: kept
+                    for field, claims in typed_of[row.id].items()
+                    if (kept := [c for c in claims if c.locator not in locators])
+                }
+        for part in entry.get("parts", ()):
+            if part["claims"] and not sources & set(part["anchors"]):
+                partial = _typed_partial(
+                    SimpleNamespace(id=part["row"], kind="point"),
+                    _part_claims(part),
+                    codes,
+                    shelfmark,
+                )
+                result.append(partial)
+                sources.update(partial.anchors)
     for row in old_rows:
         if row.origin != TYPED and typed_of[row.id] and not anchors[row.id] & sources:
             anchors[row.id] = {f"{merge.TYPED_ANCHOR}{row.id}"}
             result.append(_typed_partial(row, typed_of[row.id], codes, shelfmark))
-    groups = merge.grouped(result)
+    groups, by_hand = merge.grouped(result, options)
     successors = _successors(old_rows, anchors, groups)
+
+    def is_head(row):
+        return bool(anchors[row.id] & by_hand.get(successors.get(row.id), set()))
+
+    by_id = {row.id: row for row in old_rows}
+    successors = {
+        rid: successors[rid]
+        for rid in sorted(successors, key=lambda rid: not is_head(by_id[rid]))
+    }
+
     added = {}
-    for row in old_rows:
+    for row in sorted(old_rows, key=lambda r: not is_head(r)):
         key = successors.get(row.id)
         if key is None:
             continue
         slot = added.setdefault(key, {})
         for field, claims in typed_of[row.id].items():
+            if key in by_hand and (
+                field in slot or (field in HAND_IDENTITY_FIELDS and not is_head(row))
+            ):
+                continue
             by_value = slot.setdefault(field, {})
             for claim in claims:
                 by_value.setdefault(merge.normal(claim.value), claim)
+    where = _group_of(groups)
+    for entry in unjoined:
+        for part in entry.get("parts", ()):
+            locator = f"{merge.TYPED_ANCHOR}{part['row']}"
+            key = next(
+                (where[a] for a in (*part["anchors"], locator) if a in where), None
+            )
+            if key is None:
+                continue
+            slot = added.setdefault(key, {})
+            for claims in _part_claims(part).values():
+                for claim in claims:
+                    slot.setdefault(claim.field, {}).setdefault(
+                        merge.normal(claim.value), claim
+                    )
     at = {id(p): i for i, p in enumerate(result)}
     for key, fields in added.items():
         head = groups[key][0]
         carried = tuple(c for by_value in fields.values() for c in by_value.values())
         result[at[id(head)]] = dataclasses.replace(head, claims=head.claims + carried)
     return result, successors
+
+
+def _unplace_misfits(drafts, options, priority):
+    """*drafts* without the typed position that does not fit the row's kind: frames on a point row (a single position stands for one frame on an imaging row)."""
+    result = []
+    for draft in drafts:
+        cell = draft.cells.get("position") or {}
+        value = cell.get("value")
+        if (
+            cell.get("source") == TYPED
+            and draft.kind == "point"
+            and placement.is_frames(value)
+        ):
+            cells, _state = _unplaced(
+                SimpleNamespace(cells=draft.cells, state="draft", analysis_id=None),
+                options,
+                priority,
+            )
+            draft = dataclasses.replace(draft, cells=cells)
+        result.append(draft)
+    return result
 
 
 def _unplace_moved(drafts, old_rows, successors, options, priority):
@@ -509,7 +639,9 @@ def _read_sources(run, items, shelfmark, codes, known_columns, genres, excluded)
             _fail(item, failure_of(error))
             continue
         found.extend(_anchored(item, partials))
-    grouped, ungrouped = images.partials(items, shelfmark, codes)
+    grouped, ungrouped = images.partials(
+        items, shelfmark, codes, run.options.get("splits") or ()
+    )
     found.extend(grouped)
     return found, decide, zones, ungrouped
 
@@ -544,7 +676,7 @@ def _distinct(decide):
 
 
 def _write_rows(run, drafts, old_rows, successors):
-    """Save *drafts*: each into the first row that followed it, else as a new row.
+    """Save *drafts*: each into the first row that followed it (in the order of *successors*), else as a new row.
 
     A row in ``FIXED_STATES`` is the only record of what the writer did: it is
     never deleted, re-keyed or edited, whatever the rebuild reads. A draft
@@ -557,11 +689,11 @@ def _write_rows(run, drafts, old_rows, successors):
     """
     by_key = {d.key: d for d in drafts}
     followers = {}
-    for row in old_rows:
-        key = successors.get(row.id)
-        key = merge.stored_key(key) if key is not None else None
-        if key in by_key:
-            followers.setdefault(key, []).append(row)
+    by_id = {r.id: r for r in old_rows}
+    for row_id, key in successors.items():
+        key = merge.stored_key(key)
+        if key in by_key and row_id in by_id:
+            followers.setdefault(key, []).append(by_id[row_id])
     fixed = [r for r in old_rows if r.state in FIXED_STATES]
     fixed_by_key = {r.key: r for r in fixed}
     fixed_by_analysis = {str(r.analysis_id): r for r in fixed if r.analysis_id}
@@ -750,7 +882,9 @@ def build_rows(run, cards=None):
         )
 
         old_rows = list(AnalysisRow.objects.filter(run=run).order_by("position"))
-        partials, successors = _with_typed_rows(partials, old_rows, codes, shelfmark)
+        partials, successors = _with_typed_rows(
+            partials, old_rows, codes, shelfmark, run.options
+        )
         drafts, merged = merge.merge(
             partials,
             run.options,
@@ -758,10 +892,15 @@ def build_rows(run, cards=None):
             keep_unreferenced=bool(run.options.get("include_existing")),
         )
         drafts = _unplace_moved(drafts, old_rows, successors, run.options, priority)
+        drafts = _unplace_misfits(drafts, run.options, priority)
 
         cleaned = targets.validate(
             run, pending_pairs=[d.key for d in merged if d.kind == "ambiguous_pair"]
         )
+        held = {a for p in partials for a in p.anchors}
+        for field, least in (("groups", 2), ("splits", 1)):
+            if field in cleaned:
+                cleaned[field] = targets.held_anchor_sets(cleaned[field], least, held)
         pending = []
         if not run.options.get("naming_rule_confirmed") and any(
             i.nature == "measure" for i in items
@@ -787,6 +926,7 @@ def build_rows(run, cards=None):
 
         ids = _write_rows(run, drafts, old_rows, successors)
         _link_items(items, drafts, ids)
+        grouped = {str(ids[d.key]): d.grouped for d in drafts if d.grouped}
         _set_aside_refused(items, refused)
 
         set_options(
@@ -798,6 +938,8 @@ def build_rows(run, cards=None):
             component_zones=zones,
             ungrouped_images=ungrouped,
             image_targets=image_targets,
+            grouped=grouped,
+            **({"unjoined": []} if run.options.get("unjoined") else {}),
             build_failed="",
             **{
                 k: cleaned[k]
@@ -1007,7 +1149,7 @@ def clean_value(field, value, labels=None):
     day or ``{"start", "end"}`` of ISO days in order; ``sample`` a bool or ``{"resource": id}`` (a stored Sample);
     ``technique`` a family or an item of the technique list; ``code``, ``file``, ``note`` and ``point`` short texts;
     ``word`` a short text or a short list of them; ``instrument`` and
-    ``position`` the shapes the sources write.
+    ``position`` the shapes the sources write; ``type`` one of ``ROW_TYPES``.
     """
     if field == "folio":
         key = folio_key(value) if _text(value) else None
@@ -1031,6 +1173,9 @@ def clean_value(field, value, labels=None):
             return value
     elif field in ("code", "note", "point", "file"):
         if _text(value):
+            return value
+    elif field == "type":
+        if value in ROW_TYPES:
             return value
     elif field == "word":
         return _clean_word(value)
@@ -1073,7 +1218,7 @@ def _typed(current, field, value, options, priority):
 
 
 def _checked(field, value, run_id):
-    if field not in FIELDS:
+    if field not in (*FIELDS, *TYPED_ONLY_FIELDS):
         raise ValueError("unknown_field")
     if value is None:
         return value
@@ -1100,11 +1245,12 @@ def set_cells(run, row_ids, field, value):
     nothing, in one transaction under the run's lock: one read, one
     ``bulk_update``. Returns the rows, by position. A row whose folio changes
     loses the position a person typed or placed (it is « to place » again).
-    ``ValueError("unknown_field")`` for a field outside ``FIELDS``,
+    ``ValueError("unknown_field")`` for a field outside ``FIELDS`` and ``TYPED_ONLY_FIELDS``,
     ``ValueError("bad_value")`` for a value the field does not take,
     ``ValueError("bad_request")`` for no id, too many, or an id that is not a
     UUID, ``ValueError("busy")`` while the run is not ``collecting`` or
-    ``review`` or a row holds a journal (``FIXED_STATES``);
+    ``review`` or a row holds a journal (``FIXED_STATES``),
+    ``ValueError("type_stored")`` for a ``type`` on a row of a stored analysis;
     ``AnalysisRow.DoesNotExist`` when a row is gone or belongs to another run.
     """
     return _set_cells(run.pk, row_ids, field, value)
@@ -1130,16 +1276,20 @@ def _set_cells(run_id, row_ids, field, value):
             raise AnalysisRow.DoesNotExist
         if any(r.state in FIXED_STATES for r in found):
             raise ValueError("busy")
+        if field == "type" and any(r.analysis_id for r in found):
+            raise ValueError("type_stored")
         _frames_only_on_imaging(value, [r.kind for r in found])
         priority = settings_store.for_run(locked, "priority")
         now = timezone.now()
         for row in found:
             before = _value_of(row, "folio")
             row.cells, row.state = _typed(row, field, value, locked.options, priority)
+            if field == "type" and value is not None:
+                row.kind = "point" if value == "point" else "imaging"
             if field == "folio" and before != _value_of(row, "folio"):
                 row.cells, row.state = _unplaced(row, locked.options, priority)
             row.updated_at = now
-        AnalysisRow.objects.bulk_update(found, ["cells", "state", "updated_at"])
+        AnalysisRow.objects.bulk_update(found, ["kind", "cells", "state", "updated_at"])
         touch(locked)
     return found
 

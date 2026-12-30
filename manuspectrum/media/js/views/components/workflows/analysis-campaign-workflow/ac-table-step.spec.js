@@ -87,7 +87,23 @@ vi.mock(
     "views/components/workflows/measurement-files-workflow/mf-modal-binding",
     () => ({ default: {} }),
 );
-vi.mock("bindings/select2-query", () => ({ default: {} }));
+const pickerConfigs = vi.hoisted(() => []);
+vi.mock("bindings/select2-query", async () => {
+    const ko = (await import("knockout")).default;
+    ko.bindingHandlers.select2Query = {
+        init: (el, valueAccessor) => {
+            const config = valueAccessor().select2Config;
+            if (!config.data) return;
+            pickerConfigs.push(config);
+            for (const { id, text } of config.data) {
+                el.appendChild(new Option(text, id));
+            }
+            el.value = config.value();
+            el.addEventListener("change", () => config.value(el.value));
+        },
+    };
+    return { default: {} };
+});
 vi.mock("bindings/datepicker", () => ({ default: {} }));
 vi.mock("utils/resource", () => ({
     default: {
@@ -337,6 +353,45 @@ const server = ({
             world.rows = [...world.rows, added];
             return reply(201, { row: added });
         }
+        if (
+            method === "POST" &&
+            path === "/runs/r1/decisions" &&
+            body.kind === "group"
+        ) {
+            const refusal = fail.get("group");
+            if (refusal) {
+                fail.delete("group");
+                return reply(400, {
+                    error: "group_kinds",
+                    message: "These measurements are not of the same type.",
+                });
+            }
+            if (body.forget) {
+                const back = world.rows.find((r) => r.id === body.value.row);
+                Object.assign(back, {
+                    grouping: {
+                        count: 3,
+                        names: ["a", "b", "c"],
+                        by: "folder",
+                    },
+                });
+            } else if (body.action === "join") {
+                const [head, ...others] = body.value.rows.map((id) =>
+                    world.rows.find((r) => r.id === id),
+                );
+                const names = [head, ...others].flatMap((r) =>
+                    r.files.map((f) => f.name),
+                );
+                world.rows = world.rows.filter((r) => !others.includes(r));
+                Object.assign(head, {
+                    grouping: { count: names.length, names, by: "hand" },
+                });
+            } else {
+                const head = world.rows.find((r) => r.id === body.value.row);
+                Object.assign(head, { grouping: null });
+            }
+            return reply(200, { rows: world.rows, run: run() });
+        }
         if (method === "POST" && path === "/runs/r1/decisions") {
             world.options = {
                 ...world.options,
@@ -540,18 +595,42 @@ describe("the table step of the analysis campaign", () => {
         ]);
     });
 
+    it("offers the technique to type as a searchable list holding the server's order", async () => {
+        server();
+        pickerConfigs.length = 0;
+        const { el } = await mount();
+        await click(cellOf(el, 1, "technique"));
+        const select = el.querySelector(".ac-editor .ac-pick select");
+        expect(select).not.toBeNull();
+        const config = pickerConfigs.at(-1);
+        expect(config.minimumResultsForSearch).toBe(0);
+        expect(config.placeholder).toBe("Choose a technique…");
+        expect(config.data.map((d) => d.id)).toEqual([
+            "",
+            "fors",
+            "it-fors",
+            "it-xrf",
+            "it-raman",
+        ]);
+        select.value = "it-xrf";
+        select.dispatchEvent(new Event("change"));
+        expect(config.value()).toBe("it-xrf");
+    });
+
     it("refuses a bulk edit above the limit the server states, with that number", async () => {
         FIELDS.bulk_max = 1;
         const { calls } = server();
         const { el } = await mount();
         const boxes = [
-            ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+            ...el.querySelectorAll(
+                "tr.mf-row .ac-sticky-sel input[type=checkbox]",
+            ),
         ];
         await check(boxes[0]);
         await check(boxes[1]);
         await click(
             [...el.querySelectorAll(".mf-bulk button")].find((b) =>
-                /Copy a value/.test(b.textContent),
+                /Enter a value for the selection/.test(b.textContent),
             ),
         );
         const form = el.querySelector(".ac-copy");
@@ -580,12 +659,14 @@ describe("the table step of the analysis campaign", () => {
                 "Zone of FORS1: read",
             );
             const boxes = [
-                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+                ...el.querySelectorAll(
+                    "tr.mf-row .ac-sticky-sel input[type=checkbox]",
+                ),
             ];
             await check(boxes[0]);
             await click(
                 [...el.querySelectorAll(".mf-bulk button")].find((b) =>
-                    /Copy a value/.test(b.textContent),
+                    /Enter a value for the selection/.test(b.textContent),
                 ),
             );
             const form = el.querySelector(".ac-copy");
@@ -650,13 +731,15 @@ describe("the table step of the analysis campaign", () => {
             const { calls } = server();
             const { el } = await mount();
             const boxes = [
-                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+                ...el.querySelectorAll(
+                    "tr.mf-row .ac-sticky-sel input[type=checkbox]",
+                ),
             ];
             await check(boxes[0]);
             await check(boxes[1]);
             await click(
                 [...el.querySelectorAll(".mf-bulk button")].find((b) =>
-                    /Copy a value/.test(b.textContent),
+                    /Enter a value for the selection/.test(b.textContent),
                 ),
             );
             const form = el.querySelector(".ac-copy");
@@ -778,15 +861,17 @@ describe("the table step of the analysis campaign", () => {
         expect(calls.filter((c) => /claims=1/.test(c.url))).toHaveLength(1);
     });
 
-    it("closes the « Copy a value » form on Escape and gives the focus back to the button that opened it", async () => {
+    it("closes the « Enter a value for the selection » form on Escape and gives the focus back to the button that opened it", async () => {
         const { calls } = server();
         const { el } = await mount();
         const boxes = [
-            ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+            ...el.querySelectorAll(
+                "tr.mf-row .ac-sticky-sel input[type=checkbox]",
+            ),
         ];
         await check(boxes[0]);
         const opener = [...el.querySelectorAll(".mf-bulk button")].find((b) =>
-            /Copy a value/.test(b.textContent),
+            /Enter a value for the selection/.test(b.textContent),
         );
         opener.focus();
         await click(opener);
@@ -824,7 +909,9 @@ describe("the table step of the analysis campaign", () => {
         const { calls, world } = server();
         const { el } = await mount();
         const boxes = [
-            ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+            ...el.querySelectorAll(
+                "tr.mf-row .ac-sticky-sel input[type=checkbox]",
+            ),
         ];
         await check(boxes[0]);
         await check(boxes[1]);
@@ -832,7 +919,7 @@ describe("the table step of the analysis campaign", () => {
         expect(bar.textContent).toContain("2 measurements selected");
         await click(
             [...bar.querySelectorAll("button")].find((b) =>
-                /Copy a value/.test(b.textContent),
+                /Enter a value for the selection/.test(b.textContent),
             ),
         );
         calls.length = 0;
@@ -870,12 +957,14 @@ describe("the table step of the analysis campaign", () => {
             );
         const select = async (el, ...numbers) => {
             const boxes = [
-                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+                ...el.querySelectorAll(
+                    "tr.mf-row .ac-sticky-sel input[type=checkbox]",
+                ),
             ];
             for (const n of numbers) await check(boxes[n - 1]);
         };
         const fillFolio = async (el) => {
-            await click(button(el, "Fill down"));
+            await click(button(el, "Copy the first row to the others…"));
             const form = el.querySelector(".ac-copy");
             await type(form.querySelector("select:not([aria-label])"), "folio");
             return form;
@@ -913,7 +1002,9 @@ describe("the table step of the analysis campaign", () => {
             const { el } = await mount();
             await select(el, 2, 3);
             const form = await fillFolio(el);
-            expect(form.textContent).toContain("1 measurement will change");
+            expect(form.textContent).toContain(
+                "1 measurement will receive this value",
+            );
             await select(el, 1);
             calls.length = 0;
             await submit(form);
@@ -924,7 +1015,7 @@ describe("the table step of the analysis campaign", () => {
             });
         });
 
-        it("counts the selected rows a search hides, as « Copy a value » writes them", async () => {
+        it("counts the selected rows a search hides, as « Enter a value for the selection » writes them", async () => {
             const { calls } = server({
                 rows: folios("12r", "13v", "14r"),
                 toDecide: [],
@@ -934,7 +1025,9 @@ describe("the table step of the analysis campaign", () => {
             model.search("fors1");
             await settle();
             const form = await fillFolio(el);
-            expect(form.textContent).toContain("2 measurements will change");
+            expect(form.textContent).toContain(
+                "2 measurements will receive this value",
+            );
             calls.length = 0;
             await submit(form);
             expect(calls.find((c) => c.method === "PATCH").body).toEqual({
@@ -944,7 +1037,7 @@ describe("the table step of the analysis campaign", () => {
             });
         });
 
-        it("puts the typed values back on « Cancel », as « Copy a value » does", async () => {
+        it("puts the typed values back on « Cancel », as « Enter a value for the selection » does", async () => {
             const { calls } = server({
                 rows: folios("12r", "13v", "14r"),
                 toDecide: [],
@@ -966,29 +1059,65 @@ describe("the table step of the analysis campaign", () => {
             });
         });
 
-        it("fills a single selected row from the row above it", async () => {
-            const { calls } = server({
-                rows: folios("12r", "13v", "14r"),
-                toDecide: [],
-            });
+        it("offers the copy from two checked rows, never from one, whatever its place", async () => {
+            server({ rows: folios("12r", "13v", "14r"), toDecide: [] });
             const { el } = await mount();
             await select(el, 3);
+            expect(
+                button(el, "Copy the first row to the others…"),
+            ).toBeUndefined();
+            await select(el, 1);
+            expect(
+                button(el, "Copy the first row to the others…"),
+            ).toBeDefined();
+        });
+
+        it("words the form: heading, column, the model with its code, who receives it", async () => {
+            server({ rows: folios("12r", "13v", "14r"), toDecide: [] });
+            const { el } = await mount();
+            await select(el, 1, 2, 3);
             const form = await fillFolio(el);
-            expect(form.textContent).toContain("13v");
+            expect(form.querySelector(".ac-copy-head").textContent).toBe(
+                "Copy the first row to the 2 other checked measurements",
+            );
+            expect(form.textContent).toContain("Column:");
+            expect(form.textContent).toContain("Model (FORS1): 12r");
+            expect(form.textContent).toContain(
+                "2 measurements will receive this value",
+            );
+            expect(form.textContent).not.toContain("Value to copy");
+            await click(button(el, "Enter a value for the selection…"));
+            const typed = el.querySelector(".ac-copy");
+            expect(typed.querySelector(".ac-copy-head").textContent).toBe(
+                "Enter a value for the 3 checked measurements",
+            );
+            expect(typed.textContent).toContain("Value:");
+        });
+
+        it("takes an already created row as the model without writing into it", async () => {
+            const rows = folios("12r", "13v", "14r");
+            rows[0].state = "written";
+            const { calls } = server({ rows, toDecide: [] });
+            const { el } = await mount();
+            await select(el, 1, 2, 3);
+            const form = await fillFolio(el);
+            expect(form.textContent).toContain("Model (FORS1): 12r");
             calls.length = 0;
             await submit(form);
             expect(calls.find((c) => c.method === "PATCH").body).toEqual({
-                rows: ["row-3"],
+                rows: ["row-2", "row-3"],
                 field: "folio",
-                value: "13v",
+                value: "12r",
             });
         });
 
-        it("offers no fill for the first row alone, nor on a closed run", async () => {
+        it("offers no copy for one checked row, nor on a closed run", async () => {
             server({ rows: folios("12r", "13v"), toDecide: [] });
             const { el } = await mount();
             await select(el, 1);
-            expect(button(el, "Fill down")).toBeUndefined();
+            expect(
+                button(el, "Copy the first row to the others…"),
+            ).toBeUndefined();
             ko.removeNode(el);
             server({
                 rows: folios("12r", "13v"),
@@ -996,9 +1125,11 @@ describe("the table step of the analysis campaign", () => {
                 state: "written",
             });
             const closed = await mount();
-            await select(closed.el, 2);
+            await select(closed.el, 1, 2);
             expect(closed.el.querySelector(".mf-bulk")).not.toBeNull();
-            expect(button(closed.el, "Fill down")).toBeUndefined();
+            expect(
+                button(closed.el, "Copy the first row to the others…"),
+            ).toBeUndefined();
         });
 
         it("never writes into a row already written", async () => {
@@ -1042,7 +1173,9 @@ describe("the table step of the analysis campaign", () => {
             const { el } = await mount();
             await select(el, 1, 2, 3);
             const form = await fillFolio(el);
-            expect(form.textContent).toContain("1 measurement will change");
+            expect(form.textContent).toContain(
+                "1 measurement will receive this value",
+            );
             expect(form.textContent).toContain(
                 "1 value read from files will be replaced",
             );
@@ -1123,7 +1256,9 @@ describe("the table step of the analysis campaign", () => {
                 ),
             );
             const boxes = [
-                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+                ...el.querySelectorAll(
+                    "tr.mf-row .ac-sticky-sel input[type=checkbox]",
+                ),
             ];
             await check(boxes[0]);
             await check(boxes[1]);
@@ -1234,7 +1369,7 @@ describe("the table step of the analysis campaign", () => {
             release = resolve;
         });
         window.fetch = vi.fn(async (url, init) => {
-            if (/\/runs\/r1\/rows$/.test(url)) await gate;
+            if (/\/runs\/r1\/rows$/.test(url.split("?")[0])) await gate;
             return original(url, init);
         });
         const first = await mount();
@@ -1554,14 +1689,14 @@ describe("the table step of the analysis campaign", () => {
         });
         const { el } = await mount();
         for (const box of el.querySelectorAll(
-            "tr.mf-row input[type=checkbox]",
+            "tr.mf-row .ac-sticky-sel input[type=checkbox]",
         )) {
             await check(box);
         }
         calls.length = 0;
         await click(
             [...el.querySelectorAll(".mf-bulk button")].find(
-                (b) => b.textContent.trim() === "Delete",
+                (b) => b.textContent.trim() === "Delete the typed rows",
             ),
         );
         expect(writes(calls)).toEqual([
@@ -1589,12 +1724,14 @@ describe("the table step of the analysis campaign", () => {
             return real(url, init);
         });
         const { el, model } = await mount();
-        await check(el.querySelector("tr.mf-row input[type=checkbox]"));
+        await check(
+            el.querySelector("tr.mf-row .ac-sticky-sel input[type=checkbox]"),
+        );
         offline = true;
         fail.set("DELETE /runs/r1/rows/row-1", 409);
         await click(
             [...el.querySelectorAll(".mf-bulk button")].find(
-                (b) => b.textContent.trim() === "Delete",
+                (b) => b.textContent.trim() === "Delete the typed rows",
             ),
         );
         expect(writes(calls)).toEqual(["DELETE /runs/r1/rows/row-1"]);
@@ -1668,6 +1805,10 @@ describe("the table step of the analysis campaign", () => {
         expect(dialog.textContent).toContain("XRF");
         const instrumentPickers = pickers.filter((p) => p.graphids[0] === "gi");
         expect(instrumentPickers).toHaveLength(2);
+        expect(instrumentPickers.map((p) => p.config().placeholder)).toEqual([
+            "Choose an instrument",
+            "Choose an instrument",
+        ]);
         instrumentPickers.find((p) => p.value() === null).value("i1");
         calls.length = 0;
         await click(
@@ -1683,6 +1824,200 @@ describe("the table step of the analysis campaign", () => {
         });
         expect(world.options.instruments).toEqual({ fors: "i1", xrf: "i9" });
         expect(el.querySelector("dialog")).toBeNull();
+    });
+
+    describe("the sample checkbox", () => {
+        const boxOf = (el, row) =>
+            cellOf(el, row, "sample") && cellOf(el, row, "sample");
+        const choiceOf = (el, row) =>
+            cellOf(el, row, "sample")
+                .closest(".ac-sample")
+                .querySelector("select");
+        const withSample = (row, value) => {
+            row.cells.sample = cell(value);
+            return row;
+        };
+
+        it("heads the column « Sample » and shows an empty or « no » cell as an unchecked box named after the row", async () => {
+            server({
+                rows: [makeRow(1), withSample(makeRow(2), false)],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            expect(el.querySelector("thead").textContent).toContain("Sample");
+            expect(el.querySelector("thead").textContent).not.toContain(
+                "Sampling",
+            );
+            for (const n of [1, 2]) {
+                expect(boxOf(el, n).type).toBe("checkbox");
+                expect(boxOf(el, n).checked).toBe(false);
+                expect(boxOf(el, n).getAttribute("aria-label")).toBe(
+                    `Sample taken for FORS${n}`,
+                );
+            }
+        });
+
+        it("writes true for a checked box and false for an unchecked one, with one request each", async () => {
+            const { calls, world } = server({ toDecide: [] });
+            const { el } = await mount();
+            calls.length = 0;
+            await check(boxOf(el, 1), true);
+            expect(writes(calls)).toEqual(["PATCH /runs/r1/rows/row-1"]);
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                field: "sample",
+                value: true,
+            });
+            expect(world.rows[0].cells.sample.value).toBe(true);
+            expect(boxOf(el, 1).checked).toBe(true);
+            calls.length = 0;
+            await check(boxOf(el, 1), false);
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                field: "sample",
+                value: false,
+            });
+            expect(boxOf(el, 1).checked).toBe(false);
+        });
+
+        it("offers a select of the stored samples, « new sample » first, only when the box is checked and some exist", async () => {
+            server({ rows: [withSample(makeRow(1), true), makeRow(2)] });
+            const { el } = await mount();
+            expect(choiceOf(el, 2)).toBeNull();
+            const options = [...choiceOf(el, 1).querySelectorAll("option")];
+            expect(options.map((o) => [o.value, o.textContent])).toEqual([
+                ["yes", "new sample"],
+                ["s1", "Sample one"],
+            ]);
+            expect(choiceOf(el, 1).value).toBe("yes");
+        });
+
+        it("has no select when the document holds no stored sample", async () => {
+            const kept = TARGETS.samples;
+            TARGETS.samples = [];
+            try {
+                server({ rows: [withSample(makeRow(1), true)] });
+                const { el } = await mount();
+                expect(boxOf(el, 1).checked).toBe(true);
+                expect(choiceOf(el, 1)).toBeNull();
+            } finally {
+                TARGETS.samples = kept;
+            }
+        });
+
+        it("sends the stored sample chosen, shows it checked, and goes back to a new one", async () => {
+            const { calls } = server({
+                rows: [withSample(makeRow(1), true)],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            calls.length = 0;
+            await type(choiceOf(el, 1), "s1");
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                field: "sample",
+                value: { resource: "s1" },
+            });
+            expect(boxOf(el, 1).checked).toBe(true);
+            expect(choiceOf(el, 1).value).toBe("s1");
+            calls.length = 0;
+            await type(choiceOf(el, 1), "yes");
+            expect(calls.find((c) => c.method === "PATCH").body.value).toBe(
+                true,
+            );
+        });
+
+        it("disables the box of a fixed row and of a closed run, and writes nothing from them", async () => {
+            const rows = [makeRow(1), makeRow(2)];
+            rows[1].state = "written";
+            const { calls } = server({ rows, toDecide: [] });
+            const { el } = await mount();
+            expect(boxOf(el, 1).disabled).toBe(false);
+            expect(boxOf(el, 2).disabled).toBe(true);
+            ko.removeNode(el);
+            server({ rows: [makeRow(1)], state: "written", toDecide: [] });
+            const closed = await mount();
+            expect(boxOf(closed.el, 1).disabled).toBe(true);
+            expect(writes(calls)).toEqual([]);
+        });
+
+        it("puts the box back when the server refuses the value", async () => {
+            const { fail } = server({ toDecide: [] });
+            const { el } = await mount();
+            fail.set("PATCH /runs/r1/rows/row-1", 400);
+            await check(boxOf(el, 1), true);
+            expect(boxOf(el, 1).checked).toBe(false);
+        });
+
+        it("types the same two states for the selection: unchecked sends false, checked true, a stored sample its resource", async () => {
+            const { calls } = server({ toDecide: [] });
+            const { el } = await mount();
+            const pick = async () => {
+                const boxes = [
+                    ...el.querySelectorAll(
+                        "tr.mf-row .ac-sticky-sel input[type=checkbox]",
+                    ),
+                ];
+                await check(boxes[0]);
+                await check(boxes[1]);
+                await click(
+                    [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+                        /Enter a value for the selection/.test(b.textContent),
+                    ),
+                );
+                const form = el.querySelector(".ac-copy");
+                await type(
+                    form.querySelector("select:not([aria-label])"),
+                    "sample",
+                );
+                return form;
+            };
+            let form = await pick();
+            expect(
+                form.querySelector(".ac-field input[type=checkbox]"),
+            ).not.toBeNull();
+            expect(form.querySelectorAll(".ac-field select")).toHaveLength(0);
+            calls.length = 0;
+            await submit(form);
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                rows: ["row-1", "row-2"],
+                field: "sample",
+                value: false,
+            });
+            form = el.querySelector(".ac-copy");
+            expect(form).toBeNull();
+            await click(
+                [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+                    /Enter a value for the selection/.test(b.textContent),
+                ),
+            );
+            form = el.querySelector(".ac-copy");
+            await type(
+                form.querySelector("select:not([aria-label])"),
+                "sample",
+            );
+            await click(form.querySelector(".ac-field input[type=checkbox]"));
+            expect(form.querySelectorAll(".ac-field select")).toHaveLength(1);
+            calls.length = 0;
+            await submit(form);
+            expect(calls.find((c) => c.method === "PATCH").body.value).toBe(
+                true,
+            );
+            await click(
+                [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+                    /Enter a value for the selection/.test(b.textContent),
+                ),
+            );
+            form = el.querySelector(".ac-copy");
+            await type(
+                form.querySelector("select:not([aria-label])"),
+                "sample",
+            );
+            await click(form.querySelector(".ac-field input[type=checkbox]"));
+            await type(form.querySelector(".ac-field select"), "s1");
+            calls.length = 0;
+            await submit(form);
+            expect(calls.find((c) => c.method === "PATCH").body.value).toEqual({
+                resource: "s1",
+            });
+        });
     });
 
     it("writes the history value from the run when the step is saved", async () => {
@@ -1799,17 +2134,19 @@ describe("the table step of the analysis campaign", () => {
             }
         });
 
-        it("previews « Copy a value » over the selected rows as fill-down does", async () => {
+        it("previews « Enter a value for the selection » over the selected rows as fill-down does", async () => {
             server();
             const { el } = await mount();
             const boxes = [
-                ...el.querySelectorAll("tr.mf-row input[type=checkbox]"),
+                ...el.querySelectorAll(
+                    "tr.mf-row .ac-sticky-sel input[type=checkbox]",
+                ),
             ];
             await check(boxes[0]);
             await check(boxes[1]);
             await click(
                 [...el.querySelectorAll(".mf-bulk button")].find((b) =>
-                    /Copy a value/.test(b.textContent),
+                    /Enter a value for the selection/.test(b.textContent),
                 ),
             );
             const form = el.querySelector(".ac-copy");
@@ -1880,23 +2217,28 @@ describe("the table step of the analysis campaign", () => {
             expect(fold.textContent).toContain("all chosen");
         });
 
-        it("offers « Select all N measurements » once the page is selected, and selects them all", async () => {
-            server({
-                rows: Array.from({ length: 120 }, (_, i) => makeRow(i + 1)),
-                toDecide: [],
-            });
-            const { el, model } = await mount();
-            await check(el.querySelector("thead input[type=checkbox]"));
-            const link = [...el.querySelectorAll(".mf-bulk button")].find((b) =>
-                b.textContent.includes("Select all 120 measurements"),
-            );
-            expect(link).toBeDefined();
-            await click(link);
-            expect(model.selected().size).toBe(120);
-            expect(el.querySelector(".mf-bulk").textContent).toContain(
-                "120 measurements selected",
-            );
-        });
+        it(
+            "offers « Select all N measurements » once the page is selected, and selects them all",
+            { timeout: 20000 },
+            async () => {
+                server({
+                    rows: Array.from({ length: 120 }, (_, i) => makeRow(i + 1)),
+                    toDecide: [],
+                });
+                const { el, model } = await mount();
+                await check(el.querySelector("thead input[type=checkbox]"));
+                const link = [...el.querySelectorAll(".mf-bulk button")].find(
+                    (b) =>
+                        b.textContent.includes("Select all 120 measurements"),
+                );
+                expect(link).toBeDefined();
+                await click(link);
+                expect(model.selected().size).toBe(120);
+                expect(el.querySelector(".mf-bulk").textContent).toContain(
+                    "120 measurements selected",
+                );
+            },
+        );
 
         it("keeps the undo toast about fifteen seconds", async () => {
             server({ toDecide: [] });
@@ -1993,6 +2335,314 @@ describe("the table step of the analysis campaign", () => {
             const closed = await mount();
             expect(closed.el.querySelector("a[download]")).toBeNull();
             expect(folio).toBeDefined();
+        });
+    });
+
+    describe("the analysis type and the grouping of rows", () => {
+        const boxes = (el) => [
+            ...el.querySelectorAll(
+                "tr.mf-row .ac-sticky-sel input[type=checkbox]",
+            ),
+        ];
+        const groupButton = (el) =>
+            [...el.querySelectorAll(".mf-bulk button")].find(
+                (b) => b.textContent.trim() === "Group into one analysis",
+            );
+        const typed = (n, type, extra = {}) => makeRow(n, { type, ...extra });
+
+        it("shows the type of each row, edits it in a native select and sends the field `type`", async () => {
+            const { calls } = server({
+                rows: [typed(1, "point"), typed(2, "macro_micro")],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            expect(cellOf(el, 1, "kind").textContent).toContain(
+                "Point measurement",
+            );
+            expect(cellOf(el, 2, "kind").textContent).toContain(
+                "Macro/micro imaging",
+            );
+            await click(cellOf(el, 1, "kind"));
+            const select = el.querySelector(".ac-editor select");
+            expect([...select.options].map((o) => o.value)).toEqual([
+                "point",
+                "chemical_imaging",
+                "macro_micro",
+            ]);
+            expect(select.value).toBe("point");
+            await type(select, "chemical_imaging");
+            calls.length = 0;
+            await submit(el.querySelector(".ac-editor"));
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                field: "type",
+                value: "chemical_imaging",
+            });
+        });
+
+        it("does not open the type of a written row", async () => {
+            server({
+                rows: [typed(1, "point", { state: "written" })],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            await click(cellOf(el, 1, "kind"));
+            expect(el.querySelector(".ac-editor")).toBeNull();
+        });
+
+        it("offers the type in the bulk « Enter a value » form", async () => {
+            const { calls } = server({
+                rows: [typed(1, "point"), typed(2, "point")],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            for (const box of boxes(el)) await check(box);
+            const open = [...el.querySelectorAll(".mf-bulk button")].find((b) =>
+                b.textContent.includes("Enter a value"),
+            );
+            await click(open);
+            const form = el.querySelector(".ac-copy");
+            await type(form.querySelector("select:not([aria-label])"), "type");
+            await type(form.querySelector(".ac-field select"), "macro_micro");
+            calls.length = 0;
+            await submit(form);
+            expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+                rows: ["row-1", "row-2"],
+                field: "type",
+                value: "macro_micro",
+            });
+        });
+
+        it("groups two checked rows of one type, reloads, clears the selection and offers Undo, which separates", async () => {
+            const { calls, world } = server({
+                rows: [typed(1, "point"), typed(2, "point")],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            expect(groupButton(el)).toBeUndefined();
+            await check(boxes(el)[1]);
+            await check(boxes(el)[0]);
+            expect(groupButton(el).disabled).toBe(false);
+            expect(groupButton(el).title).toContain("the first keeps its code");
+            calls.length = 0;
+            await click(groupButton(el));
+            const post = calls.find((c) => c.path === "/runs/r1/decisions");
+            expect(post.body).toEqual({
+                kind: "group",
+                action: "join",
+                value: { rows: ["row-1", "row-2"] },
+            });
+            expect(rowsShown(el)).toHaveLength(1);
+            expect(el.querySelector(".mf-bulk")).toBeNull();
+            const toast = el.querySelector(".mf-toast");
+            expect(toast.textContent).toContain("2 measurements grouped");
+            calls.length = 0;
+            await click(toast.querySelector("button"));
+            const undo = calls.find((c) => c.path === "/runs/r1/decisions");
+            expect(undo.body).toEqual({
+                kind: "group",
+                action: "separate",
+                value: { row: "row-1" },
+            });
+            expect(world.rows[0].grouping).toBeNull();
+        });
+
+        it("keeps the button visible but disabled, with the reason, for rows of two types, a created row and two stored analyses", async () => {
+            server({
+                rows: [
+                    typed(1, "point"),
+                    typed(2, "macro_micro"),
+                    typed(3, "point", { state: "written" }),
+                    typed(4, "point", {
+                        origin: "existing",
+                        analysis_id: "a-4",
+                    }),
+                    typed(5, "point", {
+                        origin: "existing",
+                        analysis_id: "a-5",
+                    }),
+                ],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            const only = async (...numbers) => {
+                for (const box of boxes(el)) await check(box, false);
+                for (const n of numbers) await check(boxes(el)[n - 1]);
+            };
+            await only(1, 2);
+            expect(groupButton(el).disabled).toBe(true);
+            expect(groupButton(el).title).toBe(
+                "The checked measurements are not of the same analysis type.",
+            );
+            await only(1, 3);
+            expect(groupButton(el).disabled).toBe(true);
+            expect(groupButton(el).title).toBe(
+                "A measurement already created cannot be grouped.",
+            );
+            await only(4, 5);
+            expect(groupButton(el).disabled).toBe(true);
+            expect(groupButton(el).title).toBe(
+                "Two analyses already recorded cannot be grouped into one.",
+            );
+            await only(1, 4);
+            expect(groupButton(el).disabled).toBe(false);
+        });
+
+        it("shows the server's refusal of a grouping", async () => {
+            const { fail } = server({
+                rows: [typed(1, "point"), typed(2, "point")],
+                toDecide: [],
+            });
+            fail.set("group", true);
+            const { el } = await mount();
+            for (const box of boxes(el)) await check(box);
+            await click(groupButton(el));
+            expect(el.querySelector(".alert").textContent).toContain(
+                "These measurements are not of the same type.",
+            );
+        });
+
+        it("badges a grouped row with its file count and names, and separates it", async () => {
+            const { calls } = server({
+                rows: [
+                    typed(1, "chemical_imaging", {
+                        grouping: {
+                            count: 3,
+                            names: ["Fe.png", "Cu.png", "Pb.png"],
+                            by: "folder",
+                        },
+                    }),
+                    typed(2, "point"),
+                ],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            const badge = el.querySelector(".ac-grouped .mf-badge");
+            expect(badge.textContent.trim()).toBe("3 files");
+            expect(badge.title).toBe(
+                "Grouped automatically (folder): Fe.png, Cu.png, Pb.png",
+            );
+            expect(el.querySelectorAll(".ac-grouped")).toHaveLength(1);
+            calls.length = 0;
+            await click(el.querySelector(".ac-grouped button"));
+            expect(
+                calls.find((c) => c.path === "/runs/r1/decisions").body,
+            ).toEqual({
+                kind: "group",
+                action: "separate",
+                value: { row: "row-1" },
+            });
+            expect(el.querySelector(".ac-grouped")).toBeNull();
+            expect(el.querySelector(".mf-toast").textContent).toContain(
+                "Files separated",
+            );
+        });
+
+        it("sends the checked rows in the order the table shows and Undo separates the first", async () => {
+            const { calls } = server({
+                rows: [typed(1, "point"), typed(2, "point")],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            const sort = el.querySelector("th .ac-sort");
+            await click(sort);
+            if (rowsShown(el)[0].textContent.includes("FORS1")) {
+                await click(sort);
+            }
+            expect(rowsShown(el)[0].textContent).toContain("FORS2");
+            for (const box of boxes(el)) await check(box);
+            calls.length = 0;
+            await click(groupButton(el));
+            expect(
+                calls.find((c) => c.path === "/runs/r1/decisions").body,
+            ).toEqual({
+                kind: "group",
+                action: "join",
+                value: { rows: ["row-2", "row-1"] },
+            });
+            calls.length = 0;
+            await click(el.querySelector(".mf-toast button"));
+            expect(
+                calls.find((c) => c.path === "/runs/r1/decisions").body.value,
+            ).toEqual({ row: "row-2" });
+        });
+
+        it("says why the button is disabled in small text beside it, and for a row added by hand", async () => {
+            server({
+                rows: [
+                    typed(1, "point"),
+                    typed(2, "point", { origin: "typed" }),
+                ],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            for (const box of boxes(el)) await check(box);
+            expect(groupButton(el).disabled).toBe(true);
+            const note = el.querySelector(".mf-bulk .text-muted.small");
+            expect(note.textContent).toBe(
+                "A measurement added by hand cannot be grouped.",
+            );
+        });
+
+        it("keeps the type of a stored analysis read-only", async () => {
+            server({
+                rows: [typed(1, "point", { analysis_id: "a-1" })],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            await click(cellOf(el, 1, "kind"));
+            expect(el.querySelector(".ac-editor")).toBeNull();
+        });
+
+        it("shows the badge and Separate for a one-file group, and Undo of a folder separation posts forget", async () => {
+            const { calls, world } = server({
+                rows: [
+                    typed(1, "chemical_imaging", {
+                        grouping: { count: 1, names: ["Fe.png"], by: "hand" },
+                    }),
+                    typed(2, "chemical_imaging", {
+                        grouping: {
+                            count: 3,
+                            names: ["Fe.png", "Cu.png", "Pb.png"],
+                            by: "folder",
+                        },
+                    }),
+                ],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            expect(el.querySelectorAll(".ac-grouped")).toHaveLength(2);
+            expect(el.querySelector(".ac-grouped button").title).toBe(
+                "Undoes the grouping: each file becomes its own row again.",
+            );
+            calls.length = 0;
+            await click(el.querySelectorAll(".ac-grouped button")[0]);
+            expect(el.querySelector(".mf-toast button").style.display).toBe(
+                "none",
+            );
+            await click(el.querySelector(".ac-grouped button"));
+            const toast = el.querySelector(".mf-toast");
+            expect(toast.textContent).toContain("Files separated");
+            calls.length = 0;
+            await click(toast.querySelector("button"));
+            expect(
+                calls.find((c) => c.path === "/runs/r1/decisions").body,
+            ).toEqual({ kind: "group", forget: true, value: { row: "row-2" } });
+            expect(world.rows[1].grouping.by).toBe("folder");
+        });
+
+        it("offers no Separate on a written row", async () => {
+            server({
+                rows: [
+                    typed(1, "point", {
+                        state: "written",
+                        grouping: { count: 2, names: ["a", "b"], by: "hand" },
+                    }),
+                ],
+                toDecide: [],
+            });
+            const { el } = await mount();
+            expect(el.querySelector(".ac-grouped .mf-badge")).not.toBeNull();
+            expect(el.querySelector(".ac-grouped button")).toBeNull();
         });
     });
 

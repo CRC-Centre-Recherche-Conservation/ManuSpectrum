@@ -17,6 +17,7 @@ const EDITORS = {
     folio: "folio",
     date: "date",
     sample: "sample",
+    type: "type",
 };
 
 const DEGREES = {
@@ -27,7 +28,7 @@ const DEGREES = {
 };
 
 const COLUMNS = {
-    kind: ["acColumnKind", "Measurement type"],
+    kind: ["acColumnAnalysisType", "Analysis type"],
     files: ["acColumnFiles", "Files"],
     state: ["acColumnState", "Status"],
 };
@@ -45,11 +46,46 @@ export const columnLabel = (key, options) =>
     lookup(pair(COLUMNS, key)) ||
     fieldLabel(key === "component" ? "word" : key, options);
 
-/** `text`, `technique`, `folio`, `date`, `sample` or `none` (`position`, `instrument`, `file`: not edited in the grid). */
+/** `text`, `technique`, `folio`, `date`, `sample`, `type` or `none` (`position`, `instrument`, `file`: not edited in the grid). */
 export const editorOf = (field) =>
     has(EDITORS, field) ? EDITORS[field] : "none";
 
-const DECISION_FIELDS = ["technique", "folio", "word"];
+const DECISION_FIELDS = ["technique", "folio", "word", "type"];
+
+/** The analysis types a row may hold, in the order the editor offers them. */
+export const ANALYSIS_TYPES = ["point", "chemical_imaging", "macro_micro"];
+
+const TYPE_TEXT = {
+    point: ["acGenrePoint", "Point measurement"],
+    chemical_imaging: ["acTypeChemicalImaging", "Chemical imaging"],
+    macro_micro: ["acTypeMacroMicro", "Macro/micro imaging"],
+};
+
+/** The analysis type of a row (`type`; an older answer's `kind` reads as point or chemical imaging). */
+export const typeOf = (row) => {
+    if (row && has(TYPE_TEXT, row.type)) return row.type;
+    return row && row.kind === "imaging" ? "chemical_imaging" : "point";
+};
+
+/** The words of an analysis type, the value as written for one this page does not know. */
+export const typeText = (type) =>
+    has(TYPE_TEXT, type)
+        ? t(TYPE_TEXT[type][0], TYPE_TEXT[type][1])
+        : String(type || "");
+
+/** The choices of the analysis type editor, `[{value, label}]`. */
+export const typeChoices = () =>
+    ANALYSIS_TYPES.map((value) => ({ value, label: typeText(value) }));
+
+/**
+ * The cell of *field* of *row*, the shape the editors and the bulk fill read.
+ * The analysis type is a field of the row itself: its cell carries `row.type`
+ * and the degree and claims of the typed value when the server sends them.
+ */
+export const cellOf = (row, field) => {
+    const cell = row.cells && row.cells[field];
+    return field === "type" ? { ...(cell || {}), value: typeOf(row) } : cell;
+};
 
 /**
  * Whether typing into *field* may change what is left to decide: the server
@@ -116,6 +152,7 @@ export const cellText = (field, cell, context) => {
         return (POSITION_TEXT[state] || POSITION_TEXT.to_place)();
     }
     if (value === null || value === undefined) return "";
+    if (field === "type") return typeText(value);
     if (field === "technique") {
         return typeof value === "string"
             ? techniqueName(value) || familyLabel(value)
@@ -336,16 +373,34 @@ export const whyLines = (row, field) => {
     return lines;
 };
 
-/** The choices of a sample editor: not stated, a sample, no sample, then each stored one (`samples` of `GET targets`). */
-export const sampleChoices = (samples) => [
-    { value: "", label: t("acSampleUnset", "Not stated") },
-    { value: "yes", label: t("acSampleYes", "Sample taken") },
-    { value: "no", label: t("acSampleNo", "No sample taken") },
-    ...(samples || []).map((sample) => ({
-        value: sample.id,
-        label: sample.name,
-    })),
-];
+/**
+ * The sample column is a checkbox: the input it works on is `no` (unchecked),
+ * `yes` (a new sample) or a stored sample's id, the shapes `valueToSend` reads.
+ * `sampleInputOf` is that input for a cell (an empty cell is unchecked).
+ */
+export const sampleInputOf = (cell) => inputOf("sample", cell) || "no";
+
+/** Whether the checkbox of *input* is checked. */
+export const sampleOn = (input) => input !== "no" && input !== "";
+
+/** The input of the checkbox *on* with the choice *choice* (`yes` or a stored id): `no` when unchecked. */
+export const sampleInput = (on, choice) =>
+    on ? (choice && choice !== "no" ? choice : "yes") : "no";
+
+/** The choice a checked *input* stands for in the select: a stored id, else `yes` (a new sample). */
+export const sampleChoice = (input) => (sampleOn(input) ? input : "yes");
+
+/** The select next to a checked sample box: a new sample, then each stored one (`samples` of `GET targets`); none without a stored sample. */
+export const sampleOptions = (samples) =>
+    samples && samples.length
+        ? [
+              { value: "yes", label: t("acSampleNew", "new sample") },
+              ...samples.map((sample) => ({
+                  value: sample.id,
+                  label: sample.name,
+              })),
+          ]
+        : [];
 
 /**
  * The choices of a technique editor: an empty one, then every item of the

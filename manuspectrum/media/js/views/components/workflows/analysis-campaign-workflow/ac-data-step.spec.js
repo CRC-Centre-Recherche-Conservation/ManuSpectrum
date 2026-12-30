@@ -56,6 +56,7 @@ vi.mock(
         default: await read("measurement-files-workflow/mf-deposit.htm"),
     }),
 );
+vi.mock("bindings/select2-query", () => ({ default: {} }));
 vi.mock("views/components/simple-switch", () => ({ default: {} }));
 vi.mock(
     "views/components/workflows/analysis-campaign-workflow/ac-files-panel",
@@ -75,6 +76,22 @@ import { createCampaignApi } from "utils/analysis-campaign/api";
 import { campaignStores } from "utils/analysis-campaign/run-store";
 import { resetReference } from "utils/measurement-files/reference";
 import "./ac-data-step";
+
+const pickerConfigs = [];
+ko.bindingHandlers.select2Query = {
+    init: (el, valueAccessor) => {
+        const config = valueAccessor().select2Config;
+        pickerConfigs.push(config);
+        for (const { id, text } of config.data) {
+            el.appendChild(new Option(text, id));
+        }
+        el.value = config.value();
+        el.addEventListener("change", () => {
+            if (config.onSelect) config.onSelect({ id: el.value });
+            config.value(el.value);
+        });
+    },
+};
 
 ko.components.register("views/components/simple-switch", {
     viewModel: function (params) {
@@ -180,7 +197,10 @@ const respond = (url, init = {}) => {
     const method = init.method || "GET";
     const body = init.body ? JSON.parse(init.body) : undefined;
     calls.push({ url, method, body });
-    const path = url.replace("/api/analysis-batches/", "");
+    const path = url
+        .replace("/api/analysis-batches/", "")
+        .replace(/([?&])lang=en$/, "")
+        .replace(/[?&]$/, "");
     if (/^runs\/r1(\?.*)?$/.test(path)) {
         if (world.gone) return reply(404);
         return reply(200, {
@@ -264,7 +284,11 @@ const mount = async (shared = null) => {
 
 const requests = () =>
     calls.map(
-        (c) => `${c.method} ${c.url.replace("/api/analysis-batches/", "")}`,
+        (c) =>
+            `${c.method} ${c.url
+                .replace("/api/analysis-batches/", "")
+                .replace(/([?&])lang=en$/, "")
+                .replace(/[?&]$/, "")}`,
     );
 const press = async (el, text) => {
     const button = [...el.querySelectorAll("button")].find(
@@ -467,11 +491,89 @@ describe("the Data step of the analysis campaign", () => {
         expect(el.textContent).toContain("corresponds to « FTIR »");
     });
 
+    it("offers the candidate techniques in a searchable list, in the order sent, answered by the same button", async () => {
+        world.fields = { families: { ftir: { en: "FTIR" } } };
+        world.items = [
+            {
+                kind: "technique",
+                key: "ftir",
+                rows: [],
+                label: "Which technique?",
+                detail: {
+                    candidates: [
+                        { id: "t-b", labels: { en: "Beta" } },
+                        { id: "t-a", labels: { en: "Alpha" } },
+                    ],
+                },
+            },
+        ];
+        pickerConfigs.length = 0;
+        const { el } = await mount();
+        const select = el.querySelector(
+            'select[aria-label="Reference technique"]',
+        );
+        const config = pickerConfigs.find(
+            (c) => c.placeholder === "Choose a technique…",
+        );
+        expect(config.minimumResultsForSearch).toBe(0);
+        expect(config.data).toEqual([
+            { id: "", text: "" },
+            { id: "t-b", text: "Beta" },
+            { id: "t-a", text: "Alpha" },
+        ]);
+        expect(select.closest(".ac-pick")).not.toBeNull();
+        select.value = "t-a";
+        select.dispatchEvent(new Event("change"));
+        await settle();
+        calls.length = 0;
+        await press(el, "Choose");
+        expect(calls.find((c) => c.method === "POST").body).toMatchObject({
+            kind: "technique",
+            key: "ftir",
+            action: "choose",
+            value: "t-a",
+        });
+    });
+
+    it("keeps the searchable list of a decision in place when another decision is answered", async () => {
+        world.fields = { families: { ftir: { en: "FTIR" } } };
+        world.items = [
+            ...NOTICES.slice(0, 1),
+            {
+                kind: "technique",
+                key: "ftir",
+                rows: [],
+                label: "Which technique?",
+                detail: {
+                    candidates: [{ id: "t-a", labels: { en: "Alpha" } }],
+                },
+            },
+        ];
+        const { el } = await mount();
+        const picker = () =>
+            el.querySelector('select[aria-label="Reference technique"]');
+        const before = picker();
+        expect(before).not.toBeNull();
+        await press(el, "Confirm");
+        expect(el.textContent).not.toContain("File naming convention");
+        expect(picker()).toBe(before);
+    });
+
+    it("disables the searchable list of a decision while the run is not editable", async () => {
+        world.run = { ...RUN, state: "done" };
+        world.items = NOTICES;
+        const { el } = await mount();
+        const select = el.querySelector(
+            'select[aria-label="Field of the column"]',
+        );
+        expect(select === null || select.disabled).toBe(true);
+    });
+
     it("closes the error of a refused decision with its Close button", async () => {
         const { el } = await mount();
         const working = window.fetch;
         window.fetch = vi.fn(async (url, init) =>
-            init && init.method === "POST" && /decisions$/.test(url)
+            init && init.method === "POST" && /decisions(\?|$)/.test(url)
                 ? reply(409, { error: "busy", message: "Busy." })
                 : working(url, init),
         );
@@ -614,7 +716,9 @@ describe("the Data step of the analysis campaign", () => {
     it("adds a measurement by hand and goes to the table step", async () => {
         const { el, goToStep } = await mount();
         await press(el, "Add a measurement");
-        expect(calls.find((c) => c.method === "POST").url).toMatch(/rows$/);
+        expect(calls.find((c) => c.method === "POST").url).toMatch(
+            /rows\?lang=en$/,
+        );
         expect(goToStep).toHaveBeenCalledWith("ac-table");
     });
 

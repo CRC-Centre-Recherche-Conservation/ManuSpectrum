@@ -139,6 +139,40 @@ class ToDecideTests(TargetsCase):
         (found,) = targets.to_decide([{"technique": cell("xrf")}], {}, self.user)
         self.assertEqual([c["id"] for c in found.detail["candidates"]], XRF_ITEMS[:2])
 
+    def test_the_candidates_follow_the_language_of_the_run_accents_folded(self):
+        vocab = ListItem.objects.get(pk=OTHER_ITEM).list
+        for order, (item_id, en, fr) in enumerate(
+            (
+                (uuid.uuid4(), "Alpha", "Zèbre"),
+                (uuid.uuid4(), "Beta", "Écran"),
+            ),
+            start=10,
+        ):
+            item = ListItem.objects.create(
+                id=item_id,
+                list=vocab,
+                uri=f"https://example.org/{item_id}",
+                sortorder=order,
+            )
+            for language, text in (("en", en), ("fr", fr)):
+                ListItemValue.objects.create(
+                    list_item=item,
+                    valuetype_id="prefLabel",
+                    language_id=language,
+                    value=text,
+                )
+        cache.clear()
+
+        def shown(language):
+            (found,) = targets.to_decide(
+                [{"technique": cell("libs")}], {}, self.user, language=language
+            )
+            texts = [c["labels"][language] for c in found.detail["candidates"]]
+            return [t for t in texts if t in {"Alpha", "Beta", "Écran", "Zèbre"}]
+
+        self.assertEqual(shown("en"), ["Alpha", "Beta"])
+        self.assertEqual(shown("fr"), ["Écran", "Zèbre"])
+
     def test_a_remembered_technique_is_proposed_not_applied(self):
         AnalysisSetting.objects.create(
             user=self.user, kind="technique", key="xrf", value=XRF_ITEMS[0]

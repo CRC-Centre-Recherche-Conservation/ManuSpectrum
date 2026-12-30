@@ -25,6 +25,13 @@ from manuspectrum.views.explorer.values import rewrite_legacy_url
 from manuspectrum.views.summary_service import GraphIndex
 
 SYMBOL = re.compile(r"^[A-Z][a-z]?$")
+ELEMENT_SYMBOLS = frozenset(
+    "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn "
+    "Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce "
+    "Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn "
+    "Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl "
+    "Mc Lv Ts Og".split()
+)
 BAND = re.compile(r"^(?P<value>\d+(?:[.,]\d+)?)\s*(?P<unit>nm|µm|um|cm-1|cm⁻¹|keV|eV)$")
 VIDEO = re.compile(r"(?<![A-Za-z])video(?![A-Za-z])", re.I)
 TRAILING = re.compile(r"[-_](?P<symbol>[A-Z][a-z]?)(?:-lim\d+)?$")

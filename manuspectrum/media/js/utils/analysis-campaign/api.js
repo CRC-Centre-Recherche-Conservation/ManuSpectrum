@@ -117,6 +117,8 @@ export const createCampaignApi = ({
     const run = (runId, suffix = "") => `${urls.runs}/${runId}${suffix}`;
     const get = (url) => call(url);
     const send = (method, url, json = {}) => call(url, { method, json });
+    const shown = (path, params = {}) =>
+        `${path}${query({ ...params, lang: shownLanguage() })}`;
 
     const listFiles = (runId, { page, row, unplaced, aside } = {}) =>
         get(
@@ -148,7 +150,8 @@ export const createCampaignApi = ({
         documents: inherited.documents,
         documentStatus: inherited.documentStatus,
         run: flattened("run"),
-        write: flattened("write"),
+        write: async (runId) =>
+            flat(await send("POST", run(runId, shown("/write")))),
         retry: flattened("retry"),
         undo: flattened("undo"),
 
@@ -192,15 +195,22 @@ export const createCampaignApi = ({
         imageUrl: (runId, itemId, width = 256) =>
             run(runId, `/files/${itemId}/image${query({ w: width })}`),
 
-        rows: (runId) => get(run(runId, "/rows")),
+        rows: (runId) => get(run(runId, shown("/rows"))),
         row: (runId, rowId) =>
-            get(run(runId, `/rows${query({ row: rowId, claims: 1 })}`)),
+            get(run(runId, shown("/rows", { row: rowId, claims: 1 }))),
         addRow: (runId, kind) =>
-            send("POST", run(runId, "/rows"), kind ? { kind } : {}),
+            send("POST", run(runId, shown("/rows")), kind ? { kind } : {}),
         setCell: (runId, rowId, field, value) =>
-            send("PATCH", run(runId, `/rows/${rowId}`), { field, value }),
+            send("PATCH", run(runId, shown(`/rows/${rowId}`)), {
+                field,
+                value,
+            }),
         setCells: (runId, rowIds, field, value) =>
-            send("PATCH", run(runId, "/rows"), { rows: rowIds, field, value }),
+            send("PATCH", run(runId, shown("/rows")), {
+                rows: rowIds,
+                field,
+                value,
+            }),
         deleteRow: (runId, rowId) =>
             call(run(runId, `/rows/${rowId}`), { method: "DELETE" }),
 
@@ -223,32 +233,40 @@ export const createCampaignApi = ({
             return call(url, { method: "POST", form, onProgress });
         },
         place: (runId, items, zones) =>
-            send("POST", run(runId, "/placements"), {
+            send("POST", run(runId, shown("/placements")), {
                 items,
                 ...(zones && Object.keys(zones).length ? { zones } : {}),
             }),
 
-        toDecide: (runId) => get(run(runId, "/to-decide")),
+        toDecide: (runId) =>
+            get(run(runId, `/to-decide${query({ lang: shownLanguage() })}`)),
         decide: (runId, { kind, key, action, value, remember, forget }) =>
-            send("POST", run(runId, "/decisions"), {
-                kind,
-                key,
-                ...(action === undefined ? {} : { action }),
-                ...(value === undefined ? {} : { value }),
-                ...(remember === true ? { remember: true } : {}),
-                ...(forget === true ? { forget: true } : {}),
-            }),
+            send(
+                "POST",
+                run(runId, `/decisions${query({ lang: shownLanguage() })}`),
+                {
+                    kind,
+                    key,
+                    ...(action === undefined ? {} : { action }),
+                    ...(value === undefined ? {} : { value }),
+                    ...(remember === true ? { remember: true } : {}),
+                    ...(forget === true ? { forget: true } : {}),
+                },
+            ),
         tables: (runId) => get(run(runId, "/tables")),
         targets: (runId) => get(run(runId, "/targets")),
 
-        plan: (runId) => get(run(runId, "/plan")),
+        plan: (runId) => get(run(runId, shown("/plan"))),
         publish: (runId) => send("POST", run(runId, "/publish")),
         report: (runId) =>
             get(run(runId, `/report${query({ lang: shownLanguage() })}`)),
         reportCsvUrl: (runId) => run(runId, "/report?format=csv"),
         workbookUrl: (runId) => run(runId, "/workbook"),
 
-        techniques: (family) => get(`${urls.techniques}${query({ family })}`),
+        techniques: (family) =>
+            get(
+                `${urls.techniques}${query({ family, lang: shownLanguage() })}`,
+            ),
         settings: () => get(urls.settings),
         forgetSetting: (kind, key) =>
             call(

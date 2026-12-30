@@ -415,6 +415,135 @@ class IsolatedImageBuildTests(RowsCase):
         self.assertEqual(len({i.row_id for i in items}), 1)
 
 
+class GroupingBuildTests(RowsCase):
+    def photo(self, run, name, relative_dir=""):
+        item = self.staged(run, name, b"jpg", "image")
+        item.relative_dir = relative_dir
+        item.save()
+        return item
+
+    def anchors_of(self, *rows_):
+        return [a for r in rows_ for a in r.anchors]
+
+    def join(self, run, *found):
+        rows.set_options(run, groups=[{"anchors": self.anchors_of(*found)}])
+        rows.build_rows(run)
+
+    def test_spectra_rows_joined_are_one_row_holding_every_item(self):
+        run = self.make_run(state="review")
+        first = self.measure(run, "X3_f12v.mca")
+        second = self.measure(run, "X4_f12v.mca")
+        rows.build_rows(run)
+        self.join(run, *self.rows_of(run))
+        (row,) = self.rows_of(run)
+        for item in (first, second):
+            item.refresh_from_db()
+            self.assertEqual(item.row_id, row.id)
+        run.refresh_from_db()
+        self.assertEqual(run.options["grouped"], {str(row.id): "hand"})
+
+    def test_the_join_survives_a_rebuild_that_adds_a_file(self):
+        run = self.make_run(state="review")
+        first = self.measure(run, "X3_f12v.mca")
+        self.measure(run, "X4_f12v.mca")
+        rows.build_rows(run)
+        self.join(run, *self.rows_of(run))
+        (joined,) = self.rows_of(run)
+        self.measure(run, "X5_f12v.mca")
+        rows.build_rows(run)
+        found = self.rows_of(run)
+        self.assertEqual(len(found), 2)
+        first.refresh_from_db()
+        self.assertEqual(first.row_id, joined.id)
+        self.assertEqual(MeasurementItem.objects.filter(row=joined).count(), 2)
+
+    def test_joined_imaging_rows_are_one_row(self):
+        run = self.make_run(state="review")
+        items = [self.photo(run, "alpha.jpg"), self.photo(run, "beta.jpg")]
+        rows.build_rows(run)
+        found = self.rows_of(run)
+        self.assertEqual({r.kind for r in found}, {"imaging"})
+        self.join(run, *found)
+        (row,) = self.rows_of(run)
+        for item in items:
+            item.refresh_from_db()
+            self.assertEqual(item.row_id, row.id)
+
+    def test_the_head_keeps_its_typed_values(self):
+        run = self.make_run(state="review")
+        self.measure(run, "X3_f12v.mca")
+        self.measure(run, "X4_f12v.mca")
+        rows.build_rows(run)
+        head, other = self.rows_of(run)
+        rows.set_cell(head, "note", "head")
+        rows.set_cell(other, "note", "other")
+        self.join(run, head, other)
+        (row,) = self.rows_of(run)
+        self.assertEqual(row.id, head.id)
+        self.assertEqual(row.cells["note"]["value"], "head")
+        self.assertFalse(row.cells["note"]["conflict"])
+
+    def test_the_images_of_a_subfolder_are_one_folder_group_until_separated(self):
+        run = self.make_run(state="review")
+        items = [
+            self.photo(run, name, "MAXRF/f1") for name in ("Fe.png", "Cu.png", "Pb.png")
+        ]
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        self.assertEqual(row.cells["code"]["value"], "f1")
+        run.refresh_from_db()
+        self.assertEqual(run.options["grouped"], {str(row.id): "folder"})
+        rows.set_options(run, splits=[{"anchors": [f"item:{items[0].id}"]}])
+        rows.build_rows(run)
+        found = self.rows_of(run)
+        self.assertEqual(len(found), 3)
+        run.refresh_from_db()
+        self.assertEqual(run.options["grouped"], {})
+
+    def test_a_typed_type_survives_a_rebuild_and_sets_the_kind(self):
+        run = self.make_run(state="review")
+        item = self.photo(run, "alpha.jpg")
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        self.assertEqual(row.cells["technique"]["value"], decisions.MACRO_MICRO)
+        rows.set_cell(row, "type", "chemical_imaging")
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        self.assertEqual(row.kind, "imaging")
+        self.assertNotIn("technique", row.cells)
+        self.assertEqual(row.cells["type"]["degree"], "typed")
+        rows.set_cell(row, "type", "point")
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        self.assertEqual(row.kind, "point")
+        item.refresh_from_db()
+        self.assertEqual(item.row_id, row.id)
+
+    def test_a_row_set_to_point_loses_its_typed_frames(self):
+        frames = {placement.FRAMES_KEY: [{"image": "x"}]}
+        cells = {"position": {"value": frames, "source": "typed", "degree": "typed"}}
+        draft = RowDraft("k", "point", "typed", None, cells, ())
+        (kept,) = rows._unplace_misfits([draft], {}, None)
+        self.assertNotIn("position", kept.cells)
+        imaging = RowDraft("k", "imaging", "typed", None, cells, ())
+        (same,) = rows._unplace_misfits([imaging], {}, None)
+        self.assertIn("position", same.cells)
+
+    def test_type_is_typed_only_and_checked(self):
+        run = self.make_run(state="review")
+        self.measure(run, "X3_f12v.mca")
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        with self.assertRaises(ValueError) as caught:
+            rows.set_cell(row, "type", "other")
+        self.assertEqual(str(caught.exception), "bad_value")
+        rows.set_cell(row, "type", "macro_micro")
+        row.refresh_from_db()
+        self.assertEqual(
+            (row.kind, row.cells["type"]["value"]), ("imaging", "macro_micro")
+        )
+
+
 class TargetBuildTests(RowsCase):
     @classmethod
     def setUpTestData(cls):

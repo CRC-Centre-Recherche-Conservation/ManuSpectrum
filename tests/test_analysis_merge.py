@@ -1,3 +1,5 @@
+from unittest import mock
+
 from django.test import SimpleTestCase
 
 from manuspectrum.analysis_batches import merge
@@ -534,13 +536,13 @@ class CellOfTests(SimpleTestCase):
 class GroupedTests(SimpleTestCase):
     def test_partials_are_grouped_under_the_keys_merge_gives(self):
         a, b = partial(), partial(claims=[claim("note", "n", "table")])
-        found = merge.grouped([a, b, partial(number="4")])
+        found, _ = merge.grouped([a, b, partial(number="4")])
         self.assertEqual(list(found), ["xrf:3@12v", "xrf:4@12v"])
         self.assertEqual(found["xrf:3@12v"], [a, b])
 
     def test_a_file_is_grouped_under_its_stem(self):
         a = partial(stem="blue_1", number="1", folio=None, family=None)
-        self.assertEqual(list(merge.grouped([a])), ["file:blue_1"])
+        self.assertEqual(list(merge.grouped([a])[0]), ["file:blue_1"])
 
 
 class FileRowTests(SimpleTestCase):
@@ -1024,3 +1026,221 @@ class TypedAnswerTests(SimpleTestCase):
             "folio", [claim("folio", "3r", "typed"), claim("folio", "1r", "existing")]
         )
         self.assertEqual(cell["source"], "existing")
+
+
+class HandGroupTests(SimpleTestCase):
+    def two(self, **kw):
+        first = partial(
+            family=None,
+            number=None,
+            folio=None,
+            claims=full(),
+            item_ids=("a",),
+            stem="a",
+            anchors=("item:a",),
+            **kw,
+        )
+        second = partial(
+            family=None,
+            number=None,
+            folio=None,
+            claims=full(),
+            item_ids=("b",),
+            stem="b",
+            anchors=("item:b",),
+        )
+        return first, second
+
+    def test_rows_of_a_group_are_one_row_with_every_item(self):
+        first, second = self.two()
+        rows, _ = merge.merge(
+            [first, second], {"groups": [{"anchors": ["item:a", "item:b"]}]}
+        )
+        (row,) = rows
+        self.assertEqual(row.key, "file:a")
+        self.assertEqual(row.item_ids, ("a", "b"))
+        self.assertEqual(row.anchors, ("item:a", "item:b"))
+        self.assertEqual(row.grouped, "hand")
+
+    def test_without_a_group_they_stay_two_rows(self):
+        rows, _ = merge.merge(list(self.two()), {})
+        self.assertEqual([r.key for r in rows], ["file:a", "file:b"])
+        self.assertEqual({r.grouped for r in rows}, {""})
+
+    def test_the_head_is_the_group_of_the_first_anchor(self):
+        first, second = self.two()
+        rows, _ = merge.merge(
+            [first, second], {"groups": [{"anchors": ["item:b", "item:a"]}]}
+        )
+        self.assertEqual([r.key for r in rows], ["file:b"])
+        self.assertEqual(rows[0].item_ids, ("b", "a"))
+
+    def test_a_set_shrinks_when_an_anchor_is_gone_and_a_lone_anchor_is_ignored(self):
+        first, second = self.two()
+        gone = {"groups": [{"anchors": ["item:a", "item:b", "item:zz"]}]}
+        (row,) = merge.merge([first, second], gone)[0]
+        self.assertEqual(row.item_ids, ("a", "b"))
+        lone = {"groups": [{"anchors": ["item:a", "item:zz"]}]}
+        rows, _ = merge.merge([first, second], lone)
+        self.assertEqual(len(rows), 2)
+
+    def test_malformed_groups_are_ignored(self):
+        first, second = self.two()
+        for groups in ("x", [1], [{"anchors": "item:a"}], [{"anchors": [1, 2]}]):
+            rows, _ = merge.merge([first, second], {"groups": groups})
+            self.assertEqual(len(rows), 2)
+
+    def test_a_folder_partial_is_marked_folder(self):
+        first, _ = self.two(grouping="folder")
+        (row,), _ = merge.merge([first], {})
+        self.assertEqual(row.grouped, "folder")
+
+    def test_the_head_of_a_group_keeps_its_row_in_grouped_keys(self):
+        first, second = self.two()
+        hand = {"groups": [{"anchors": ["item:a", "item:b"]}]}
+        groups, joined = merge.grouped([first, second], hand)
+        self.assertEqual(list(groups), ["file:a"])
+        self.assertEqual(joined, {"file:a": {"item:a"}})
+
+    def test_the_first_anchors_name_the_head_whatever_the_order_of_the_rows(self):
+        first, second = self.two()
+        hand = {"groups": [{"anchors": ["item:b", "item:a"], "head": ["item:b"]}]}
+        groups, joined = merge.grouped([first, second], hand)
+        self.assertEqual(list(groups), ["file:b"])
+        self.assertEqual(joined, {"file:b": {"item:b"}})
+
+    def test_a_pending_pair_names_no_row_a_hand_group_absorbed(self):
+        kw = dict(family="xrf", number="3", folio="12v", claims=full())
+        a = partial(item_ids=("a",), stem="a", anchors=("item:a",), **kw)
+        b = partial(item_ids=("b",), stem="b", anchors=("item:b",), **kw)
+        line = partial(family="xrf", number="3", folio="12v", anchors=("line:1",))
+        hand = {"groups": [{"anchors": ["item:a", "item:b"]}]}
+        rows, decide = merge.merge([a, b, line], hand)
+        keys = {r.key for r in rows}
+        for pending in decide:
+            self.assertTrue(set(pending.rows) <= keys, pending.rows)
+
+    def pages(self):
+        return [
+            partial(folio="1v", anchors=("item:a",)),
+            partial(folio="2r", anchors=("item:b",)),
+            partial(folio=None, anchors=("line:1",)),
+        ]
+
+    def test_a_hand_join_of_the_page_less_row_leaves_nothing_to_decide(self):
+        hand = {"groups": [{"anchors": ["item:a", "line:1"], "head": ["item:a"]}]}
+        rows, decide = merge.merge(self.pages(), hand)
+        self.assertEqual(decide, [])
+        self.assertEqual([r.key for r in rows], ["xrf:3@1v", "xrf:3@2r"])
+
+    def test_an_ambiguity_names_the_row_now_holding_an_absorbed_candidate(self):
+        hand = {"groups": [{"anchors": ["item:b", "item:a"], "head": ["item:b"]}]}
+        _rows, decide = merge.merge(self.pages(), hand)
+        (pending,) = decide
+        self.assertEqual(pending.detail["names"], ["xrf:3@2r", "xrf:3@?"])
+        self.assertEqual(pending.rows, ("xrf:3@2r", "xrf:3@?"))
+
+    def test_a_pair_decision_moving_a_hand_head_keeps_the_hand_marking(self):
+        other = partial(family="icp", number="9", folio="3r", anchors=("item:d",))
+        hand = {"groups": [{"anchors": ["item:a", "item:d"], "head": ["item:a"]}]}
+        decision = {
+            "action": "join",
+            "value": "xrf:3@2r",
+        }
+        pairs = {merge.stored_key("xrf:3@1v | xrf:3@2r | xrf:3@?"): decision}
+        rows, _ = merge.merge([*self.pages(), other], {**hand, "pairs": pairs})
+        held = [r for r in rows if "item:a" in r.anchors]
+        self.assertEqual([(r.key, r.grouped) for r in held], [("xrf:3@2r", "hand")])
+
+    def test_grouping_runs_the_reading_once(self):
+        first, second = self.two()
+        with mock.patch.object(merge, "_group", wraps=merge._group) as reading:
+            merge.grouped([first, second], {})
+        self.assertEqual(reading.call_count, 1)
+
+
+class AnalysisTypeTests(SimpleTestCase):
+    def photo(self, extra=()):
+        from manuspectrum.analysis_batches.sources import images
+
+        return partial(
+            family=None,
+            number=None,
+            folio=None,
+            kind="imaging",
+            claims=(
+                claim("code", "p1", "images"),
+                claim("technique", "macro_micro", "images", images.ISOLATED_RULE),
+                claim("date", "2026-02-12", "header"),
+                *extra,
+            ),
+            item_ids=("p",),
+            anchors=("item:p",),
+        )
+
+    def spectrum(self, extra=()):
+        return partial(
+            claims=(*full(), *extra), item_ids=("s",), stem="s", anchors=("item:s",)
+        )
+
+    def test_a_typed_point_makes_an_imaging_row_a_point_row(self):
+        (row,), _ = merge.merge([self.photo([claim("type", "point", "typed")])], {})
+        self.assertEqual(row.kind, "point")
+        self.assertEqual(row.cells["type"]["value"], "point")
+        self.assertEqual(row.cells["type"]["degree"], "typed")
+
+    def test_a_typed_point_drops_the_technique_of_the_isolated_photo_rule(self):
+        photo = self.photo([claim("type", "point", "typed")])
+        (row,), _ = merge.merge([photo], {})
+        self.assertEqual(row.kind, "point")
+        self.assertNotIn("technique", row.cells)
+
+    def test_chemical_imaging_drops_the_technique_of_the_isolated_photo_rule(self):
+        photo = self.photo([claim("type", "chemical_imaging", "typed")])
+        (row,), _ = merge.merge([photo], {})
+        self.assertEqual(row.kind, "imaging")
+        self.assertNotIn("technique", row.cells)
+
+    def test_chemical_imaging_keeps_a_technique_nobody_derived(self):
+        photo = self.photo(
+            [
+                claim("type", "chemical_imaging", "typed"),
+                claim("technique", "xrf", "typed"),
+            ]
+        )
+        (row,), _ = merge.merge([photo], {})
+        self.assertEqual(row.cells["technique"]["value"], "xrf")
+
+    def test_macro_micro_makes_a_spectrum_row_an_imaging_row_with_that_technique(self):
+        spectrum = self.spectrum([claim("type", "macro_micro", "typed")])
+        spectrum = merge.dataclasses.replace(
+            spectrum,
+            claims=tuple(c for c in spectrum.claims if c.field != "technique"),
+        )
+        (row,), _ = merge.merge([spectrum], {})
+        self.assertEqual(row.kind, "imaging")
+        self.assertEqual(row.cells["technique"]["value"], "macro_micro")
+
+    def test_macro_micro_adds_no_technique_to_a_row_that_has_one_from_its_name(self):
+        spectrum = self.spectrum([claim("type", "macro_micro", "typed")])
+        (row,), _ = merge.merge([spectrum], {})
+        self.assertEqual(row.kind, "imaging")
+        self.assertEqual(row.cells["technique"]["value"], "xrf")
+        self.assertFalse(row.cells["technique"]["conflict"])
+
+    def test_macro_micro_does_not_override_a_typed_technique(self):
+        spectrum = self.spectrum(
+            [claim("type", "macro_micro", "typed"), claim("technique", "xrf", "typed")]
+        )
+        (row,), _ = merge.merge([spectrum], {})
+        self.assertEqual(row.cells["technique"]["value"], "xrf")
+        self.assertFalse(row.cells["technique"]["conflict"])
+
+    def test_without_a_typed_type_the_row_has_no_type_cell_and_keeps_its_kind(self):
+        (row,), _ = merge.merge([self.photo()], {})
+        self.assertEqual(row.kind, "imaging")
+        self.assertNotIn("type", row.cells)
+
+    def test_an_unknown_typed_type_is_ignored(self):
+        (row,), _ = merge.merge([self.photo([claim("type", "x", "typed")])], {})
+        self.assertEqual(row.kind, "imaging")

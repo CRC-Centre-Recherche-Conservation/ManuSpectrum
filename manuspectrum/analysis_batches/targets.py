@@ -7,15 +7,23 @@ that names something the person may not use. The lists are found through the
 reference nodes of the roles (``utils/roles.py``): no list id is written here.
 """
 
+import re
 from collections import defaultdict
 
 from django.conf import settings
 from django.db.models import Q
 
-from arches.extensions.controlled_lists.models import ListItem
+from arches.extensions.controlled_lists.models import ListItem, ListItemValue
 
 from manuspectrum.analysis_batches import geometry, placement, settings_store
 from manuspectrum.analysis_batches.merge import ToDecide
+from manuspectrum.constants.analysis_batches import (
+    FIELDS,
+    MAX_BULK_ROWS,
+    MAX_GROUPS,
+    ROW_TYPES,
+    TYPED_ONLY_FIELDS,
+)
 from manuspectrum.constants.xy_presets import (
     MACRO_MICRO_ANCHORS,
     TECHNIQUE_PRESETS,
@@ -40,7 +48,130 @@ FIELD_ROLES = {
     "instrument": "instrument",
     "sample": "sample_used",
 }
-VALIDATED = ("operators", "place", "instruments", "techniques", "components", "pairs")
+VALIDATED = (
+    "operators",
+    "place",
+    "instruments",
+    "techniques",
+    "components",
+    "pairs",
+    "groups",
+    "splits",
+)
+ANCHOR_MAX = 200
+"""The longest anchor a grouping or a separation may name."""
+MAX_PART_CLAIMS = 60
+
+
+def _anchor_list(value):
+    """The distinct anchor texts (``ANCHOR_MAX`` characters at most) of *value*, in order; empty when it is no list."""
+    if not isinstance(value, list):
+        return []
+    return list(
+        dict.fromkeys(
+            a for a in value if isinstance(a, str) and 0 < len(a) <= ANCHOR_MAX
+        )
+    )
+
+
+def _part(entry):
+    """*entry* as a part of a hand group, ``{"row", "anchors", "claims"}``, or ``None`` when it is malformed.
+
+    A claim is ``{"field", "value", "raw"}`` of a field of ``FIELDS`` or
+    ``TYPED_ONLY_FIELDS``; its value comes from a validated cell.
+    """
+    if not (isinstance(entry, dict) and isinstance(entry.get("row"), str)):
+        return None
+    anchors = _anchor_list(entry.get("anchors"))
+    claims = []
+    for claim in entry.get("claims") if isinstance(entry.get("claims"), list) else ():
+        if isinstance(claim, dict) and claim.get("field") in (
+            *FIELDS,
+            *TYPED_ONLY_FIELDS,
+        ):
+            raw = claim.get("raw")
+            claims.append(
+                {
+                    "field": claim["field"],
+                    "value": claim.get("value"),
+                    "raw": raw if isinstance(raw, str) else "",
+                }
+            )
+    if not anchors or len(entry["row"]) > ANCHOR_MAX:
+        return None
+    return {"row": entry["row"], "anchors": anchors, "claims": claims[:MAX_PART_CLAIMS]}
+
+
+def anchor_sets(value, least, nested=True):
+    """*value* as a list of ``{"anchors": [...]}`` of the well-formed entries, at most ``MAX_GROUPS``, each with at least *least* distinct anchor texts (``ANCHOR_MAX`` characters at most).
+
+    An entry may also hold ``head`` (the anchors of the row that heads a hand
+    group, among its anchors) and ``parts`` (what the other rows held, see
+    ``rows.hand_part``); both are kept only when well-formed. A hand group
+    also holds the entries it replaced (``replaced``, one level: *nested*
+    false reads none).
+    """
+    found = []
+    for entry in value if isinstance(value, (list, tuple)) else ():
+        anchors = _anchor_list(entry.get("anchors")) if isinstance(entry, dict) else []
+        if len(anchors) < least:
+            continue
+        kept = {"anchors": anchors}
+        head = [a for a in _anchor_list(entry.get("head")) if a in anchors]
+        if head:
+            kept["head"] = head
+        parts = [
+            p
+            for p in (
+                _part(x)
+                for x in (
+                    entry.get("parts") if isinstance(entry.get("parts"), list) else ()
+                )[:MAX_BULK_ROWS]
+            )
+            if p
+        ]
+        if parts:
+            kept["parts"] = parts
+        replaced = anchor_sets(entry.get("replaced"), least, False) if nested else []
+        if replaced:
+            kept["replaced"] = replaced
+        found.append(kept)
+    return found[:MAX_GROUPS]
+
+
+def held_anchor_sets(value, least, held):
+    """``anchor_sets(value, least)`` with the anchors outside *held* dropped, and the entries left under *least* anchors dropped."""
+    found = []
+    for entry in anchor_sets(value, least):
+        anchors = [a for a in entry["anchors"] if a in held]
+        if len(anchors) < least:
+            continue
+        kept = {**entry, "anchors": anchors}
+        if head := [a for a in entry.get("head", ()) if a in anchors]:
+            kept["head"] = head
+        else:
+            kept.pop("head", None)
+        found.append(kept)
+    return found
+
+
+def row_type(kind, cells):
+    """The analysis type of a row of *kind* with *cells*: the one a person typed, else what the reading gives.
+
+    ``point`` for a point row, ``macro_micro`` for an imaging row whose
+    technique is of the macro/micro family, else ``chemical_imaging``.
+    """
+    typed = (cells.get("type") or {}).get("value")
+    if typed in ROW_TYPES:
+        return typed
+    if kind != "imaging":
+        return "point"
+    technique = (cells.get("technique") or {}).get("value")
+    return (
+        "macro_micro"
+        if isinstance(technique, str) and technique_family(technique) == MACRO_MICRO
+        else "chemical_imaging"
+    )
 
 
 def word(value):
@@ -225,7 +356,8 @@ def ordered_techniques(items, language=None):
     The items whose ``TECHNIQUE_PRESETS`` family has an XY configuration come
     first, grouped by family in the order the families appear in
     ``XY_PRESETS``, each group by label in *language* (default
-    ``settings.LANGUAGE_CODE``); every other item follows, by label. A language
+    ``settings.LANGUAGE_CODE``), compared without case or accents; every
+    other item follows, by label. A language
     without labels sorts on the default language.
     """
     language = language or settings.LANGUAGE_CODE
@@ -236,8 +368,9 @@ def ordered_techniques(items, language=None):
     def label(pair):
         texts = pair[1]
         return (
-            texts.get(language) or texts.get(settings.LANGUAGE_CODE) or ""
-        ).casefold(), pair[0]
+            fold(texts.get(language) or texts.get(settings.LANGUAGE_CODE) or ""),
+            pair[0],
+        )
 
     def rank(pair):
         preset = TECHNIQUE_PRESETS.get(pair[0])
@@ -263,6 +396,35 @@ def technique_labels():
     found, shared = {}, set()
     for item, labels in items_of("technique").items():
         for key in {label_key(text) for text in labels.values() if text}:
+            if key in found and found[key] != item:
+                shared.add(key)
+            found[key] = item
+    return {key: item for key, item in found.items() if key not in shared}
+
+
+def imaging_techniques():
+    """``{letters and digits of a label, folded: item id}``: the techniques of the list that stand for an imaging acquisition.
+
+    An item is imaging when it has no XY configuration (a point technique has
+    one): its family is ``None`` or ``MACRO_MICRO``. Its labels are its
+    preferred and alternate labels in every language (``MA-XRF``, ``MSI``). A
+    label two items share names none.
+    """
+    imaging = {
+        item
+        for item in items_of("technique")
+        if technique_family(item) in (None, MACRO_MICRO)
+    }
+    labels = defaultdict(set)
+    for item, text in ListItemValue.objects.filter(
+        list_item_id__in=imaging, valuetype_id__in=("prefLabel", "altLabel")
+    ).values_list("list_item_id", "value"):
+        labels[str(item)].add(text)
+    found, shared = {}, set()
+    for item, texts in labels.items():
+        for key in {re.sub(r"\W+", "", fold(text)) for text in texts if text}:
+            if not key:
+                continue
             if key in found and found[key] != item:
                 shared.add(key)
             found[key] = item
@@ -435,7 +597,7 @@ def to_decide(cells_of_rows, options, user, keys=None, document_id=None, languag
             if keys is not None:
                 group["rows"].append(keys[position])
     decide = []
-    items = items_of("technique") if families else {}
+    items = ordered_techniques(items_of("technique"), language) if families else {}
     remembered = settings_store.load(user, "technique") if families else {}
     types = items_of("comp_type") if groups else {}
     parts = (
@@ -547,6 +709,9 @@ def validate(run, pending_pairs=()):
             if _component_choice(entry, types)
             and (entry["action"] != "existing" or entry["component"] in stored)
         }
+    for field, least in (("groups", 2), ("splits", 1)):
+        if field in options:
+            options[field] = anchor_sets(options[field], least)
     if "pairs" in options:
         known = set(pending_pairs) | {
             d["key"]

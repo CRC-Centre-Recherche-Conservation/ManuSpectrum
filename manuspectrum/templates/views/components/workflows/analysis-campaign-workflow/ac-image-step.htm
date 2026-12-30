@@ -42,7 +42,7 @@
 {% block tabs %}
 <div class="workbench-card-sidebar-tab" data-bind="click: function() { toggleTab('measurements'); }, css: { 'active': activeTab() === 'measurements' }">
     <i class="fa fa-list-ol" aria-hidden="true"></i>
-    <span class="map-sidebar-text">{% trans "Measurements" %}</span>
+    <span class="map-sidebar-text ac-tab-label">{% trans "Measurements" %}</span>
 </div>
 {{ block.super }}
 {% endblock tabs %}

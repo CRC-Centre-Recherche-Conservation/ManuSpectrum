@@ -1408,6 +1408,80 @@ class ImagesScaleTests(ImagesPhaseCase):
         self.assertEqual(large[-4:-1], small[-4:-1])
 
 
+class DataResourceWriteCase(WriteRunCase):
+    """The files of a campaign row hang under a ``Data resource`` parent that holds a Filename and a Format."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        group = NodeGroup.objects.create(nodegroupid=uuid.uuid4(), cardinality="1")
+        Node.objects.create(
+            nodeid=group.pk,
+            graph=cls.graphs["analysis"],
+            nodegroup=group,
+            name="data_resource",
+            alias="data_resource",
+            datatype="semantic",
+            istopnode=False,
+        )
+        Node.objects.filter(pk=cls.nodes[("analysis", "filename")].pk).update(
+            nodegroup_id=group.pk
+        )
+        cls.data_nodes = {
+            "filename": cls.nodes[("analysis", "filename")],
+            "format_mime_type_": Node.objects.create(
+                nodeid=uuid.uuid4(),
+                graph=cls.graphs["analysis"],
+                nodegroup=group,
+                name="Format",
+                alias="format_mime_type_",
+                datatype="non-localized-string",
+                istopnode=False,
+            ),
+        }
+        CardModel.objects.create(
+            cardid=uuid.uuid4(),
+            name="data_resource",
+            graph=cls.graphs["analysis"],
+            nodegroup=group,
+            active=True,
+            visible=True,
+        )
+        NodeGroup.objects.filter(
+            pk=cls.nodes[("analysis", "measurement_point_data")].nodegroup_id
+        ).update(parentnodegroup_id=group.pk)
+        publish_graph(cls.graphs["analysis"])
+        cls.parent_group = group
+
+    def setUp(self):
+        super().setUp()
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=self.media)
+        override.enable()
+        self.addCleanup(override.disable)
+
+
+class DataResourceNamesTests(DataResourceWriteCase):
+    def test_the_originals_of_a_row_name_the_data_resource_of_its_analysis(self):
+        self.started(1)
+        self.deposit(self.rows[0], "first.csv")
+        self.deposit(self.rows[0], "second.mca", outcome="raw_only")
+        self.drive()
+        analysis = self.analyses_of()[0]
+        (parent,) = TileModel.objects.filter(
+            resourceinstance_id=analysis, nodegroup_id=self.parent_group.pk
+        )
+        self.assertEqual(
+            parent.data[str(self.data_nodes["filename"].pk)],
+            "first.csv; second.mca",
+        )
+        self.assertEqual(
+            parent.data[str(self.data_nodes["format_mime_type_"].pk)],
+            "text/csv; application/octet-stream",
+        )
+
+
 class MicroViewWriteCase(WriteRunCase):
     """The macro/micro views of a point row: its attached images stored in the micro-imaging card, two cards deep."""
 

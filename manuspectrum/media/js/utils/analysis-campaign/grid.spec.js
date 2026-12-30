@@ -16,6 +16,9 @@ import {
     componentOf,
     filterCounts,
     filterRows,
+    groupBadgeText,
+    groupState,
+    groupTitle,
     pageOf,
     rowView,
     sortRows,
@@ -266,9 +269,9 @@ describe("rowView", () => {
         });
         const kind = view.cells.find((cell) => cell.column === "kind");
         expect(kind).toMatchObject({
-            text: "point",
-            field: null,
-            editor: "none",
+            text: "Point measurement",
+            field: "type",
+            editor: "type",
         });
         const files = view.cells.find((cell) => cell.column === "files");
         expect(files.text).toBe("1");
@@ -282,6 +285,22 @@ describe("rowView", () => {
         expect(
             stored.cells.find((cell) => cell.column === "position").text,
         ).toBe("recorded");
+    });
+
+    it("gives the sample cell the input of its checkbox, unchecked when nothing is stated", () => {
+        const sample = (cells) =>
+            rowView(
+                row(1, { cells: { ...row(1).cells, ...cells } }),
+                context(),
+            ).cells.find((cell) => cell.column === "sample");
+        expect(sample({}).sample).toBe("no");
+        expect(sample({ sample: c(false) }).sample).toBe("no");
+        expect(sample({ sample: c(true) }).sample).toBe("yes");
+        expect(sample({ sample: c({ resource: "s1" }) }).sample).toBe("s1");
+        expect(
+            rowView(row(1), context()).cells.find((x) => x.column === "code")
+                .sample,
+        ).toBeNull();
     });
 
     it("keeps a value from a file as text and marks a written row fixed", () => {
@@ -468,6 +487,142 @@ describe("bulkState", () => {
         expect(
             bulkState([rowView(row(3, { state: "written" }), context())], true),
         ).toEqual({ count: 1, copy: false, removable: 0 });
+    });
+});
+
+describe("the analysis type column", () => {
+    const kindOf = (data) =>
+        rowView(row(1, data), context()).cells.find(
+            (cell) => cell.column === "kind",
+        );
+
+    it("names the three types and reads an older answer's kind", () => {
+        expect(kindOf({ type: "chemical_imaging" }).text).toBe(
+            "Chemical imaging",
+        );
+        expect(kindOf({ type: "macro_micro" }).text).toBe(
+            "Macro/micro imaging",
+        );
+        expect(kindOf({ kind: "imaging" }).text).toBe("Chemical imaging");
+    });
+
+    it("shows the provenance of the typed value when the row carries it", () => {
+        expect(
+            kindOf({ type: "point", cells: { type: c("point", "typed") } })
+                .degree,
+        ).toBe("typed");
+    });
+
+    it("is offered by the bulk bar", () => {
+        expect(BULK_FIELDS).toContain("type");
+        expect(BULK_EDITORS.type).toBe("type");
+    });
+});
+
+describe("groupState", () => {
+    const views = (...rows) => rows.map((r) => rowView(r, context()));
+
+    it("is hidden below two checked rows and in a closed run", () => {
+        expect(groupState(views(row(1)), true).visible).toBe(false);
+        expect(groupState(views(row(1), row(2)), false).visible).toBe(false);
+    });
+
+    it("is enabled for rows of one type with at most one stored analysis", () => {
+        const state = groupState(views(row(1), row(2)), true);
+        expect(state).toMatchObject({
+            visible: true,
+            enabled: true,
+            reason: "",
+        });
+        expect(state.title).toContain("the first keeps its code");
+        expect(
+            groupState(views(row(1), row(2, { origin: "existing" })), true)
+                .enabled,
+        ).toBe(true);
+    });
+
+    it("stays visible and disabled with the reason for two types, a created row, two stored analyses", () => {
+        const types = groupState(
+            views(row(1), row(2, { type: "macro_micro" })),
+            true,
+        );
+        expect(types).toMatchObject({ visible: true, enabled: false });
+        expect(types.reason).toBe(
+            "The checked measurements are not of the same analysis type.",
+        );
+        expect(
+            groupState(views(row(1), row(2, { state: "written" })), true)
+                .reason,
+        ).toBe("A measurement already created cannot be grouped.");
+        expect(
+            groupState(
+                views(
+                    row(1, { origin: "existing", analysis_id: "a1" }),
+                    row(2, { origin: "existing", analysis_id: "a2" }),
+                ),
+                true,
+            ).reason,
+        ).toBe("Two analyses already recorded cannot be grouped into one.");
+    });
+
+    it("counts distinct stored analyses, not rows that came from one", () => {
+        const one = (n) => row(n, { origin: "existing", analysis_id: "a1" });
+        expect(groupState(views(one(1), one(2)), true).enabled).toBe(true);
+    });
+});
+
+describe("groupState for a row added by hand", () => {
+    it("is disabled with its reason", () => {
+        const views = [row(1), row(2, { origin: "typed" })].map((r) =>
+            rowView(r, context()),
+        );
+        expect(groupState(views, true)).toMatchObject({
+            enabled: false,
+            reason: "A measurement added by hand cannot be grouped.",
+        });
+    });
+});
+
+describe("the badge of a grouped row", () => {
+    const group = { count: 3, names: ["Fe.png", "Cu.png"], by: "hand" };
+
+    it("carries the grouping of the row, none for a plain row", () => {
+        expect(rowView(row(1, { grouping: group }), context()).grouped).toEqual(
+            group,
+        );
+        expect(rowView(row(1), context()).grouped).toBeNull();
+        expect(
+            rowView(row(1, { grouping: null }), context()).grouped,
+        ).toBeNull();
+    });
+
+    it("carries a group of one file, a hand group included", () => {
+        const one = { count: 1, names: ["Fe.png"], by: "hand" };
+        expect(rowView(row(1, { grouping: one }), context()).grouped).toEqual(
+            one,
+        );
+        expect(groupBadgeText(one)).toBe("1 file");
+    });
+
+    it("reads the type cell of a stored analysis as not editable", () => {
+        const editor = (r) =>
+            rowView(r, context()).cells.find((c) => c.field === "type").editor;
+        expect(editor(row(1))).not.toBe("none");
+        expect(editor(row(1, { analysis_id: "a-1" }))).toBe("none");
+    });
+
+    it("words the count and the title by origin", () => {
+        expect(groupBadgeText(group)).toBe("3 files");
+        expect(groupTitle(group)).toBe("Grouped by hand: Fe.png, Cu.png");
+        expect(groupTitle({ ...group, by: "folder" })).toBe(
+            "Grouped automatically (folder): Fe.png, Cu.png",
+        );
+    });
+
+    it("keeps the component key in `group`, apart from the grouping", () => {
+        expect(componentOf(row(1, { grouping: group }), {}, targets).key).toBe(
+            "12r|red",
+        );
     });
 });
 

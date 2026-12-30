@@ -4,11 +4,16 @@ from dataclasses import replace
 from django.contrib.auth.models import User
 from django.test import TestCase
 
+from arches.extensions.controlled_lists.models import ListItemValue
+
 from manuspectrum.analysis_batches import closeups
 from manuspectrum.analysis_batches.sources import images
 from manuspectrum.analysis_batches.sources.base import Partial
 from manuspectrum.measurement_files import decisions
+from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS
 from manuspectrum.models import MeasurementItem, MeasurementRun
+from tests.test_analysis_targets import make_list
+from tests.test_measurement_catalogue import CatalogueCase
 
 CODES = {"X": "xrf"}
 ELEMENTS = (
@@ -144,6 +149,98 @@ class ImagesSourceTests(ImagesCase):
         self.assertEqual(len(left), 6)
 
 
+class FolderAcquisitionTests(ImagesCase):
+    def maps(self, names, folder="MAXRF/f1"):
+        return [self.image(name, folder) for name in names]
+
+    def test_maps_named_by_element_in_a_subfolder_are_one_group_coded_by_the_folder(
+        self,
+    ):
+        items = self.maps(["Fe.png", "Cu.png", "Pb.png"])
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(left, [])
+        (partial,) = partials
+        self.assertEqual((partial.kind, partial.code), ("imaging", "f1"))
+        self.assertEqual(partial.grouping, "folder")
+        self.assertEqual(
+            partial.item_ids,
+            tuple(str(i.id) for i in sorted(items, key=lambda i: i.source_name)),
+        )
+        self.assertEqual(partial.anchors, tuple(f"item:{i}" for i in partial.item_ids))
+        self.assertEqual([c.value for c in partial.claims if c.field == "code"], ["f1"])
+
+    def test_two_images_make_no_folder_group(self):
+        items = self.maps(["Fe.png", "Cu.png"])
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(partials, [])
+        self.assertEqual(len(left), 2)
+
+    def test_the_drop_root_makes_no_folder_group(self):
+        items = self.maps(["Fe.png", "Cu.png", "Pb.png"], "")
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(partials, [])
+        self.assertEqual(len(left), 3)
+
+    def test_consecutive_numbers_make_no_folder_group(self):
+        items = self.maps(["1.png", "2.png", "3.png"])
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(partials, [])
+        self.assertEqual(len(left), 3)
+
+    def test_names_that_are_measurement_codes_make_no_folder_group(self):
+        items = self.maps(["X01.png", "X02.png", "X03.png"])
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(partials, [])
+        self.assertEqual(len(left), 3)
+
+    def test_a_split_anchor_sends_the_images_back_to_the_isolated_rule(self):
+        items = self.maps(["Fe.png", "Cu.png", "Pb.png"])
+        splits = [{"anchors": [f"item:{items[0].id}", f"item:{items[1].id}"]}]
+        partials, left = images.partials(items, "", CODES, splits)
+        self.assertEqual(partials, [])
+        self.assertEqual(len(left), 3)
+
+    def test_a_split_of_another_folder_leaves_this_one_grouped(self):
+        items = self.maps(["Fe.png", "Cu.png", "Pb.png"])
+        partials, _left = images.partials(items, "", CODES, [{"anchors": ["item:x"]}])
+        self.assertEqual(len(partials), 1)
+
+    def test_macro_photos_naming_a_measurement_make_no_folder_group(self):
+        items = self.maps(
+            ["X3_f12v_macro.jpg", "X4_f12v_macro.jpg", "X5_f12v_macro.jpg"], "photos"
+        )
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(partials, [])
+        self.assertEqual(len(left), 3)
+
+    def test_plain_words_in_a_subfolder_make_no_folder_group(self):
+        items = self.maps(["front.jpg", "back.jpg", "spine.jpg"], "Macro")
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual(partials, [])
+        self.assertEqual(len(left), 3)
+
+    def test_bands_in_a_subfolder_are_one_folder_group(self):
+        items = self.maps(["UV.png", "VIS.png", "NIR.png"], "MSI")
+        (partial,) = images.partials(items, "", CODES)[0]
+        self.assertEqual(partial.grouping, "folder")
+
+    def test_wavelength_bands_are_one_folder_group(self):
+        items = self.maps(["365nm.jpg", "450nm.jpg", "940nm.jpg"], "MSI/f1")
+        (partial,) = images.partials(items, "", CODES)[0]
+        self.assertEqual((partial.grouping, partial.code), ("folder", "f1"))
+
+    def test_single_letters_that_are_not_elements_make_no_folder_group(self):
+        for names in (["A.jpg", "B.jpg", "C.jpg"], ["Ab.jpg", "Ok.jpg", "Up.jpg"]):
+            partials, left = images.partials(self.maps(names, "Macro"), "", CODES)
+            self.assertEqual((partials, len(left)), ([], 3), names)
+
+    def test_images_another_rule_groups_are_not_taken(self):
+        items = self.maps([f"S1_f1v_map2-{e}.png" for e in ("As", "Ca", "Cu")])
+        partials, left = images.partials(items, "", CODES)
+        self.assertEqual([p.code for p in partials], ["S1_f1v_map2"])
+        self.assertEqual(partials[0].grouping, "")
+
+
 MEASURE = Partial(
     code="S1_f12v_X01",
     family="xrf",
@@ -243,3 +340,102 @@ class IsolatedImageTests(ImagesCase):
     def test_a_measurement_on_another_page_is_no_target(self):
         _, (found, _, _) = self.place(["S1_f13r_X01_loupe.jpg"])
         self.assertEqual(len(found), 2)
+
+
+MAXRF_ITEM, MSI_ITEM, POINT_ITEM = (str(uuid.uuid4()) for _ in range(3))
+XRF_POINT_ITEM = next(i for i, p in TECHNIQUE_PRESETS.items() if p == "xrf")
+
+
+class FolderTechniqueTests(CatalogueCase):
+    """The technique of a folder group is read from every segment of its path."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        make_list(
+            cls,
+            ("analysis", "analysis_technique_used"),
+            [
+                (
+                    MAXRF_ITEM,
+                    "macro X-ray fluorescence imaging",
+                    "imagerie par fluorescence X macro",
+                ),
+                (MSI_ITEM, "multispectral imaging", "imagerie multispectrale"),
+                (XRF_POINT_ITEM, "XRF", "FX"),
+                (POINT_ITEM, "Other", "Autre"),
+            ],
+        )
+        for item, text in (
+            (MAXRF_ITEM, "MA-XRF"),
+            (MSI_ITEM, "MSI"),
+            (MSI_ITEM, "SHARED"),
+            (MAXRF_ITEM, "SHARED"),
+            (XRF_POINT_ITEM, "XRF-PT"),
+        ):
+            ListItemValue.objects.create(
+                list_item_id=item, valuetype_id="altLabel", language_id="en", value=text
+            )
+
+    def setUp(self):
+        super().setUp()
+        self.run = MeasurementRun.objects.create(
+            id=uuid.uuid4(),
+            user=self.editor,
+            document_id=self.document.pk,
+            language="en",
+            kind="analyses",
+        )
+
+    def folder_partial(self, folder, names=("Fe.png", "Cu.png", "Pb.png")):
+        items = [
+            MeasurementItem.objects.create(
+                run=self.run,
+                origin="upload",
+                source_name=name,
+                relative_dir=folder,
+                sha256=uuid.uuid4().hex + uuid.uuid4().hex,
+                size=1,
+                state="prepared",
+                outcome="csv",
+                nature="image",
+            )
+            for name in names
+        ]
+        (partial,) = images.partials(items, "", CODES)[0]
+        return partial
+
+    def claims(self, partial, field):
+        return [c.value for c in partial.claims if c.field == field]
+
+    def test_a_segment_naming_an_imaging_technique_is_claimed(self):
+        partial = self.folder_partial("MAXRF/f1")
+        self.assertEqual(self.claims(partial, "technique"), [MAXRF_ITEM])
+        self.assertEqual(self.claims(partial, "folio"), ["1"])
+        self.assertIsNone(partial.family)
+
+    def test_the_leaf_read_as_a_family_code_claims_no_technique(self):
+        partial = self.folder_partial("X/f1")
+        self.assertEqual(self.claims(partial, "technique"), [])
+        self.assertEqual(self.claims(partial, "folio"), ["1"])
+        self.assertIsNone(partial.family)
+
+    def test_a_multispectral_folder_claims_its_technique_when_the_list_has_it(self):
+        partial = self.folder_partial("MSI/f2", ("UV.png", "VIS.png", "NIR.png"))
+        self.assertEqual(self.claims(partial, "technique"), [MSI_ITEM])
+
+    def test_a_segment_naming_a_point_technique_claims_nothing(self):
+        partial = self.folder_partial("XRF/f1")
+        self.assertEqual(self.claims(partial, "technique"), [])
+
+    def test_a_segment_is_matched_without_hyphens_case_or_spaces(self):
+        partial = self.folder_partial("scans/ma xrf/f3")
+        self.assertEqual(self.claims(partial, "technique"), [MAXRF_ITEM])
+
+    def test_an_alternate_label_shared_by_two_items_names_none(self):
+        partial = self.folder_partial("SHARED/f1")
+        self.assertEqual(self.claims(partial, "technique"), [])
+
+    def test_an_alternate_label_of_a_point_technique_claims_nothing(self):
+        partial = self.folder_partial("XRF-PT/f1")
+        self.assertEqual(self.claims(partial, "technique"), [])

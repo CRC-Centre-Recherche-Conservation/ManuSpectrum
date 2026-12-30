@@ -79,17 +79,30 @@ $ac-typed: #7b4bb0;
     background: $ac-typed;
 }
 
+// Shrinks with its row and wraps between items: under the search box, still
+// at the right, when the row is too narrow.
 .ac-legend {
+    min-width: 0;
+    max-width: 100%;
     margin-left: auto;
+    justify-content: flex-end;
+    text-align: right;
+
+    > span {
+        white-space: nowrap;
+    }
 }
 
 // The table never shrinks below its columns: the box (`.mf-table`) scrolls
 // sideways instead, the checkbox and code columns staying in view.
 .ac-grid.table {
-    min-width: 1340px;
+    min-width: 1474px;
 
     .ac-sort {
+        display: block;
+        width: 100%;
         padding: 0;
+        text-align: left;
         border: 0;
         background: none;
         color: inherit;
@@ -148,6 +161,38 @@ $ac-typed: #7b4bb0;
 
 .ac-copy {
     padding: 6px 0;
+}
+
+.ac-review .mf-tools {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.ac-copy-head {
+    flex: 0 0 100%;
+}
+
+.ac-sample {
+    flex-wrap: wrap;
+    min-width: 0;
+    width: 100%;
+
+    input[type="checkbox"] {
+        margin: 0;
+    }
+
+    .ac-pv {
+        margin-right: 0;
+    }
+
+    // Under the box, on the width of the cell, a long name cut by an ellipsis
+    // (its `title` names it whole).
+    .ac-sample-choice {
+        flex: 0 0 100%;
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        text-overflow: ellipsis;
+    }
 }
 
 .ac-why {
@@ -613,7 +658,7 @@ $ac-typed: #7b4bb0;
     }
 
     .ac-c-kind {
-        width: 140px;
+        width: 176px;
     }
 
     .ac-c-tech {
@@ -637,7 +682,7 @@ $ac-typed: #7b4bb0;
     }
 
     .ac-c-sample {
-        width: 116px;
+        width: 220px;
     }
 
     .ac-c-pos {
@@ -645,7 +690,7 @@ $ac-typed: #7b4bb0;
     }
 
     .ac-c-state {
-        width: 140px;
+        width: 176px;
     }
 
     .ac-sticky-sel,
@@ -658,6 +703,7 @@ $ac-typed: #7b4bb0;
     th.ac-sticky-sel,
     th.ac-sticky-code {
         z-index: 3;
+        background: $mf-faint;
     }
 
     .ac-sticky-sel {
@@ -671,6 +717,24 @@ $ac-typed: #7b4bb0;
     tr.mf-row-sel .ac-sticky-sel,
     tr.mf-row-sel .ac-sticky-code {
         background: $mf-selected;
+    }
+
+    // The last sticky column has a right edge, so a cell scrolling under it
+    // never touches it.
+    td.ac-sticky-code {
+        box-shadow: inset -1px 0 0 $mf-border;
+    }
+
+    th.ac-sticky-code {
+        box-shadow:
+            inset -1px 0 0 $mf-border,
+            inset 0 -1px 0 $mf-border;
+    }
+
+    td.ac-sticky-code.ac-cell-conflict {
+        box-shadow:
+            inset 2px 0 0 $mf-warn-line,
+            inset -1px 0 0 $mf-border;
     }
 }
 
@@ -706,7 +770,10 @@ $ac-typed: #7b4bb0;
     td .mf-badge {
         display: inline-block;
         max-width: 100%;
-        white-space: normal;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        vertical-align: middle;
     }
 }
 
@@ -745,4 +812,219 @@ $ac-typed: #7b4bb0;
     td:nth-child(3) {
         min-width: 200px;
     }
+}
+
+// ---- Style of the steps ----
+
+// The select2 boxes of the campaign: full width of their field, a multiple
+// select wrapping its choices inside the box.
+@mixin ac-select2 {
+    .select2-container {
+        width: 100% !important;
+        max-width: none !important;
+        height: auto;
+    }
+
+    // A multiple select: the choices wrap inside the box (floats and a
+    // nowrap list in select2's own style), the clear « × » sits at the right
+    // like a single select's, and the inline search field follows the last
+    // choice.
+    .select2-container .select2-selection--multiple {
+        position: relative;
+        height: auto;
+        min-height: 36px;
+
+        .select2-selection__rendered {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            overflow: visible;
+            padding: 0 44px 0 5px;
+            white-space: normal;
+        }
+
+        .select2-selection__choice {
+            float: none;
+            height: auto;
+            min-height: 26px;
+            min-width: 0;
+            max-width: calc(100% - 5em);
+            margin: 4px 5px 4px 0;
+            padding: 0 5px;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+            white-space: normal;
+        }
+
+        .select2-selection__clear {
+            position: absolute;
+            top: 0;
+            right: 20px;
+            float: none;
+            margin: 0;
+            line-height: 34px;
+        }
+
+        .select2-search--inline {
+            flex: 1 1 4em;
+            float: none;
+            min-width: 4em;
+
+            .select2-search__field {
+                width: 100% !important;
+                margin-top: 0;
+            }
+        }
+    }
+}
+
+// Step 1: place and operators sit on the grid of Project and Document, label
+// above, full width. Arches' resource-instance select is an inline-block
+// select2 container beside an inline label otherwise.
+.ac-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0 28px;
+
+    .form-group {
+        min-width: 0;
+    }
+
+    label.control-label {
+        display: block;
+    }
+
+    @include ac-select2;
+}
+
+// A searchable choice list: the answers of « To resolve », the table columns.
+.ac-pick {
+    width: 100%;
+    max-width: 28rem;
+
+    @include ac-select2;
+}
+
+.ac-pick-column {
+    width: 16rem;
+}
+
+// The value of a bulk edit or of a cell being typed.
+.ac-pick-value {
+    width: 20rem;
+    max-width: 100%;
+}
+
+.ac-editor .ac-pick-value {
+    width: 100%;
+    min-width: 12rem;
+}
+
+@container mf-step (min-width: 800px) {
+    .ac-fields {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+}
+
+// Nifty's `.form-control { height: 100% }` outranks Bootstrap's heights; a date
+// input then takes the 34px line-height Bootstrap gives it for WebKit on top of
+// its padding. 36px is the height of the select2 boxes beside it.
+.mf-col,
+.ac-review {
+    input[type="date"].form-control {
+        height: 36px;
+        line-height: 1.42857143;
+    }
+
+    input[type="date"].form-control.input-sm {
+        height: 30px;
+        line-height: 1.5;
+    }
+}
+
+.mf-col > .ac-image-line {
+    margin-top: 8px;
+}
+
+// Arches' switch (`simple-switch`): switch and label on one line, the help
+// text under the label in the help-block style.
+.ac-switch .toggle-container {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 10px;
+    padding: 0;
+
+    .switch {
+        grid-column: 1;
+        grid-row: 1;
+        margin: 0;
+    }
+
+    > div {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .arches-toggle-sm {
+        margin: 0;
+        font-size: inherit;
+    }
+
+    .arches-toggle-subtitle {
+        grid-column: 2;
+        grid-row: 2;
+        display: block;
+        margin: 5px 0 0;
+        color: #737373;
+        font-size: inherit;
+    }
+}
+
+// Step 3: a header holds its text only; the sort arrow exists once sorted.
+.ac-grid.table th {
+    vertical-align: bottom;
+
+    .ac-sort .fa:not(.fa-sort-asc):not(.fa-sort-desc) {
+        display: none;
+    }
+}
+
+// Step 2: the lines of the reading sit on the left edge of the step; the
+// items of « To resolve » share the edge of their title.
+.ac-lines.table {
+    width: auto;
+
+    td {
+        padding: 4px 28px 4px 0;
+    }
+}
+
+.mf-causes.ac-notices {
+    .mf-crow-head {
+        padding-left: 12px;
+    }
+
+    .mf-crow-detail {
+        justify-items: start;
+        padding-left: 12px;
+    }
+}
+
+// Step 4: Arches' side tab is 75px wide (74 inside the sidebar's border) with
+// 16px of padding; « Measurements » is 70.2px wide at 10px in Open Sans.
+.mf-col.ac-image .workbench-card-sidebar-tab {
+    padding-right: 1px;
+    padding-left: 1px;
+
+    .ac-tab-label {
+        display: block;
+        font-size: 1rem;
+        white-space: nowrap;
+    }
+}
+
+.ac-grid.table .ac-grouped {
+    margin-left: 6px;
+    white-space: nowrap;
 }

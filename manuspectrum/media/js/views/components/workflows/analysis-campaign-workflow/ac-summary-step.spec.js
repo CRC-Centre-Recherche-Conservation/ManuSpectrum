@@ -163,7 +163,7 @@ const respond = (url, init = {}) => {
         if (/\/runs\/r1\/report\?lang=en$/.test(url)) {
             return { state: run.state, report };
         }
-        if (/\/runs\/r1\/rows$/.test(url)) return { rows: ROWS };
+        if (/\/runs\/r1\/rows$/.test(url.split("?")[0])) return { rows: ROWS };
         if (/\/fields$/.test(url)) return fieldsAnswer;
         throw new Error("unexpected " + method + " " + url);
     })();
@@ -335,7 +335,7 @@ describe("campaign summary step", () => {
         expect(requests).toEqual([
             "GET /api/analysis-batches/runs/r1",
             "GET /api/analysis-batches/runs/r1/report?lang=en",
-            "GET /api/analysis-batches/runs/r1/rows",
+            "GET /api/analysis-batches/runs/r1/rows?lang=en",
             "GET /api/analysis-batches/fields",
         ]);
     });
@@ -352,7 +352,9 @@ describe("campaign summary step", () => {
         expect(requests).toContain(
             "GET /api/analysis-batches/runs/r1/report?lang=en",
         );
-        expect(requests).toContain("GET /api/analysis-batches/runs/r1/rows");
+        expect(requests).toContain(
+            "GET /api/analysis-batches/runs/r1/rows?lang=en",
+        );
     });
 
     it("publishes once per click, shows what moved and reads the run again", async () => {

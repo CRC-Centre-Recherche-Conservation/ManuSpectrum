@@ -6,6 +6,8 @@ const mocked = vi.hoisted(() => ({
 vi.mock("arches", () => mocked);
 
 import {
+    ANALYSIS_TYPES,
+    cellOf,
     cellText,
     columnLabel,
     dateProblem,
@@ -13,8 +15,15 @@ import {
     editorOf,
     inputOf,
     rowCode,
-    sampleChoices,
+    sampleChoice,
+    sampleInput,
+    sampleInputOf,
+    sampleOn,
+    sampleOptions,
     techniqueChoices,
+    typeChoices,
+    typeOf,
+    typeText,
     typedOf,
     undoGroups,
     valueToSend,
@@ -70,12 +79,56 @@ describe("editorOf", () => {
         ["folio", "folio"],
         ["date", "date"],
         ["sample", "sample"],
+        ["type", "type"],
         ["position", "none"],
         ["instrument", "none"],
         ["file", "none"],
         ["unknown", "none"],
     ])("%s is edited as %s", (field, editor) => {
         expect(editorOf(field)).toBe(editor);
+    });
+});
+
+describe("the analysis type", () => {
+    it("lists the three types with their words", () => {
+        expect(ANALYSIS_TYPES).toEqual([
+            "point",
+            "chemical_imaging",
+            "macro_micro",
+        ]);
+        expect(typeChoices().map((choice) => choice.label)).toEqual([
+            "Point measurement",
+            "Chemical imaging",
+            "Macro/micro imaging",
+        ]);
+        expect(typeText("other")).toBe("other");
+    });
+
+    it("reads the row's type, else its kind", () => {
+        expect(typeOf({ type: "macro_micro", kind: "imaging" })).toBe(
+            "macro_micro",
+        );
+        expect(typeOf({ kind: "imaging" })).toBe("chemical_imaging");
+        expect(typeOf({ kind: "point" })).toBe("point");
+    });
+
+    it("carries the row's type in the cell of the field `type`, keeping the typed degree", () => {
+        const row = {
+            type: "macro_micro",
+            cells: { type: { value: "point", degree: "typed" } },
+        };
+        expect(cellOf(row, "type")).toEqual({
+            value: "macro_micro",
+            degree: "typed",
+        });
+        expect(cellOf({ kind: "point", cells: {} }, "type").value).toBe(
+            "point",
+        );
+        expect(cellText("type", { value: "chemical_imaging" })).toBe(
+            "Chemical imaging",
+        );
+        expect(columnLabel("kind")).toBe("Analysis type");
+        expect(columnLabel("type")).toBe("Analysis type");
     });
 });
 
@@ -399,20 +452,51 @@ describe("columnLabel", () => {
     });
 });
 
-describe("sampleChoices", () => {
-    it("offers not stated, a sample, no sample, then each stored one", () => {
+describe("the sample checkbox", () => {
+    it("reads a cell as the input of the checkbox: an empty or « no » cell is unchecked", () => {
+        expect(sampleInputOf(undefined)).toBe("no");
+        expect(sampleInputOf(cell(null))).toBe("no");
+        expect(sampleInputOf(cell(false))).toBe("no");
+        expect(sampleInputOf(cell(true))).toBe("yes");
+        expect(sampleInputOf(cell({ resource: "s1" }))).toBe("s1");
+    });
+
+    it("is checked for a new sample or a stored one, unchecked otherwise", () => {
+        expect(["no", "", "yes", "s1"].map(sampleOn)).toEqual([
+            false,
+            false,
+            true,
+            true,
+        ]);
+    });
+
+    it("sends false when unchecked, true for a new sample, the resource for a stored one", () => {
+        const sent = (on, choice) =>
+            valueToSend("sample", sampleInput(on, choice));
+        expect(sent(false, "s1")).toBe(false);
+        expect(sent(true, "")).toBe(true);
+        expect(sent(true, "yes")).toBe(true);
+        expect(sent(true, "s1")).toEqual({ resource: "s1" });
+    });
+
+    it("shows a new sample in the select unless a stored one is held", () => {
+        expect(sampleChoice("yes")).toBe("yes");
+        expect(sampleChoice("no")).toBe("yes");
+        expect(sampleChoice("s1")).toBe("s1");
+    });
+
+    it("offers no choice without a stored sample, else a new one first and each stored one", () => {
+        expect(sampleOptions()).toEqual([]);
+        expect(sampleOptions([])).toEqual([]);
         expect(
-            sampleChoices([{ id: "s1", name: "Sample one" }]).map((c) => [
+            sampleOptions([{ id: "s1", name: "Sample one" }]).map((c) => [
                 c.value,
                 c.label,
             ]),
         ).toEqual([
-            ["", "Not stated"],
-            ["yes", "Sample taken"],
-            ["no", "No sample taken"],
+            ["yes", "new sample"],
             ["s1", "Sample one"],
         ]);
-        expect(sampleChoices()).toHaveLength(3);
     });
 });
 
