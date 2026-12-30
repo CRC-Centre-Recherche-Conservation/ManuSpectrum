@@ -37,6 +37,11 @@ unindexed until the next index of those resources.
 ``item.written`` records what an item added, for the undo:
 ``{"tiles": [{"id", "role"}], "files": [id], "parent_tile": {"id", "created"},
 "digests": {tile id: sha1 of the canonical JSON of the stored tile data}}``.
+The ``Data resource`` tile of an Analysis also receives the original names and
+MIME types of the files a write added (``_name_files``): ``parent_filled``
+(``{"id", "nodes": [node id]}``) records the empty nodes an existing parent had
+filled, with the parent's digest after the fill, so the undo can empty them
+again; a created parent is journaled with its digest after the fill.
 """
 
 import hashlib
@@ -158,6 +163,9 @@ class _Scope:
     node_id: str
     file_group: str
     parent_group: str | None
+    filename_node: str | None = None
+    mime_node: str | None = None
+    named: list = field(default_factory=list)
     languages: list = field(default_factory=configured_languages)
     hashes: dict = field(default_factory=dict)
 
@@ -304,12 +312,23 @@ def _scope(analysis_id):
         .values_list("parentnodegroup_id", flat=True)
         .first()
     )
+    parent_group = str(parent_group) if parent_group else None
     return _Scope(
         resource_id=analysis_id,
         node_id=str(node.nodeid),
         file_group=str(node.nodegroup_id),
-        parent_group=str(parent_group) if parent_group else None,
+        parent_group=parent_group,
+        filename_node=_parent_node("an_filename", parent_group),
+        mime_node=_parent_node("an_mime_type", parent_group),
     )
+
+
+def _parent_node(role, parent_group):
+    """The id of the *role* node when it sits in the ``Data resource`` nodegroup, else None."""
+    node = role_node(*ROLES[role])
+    if node is None or parent_group is None or str(node.nodegroup_id) != parent_group:
+        return None
+    return str(node.nodeid)
 
 
 def permitted_nodegroups(run, permission) -> set:
@@ -471,6 +490,53 @@ def _parent(run, scope, written):
     _save_tile(run, tile, written, "parent")
     written["parent_tile"] = {"id": str(tile.tileid), "created": True}
     return str(tile.tileid)
+
+
+def _name_files(run, scope, roots):
+    """Fill the empty names of the ``Data resource`` tile with the originals *roots* wrote.
+
+    Filename holds the deposited source names and Format their MIME types
+    (``_raw_type``, the raw entry's rule), in file order, each once, joined by
+    ``; ``. A node that already holds a value is never replaced; the tile is
+    saved only when a node was empty. A parent the write created is journaled
+    with its digest after the fill; an existing one records the nodes it
+    received (``parent_filled``) for the undo.
+    """
+    if not roots or scope.parent_group is None:
+        return
+    names, types = [], []
+    for root in roots:
+        if root.source_name not in names:
+            names.append(root.source_name)
+        mime = _raw_type(root.source_name)
+        if mime not in types:
+            types.append(mime)
+    wanted = {
+        node: "; ".join(values)
+        for node, values in (
+            (scope.filename_node, names),
+            (scope.mime_node, types),
+        )
+        if node
+    }
+    parent_id = roots[0].written["parent_tile"]["id"]
+    parent = Tile.objects.select_for_update().get(pk=parent_id)
+    data = dict(parent.data or {})
+    filled = [node for node in wanted if data.get(node) in (None, "")]
+    if not filled:
+        return
+    for node in filled:
+        data[node] = wanted[node]
+    parent.data = data
+    stored = save_tile(parent, run.transaction_id, run.user, "tile edit")
+    keeper = next(
+        (r for r in roots if r.written["parent_tile"]["created"]),
+        roots[0],
+    )
+    keeper.written["digests"][parent_id] = stored
+    if not keeper.written["parent_tile"]["created"]:
+        keeper.written["parent_filled"] = {"id": parent_id, "nodes": filled}
+    keeper.save()
 
 
 def _add_file_tile(
@@ -684,7 +750,10 @@ OPEN = ("claimed", "prepared")
 
 
 def _write_group(run, scope, item):
-    """Write *item* and its pair partner; returns the results and whether a tile was added."""
+    """Write *item* and its pair partner; returns the results and whether a tile was added.
+
+    The root of a group that added tiles is appended to ``scope.named``.
+    """
     root, lab = _pair(item)
     locked = {
         m.pk: m
@@ -724,6 +793,8 @@ def _write_group(run, scope, item):
                 str(member.pk), "written", files=len(member.written.get("files", []))
             )
         )
+    if written.get("tiles"):
+        scope.named.append(root)
     return results, bool(written.get("tiles"))
 
 
@@ -804,6 +875,13 @@ def write_analysis(run, analysis_id, items, touched=None):
                 found, added = _write_group(run, scope, item)
                 results += found
                 received = received or added
+        try:
+            with transaction.atomic():
+                _name_files(run, scope, scope.named)
+        except SoftTimeLimitExceeded:
+            raise
+        except Exception:
+            logger.exception("measurement data resource names not written")
         if received:
             _index_after_commit(analysis_id, touched)
         done = [r.item_id for r in results if r.state == "written"]

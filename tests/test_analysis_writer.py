@@ -363,6 +363,22 @@ class NewRowTests(WriteCase):
             (first["properties"]["msUnit"], second["properties"]["msUnit"]), (32, 16)
         )
 
+    def test_a_point_and_a_rectangle_on_one_page_are_stored_as_two_features(self):
+        run = self.writing()
+        row = self.new_row(
+            run, position={"frames": [position(), frame_of(), position(x=300, y=400)]}
+        )
+        self.write(run, row)
+        analysis = self.row_now(row).written["analysis"]
+        (zone,) = self.values_of(analysis, "literal_location_of_analysis")
+        self.assertEqual(
+            [f["geometry"]["type"] for f in zone["features"]],
+            ["Point", "Polygon", "Point"],
+        )
+        self.assertEqual(
+            {f["properties"]["canvas"] for f in zone["features"]}, {SERVICE}
+        )
+
     def test_a_created_component_is_written_with_the_zone_of_its_export(self):
         zone = export_zone()
         run = self.writing(

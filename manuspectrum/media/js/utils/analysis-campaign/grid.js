@@ -1,6 +1,14 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
-import { cellText, degreeOf, editorOf } from "./cells";
+import {
+    cellOf,
+    cellText,
+    degreeOf,
+    editorOf,
+    sampleInputOf,
+    typeOf,
+    typeText,
+} from "./cells";
 import { fieldLabel, has } from "./labels";
 import { foldText } from "../measurement-files/displays";
 import { choiceLabel } from "./components";
@@ -8,13 +16,21 @@ import { rowFilesText } from "./images";
 
 export const PAGE_SIZE = 100;
 /** The fields the bulk bar copies to every selected row, and the editor of each. */
-export const BULK_FIELDS = ["technique", "folio", "date", "word", "sample"];
+export const BULK_FIELDS = [
+    "technique",
+    "folio",
+    "date",
+    "word",
+    "sample",
+    "type",
+];
 export const BULK_EDITORS = {
     technique: "technique",
     folio: "folio",
     date: "date",
     word: "text",
     sample: "sample",
+    type: "type",
 };
 
 /**
@@ -25,7 +41,7 @@ export const BULK_EDITORS = {
  */
 export const COLUMNS = [
     { key: "code", kind: "cell", field: "code" },
-    { key: "kind", kind: "row", field: null },
+    { key: "kind", kind: "cell", field: "type" },
     { key: "technique", kind: "cell", field: "technique" },
     { key: "folio", kind: "cell", field: "folio" },
     { key: "date", kind: "cell", field: "date" },
@@ -47,11 +63,6 @@ export const STATE_FILTERS = [
 ];
 
 const FIXED_STATES = new Set(["written", "kept", "undone"]);
-
-const KINDS = {
-    point: ["acKindPoint", "point"],
-    imaging: ["acKindImaging", "imaging"],
-};
 
 const BADGES = {
     create: ["acStateCreate", "To create"],
@@ -164,14 +175,15 @@ export const componentOf = (row, options, targets) => {
     };
 };
 
-const kindText = (row) =>
-    has(KINDS, row.kind) ? t(KINDS[row.kind][0], KINDS[row.kind][1]) : row.kind;
+const groupedOf = (row) => row.grouping || null;
 
 /**
  * What the grid shows of a row: `{id, row, fixed, badge, component, cells,
  * files, search, sort}`. `cells` has one entry per column, `{column, field,
  * text, degree, conflict, editor}` (`field` and `editor` say whether the cell
- * is typed into: `null` and `none` when it is not); `search` is the folded text
+ * is typed into: `null` and `none` when it is not); `grouped` is the row's
+ * `grouping` (`{count, names, by}`, `count` the files) when files were grouped into it, else `null`;
+ * `search` is the folded text
  * the search box looks in, `sort` the key of each column. `context` is
  * `{options, targets, samples}`.
  */
@@ -180,16 +192,22 @@ export const rowView = (row, context) => {
     const component = componentOf(row, context.options, context.targets);
     const badge = stateBadge(row);
     const files = row.files || [];
-    const textContext = { ...context, placement: row.placement };
+    const textContext = {
+        ...context,
+        placement: row.placement,
+        positions: row.positions,
+        gathered: Boolean(row.grouping && row.grouping.positions_gathered),
+    };
     const entries = COLUMNS.map((column) => {
-        const cell = column.field ? cells[column.field] : undefined;
+        const cell = column.field ? cellOf(row, column.field) : undefined;
         let text;
-        if (column.key === "kind") text = kindText(row);
+        if (column.key === "kind") text = typeText(typeOf(row));
         else if (column.key === "files") text = rowFilesText(row);
         else if (column.key === "component") text = component.label;
         else if (column.key === "state") text = badge.label;
         else text = cellText(column.field, cell, textContext);
-        const editor = column.field ? editorOf(column.field) : "none";
+        let editor = column.field ? editorOf(column.field) : "none";
+        if (column.field === "type" && row.analysis_id) editor = "none";
         return {
             column: column.key,
             field: column.field,
@@ -200,6 +218,7 @@ export const rowView = (row, context) => {
                     : "empty",
             conflict: Boolean(cell && cell.conflict),
             editor,
+            sample: column.field === "sample" ? sampleInputOf(cell) : null,
         };
     });
     const textOf = Object.fromEntries(entries.map((e) => [e.column, e.text]));
@@ -217,6 +236,7 @@ export const rowView = (row, context) => {
         component,
         cells: entries,
         files: files.length,
+        grouped: groupedOf(row),
         search: foldText(
             [
                 ...Object.values(textOf),
@@ -319,6 +339,77 @@ export const bulkState = (selected, editable) => {
         removable: open.filter((view) => view.row.origin === "typed").length,
     };
 };
+
+const GROUP_HINT = [
+    "acGroupHint",
+    "Joins the checked measurements into one analysis: the first keeps its code and receives the others' files.",
+];
+
+const GROUP_REASONS = {
+    types: [
+        "acGroupWhyTypes",
+        "The checked measurements are not of the same analysis type.",
+    ],
+    created: [
+        "acGroupWhyCreated",
+        "A measurement already created cannot be grouped.",
+    ],
+    typed: [
+        "acGroupWhyTyped",
+        "A measurement added by hand cannot be grouped.",
+    ],
+    stored: [
+        "acGroupWhyStored",
+        "Two analyses already recorded cannot be grouped into one.",
+    ],
+};
+
+/**
+ * Whether the bulk bar offers « Group into one analysis » for the selected
+ * views: `{visible, enabled, reason, title}`. Hidden below two checked rows or when
+ * the run is closed; enabled when the rows are of one analysis type, none is
+ * created, kept or removed, and they hold at most one distinct analysis already recorded;
+ * otherwise visible and disabled, `reason` the sentence that says why. `title`
+ * is what the button's tooltip says: the reason, or what the action does.
+ */
+export const groupState = (selected, editable) => {
+    if (!editable || selected.length < 2) {
+        return { visible: false, enabled: false, reason: "", title: "" };
+    }
+    let why = null;
+    if (selected.some((view) => view.fixed)) why = "created";
+    else if (selected.some((view) => view.row.origin === "typed")) {
+        why = "typed";
+    } else if (new Set(selected.map((view) => typeOf(view.row))).size > 1) {
+        why = "types";
+    } else if (
+        new Set(selected.map((view) => view.row.analysis_id).filter(Boolean))
+            .size > 1
+    ) {
+        why = "stored";
+    }
+    const reason = why ? t(GROUP_REASONS[why][0], GROUP_REASONS[why][1]) : "";
+    return {
+        visible: true,
+        enabled: why === null,
+        reason,
+        title: reason || t(GROUP_HINT[0], GROUP_HINT[1]),
+    };
+};
+
+/** The `title` of the badge of a grouped row: where the grouping comes from, then the file names. */
+export const groupTitle = (group) =>
+    tv(
+        group.by === "folder" ? "acGroupTitleFolder" : "acGroupTitleHand",
+        group.by === "folder"
+            ? "Grouped automatically (folder): {names}"
+            : "Grouped by hand: {names}",
+        { names: (group.names || []).join(", ") },
+    );
+
+/** « {n} files », the text of the badge of a grouped row. */
+export const groupBadgeText = (group) =>
+    plural(group.count, "mfFileCount", "{n} file", "{n} files");
 
 /**
  * « N measurements: X to create, Y already in the database » (the origin of

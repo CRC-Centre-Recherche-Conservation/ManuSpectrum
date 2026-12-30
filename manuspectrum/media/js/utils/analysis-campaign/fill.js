@@ -1,4 +1,4 @@
-import { inputOf, valueToSend } from "./cells";
+import { cellOf, inputOf, valueToSend } from "./cells";
 
 /** The fields « Add a measurement like this one » carries over: never the code, never the files. */
 export const LIKE_FIELDS = [
@@ -17,29 +17,22 @@ export const LIKE_FIELDS = [
  * typed value).
  */
 export const fillValue = (field, view) =>
-    valueToSend(field, inputOf(field, view.row.cells[field]));
+    valueToSend(field, inputOf(field, cellOf(view.row, field)));
 
 /**
- * What « Fill down » does with a selection: `{source, targets}`, or null when
- * there is nothing to fill. *selected* are the selected row views and *ordered*
- * every row view in the order the table shows them. With several rows
- * selected, the first one is the source and the others the targets; with one,
- * the row above it is the source. A row that cannot change (`fixed`) is never
- * a target.
+ * What « Copy the first row to the others » does with a selection:
+ * `{source, targets}`, or null when there is nothing to copy. It takes at
+ * least two checked rows; the first in the order *ordered* (every row view as
+ * the table shows them) is the model, read only (a created row may be one).
+ * The targets are the other checked rows that are not `fixed`.
  */
 export const fillPlan = (selected, ordered) => {
-    const chosen = selected || [];
-    let source = null;
-    let rest = [];
-    if (chosen.length > 1) {
-        [source, ...rest] = chosen;
-    } else if (chosen.length === 1) {
-        const index = ordered.findIndex((view) => view.id === chosen[0].id);
-        source = index > 0 ? ordered[index - 1] : null;
-        rest = chosen;
-    }
+    const place = (view) => ordered.findIndex((other) => other.id === view.id);
+    const checked = [...(selected || [])].sort((a, b) => place(a) - place(b));
+    if (checked.length < 2) return null;
+    const [source, ...rest] = checked;
     const targets = rest.filter((view) => !view.fixed);
-    return source && targets.length ? { source, targets } : null;
+    return targets.length ? { source, targets } : null;
 };
 
 /** `[{field, value}]`: the values of *view*'s row that « Add a measurement like this one » types into the new row. */
@@ -68,7 +61,7 @@ export const valueChanges = (field, value, targets) => {
         else changing.push(view);
     }
     const replaced = changing.filter((view) => {
-        const cell = view.row.cells[field];
+        const cell = view.row.cells && view.row.cells[field];
         return (
             cell &&
             REPLACED_DEGREES.includes(cell.degree) &&
@@ -78,6 +71,6 @@ export const valueChanges = (field, value, targets) => {
     return { value, changing, same, replaced };
 };
 
-/** What « Fill down » of *field* would do from *source* to *targets* (`valueChanges` of the source's value). */
+/** What copying the first row to the others in *field* would do from *source* to *targets* (`valueChanges` of the source's value). */
 export const fillChanges = (field, source, targets) =>
     valueChanges(field, source ? fillValue(field, source) : null, targets);

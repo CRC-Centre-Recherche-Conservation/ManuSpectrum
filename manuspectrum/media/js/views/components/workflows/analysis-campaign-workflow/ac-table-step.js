@@ -17,14 +17,21 @@ import ko from "knockout";
 import arches from "arches";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
+    cellOf,
     cellText,
     changesDecisions,
     columnLabel,
     dateProblem,
     degreeLabel,
     techniqueChoices,
+    typeChoices,
     inputOf,
-    sampleChoices,
+    rowCode,
+    sampleChoice,
+    sampleInput,
+    sampleInputOf,
+    sampleOn,
+    sampleOptions,
     typedOf,
     undoGroups,
     valueToSend,
@@ -47,6 +54,9 @@ import {
     chooseText,
     filterCounts,
     filterRows,
+    groupBadgeText,
+    groupState,
+    groupTitle,
     pageOf,
     rowView,
     selectAllCount,
@@ -508,11 +518,14 @@ const viewModel = function (params) {
         kind,
         cell,
         extra = {},
-        { bulk = false } = {},
+        { bulk = false, model = false } = {},
     ) => {
-        const initial = inputOf(field, cell);
+        const initial =
+            kind === "sample" && !model
+                ? sampleInputOf(cell)
+                : inputOf(field, cell);
         editors += 1;
-        return {
+        const editor = {
             ...extra,
             field,
             kind,
@@ -527,12 +540,25 @@ const viewModel = function (params) {
             endLabel: t("acDateUntil", "Measured until"),
             options:
                 kind === "sample"
-                    ? sampleChoices(self.targets().samples)
+                    ? sampleOptions(self.targets().samples)
                     : kind === "technique"
                       ? techniqueChoices(initial)
-                      : [],
+                      : kind === "type"
+                        ? typeChoices()
+                        : [],
             inputId: `campaign-editor-${editors}`,
         };
+        if (kind === "sample") {
+            editor.sampleOn = ko.pureComputed({
+                read: () => sampleOn(editor.input()),
+                write: (on) => editor.input(sampleInput(on, "yes")),
+            });
+            editor.choice = ko.pureComputed({
+                read: () => sampleChoice(editor.input()),
+                write: (choice) => editor.input(sampleInput(true, choice)),
+            });
+        }
+        return editor;
     };
     const valueOf = (editor) =>
         valueToSend(
@@ -573,16 +599,24 @@ const viewModel = function (params) {
 
     self.canEdit = (view, cell) =>
         self.editable() && !view.fixed && cell.editor !== "none";
+    /** Whether a bulk write of *field* reaches *view*: a created row, and the type of a stored analysis, never. */
+    const writable = (view, field) =>
+        !view.fixed && !(field === "type" && view.row.analysis_id);
     self.activate = (view, cell) => {
         if (!cell.field) return;
-        showWhy(view, cell);
+        if (cell.field !== "type" || view.row.cells.type) showWhy(view, cell);
         if (!self.canEdit(view, cell)) return;
         self.closeCopy();
         self.editing(
-            createEditor(cell.field, cell.editor, view.row.cells[cell.field], {
-                id: view.id,
-                column: cell.column,
-            }),
+            createEditor(
+                cell.field,
+                cell.editor,
+                cellOf(view.row, cell.field),
+                {
+                    id: view.id,
+                    column: cell.column,
+                },
+            ),
         );
     };
     self.isEditing = (view, cell) => {
@@ -606,6 +640,20 @@ const viewModel = function (params) {
         return typedOf(row.cells[field], field).value;
     };
 
+    /** Types *value* into *field* of *view*, then says so with an « Undo ». */
+    const commitCell = async (view, field, value, onDone) => {
+        const previous = await previousOf(view, field);
+        const answer = await api.setCell(runId, view.id, field, value);
+        replaceRows([answer.row]);
+        if (self.why() && self.why().id === view.id) self.why(null);
+        onDone();
+        notify(t("acToastEdited", "Value changed"), {
+            field,
+            groups: [{ ids: [view.id], value: previous }],
+        });
+        await readDecisions(field);
+    };
+
     self.submitEditor = () => {
         const editor = self.editing();
         if (!editor) return Promise.resolve();
@@ -617,22 +665,12 @@ const viewModel = function (params) {
             reset();
             editor.error(null);
             try {
-                const value = valueOf(editor);
-                const previous = await previousOf(view, editor.field);
-                const answer = await api.setCell(
-                    runId,
-                    view.id,
+                await commitCell(
+                    view,
                     editor.field,
-                    value,
+                    valueOf(editor),
+                    closeEditor,
                 );
-                replaceRows([answer.row]);
-                if (self.why() && self.why().id === view.id) self.why(null);
-                closeEditor();
-                notify(t("acToastEdited", "Value changed"), {
-                    field: editor.field,
-                    groups: [{ ids: [view.id], value: previous }],
-                });
-                await readDecisions(editor.field);
             } catch (error) {
                 await failure(error, editor);
             } finally {
@@ -640,6 +678,56 @@ const viewModel = function (params) {
             }
         });
     };
+
+    // The sample box: a click writes at once, `restore` puts the control back when it is not written.
+    const writeSample = (view, input, restore) =>
+        serial.run(async () => {
+            if (self.busy() || !self.canEdit(view, { editor: "sample" })) {
+                restore();
+                return;
+            }
+            self.busy(true);
+            reset();
+            try {
+                await commitCell(
+                    view,
+                    "sample",
+                    valueToSend("sample", input),
+                    () => focusCell(view.id, "sample"),
+                );
+            } catch (error) {
+                restore();
+                await failure(error);
+            } finally {
+                self.busy(false);
+            }
+        });
+    self.toggleSample = (view, cell, event) => {
+        const box = event.target;
+        const on = box.checked;
+        writeSample(view, sampleInput(on, "yes"), () => {
+            box.checked = !on;
+        });
+        return true;
+    };
+    self.chooseSample = (view, cell, event) => {
+        const select = event.target;
+        writeSample(view, sampleInput(true, select.value), () => {
+            select.value = cell.sample;
+        });
+        return true;
+    };
+    self.sampleOptions = ko.pureComputed(() =>
+        sampleOptions(self.targets().samples),
+    );
+    self.sampleLabel = (view) =>
+        tv("acSampleTakenFor", "Sample taken for {code}", {
+            code: rowCode(view.row) || "—",
+        });
+    self.sampleChoiceLabel = (view) =>
+        tv("acSampleChoiceFor", "Which sample for {code}", {
+            code: rowCode(view.row) || "—",
+        });
 
     // « Cancel » ----------------------------------------------------------
 
@@ -670,11 +758,117 @@ const viewModel = function (params) {
             self.busy(true);
             reset();
             try {
+                if (toast.undo.separate || toast.undo.regroup) {
+                    await api.decide(
+                        runId,
+                        toast.undo.separate
+                            ? {
+                                  kind: "group",
+                                  action: "separate",
+                                  value: { row: toast.undo.separate },
+                              }
+                            : {
+                                  kind: "group",
+                                  forget: true,
+                                  value: { row: toast.undo.regroup },
+                              },
+                    );
+                    await reloadAfterGroup();
+                    notify(t("mfToastUndone", "Last action undone"));
+                    return;
+                }
                 for (const group of toast.undo.groups) {
                     await restore(toast.undo.field, group);
                 }
                 await readDecisions(toast.undo.field);
                 notify(t("mfToastUndone", "Last action undone"));
+            } catch (error) {
+                await failure(error);
+            } finally {
+                self.busy(false);
+            }
+        });
+
+    // Grouping ------------------------------------------------------------
+
+    self.groupState = ko.pureComputed(() =>
+        groupState(selectedViews(), self.editable()),
+    );
+    self.groupBadgeText = groupBadgeText;
+    self.groupTitle = groupTitle;
+
+    /** Reads the run, the rows and the decisions again after a grouping decision. */
+    const reloadAfterGroup = async () => {
+        store.forgetRun();
+        await readRun();
+        updateComplete();
+        await loadTable({ fresh: true });
+    };
+
+    /** « Group into one analysis »: the first checked row in the order the table shows keeps its code and receives the others' files; Undo separates that head. */
+    self.groupSelected = () =>
+        serial.run(async () => {
+            if (self.busy() || !self.editable() || !self.groupState().enabled) {
+                return;
+            }
+            const ids = sortRows(views(), self.sort())
+                .filter((view) => self.selected().has(view.id))
+                .map((view) => view.id);
+            self.busy(true);
+            reset();
+            try {
+                await api.decide(runId, {
+                    kind: "group",
+                    action: "join",
+                    value: { rows: ids },
+                });
+                await reloadAfterGroup();
+                self.selected(new Set());
+                const head = self.rows().find((row) => row.id === ids[0]);
+                const gathered = Boolean(
+                    head && head.grouping && head.grouping.positions_gathered,
+                );
+                const grouped = plural(
+                    ids.length,
+                    "acToastGrouped",
+                    "{n} measurement grouped",
+                    "{n} measurements grouped",
+                );
+                notify(
+                    gathered
+                        ? tv(
+                              "acToastGroupedGathered",
+                              "{n} measurements grouped. Positions gathered: check them at « Location ».",
+                              { n: ids.length },
+                          )
+                        : grouped,
+                    { separate: ids[0] },
+                );
+            } catch (error) {
+                await failure(error);
+            } finally {
+                self.busy(false);
+            }
+        });
+
+    /** « Separate »: gives a grouped row's files back to their own rows. */
+    self.separate = (view) =>
+        serial.run(async () => {
+            if (self.busy() || !self.editable() || view.fixed) return;
+            const folder = view.grouped && view.grouped.by === "folder";
+            self.busy(true);
+            reset();
+            try {
+                await api.decide(runId, {
+                    kind: "group",
+                    action: "separate",
+                    value: { row: view.id },
+                });
+                await reloadAfterGroup();
+                notify(
+                    t("acToastSeparated", "Files separated"),
+                    folder ? { regroup: view.id } : null,
+                );
             } catch (error) {
                 await failure(error);
             } finally {
@@ -691,11 +885,17 @@ const viewModel = function (params) {
     const copyModel = ({ fill = false } = {}) => {
         const plan = fill ? currentFillPlan() : null;
         const source = plan ? plan.source : null;
+        const checked = selectedViews().length;
         const model = {
             field: ko.observable(BULK_FIELDS[0]),
             editor: ko.observable(null),
             fill,
             targetIds: [],
+            modelLabel: source
+                ? tv("acFillModel", "Model ({code}):", {
+                      code: rowCode(source.row) || "—",
+                  })
+                : "",
             sourceText: ko.observable(""),
             changeText: ko.observable(""),
             replacedText: ko.observable(""),
@@ -707,15 +907,19 @@ const viewModel = function (params) {
                 found.changing.length
                     ? plural(
                           found.changing.length,
-                          "acFillWillChange",
-                          "{n} measurement will change",
-                          "{n} measurements will change",
+                          fill ? "acFillWillReceive" : "acFillWillChange",
+                          fill
+                              ? "{n} measurement will receive this value"
+                              : "{n} measurement will change",
+                          fill
+                              ? "{n} measurements will receive this value"
+                              : "{n} measurements will change",
                       )
                     : found.value === null
                       ? ""
                       : t(
                             "acFillNothingToChange",
-                            "Nothing to change: every row already holds this value.",
+                            "Nothing to change: the checked measurements already hold this value.",
                         ),
             );
             model.replacedText(
@@ -736,12 +940,32 @@ const viewModel = function (params) {
             model.canApply(found.changing.length > 0);
             describe(found);
         };
-        // « Copy a value… »: the same preview as « Fill down », over the value typed.
+        model.heading = fill
+            ? ko.observable(
+                  plural(
+                      checked - 1,
+                      "acFillHeading",
+                      "Copy the first row to the other checked measurement",
+                      "Copy the first row to the {n} other checked measurements",
+                  ),
+              )
+            : ko.pureComputed(() =>
+                  plural(
+                      selectedViews().length,
+                      "acCopyHeading",
+                      "Enter a value for the checked measurement",
+                      "Enter a value for the {n} checked measurements",
+                  ),
+              );
+        // « Enter a value for the selection… »: the same preview, over the value typed.
         model.preview = fill
             ? null
             : ko.computed(() => {
                   const editor = model.editor();
-                  const targets = selectedViews().filter((view) => !view.fixed);
+                  const field = editor ? editor.field : "";
+                  const targets = selectedViews().filter((view) =>
+                      writable(view, field),
+                  );
                   const value =
                       editor &&
                       (editor.kind !== "date" ||
@@ -753,12 +977,10 @@ const viewModel = function (params) {
                           }))
                           ? valueOf(editor)
                           : null;
-                  describe(
-                      valueChanges(editor ? editor.field : "", value, targets),
-                  );
+                  describe(valueChanges(field, value, targets));
               });
         const rebuild = (field) => {
-            const cell = source ? source.row.cells[field] : undefined;
+            const cell = source ? cellOf(source.row, field) : undefined;
             model.sourceText(
                 cellText(field, cell, { samples: context().samples }),
             );
@@ -769,7 +991,7 @@ const viewModel = function (params) {
                     BULK_EDITORS[field],
                     cell,
                     {},
-                    { bulk: true },
+                    { bulk: true, model: fill },
                 ),
             );
         };
@@ -819,8 +1041,13 @@ const viewModel = function (params) {
             const editor = model.editor();
             const planned = new Set(model.targetIds);
             const targets = model.fill
-                ? views().filter((view) => planned.has(view.id) && !view.fixed)
-                : selectedViews().filter((view) => !view.fixed);
+                ? views().filter(
+                      (view) =>
+                          planned.has(view.id) && writable(view, editor.field),
+                  )
+                : selectedViews().filter((view) =>
+                      writable(view, editor.field),
+                  );
             if (!targets.length || self.busy()) return;
             if (!model.fill && refused(editor)) return;
             reset();

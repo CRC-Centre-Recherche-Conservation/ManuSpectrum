@@ -45,6 +45,7 @@ from manuspectrum.constants.analysis_batches import (
     IDENTIFIER_INTERNAL_ITEM,
     NAME_TYPE_PREFERRED_ITEM,
     REQUIRED_FIELDS,
+    ROW_TYPES,
     UNDO_FAILED,
 )
 from manuspectrum.iiif import language as lang
@@ -67,6 +68,7 @@ MAX_SHARED_NAMES = 100
 BLOCK_CONFLICT = "conflict"
 BLOCK_CODE_MISSING = "code_missing"
 BLOCK_TECHNIQUE_MISSING = "technique_missing"
+BLOCK_TYPE_TECHNIQUE = "type_technique"
 BLOCK_DATE_MISSING = "date_missing"
 BLOCK_PAIR_UNDECIDED = "pair_undecided"
 BLOCK_TECHNIQUE_UNDECIDED = "technique_undecided"
@@ -91,6 +93,8 @@ WARN_ZONE_DIFFERS = "zone_differs"
 WARN_POINT_IN_OTHER_COMPONENT = "point_in_other_component"
 WARN_SPOTS_CLOSE = "spots_close"
 WARN_NAMES_SHARED = "names_shared"
+WARN_IMAGING_WITHOUT_IMAGES = "imaging_without_images"
+WARN_POINT_IMAGES_ONLY = "point_images_only"
 
 WRITTEN_ROLES = (
     "an_name",
@@ -262,6 +266,7 @@ class RowPlan:
     warnings: list = field(default_factory=list)
     analysis_id: str | None = None
     zone_state: str = ""
+    positions: int = 0
     images: int = 0
 
     @property
@@ -344,6 +349,7 @@ class Context:
     component_zones: dict = field(default_factory=dict)
     planned_components: set = field(default_factory=set)
     macro_micro: frozenset = frozenset()
+    with_files: frozenset = frozenset()
     planned_samples: set = field(default_factory=set)
     planned_spots: dict = field(default_factory=dict)
     resolved: dict = field(default_factory=dict)
@@ -456,6 +462,7 @@ def context(run, frames=None):
     parents = _group_parents(groups)
     wanted = groups | {p for p in parents.values() if p}
     tiles = read_tiles(analyses, wanted)
+    images, with_files = _row_items(run)
     ctx = Context(
         run=run,
         user=user,
@@ -488,7 +495,8 @@ def context(run, frames=None):
         undecided=_undecided(options),
         parents=parents,
         readable=readable,
-        images=_row_images(run),
+        images=images,
+        with_files=with_files,
         limits=closeups.limits(),
         samples=document_samples(user, document, component_ids, nodes["sample_from"]),
         component_zones=_component_zones(component_ids, nodes["comp_zone"], readable),
@@ -513,14 +521,17 @@ def _component_zones(component_ids, node, readable):
     return dict(found)
 
 
-def _row_images(run):
-    """``{row id: [image item]}``: the deposited images each row of *run* holds, in name order, one query."""
-    found = defaultdict(list)
+def _row_items(run):
+    """``({row id: [image item]}, row ids)``: the deposited images each row of *run* holds, in name order, and the ids (text) of the rows that hold a prepared measurement file; one query."""
+    images, with_files = defaultdict(list), set()
     for item in MeasurementItem.objects.filter(
-        run=run, nature="image", state="prepared", row__isnull=False
+        run=run, nature__in=("image", "measure"), state="prepared", row__isnull=False
     ).order_by("relative_dir", "source_name", "id"):
-        found[str(item.row_id)].append(item)
-    return found
+        if item.nature == "image":
+            images[str(item.row_id)].append(item)
+        else:
+            with_files.add(str(item.row_id))
+    return images, frozenset(with_files)
 
 
 def read_tiles(analyses, groups):
@@ -738,7 +749,7 @@ def _in_other_component(ctx, feature, target):
 
 
 def _zones(ctx, draft, frames, role):
-    """``(zone, state)`` of the *frames* of a row: the feature of one frame, the list of features of several (one per canvas, each stamped for its own), ``None`` unless every frame is placed.
+    """``(zone, state)`` of the *frames* of a row: the feature of one frame, the list of features of several (one per position, each stamped for its canvas; points and polygons mixed), ``None`` unless every frame is placed.
 
     The state is the worst of the frames: ``unplaced``, else ``unchecked``,
     else ``estimated``, else ``placed``.
@@ -858,11 +869,28 @@ def missing_fields(row):
     ]
 
 
+def _type_misfits_technique(row):
+    """Whether the analysis type a person typed contradicts the technique of the row.
+
+    A macro/micro type needs a macro/micro technique; a chemical imaging or a
+    point type needs one outside that family. A row without a technique
+    contradicts nothing.
+    """
+    typed = _cell(row, "type")
+    technique = _cell(row, "technique")
+    if typed not in ROW_TYPES or not isinstance(technique, str):
+        return False
+    macro = targets.technique_family(technique) == MACRO_MICRO
+    return macro != (typed == "macro_micro")
+
+
 def _blockers(ctx, row, existing):
     found = []
     if any((cell or {}).get("conflict") for cell in row.cells.values()):
         found.append(BLOCK_CONFLICT)
     found.extend(MISSING_BLOCKERS[f] for f in missing_fields(row))
+    if _type_misfits_technique(row):
+        found.append(BLOCK_TYPE_TECHNIQUE)
     if row.key in ctx.undecided:
         found.append(BLOCK_PAIR_UNDECIDED)
     if any(
@@ -1057,7 +1085,8 @@ def _zones_of(ctx, component, folio_text):
 def _sample(ctx, draft, spot, code, zone, folio_text, target, feature_of, date):
     """The Sample a row asks for: its link and, for the first row of its spot, the Sample itself.
 
-    Returns the id or placeholder to link, or ``None``.
+    A row with several positions gives the Sample its first one (*feature_of*
+    reads position 1). Returns the id or placeholder to link, or ``None``.
     """
     row = draft.row
     ask = _cell(row, "sample")
@@ -1118,10 +1147,20 @@ def _build_new(ctx, draft):
     elif _no_position(row):
         state = "none"
     draft.plan.zone_state = state
-    if target != ctx.document_id and _in_other_component(ctx, feature, target):
+    draft.plan.positions = len(frames)
+    images = ctx.images.get(str(row.id))
+    if row.kind == "imaging" and not images:
+        draft.warn(WARN_IMAGING_WITHOUT_IMAGES)
+    elif row.kind == "point" and images and str(row.id) not in ctx.with_files:
+        draft.warn(WARN_POINT_IMAGES_ONLY)
+    if target != ctx.document_id and any(
+        _in_other_component(ctx, one, target)
+        for one in (feature if isinstance(feature, list) else [feature])
+    ):
         draft.warn(WARN_POINT_IN_OTHER_COMPONENT)
 
     def feature_of(role):
+        """The feature of the first position: the Sample and the Component zone take position 1."""
         if not frames:
             return None
         return _zone(ctx, _Draft(ctx, row), frames[0], role)[0]
@@ -1270,6 +1309,7 @@ def _build_existing(ctx, draft):
                 draft.warn(WARN_ZONE_DIFFERS)
         elif observed:
             plan.zone_state = state
+            plan.positions = len(frames)
             if feature is not None:
                 draft.op(
                     "fill",
@@ -1531,6 +1571,9 @@ def plan_row(ctx, row):
             blockers=list(dict.fromkeys(blockers)),
             analysis_id=draft.plan.analysis_id,
             zone_state="to_check" if BLOCK_POSITION_UNCHECKED in blockers else "",
+            positions=(
+                len(_frames(row)) if BLOCK_POSITION_UNCHECKED in blockers else 0
+            ),
         )
     draft.commit()
     return draft.plan
@@ -1619,13 +1662,13 @@ def plan_run(run, frames=None):
         counts["manifests"] += bool(found.images)
         counts["images"] += found.images
         if found.zone_state in ("placed", "estimated", "unchecked"):
-            counts["zones"] += 1
+            counts["zones"] += found.positions
         if found.zone_state == "estimated":
-            counts["zones_estimated"] += 1
+            counts["zones_estimated"] += found.positions
         if found.zone_state == "unchecked":
-            counts["zones_unchecked"] += 1
+            counts["zones_unchecked"] += found.positions
         if found.zone_state == "to_check":
-            counts["zones_to_check"] += 1
+            counts["zones_to_check"] += found.positions
     counts["written"] = sum(1 for row in ctx.rows if row.state == "written")
     result = RunPlan(plans, counts, [])
     attached = MeasurementItem.objects.filter(run=run, row__isnull=False).exclude(

@@ -124,11 +124,12 @@ const BUSY = {
 
 const answer = (url, init) => {
     const method = (init && init.method) || "GET";
-    calls.push(method + " " + url.split("?")[0]);
-    if (S.refuse && method === "POST" && S.refuse.url.test(url)) {
+    const path = url.split("?")[0];
+    calls.push(method + " " + path);
+    if (S.refuse && method === "POST" && S.refuse.url.test(path)) {
         return reply(S.refuse.status, S.refuse.body);
     }
-    if (url === "/runs/r1") {
+    if (path === "/runs/r1") {
         return reply(200, {
             run: runBody(),
             counts: { measure: 3 },
@@ -136,15 +137,15 @@ const answer = (url, init) => {
             to_decide: 0,
         });
     }
-    if (url === "/runs/r1/plan") {
+    if (path === "/runs/r1/plan") {
         if (S.moveOnPlan) {
             S.state = "writing";
             S.phase = "rows";
         }
         return S.state === "review" ? reply(200, S.plan) : reply(409, BUSY);
     }
-    if (url === "/runs/r1/rows") return reply(200, { rows: S.rows });
-    if (method === "PATCH" && url === "/runs/r1/rows/a") {
+    if (path === "/runs/r1/rows") return reply(200, { rows: S.rows });
+    if (method === "PATCH" && path === "/runs/r1/rows/a") {
         return reply(200, { row: S.rows[0] });
     }
     if (url.split("?")[0] === "/runs/r1/files") {
@@ -155,7 +156,7 @@ const answer = (url, init) => {
             pages: 1,
         });
     }
-    if (url === "/runs/r1/files/decisions") {
+    if (path === "/runs/r1/files/decisions") {
         const body = JSON.parse(init.body);
         S.files = S.files.map((file) =>
             body.items.includes(file.id)
@@ -166,15 +167,15 @@ const answer = (url, init) => {
         );
         return reply(200, { changed: body.items.length, skipped: [] });
     }
-    if (url === "/runs/r1/write") {
+    if (path === "/runs/r1/write") {
         S.state = "writing";
         S.phase = "rows";
         return reply(202, runBody());
     }
-    if (url === "/runs/r1/stop") {
+    if (path === "/runs/r1/stop") {
         return reply(202, { state: "writing", stop_requested: true });
     }
-    if (url === "/runs/r1/retry") {
+    if (path === "/runs/r1/retry") {
         S.state = "writing";
         return reply(202, { ...runBody(), retried: { rows: 1, files: 0 } });
     }

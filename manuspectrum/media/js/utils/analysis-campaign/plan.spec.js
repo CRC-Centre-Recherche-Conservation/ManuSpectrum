@@ -24,6 +24,7 @@ import {
     planMetrics,
     publicNotice,
     progressLine,
+    positionsLine,
     rowLines,
     statusTitle,
     uncheckedText,
@@ -246,6 +247,26 @@ describe("warningLines", () => {
                 label: "Several analyses will have the same name.",
                 detail: "FORS 3, XRF 1",
             },
+        ]);
+    });
+
+    it("words the grouping warnings with the server's sentences", () => {
+        const lines = warningLines({
+            rows: [
+                planned("a", { warnings: ["imaging_without_images"] }),
+                planned("b", { warnings: ["point_images_only"] }),
+            ],
+            warnings: [],
+            labels: {
+                warnings: {
+                    imaging_without_images: "An imaging analysis has no image.",
+                    point_images_only: "Only images: they become views.",
+                },
+            },
+        });
+        expect(lines.map((line) => [line.code, line.label])).toEqual([
+            ["imaging_without_images", "An imaging analysis has no image."],
+            ["point_images_only", "Only images: they become views."],
         ]);
     });
 
@@ -870,5 +891,44 @@ describe("the blockers of a missing field", () => {
         expect(goToLabel(step("date_missing"))).toBe(
             "Go to the « Document » step",
         );
+    });
+});
+
+describe("positionsLine", () => {
+    it("names the count and the distinct pages of a row holding two or more positions", () => {
+        expect(
+            positionsLine({
+                positions: 3,
+                position_pages: ["f. 1r", "f. 1r", "f. 2v"],
+            }),
+        ).toBe("3 positions · f. 1r, f. 2v");
+        expect(positionsLine({ positions: 2, position_pages: [] })).toBe(
+            "2 positions",
+        );
+    });
+
+    it("says nothing for one position, none or an old answer", () => {
+        expect(positionsLine({ positions: 1, position_pages: ["f. 1r"] })).toBe(
+            "",
+        );
+        expect(positionsLine({})).toBe("");
+        expect(positionsLine(null)).toBe("");
+    });
+
+    it("rides on the row line", () => {
+        const [line] = rowLines(
+            { rows: [] },
+            [
+                {
+                    id: "a",
+                    state: "ready",
+                    cells: {},
+                    positions: 2,
+                    position_pages: ["f. 1r"],
+                },
+            ],
+            { language: "en" },
+        );
+        expect(line.positions).toBe("2 positions · f. 1r");
     });
 });

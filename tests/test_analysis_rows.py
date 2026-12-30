@@ -415,6 +415,261 @@ class IsolatedImageBuildTests(RowsCase):
         self.assertEqual(len({i.row_id for i in items}), 1)
 
 
+class GroupingBuildTests(RowsCase):
+    def photo(self, run, name, relative_dir=""):
+        item = self.staged(run, name, b"jpg", "image")
+        item.relative_dir = relative_dir
+        item.save()
+        return item
+
+    def anchors_of(self, *rows_):
+        return [a for r in rows_ for a in r.anchors]
+
+    def join(self, run, *found):
+        rows.set_options(run, groups=[{"anchors": self.anchors_of(*found)}])
+        rows.build_rows(run)
+
+    def test_spectra_rows_joined_are_one_row_holding_every_item(self):
+        run = self.make_run(state="review")
+        first = self.measure(run, "X3_f12v.mca")
+        second = self.measure(run, "X4_f12v.mca")
+        rows.build_rows(run)
+        self.join(run, *self.rows_of(run))
+        (row,) = self.rows_of(run)
+        for item in (first, second):
+            item.refresh_from_db()
+            self.assertEqual(item.row_id, row.id)
+        run.refresh_from_db()
+        self.assertEqual(run.options["grouped"], {str(row.id): "hand"})
+
+    def test_the_join_survives_a_rebuild_that_adds_a_file(self):
+        run = self.make_run(state="review")
+        first = self.measure(run, "X3_f12v.mca")
+        self.measure(run, "X4_f12v.mca")
+        rows.build_rows(run)
+        self.join(run, *self.rows_of(run))
+        (joined,) = self.rows_of(run)
+        self.measure(run, "X5_f12v.mca")
+        rows.build_rows(run)
+        found = self.rows_of(run)
+        self.assertEqual(len(found), 2)
+        first.refresh_from_db()
+        self.assertEqual(first.row_id, joined.id)
+        self.assertEqual(MeasurementItem.objects.filter(row=joined).count(), 2)
+
+    def test_joined_imaging_rows_are_one_row(self):
+        run = self.make_run(state="review")
+        items = [self.photo(run, "alpha.jpg"), self.photo(run, "beta.jpg")]
+        rows.build_rows(run)
+        found = self.rows_of(run)
+        self.assertEqual({r.kind for r in found}, {"imaging"})
+        self.join(run, *found)
+        (row,) = self.rows_of(run)
+        for item in items:
+            item.refresh_from_db()
+            self.assertEqual(item.row_id, row.id)
+
+    def exported(self):
+        run = self.make_run(state="review")
+        self.measure(run, "X3_f12v.mca")
+        self.measure(run, "X4_f13r.mca")
+        self.export(
+            run,
+            [
+                line(Name="X3", Identifier="12v", X="100.0"),
+                line(Name="X4", Identifier="13r", X="200.0"),
+            ],
+        )
+        rows.build_rows(run)
+        return run
+
+    def state_of(self, row):
+        return placement.state_of(row.cells, row.analysis_id, frozenset())
+
+    def test_joined_rows_of_different_folios_keep_their_typed_positions(self):
+        run = self.make_run(state="review")
+        self.measure(run, "X3_f12v.mca")
+        self.measure(run, "X4_f13r.mca")
+        rows.build_rows(run)
+        head, other = self.rows_of(run)
+        first, second = {**FRAME_A}, {**FRAME_A, "x": 50}
+        with mock.patch.object(
+            geometry,
+            "document_canvases",
+            return_value=("https://h/m", [CANVAS, CANVAS_B]),
+        ):
+            rows.place(run, [{"row": head.id, "position": first}])
+            rows.place(run, [{"row": other.id, "position": second}])
+        self.join(run, *self.rows_of(run))
+        (row,) = self.rows_of(run)
+        self.assertEqual(
+            placement.frames_of(row.cells["position"]["value"]), [first, second]
+        )
+
+    def test_a_join_gathers_export_positions_and_leaves_them_to_check(self):
+        run = self.exported()
+        head, other = self.rows_of(run)
+        self.join(run, head, other)
+        (row,) = self.rows_of(run)
+        self.assertEqual(len(placement.frames_of(row.cells["position"]["value"])), 2)
+        self.assertEqual(self.state_of(row), "to_check")
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        self.assertEqual(len(placement.frames_of(row.cells["position"]["value"])), 2)
+        self.assertEqual(self.state_of(row), "to_check")
+
+    def canvases(self):
+        return mock.patch.object(
+            geometry,
+            "document_canvases",
+            return_value=("https://h/m", [CANVAS, CANVAS_B]),
+        )
+
+    def test_a_changed_position_after_the_gathering_is_no_longer_to_check(self):
+        run = self.exported()
+        self.join(run, *self.rows_of(run))
+        (row,) = self.rows_of(run)
+        frames = placement.frames_of(row.cells["position"]["value"])
+        moved = {"frames": [{**frames[0], "x": frames[0]["x"] + 1}, frames[1]]}
+        with self.canvases():
+            rows.place(run, [{"row": row.id, "position": moved}])
+        (row,) = self.rows_of(run)
+        self.assertEqual(self.state_of(row), "placed")
+
+    def test_undo_of_a_confirm_on_a_gathered_row_gives_it_back_to_check(self):
+        run = self.exported()
+        self.join(run, *self.rows_of(run))
+        (row,) = self.rows_of(run)
+        held = row.cells["position"]["value"]
+        with self.canvases():
+            rows.place(run, [{"row": row.id, "confirm": True}])
+            (row,) = self.rows_of(run)
+            self.assertEqual(self.state_of(row), "placed")
+            rows.place(run, [{"row": row.id, "position": held}])
+        (row,) = self.rows_of(run)
+        self.assertEqual(self.state_of(row), "to_check")
+
+    def test_a_confirm_of_a_row_to_check_is_placed(self):
+        run = self.exported()
+        head, _ = self.rows_of(run)
+        with self.canvases():
+            rows.place(run, [{"row": head.id, "confirm": True}])
+        head = [r for r in self.rows_of(run) if r.id == head.id][0]
+        self.assertEqual(self.state_of(head), "placed")
+
+    def test_a_hand_join_leaves_the_head_export_position_to_a_corrected_export(self):
+        run = self.make_run(state="review")
+        self.measure(run, "X3_f12v.mca")
+        self.measure(run, "X4_f12v.mca")
+        item = self.export(run, [line(Name="X3", Identifier="12v", X="100.0")])
+        rows.build_rows(run)
+        self.join(run, *self.rows_of(run))
+        (row,) = self.rows_of(run)
+        self.assertEqual(row.cells["position"]["value"]["x"], 100.0)
+        item.delete()
+        self.export(
+            run, [line(Name="X3", Identifier="12v", X="300.0")], name="export2.csv"
+        )
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        self.assertEqual(row.cells["position"]["value"]["x"], 300.0)
+        self.assertEqual(self.state_of(row), "to_check")
+
+    def test_separate_gives_an_export_position_back_to_its_part_to_check(self):
+        run = self.exported()
+        head, other = self.rows_of(run)
+        first = placement.frames_of(head.cells["position"]["value"])
+        second = placement.frames_of(other.cells["position"]["value"])
+        part = rows.hand_part(other)
+        rows.set_options(
+            run,
+            groups=[
+                {
+                    "anchors": self.anchors_of(head, other),
+                    "head": list(head.anchors),
+                    "parts": [part],
+                }
+            ],
+        )
+        rows.build_rows(run)
+        (joined,) = self.rows_of(run)
+        entry = run.options["groups"][0]
+        rows.set_options(run, groups=[], unjoined=[entry])
+        rows.build_rows(run)
+        again = {r.key: r for r in self.rows_of(run)}
+        self.assertEqual(len(again), 2)
+        for row, wanted in zip(self.rows_of(run), (first, second)):
+            self.assertEqual(
+                placement.frames_of(row.cells["position"]["value"]), wanted
+            )
+            self.assertEqual(self.state_of(row), "to_check")
+        self.assertEqual(joined.id, head.id)
+
+    def test_the_head_keeps_its_typed_values(self):
+        run = self.make_run(state="review")
+        self.measure(run, "X3_f12v.mca")
+        self.measure(run, "X4_f12v.mca")
+        rows.build_rows(run)
+        head, other = self.rows_of(run)
+        rows.set_cell(head, "note", "head")
+        rows.set_cell(other, "note", "other")
+        self.join(run, head, other)
+        (row,) = self.rows_of(run)
+        self.assertEqual(row.id, head.id)
+        self.assertEqual(row.cells["note"]["value"], "head")
+        self.assertFalse(row.cells["note"]["conflict"])
+
+    def test_the_images_of_a_subfolder_are_one_folder_group_until_separated(self):
+        run = self.make_run(state="review")
+        items = [
+            self.photo(run, name, "MAXRF/f1") for name in ("Fe.png", "Cu.png", "Pb.png")
+        ]
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        self.assertEqual(row.cells["code"]["value"], "f1")
+        run.refresh_from_db()
+        self.assertEqual(run.options["grouped"], {str(row.id): "folder"})
+        rows.set_options(run, splits=[{"anchors": [f"item:{items[0].id}"]}])
+        rows.build_rows(run)
+        found = self.rows_of(run)
+        self.assertEqual(len(found), 3)
+        run.refresh_from_db()
+        self.assertEqual(run.options["grouped"], {})
+
+    def test_a_typed_type_survives_a_rebuild_and_sets_the_kind(self):
+        run = self.make_run(state="review")
+        item = self.photo(run, "alpha.jpg")
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        self.assertEqual(row.cells["technique"]["value"], decisions.MACRO_MICRO)
+        rows.set_cell(row, "type", "chemical_imaging")
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        self.assertEqual(row.kind, "imaging")
+        self.assertNotIn("technique", row.cells)
+        self.assertEqual(row.cells["type"]["degree"], "typed")
+        rows.set_cell(row, "type", "point")
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        self.assertEqual(row.kind, "point")
+        item.refresh_from_db()
+        self.assertEqual(item.row_id, row.id)
+
+    def test_type_is_typed_only_and_checked(self):
+        run = self.make_run(state="review")
+        self.measure(run, "X3_f12v.mca")
+        rows.build_rows(run)
+        (row,) = self.rows_of(run)
+        with self.assertRaises(ValueError) as caught:
+            rows.set_cell(row, "type", "other")
+        self.assertEqual(str(caught.exception), "bad_value")
+        rows.set_cell(row, "type", "macro_micro")
+        row.refresh_from_db()
+        self.assertEqual(
+            (row.kind, row.cells["type"]["value"]), ("imaging", "macro_micro")
+        )
+
+
 class TargetBuildTests(RowsCase):
     @classmethod
     def setUpTestData(cls):
@@ -2063,26 +2318,81 @@ class PlaceTests(RowsCase):
         self.assertEqual(self.state(row), "placed")
         self.assertEqual(self.cell(row)["value"], {"frames": [FRAME_A, FRAME_B]})
 
-    def test_a_second_frame_on_the_same_canvas_replaces_the_first(self):
+    def test_several_positions_on_one_page_are_kept_in_order(self):
         row = self.imaging()
         later = {**FRAME_A, "x": 99}
         rows.place(
             self.run,
             [{"row": str(row.id), "position": {"frames": [FRAME_A, FRAME_B, later]}}],
         )
-        self.assertEqual(self.cell(row)["value"], {"frames": [later, FRAME_B]})
+        self.assertEqual(self.cell(row)["value"], {"frames": [FRAME_A, FRAME_B, later]})
 
-    def test_a_point_row_refuses_a_list_of_frames(self):
+    def test_a_point_row_takes_points_and_rectangles_mixed(self):
+        value = {"frames": [POINT, FRAME_A, {**POINT, "x": 50}, FRAME_B]}
+        rows.place(self.run, [{"row": str(self.second.id), "position": value}])
+        self.assertEqual(self.state(self.second), "placed")
+        self.assertEqual(self.cell(self.second)["value"], value)
+        rows.set_cell(self.second, "position", value)
+
+    def test_the_positions_survive_a_rebuild_and_a_type_change(self):
+        value = {"frames": [POINT, FRAME_A]}
+        rows.place(self.run, [{"row": str(self.second.id), "position": value}])
+        rows.build_rows(self.run)
+        self.assertEqual(self.cell(self.second)["value"], value)
+        rows.set_cell(self.second, "type", "chemical_imaging")
+        self.assertEqual(self.cell(self.second)["value"], value)
+        rows.set_cell(self.second, "type", "point")
+        rows.build_rows(self.run)
+        self.assertEqual(self.cell(self.second)["value"], value)
+
+    def test_an_exact_duplicate_is_dropped_and_one_left_stays_plain(self):
+        rows.place(
+            self.run,
+            [
+                {
+                    "row": str(self.second.id),
+                    "position": {"frames": [POINT, dict(POINT)]},
+                }
+            ],
+        )
+        self.assertEqual(self.cell(self.second)["value"], POINT)
+        rows.place(
+            self.run,
+            [
+                {
+                    "row": str(self.second.id),
+                    "position": {"frames": [POINT, FRAME_A, dict(POINT)]},
+                }
+            ],
+        )
+        self.assertEqual(self.cell(self.second)["value"], {"frames": [POINT, FRAME_A]})
+
+    def test_a_list_holds_at_most_max_frames(self):
+        many = [{**POINT, "x": n} for n in range(rows.MAX_FRAMES)]
+        rows.set_cell(self.second, "position", {"frames": many})
+        self.assertEqual(len(rows.frames_of(self.cell(self.second)["value"])), 500)
         with self.assertRaisesMessage(ValueError, "bad_value"):
-            rows.place(
-                self.run,
-                [{"row": str(self.second.id), "position": {"frames": [FRAME_A]}}],
+            rows.set_cell(
+                self.second, "position", {"frames": many + [{**POINT, "x": -1}]}
             )
-        with self.assertRaisesMessage(ValueError, "bad_value"):
-            rows.set_cell(self.second, "position", {"frames": [FRAME_A]})
+
+    def test_the_gestures_are_full_values_add_remove_move_keep(self):
+        row = str(self.second.id)
+        third = {**POINT, "x": 77}
+        added = {"frames": [POINT, FRAME_A, third]}
+        rows.place(self.run, [{"row": row, "position": added}])
+        removed = {"frames": [POINT, third]}
+        rows.place(self.run, [{"row": row, "position": removed}])
+        self.assertEqual(self.cell(self.second)["value"], removed)
+        moved = {"frames": [POINT, {**third, "x": 5}]}
+        rows.place(self.run, [{"row": row, "position": moved}])
+        self.assertEqual(self.cell(self.second)["value"], moved)
+        rows.place(self.run, [{"row": row, "position": POINT}])
+        self.assertEqual(self.cell(self.second)["value"], POINT)
+        rows.place(self.run, [{"row": row, "position": None}])
         self.assertEqual(self.state(self.second), "to_place")
 
-    def test_a_list_of_frames_names_images_of_the_document(self):
+    def test_every_frame_names_an_image_of_the_document(self):
         row = self.imaging()
         other = {**FRAME_B, "image": "https://h/iiif/3/other"}
         with self.assertRaisesMessage(ValueError, "zone_not_in_document"):
@@ -2090,9 +2400,14 @@ class PlaceTests(RowsCase):
                 self.run,
                 [{"row": str(row.id), "position": {"frames": [FRAME_A, other]}}],
             )
+        with self.assertRaisesMessage(ValueError, "zone_not_in_document"):
+            rows.place(
+                self.run,
+                [{"row": str(self.second.id), "position": {"frames": [POINT, other]}}],
+            )
 
     def test_a_malformed_list_of_frames_is_refused(self):
-        for frames in ([], [POINT], [FRAME_A] * 0, "x", [{**FRAME_A, "z": 1}]):
+        for frames in ([], "x", [{**FRAME_A, "z": 1}], [{"frames": [FRAME_A]}]):
             with self.subTest(frames=frames):
                 with self.assertRaisesMessage(ValueError, "bad_value"):
                     rows.set_cell(self.imaging(), "position", {"frames": frames})

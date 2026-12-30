@@ -1,16 +1,18 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
 import { cellText, rowCode, typedOf } from "./cells";
-import { framesOnPage, pagesOfRow, stateOf } from "./image-list";
+import { pagesOfRow, positionCount, positionsOf, stateOf } from "./image-list";
 import {
-    framesOf,
     hitSpot,
     parseCoordinates,
     imagesOf,
+    movedFrame,
+    onlyFrame,
     pixelOf,
     positionOf,
     rectOf,
     withFrame,
+    withoutFrame,
 } from "./place";
 
 const FIXED_STATES = new Set(["written", "kept", "undone"]);
@@ -18,6 +20,10 @@ const FIXED_STATES = new Set(["written", "kept", "undone"]);
 export const SCREEN_TOLERANCE = 10;
 /** The gestures the step can take back. */
 export const UNDO_LIMIT = 50;
+
+/** The two placement modes of the step: one position per measurement, or every gesture adds one. */
+export const SINGLE = "single";
+export const MULTIPLE = "multiple";
 
 const NONE = { shape: "none" };
 const FIELDS = ["position", "point", "folio"];
@@ -66,23 +72,7 @@ const item = (row, page, fields) => {
     };
 };
 
-const isImaging = (row) => Boolean(row) && row.kind === "imaging";
-
-/**
- * The `position` a rectangle becomes on *row*: an imaging row keeps one
- * rectangle per page (`withFrame` on what it holds), any other row the
- * rectangle alone.
- */
-const rectFor = (row, rect) =>
-    isImaging(row)
-        ? withFrame(cellOf(row, "position") && row.cells.position.value, rect)
-        : rect;
-
 const refused = (refusal) => ({ refusal });
-
-/** Whether *row* is an imaging row that already holds rectangles: a point would replace them all. */
-const holdsFrames = (row) =>
-    isImaging(row) && framesOf(cellOf(row, "position")?.value).length > 0;
 
 /** The pages of *pages* a row sits on (`pagesOfRow`), in the order of the row's own frames. */
 const homesOf = (row, pages) =>
@@ -93,14 +83,15 @@ const homesOf = (row, pages) =>
 /**
  * The refusal common to every gesture on *row* in *frame* with *page* shown,
  * or `null`. A row whose page has no image service is never placed; a row
- * that sits on a page is placed or moved only on that page; a rectangle
- * (*adds*) of an imaging row is added on any page.
+ * that sits on a page is placed or moved only on that page, unless the gesture
+ * *adds* a position or moves one of several (mode « multiple »), which is
+ * made on any page.
  */
 const checked = (row, frame, page, pages, adds = false) => {
     if (!row) return refused("no_row");
     if (!placeable(row)) return refused("not_placeable");
     if (!frame) return refused("not_ready");
-    if (adds && isImaging(row)) return null;
+    if (adds) return null;
     const homes = homesOf(row, pages);
     const here = homes.find((home) => page && home.canvas === page.canvas);
     const home = here || homes[0];
@@ -114,7 +105,8 @@ const checked = (row, frame, page, pages, adds = false) => {
 };
 
 /**
- * The points of the other rows of *page*, as `hitSpot` reads them: the placed
+ * The points of the other rows of *page*, as `hitSpot` reads them, each named
+ * `{row, index}` (the row and the 0-based place of the position in it): the placed
  * rows' positions and the zone centre of a stored Analysis of the run
  * (`stored_position`, a target only when its zone is drawn on that page's own
  * image), each on the image the page shows.
@@ -130,14 +122,19 @@ const spotsOf = (rows, current, page, frame) =>
                     (stateOf(other) === "stored" && other.page_by === "image")),
         )
         .flatMap((other) =>
-            (stateOf(other) === "stored"
-                ? [other.stored_position]
-                : framesOnPage(other, page.canvas)
-            ).map((position) => ({ id: other.id, position })),
+            stateOf(other) === "stored"
+                ? [{ row: other.id, index: 0, position: other.stored_position }]
+                : positionsOf(other)
+                      .filter((one) => one.canvas === page.canvas)
+                      .map((one) => ({
+                          row: other.id,
+                          index: one.index,
+                          position: one.position,
+                      })),
         )
         .filter(({ position }) => position && typeof position === "object")
-        .map(({ id, position }) => ({
-            id,
+        .map(({ row, index, position }) => ({
+            id: { row, index },
             position: { ...position, image: frame.image },
         }));
 
@@ -145,7 +142,7 @@ const nameOf = (target) =>
     textOf(cellOf(target, "point") && cellOf(target, "point").value) ||
     textOf(rowCode(target));
 
-const sameSpot = ({ row, target, page }) => {
+const sameSpot = ({ row, target, index, page }) => {
     const name = nameOf(target);
     if (!name) return refused("no_name");
     const own = textOf(
@@ -161,7 +158,7 @@ const sameSpot = ({ row, target, page }) => {
             item(row, page, {
                 position: stored
                     ? target.stored_position
-                    : framesOnPage(target, page.canvas)[0],
+                    : positionsOf(target)[index].position,
                 point: name,
                 ...(typeof folio === "string" && folio ? { folio } : {}),
             }),
@@ -207,6 +204,61 @@ export const foreignPoint = ({
     );
 };
 
+const positionValue = (row) => cellOf(row, "position")?.value;
+
+/** *mode*, raised to « multiple » for a row that already holds two or more positions: a single click never replaces them. */
+export const modeOf = (row, mode) =>
+    positionCount(row) >= 2 ? MULTIPLE : mode;
+
+/**
+ * The result of a position made on *row* by a gesture. In mode « single » the
+ * position replaces the row's; in mode « multiple » it is added last, or, when
+ * *moving* names one of the row's positions (0-based), takes its place.
+ * `{kind, items, action: "set"|"add"|"move", index, count}`: `index` is the
+ * position concerned (0-based), `count` how many the row holds afterwards.
+ */
+const placed = ({ kind, row, page, position, mode, moving }) => {
+    const held = positionCount(row);
+    if (mode !== MULTIPLE) {
+        return {
+            kind,
+            action: "set",
+            index: 0,
+            count: 1,
+            items: [item(row, page, { position })],
+        };
+    }
+    const moves = Number.isInteger(moving) && moving >= 0 && moving < held;
+    return {
+        kind,
+        action: moves ? "move" : "add",
+        index: moves ? moving : held,
+        count: moves ? held : held + 1,
+        items: [
+            item(row, page, {
+                position: moves
+                    ? movedFrame(positionValue(row), moving, position)
+                    : withFrame(positionValue(row), position),
+            }),
+        ],
+    };
+};
+
+/** « check_first »: a position from an export still to check is validated or moved before another is added. */
+const unchecked = (row, mode, moving) =>
+    mode === MULTIPLE && moving === null && stateOf(row) === "to_check";
+
+/** The index of the row's own point within *tolerance* of *where* on *page*, `null` when none. */
+const ownHit = (row, page, frame, where, tolerance) => {
+    const spots = positionsOf(row)
+        .filter((one) => page && one.canvas === page.canvas)
+        .map((one) => ({
+            id: one.index,
+            position: { ...one.position, image: frame.image },
+        }));
+    return hitSpot(spots, where, tolerance);
+};
+
 /**
  * What a click on the page does for *row*: places a point at the clicked
  * pixel, or, when the click lands within the tolerance of a point another row
@@ -217,10 +269,13 @@ export const foreignPoint = ({
  * row of the run is refused (`other_analysis`). The result is `{kind:
  * "point"|"same", items, …}` for `POST placements`, or `{refusal}` (`no_row`,
  * `not_placeable`, `already_none`, `not_ready`, `no_image`, `elsewhere`, `other_page`,
- * `outside`, `no_name`, `other_analysis`, `frames_held`: an imaging row
- * that holds frames takes a zone, never a point). `latlng` is the clicked Leaflet
- * position, `zoom` the map's, `pages` the Document's pages, `features` the
- * points the viewer draws and `zoneNode` the node of an Analysis's zone.
+ * `outside`, `no_name`, `other_analysis`, `check_first`). In mode
+ * « multiple » (*mode*) the click ADDS a position to *row* on any page, or, with
+ * *moving* (0-based) set, replaces that one; a click within the tolerance of the
+ * row's own point on the page selects it (`{kind: "select", index}`), and
+ * another row's point is no « same measurement point ». `latlng` is the clicked
+ * Leaflet position, `zoom` the map's, `pages` the Document's pages, `features`
+ * the points the viewer draws and `zoneNode` the node of an Analysis's zone.
  */
 export const pointGesture = ({
     rows,
@@ -232,46 +287,116 @@ export const pointGesture = ({
     zoom,
     features,
     zoneNode,
+    mode: asked = SINGLE,
+    moving = null,
 }) => {
-    const refusal = checked(row, frame, page, pages);
+    const mode = modeOf(row, asked);
+    const multiple = mode === MULTIPLE;
+    const refusal = checked(row, frame, page, pages, multiple);
     if (refusal) return refusal;
-    if (holdsFrames(row)) return refused("frames_held");
     const pixel = pixelOf(latlng, frame);
     if (!pixel) return refused("outside");
     const where = positionOf(frame, pixel);
     const tolerance = toleranceOf(frame, zoom);
-    const hit = hitSpot(spotsOf(rows, row.id, page, frame), where, tolerance);
+    if (multiple && moving === null) {
+        const own = ownHit(row, page, frame, where, tolerance);
+        if (own !== null) {
+            return { kind: "select", index: own, items: [] };
+        }
+    }
+    if (unchecked(row, mode, moving)) return refused("check_first");
+    const hit = multiple
+        ? null
+        : hitSpot(spotsOf(rows, row.id, page, frame), where, tolerance);
     if (hit !== null) {
         return sameSpot({
             row,
-            target: rows.find((other) => other.id === hit),
+            target: rows.find((other) => other.id === hit.row),
+            index: hit.index,
             page,
         });
     }
     if (foreignPoint({ features, rows, latlng, frame, tolerance, zoneNode })) {
         return refused("other_analysis");
     }
-    return { kind: "point", items: [item(row, page, { position: where })] };
+    return placed({ kind: "point", row, page, position: where, mode, moving });
 };
 
 /**
  * A rectangle dragged between the Leaflet positions *a* and *b*: the zone of
- * *row*, clamped to the image. An imaging row adds it as the frame of the page
- * shown, or replaces the one it has there. `{kind: "zone", items}` or `{refusal}`
- * (`no_area` for a click).
+ * *row*, clamped to the image: its position in mode « single », an added (or,
+ * with *moving*, replacing) position in mode « multiple ». `{kind: "zone",
+ * items, …}` or `{refusal}` (`no_area` for a click, `check_first`).
  */
-export const zoneGesture = ({ row, page, pages, frame, a, b }) => {
-    const refusal = checked(row, frame, page, pages, true);
+export const zoneGesture = ({
+    row,
+    page,
+    pages,
+    frame,
+    a,
+    b,
+    mode: asked = SINGLE,
+    moving = null,
+}) => {
+    const mode = modeOf(row, asked);
+    const refusal = checked(row, frame, page, pages, mode === MULTIPLE);
     if (refusal) return refusal;
+    if (unchecked(row, mode, moving)) return refused("check_first");
     const position = rectOf(
         frame,
         pixelOf(a, frame, { clamp: true }),
         pixelOf(b, frame, { clamp: true }),
     );
     if (!position) return refused("no_area");
+    return placed({ kind: "zone", row, page, position, mode, moving });
+};
+
+/** Position *index* (0-based) of *row* removed: `{kind: "remove", items, index, count}` or `{refusal}`. */
+export const removeGesture = ({ row, index }) => {
+    if (!row) return refused("no_row");
+    if (!placeable(row)) return refused("not_placeable");
+    const held = positionCount(row);
+    if (!(index >= 0 && index < held)) return refused("no_row");
+    const cell = cellOf(row, "position");
     return {
-        kind: "zone",
-        items: [item(row, page, { position: rectFor(row, position) })],
+        kind: "remove",
+        index,
+        count: held - 1,
+        ...(held === 1 && cell && cell.source === "annotations"
+            ? { exportBack: true }
+            : {}),
+        items: [
+            { row: row.id, position: withoutFrame(positionValue(row), index) },
+        ],
+    };
+};
+
+/** Every position of *row* taken away (`null`: an export position comes back to check, else the row is to place): `{kind: "clear", items, count: 0, removed}` or `{refusal}`. */
+export const clearGesture = ({ row }) => {
+    if (!row) return refused("no_row");
+    if (!placeable(row)) return refused("not_placeable");
+    const held = positionCount(row);
+    if (!held) return refused("no_row");
+    return {
+        kind: "clear",
+        index: 0,
+        count: 0,
+        removed: held,
+        items: [{ row: row.id, position: null }],
+    };
+};
+
+/** The row kept to position *index* (0-based) only: `{kind: "keep", items, index, count: 1}` or `{refusal}`. */
+export const keepGesture = ({ row, index }) => {
+    if (!row) return refused("no_row");
+    if (!placeable(row)) return refused("not_placeable");
+    const kept = onlyFrame(positionValue(row), index);
+    if (!kept) return refused("no_row");
+    return {
+        kind: "keep",
+        index,
+        count: 1,
+        items: [{ row: row.id, position: kept }],
     };
 };
 
@@ -362,13 +487,22 @@ export const validateGesture = ({ rows, zones, page }) => {
  * refused, not clamped. `{kind: "point"|"zone", items}` or `{refusal}`
  * (`bad_coordinates`, `outside`).
  */
-export const coordinateGesture = ({ row, page, pages, frame, text }) => {
-    const refusal = checked(row, frame, page, pages, true);
+export const coordinateGesture = ({
+    row,
+    page,
+    pages,
+    frame,
+    text,
+    mode: asked = SINGLE,
+    moving = null,
+}) => {
+    const mode = modeOf(row, asked);
+    const refusal = checked(row, frame, page, pages, mode === MULTIPLE);
     if (refusal) return refusal;
+    if (unchecked(row, mode, moving)) return refused("check_first");
     const parsed = parseCoordinates(text);
     if (!parsed) return refused("bad_coordinates");
     const { x, y, w, h } = parsed;
-    if (w === undefined && holdsFrames(row)) return refused("frames_held");
     const right = w === undefined ? x : x + w;
     const bottom = h === undefined ? y : y + h;
     if (right > frame.width || bottom > frame.height) {
@@ -378,14 +512,14 @@ export const coordinateGesture = ({ row, page, pages, frame, text }) => {
         w === undefined
             ? positionOf(frame, { x, y })
             : rectOf(frame, { x, y }, { x: right, y: bottom });
-    return {
+    return placed({
         kind: w === undefined ? "point" : "zone",
-        items: [
-            item(row, page, {
-                position: w === undefined ? position : rectFor(row, position),
-            }),
-        ],
-    };
+        row,
+        page,
+        position,
+        mode,
+        moving,
+    });
 };
 
 /**
@@ -431,14 +565,26 @@ export const pushUndo = (stack, entry, limit = UNDO_LIMIT) =>
 export const dropGone = (stack, present) =>
     stack.filter((entry) => entry.rows.every((id) => present.has(id)));
 
-const SHORTCUTS = { p: "point", z: "zone", n: "none", v: "validate" };
+const SHORTCUTS = {
+    p: "point",
+    z: "zone",
+    n: "none",
+    v: "validate",
+    m: "mode",
+};
 const TYPING = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+const NOT_TYPED = new Set(["radio", "checkbox"]);
 
-/** The gesture a key press names (`P`, `Z`, `N`, `V`), `null` when it is a modified key or typed in a field. */
+const typing = (target) =>
+    (TYPING.has(target.tagName) &&
+        !(target.tagName === "INPUT" && NOT_TYPED.has(target.type))) ||
+    Boolean(target.isContentEditable);
+
+/** The gesture a key press names (`P`, `Z`, `N`, `V`, `M`), `null` when it is a modified key or typed in a field (a radio or a checkbox is not one). */
 export const shortcutOf = (event) => {
     if (!event || event.ctrlKey || event.metaKey || event.altKey) return null;
     const target = event.target || {};
-    if (TYPING.has(target.tagName) || target.isContentEditable) return null;
+    if (typing(target)) return null;
     return typeof event.key === "string"
         ? SHORTCUTS[event.key.toLowerCase()] || null
         : null;
@@ -474,7 +620,7 @@ const REFUSALS = {
     ],
     elsewhere: [
         "acImageElsewhere",
-        "This measurement is already placed on another page: choose it in the list to go back to that page.",
+        "This measurement is already placed on another page: choose it in the list to go back to that page, or turn on « Multiple positions » (M) to add one here.",
     ],
     no_name: [
         "acImageNoName",
@@ -508,9 +654,9 @@ const REFUSALS = {
         "acImageBusy",
         "The previous change is still being saved: try again in a moment.",
     ],
-    frames_held: [
-        "acImageFramesHeld",
-        "This measurement already holds frames on the pages: a point would replace them all. Draw a zone to add or move a frame, or choose « No position » first.",
+    check_first: [
+        "acImageCheckFirst",
+        "The position from the export is still to check: validate the page (V) or move it before adding another.",
     ],
     bad_coordinates: [
         "acImageBadCoordinates",
@@ -541,6 +687,59 @@ export const refusalText = (code, reason, names) => {
 export const liveText = (result, row, page) => {
     const code = (row && rowCode(row)) || "—";
     const where = (page && page.label) || "";
+    if (result.kind === "select") {
+        return tv(
+            "acImagePositionSelected",
+            "Position {k} of {code} selected.",
+            { k: result.index + 1, code },
+        );
+    }
+    if (result.kind === "clear") {
+        return plural(
+            result.removed,
+            "acImagePositionsCleared",
+            "{code}: {n} position removed.",
+            "{code}: {n} positions removed.",
+            { code },
+        );
+    }
+    if (result.kind === "remove" && result.exportBack) {
+        return tv(
+            "acImagePositionRemovedExport",
+            "{code}: position {k} removed; the positions of the export come back to check.",
+            { code, k: result.index + 1 },
+        );
+    }
+    if (result.kind === "remove") {
+        return tv(
+            "acImagePositionRemoved",
+            "{code}: position {k} removed, {n} left; the next ones are renumbered.",
+            { code, k: result.index + 1, n: result.count },
+        );
+    }
+    if (result.kind === "keep") {
+        return tv(
+            "acImagePositionKept",
+            "{code}: position {k} kept, the others removed.",
+            { code, k: result.index + 1 },
+        );
+    }
+    if (result.action === "add") {
+        return plural(
+            result.count,
+            "acImagePositionAdded",
+            "{code}: position {k} added on {page} ({n} position).",
+            "{code}: position {k} added on {page} ({n} positions).",
+            { code, k: result.index + 1, page: where },
+        );
+    }
+    if (result.action === "move") {
+        return tv(
+            "acImagePositionMoved",
+            "{code}: position {k} moved to {page}.",
+            { code, k: result.index + 1, page: where },
+        );
+    }
     if (result.kind === "point") {
         return tv("acImagePlacedPoint", "{code} placed on {page}.", {
             code,
@@ -606,6 +805,32 @@ export const stateText = (state) => {
 };
 
 /**
+ * The edit and delete buttons beside a row of the list: `{tools, editLabel,
+ * deleteLabel}`, `tools` only for a row that holds a position and can be
+ * placed (never a written or stored one); the labels name the row's code and
+ * say « positions » from two.
+ */
+const rowTools = (row) => {
+    const held = positionCount(row);
+    const code = rowCode(row) || "—";
+    const many = held >= 2;
+    return {
+        tools: placeable(row) && held > 0,
+        canDelete: cellOf(row, "position")?.source !== "annotations",
+        editLabel: many
+            ? tv("acImageEditRowMany", "Edit the positions of {code}", { code })
+            : tv("acImageEditRow", "Edit the position of {code}", { code }),
+        deleteLabel: many
+            ? tv("acImageDeleteRowMany", "Delete the positions of {code}", {
+                  code,
+              })
+            : tv("acImageDeleteRow", "Delete the position of {code}", {
+                  code,
+              }),
+    };
+};
+
+/**
  * What the list shows of a row: its lab code (« — » without one), the lab
  * hint under it (the component word and the note, as text), its placement
  * state and whether it can be placed.
@@ -627,6 +852,8 @@ export const rowLine = (row) => {
         state,
         stateText: stateText(state),
         placeable: placeable(row),
+        many: manyText(row),
+        ...rowTools(row),
     };
 };
 
@@ -648,3 +875,77 @@ export const countsText = (counts) =>
     ]
         .filter(Boolean)
         .join(" · ");
+
+/** The sentence beside the mode choice: what the next gesture does. *moving* is the 0-based position being moved, `null` otherwise; *count* the positions the selected row holds. */
+export const modeText = (mode, { count = 0, moving = null } = {}) => {
+    if (moving !== null && moving !== undefined) {
+        return tv(
+            "acImageModeMoving",
+            "Moving position {k}: click the new place (Esc to cancel).",
+            { k: moving + 1 },
+        );
+    }
+    if (mode === MULTIPLE) {
+        return tv(
+            "acImageModeMultiple",
+            "Multiple positions: a click adds position {n}.",
+            { n: count + 1 },
+        );
+    }
+    return t("acImageModeSingle", "A click places or moves the position.");
+};
+
+const SHAPES = {
+    point: ["acImageShapePoint", "point"],
+    rect: ["acImageShapeZone", "zone"],
+};
+
+/**
+ * The lines of the positions panel of *row*: `[{index, number, shape, shapeText,
+ * page, text, moveLabel, removeLabel}]`, `number` is `index + 1`, `page` the
+ * label of the page the position sits on (from *pages*, `""` when unknown).
+ */
+export const positionLines = (row, pages) =>
+    positionsOf(row).map(({ index, position, canvas }) => {
+        const entry = Object.prototype.hasOwnProperty.call(
+            SHAPES,
+            position.shape,
+        )
+            ? SHAPES[position.shape]
+            : SHAPES.point;
+        const shapeText = t(entry[0], entry[1]);
+        const found = (pages || []).find((page) => page.canvas === canvas);
+        const page = (found && found.label) || "";
+        const vars = { k: index + 1, shape: shapeText, page };
+        return {
+            index,
+            number: index + 1,
+            shape: position.shape,
+            shapeText,
+            page,
+            text: tv("acImagePositionLine", "{k} · {shape} · {page}", vars),
+            moveLabel: tv(
+                "acImageMovePosition",
+                "Move position {k} ({shape}, {page})",
+                vars,
+            ),
+            removeLabel: tv(
+                "acImageRemovePosition",
+                "Remove position {k} ({shape}, {page})",
+                vars,
+            ),
+        };
+    });
+
+/** « Placed · {n} positions » for a row of the list holding two or more, `""` otherwise. */
+export const manyText = (row) => {
+    const n = positionCount(row);
+    return n >= 2
+        ? plural(
+              n,
+              "acImagePlacedMany",
+              "Placed · {n} position",
+              "Placed · {n} positions",
+          )
+        : "";
+};

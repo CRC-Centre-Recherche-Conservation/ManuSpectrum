@@ -180,17 +180,20 @@ describe("frameGesture", () => {
         expect(result.items).toEqual([
             {
                 row: "a",
-                position: { frames: [rect(FRAME.image, 300, 400, 200, 500)] },
+                position: rect(FRAME.image, 300, 400, 200, 500),
                 folio: "31v",
             },
         ]);
     });
 
-    it("replaces the frame of the page and keeps those of the other pages", () => {
+    it("adds the frame to the positions of the row in mode multiple", () => {
         const other = rect("https://iiif.test/image/2", 5, 6, 7, 8);
-        const result = draw(framed(other, rect(FRAME.image)));
+        const result = draw(framed(other, rect(FRAME.image)), {
+            mode: "multiple",
+        });
         expect(result.items[0].position.frames).toEqual([
             other,
+            rect(FRAME.image),
             rect(FRAME.image, 300, 400, 200, 500),
         ]);
     });
@@ -215,7 +218,7 @@ describe("frameCoordinateGesture", () => {
         expect(result.items).toEqual([
             {
                 row: "a",
-                position: { frames: [rect(FRAME.image, 300, 400, 200, 500)] },
+                position: rect(FRAME.image, 300, 400, 200, 500),
                 folio: "31v",
             },
         ]);
@@ -240,5 +243,79 @@ describe("mapRefusalText", () => {
             "That place is outside the image.",
         );
         expect(mapRefusalText("zzz")).toBe("");
+    });
+});
+
+describe("the selected position of the row", () => {
+    const HERE = { ...PAGE, canvas: CANVAS_OF[FRAME.image] };
+    const first = rect(FRAME.image, 100, 200, 300, 400);
+    const second = rect(FRAME.image, 1000, 1200, 300, 400);
+    const elsewhere = rect("https://iiif.test/image/2", 5, 6, 7, 8);
+    const draw = (row, extra = {}) =>
+        frameGesture({
+            row,
+            page: HERE,
+            frame: FRAME,
+            a: latlng(2000, 2400),
+            b: latlng(2300, 2800),
+            mode: "multiple",
+            ...extra,
+        });
+
+    it("adjusts the selected rectangle of the page shown instead of adding one", () => {
+        const result = draw(framed(first, second), { selected: 1 });
+        expect(result).toMatchObject({ action: "move", index: 1, count: 2 });
+        const frames = result.items[0].position.frames;
+        expect(frames[0]).toEqual(first);
+        expect(frames[1]).toMatchObject({ shape: "rect", x: 2000, y: 2400 });
+    });
+
+    it("adds when nothing is selected, or the selected position is on another page", () => {
+        expect(draw(framed(first, second)).action).toBe("add");
+        expect(draw(framed(first, elsewhere), { selected: 1 }).action).toBe(
+            "add",
+        );
+    });
+
+    it("adds when the selected position is a point", () => {
+        const point = { ...first, shape: "point" };
+        expect(draw(framed(first, point), { selected: 1 }).action).toBe("add");
+    });
+
+    it("leaves a move already armed alone", () => {
+        const result = draw(framed(first, second), { selected: 1, moving: 0 });
+        expect(result).toMatchObject({ action: "move", index: 0 });
+    });
+
+    it("adjusts a typed frame the same way", () => {
+        const result = frameCoordinateGesture({
+            row: framed(first, second),
+            page: HERE,
+            frame: FRAME,
+            text: "10 20 30 40",
+            mode: "multiple",
+            selected: 0,
+        });
+        expect(result).toMatchObject({ action: "move", index: 0 });
+    });
+
+    it("lays the selected rectangle of the page, not the first", () => {
+        const found = overlayOf({
+            row: framed(first, second),
+            frame: FRAME,
+            page: HERE.canvas,
+            choice: null,
+            urlOf,
+            selected: 1,
+        });
+        expect(found.bounds[0][1]).toBe(1000 / UNIT);
+        const unselected = overlayOf({
+            row: framed(first, second),
+            frame: FRAME,
+            page: HERE.canvas,
+            choice: null,
+            urlOf,
+        });
+        expect(unselected.bounds[0][1]).toBe(100 / UNIT);
     });
 });

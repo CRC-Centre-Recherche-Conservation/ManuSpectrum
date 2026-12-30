@@ -59,6 +59,9 @@ describe("marksOf", () => {
                 state: "placed",
                 current: true,
                 label: "code-b",
+                number: 1,
+                selected: false,
+                moving: false,
                 bounds: [
                     [-(640 + 32) / UNIT, 320 / UNIT],
                     [-640 / UNIT, (320 + 64) / UNIT],
@@ -374,5 +377,92 @@ describe("drawZones", () => {
         expect(made[0].tooltip.content.textContent).toBe(
             "Initial · on another image: not recorded",
         );
+    });
+});
+
+describe("numbered marks of the selected row", () => {
+    const held = {
+        ...row(
+            "m",
+            { frames: [at("point"), at("rect", { w: 64, h: 32, x: 900 })] },
+            "placed",
+        ),
+        frame_pages: [CANVAS_1, CANVAS_1],
+    };
+    const other = row("o", at("point", { x: 50 }), "placed");
+
+    it("numbers the positions of the current row only, flags the selected and the moving one", () => {
+        const marks = marksOf([held, other], FRAME, {
+            current: "m",
+            page: CANVAS_1,
+            selected: 1,
+            moving: 0,
+        });
+        expect(
+            marks.map((m) => [m.id, m.number, m.selected, m.moving]),
+        ).toEqual([
+            ["m", 1, false, true],
+            ["m", 2, true, false],
+            ["o", undefined, undefined, undefined],
+        ]);
+    });
+
+    it("draws a numbered point as a divIcon disc and a numbered zone with a permanent tag, numbers as text", () => {
+        const made = [];
+        const layer = (kind) => (geometry, options) => {
+            const one = {
+                kind,
+                geometry,
+                options,
+                bindTooltip(content, tooltipOptions) {
+                    this.tooltip = { content, tooltipOptions };
+                    return this;
+                },
+            };
+            made.push(one);
+            return one;
+        };
+        const L = {
+            marker: layer("marker"),
+            circleMarker: layer("circle"),
+            rectangle: layer("rect"),
+            divIcon: (options) => options,
+        };
+        const group = { clearLayers: vi.fn(), addLayer: vi.fn() };
+        drawMarks(L, group, [
+            {
+                id: "m",
+                shape: "point",
+                state: "placed",
+                current: true,
+                label: "x",
+                number: 1,
+                selected: false,
+                moving: true,
+                latlng: [1, 2],
+            },
+            {
+                id: "m",
+                shape: "rect",
+                state: "placed",
+                current: true,
+                label: "x",
+                number: 2,
+                selected: true,
+                moving: false,
+                bounds: [
+                    [0, 0],
+                    [1, 1],
+                ],
+            },
+        ]);
+        const [disc, zone] = made;
+        expect(disc.kind).toBe("marker");
+        expect(disc.options.icon.html.textContent).toBe("1");
+        expect(disc.options.icon.html.className).toContain("ac-mark--moving");
+        expect(zone.kind).toBe("rect");
+        expect(zone.options.className).toContain("ac-mark--selected");
+        expect(zone.tooltip.content.textContent).toBe("2");
+        expect(zone.tooltip.tooltipOptions.permanent).toBe(true);
     });
 });

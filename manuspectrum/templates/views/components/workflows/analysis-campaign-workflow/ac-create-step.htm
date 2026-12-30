@@ -33,7 +33,7 @@
     <div class="mf-note" role="status" data-bind="text: refusal"></div>
     <!-- /ko -->
     <!-- ko if: stoppedNote -->
-    <div class="mf-note" role="status" data-bind="text: stoppedNote"></div>
+    <div class="alert alert-info mf-alert" role="status" data-bind="text: stoppedNote"></div>
     <!-- /ko -->
 
     <div class="well well-sm">
@@ -194,6 +194,7 @@
                 <span class="mf-mono d-block text-ellipsis" data-bind="text: code"></span>
                 <!-- ko if: name --><small class="text-muted" data-bind="text: name"></small><!-- /ko -->
                 <!-- ko if: detail --><small class="text-muted" data-bind="text: detail"></small><!-- /ko -->
+                <!-- ko if: positions --><small class="text-muted" data-bind="text: positions"></small><!-- /ko -->
             </span>
             <span class="mf-badge" data-bind="css: badge.css"><i class="fa" aria-hidden="true" data-bind="css: badge.icon"></i> <span data-bind="text: badge.label"></span></span>
         </li>

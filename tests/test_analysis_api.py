@@ -237,6 +237,15 @@ class RunTests(ApiCase):
             self.assertEqual(shown["build_failed"], reason)
             self.assertTrue(shown["build_failed_label"].startswith(start), reason)
 
+    def test_the_failed_build_is_worded_in_the_language_of_the_page(self):
+        run = self.reviewed()
+        batch_rows.set_options(run, build_failed="unexpected")
+        shown = self.client.get(self.name("run", run) + "?lang=fr").json()["run"]
+        self.assertTrue(
+            shown["build_failed_label"].startswith("Le tableau n"),
+            shown["build_failed_label"],
+        )
+
 
 class OptionsTests(ApiCase):
     def patch(self, run, body):
@@ -783,6 +792,550 @@ class RowsTests(ApiCase):
         self.assertEqual(response.json()["row"]["state"], "ready")
         row.refresh_from_db()
         self.assertEqual(row.state, "ready")
+
+
+class GroupingTests(ApiCase):
+    def image(self, run, name, relative_dir=""):
+        return MeasurementItem.objects.create(
+            run=run,
+            origin="upload",
+            source_name=name,
+            relative_dir=relative_dir,
+            sha256=uuid.uuid4().hex * 2,
+            size=1,
+            nature="image",
+            state="prepared",
+            touched_at=timezone.now(),
+        )
+
+    def decide(self, run, action, value, kind="group"):
+        return self.send(
+            "post",
+            self.name("decisions", run),
+            {"kind": kind, "action": action, "value": value},
+        )
+
+    def listed(self, run):
+        return self.client.get(self.name("rows", run)).json()["rows"]
+
+    def spectra(self):
+        run = self.reviewed()
+        return run, self.listed(run)
+
+    def photos(self, folder=""):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        for name in ("alpha.jpg", "beta.jpg"):
+            self.image(run, name, folder)
+        batch_rows.build_rows(run)
+        return run, self.listed(run)
+
+    def test_a_row_answers_its_type_and_no_grouping(self):
+        run, found = self.spectra()
+        self.assertEqual({r["type"] for r in found}, {"point"})
+        self.assertEqual({r["grouping"] for r in found}, {None})
+        run, found = self.photos()
+        self.assertEqual({r["type"] for r in found}, {"macro_micro"})
+
+    def test_the_type_is_typed_through_the_row_route_and_the_rows_follow(self):
+        run, found = self.photos()
+        row = found[0]
+        done = self.send(
+            "patch",
+            self.name("row", run, row_id=row["id"]),
+            {"field": "type", "value": "chemical_imaging"},
+        )
+        self.assertEqual(done.status_code, 200)
+        shown = done.json()["row"]
+        self.assertEqual(shown["type"], "chemical_imaging")
+        self.assertEqual(shown["kind"], "imaging")
+        self.assertNotIn("technique", shown["cells"])
+        self.assertEqual(shown["cells"]["type"]["degree"], "typed")
+
+    def test_the_type_is_typed_in_bulk_and_a_wrong_value_is_refused(self):
+        run, found = self.spectra()
+        ids = [r["id"] for r in found]
+        done = self.send(
+            "patch",
+            self.name("rows", run),
+            {"rows": ids, "field": "type", "value": "macro_micro"},
+        )
+        self.assertEqual(done.status_code, 200)
+        self.assertEqual(
+            {(r["type"], r["kind"]) for r in done.json()["rows"]},
+            {("macro_micro", "imaging")},
+        )
+        wrong = self.send(
+            "patch",
+            self.name("rows", run),
+            {"rows": ids, "field": "type", "value": "x"},
+        )
+        self.assertEqual(wrong.status_code, 400)
+        self.assertEqual(wrong.json()["error"], "bad_value")
+
+    def test_joining_rows_makes_one_row_that_says_it_is_grouped(self):
+        run, found = self.spectra()
+        ids = [r["id"] for r in found]
+        done = self.decide(run, "join", {"rows": ids})
+        self.assertEqual(done.status_code, 200)
+        (row,) = self.listed(run)
+        self.assertEqual(row["id"], ids[0])
+        self.assertEqual(row["grouping"]["by"], "hand")
+        self.assertEqual(row["grouping"]["count"], 2)
+        self.assertEqual(
+            sorted(row["grouping"]["names"]), ["X3_f12v.mca", "X4_f12v.mca"]
+        )
+        run.refresh_from_db()
+        self.assertEqual(len(run.options["groups"]), 1)
+
+    def test_joined_imaging_rows_are_one_row(self):
+        run, found = self.photos()
+        self.assertEqual(
+            self.decide(run, "join", {"rows": [r["id"] for r in found]}).status_code,
+            200,
+        )
+        (row,) = self.listed(run)
+        self.assertEqual(row["grouping"]["count"], 2)
+
+    def test_a_fixed_row_refuses_the_join_and_the_separation(self):
+        run, found = self.spectra()
+        AnalysisRow.objects.filter(pk=found[0]["id"]).update(state="written")
+        ids = [r["id"] for r in found]
+        for action, value in (("join", {"rows": ids}), ("separate", {"row": ids[0]})):
+            refused = self.decide(run, action, value)
+            self.assertEqual(refused.status_code, 409)
+            self.assertEqual(refused.json()["error"], "group_written")
+            self.assertTrue(refused.json()["message"])
+
+    def test_rows_of_two_types_are_refused(self):
+        run, found = self.spectra()
+        self.send(
+            "patch",
+            self.name("row", run, row_id=found[0]["id"]),
+            {"field": "type", "value": "chemical_imaging"},
+        )
+        refused = self.decide(run, "join", {"rows": [r["id"] for r in found]})
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.json()["error"], "group_kinds")
+        self.assertTrue(refused.json()["message"])
+
+    def test_two_stored_analyses_are_refused(self):
+        run, found = self.spectra()
+        for row in found:
+            AnalysisRow.objects.filter(pk=row["id"]).update(analysis_id=uuid.uuid4())
+        refused = self.decide(run, "join", {"rows": [r["id"] for r in found]})
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.json()["error"], "group_analyses")
+
+    def test_a_malformed_join_is_a_bad_request(self):
+        run, found = self.spectra()
+        one = found[0]["id"]
+        for value in (
+            {"rows": [one]},
+            {"rows": [one, str(uuid.uuid4())]},
+            {"rows": "x"},
+            {},
+            "x",
+        ):
+            refused = self.decide(run, "join", value)
+            self.assertEqual(refused.status_code, 400, value)
+            self.assertEqual(refused.json()["error"], "bad_request")
+
+    def test_a_join_is_bounded(self):
+        run, found = self.spectra()
+        anchors = [{"anchors": [f"item:{n}", f"item:{n}b"]} for n in range(500)]
+        batch_rows.set_options(run, groups=anchors)
+        refused = self.decide(run, "join", {"rows": [r["id"] for r in found]})
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.json()["error"], "too_many")
+
+    def test_separating_a_hand_group_drops_its_decision(self):
+        run, found = self.spectra()
+        self.decide(run, "join", {"rows": [r["id"] for r in found]})
+        (joined,) = self.listed(run)
+        done = self.decide(run, "separate", {"row": joined["id"]})
+        self.assertEqual(done.status_code, 200)
+        self.assertEqual(len(self.listed(run)), 2)
+        run.refresh_from_db()
+        self.assertEqual(run.options["groups"], [])
+
+    def test_separating_a_folder_group_stores_a_split(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        for name in ("Fe.png", "Cu.png", "Pb.png"):
+            self.image(run, name, "MAXRF/f1")
+        batch_rows.build_rows(run)
+        (row,) = self.listed(run)
+        self.assertEqual(row["grouping"]["by"], "folder")
+        self.assertEqual(row["cells"]["code"]["value"], "f1")
+        done = self.decide(run, "separate", {"row": row["id"]})
+        self.assertEqual(done.status_code, 200)
+        found = self.listed(run)
+        self.assertEqual(len(found), 3)
+        self.assertEqual({r["grouping"] for r in found}, {None})
+        run.refresh_from_db()
+        self.assertEqual(len(run.options["splits"]), 1)
+
+    def test_a_row_that_is_no_grouping_cannot_be_separated(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        self.measure(run, "X3_f12v.mca")
+        self.measure(run, "X3_f12v.txt")
+        batch_rows.build_rows(run)
+        (row,) = self.listed(run)
+        self.assertEqual(len(row["files"]), 2)
+        refused = self.decide(run, "separate", {"row": row["id"]})
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.json()["error"], "group_not_separable")
+        self.assertEqual(self.decide(run, "separate", {"row": "x"}).status_code, 400)
+
+    def type_cell(self, run, row_id, field, value):
+        done = self.send(
+            "patch",
+            self.name("row", run, row_id=row_id),
+            {"field": field, "value": value},
+        )
+        self.assertEqual(done.status_code, 200)
+
+    def test_separate_gives_every_row_its_files_its_typed_values_and_the_head_its_id(
+        self,
+    ):
+        run, found = self.spectra()
+        names = {r["id"]: [f["name"] for f in r["files"]] for r in found}
+        head, other = (r["id"] for r in found)
+        self.type_cell(run, head, "note", "head note")
+        self.type_cell(run, other, "note", "other note")
+        self.type_cell(run, other, "folio", "99r")
+        for row_id in (head, other):
+            self.type_cell(run, row_id, "type", "chemical_imaging")
+        self.decide(run, "join", {"rows": [other, head]})
+        (joined,) = self.listed(run)
+        self.assertEqual(joined["id"], other)
+        self.decide(run, "separate", {"row": other})
+        again = {r["files"][0]["name"]: r for r in self.listed(run)}
+        self.assertEqual(len(again), 2)
+        first, second = (names[head][0], names[other][0])
+        self.assertEqual(again[second]["id"], other)
+        self.assertEqual(again[first]["cells"]["note"]["value"], "head note")
+        self.assertEqual(again[second]["cells"]["note"]["value"], "other note")
+        self.assertEqual(again[second]["cells"]["folio"]["value"], "99r")
+        self.assertNotEqual(again[first]["cells"]["folio"]["value"], "99r")
+        self.assertEqual(again[first]["cells"]["type"]["value"], "chemical_imaging")
+        self.assertEqual([f["name"] for f in again[first]["files"]], names[head])
+
+    def placed(self, run, row_id, value):
+        self.type_cell(run, row_id, "position", value)
+
+    POINT = {
+        "image": "https://h/iiif/3/p1",
+        "width": 100,
+        "height": 200,
+        "shape": "point",
+        "x": 10,
+        "y": 20,
+    }
+
+    def test_a_hand_join_gives_the_head_every_position_head_first(self):
+        run, found = self.spectra()
+        head, other = (r["id"] for r in found)
+        first, second = self.POINT, {**self.POINT, "x": 50}
+        self.placed(run, head, first)
+        self.placed(run, other, second)
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.assertEqual(
+            joined["cells"]["position"]["value"], {"frames": [first, second]}
+        )
+        self.assertEqual(joined["positions"], 2)
+        self.assertTrue(joined["grouping"]["positions_gathered"])
+
+    def test_one_position_among_the_joined_rows_is_not_a_gathering(self):
+        run, found = self.spectra()
+        head, other = (r["id"] for r in found)
+        self.placed(run, other, self.POINT)
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.assertEqual(joined["cells"]["position"]["value"], self.POINT)
+        self.assertFalse(joined["grouping"]["positions_gathered"])
+
+    def test_the_head_holding_two_positions_alone_is_not_a_gathering(self):
+        run, found = self.spectra()
+        head, other = (r["id"] for r in found)
+        self.placed(run, head, {"frames": [self.POINT, {**self.POINT, "x": 50}]})
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.assertEqual(joined["positions"], 2)
+        self.assertFalse(joined["grouping"]["positions_gathered"])
+
+    def test_a_join_across_folios_keeps_every_position(self):
+        run = self.reviewed(names=("X3_f12v.mca", "X4_f13r.mca"))
+        head, other = (r["id"] for r in self.listed(run))
+        first, second = self.POINT, {**self.POINT, "x": 50}
+        self.placed(run, head, first)
+        self.placed(run, other, second)
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.assertEqual(joined["positions"], 2)
+        self.assertTrue(joined["grouping"]["positions_gathered"])
+
+    def gathered_head(self):
+        canvases = mock.patch.object(
+            geometry,
+            "document_canvases",
+            return_value=(MANIFEST, geometry.canvases_of(manifest_of(3))),
+        )
+        canvases.start()
+        self.addCleanup(canvases.stop)
+        run, found = self.spectra()
+        head, other = (r["id"] for r in found)
+        self.placed(run, head, self.POINT)
+        self.placed(run, other, {**self.POINT, "x": 50})
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.assertTrue(joined["grouping"]["positions_gathered"])
+        return run, joined["id"]
+
+    def test_a_placement_on_the_head_ends_the_gathering(self):
+        for position in (
+            {"frames": [self.POINT]},
+            {**self.POINT, "x": 70},
+            {"shape": "none"},
+            None,
+        ):
+            with self.subTest(position=position):
+                run, head = self.gathered_head()
+                self.send(
+                    "post",
+                    self.name("placements", run),
+                    {"items": [{"row": head, "position": position}]},
+                )
+                (joined,) = self.listed(run)
+                self.assertFalse(joined["grouping"]["positions_gathered"])
+
+    def test_a_confirmation_on_the_head_ends_the_gathering(self):
+        run, head = self.gathered_head()
+        self.send(
+            "post",
+            self.name("placements", run),
+            {"items": [{"row": head, "confirm": True}]},
+        )
+        (joined,) = self.listed(run)
+        self.assertFalse(joined["grouping"]["positions_gathered"])
+
+    def test_a_point_or_folio_alone_keeps_the_gathering(self):
+        run, head = self.gathered_head()
+        self.send(
+            "post",
+            self.name("placements", run),
+            {"items": [{"row": head, "folio": "12r"}]},
+        )
+        (joined,) = self.listed(run)
+        self.assertTrue(joined["grouping"]["positions_gathered"])
+
+    def test_a_rebuild_does_not_gather_twice(self):
+        run, found = self.spectra()
+        head, other = (r["id"] for r in found)
+        self.placed(run, head, self.POINT)
+        self.placed(run, other, {**self.POINT, "x": 50})
+        self.decide(run, "join", {"rows": [head, other]})
+        batch_rows.build_rows(run)
+        (joined,) = self.listed(run)
+        self.assertEqual(joined["positions"], 2)
+
+    def test_separate_gives_each_row_back_its_own_position(self):
+        run, found = self.spectra()
+        names = {r["id"]: r["files"][0]["name"] for r in found}
+        head, other = names
+        first, second = self.POINT, {**self.POINT, "x": 50}
+        self.placed(run, head, first)
+        self.placed(run, other, second)
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.decide(run, "separate", {"row": joined["id"]})
+        again = {r["files"][0]["name"]: r for r in self.listed(run)}
+        self.assertEqual(again[names[head]]["cells"]["position"]["value"], first)
+        self.assertEqual(again[names[other]]["cells"]["position"]["value"], second)
+
+    def three_photos(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        for name in ("alpha.jpg", "beta.jpg", "gamma.jpg"):
+            self.image(run, name)
+        batch_rows.build_rows(run)
+        return run, {r["files"][0]["name"]: r["id"] for r in self.listed(run)}
+
+    def test_undoing_a_rejoin_gives_back_the_earlier_group(self):
+        run, ids = self.three_photos()
+        alpha, beta, gamma = (ids[n] for n in ("alpha.jpg", "beta.jpg", "gamma.jpg"))
+        self.decide(run, "join", {"rows": [alpha, beta]})
+        self.decide(run, "join", {"rows": [gamma, alpha]})
+        (all_three,) = self.listed(run)
+        self.assertEqual(all_three["grouping"]["count"], 3)
+        self.decide(run, "separate", {"row": all_three["id"]})
+        found = sorted(
+            self.listed(run),
+            key=lambda r: -r["grouping"]["count"] if r["grouping"] else 0,
+        )
+        self.assertEqual([(r["grouping"] or {}).get("count") for r in found], [2, None])
+
+    def test_a_separation_without_a_head_anchor_still_cleans_the_head_row(self):
+        run, found = self.spectra()
+        head, part = (r["id"] for r in found)
+        self.type_cell(run, part, "note", "part note")
+        self.decide(run, "join", {"rows": [head, part]})
+        run.refresh_from_db()
+        groups = run.options["groups"]
+        groups[0].pop("head")
+        run.options = {**run.options, "groups": groups}
+        run.save(update_fields=["options"])
+        (joined,) = self.listed(run)
+        self.decide(run, "separate", {"row": joined["id"]})
+        by_file = {r["files"][0]["name"]: r for r in self.listed(run)}
+        first, second = (f["files"][0]["name"] for f in found)
+        self.assertNotIn("note", by_file[first]["cells"])
+        self.assertEqual(by_file[second]["cells"]["note"]["value"], "part note")
+
+    def test_a_part_whose_files_are_gone_comes_back_as_a_typed_row(self):
+        run, found = self.spectra()
+        head, other = (r["id"] for r in found)
+        self.type_cell(run, other, "note", "other note")
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        gone = [f["name"] for f in found[1]["files"]]
+        MeasurementItem.objects.filter(run=run, source_name__in=gone).delete()
+        self.decide(run, "separate", {"row": joined["id"]})
+        again = self.listed(run)
+        typed = [r for r in again if r["origin"] == "typed"]
+        self.assertEqual([r["cells"]["note"]["value"] for r in typed], ["other note"])
+
+    def test_a_build_drops_the_anchors_of_files_that_are_gone_from_the_groupings(self):
+        run, ids = self.three_photos()
+        rows = [ids[n] for n in ("alpha.jpg", "beta.jpg", "gamma.jpg")]
+        self.decide(run, "join", {"rows": rows})
+        MeasurementItem.objects.filter(run=run, source_name="gamma.jpg").delete()
+        batch_rows.build_rows(run)
+        run.refresh_from_db()
+        (entry,) = run.options["groups"]
+        self.assertEqual(len(entry["anchors"]), 2)
+        MeasurementItem.objects.filter(run=run, source_name="beta.jpg").delete()
+        batch_rows.build_rows(run)
+        run.refresh_from_db()
+        self.assertEqual(run.options["groups"], [])
+
+    def test_a_build_drops_a_separation_whose_files_are_gone(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        for name in ("Fe.png", "Cu.png", "Pb.png"):
+            self.image(run, name, "MAXRF/f1")
+        batch_rows.build_rows(run)
+        (row,) = self.listed(run)
+        self.decide(run, "separate", {"row": row["id"]})
+        MeasurementItem.objects.filter(run=run).delete()
+        batch_rows.build_rows(run)
+        run.refresh_from_db()
+        self.assertEqual(run.options["splits"], [])
+
+    def test_the_head_keeps_its_identity_fields_in_a_hand_group(self):
+        run, found = self.spectra()
+        head, other = (r["id"] for r in found)
+        code = found[0]["cells"]["code"]["value"]
+        self.type_cell(run, other, "code", "Z9")
+        self.decide(run, "join", {"rows": [head, other]})
+        (joined,) = self.listed(run)
+        self.assertEqual(joined["cells"]["code"]["value"], code)
+        self.assertFalse(joined["cells"]["code"]["conflict"])
+
+    def test_a_group_decision_needs_no_key_but_another_kind_does(self):
+        run, found = self.spectra()
+        body = {
+            "kind": "group",
+            "action": "join",
+            "value": {"rows": [r["id"] for r in found]},
+        }
+        self.assertEqual(
+            self.send("post", self.name("decisions", run), body).status_code, 200
+        )
+        body = {"kind": "technique", "action": "choose", "value": "xrf"}
+        self.assertEqual(
+            self.send("post", self.name("decisions", run), body).status_code, 400
+        )
+
+    def test_a_typed_row_cannot_be_grouped(self):
+        run, found = self.spectra()
+        typed = batch_rows.add_row(run)
+        refused = self.decide(run, "join", {"rows": [found[0]["id"], str(typed.id)]})
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.json()["error"], "group_typed")
+        self.assertTrue(refused.json()["message"])
+
+    def test_the_head_is_the_first_row_sent(self):
+        run, found = self.spectra()
+        ids = [r["id"] for r in found]
+        self.decide(run, "join", {"rows": ids[::-1]})
+        (row,) = self.listed(run)
+        self.assertEqual(row["id"], ids[1])
+        undone = self.decide(run, "separate", {"row": ids[1]})
+        self.assertEqual(undone.status_code, 200)
+        self.assertEqual(len(self.listed(run)), 2)
+
+    def test_the_type_of_a_stored_analysis_is_refused(self):
+        run, found = self.spectra()
+        AnalysisRow.objects.filter(pk=found[0]["id"]).update(analysis_id=uuid.uuid4())
+        refused = self.send(
+            "patch",
+            self.name("row", run, row_id=found[0]["id"]),
+            {"field": "type", "value": "chemical_imaging"},
+        )
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.json()["error"], "type_stored")
+        self.assertTrue(refused.json()["message"])
+        bulk = self.send(
+            "patch",
+            self.name("rows", run),
+            {"rows": [r["id"] for r in found], "field": "type", "value": "point"},
+        )
+        self.assertEqual(bulk.json()["error"], "type_stored")
+
+    def test_a_stray_error_message_is_never_an_error_code(self):
+        run, found = self.spectra()
+        with mock.patch.object(batch_rows, "set_cell", side_effect=ValueError("x y")):
+            with self.assertRaises(ValueError):
+                self.send(
+                    "patch",
+                    self.name("row", run, row_id=found[0]["id"]),
+                    {"field": "note", "value": "a"},
+                )
+
+    def test_forgetting_a_folder_separation_brings_the_folder_group_back(self):
+        run = self.make_batch(state="review", **CAMPAIGN)
+        for name in ("Fe.png", "Cu.png", "Pb.png"):
+            self.image(run, name, "MAXRF/f1")
+        batch_rows.build_rows(run)
+        (row,) = self.listed(run)
+        self.decide(run, "separate", {"row": row["id"]})
+        first = self.listed(run)[0]
+        self.assertEqual(len(self.listed(run)), 3)
+        done = self.send(
+            "post",
+            self.name("decisions", run),
+            {"kind": "group", "forget": True, "value": {"row": first["id"]}},
+        )
+        self.assertEqual(done.status_code, 200)
+        (back,) = self.listed(run)
+        self.assertEqual(back["grouping"]["by"], "folder")
+
+    def test_forgetting_a_group_drops_it_and_rebuilds(self):
+        run, found = self.spectra()
+        self.decide(run, "join", {"rows": [r["id"] for r in found]})
+        (joined,) = self.listed(run)
+        done = self.send(
+            "post",
+            self.name("decisions", run),
+            {"kind": "group", "forget": True, "value": {"row": joined["id"]}},
+        )
+        self.assertEqual(done.status_code, 200)
+        self.assertEqual(len(self.listed(run)), 2)
+        bad = self.send(
+            "post",
+            self.name("decisions", run),
+            {"kind": "group", "forget": True, "value": {"row": str(uuid.uuid4())}},
+        )
+        self.assertEqual(bad.status_code, 400)
 
 
 class DecisionTests(ApiCase):
@@ -1570,6 +2123,31 @@ class TargetChoiceTests(ApiCase):
         self.assertEqual(families[XRF_ITEMS[0]], "xrf")
         self.assertIsNone(families[str(spare.id)])
 
+    def test_the_techniques_route_sorts_in_the_language_of_the_lang_parameter(self):
+        made = []
+        for sortorder, (en, fr) in enumerate((("Alpha", "Zeta"), ("Beta", "Eta"))):
+            item = ListItem.objects.create(
+                id=uuid.uuid4(),
+                list=List.objects.get(name="campaign.analysis_technique_used"),
+                uri=f"https://example.org/lang-{sortorder}",
+                sortorder=20 + sortorder,
+            )
+            for code, text in (("en", en), ("fr", fr)):
+                ListItemValue.objects.create(
+                    list_item=item,
+                    valuetype_id="prefLabel",
+                    language_id=code,
+                    value=text,
+                )
+            made.append(str(item.id))
+
+        def order(lang):
+            response = self.client.get(self.name("techniques") + f"?lang={lang}")
+            return [i["id"] for i in response.json()["items"] if i["id"] in made]
+
+        self.assertEqual(order("en"), made)
+        self.assertEqual(order("fr"), made[::-1])
+
     def test_the_techniques_route_is_for_resource_editors(self):
         reader = User.objects.create_user("plain_reader_2", password="x")
         self.client.force_login(reader)
@@ -1799,8 +2377,9 @@ class PlanTests(ApiCase):
         run.refresh_from_db()
         return run
 
-    def plan(self, run):
-        return self.client.get(self.name("plan", run))
+    def plan(self, run, lang=None):
+        suffix = f"?lang={lang}" if lang else ""
+        return self.client.get(self.name("plan", run) + suffix)
 
     def test_a_run_still_collecting_is_busy(self):
         run = self.typed_run(state="collecting")
@@ -1962,18 +2541,32 @@ class PlanTests(ApiCase):
         self.assertEqual(len(self.difference_of(body, "operators")), 4)
         self.assertEqual(names.call_count, 1)
 
-    def test_a_blocked_row_names_its_blocker_in_the_language_of_the_run(self):
-        run = self.typed_run()
-        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
-        body = self.plan(run).json()
-        self.assertEqual(body["rows"][0]["blockers"], ["technique_undecided"])
-        self.assertEqual(
-            body["labels"]["blockers"]["technique_undecided"],
-            "La technique de cette mesure n'est associée à aucun terme de la liste de référence.",
+    def test_a_blocked_row_names_its_blocker_in_the_language_of_the_page(self):
+        french = (
+            "La technique de cette mesure n'est associée à aucun terme de la "
+            "liste de référence."
         )
-        self.assertEqual(
-            body["labels"]["warnings"], {}, "only the codes the answer holds"
-        )
+        for run_language, lang, expected in (
+            ("en", "fr", french),
+            ("fr", "fr", french),
+            (
+                "fr",
+                "en",
+                "The technique of this measurement is not mapped to a term of the reference list.",
+            ),
+        ):
+            run = self.typed_run()
+            MeasurementRun.objects.filter(pk=run.pk).update(language=run_language)
+            body = self.plan(run, lang).json()
+            self.assertEqual(body["rows"][0]["blockers"], ["technique_undecided"])
+            self.assertEqual(
+                body["labels"]["blockers"]["technique_undecided"],
+                expected,
+                (run_language, lang),
+            )
+            self.assertEqual(
+                body["labels"]["warnings"], {}, "only the codes the answer holds"
+            )
 
     def test_the_plan_writes_nothing(self):
         run = self.typed_run(techniques={"xrf": XRF_ITEMS[0]})
@@ -2707,10 +3300,10 @@ class WriteRouteTests(ApiCase):
         run.refresh_from_db()
         self.assertEqual(run.state, "review")
 
-    def test_the_refusal_is_in_the_language_of_the_run(self):
+    def test_the_refusal_is_in_the_language_of_the_page(self):
         run = self.typed_run(technique=False)
-        MeasurementRun.objects.filter(pk=run.pk).update(language="fr")
-        answer, _ = self.call("write", run)
+        with mock.patch.object(intake, "send"):
+            answer = self.client.post(self.name("write", run) + "?lang=fr")
         self.assertEqual(
             answer.json()["message"], "Rien à écrire : aucune ligne n'est prête."
         )
@@ -3311,21 +3904,34 @@ class RowErrorTests(ApiCase):
             cells={},
         )
 
-    def listed(self, run):
-        return self.client.get(self.name("rows", run)).json()["rows"]
+    def listed(self, run, lang=None):
+        suffix = f"?lang={lang}" if lang else ""
+        return self.client.get(self.name("rows", run) + suffix).json()["rows"]
 
-    def test_a_failed_row_names_its_error_in_the_language_of_the_run(self):
-        english = self.run_in("en")
-        self.add(english, 1, error="write_failed")
+    def test_a_failed_row_names_its_error_in_the_language_of_the_page(self):
+        run = self.run_in("en")
+        self.add(run, 1, error="write_failed")
         self.assertEqual(
-            self.listed(english)[0]["error"],
+            self.listed(run, "en")[0]["error"],
             {"code": "write_failed", "label": "Recording failed; try again."},
         )
-        french = self.run_in("fr")
-        self.add(french, 1, error="write_failed")
         self.assertEqual(
-            self.listed(french)[0]["error"],
+            self.listed(run, "fr")[0]["error"],
             {"code": "write_failed", "label": "L'enregistrement a échoué ; réessayez."},
+        )
+
+    def test_a_row_edit_answers_its_error_in_the_language_of_the_page(self):
+        run = self.run_in("en", state="review")
+        row = self.add(run, 1, state="ready", error="write_failed")
+        answer = self.client.patch(
+            self.name("row", run, row_id=row.id) + "?lang=fr",
+            json.dumps({"field": "code", "value": "X1"}),
+            content_type="application/json",
+        )
+        self.assertEqual(answer.status_code, 200, answer.content)
+        self.assertEqual(
+            answer.json()["row"]["error"]["label"],
+            "L'enregistrement a échoué ; réessayez.",
         )
 
     def test_a_row_without_error_carries_none(self):
@@ -3338,7 +3944,9 @@ class RowErrorTests(ApiCase):
         codes = (*writer.ROW_ERRORS, "undo_failed")
         for position, code in enumerate(codes, 1):
             self.add(run, position, error=code)
-        found = {r["error"]["code"]: r["error"]["label"] for r in self.listed(run)}
+        found = {
+            r["error"]["code"]: r["error"]["label"] for r in self.listed(run, "fr")
+        }
         self.assertEqual(set(found), set(codes))
         for code, label in found.items():
             with self.subTest(code=code):
@@ -3359,9 +3967,9 @@ class RowErrorTests(ApiCase):
             self.add(clean, position, state="written")
             self.add(broken, position, error="target_missing")
         with CaptureQueriesContext(connection) as without:
-            self.listed(clean)
+            self.listed(clean, "fr")
         with CaptureQueriesContext(connection) as with_errors:
-            self.listed(broken)
+            self.listed(broken, "fr")
         self.assertEqual(len(with_errors), len(without))
 
     def test_the_answers_that_return_a_row_carry_the_error_too(self):
@@ -5030,7 +5638,60 @@ class PlacementRouteTests(ApiCase):
             shown[str(frames.id)]["frame_pages"],
             ["https://h/canvas/3", None, "https://h/canvas/1"],
         )
-        self.assertEqual(shown[str(single.id)]["frame_pages"], [])
+        self.assertEqual(shown[str(single.id)]["frame_pages"], ["https://h/canvas/2"])
+
+    def test_a_row_says_how_many_positions_it_holds_and_on_which_pages(self):
+        rect = {**self.POINT, "shape": "rect", "w": 5, "h": 6}
+        several = self.row(
+            9,
+            position={
+                "frames": [
+                    {**self.POINT, "image": "https://h/iiif/3/p3"},
+                    {**rect, "image": "https://h/iiif/3/p3"},
+                    {**rect, "image": "https://h/iiif/3/other"},
+                    {**rect, "image": "https://h/iiif/3/p1"},
+                ]
+            },
+        )
+        single = self.row(10, position=self.POINT)
+        none = self.row(11, position={"shape": "none"})
+        empty = self.row(12)
+        shown = self.listed()
+        found = {
+            n: (shown[str(r.id)]["positions"], shown[str(r.id)]["position_pages"])
+            for n, r in (
+                ("several", several),
+                ("single", single),
+                ("none", none),
+                ("empty", empty),
+            )
+        }
+        self.assertEqual(
+            found,
+            {
+                "several": (4, ["f3r", "f1r"]),
+                "single": (1, ["f2r"]),
+                "none": (0, []),
+                "empty": (0, []),
+            },
+        )
+
+    def test_positions_of_any_row_are_placed_through_the_route_and_come_back(self):
+        value = {
+            "frames": [self.POINT, {**self.POINT, "shape": "rect", "w": 5, "h": 6}]
+        }
+        response = self.post(
+            {"items": [{"row": str(self.rows[0].id), "position": value}]}
+        )
+        self.assertEqual(response.status_code, 200)
+        (row,) = response.json()["rows"]
+        self.assertEqual(row["cells"]["position"]["value"], value)
+        self.assertEqual(row["positions"], 2)
+        self.assertEqual(row["position_pages"], ["f2r"])
+        bad = self.post(
+            {"items": [{"row": str(self.rows[0].id), "position": {"frames": []}}]}
+        )
+        self.assertEqual(bad.status_code, 400)
 
     def test_a_placed_row_keeps_the_page_of_its_image_in_every_spelling(self):
         for n, image in enumerate(

@@ -11,6 +11,7 @@
  */
 import ko from "knockout";
 import arches from "arches";
+import "bindings/select2-query";
 import "views/components/simple-switch";
 import { createCampaignApi } from "utils/analysis-campaign/api";
 import {
@@ -83,6 +84,7 @@ import "views/components/workflows/measurement-files-workflow/mf-codes-dialog";
 import { createStepErrors } from "views/components/workflows/measurement-files-workflow/mf-step-errors";
 import "views/components/workflows/analysis-campaign-workflow/ac-files-panel";
 import "views/components/workflows/analysis-campaign-workflow/ac-settings-dialog";
+import { pickerConfig } from "utils/analysis-campaign/picker";
 import template from "templates/views/components/workflows/analysis-campaign-workflow/ac-data-step.htm";
 
 const READABLE = new Set(["review", "writing", "written"]);
@@ -203,9 +205,24 @@ const viewModel = function (params) {
         families: self.families(),
         language: shownLanguage(),
     });
-    self.noticeViews = ko.pureComputed(() =>
-        noticesOf(self.items()).map((item) => noticeView(item, context())),
-    );
+    // A view whose content did not change is kept as the same object, so
+    // Knockout leaves its select2 in place: select2Query starts a select2 on
+    // `$(document).ready` and a select torn down before then is destroyed
+    // without one.
+    const shownViews = new Map();
+    self.noticeViews = ko.pureComputed(() => {
+        const found = noticesOf(self.items()).map((item) => {
+            const view = noticeView(item, context());
+            const signature = JSON.stringify(view);
+            const held = shownViews.get(view.id);
+            return held && held.signature === signature
+                ? held
+                : { ...view, signature };
+        });
+        shownViews.clear();
+        for (const view of found) shownViews.set(view.id, view);
+        return found;
+    });
     self.pending = ko.pureComputed(() => self.noticeViews().length);
     self.toDecideText = ko.pureComputed(() => toDecideLine(self.pending()));
     self.shownNotices = ko.pureComputed(() =>
@@ -614,8 +631,17 @@ const viewModel = function (params) {
             : false;
     self.columnOptions = columnChoices();
     self.columnCaption = t("acColumnCaption", "Unrecognised: map to…");
-    self.changeColumn = (column, event) => {
-        const body = columnBody(column, event.target.value);
+    self.columnConfig = (column) => ({
+        ...pickerConfig(self.columnOptions, self.columnCaption),
+        value: ko.observable(column.choice),
+        onSelect: (picked) => self.changeColumn(column, picked.id),
+    });
+    self.controlConfig = (view) => ({
+        ...pickerConfig(view.control.options, view.control.caption),
+        value: self.choiceFor(view),
+    });
+    self.changeColumn = (column, choice) => {
+        const body = columnBody(column, choice);
         if (body && self.editable() && !self.busy()) {
             perform(body, { tables: true });
         }
@@ -656,11 +682,11 @@ const viewModel = function (params) {
     self.switchConfig = {
         label: t(
             "acIncludeExisting",
-            "Include the analyses already recorded for this document",
+            "Add the analyses already recorded for this document to the table",
         ),
         subtitle: t(
             "acIncludeExistingSentence",
-            "The analyses already recorded on this document join the table, to be completed or placed.",
+            "The document's existing analyses appear in the table, even without a file in this campaign: you can fill in their empty fields or place them on the image. No value already entered is replaced.",
         ),
         setvalue: (switchModel) => {
             if (self.editable() && !self.busy()) {

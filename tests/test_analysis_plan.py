@@ -32,6 +32,7 @@ from manuspectrum.constants.analysis_batches import (
 )
 from manuspectrum.iiif import units
 from manuspectrum.iiif.units import Frame
+from manuspectrum.measurement_files import decisions
 from manuspectrum.models import AnalysisRow, MeasurementItem, MeasurementRun
 from manuspectrum.utils.role_links import role_node
 from manuspectrum.utils.roles import ROLES
@@ -660,6 +661,15 @@ class ZoneTests(PlanCase):
         self.assertIn("zone_estimated", found.warnings)
         self.assertEqual(found.zone_state, "estimated")
 
+    def test_unchecked_zones_count_every_position_of_the_row(self):
+        run = self.run_of()
+        self.new_row(run, position={"frames": [position(), position(5, 6)]})
+        with mock.patch.object(units, "known_info", return_value=None):
+            result = plan.plan_run(run)
+        self.assertEqual(
+            (result.counts["zones"], result.counts["zones_unchecked"]), (2, 2)
+        )
+
     def test_the_dry_run_without_a_kept_read_leaves_the_zone_unchecked_and_counts_it(
         self,
     ):
@@ -788,6 +798,15 @@ class UncheckedPositionTests(PlanCase):
         self.assertEqual(result.counts["zones_to_check"], 2)
         self.assertEqual(result.counts["zones"], 1)
         self.assertEqual(result.counts["blocked"], 2)
+
+    def test_a_row_holding_several_positions_counts_each_one(self):
+        run = self.run_of()
+        several = {"frames": [position(), position(5, 6), position(7, 8)]}
+        self.exported(self.new_row(run, position=several))
+        self.new_row(run, code="X05", position={"frames": [position(), position(1, 2)]})
+        result = plan.plan_run(run, frames=self.frames())
+        self.assertEqual(result.counts["zones_to_check"], 3)
+        self.assertEqual(result.counts["zones"], 2)
 
     def test_no_position_is_created_without_zone_and_without_warning(self):
         run = self.run_of()
@@ -1883,6 +1902,93 @@ class ImagingPlanTests(PlanCase):
         self.assertEqual(found.ops_for("imaging"), [])
         self.assertEqual((found.images, found.public_at_creation), (0, False))
 
+    def test_an_imaging_row_without_image_warns(self):
+        run = self.run_of()
+        found = self.plan_of(self.imaging_row(run, images=()))
+        self.assertIn("imaging_without_images", found.warnings)
+        found = self.plan_of(self.imaging_row(run, point="b"))
+        self.assertNotIn("imaging_without_images", found.warnings)
+
+    def test_a_point_row_with_images_only_warns(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        self.image(run, row, "close-up.jpg")
+        self.assertIn("point_images_only", self.plan_of(row).warnings)
+
+    def test_a_point_row_with_a_measurement_file_and_images_does_not_warn(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        self.image(run, row, "close-up.jpg")
+        MeasurementItem.objects.create(
+            run=run,
+            origin="upload",
+            source_name="X3.mca",
+            sha256=uuid.uuid4().hex * 2,
+            size=1,
+            nature="measure",
+            state="prepared",
+            outcome="csv",
+            decision="ready",
+            row=row,
+            touched_at=timezone.now(),
+        )
+        self.assertNotIn("point_images_only", self.plan_of(row).warnings)
+
+    def test_a_failed_file_does_not_make_a_point_row_a_measurement(self):
+        run = self.run_of()
+        row = self.new_row(run)
+        self.image(run, row, "close-up.jpg")
+        MeasurementItem.objects.create(
+            run=run,
+            origin="upload",
+            source_name="X3.mca",
+            sha256=uuid.uuid4().hex * 2,
+            size=1,
+            nature="measure",
+            state="failed",
+            row=row,
+            touched_at=timezone.now(),
+        )
+        self.assertIn("point_images_only", self.plan_of(row).warnings)
+
+    def blockers_of(self, kind, technique, typed):
+        run = self.run_of(techniques={"xrf": XRF_ITEMS[0]})
+        row = self.new_row(run, technique=technique, type=typed)
+        row.kind = kind
+        row.save()
+        return self.plan_of(row).blockers
+
+    def test_a_typed_macro_micro_type_with_an_xrf_technique_is_blocked(self):
+        self.assertIn(
+            "type_technique", self.blockers_of("imaging", "xrf", "macro_micro")
+        )
+
+    def test_a_typed_chemical_imaging_or_point_type_with_a_macro_technique_is_blocked(
+        self,
+    ):
+        for typed, kind in (("chemical_imaging", "imaging"), ("point", "point")):
+            self.assertIn(
+                "type_technique",
+                self.blockers_of(kind, decisions.MACRO_MICRO, typed),
+                typed,
+            )
+
+    def test_a_type_that_fits_its_technique_is_not_blocked(self):
+        for typed, kind, technique in (
+            ("macro_micro", "imaging", decisions.MACRO_MICRO),
+            ("chemical_imaging", "imaging", "xrf"),
+            ("point", "point", "xrf"),
+        ):
+            self.assertNotIn(
+                "type_technique", self.blockers_of(kind, technique, typed), typed
+            )
+
+    def test_a_point_row_without_images_does_not_warn(self):
+        run = self.run_of()
+        found = self.plan_of(self.new_row(run))
+        self.assertNotIn("point_images_only", found.warnings)
+        self.assertNotIn("imaging_without_images", found.warnings)
+
     def test_a_point_row_plans_no_manifest_whatever_its_images(self):
         run = self.run_of()
         row = self.new_row(run)
@@ -2146,6 +2252,51 @@ class FramesPlanTests(PlanCase):
         self.assertEqual(zone["properties"]["canvas"], SERVICE)
         self.assertEqual(found.zone_state, "placed")
 
+    def test_a_point_row_writes_one_feature_per_position_points_and_polygons_mixed(
+        self,
+    ):
+        run = self.run_of()
+        row = self.new_row(
+            run,
+            position={"frames": [position(), frame_of(), position(x=300, y=400)]},
+        )
+        known = {SERVICE: FRAME, SERVICE_B: FRAME_B}
+        found = plan.plan_row(plan.context(run, frames=known), row)
+        zone = found.ops_for("observed")[0].values["zone"]
+        self.assertEqual(
+            [f["geometry"]["type"] for f in zone], ["Point", "Polygon", "Point"]
+        )
+        self.assertEqual(len({f["id"] for f in zone}), 3)
+        self.assertEqual(found.zone_state, "placed")
+
+    def test_several_positions_on_one_page_keep_the_folio_in_the_name(self):
+        found = self.plan_frames([frame_of(), frame_of(x=300)])
+        self.assertIn("12v", found.ops_for("name")[0].values["an_name"]["en"])
+
+    def test_the_counts_say_positions_not_rows(self):
+        run = self.run_of()
+        self.new_row(run, position={"frames": [position(), frame_of(), frame_of(x=9)]})
+        self.new_row(run, position=position(x=500, y=700), point="b")
+        known = {SERVICE: FRAME, SERVICE_B: FRAME_B}
+        self.assertEqual(plan.plan_run(run, frames=known).counts["zones"], 4)
+
+    def test_the_sample_zone_is_the_first_position(self):
+        run = self.run_of()
+        row = self.new_row(
+            run,
+            position={"frames": [position(x=7, y=8), position(x=300, y=400)]},
+            sample=True,
+        )
+        known = {SERVICE: FRAME, SERVICE_B: FRAME_B}
+        found = plan.plan_row(plan.context(run, frames=known), row)
+        taking = {op.role: op for op in found.ops}["taking"]
+        zone = taking.values["sample_zone"]
+        self.assertIsInstance(zone, dict)
+        self.assertEqual(
+            zone["geometry"]["coordinates"],
+            found.ops_for("observed")[0].values["zone"][0]["geometry"]["coordinates"],
+        )
+
     def test_close_spots_read_every_frame(self):
         run = self.run_of()
         self.new_row(run, position={"frames": [frame_of()]}, point="a")
@@ -2202,6 +2353,13 @@ class PointInOtherComponentTests(PlanCase):
     def test_a_point_inside_the_zone_of_its_own_component_says_nothing(self):
         self.stored_zone(self.part)
         self.assertNotIn("point_in_other_component", self.planned().warnings)
+
+    def test_any_position_of_the_row_inside_another_zone_is_a_warning(self):
+        self.stored_zone(self.other)
+        found = self.planned(
+            at=None, position={"frames": [position(600, 900), position(100, 200)]}
+        )
+        self.assertIn("point_in_other_component", found.warnings)
 
     def test_a_point_outside_every_zone_says_nothing(self):
         self.stored_zone(self.other)

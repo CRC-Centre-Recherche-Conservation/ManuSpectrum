@@ -61,15 +61,37 @@ export const framesOf = (value) => {
 };
 
 /**
- * The `position` an imaging row sends once *rect* is drawn on its page:
- * `{frames}` holding the rectangles of *value* (a point is dropped) with the
- * one on the same image replaced, else *rect* added at the end.
+ * The `position` value for the list *frames*: the lone frame as it is (a
+ * plain point or rectangle), `{frames}` for two or more, `{shape: "none"}`
+ * never (an empty list is `null`, which the server reads as no position).
  */
-export const withFrame = (value, rect) => {
-    const kept = framesOf(value).filter((frame) => frame.shape === "rect");
-    const at = kept.findIndex((frame) => frame.image === rect.image);
-    if (at < 0) return { frames: [...kept, rect] };
-    return { frames: kept.map((frame, n) => (n === at ? rect : frame)) };
+export const valueOf = (frames) => {
+    if (!frames.length) return null;
+    return frames.length === 1 ? frames[0] : { frames: [...frames] };
+};
+
+/** The `position` *value* holds plus *position*, added last. */
+export const withFrame = (value, position) =>
+    valueOf([...framesOf(value), position]);
+
+/** The `position` *value* holds without its frame *index* (0-based). */
+export const withoutFrame = (value, index) =>
+    valueOf(framesOf(value).filter((_, at) => at !== index));
+
+/** The `position` *value* holds with its frame *index* replaced by *position*; added last when *index* names none. */
+export const movedFrame = (value, index, position) => {
+    const frames = framesOf(value);
+    if (!(index >= 0 && index < frames.length))
+        return withFrame(value, position);
+    return valueOf(
+        frames.map((frame, at) => (at === index ? position : frame)),
+    );
+};
+
+/** The `position` *value* holds reduced to its frame *index*. */
+export const onlyFrame = (value, index) => {
+    const frame = framesOf(value)[index];
+    return frame ? frame : null;
 };
 
 /** The distinct images the frames of *value* sit on. */

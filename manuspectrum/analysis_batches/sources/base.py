@@ -47,7 +47,9 @@ class Partial:
     family and page that split the stem, the folder that separates same-named
     files; both empty otherwise. ``anchors`` name what the partial was read
     from (``item:<id>``, ``analysis:<id>``, ``line:<n>``): they depend only on
-    the source, so they are the same at every rebuild.
+    the source, so they are the same at every rebuild. ``grouping`` is
+    ``"folder"`` for images the folder rule gathered (``sources.images``), else
+    empty.
     """
 
     code: str | None
@@ -63,6 +65,7 @@ class Partial:
     part: str = ""
     folder: str = ""
     anchors: tuple[str, ...] = ()
+    grouping: str = ""
 
 
 def row_key(family, number, folio):

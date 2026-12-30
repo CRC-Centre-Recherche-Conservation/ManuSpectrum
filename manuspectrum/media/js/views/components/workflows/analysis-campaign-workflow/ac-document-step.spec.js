@@ -279,6 +279,16 @@ describe("the Document step of the analysis campaign", () => {
         expect(byGraph.plg.allowInstanceCreation).toBe(true);
     });
 
+    it("gives the place and operators pickers a placeholder that names what to pick", async () => {
+        server();
+        await mount();
+        const byGraph = Object.fromEntries(
+            pickers.map((p) => [p.graphids[0], p]),
+        );
+        expect(byGraph.plg.config().placeholder).toBe("Choose the place");
+        expect(byGraph.og.config().placeholder).toBe("Choose the operators");
+    });
+
     it("saves a new run with the options and writes exactly the measurement history value", async () => {
         const calls = server();
         const { form, el } = await mount();
