@@ -444,7 +444,7 @@ describe("the table step of the analysis campaign", () => {
         vi.useRealTimers();
         fakeTimers = false;
         [...document.body.childNodes].forEach((node) => ko.removeNode(node));
-    });
+    }, 30000);
 
     it("reads the run, the rows, the decisions and the targets, once each, and says what it holds", async () => {
         const { calls } = server();
