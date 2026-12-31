@@ -45,13 +45,13 @@ let instances = 0;
 const readFields = (store) =>
     store.memo(store.keys.fields, () => store.api.fields());
 
-const resourcePicker = ({ graphids, multiple, value, locked }) => {
+const resourcePicker = ({ graphids, multiple, value, locked, placeholder }) => {
     const picker = {};
     ResourceInstanceSelectViewModel.apply(picker, [
         {
             graphids,
             value,
-            config: ko.observable({}),
+            config: ko.observable({ placeholder }),
             allowInstanceCreation: true,
             displayOntologyTable: false,
             renderContext: "workflow",
@@ -257,12 +257,14 @@ const viewModel = function (params) {
             multiple: false,
             value: self.place,
             locked: unusable(idsOf("place")),
+            placeholder: t("acPlacePlaceholder", "Choose the place"),
         });
         self.operatorsPicker = resourcePicker({
             graphids: idsOf("operators"),
             multiple: true,
             value: self.operators,
             locked: unusable(idsOf("operators")),
+            placeholder: t("acOperatorsPlaceholder", "Choose the operators"),
         });
         pickers({ place: self.placePicker, operators: self.operatorsPicker });
         self.fieldsReady(true);

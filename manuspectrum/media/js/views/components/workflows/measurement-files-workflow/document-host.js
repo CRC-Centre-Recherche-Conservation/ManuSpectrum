@@ -12,6 +12,7 @@ import {
     lockOf as measurementLockOf,
     saveDocument as measurementSave,
 } from "utils/measurement-files/document-step";
+import { isNew } from "utils/measurement-files/new-workflows";
 import { saveFailedAlert } from "utils/measurement-files/alerts";
 import { storeFor } from "utils/measurement-files/run-store";
 import { isSaving, whileSaving } from "utils/measurement-files/step-state";
@@ -177,14 +178,12 @@ export const createDocumentHost = (
 
     /**
      * The run the workflow already holds, when Arches kept no value for the
-     * step (a page opened again). A page whose address names no workflow
-     * (`workflow-id`) is a new workflow: it holds no run to read.
+     * step (a page opened again). A workflow this page opened new holds no
+     * run to read.
      */
     const resumed = async () => {
         if (!resume || form?.value?.() || isSaving(form)) return null;
-        if (!new URLSearchParams(window.location.search).has("workflow-id")) {
-            return null;
-        }
+        if (isNew(ko.unwrap(form?.workflowId))) return null;
         if (initialSelection(null, window.location.search).documentId) {
             return null;
         }

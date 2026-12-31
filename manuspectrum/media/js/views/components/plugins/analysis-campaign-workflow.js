@@ -9,6 +9,7 @@ import { resumeStep } from "utils/analysis-campaign/run";
 import { campaignStores } from "utils/analysis-campaign/run-store";
 import { createAlertOf, showUndoReport } from "utils/measurement-files/alerts";
 import { quitSequence } from "utils/measurement-files/quit-workflow";
+import { markNew } from "utils/measurement-files/new-workflows";
 import { goToStep, stepNameOf } from "utils/measurement-files/steps";
 import { t } from "utils/i18n";
 import "viewmodels/workflow-step";
@@ -116,7 +117,12 @@ const viewModel = function (params) {
         "workflow-step-id",
     );
 
+    const hadWorkflowInUrl = new URLSearchParams(window.location.search).has(
+        "workflow-id",
+    );
+
     Workflow.apply(this, [params]);
+    if (!hadWorkflowInUrl) markNew(this.id());
 
     const firstStep = this.activeStep.subscribe((active) => {
         if (!active) return;

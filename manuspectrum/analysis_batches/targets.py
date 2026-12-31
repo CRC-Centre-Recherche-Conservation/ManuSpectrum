@@ -225,7 +225,8 @@ def ordered_techniques(items, language=None):
     The items whose ``TECHNIQUE_PRESETS`` family has an XY configuration come
     first, grouped by family in the order the families appear in
     ``XY_PRESETS``, each group by label in *language* (default
-    ``settings.LANGUAGE_CODE``); every other item follows, by label. A language
+    ``settings.LANGUAGE_CODE``), compared without case or accents; every
+    other item follows, by label. A language
     without labels sorts on the default language.
     """
     language = language or settings.LANGUAGE_CODE
@@ -236,8 +237,9 @@ def ordered_techniques(items, language=None):
     def label(pair):
         texts = pair[1]
         return (
-            texts.get(language) or texts.get(settings.LANGUAGE_CODE) or ""
-        ).casefold(), pair[0]
+            fold(texts.get(language) or texts.get(settings.LANGUAGE_CODE) or ""),
+            pair[0],
+        )
 
     def rank(pair):
         preset = TECHNIQUE_PRESETS.get(pair[0])
@@ -435,7 +437,7 @@ def to_decide(cells_of_rows, options, user, keys=None, document_id=None, languag
             if keys is not None:
                 group["rows"].append(keys[position])
     decide = []
-    items = items_of("technique") if families else {}
+    items = ordered_techniques(items_of("technique"), language) if families else {}
     remembered = settings_store.load(user, "technique") if families else {}
     types = items_of("comp_type") if groups else {}
     parts = (

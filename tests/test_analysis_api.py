@@ -1570,6 +1570,31 @@ class TargetChoiceTests(ApiCase):
         self.assertEqual(families[XRF_ITEMS[0]], "xrf")
         self.assertIsNone(families[str(spare.id)])
 
+    def test_the_techniques_route_sorts_in_the_language_of_the_lang_parameter(self):
+        made = []
+        for sortorder, (en, fr) in enumerate((("Alpha", "Zeta"), ("Beta", "Eta"))):
+            item = ListItem.objects.create(
+                id=uuid.uuid4(),
+                list=List.objects.get(name="campaign.analysis_technique_used"),
+                uri=f"https://example.org/lang-{sortorder}",
+                sortorder=20 + sortorder,
+            )
+            for code, text in (("en", en), ("fr", fr)):
+                ListItemValue.objects.create(
+                    list_item=item,
+                    valuetype_id="prefLabel",
+                    language_id=code,
+                    value=text,
+                )
+            made.append(str(item.id))
+
+        def order(lang):
+            response = self.client.get(self.name("techniques") + f"?lang={lang}")
+            return [i["id"] for i in response.json()["items"] if i["id"] in made]
+
+        self.assertEqual(order("en"), made)
+        self.assertEqual(order("fr"), made[::-1])
+
     def test_the_techniques_route_is_for_resource_editors(self):
         reader = User.objects.create_user("plain_reader_2", password="x")
         self.client.force_login(reader)

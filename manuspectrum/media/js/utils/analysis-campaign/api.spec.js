@@ -431,7 +431,7 @@ describe("the campaign's own routes", () => {
                 return [s.method, s.url];
             }),
         ).toEqual([
-            ["GET", `${RUNS}/r1/to-decide`],
+            ["GET", `${RUNS}/r1/to-decide?lang=en`],
             ["GET", `${RUNS}/r1/tables`],
             ["GET", `${RUNS}/r1/targets`],
             ["GET", `${RUNS}/r1/plan`],
@@ -533,6 +533,29 @@ describe("the campaign's own routes", () => {
         expect(sent(fetchImpl, 0).url).toBe(`${RUNS}/r1/report?lang=fr`);
     });
 
+    it("the decision lists name the page language so they are worded and ordered in it", async () => {
+        const { api, fetchImpl } = make(
+            json({ items: [] }),
+            json({ items: [] }),
+            json({ items: [] }),
+        );
+        arches.activeLanguage = "fr";
+        try {
+            await api.toDecide("r1");
+            await api.decide("r1", { kind: "conflict", key: "k" });
+            await api.techniques("xrf");
+        } finally {
+            arches.activeLanguage = "en";
+        }
+        expect(
+            fetchImpl.mock.calls.map((_c, n) => sent(fetchImpl, n).url),
+        ).toEqual([
+            `${RUNS}/r1/to-decide?lang=fr`,
+            `${RUNS}/r1/decisions?lang=fr`,
+            "/api/analysis-batches/techniques?family=xrf&lang=fr",
+        ]);
+    });
+
     it("decide sends remember only when it is true", async () => {
         const { api, fetchImpl } = make(
             json({ items: [] }),
@@ -575,7 +598,7 @@ describe("the campaign's own routes", () => {
             value: "3",
         });
         expect(sent(fetchImpl, 0)).toEqual({
-            url: `${RUNS}/r1/decisions`,
+            url: `${RUNS}/r1/decisions?lang=en`,
             method: "POST",
             csrf: "tok",
             body: { kind: "naming_rule", key: "k", action: "confirm" },
@@ -620,7 +643,7 @@ describe("the campaign's own routes", () => {
                 return [s.method, s.url];
             }),
         ).toEqual([
-            ["GET", "/api/analysis-batches/techniques?family=xrf"],
+            ["GET", "/api/analysis-batches/techniques?family=xrf&lang=en"],
             ["GET", "/api/analysis-batches/settings"],
             ["DELETE", "/api/analysis-batches/settings/word/a/b%20c"],
         ]);

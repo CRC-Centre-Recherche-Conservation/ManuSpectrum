@@ -87,7 +87,12 @@ const viewModel = function (params) {
                 {
                     graphids,
                     value,
-                    config: ko.observable({}),
+                    config: ko.observable({
+                        placeholder: t(
+                            "acInstrumentPlaceholder",
+                            "Choose an instrument",
+                        ),
+                    }),
                     allowInstanceCreation: false,
                     displayOntologyTable: false,
                     renderContext: "workflow",

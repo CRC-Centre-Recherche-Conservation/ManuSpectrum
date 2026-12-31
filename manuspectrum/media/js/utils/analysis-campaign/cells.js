@@ -336,16 +336,34 @@ export const whyLines = (row, field) => {
     return lines;
 };
 
-/** The choices of a sample editor: not stated, a sample, no sample, then each stored one (`samples` of `GET targets`). */
-export const sampleChoices = (samples) => [
-    { value: "", label: t("acSampleUnset", "Not stated") },
-    { value: "yes", label: t("acSampleYes", "Sample taken") },
-    { value: "no", label: t("acSampleNo", "No sample taken") },
-    ...(samples || []).map((sample) => ({
-        value: sample.id,
-        label: sample.name,
-    })),
-];
+/**
+ * The sample column is a checkbox: the input it works on is `no` (unchecked),
+ * `yes` (a new sample) or a stored sample's id, the shapes `valueToSend` reads.
+ * `sampleInputOf` is that input for a cell (an empty cell is unchecked).
+ */
+export const sampleInputOf = (cell) => inputOf("sample", cell) || "no";
+
+/** Whether the checkbox of *input* is checked. */
+export const sampleOn = (input) => input !== "no" && input !== "";
+
+/** The input of the checkbox *on* with the choice *choice* (`yes` or a stored id): `no` when unchecked. */
+export const sampleInput = (on, choice) =>
+    on ? (choice && choice !== "no" ? choice : "yes") : "no";
+
+/** The choice a checked *input* stands for in the select: a stored id, else `yes` (a new sample). */
+export const sampleChoice = (input) => (sampleOn(input) ? input : "yes");
+
+/** The select next to a checked sample box: a new sample, then each stored one (`samples` of `GET targets`); none without a stored sample. */
+export const sampleOptions = (samples) =>
+    samples && samples.length
+        ? [
+              { value: "yes", label: t("acSampleNew", "new sample") },
+              ...samples.map((sample) => ({
+                  value: sample.id,
+                  label: sample.name,
+              })),
+          ]
+        : [];
 
 /**
  * The choices of a technique editor: an empty one, then every item of the

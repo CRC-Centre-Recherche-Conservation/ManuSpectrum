@@ -13,7 +13,8 @@ writer left it:
   (``kept_modified``);
 - a recorded tile that is gone counts as ``already_gone``;
 - a parent tile is deleted only when the run created it, it is unedited and no
-  child tile is left under it;
+  child tile is left under it; one the run only filled (its ``Filename`` and
+  ``Format`` nodes) is emptied again under the same conditions;
 - tiles and ``File`` rows the run did not record are never read for deletion.
 
 One Analysis is undone in one transaction holding a lock on the run row, then on its row (the writer takes them in the same order). Arches
@@ -50,6 +51,7 @@ from manuspectrum.measurement_files.writer import (
     _scope,
     digest,
     nodegroups_allow,
+    save_tile,
     user_may_work,
 )
 from manuspectrum.models import MeasurementItem, MeasurementRun
@@ -176,6 +178,37 @@ def _drop_parents(run, analysis_id, tx):
     return gone
 
 
+def _restore_parents(run, analysis_id, tx):
+    """Empty the nodes of existing parent tiles the run filled; returns whether one was.
+
+    A parent is restored only while it is as the writer left it (digest) and
+    no tile the run recorded is left under it.
+    """
+    recorded, tiles = {}, set()
+    for written in run.items.values_list("written", flat=True):
+        written = written or {}
+        tiles.update(t["id"] for t in written.get("tiles", []))
+        filled = written.get("parent_filled")
+        if filled:
+            recorded[filled["id"]] = (
+                (written.get("digests") or {}).get(filled["id"]),
+                filled["nodes"],
+            )
+    restored = False
+    for parent_id, (stored, nodes) in recorded.items():
+        parent = Tile.objects.filter(
+            pk=parent_id, resourceinstance_id=analysis_id
+        ).first()
+        if parent is None or stored != digest(parent.data):
+            continue
+        if TileModel.objects.filter(parenttile_id=parent_id, pk__in=tiles).exists():
+            continue
+        parent.data = {**parent.data, **{node: None for node in nodes}}
+        save_tile(parent, tx, run.user, "tile edit")
+        restored = True
+    return restored
+
+
 def undo_analysis(run, analysis_id, items, touched=None):
     """Undo the written *items* of one Analysis in one transaction; returns their ``UndoResult``.
 
@@ -249,8 +282,10 @@ def undo_analysis(run, analysis_id, items, touched=None):
             ).update(state=state, touched_at=timezone.now())
             results.append(UndoResult(str(item.pk), state, outcome))
             counted.append((item.detected_format, state))
-        if row is not None and editable and _drop_parents(run, analysis_id, tx):
-            received = True
+        if row is not None and editable:
+            dropped = _drop_parents(run, analysis_id, tx)
+            restored = _restore_parents(run, analysis_id, tx)
+            received = received or dropped or restored
         if received:
             _index_after_commit(analysis_id, touched)
     for format_name, state in counted:

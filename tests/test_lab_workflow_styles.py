@@ -256,6 +256,14 @@ class LabWorkflowStyleTests(SimpleTestCase):
         }
         self.assertEqual(sorted(unused), [])
 
+    def test_the_sample_column_holds_a_new_sample_choice_whole(self):
+        scss = (STYLES / "plugins" / "_analysis-campaign-workflow.scss").read_text(
+            "utf-8"
+        )
+        width = re.search(r"\.ac-c-sample \{\s*width: (\d+)px", scss)
+        self.assertIsNotNone(width)
+        self.assertGreaterEqual(int(width.group(1)), 220)
+
     def test_the_scanner_resolves_a_nested_suffix_and_a_family(self):
         self.assertIn("bbma-summary-metric-value--text", self.defined)
         self.assertEqual(

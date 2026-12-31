@@ -80,7 +80,7 @@
 
             <p class="mf-note" role="status" data-bind="visible: noRows">{% trans "No measurement was identified in these files: add files or enter a measurement manually." %}</p>
 
-            <table class="table table-condensed" aria-label="{% trans 'Result of the reading' %}">
+            <table class="table table-condensed ac-lines" aria-label="{% trans 'Result of the reading' %}">
                 <tbody data-bind="foreach: lines">
                     <tr>
                         <td class="ac-wrap" data-bind="text: label"></td>
@@ -131,7 +131,9 @@
                         <span class="d-inline-flex align-items-center gap-4 text-nowrap">
                             <span class="mf-tag mf-mono ac-wrap" data-bind="text: header"></span>
                             <!-- ko if: choosable -->
-                            <select class="form-control input-sm mf-code-select" data-bind="options: $component.columnOptions, optionsText: 'text', optionsValue: 'value', optionsCaption: $component.columnCaption, value: choice, enable: $component.editable() && !$component.busy(), event: { change: $component.changeColumn }, attr: { 'aria-label': header }"></select>
+                            <span class="ac-pick ac-pick-column">
+                                <select class="form-control input-sm" data-bind="select2Query: { select2Config: $component.columnConfig($data) }, enable: $component.editable() && !$component.busy(), attr: { 'aria-label': header }"></select>
+                            </span>
                             <!-- /ko -->
                             <!-- ko ifnot: choosable -->
                             <span class="mf-count" data-bind="text: fieldLabel"></span>
@@ -178,7 +180,9 @@
                         </div>
                         <!-- /ko -->
                         <!-- ko if: control -->
-                        <select class="form-control input-sm mf-code-select" data-bind="options: control.options, optionsText: 'text', optionsValue: 'value', optionsCaption: control.caption, value: $component.choiceFor($data), enable: $component.editable() && !$component.busy(), attr: { 'aria-label': control.label }"></select>
+                        <div class="ac-pick">
+                            <select class="form-control input-sm" data-bind="select2Query: { select2Config: $component.controlConfig($data) }, enable: $component.editable() && !$component.busy(), attr: { 'aria-label': control.label }"></select>
+                        </div>
                         <!-- /ko -->
                         <!-- ko if: $component.canRemember($data) -->
                         <div>
@@ -232,7 +236,7 @@
 
         <!-- ko if: editable -->
         <div class="mf-block">
-            <div class="form-group" data-bind="component: { name: 'views/components/simple-switch', params: { value: includeExisting, config: switchConfig } }"></div>
+            <div class="form-group ac-switch" data-bind="component: { name: 'views/components/simple-switch', params: { value: includeExisting, config: switchConfig } }"></div>
             <div class="d-flex flex-wrap align-items-center gap-10">
                 <button type="button" class="btn btn-default btn-sm" data-bind="enable: !busy(), click: addMeasurement">{% trans "Add a measurement" %}</button>
                 <span class="help-block">{% trans "Enter a measurement manually; it is added to the table." %}</span>

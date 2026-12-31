@@ -284,6 +284,22 @@ describe("rowView", () => {
         ).toBe("recorded");
     });
 
+    it("gives the sample cell the input of its checkbox, unchecked when nothing is stated", () => {
+        const sample = (cells) =>
+            rowView(
+                row(1, { cells: { ...row(1).cells, ...cells } }),
+                context(),
+            ).cells.find((cell) => cell.column === "sample");
+        expect(sample({}).sample).toBe("no");
+        expect(sample({ sample: c(false) }).sample).toBe("no");
+        expect(sample({ sample: c(true) }).sample).toBe("yes");
+        expect(sample({ sample: c({ resource: "s1" }) }).sample).toBe("s1");
+        expect(
+            rowView(row(1), context()).cells.find((x) => x.column === "code")
+                .sample,
+        ).toBeNull();
+    });
+
     it("keeps a value from a file as text and marks a written row fixed", () => {
         const hostile = row(1, {
             state: "written",

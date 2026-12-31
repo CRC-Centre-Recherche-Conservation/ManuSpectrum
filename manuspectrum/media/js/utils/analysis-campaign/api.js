@@ -228,16 +228,21 @@ export const createCampaignApi = ({
                 ...(zones && Object.keys(zones).length ? { zones } : {}),
             }),
 
-        toDecide: (runId) => get(run(runId, "/to-decide")),
+        toDecide: (runId) =>
+            get(run(runId, `/to-decide${query({ lang: shownLanguage() })}`)),
         decide: (runId, { kind, key, action, value, remember, forget }) =>
-            send("POST", run(runId, "/decisions"), {
-                kind,
-                key,
-                ...(action === undefined ? {} : { action }),
-                ...(value === undefined ? {} : { value }),
-                ...(remember === true ? { remember: true } : {}),
-                ...(forget === true ? { forget: true } : {}),
-            }),
+            send(
+                "POST",
+                run(runId, `/decisions${query({ lang: shownLanguage() })}`),
+                {
+                    kind,
+                    key,
+                    ...(action === undefined ? {} : { action }),
+                    ...(value === undefined ? {} : { value }),
+                    ...(remember === true ? { remember: true } : {}),
+                    ...(forget === true ? { forget: true } : {}),
+                },
+            ),
         tables: (runId) => get(run(runId, "/tables")),
         targets: (runId) => get(run(runId, "/targets")),
 
@@ -248,7 +253,10 @@ export const createCampaignApi = ({
         reportCsvUrl: (runId) => run(runId, "/report?format=csv"),
         workbookUrl: (runId) => run(runId, "/workbook"),
 
-        techniques: (family) => get(`${urls.techniques}${query({ family })}`),
+        techniques: (family) =>
+            get(
+                `${urls.techniques}${query({ family, lang: shownLanguage() })}`,
+            ),
         settings: () => get(urls.settings),
         forgetSetting: (kind, key) =>
             call(

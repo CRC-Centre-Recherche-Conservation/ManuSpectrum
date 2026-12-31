@@ -202,6 +202,70 @@ class RemovesOnlyAdditionsTests(UndoCase):
         self.assertEqual(self.tiles(self.target), [])
 
 
+class DataResourceUndoTests(UndoCase):
+    def node(self, alias):
+        return str(self.data_nodes[alias].pk)
+
+    def parent_values(self, parent):
+        data = TileModel.objects.get(pk=parent.pk).data
+        return {a: data.get(self.node(a)) for a in self.data_nodes}
+
+    def test_a_created_parent_that_holds_the_names_goes_with_its_files(self):
+        self.make_item(self.target, "A.mca")
+        self.written()
+        (parent,) = self.tiles(self.target, self.parent_group.pk)
+        self.assertEqual(self.parent_values(parent)["filename"], "A.mca")
+        self.undo()
+        self.assertEqual(self.tiles(self.target, self.parent_group.pk), [])
+        self.assertEqual(self.tiles(self.target), [])
+
+    def test_an_existing_parent_filled_by_the_write_is_emptied_again(self):
+        parent = TileModel.objects.create(
+            resourceinstance=self.target,
+            nodegroup=self.parent_group,
+            data={self.node("filename"): "chosen.xyz"},
+        )
+        self.make_item(self.target, "A.mca")
+        self.written()
+        self.assertEqual(
+            self.parent_values(parent),
+            {"filename": "chosen.xyz", "format_mime_type_": "application/octet-stream"},
+        )
+        self.undo()
+        self.assertEqual(
+            self.parent_values(parent),
+            {"filename": "chosen.xyz", "format_mime_type_": None},
+        )
+        self.assertEqual(self.tiles(self.target), [])
+
+    def test_a_filled_parent_edited_since_keeps_what_it_holds(self):
+        parent = TileModel.objects.create(
+            resourceinstance=self.target, nodegroup=self.parent_group, data={}
+        )
+        self.make_item(self.target, "A.mca")
+        self.written()
+        data = dict(TileModel.objects.get(pk=parent.pk).data)
+        data[self.node("filename")] = "edited"
+        TileModel.objects.filter(pk=parent.pk).update(data=data)
+        self.undo()
+        self.assertEqual(self.parent_values(parent)["filename"], "edited")
+        self.assertEqual(
+            self.parent_values(parent)["format_mime_type_"],
+            "application/octet-stream",
+        )
+
+    def test_a_filled_parent_stays_filled_while_a_file_of_the_run_is_left(self):
+        parent = TileModel.objects.create(
+            resourceinstance=self.target, nodegroup=self.parent_group, data={}
+        )
+        self.make_item(self.target, "A.mca")
+        self.written()
+        child = self.tiles(self.target)[0]
+        TileModel.objects.filter(pk=child.pk).update(data={DATA_FILE_NODE_ID: ["x"]})
+        self.undo()
+        self.assertEqual(self.parent_values(parent)["filename"], "A.mca")
+
+
 class EditLogTests(UndoCase):
     def test_deletes_are_logged_under_the_undo_transaction_with_the_author(self):
         self.make_item(self.target)

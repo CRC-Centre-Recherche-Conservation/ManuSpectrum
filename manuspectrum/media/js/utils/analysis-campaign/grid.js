@@ -1,6 +1,6 @@
 import { t, tv } from "../i18n";
 import { plural } from "../measurement-files/messages";
-import { cellText, degreeOf, editorOf } from "./cells";
+import { cellText, degreeOf, editorOf, sampleInputOf } from "./cells";
 import { fieldLabel, has } from "./labels";
 import { foldText } from "../measurement-files/displays";
 import { choiceLabel } from "./components";
@@ -200,6 +200,7 @@ export const rowView = (row, context) => {
                     : "empty",
             conflict: Boolean(cell && cell.conflict),
             editor,
+            sample: column.field === "sample" ? sampleInputOf(cell) : null,
         };
     });
     const textOf = Object.fromEntries(entries.map((e) => [e.column, e.text]));

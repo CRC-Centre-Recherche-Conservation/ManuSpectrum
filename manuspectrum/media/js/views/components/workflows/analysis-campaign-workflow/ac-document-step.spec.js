@@ -1,3 +1,4 @@
+import { forget, markNew } from "utils/measurement-files/new-workflows";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const read = vi.hoisted(() => async (path) => {
@@ -279,6 +280,16 @@ describe("the Document step of the analysis campaign", () => {
         expect(byGraph.plg.allowInstanceCreation).toBe(true);
     });
 
+    it("gives the place and operators pickers a placeholder that names what to pick", async () => {
+        server();
+        await mount();
+        const byGraph = Object.fromEntries(
+            pickers.map((p) => [p.graphids[0], p]),
+        );
+        expect(byGraph.plg.config().placeholder).toBe("Choose the place");
+        expect(byGraph.og.config().placeholder).toBe("Choose the operators");
+    });
+
     it("saves a new run with the options and writes exactly the measurement history value", async () => {
         const calls = server();
         const { form, el } = await mount();
@@ -548,9 +559,14 @@ describe("the Document step of the analysis campaign", () => {
         expect(form.error()).toBeNull();
     });
 
-    it("asks the server for no run when the page names no workflow yet", async () => {
+    it("asks the server for no run for a workflow this page opened new, though Arches has written its id into the address", async () => {
         const calls = server();
-        await mount();
+        markNew("r1");
+        try {
+            await mount({ search: "?workflow-id=r1" });
+        } finally {
+            forget("r1");
+        }
         expect(calls.filter((c) => /runs\/r1$/.test(c.url))).toHaveLength(0);
     });
 
