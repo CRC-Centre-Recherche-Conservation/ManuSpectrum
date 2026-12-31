@@ -184,6 +184,12 @@ ACTIVITY = {
             "open": 0,
             "stale": 0,
         },
+        "analysis-campaign-workflow": {
+            "started": 2,
+            "completed": 2,
+            "open": 0,
+            "stale": 0,
+        },
         "never-used": {"started": 0, "completed": 0, "open": 0, "stale": 0},
     },
     "workflow_stale_after_days": 30,
@@ -493,6 +499,7 @@ class MonthlyReport(unittest.TestCase):
         self.assertIn("Nouveau projet : 5 commencés, dont 3 terminé(s)", text)
         self.assertIn("Import Biblissima : 9 commencés, dont 7 terminé(s)", text)
         self.assertIn("Fichiers de mesure : 3 commencés, dont 3 terminé(s)", text)
+        self.assertIn("Campagne d'analyses : 2 commencés, dont 2 terminé(s)", text)
         self.assertNotIn("never-used", text)
         self.assertIn(
             "Import Biblissima : 48 ressource(s) créée(s) (Component 42, Document 6), 1 échec(s)",

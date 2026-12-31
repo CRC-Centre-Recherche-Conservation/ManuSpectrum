@@ -1,0 +1,1025 @@
+@import "lab-workflow-tokens";
+
+// ============================================
+// Analysis campaign workflow
+// ============================================
+//
+// The campaign templates use the `mf-*`, `bbma-summary-*` and `wf-summary`
+// rules of the measurement workflow under their own names. A rule goes here
+// only for what none of them covers, every class prefixed `ac-` and used by a
+// campaign template or script.
+
+// A name, a header or a cell that comes from a file is one long word at times.
+.ac-wrap {
+    overflow-wrap: anywhere;
+}
+
+.ac-cell {
+    max-width: 220px;
+}
+
+.ac-bar-full {
+    width: 100%;
+}
+
+// « To decide » lists every notice of the campaign: the list grows with them.
+.mf-causes.ac-notices {
+    max-height: none;
+
+    &.is-done {
+        border-color: $mf-border;
+        background: #fff;
+    }
+}
+
+.ac-notices-done {
+    flex: none;
+    padding: 7px 12px;
+    color: $mf-success;
+    font-size: 13px;
+}
+
+.ac-header-line {
+    background: $mf-accent-light;
+}
+
+// Summary step: the publishing block.
+.ac-sum-publish {
+    margin: 12px 0;
+}
+
+// ---- Step 3: the table ----
+// Provenance dot, « why » line, cell editor, the component groups.
+
+$ac-typed: #7b4bb0;
+
+.ac-pv {
+    display: inline-block;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: $mf-aside;
+}
+
+.ac-pv-read {
+    background: $mf-success;
+}
+
+.ac-pv-deduced {
+    background: $mf-accent;
+}
+
+.ac-pv-assumed {
+    background: $mf-aside;
+}
+
+.ac-pv-typed {
+    background: $ac-typed;
+}
+
+// Shrinks with its row and wraps between items: under the search box, still
+// at the right, when the row is too narrow.
+.ac-legend {
+    min-width: 0;
+    max-width: 100%;
+    margin-left: auto;
+    justify-content: flex-end;
+    text-align: right;
+
+    > span {
+        white-space: nowrap;
+    }
+}
+
+// The table never shrinks below its columns: the box (`.mf-table`) scrolls
+// sideways instead, the checkbox and code columns staying in view.
+.ac-grid.table {
+    min-width: 1376px;
+
+    .ac-sort {
+        display: block;
+        width: 100%;
+        padding: 0;
+        text-align: left;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        letter-spacing: inherit;
+        text-transform: inherit;
+        cursor: pointer;
+    }
+
+    .ac-cell {
+        display: block;
+        width: 100%;
+        max-width: 100%;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        overflow: hidden;
+        cursor: pointer;
+
+        &:hover,
+        &:focus {
+            color: $mf-accent-ink;
+            text-decoration: underline;
+        }
+    }
+
+    // A conflict is shown, never settled: the cell carries the warning tint.
+    td.ac-cell-conflict {
+        background: $mf-warn;
+        box-shadow: inset 2px 0 0 $mf-warn-line;
+    }
+
+    tr.mf-row td:has(.ac-editor) {
+        overflow: visible;
+    }
+}
+
+.ac-editor,
+.ac-copy {
+    min-width: 0;
+
+    .form-control {
+        min-width: 90px;
+    }
+}
+
+.ac-field {
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.ac-copy {
+    padding: 6px 0;
+}
+
+.ac-review .mf-tools {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.ac-copy-head {
+    flex: 0 0 100%;
+}
+
+.ac-sample {
+    flex-wrap: wrap;
+    min-width: 0;
+    width: 100%;
+
+    input[type="checkbox"] {
+        margin: 0;
+    }
+
+    .ac-pv {
+        margin-right: 0;
+    }
+
+    // Under the box, on the width of the cell, a long name cut by an ellipsis
+    // (its `title` names it whole).
+    .ac-sample-choice {
+        flex: 0 0 100%;
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        text-overflow: ellipsis;
+    }
+}
+
+.ac-why {
+    position: relative;
+    padding: 8px 32px 8px 12px;
+    border: 1px solid $mf-accent-line;
+    border-radius: 3px;
+    background: $mf-accent-light;
+    color: $mf-ink;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+
+    .help-block,
+    .ac-why-line {
+        margin: 2px 0 0;
+    }
+}
+
+.ac-why-close {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+}
+
+.ac-why-winner {
+    font-weight: 600;
+}
+
+.ac-groups {
+    max-height: 240px;
+    overflow: auto;
+    border: 1px solid $mf-border;
+    border-radius: 4px;
+    background: $mf-faint-2;
+}
+
+.ac-groups-title {
+    margin: 0;
+    padding: 8px 10px 0;
+    color: $mf-muted;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.ac-groups-table.table {
+    margin: 0;
+    font-size: 12.5px;
+
+    th {
+        color: $mf-muted;
+        font-size: 10.5px;
+        text-transform: uppercase;
+    }
+
+    td {
+        vertical-align: middle;
+    }
+}
+
+.ac-draft {
+    padding: 4px 0;
+}
+
+.ac-settled {
+    padding: 6px 12px 8px;
+}
+
+// playwright fixes A
+// Step 3 under 800 px of height scrolls as one page, as the measurement
+// review does when it is too small for three regions.
+@container mf-review (max-height: 799px) {
+    .mf-review.ac-review {
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+
+        @include mf-single-scroll-parts;
+
+        .mf-tools {
+            background: #fff;
+        }
+    }
+}
+
+.ac-groups-table.table th {
+    white-space: nowrap;
+}
+
+.ac-grid.table .c-tech {
+    width: 130px;
+}
+
+// The editor of a cell opens over the rows below it, wide enough for its inputs.
+.ac-grid.table tr.mf-row td:has(.ac-editor) {
+    position: relative;
+}
+
+.ac-grid.table .ac-editor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 5;
+    flex-wrap: wrap;
+    width: max-content;
+    min-width: 260px;
+    max-width: 380px;
+    padding: 6px;
+    border: 1px solid $mf-border;
+    border-radius: 4px;
+    background: #fff;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+    white-space: normal;
+}
+
+// playwright fixes C
+// The group table keeps a usable Component select and wraps « Why » by words.
+.ac-groups-table.table {
+    td select.form-control {
+        min-width: 150px;
+    }
+
+    td.text-muted {
+        min-width: 140px;
+        overflow-wrap: break-word;
+    }
+}
+
+// image step
+// « On the image »: the list of the measurements beside the Arches viewer, a
+// toolbar above the page, and the marks the step draws on it.
+.mf-col.ac-image {
+    padding-top: 0;
+
+    > div.workbench-card-wrapper {
+        margin-top: 0;
+    }
+
+    // Below this height Arches' viewer cannot fit the page (its zoomToBounds
+    // fails on a map a few rows high): the step scrolls in the page instead.
+    .workbench-card-wrapper {
+        height: clamp(560px, 72vh, 900px);
+        margin-left: 0;
+    }
+
+    .workbench-card-container-wrapper {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .workbench-card-container {
+        flex: 1 1 0;
+        height: auto;
+        min-height: 300px;
+    }
+
+    // Arches lays its side panel over the right 400px of the wrapper and keeps
+    // the page clear of it with a margin; the toolbar keeps clear of it too.
+    .workbench-card-container-sidepanel-active > .ac-image-toolbar {
+        margin-right: 400px;
+    }
+}
+
+// Narrow: the list above the page, the tabs still on the right edge.
+@media (max-width: 960px) {
+    .mf-col.ac-image {
+        .workbench-card-wrapper {
+            display: flex;
+            flex-direction: column;
+            height: auto;
+            overflow-y: visible;
+        }
+
+        .workbench-card-sidepanel {
+            position: static;
+            width: auto;
+            height: auto;
+            max-height: 25vh;
+            margin-right: 75px;
+            overflow-y: auto;
+            border-bottom: 1px solid $mf-border;
+        }
+
+        .workbench-card-wrapper
+            > .workbench-card-container-wrapper.workbench-card-container-wrapper {
+            position: relative;
+            width: auto;
+            height: clamp(420px, 70vh, 700px);
+            margin-right: 75px;
+        }
+
+        .workbench-card-container-sidepanel-active > .ac-image-toolbar,
+        .workbench-card-container-sidepanel-active .workbench-card-container {
+            margin-right: 0;
+        }
+
+        .workbench-card-container-sidepanel-active .iiif-viewer-gallery {
+            right: 0;
+        }
+    }
+}
+
+.ac-image-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 6px 8px;
+    border-bottom: 1px solid $mf-border;
+    background: #fff;
+
+    kbd {
+        margin-left: 4px;
+    }
+}
+
+.ac-image-aim-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    font-weight: normal;
+}
+
+.ac-image-coordinates {
+    display: inline-flex;
+    gap: 4px;
+
+    .form-control {
+        width: 150px;
+    }
+}
+
+.ac-image-precise {
+    flex: 1 1 100%;
+}
+
+.ac-map-controls {
+    flex: 1 1 100%;
+    align-items: center;
+
+    select {
+        width: auto;
+        max-width: 220px;
+    }
+
+    input[type="range"] {
+        width: 140px;
+    }
+}
+
+.ac-image-live {
+    flex: 1 1 100%;
+    min-height: 1.4em;
+    margin: 0;
+    color: $mf-ink;
+}
+
+.ac-image-list {
+    padding: 0 6px 12px;
+}
+
+.ac-image-group {
+    margin-top: 10px;
+}
+
+.ac-image-group-head {
+    margin: 0 0 4px;
+}
+
+.ac-image-rows {
+    margin: 0;
+}
+
+.ac-image-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 8px;
+    width: 100%;
+    padding: 5px 8px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: none;
+    text-align: left;
+
+    &:hover {
+        background: $mf-bg;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $mf-ink;
+        outline-offset: 1px;
+    }
+}
+
+.ac-image-row--current {
+    border-color: $mf-ink;
+    background: #fff;
+}
+
+.ac-image-row--closed {
+    opacity: 0.7;
+}
+
+.ac-image-row-code {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+.ac-image-row-state {
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.ac-image-row-state--to_place {
+    color: $mf-warn-ink;
+}
+
+.ac-image-row-state--placed {
+    color: $mf-success;
+}
+
+.ac-image-row-state--to_check {
+    color: #a33a00;
+}
+
+.ac-image-row-state--none,
+.ac-image-row-state--stored {
+    color: $mf-muted;
+}
+
+.ac-image-row-hint {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+}
+
+.ac-mark {
+    stroke: $mf-success;
+    fill: $mf-success;
+    fill-opacity: 0.35;
+}
+
+.ac-mark--placed {
+    stroke: $mf-success;
+}
+
+.ac-mark--to_check {
+    stroke: #d9480f;
+    fill: #d9480f;
+    stroke-dasharray: 4 3;
+}
+
+.ac-zone {
+    stroke: #5b4a8a;
+    stroke-width: 2;
+    stroke-dasharray: 8 4;
+    fill: none;
+}
+
+.ac-zone--checked {
+    stroke-dasharray: none;
+}
+
+.ac-zone--foreign {
+    stroke-dasharray: 2 4;
+    opacity: 0.6;
+}
+
+// The rectangle being drawn with the zone tool (leaflet-draw's `shapeOptions.className`).
+.ac-draw {
+    stroke: $mf-accent;
+    stroke-width: 2;
+    fill: $mf-accent;
+    fill-opacity: 0.15;
+}
+
+.ac-mark--current {
+    stroke: $mf-accent;
+    stroke-width: 3;
+    fill: $mf-accent;
+    fill-opacity: 0.5;
+}
+
+.ac-aim {
+    &::before,
+    &::after {
+        content: "";
+        position: absolute;
+        background: #d9480f;
+    }
+
+    &::before {
+        top: 13px;
+        left: 0;
+        width: 28px;
+        height: 2px;
+    }
+
+    &::after {
+        top: 0;
+        left: 13px;
+        width: 2px;
+        height: 28px;
+    }
+}
+
+// Step 1: the Document's photos
+.ac-doc-image {
+    margin-top: 12px;
+}
+
+.ac-photo-list {
+    margin: 8px 0;
+}
+
+.ac-photo-row {
+    margin-bottom: 4px;
+
+    input {
+        flex: 1;
+        min-width: 0;
+    }
+}
+
+.ac-photo-rank {
+    min-width: 24px;
+    text-align: right;
+}
+
+.ac-photo-size {
+    min-width: 64px;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.ac-thumb {
+    display: block;
+    max-width: 96px;
+    max-height: 72px;
+    margin-bottom: 4px;
+    object-fit: contain;
+}
+
+// « Place the map »: the laid preview never takes a click.
+.ac-map-overlay {
+    pointer-events: none;
+}
+
+// ux wave F1
+// Step 3: the grid sizes each of its columns itself (the measurement review's
+// `c-*` widths were tuned for five columns), each at the width that holds its
+// longest value whole (a date range, a code, a folio); no column is hidden.
+// Under the sum of the widths the box scrolls sideways; the checkbox and code
+// columns are sticky.
+.ac-grid.table {
+    .ac-c-sel {
+        width: 34px;
+    }
+
+    .ac-c-code {
+        width: 170px;
+    }
+
+    .ac-c-kind {
+        width: 140px;
+    }
+
+    .ac-c-tech {
+        width: 170px;
+    }
+
+    .ac-c-folio {
+        width: 74px;
+    }
+
+    .ac-c-date {
+        width: 200px;
+    }
+
+    .ac-c-files {
+        width: 78px;
+    }
+
+    .ac-c-comp {
+        width: 140px;
+    }
+
+    .ac-c-sample {
+        width: 220px;
+    }
+
+    .ac-c-pos {
+        width: 96px;
+    }
+
+    .ac-c-state {
+        width: 176px;
+    }
+
+    .ac-sticky-sel,
+    .ac-sticky-code {
+        position: sticky;
+        z-index: 2;
+        background: #fff;
+    }
+
+    th.ac-sticky-sel,
+    th.ac-sticky-code {
+        z-index: 3;
+        background: $mf-faint;
+    }
+
+    .ac-sticky-sel {
+        left: 0;
+    }
+
+    .ac-sticky-code {
+        left: 34px;
+    }
+
+    tr.mf-row-sel .ac-sticky-sel,
+    tr.mf-row-sel .ac-sticky-code {
+        background: $mf-selected;
+    }
+
+    // The last sticky column has a right edge, so a cell scrolling under it
+    // never touches it.
+    td.ac-sticky-code {
+        box-shadow: inset -1px 0 0 $mf-border;
+    }
+
+    th.ac-sticky-code {
+        box-shadow:
+            inset -1px 0 0 $mf-border,
+            inset 0 -1px 0 $mf-border;
+    }
+
+    td.ac-sticky-code.ac-cell-conflict {
+        box-shadow:
+            inset 2px 0 0 $mf-warn-line,
+            inset -1px 0 0 $mf-border;
+    }
+}
+
+// The component groups fold; opened, they show about four lines.
+.ac-groups {
+    .mf-fold {
+        padding: 6px 10px;
+    }
+
+    .ac-groups-body {
+        max-height: 200px;
+        overflow: auto;
+    }
+}
+
+// Summary: a link that opens a new tab says so.
+.ac-new-tab {
+    color: $mf-muted;
+    font-size: 11px;
+}
+
+.bbma-summary-row a.btn-link,
+.bbma-summary-cta-name {
+    text-decoration: underline;
+}
+
+// fin wave F2
+.ac-grid.table {
+    td.ac-sticky-code .ac-cell {
+        overflow-wrap: normal;
+    }
+
+    td .mf-badge {
+        display: inline-block;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        vertical-align: middle;
+    }
+}
+
+// Step 3: headers and technique or component labels wrap by words; a date is never cut.
+.ac-grid.table {
+    th {
+        overflow-wrap: break-word;
+        white-space: normal;
+    }
+
+    td.ac-hide-technique .ac-cell,
+    td.ac-hide-component .ac-cell {
+        white-space: normal;
+        overflow-wrap: break-word;
+    }
+
+    td.ac-hide-date .ac-cell {
+        overflow: visible;
+        text-overflow: clip;
+        white-space: nowrap;
+    }
+}
+
+// The groups table keeps whole words and its minimum width: its box scrolls.
+.ac-groups-table.table {
+    min-width: 720px;
+
+    td {
+        overflow-wrap: break-word;
+    }
+
+    td:nth-child(2) {
+        min-width: 100px;
+    }
+
+    td:nth-child(3) {
+        min-width: 200px;
+    }
+}
+
+// ---- Style of the steps ----
+
+// The select2 boxes of the campaign: full width of their field, a multiple
+// select wrapping its choices inside the box.
+@mixin ac-select2 {
+    .select2-container {
+        width: 100% !important;
+        max-width: none !important;
+        height: auto;
+    }
+
+    // A multiple select: the choices wrap inside the box (floats and a
+    // nowrap list in select2's own style), the clear « × » sits at the right
+    // like a single select's, and the inline search field follows the last
+    // choice.
+    .select2-container .select2-selection--multiple {
+        position: relative;
+        height: auto;
+        min-height: 36px;
+
+        .select2-selection__rendered {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            overflow: visible;
+            padding: 0 44px 0 5px;
+            white-space: normal;
+        }
+
+        .select2-selection__choice {
+            float: none;
+            height: auto;
+            min-height: 26px;
+            min-width: 0;
+            max-width: calc(100% - 5em);
+            margin: 4px 5px 4px 0;
+            padding: 0 5px;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+            white-space: normal;
+        }
+
+        .select2-selection__clear {
+            position: absolute;
+            top: 0;
+            right: 20px;
+            float: none;
+            margin: 0;
+            line-height: 34px;
+        }
+
+        .select2-search--inline {
+            flex: 1 1 4em;
+            float: none;
+            min-width: 4em;
+
+            .select2-search__field {
+                width: 100% !important;
+                margin-top: 0;
+            }
+        }
+    }
+}
+
+// Step 1: place and operators sit on the grid of Project and Document, label
+// above, full width. Arches' resource-instance select is an inline-block
+// select2 container beside an inline label otherwise.
+.ac-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0 28px;
+
+    .form-group {
+        min-width: 0;
+    }
+
+    label.control-label {
+        display: block;
+    }
+
+    @include ac-select2;
+}
+
+// A searchable choice list: the answers of « To resolve », the table columns.
+.ac-pick {
+    width: 100%;
+    max-width: 28rem;
+
+    @include ac-select2;
+}
+
+.ac-pick-column {
+    width: 16rem;
+}
+
+// The value of a bulk edit or of a cell being typed.
+.ac-pick-value {
+    width: 20rem;
+    max-width: 100%;
+}
+
+.ac-editor .ac-pick-value {
+    width: 100%;
+    min-width: 12rem;
+}
+
+@container mf-step (min-width: 800px) {
+    .ac-fields {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+}
+
+// Nifty's `.form-control { height: 100% }` outranks Bootstrap's heights; a date
+// input then takes the 34px line-height Bootstrap gives it for WebKit on top of
+// its padding. 36px is the height of the select2 boxes beside it.
+.mf-col,
+.ac-review {
+    input[type="date"].form-control {
+        height: 36px;
+        line-height: 1.42857143;
+    }
+
+    input[type="date"].form-control.input-sm {
+        height: 30px;
+        line-height: 1.5;
+    }
+}
+
+.mf-col > .ac-image-line {
+    margin-top: 8px;
+}
+
+// Arches' switch (`simple-switch`): switch and label on one line, the help
+// text under the label in the help-block style.
+.ac-switch .toggle-container {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 10px;
+    padding: 0;
+
+    .switch {
+        grid-column: 1;
+        grid-row: 1;
+        margin: 0;
+    }
+
+    > div {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .arches-toggle-sm {
+        margin: 0;
+        font-size: inherit;
+    }
+
+    .arches-toggle-subtitle {
+        grid-column: 2;
+        grid-row: 2;
+        display: block;
+        margin: 5px 0 0;
+        color: #737373;
+        font-size: inherit;
+    }
+}
+
+// Step 3: a header holds its text only; the sort arrow exists once sorted.
+.ac-grid.table th {
+    vertical-align: bottom;
+
+    .ac-sort .fa:not(.fa-sort-asc):not(.fa-sort-desc) {
+        display: none;
+    }
+}
+
+// Step 2: the lines of the reading sit on the left edge of the step; the
+// items of « To resolve » share the edge of their title.
+.ac-lines.table {
+    width: auto;
+
+    td {
+        padding: 4px 28px 4px 0;
+    }
+}
+
+.mf-causes.ac-notices {
+    .mf-crow-head {
+        padding-left: 12px;
+    }
+
+    .mf-crow-detail {
+        justify-items: start;
+        padding-left: 12px;
+    }
+}
+
+// Step 4: Arches' side tab is 75px wide (74 inside the sidebar's border) with
+// 16px of padding; « Measurements » is 70.2px wide at 10px in Open Sans.
+.mf-col.ac-image .workbench-card-sidebar-tab {
+    padding-right: 1px;
+    padding-left: 1px;
+
+    .ac-tab-label {
+        display: block;
+        font-size: 1rem;
+        white-space: nowrap;
+    }
+}

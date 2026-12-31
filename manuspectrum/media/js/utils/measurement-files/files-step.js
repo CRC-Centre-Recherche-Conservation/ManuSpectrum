@@ -39,16 +39,16 @@ const sharedPrefix = (paths) => {
 
 /**
  * The received files by folder: `[{key, label, count, ids, exts}]`. A folder
- * is a `relative_dir` shown without the segments every folder shares (the last
+ * is the `field` property of a file (`relative_dir`) shown without the segments every folder shares (the last
  * one always stays); files with no folder are grouped by extension (`.spx`).
  * Folders first, each side sorted by label.
  */
-export const foldersOf = (uploads) => {
+export const foldersOf = (uploads, field = "relative_dir") => {
     const byDir = new Map();
     const byExt = new Map();
     for (const item of uploads) {
-        const bucket = item.relative_dir ? byDir : byExt;
-        const key = item.relative_dir || extensionOf(item.name);
+        const bucket = item[field] ? byDir : byExt;
+        const key = item[field] || extensionOf(item.name);
         if (!bucket.has(key)) bucket.set(key, []);
         bucket.get(key).push(item);
     }
@@ -132,8 +132,8 @@ export const sendLine = ({ sentFiles, totalFiles, chunksDone, chunks }) =>
     plural(
         totalFiles,
         "mfSendLine",
-        "Sending: {sent} / {n} file · package {k} / {m}",
-        "Sending: {sent} / {n} files · package {k} / {m}",
+        "Sending: {sent} / {n} file · part {k} / {m}",
+        "Sending: {sent} / {n} files · part {k} / {m}",
         { sent: sentFiles, k: Math.min(chunksDone + 1, chunks), m: chunks },
     );
 
@@ -145,20 +145,6 @@ export const zipLine = (n) =>
         "ZIP · {n} file extracted",
         "ZIP · {n} files extracted",
     );
-
-/**
- * What a screen reader hears of a send: its progress at the start, each 25 %
- * and the end; the same text in between, so the live region stays silent.
- */
-export const sendAnnouncement = (progress) => {
-    if (!progress || !progress.totalFiles) return "";
-    const percent = Math.floor(
-        (progress.sentFiles * 100) / progress.totalFiles,
-    );
-    return tv("mfSendAnnounce", "Sending: {pct} percent", {
-        pct: percent >= 100 ? 100 : Math.floor(percent / 25) * 25,
-    });
-};
 
 /** Refused rows added to the ones already known, one per (name, reason). */
 export const mergeRefusals = (known, added) => {
@@ -259,15 +245,26 @@ export const storedTotals = (groups) => ({
 export const readable = ({ phase, received, selected, sending, busy }) =>
     phase === "collecting" && !sending && !busy && received + selected > 0;
 
-/** « Jusqu'à N fichiers, M Mo par fichier… » from the run's limits; empty without them. */
-export const limitsLine = (limits) =>
-    limits && limits.run_files
-        ? tv(
-              "mfLimitsLine",
-              "Up to {files} files, {size} MB per file; subfolders are kept.",
-              {
-                  files: limits.run_files,
-                  size: Math.round(limits.file_bytes / (1024 * 1024)),
-              },
-          )
-        : "";
+const MB = 1024 * 1024;
+
+/**
+ * « Jusqu'à N fichiers, M Mo par fichier… » from the run's limits; empty
+ * without them. A run whose limits carry another cap for images
+ * (`image_bytes`) says it after the first sentence.
+ */
+export const limitsLine = (limits) => {
+    if (!limits || !limits.run_files) return "";
+    const line = tv(
+        "mfLimitsLine",
+        "Up to {files} files, {size} MB per file; the folder structure is preserved.",
+        {
+            files: limits.run_files,
+            size: Math.round(limits.file_bytes / MB),
+        },
+    );
+    return limits.image_bytes && limits.image_bytes !== limits.file_bytes
+        ? `${line} ${tv("acLimitsImages", "Images: {size} MB each.", {
+              size: Math.round(limits.image_bytes / MB),
+          })}`
+        : line;
+};

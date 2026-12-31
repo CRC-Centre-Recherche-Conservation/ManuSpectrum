@@ -13,8 +13,8 @@
         "thumbnailBackgroundColor": "#4a9d8c",
         "thumbnailCircleColor": "#7ebdb0",
         "description": {
-            "en": "Add the raw files of a document's analyses and convert them to readable CSV",
-            "fr": "Ajouter les fichiers bruts des analyses d'un document et les convertir en CSV lisible"
+            "en": "Attach raw measurement files to a document's analyses and convert them to CSV for the XY viewer",
+            "fr": "Joindre des fichiers de mesure bruts aux analyses d'un document et les convertir en CSV pour la visionneuse XY"
         }
     },
     "slug": "measurement-files-workflow",

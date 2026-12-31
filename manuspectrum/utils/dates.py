@@ -30,6 +30,7 @@ Public API:
   list.
 """
 
+import datetime
 import re
 
 from edtf import parse_edtf, text_to_edtf
@@ -163,3 +164,16 @@ def parse_century(date_str):
     """
     _, _, centuries = parse_historical_date(date_str)
     return centuries
+
+
+_ISO_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def valid_day(value):
+    """The ISO day *value* is (a real calendar day written ``YYYY-MM-DD``), else ``None``."""
+    if not isinstance(value, str) or not _ISO_DAY.fullmatch(value):
+        return None
+    try:
+        return datetime.date.fromisoformat(value).isoformat()
+    except ValueError:
+        return None

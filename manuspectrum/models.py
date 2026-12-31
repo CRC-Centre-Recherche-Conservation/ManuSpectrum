@@ -13,12 +13,20 @@ from django.db.models.functions import Lower
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from manuspectrum.constants.analysis_batches import (
+    NATURES,
+    ROW_KINDS,
+    ROW_ORIGINS,
+    ROW_STATES,
+    SETTING_KINDS,
+)
 from manuspectrum.constants.measurement_files import (
     ITEM_DECISIONS,
     ITEM_DISPLAY_SOURCES,
     ITEM_ORIGINS,
     ITEM_OUTCOMES,
     ITEM_STATES,
+    RUN_KINDS,
     RUN_STATES,
 )
 
@@ -518,7 +526,11 @@ def _choices(values):
 
 
 class MeasurementRun(models.Model):
-    """One batch of measurement files added to a Document (the workflow id)."""
+    """One batch of a Document (the workflow id): measurement files or new analyses.
+
+    ``kind`` names the workflow; ``options`` holds the settings of a kind that
+    needs them (empty for ``files``).
+    """
 
     id = models.UUIDField(primary_key=True)
     user = models.ForeignKey(
@@ -529,6 +541,8 @@ class MeasurementRun(models.Model):
     document_id = models.UUIDField()
     project_id = models.UUIDField(null=True, blank=True)
     language = models.CharField(max_length=8)
+    kind = models.CharField(max_length=16, choices=_choices(RUN_KINDS), default="files")
+    options = models.JSONField(default=dict, blank=True)
     transaction_id = models.UUIDField(default=uuid.uuid4, unique=True)
     undo_transaction_id = models.UUIDField(null=True, blank=True, unique=True)
     state = models.CharField(
@@ -542,6 +556,69 @@ class MeasurementRun(models.Model):
 
     class Meta:
         db_table = "ms_measurement_run"
+
+
+class AnalysisRow(models.Model):
+    """One measurement of an analyses batch, to create or to complete.
+
+    ``cells`` maps a field to ``{"value", "degree", "source", "conflict",
+    "claims"}``; ``anchors`` name what the row was built from (``item:<id>``,
+    ``analysis:<id>``, ``typed:<id>``, ``item:<id>#line:<n>``), so a rebuild
+    finds the row again whatever its key; ``written`` records what the writer
+    created.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    run = models.ForeignKey(
+        MeasurementRun, on_delete=models.CASCADE, related_name="rows"
+    )
+    position = models.PositiveIntegerField()
+    kind = models.CharField(max_length=16, choices=_choices(ROW_KINDS), default="point")
+    key = models.CharField(max_length=96)
+    origin = models.CharField(max_length=16, choices=_choices(ROW_ORIGINS))
+    analysis_id = models.UUIDField(null=True, blank=True)
+    anchors = models.JSONField(default=list, blank=True)
+    cells = models.JSONField(default=dict, blank=True)
+    state = models.CharField(
+        max_length=16, choices=_choices(ROW_STATES), default="draft"
+    )
+    written = models.JSONField(default=dict, blank=True)
+    error = models.CharField(max_length=32, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "ms_analysis_row"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["run", "key"], name="ms_analysis_row_run_key_uniq"
+            )
+        ]
+        indexes = [
+            models.Index(fields=["run", "position"], name="ms_analysis_row_run_pos_idx")
+        ]
+
+
+class AnalysisSetting(models.Model):
+    """A choice a user made once (column meaning, word, source priority)."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="analysis_settings",
+    )
+    kind = models.CharField(max_length=16, choices=_choices(SETTING_KINDS))
+    key = models.CharField(max_length=200)
+    value = models.JSONField()
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "ms_analysis_setting"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "kind", "key"], name="ms_analysis_setting_uniq"
+            )
+        ]
 
 
 class MeasurementItem(models.Model):
@@ -577,6 +654,16 @@ class MeasurementItem(models.Model):
     display_config_id = models.UUIDField(null=True, blank=True)
     display_source = models.CharField(
         max_length=16, choices=_choices(ITEM_DISPLAY_SOURCES), default="none"
+    )
+    nature = models.CharField(
+        max_length=16, choices=_choices(NATURES), default="measure"
+    )
+    row = models.ForeignKey(
+        AnalysisRow,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="files",
     )
     paired_item = models.ForeignKey(
         "self",

@@ -2,8 +2,18 @@ from django.test import SimpleTestCase
 
 from manuspectrum.measurement_files import matching
 from manuspectrum.measurement_files.catalogue import AnalysisCard
+from tests import matching_fixtures
 
 SHELFMARK = "AB12"
+
+
+def setUpModule():
+    global _patches
+    _patches = matching_fixtures.patches()
+
+
+def tearDownModule():
+    matching_fixtures.stop(_patches)
 
 
 def card(card_id, name, preset, sources=None, editable=True):
@@ -328,7 +338,7 @@ class ReadingTests(SimpleTestCase):
         cases = {
             "fors": ("F07", "FORS07"),
             "ftir": ("IR07", "IRTF07", "FTIR07", "ATR07", "FT-IR07", "ft-ir_07"),
-            "xrf": ("X07", "XRF07", "FX07", "EDXRF07", "PXRF07"),
+            "xrf": ("X07", "XRF07", "FX07", "EDXRF07", "ED-XRF07", "PXRF07"),
             "raman": ("R07", "RAMAN07", "SERS07"),
             "xrd": ("DRX07", "XRD07"),
             "uv_vis": ("UV07", "UVVIS07", "UV-VIS07", "uv-vis_07"),

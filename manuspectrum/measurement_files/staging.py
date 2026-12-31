@@ -86,6 +86,15 @@ def read(run_id, name: str) -> bytes:
     return _inside(run_dir(run_id), name).read_bytes()
 
 
+def open_stream(run_id, name: str):
+    """A binary read handle on a staged file, never loaded whole.
+
+    ``ValueError`` for a name that is not a plain staged name,
+    ``FileNotFoundError`` when it is not there.
+    """
+    return _inside(run_dir(run_id), name).open("rb")
+
+
 def remove_run(run_id) -> None:
     shutil.rmtree(root() / str(run_id), ignore_errors=True)
 

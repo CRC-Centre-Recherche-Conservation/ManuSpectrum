@@ -39,7 +39,7 @@ from manuspectrum.utils.cache import get_or_build, stable_cache_key
 from manuspectrum.utils.search_thumbnail_fetchers import (
     _annotations,
     _region_size,
-    _sniff_image_type,
+    sniff_image_type,
     AnalysisThumbnailFetcher,
     ComponentThumbnailFetcher,
     DocumentThumbnailFetcher,
@@ -1548,11 +1548,11 @@ class RegionSizeTests(SimpleTestCase):
 class SniffImageTypeTests(SimpleTestCase):
     def test_webp_is_recognised_by_its_marker_at_offset_eight(self):
         self.assertEqual(
-            _sniff_image_type(b"RIFF\x00\x00\x00\x00WEBPVP8 "), "image/webp"
+            sniff_image_type(b"RIFF\x00\x00\x00\x00WEBPVP8 "), "image/webp"
         )
 
     def test_unknown_bytes_are_not_an_image(self):
-        self.assertIsNone(_sniff_image_type(b"<html>"))
+        self.assertIsNone(sniff_image_type(b"<html>"))
 
 
 @mock.patch(SAFE_FETCH)

@@ -596,6 +596,14 @@ TECHNIQUE_PRESETS = {
     "966226ac-7d75-3265-bec6-6b70691fc174": "colorimetry",  # 61185 — Spectrocolorimétrie
 }
 
+# The items of the technique list that stand for a macro or micro view
+# (« Microscopie » and « Macrophotographie »): each one and its descendants,
+# less the items that have an XY preset, are what a macro/micro row may stand for.
+MACRO_MICRO_ANCHORS = (
+    "261feba5-3e3d-31f7-ae90-f3d26afcf8a2",
+    "713f8e17-1575-30cd-8847-2cd52d85b498",
+)
+
 
 #: Preset key -> key of its "already computed" twin: the configuration a file
 #: takes when it holds the quantity the first one would compute, deduced from

@@ -144,8 +144,8 @@ describe("run step", () => {
         const mounted = await mount();
         el = mounted.el;
         const text = el.textContent;
-        expect(text).toContain("analyses touched");
-        expect(text).toContain("Nothing else changes");
+        expect(text).toContain("analyses updated");
+        expect(text).toContain("No other data is modified");
         expect(text).toContain("1 with a display you chose");
         expect(text).toContain("ASD (FieldSpec)");
         expect(el.querySelectorAll(".bbma-summary-metric").length).toBe(5);
@@ -166,7 +166,7 @@ describe("run step", () => {
             "value",
             saved,
         );
-        expect(el.textContent).toContain("Writing the tiles…");
+        expect(el.textContent).toContain("Attaching the files…");
     });
 
     it("the execute button sits in the rail", async () => {
@@ -174,7 +174,7 @@ describe("run step", () => {
         el = mounted.el;
         expect(el.querySelector(".mf-rail .btn-primary")).not.toBeNull();
         expect(el.querySelector(".mf-rail").textContent).toContain(
-            "5 tiles to write on 2 analyses",
+            "5 file entries to attach on 2 analyses",
         );
         expect(el.querySelector(".mf-head-title")).toBeNull();
     });
@@ -218,9 +218,9 @@ describe("run step", () => {
         const mounted = await mount();
         el = mounted.el;
         expect(el.querySelector(".mf-rail .btn-primary").disabled).toBe(true);
-        expect(el.textContent).toContain("2 files are still to decide");
+        expect(el.textContent).toContain("2 files still await a decision");
         [...el.querySelectorAll(".mf-note button")]
-            .find((b) => b.textContent.includes("Back to Review"))
+            .find((b) => b.textContent.includes("Back to « Review »"))
             .click();
         expect(mounted.goToStep).toHaveBeenCalledWith("mf-review");
     });
@@ -235,7 +235,7 @@ describe("run step", () => {
             "Go back to the « Review » step.",
         );
         expect(el.querySelector(".mf-alert button").textContent).toContain(
-            "Back to Review",
+            "Back to « Review »",
         );
         expect(mounted.form.value()).toBeNull();
     });
@@ -258,9 +258,9 @@ describe("run step", () => {
         });
         el = mounted.el;
         expect(mounted.form.complete()).toBe(true);
-        expect(el.textContent).toContain("4 written · 1 failed");
+        expect(el.textContent).toContain("4 attached · 1 failed");
         expect(el.textContent).toContain("Unreadable");
-        expect(el.textContent).toContain("4 / 5 tiles");
+        expect(el.textContent).toContain("4 / 5 file entries");
         el.querySelector(".mf-run-warn button").click();
         await settle();
         expect(calls).toContain("POST /api/measurement-files/runs/r1/retry");
@@ -275,10 +275,10 @@ describe("run step", () => {
         const mounted = await mount();
         el = mounted.el;
         expect(el.textContent).toContain(
-            "The batch was stopped: 2 of 5 tiles written.",
+            "The import was stopped: 2 of 5 file entries attached.",
         );
         const button = el.querySelector(".mf-rail .btn-primary");
-        expect(button.textContent).toContain("Write the rest");
+        expect(button.textContent).toContain("Import the remaining files");
         expect(button.disabled).toBe(false);
         button.click();
         await settle();
@@ -297,8 +297,8 @@ describe("run step", () => {
         const mounted = await mount();
         el = mounted.el;
         expect(el.querySelector(".mf-rail .btn-primary").disabled).toBe(true);
-        expect(el.textContent).toContain("2 files are still to decide");
-        expect(el.textContent).toContain("Back to Review");
+        expect(el.textContent).toContain("2 files still await a decision");
+        expect(el.textContent).toContain("Back to « Review »");
     });
 
     it("hides the clock when the start time is unknown", async () => {
@@ -307,7 +307,9 @@ describe("run step", () => {
         const mounted = await mount();
         el = mounted.el;
         expect(el.querySelector(".mf-timer")).toBeNull();
-        expect(el.textContent).toContain("All the tiles were written.");
+        expect(el.textContent).toContain(
+            "All file entries have been attached.",
+        );
     });
 });
 

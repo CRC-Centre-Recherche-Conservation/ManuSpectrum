@@ -72,7 +72,7 @@ def _cached_image(url):
 
 
 # Leading bytes of the formats a IIIF Image API server answers with. WebP is
-# not here: its marker sits at offset 8, and _sniff_image_type handles it.
+# not here: its marker sits at offset 8, and sniff_image_type handles it.
 _IMAGE_SIGNATURES = (
     (b"\xff\xd8\xff", "image/jpeg"),
     (b"\x89PNG\r\n\x1a\n", "image/png"),
@@ -84,7 +84,7 @@ _IMAGE_SIGNATURES = (
 )
 
 
-def _sniff_image_type(content):
+def sniff_image_type(content):
     """The image type *content* actually is, or None."""
     for signature, content_type in _IMAGE_SIGNATURES:
         if content.startswith(signature):
@@ -112,7 +112,7 @@ def _image_payload(response):
     if declared and not declared.lower().startswith("image/"):
         logger.warning("Refusing %r thumbnail from %s", declared, response.url)
         return None
-    content_type = _sniff_image_type(response.content)
+    content_type = sniff_image_type(response.content)
     if content_type is None:
         logger.warning("Refusing thumbnail from %s: not an image", response.url)
         return None

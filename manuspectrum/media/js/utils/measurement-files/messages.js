@@ -1,6 +1,7 @@
 import arches from "arches";
 
 import { t, tv, isSingular } from "../i18n";
+import { stagingDays } from "./reference";
 
 /**
  * `{n}` text in the active language: `key + "One"` when the language uses its
@@ -13,6 +14,16 @@ export const plural = (n, key, one, other, vars = {}) => {
         ? tv(`${key}One`, one, { ...vars, n })
         : tv(key, other, { ...vars, n });
 };
+
+/** « Reading: {done} / {n} files » from `prepareProgress` (`run-state`). */
+export const readProgressLine = (progress) =>
+    plural(
+        progress.total,
+        "mfReadProgress",
+        "Reading: {done} / {n} file",
+        "Reading: {done} / {n} files",
+        { done: progress.done },
+    );
 
 /**
  * The codes the page words itself, because no server answer carries them: a
@@ -32,7 +43,7 @@ export const CLIENT_CODES = {
         "mfReasonForbidden",
         "Your session has expired: sign in again.",
     ],
-    gone: ["mfReasonGone", "This batch no longer exists on the server."],
+    gone: ["mfReasonGone", "This import no longer exists on the server."],
     bad_response: [
         "mfReasonBadResponse",
         "The server's answer could not be read.",
@@ -66,7 +77,7 @@ export const errorText = (errorOrRow) => {
 
 /** Texts of refusals the page raises itself, with no server answer to carry them. */
 export const notInReviewText = () =>
-    t("mfReasonRunNotInReview", "The batch is not at the Review step.");
+    t("mfReasonRunNotInReview", "The import is not at the « Review » step.");
 
 export const tooLargeText = () =>
     t("mfReasonTooLarge", "The file is too large.");
@@ -82,11 +93,11 @@ export const busyText = (phase) =>
     phase === "writing"
         ? t(
               "mfReasonWriting",
-              "The batch is being written: wait for the end or stop it first.",
+              "The import is in progress: wait for the end or stop it first.",
           )
         : t(
               "mfReasonPreparing",
-              "The batch is being prepared: wait for the end or stop it first.",
+              "The import is being prepared: wait for the end or stop it first.",
           );
 
 const writtenCount = (written) =>
@@ -102,12 +113,12 @@ export const deleteWarning = (run) => {
     if (!writtenCount(written)) {
         return t(
             "mfDeleteNothingWritten",
-            "Nothing has been written to the analyses yet: only your upload and your choices will be erased.",
+            "Nothing has been attached to the analyses yet: only the uploaded files and your decisions will be deleted.",
         );
     }
     return tv(
         "mfDeleteWritten",
-        "This batch added {raw} and {csv}: only those will be removed. The analyses, their earlier files and everything not added here stay as they are. An addition someone has changed since is kept and reported.",
+        "This import added {raw} and {csv}: only these will be removed. The analyses, their earlier files and everything not added here remain unchanged. An addition modified since by someone else is kept and reported.",
         {
             raw: plural(
                 written.raw_files || 0,
@@ -127,34 +138,57 @@ export const deleteWarning = (run) => {
 
 /** Confirmation text when the run no longer exists on the server. */
 export const goneText = () =>
-    t(
-        "mfDeleteGone",
-        "This batch no longer exists on the server (erased after 30 days without activity, or deleted from another tab). Only this workflow will be erased.",
+    tv(
+        "mfDeleteGoneDays",
+        "This import no longer exists on the server (deleted after {days} days without activity, or from another tab). Only this workflow will be deleted.",
+        { days: stagingDays() },
+    );
+
+/** How long the deposit keeps the files of a batch. */
+export const stayText = () =>
+    tv(
+        "mfStaysInDeposit",
+        "These files are kept in the upload area for {days} days.",
+        {
+            days: stagingDays(),
+        },
     );
 
 /** Shown when the workflow never created a batch (its first step was not saved). */
 export const noBatchText = () =>
     t(
         "mfDeleteNoBatch",
-        "This workflow has not started a batch yet. Only this workflow will be erased.",
+        "This workflow has not started an import yet. Only this workflow will be deleted.",
     );
 
 /** Shown when the undo takes longer than the page waits for. */
 export const undoSlowText = () =>
     t(
         "mfDeleteSlow",
-        "The removal is taking longer than expected. The workflow is kept: delete again later to check it.",
+        "The removal is taking longer than expected. The workflow is kept: use « Delete » again later to check it.",
     );
 
 /** Shown while the undo of a written batch runs. */
 export const undoingText = () =>
-    t("mfDeleteUndoing", "Removing what this batch added…");
+    t("mfDeleteUndoing", "Removing what this import added…");
+
+/** The same, with the share undone: « … 40 / 144 (28 %) », from `undoProgress`. */
+export const undoingProgressText = (progress) =>
+    tv(
+        "mfDeleteProgress",
+        "Removing what this import added… {done} / {n} ({percent} %)",
+        {
+            done: progress.done,
+            n: progress.total,
+            percent: progress.percent,
+        },
+    );
 
 /** Shown when the undo ended with additions it could not remove. */
 export const undoFailedText = () =>
     t(
         "mfDeleteFailed",
-        "Some additions could not be removed. The workflow is kept: delete again to retry.",
+        "Some additions could not be removed. The workflow is kept: use « Delete » again to retry.",
     );
 
 const listOf = (kept) =>
@@ -201,8 +235,8 @@ export const undoReportLines = (report) => {
             plural(
                 modified.length,
                 "mfUndoKeptModified",
-                "{n} addition changed since and kept: {list}",
-                "{n} additions changed since and kept: {list}",
+                "{n} addition modified since and kept: {list}",
+                "{n} additions modified since and kept: {list}",
                 { list: listOf(modified) },
             ),
         );
@@ -212,8 +246,8 @@ export const undoReportLines = (report) => {
             plural(
                 locked.length,
                 "mfUndoNotEditable",
-                "{n} addition kept, you cannot edit its analysis: {list}",
-                "{n} additions kept, you cannot edit their analysis: {list}",
+                "{n} addition kept: you cannot edit its analysis: {list}",
+                "{n} additions kept: you cannot edit their analysis: {list}",
                 { list: listOf(locked) },
             ),
         );
@@ -298,19 +332,19 @@ export const actionToast = (action, answer) => {
     return text;
 };
 
+const defaultLabelOf = (row) =>
+    row.cause_label || row.reason_label || row.error_label;
+
 /**
- * The files not written, `[{label, names}]`, grouped by the server's
- * `cause_label`, else `reason_label`, else `error_label`; the largest group
- * first, ties in order of first appearance.
+ * The files not written, `[{label, names}]`, grouped by `labelOf(row)` (the
+ * server's `cause_label`, else `reason_label`, else `error_label`; a row with
+ * none goes to « Other reasons »); the largest group first, ties in order of
+ * first appearance.
  */
-export const notWrittenGroups = (rows) => {
+export const notWrittenGroups = (rows, labelOf = defaultLabelOf) => {
     const groups = new Map();
     for (const row of rows) {
-        const label =
-            row.cause_label ||
-            row.reason_label ||
-            row.error_label ||
-            t("mfNotWrittenOther", "Other reasons");
+        const label = labelOf(row) || t("mfNotWrittenOther", "Other reasons");
         if (!groups.has(label)) groups.set(label, { label, names: [] });
         groups.get(label).names.push(row.name);
     }

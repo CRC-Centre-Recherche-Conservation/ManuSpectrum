@@ -11,6 +11,7 @@ import {
     previewNote,
     warningText,
 } from "./preview-view";
+import { resetReference, setFields } from "./reference";
 
 const CSV = "wavelength (nm),reflectance\n400,0.1\n410,0.2\n420,0.3\n";
 const STORED = {
@@ -104,6 +105,18 @@ describe("factsView", () => {
             { label: "Detector", text: "SDD" },
         ]);
         expect(factsView(null)).toEqual([]);
+    });
+});
+
+describe("descriptions in the languages of the site", () => {
+    it("reads a language the site has beyond English and French", () => {
+        resetReference();
+        setFields({ languages: ["en", "fr", "de"] });
+        const description = { de: "Deutsch", fr: "Français" };
+        expect(descriptionOf(description, "de")).toBe("Deutsch");
+        expect(firstLanguage(description, "de-AT")).toBe("de");
+        expect(firstLanguage({ fr: "Français" }, "de")).toBe("fr");
+        resetReference();
     });
 });
 

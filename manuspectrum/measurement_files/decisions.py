@@ -49,9 +49,14 @@ import uuid
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from django.utils.translation import gettext_noop
 
-from manuspectrum.constants.measurement_files import COMMON_CODES, DOCUMENT_EXTENSIONS
-from manuspectrum.constants.xy_presets import XY_PRESETS
+from manuspectrum.constants.measurement_files import (
+    LAB_SHORT_FORMS,
+    document_extensions,
+)
+from manuspectrum.constants.xy_presets import TECHNIQUE_PRESETS, XY_PRESETS
+from manuspectrum.iiif import language as lang
 from manuspectrum.measurement_files import matching, prepare
 from manuspectrum.models import (
     MeasurementDecision,
@@ -60,6 +65,7 @@ from manuspectrum.models import (
     MeasurementRun,
     RendererConfig,
 )
+from manuspectrum.utils.uuids import as_uuid
 
 ACTIONS = (
     "assign",
@@ -107,9 +113,43 @@ REREAD_CAUSES = frozenset(
 )
 KEPT_RAW = "kept_raw"
 RAW_QUESTIONS = frozenset({"unreadable_raw", "too_large"})
+MACRO_MICRO = "macro_micro"
+"""The family of a macro or micro photograph taken as an analysis of its own (the analyses campaign); no file name or preset reads as it."""
 FAMILIES = frozenset(
-    {matching.family_of(key) for key in XY_PRESETS} | set(COMMON_CODES.values())
+    {matching.family_of(key) for key in XY_PRESETS}
+    | set(LAB_SHORT_FORMS.values())
+    | {matching.family_of(preset) for preset in TECHNIQUE_PRESETS.values()}
+    | {MACRO_MICRO}
 )
+FAMILY_LABELS = {
+    "fors": gettext_noop("FORS"),
+    "ftir": gettext_noop("FTIR"),
+    "xrf": gettext_noop("XRF"),
+    "raman": gettext_noop("Raman"),
+    "mass_spec": gettext_noop("Mass spectrometry"),
+    "xrd": gettext_noop("X-ray diffraction"),
+    "uv_vis": gettext_noop("UV-visible spectroscopy"),
+    "libs": gettext_noop("Laser-induced breakdown spectroscopy"),
+    "luminescence": gettext_noop("Luminescence spectroscopy"),
+    "colorimetry": gettext_noop("Colorimetry"),
+    MACRO_MICRO: gettext_noop("Macro and micro photography"),
+}
+"""The words of each family of ``FAMILIES`` (msgids); a family without an entry shows its key."""
+
+
+def family_words():
+    """``{family: {language: word}}`` of every family of ``FAMILIES``, in every site language (``FAMILY_LABELS``); the key itself for a family with no entry."""
+    return {
+        family: {
+            code: texts[0]
+            for code, texts in lang.gettext_map(
+                FAMILY_LABELS.get(family, family)
+            ).items()
+        }
+        for family in sorted(FAMILIES)
+    }
+
+
 MAX_CODES = 500
 CODE_MAX_LENGTH = 32
 
@@ -339,10 +379,7 @@ class Context:
     def codes(self):
         """The user's dictionary, read once per action (``reset_codes`` after it changed)."""
         if self._codes is None:
-            self._codes = {
-                c.code: c.family
-                for c in MeasurementNameCode.objects.filter(user=self.run.user)
-            }
+            self._codes = matching.user_codes(self.run.user)
         return self._codes
 
     def keyed(self):
@@ -370,7 +407,7 @@ def keepable(item) -> bool:
     return (
         item.cause == "not_measure"
         and item.reason != "document_content"
-        and extension not in DOCUMENT_EXTENSIONS
+        and extension not in document_extensions()
     )
 
 
@@ -722,14 +759,6 @@ def _display_params(params):
     return {"config_id": config_id}
 
 
-def _is_uuid(value):
-    try:
-        uuid.UUID(str(value))
-    except (TypeError, ValueError, AttributeError):
-        return False
-    return True
-
-
 NO_SELECTION = frozenset({"validate_codes", "technique"})
 """Actions that take no selection of items."""
 ANSWERS = frozenset(
@@ -913,7 +942,7 @@ def _run_action(
     else:
         if not isinstance(item_ids, list) or not item_ids:
             raise ActionError("bad_request")
-        if not all(_is_uuid(i) for i in item_ids):
+        if not all(as_uuid(i) is not None for i in item_ids):
             raise ActionError("bad_request")
         wanted = {str(uuid.UUID(str(i))) for i in item_ids}
         selected = sorted(wanted)

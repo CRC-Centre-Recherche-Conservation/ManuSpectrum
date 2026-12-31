@@ -141,9 +141,9 @@ describe("displayTargets", () => {
 describe("groupHeading and menuHeading", () => {
     it("titles the four groups", () => {
         expect(groupHeading({ key: "technique" })).toBe(
-            "The technique's display",
+            "Default display of the technique",
         );
-        expect(groupHeading({ key: "used" })).toBe("Used in this batch");
+        expect(groupHeading({ key: "used" })).toBe("Used in this import");
         expect(groupHeading({ key: "family" }, "xrf")).toMatch(
             /^Same family \(.+\)$/,
         );
